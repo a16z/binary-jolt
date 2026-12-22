@@ -192,6 +192,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/CommittedPointer.lean) | The record pointer read from the Boolean commitment | hand-written |
 | [`Piop/Binary/Defs/Component.lean`](BinaryJoltQed/Piop/Binary/Defs/Component.lean) | The composed binary component: its segment of the verifier | hand-written |
 | [`Piop/Binary/Defs/Gather.lean`](BinaryJoltQed/Piop/Binary/Defs/Gather.lean) | The binary gather: from record claims to trace sources | hand-written |
+| [`Piop/Binary/Defs/HostedBytecode.lean`](BinaryJoltQed/Piop/Binary/Defs/HostedBytecode.lean) | The output language of the bytecode batch with hosted members | hand-written |
 | [`Piop/Binary/Defs/Packed.lean`](BinaryJoltQed/Piop/Binary/Defs/Packed.lean) | The packed claim: opening the committed part of the product | hand-written |
 | [`Piop/Binary/Defs/PlacedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/PlacedPointer.lean) | The committed pointer of a placed binary family | hand-written |
 | [`Piop/Binary/Defs/PlacedView.lean`](BinaryJoltQed/Piop/Binary/Defs/PlacedView.lean) | The binary record reduction fixed by the placement | hand-written |
@@ -220,6 +221,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
 | [`Piop/Binary/Proofs/Gather.lean`](BinaryJoltQed/Piop/Binary/Proofs/Gather.lean) | The binary gather: provider contract, honest claims and soundness | hand-written |
 | [`Piop/Binary/Proofs/HostSteps.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostSteps.lean) | The host's steps around the binary segment | hand-written |
+| [`Piop/Binary/Proofs/HostedSplit.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostedSplit.lean) | The hosted bytecode batch splits off the record member's reads | hand-written |
 | [`Piop/Binary/Proofs/Ledger.lean`](BinaryJoltQed/Piop/Binary/Proofs/Ledger.lean) | The binary draws against the ledger | hand-written |
 | [`Piop/Binary/Proofs/LedgerRecordCounts.lean`](BinaryJoltQed/Piop/Binary/Proofs/LedgerRecordCounts.lean) | The full ledger's binary record counts match the record reduction | hand-written |
 | [`Piop/Binary/Proofs/Membership.lean`](BinaryJoltQed/Piop/Binary/Proofs/Membership.lean) | The membership point of the binary gather | hand-written |

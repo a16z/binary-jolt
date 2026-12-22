@@ -42,7 +42,8 @@ $z_{0,P} = \sum_x \mathrm{eq}(\rho_{0,P}, x) \sum_\pi \beta_\pi \widetilde V_\pi
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
 * `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases`: only the `RegisterRead`
   and `RamProtect` phases, not the comparison phases. Epoch 1 has no comparison, so the
-  comparison target above is never sent (`Ports.lean` gives the Rust lines that show this).
+  comparison target above is never sent. The references of `Defs/Ports.lean` give the Rust line
+  ranges that show this.
 -/
 
 noncomputable section

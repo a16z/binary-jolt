@@ -21,7 +21,10 @@ be one. For $d$ digits the counts are as follows.
   Xgf128 adds $d$ direct reads at its write point and one word read.
 * The output claims of the record family: the record reads and one more for the count.
 
-So Zbc has $2d + 2$ outputs and Xgf128 has $3d + 4$.
+So Zbc has $d$ direct reads, $d + 1$ mirrored and padding reads and the count: $2d + 2$
+outputs. Xgf128 has $2d$ direct reads, $d + 1$ mirrored and padding reads, one increment read
+and the count: $3d + 3$ outputs. The increment read is the word read that Xgf128 opens at the
+record endpoint.
 
 ## The affine counts
 
@@ -63,7 +66,8 @@ def storedMirrors : ℕ := 2 * dims.digits
 Xgf128 word read, and the count.
 
 How to read it: `gf` is 1 for the Xgf128 product and 0 for Zbc. The Xgf128 write term adds the
-second set of direct reads and the word read.
+second set of direct reads and the word read, Rust's increment output. The total is $2d + 2$
+for Zbc and $3d + 3$ for Xgf128.
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:509`
 (`BinaryRecordShape::output_count`) -/
 def storedOutputs (product : Product) : ℕ :=

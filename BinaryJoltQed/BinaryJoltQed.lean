@@ -195,6 +195,7 @@ import BinaryJoltQed.Piop.Binary.Defs.ClassTiles
 import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Defs.Component
 import BinaryJoltQed.Piop.Binary.Defs.Gather
+import BinaryJoltQed.Piop.Binary.Defs.HostedBytecode
 import BinaryJoltQed.Piop.Binary.Defs.Packed
 import BinaryJoltQed.Piop.Binary.Defs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Defs.PlacedView
@@ -223,6 +224,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
+import BinaryJoltQed.Piop.Binary.Proofs.HostedSplit
 import BinaryJoltQed.Piop.Binary.Proofs.Ledger
 import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership

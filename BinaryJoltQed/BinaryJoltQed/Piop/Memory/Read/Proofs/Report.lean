@@ -153,9 +153,9 @@ still holds and that the received vector equals `values data`. The error is zero
 
 The equality has two roles. For the honest prover it is a guarantee: its messages are exactly
 `values data`. In the soundness part it is a premise at each leaf. The zero bound covers only
-runs whose received vector is honest. The verifier never compares a received value with its
-oracle value. The batch's one terminal test is the scalar check `s = t` (`readCheck_iff`). It
-comes after the messages and is not part of this certificate.
+runs whose received vector is honest. The Lean script `sendValues` never compares a received
+value with its oracle value. The batch's one terminal test is the scalar check `s = t`
+(`readCheck_iff`). It comes after the messages and is not part of this certificate.
 
 How to read it: a message cannot make a false `P` true, which is why the error is zero. `P` is
 carried so a caller can chain the report's earlier facts. -/

@@ -510,7 +510,9 @@ def nonces : List Epoch1.Nonce := full.schedule.flatMap Event.nonces
 enables neither Keccak nor Xbigint. No Keccak partition, Xbigint class or advice is present.
 
 Why the binary products are absent: the full ledger counts their mirrors for a stored pointer,
-and the epoch-1 schedule uses the affine counts. The two agree only without a product. -/
+and the epoch-1 schedule uses the affine counts. The affine counts skip the mirror of a
+one-bit digit, so the two can differ when some digit is one bit wide. They agree when every
+digit is wider. Excluding the products is simpler than stating that width condition. -/
 structure Plain : Prop where
   /-- Xkeccak is off. -/
   xkeccak : full.xkeccak = false
@@ -583,7 +585,8 @@ theorem readEvents_of_plain (plain : full.Plain) :
     simp [readEvents, ReplayShape.readEvents, protectGroups, ReplayShape.protectGroups,
       ports_of_plain plain, crossings]
 
-/-- Without Keccak and Xbigint the bytecode batch is the epoch-1 one. -/
+/-- Without Keccak, Xbigint, advice and binary products (`Plain`), the bytecode batch is the
+epoch-1 one. -/
 theorem bytecodeEvents_of_plain (plain : full.Plain) :
     full.bytecodeEvents = lift full.base.bytecodeEvents := by
   simp [bytecodeEvents, ReplayShape.bytecodeEvents, bytecodeChallenges,
@@ -591,7 +594,8 @@ theorem bytecodeEvents_of_plain (plain : full.Plain) :
     keccakPartitions, bigintClasses, ports_of_plain plain, plain.keccak, plain.bigint,
     plain.xkeccak, plain.xbigint, ReplayShape.products, plain.gf, plain.cl]
 
-/-- Without Keccak and Xbigint the cycle reduction is the epoch-1 one. -/
+/-- Without Keccak, Xbigint, advice and binary products (`Plain`), the cycle reduction is the
+epoch-1 one. -/
 theorem reductionEvents_of_plain (plain : full.Plain) :
     full.reductionEvents = lift full.base.reductionEvents := by
   by_cases family : full.base.familyReduction <;>
@@ -626,15 +630,16 @@ theorem plain_ofBase (base : ReplayShape) (gf : base.gf = none) (cl : base.cl = 
     (ofBase base).Plain :=
   ⟨rfl, rfl, rfl, rfl, rfl, gf, cl⟩
 
-/-- **The full ledger extends the epoch-1 ledger**: without Keccak, Xbigint and advice, both have
-the same nodes and the same total error. -/
+/-- **The full ledger extends the epoch-1 ledger**: without Keccak, Xbigint, advice and binary
+products (`Plain`), both have the same nodes and the same total error. -/
 theorem ledgerError_eq_of_plain (plain : full.Plain) :
     full.ledgerError = full.base.ledgerError := by
   simp [ledgerError, nodes, ReplayShape.ledgerError, ReplayShape.nodes, schedule_eq_of_plain plain,
     lift, List.flatMap_map, Event.nodes, List.map_flatMap, Function.comp_def, Node.ofBase,
     Charge.error]
 
-/-- Without Keccak, Xbigint and advice the nonces are the epoch-1 nonces. -/
+/-- Without Keccak, Xbigint, advice and binary products (`Plain`), the nonces are the epoch-1
+nonces. -/
 theorem nonces_eq_of_plain (plain : full.Plain) : full.nonces = full.base.nonces := by
   simp [nonces, ReplayShape.nonces, schedule_eq_of_plain plain, lift, List.flatMap_map,
     Event.nonces]
