@@ -11,7 +11,7 @@ is the value of its column at the point.
 
 * `formulaMember_terminal`: the terminal of a formula member is its summand at the point.
 * `PortedDescriptor.incrementMember_terminal`: the same for the increment summand of $\mu'$,
-  under the laws `IncrementReadLaws` on `selectorRead` and `incrementRead`.
+  which reads the same endpoint as the write member.
 * `accessMember_terminal`, `writeMember_terminal`, `boundsMember_terminal`,
   `oneHotMember_terminal`: the same for the four members of a ported family.
 -/
@@ -56,33 +56,6 @@ namespace PortedDescriptor
 
 variable (descriptor : PortedDescriptor O S)
 
-/-- **The reads of the increment terminal are honest**: the selector and masked increment that
-it reads from the host's view are their columns at the member's point. -/
-structure IncrementReadLaws (data : O.Data) (view : HostView (descriptor.laneBits +
-    descriptor.recordBits) 0) : Prop where
-  /-- The selector read is the selector column at the point. -/
-  selector : ∀ f, descriptor.selectorRead view f =
-    eval view.windowPoint (gridColumn (descriptor.selectorTable data f))
-  /-- The increment read is the masked increment column at the point. -/
-  increment : ∀ f π, descriptor.incrementRead view f π =
-    eval view.windowPoint (gridColumn (laneMask (descriptor.words f π) (descriptor.increment data π)))
-
-/-- **The increment terminal is the increment summand at the point**, when its reads are
-honest. -/
-theorem incrementMember_terminal (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
-    (cubic : ∀ round, 3 ≤ degrees round) (statement : S) (data : O.Data)
-    (view : HostView (descriptor.laneBits + descriptor.recordBits) 0)
-    (laws : descriptor.IncrementReadLaws data view) :
-    (descriptor.incrementMember degrees cubic statement).expectedFinalClaim view =
-      eval view.windowPoint ((descriptor.incrementMember degrees cubic statement).summand data) := by
-  simp only [incrementMember, incrementSummand, incrementTerm, map_sum, laws.selector,
-    laws.increment]
-  refine Finset.sum_congr rfl fun f _ => Finset.sum_congr rfl fun π _ => ?_
-  split_ifs
-  · simp only [map_mul]
-    rfl
-  · simp only [map_zero]
-
 /-- **The grid reads of a ported family are honest**: every grid column's endpoint value is its
 column at the member's point. -/
 def GridReadsHonest {outputCount : ℕ} (first : ℕ) (data : O.Data)
@@ -96,6 +69,34 @@ def RecordReadsHonest (first : ℕ) (data : O.Data) (view : HostView descriptor.
     Prop :=
   ∀ read, descriptor.recordValue (PortedEnd.ofView first view) read =
     eval view.windowPoint (descriptor.recordColumnOf data read)
+
+/-- **The increment terminal is the increment summand at the point**, when the grid reads are
+honest. The terminal reads the selector and the masked increment from the family's endpoint,
+as the write member does. -/
+theorem incrementMember_terminal (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
+    (cubic : ∀ round, 3 ≤ degrees round) (first : ℕ) (statement : S) (data : O.Data)
+    (view : HostView (descriptor.laneBits + descriptor.recordBits) 0)
+    (honest : descriptor.GridReadsHonest first data view) :
+    (descriptor.incrementMember degrees cubic first statement).expectedFinalClaim view =
+      eval view.windowPoint
+        ((descriptor.incrementMember degrees cubic first statement).summand data) := by
+  change (∑ f, ∑ π, if descriptor.routes f π then
+      descriptor.selectorValue (PortedEnd.ofView first view) f *
+        descriptor.wordValue (PortedEnd.ofView first view) f π *
+        eval view.windowPoint (gridColumn (descriptor.outWeight statement π)) else 0) =
+    eval view.windowPoint (∑ f, ∑ π, descriptor.incrementTerm statement data f π)
+  simp only [map_sum]
+  refine Finset.sum_congr rfl fun f _ => Finset.sum_congr rfl fun π _ => ?_
+  have selector : descriptor.selectorValue (PortedEnd.ofView first view) f =
+      eval view.windowPoint (gridColumn (descriptor.selectorTable data f)) := honest (.selector f)
+  have word : descriptor.wordValue (PortedEnd.ofView first view) f π =
+      eval view.windowPoint
+        (gridColumn (laneMask (descriptor.words f π) (descriptor.increment data π))) :=
+    honest (.word f π)
+  unfold incrementTerm
+  split_ifs
+  · rw [selector, word, map_mul, map_mul]
+  · rw [map_zero]
 
 /-- **The access terminal is the access summand at the point**, when the grid reads are
 honest. -/

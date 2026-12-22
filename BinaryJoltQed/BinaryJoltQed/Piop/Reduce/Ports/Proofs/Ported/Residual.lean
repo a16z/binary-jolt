@@ -57,12 +57,13 @@ only: all zero, and all zero except $\mu' = 1$. -/
 theorem residual_eq_of_claims (statement : S) (first : ℕ) (data : O.Data)
     (holds : ∀ slice : Fin (groupDrawCount family.groups) → F128,
       ∀ c ∈ family.claims statement slice first, c.target = Hosted.cubeSum (c.member.summand data)) :
-    family.residual statement = Hosted.cubeSum ((family.increment statement).summand data) := by
+    family.residual statement = Hosted.cubeSum (family.incrementSummand statement data) := by
   have write : ∀ slice, family.writeClaim statement slice first ∈ family.claims statement slice first :=
     fun _ => List.mem_append_right _ List.mem_cons_self
   have h0 := holds 0 _ (write 0)
   have h1 := holds _ _ (write (Function.update 0 family.muPrime 1))
   simp only [writeClaim, residualClaim, cubeSum_add_C_mul, clear_update, Function.update_self,
+    family.increment_summand,
     Pi.zero_apply] at h0 h1
   linear_combination h1 - h0
 
@@ -140,7 +141,7 @@ theorem residual_eq_of_inputs (family : PortedFamily O S) (statement : S) (data 
     (id : PortId) (listed : id ∈ ids) (named : contracts id = family.contract)
     (inputs : ∀ draws, (targetsAt contracts ids preceding nativeTargets statement draws, data) ∈
       Hosted.hostInputLanguage native (membersAt contracts ids preceding statement draws)) :
-    family.residual statement = Hosted.cubeSum ((family.increment statement).summand data) := by
+    family.residual statement = Hosted.cubeSum (family.incrementSummand statement data) := by
   have holds := family_claims_true contracts ids native preceding nativeTargets statement data id
     listed inputs
   rw [named] at holds
@@ -163,7 +164,7 @@ theorem portProtocol_checked_residual (family : PortedFamily O S) (statement : S
         Hosted.hostInputLanguage native (membersAt contracts ids preceding statement draws))
       post err) :
     Checked (portProtocol contracts ids native preceding nativeTargets statement) data
-      (family.residual statement = Hosted.cubeSum ((family.increment statement).summand data))
+      (family.residual statement = Hosted.cubeSum (family.incrementSummand statement data))
       post err :=
   cert.weaken (residual_eq_of_inputs contracts ids native preceding nativeTargets family statement
     data id listed named) fun _ _ h => h
@@ -185,7 +186,7 @@ theorem portProtocol_checked_residual_of_lawful (family : PortedFamily O S) (sta
       (result, e) ∈ Hosted.hostOutputLanguage native
         (membersAt contracts ids preceding statement draws)) :
     Checked (portProtocol contracts ids native preceding nativeTargets statement) data
-      (family.residual statement = Hosted.cubeSum ((family.increment statement).summand data))
+      (family.residual statement = Hosted.cubeSum (family.incrementSummand statement data))
       post
       (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
         (Hosted.hostRbrError shape (claimShapes preceding ++ General.portShapes contracts ids))

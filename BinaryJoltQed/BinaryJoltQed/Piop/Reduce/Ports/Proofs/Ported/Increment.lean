@@ -280,9 +280,9 @@ theorem cubeSum_incrementSummand
 increment member is `PortedDescriptor.incrementMember` meets the premise `trueIncrement` of the
 port exit whenever the descriptor laws hold for its reads at the bridge's point. -/
 theorem cubeSum_incrementMember (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
-    (cubic : ∀ round, 3 ≤ degrees round)
+    (cubic : ∀ round, 3 ≤ degrees round) (first : ℕ)
     (laws : descriptor.IncrementLaws statement data reads p flavourOf) :
-    Hosted.cubeSum ((descriptor.incrementMember degrees cubic statement).summand data) =
+    Hosted.cubeSum ((descriptor.incrementMember degrees cubic first statement).summand data) =
       reads.incrementPart p :=
   cubeSum_incrementSummand laws
 

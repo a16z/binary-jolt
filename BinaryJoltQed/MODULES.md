@@ -1556,6 +1556,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Parameters.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Parameters.lean) | The parameter draw | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Plan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Plan.lean) | Coverage of the shared endpoint plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/PortTensor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/PortTensor.lean) | The linear part of a port endpoint | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean) | The members of a descriptor's family read the draws with low degree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |

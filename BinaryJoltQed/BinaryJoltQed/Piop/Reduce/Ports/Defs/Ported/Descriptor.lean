@@ -119,10 +119,6 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   inWeight : S → Fin ports → Vertex laneBits → Vertex recordBits → F128
   /-- The pushed output weight $\omega_{{\rm Out},\pi}$. -/
   outWeight : S → Fin ports → Vertex laneBits → Vertex recordBits → F128
-  /-- The terminal's value of the selector $s_f$, read from the host's view. -/
-  selectorRead : HostView (laneBits + recordBits) 0 → Fin flavours → F128
-  /-- The terminal's value of the masked increment $[\ell < n_{f,\pi}]\,\Delta_\pi$. -/
-  incrementRead : HostView (laneBits + recordBits) 0 → Fin flavours → Fin ports → F128
   /-- Whether the family is a protected writer, so draws $\mu$. -/
   protects : Bool
   /-- The number of mirror draws of the family's bases. -/
@@ -175,8 +171,9 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   basePadding : O.Data → Fin ports → Vertex recordBits → F128
   /-- The mirror draw that weighs a base digit. -/
   mirrorSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
-  /-- The constant of the mirror certificate of the base of port `π`, from the mirror draws. -/
-  mirrorConstant : S → Fin ports → (Fin mirrorDraws → F128) → F128
+  /-- The public value $c_u = \prod_h r_{3,u,h}(1 + r_{3,u,h})$ of base digit `u` of port `π`,
+  over that digit's coordinates of the link point. -/
+  mirrorTarget : S → (π : Fin ports) → Fin (baseChunks π) → F128
   /-- The flavours whose selector multiplies the padding of port `π`. -/
   paddingFlavours : Fin ports → Finset (Fin flavours)
   /-- The terminal's value of the selector $s_f$, read from the endpoint. -/
@@ -209,6 +206,18 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
 namespace PortedDescriptor
 
 variable (descriptor : PortedDescriptor O S)
+
+/-- **The constant of the mirror certificate** of the base of port `π`: $\sum_u \beta_u c_u$
+over the certified digits, where $\beta_u$ is the digit's mirror draw. It is linear in the
+mirror draws.
+
+Read `draws` as the family's mirror draws, and `mirrorTarget` as $c_u$.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:307` (`mirror_constant`) -/
+def mirrorConstant (statement : S) (π : Fin descriptor.ports)
+    (draws : Fin descriptor.mirrorDraws → F128) : F128 :=
+  ∑ u, if descriptor.baseMirrored π u then
+    draws (descriptor.mirrorSlot π u) * descriptor.mirrorTarget statement π u else 0
 
 /-- The selector of flavour `f` as a grid table: the same on every lane. -/
 def selectorTable (data : O.Data) (f : Fin descriptor.flavours) :
@@ -270,21 +279,23 @@ theorem degreeOf_incrementSummand_le (statement : S) (data : O.Data)
 
 /-- **The increment summand as a hosted member**, for a write member whose round degrees are
 all at least three. Its terminal multiplies the selector and masked increment that it reads
-from the host's view by the output weight, which the verifier evaluates itself.
+from the family's endpoint by the output weight, which the verifier evaluates itself.
 
-Read `degrees` as the round degrees of the write member. The premise `cubic` is needed since
-each term is a product of three multilinear columns.
+Read `degrees` as the round degrees of the write member, and `first` as the index of the
+family's first member, whose endpoint fields every member reads. The premise `cubic` is needed
+since each term is a product of three multilinear columns.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
 def incrementMember (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
-    (cubic : ∀ round, 3 ≤ degrees round) (statement : S) :
+    (cubic : ∀ round, 3 ≤ degrees round) (first : ℕ) (statement : S) :
     HostedMember O (descriptor.gridShape degrees fun round => by have := cubic round; omega) where
   summand := descriptor.incrementSummand statement
   degreeOf_summand_le data round :=
     (descriptor.degreeOf_incrementSummand_le statement data round).trans (cubic round)
   outputs _ _ := Fin.elim0
   expectedFinalClaim view := ∑ f, ∑ π, if descriptor.routes f π then
-    descriptor.selectorRead view f * descriptor.incrementRead view f π *
+    descriptor.selectorValue (PortedEnd.ofView first view) f *
+      descriptor.wordValue (PortedEnd.ofView first view) f π *
       eval view.windowPoint (gridColumn (descriptor.outWeight statement π))
     else 0
 

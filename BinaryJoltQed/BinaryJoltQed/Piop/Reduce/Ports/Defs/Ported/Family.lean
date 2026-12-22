@@ -129,7 +129,9 @@ Rust's key order (`PortAccess`; then `PortBounds`, `PortOneHot`). `write` is the
 without the term in $\mu'$, and `writeTarget` its target
 $WA_P(a_{\rm ram}, b, r_5) + \mu\, WA_P(a_{\rm ram}, b, r_4)$. `increment` is the summand that
 $\mu'$ multiplies, and `residual` is the claim $c_{\Delta,P}$. Both are fixed by the statement.
-They do not depend on the late draws, since Rust reads them from the bridge.
+They do not depend on the late draws, since Rust reads them from the bridge. The increment
+terminal reads the family's endpoint, like every other terminal, so it also takes the first
+member index.
 
 Each part takes the statement, the family's draws and its first member index. The shape fields
 say the draws never change the shapes.
@@ -162,8 +164,13 @@ structure PortedFamily (O : OracleBundle) (S : Type) where
     HostedMember O writeShape
   /-- The target of the write member without the residual term. -/
   writeTarget : S → (Fin (groupDrawCount (portedGroups protects tau bounds mirror)) → F128) → F128
-  /-- The summand that $\mu'$ multiplies, with its terminal. -/
-  increment : S → HostedMember O writeShape
+  /-- The summand that $\mu'$ multiplies. It depends on the statement only. -/
+  incrementSummand : S → O.Data → MvPolynomial (Fin writeShape.windowLength) F128
+  /-- The increment summand with its terminal, which reads the endpoint at the first member. -/
+  increment : S → ℕ → HostedMember O writeShape
+  /-- The increment member's summand is `incrementSummand`, whatever the first member index. -/
+  increment_summand : ∀ statement first,
+    (increment statement first).summand = incrementSummand statement
   /-- The increment claim $c_{\Delta,P}$ that the bridge sent. -/
   residual : S → F128
   /-- The shapes of the members after the write member. -/
@@ -200,7 +207,7 @@ def writeClaim (statement : S) (slice : Fin (groupDrawCount family.groups) → F
     HostedClaim O :=
   residualClaim ⟨family.writeShape, family.write statement (family.clear slice) first,
       family.writeTarget statement (family.clear slice)⟩
-    (family.increment statement) (slice family.muPrime) (family.residual statement)
+    (family.increment statement first) (slice family.muPrime) (family.residual statement)
 
 /-- **The hosted claims of the family** in Rust's member order: the members before the write
 member, the write member with its residual term, then the members after it.

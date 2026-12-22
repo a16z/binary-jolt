@@ -84,8 +84,9 @@ theorem claimGap_writeClaim (statement : S) (slice : Fin (groupDrawCount family.
     claimGap data (family.writeClaim statement slice first) =
       claimGap data (family.writePart statement (family.clear slice) first) +
         slice family.muPrime *
-          (Hosted.cubeSum ((family.increment statement).summand data) - family.residual statement) := by
-  simp only [claimGap, writeClaim, writePart, residualClaim, cubeSum_add_C_mul]
+          (Hosted.cubeSum (family.incrementSummand statement data) - family.residual statement) := by
+  simp only [claimGap, writeClaim, writePart, residualClaim, cubeSum_add_C_mul,
+    family.increment_summand]
   ring
 
 /-- Clearing $\mu'$ keeps the draws affine. -/
@@ -109,7 +110,7 @@ theorem claims_gaps_low (parts : family.PartsLawful) (statement : S) (first : â„
           family.writePart statement (family.clear (slice x)) first ::
             family.after statement (family.clear (slice x)) first).map (claimGap data)).getD index 0 +
         if index = family.beforeShapes.length then slice x family.muPrime *
-          (Hosted.cubeSum ((family.increment statement).summand data) - family.residual statement)
+          (Hosted.cubeSum (family.incrementSummand statement data) - family.residual statement)
         else 0 := by
     intro x
     have length_x : ((family.before statement (family.clear (slice x)) first).map

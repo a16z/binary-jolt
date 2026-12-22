@@ -63,7 +63,7 @@ theorem incrementsChecked_of_ports (tables : PortedTables O readers providers)
     (sentResidual : ∀ a k, (family k).residual (statement a) = claims.increments k)
     {carried : A → P.Data → Prop}
     (trueIncrement : ∀ a d, carried a d → ∀ k,
-      Hosted.cubeSum (((family k).increment (statement a)).summand d) =
+      Hosted.cubeSum ((family k).incrementSummand (statement a) d) =
         (tables.provider k data).incrementPart claims.point)
     {carriedPost portPost : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ portShapes contracts ids) → P.Data → Prop}
@@ -126,7 +126,7 @@ theorem holds_checked_of_ports (link : host.CycleJoin stage)
     (listed : ∀ k, name k ∈ ids) (named : ∀ k, contracts (name k) = (family k).contract)
     (sentResidual : ∀ a k, (family k).residual (statement a) = claims.increments k)
     (trueIncrement : ∀ a d, checkedOut a d → ∀ k,
-      Hosted.cubeSum (((family k).increment (statement a)).summand d) =
+      Hosted.cubeSum ((family k).incrementSummand (statement a) d) =
         (tables.provider k data).incrementPart claims.point)
     {carriedPost portPost : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ portShapes contracts ids) → P.Data → Prop}
