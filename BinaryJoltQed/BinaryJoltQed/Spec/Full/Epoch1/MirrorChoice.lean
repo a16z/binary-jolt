@@ -1,3 +1,4 @@
+import BinaryJoltQed.Spec.Full.Epoch1.DefaultLayout
 import BinaryJoltQed.Spec.Full.Epoch1.IntegerRects
 import BinaryJoltQed.Spec.Full.Epoch1.MirrorLaws
 
@@ -5,9 +6,10 @@ import BinaryJoltQed.Spec.Full.Epoch1.MirrorLaws
 # The placement mirror chooses today's full placement
 
 `Full.Epoch1.Mirrors` holds the allocator, the integer placement and the planner as free
-functions that stand for Rust code. `Mirrors.choosePlacement` first runs the retained step, then
-the integer step when the configuration has M. This module states one law per step and proves
-from them that the mirrors choose the full placement of today's instance.
+functions that stand for Rust code. The fields `allocate`, `placeIntegers` and `plan` stay
+abstract, so their laws are named premises. `Mirrors.choosePlacement` first runs the retained
+step, then the integer step when the configuration has M. This module states one law per step
+and proves from them that the mirrors choose the full placement of today's instance.
 
 The retained step is `Mirrors.placeRetained`. It is the retained search when a crossing family
 is present, and the empty placement otherwise. Rust makes the same split: a crossing family with
@@ -23,7 +25,7 @@ a nonzero exponent sends `with_retained_layout` to `with_binary`.
 
 * `placementChosen_of_laws`: the two laws choose the full placement of today's instance.
 * `planHeaderAdmitted_of_laws`: today's instance passes header admission with a shaped plan,
-  given the mirror laws and the default native layout.
+  given the mirror laws.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
@@ -67,22 +69,21 @@ private theorem xbigint_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.
   simp only [Configuration.InScope, Bool.and_eq_true, Bool.not_eq_true'] at scope
   exact scope.2
 
-/-- **The mirror laws choose today's full placement.** The default native layout exists. The
-retained step returns a base. Without M the base is the full placement. With M the integer step
-turns it into the full placement.
+/-- **The mirror laws choose today's full placement.** The default native layout exists by
+`defaultLayout_of_instance`. The retained step returns a base. Without M the base is the full
+placement. With M the integer step turns it into the full placement.
 
-Read `placementChosen_of_laws retained integer i default`. `default` says the default native
-layout exists. It is a fact about today's exponents that this module does not prove.
+Read `placementChosen_of_laws retained integer i`.
 
 `crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/statement/integer.rs:52`
 (`FamilyDescriptor::with_integer_capacities`) -/
 theorem placementChosen_of_laws {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
     (retained : RetainedPlacementLaw mirrors) (integer : IntegerPlacementLaw mirrors)
-    (i : Spec.Epoch1.Instance core)
-    (default : (Full.NativeLayout.default core.logKBytecode core.logKRam.toNat).isSome = true) :
+    (i : Spec.Epoch1.Instance core) :
     mirrors.choosePlacement core.configuration core.logT core.logKRam.toNat core.logKBytecode
       core.records.reserved = some (fullPlacement core) := by
+  have default := defaultLayout_of_instance i
   obtain ⟨base, placed, plain⟩ := retained core i
   cases m : core.configuration.m with
   | true =>
@@ -95,22 +96,20 @@ theorem placementChosen_of_laws {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epo
 
 /-- **Today's instance passes header admission with a shaped plan, given the mirror laws.**
 
-Read `planHeaderAdmitted_of_laws levels retained integer presence i default`.
+Read `planHeaderAdmitted_of_laws levels retained integer presence i`.
 
 * `levels` says the planner selects only plans whose levels form an admitted chain.
 * `retained` and `integer` say the placement mirror chooses the full placement.
 * `presence` says the planner returns a plan when an M record is reserved.
-* `default` says the default native layout exists.
 
 `crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
 theorem planHeaderAdmitted_of_laws {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
     (levels : PlannerLevelsLaw mirrors) (retained : RetainedPlacementLaw mirrors)
     (integer : IntegerPlacementLaw mirrors) (presence : PlannerPresenceLaw mirrors)
-    (i : Spec.Epoch1.Instance core)
-    (default : (Full.NativeLayout.default core.logKBytecode core.logKRam.toNat).isSome = true) :
+    (i : Spec.Epoch1.Instance core) :
     (shapeOf core (fullPlacement core) (fullPlan mirrors core)).PlanHeaderAdmitted mirrors :=
-  planHeaderAdmitted_of_instance levels i (placementChosen_of_laws retained integer i default)
+  planHeaderAdmitted_of_instance levels i (placementChosen_of_laws retained integer i)
     (present_of_plannerPresenceLaw presence i)
 
 end BinaryJoltQed.Spec.Full.Epoch1

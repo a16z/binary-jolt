@@ -1,17 +1,15 @@
 import BinaryJoltQed.Spec.Full.Epoch1.BaseAdmission
 
 /-!
-# Proposed laws for the epoch-1 mirrors
+# The planner presence law for the epoch-1 mirrors
 
 `Full.Epoch1.Mirrors` holds the allocator, the integer placement and the planner as free
-functions. Header admission of today's instance therefore keeps two premises about them: the
-mirrors choose the full placement, and the planner returns a plan. This module states the laws
-that would discharge those premises. It adds no field to `Full.Epoch1.Mirrors`.
+functions. Header admission of today's instance keeps a premise about the planner: it returns a
+plan. This module states the law that discharges that premise. It adds no field to
+`Full.Epoch1.Mirrors`. The placement laws are in `Spec/Full/Epoch1/MirrorChoice.lean`.
 
 ## Main definitions
 
-* `PlacementMirrorLaw`: on today's instance, the empty placement and the integer placement give
-  the full placement.
 * `PlannerPresenceLaw`: on today's instance with an M record, the planner returns a plan.
 
 ## Main results
@@ -23,29 +21,6 @@ that would discharge those premises. It adds no field to `Full.Epoch1.Mirrors`.
 namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Bytecode
-
-/-- **On today's instance, the placement mirrors give the full placement.** Today's instance has
-no retained family, so Rust starts from the empty placement. It then places the M segments when
-the configuration has M or Xbigint.
-
-Read `PlacementMirrorLaw mirrors`. For each admitted instance, `placeEmpty` returns some base. The
-integer step over that base returns `fullPlacement core`.
-
-The law discharges `placementChosen` of `shapeOf_headerAdmitted_of_instance`, together with two
-facts of today's instance that are not proved here. The default native layout exists, and no
-retained family is present.
-
-`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
-`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
-`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
-def PlacementMirrorLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
-  ∀ core : Spec.Epoch1.Shape, Spec.Epoch1.Instance core →
-    ∃ base, mirrors.placeEmpty core.configuration core.logT core.logKRam.toNat
-        core.logKBytecode = some base ∧
-      (if core.configuration.m || core.configuration.xbigint then
-        mirrors.placeIntegers core.configuration core.logT core.logKRam.toNat core.logKBytecode
-          core.records.reserved base
-      else some base) = some (fullPlacement core)
 
 /-- **On today's instance with an M record, the planner returns a plan.** Rust's planner returns
 a plan or an error when some class is present. The law says that it does not fail on a header

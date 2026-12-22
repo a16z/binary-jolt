@@ -1,18 +1,20 @@
 import BinaryJoltQed.Spec.Full.Epoch1.BaseAdmission
 
 /-!
-# The levels and dimensions of the selected plan
+# The levels of the selected plan
 
 Header admission equates the plan to the planner's result, rebound to the M pointer. It says
 nothing about the plan's own levels. Rust rejects a plan whose first level is missing or does not
 start at the bit cube, and a shared-record plan alongside Xbigint records. This module states
-those checks as a predicate on the shape and proves them for today's instance, given one planner
-law.
+those two checks as a predicate on the shape and proves them for today's instance, given one
+planner law. Rust also compares the plan's dimensions with the integer layout that it builds
+from the plan. That comparison relates the plan to the layout, so it is a separate predicate,
+`Shape.PlanLayoutChecked` in `Spec/Full/Epoch1/PlanLayout.lean`.
 
 ## Main definitions
 
-* `Shape.PlanShaped`: the plan's levels form an admitted chain, and a shared-record plan has no
-  Xbigint records.
+* `Shape.PlanShaped`: two checks on the plan alone. The levels form an admitted chain, and a
+  shared-record plan has no Xbigint records.
 * `Shape.PlanHeaderAdmitted`: header admission together with `Shape.PlanShaped`.
 * `PlannerLevelsLaw`: the planner selects only plans whose levels form an admitted chain.
 
@@ -29,12 +31,13 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Bytecode
 
-/-- **The plan has the levels and dimensions that Rust checks.** The levels form an admitted
-chain from the bit cube, so there is a first level and it starts at `logN` bits. A shared-record
-plan comes with no Xbigint records.
+/-- **The plan passes two of Rust's checks that read the plan alone.** The levels form an
+admitted chain from the bit cube, so there is a first level and it starts at `logN` bits. A
+shared-record plan comes with no Xbigint records.
 
 Read `s.PlanShaped`. Each clause holds for every plan in `s.plan`, so a shape without a plan
-satisfies it.
+satisfies it. The predicate does not tie `logRecords`, `logN` or the shared width to the layout.
+Rust's comparison with the layout is `Shape.PlanLayoutChecked`.
 
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
 structure Shape.PlanShaped (s : Shape) : Prop where
@@ -43,10 +46,11 @@ structure Shape.PlanShaped (s : Shape) : Prop where
   /-- A shared-record plan has no Xbigint records. -/
   shared : ∀ plan ∈ s.plan, plan.sharedWidth.isSome → Full.Epoch1.bigintReserved s.records = 0
 
-/-- **Header admission with the plan's levels and dimensions.** The shape passes header
-admission, and its plan has the shape that Rust checks before it derives the wire shapes.
+/-- **Header admission with the plan's two own checks.** The shape passes header admission. Its
+plan's levels form an admitted chain, and a shared-record plan has no Xbigint records.
 
-Read `s.PlanHeaderAdmitted mirrors`.
+Read `s.PlanHeaderAdmitted mirrors`. The comparison with the layout is not part of it:
+`Shape.PlanLayoutAdmitted` adds it.
 
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
 structure Shape.PlanHeaderAdmitted (mirrors : Full.Epoch1.Mirrors) (s : Shape) : Prop
