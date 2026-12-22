@@ -439,8 +439,7 @@ unchanged.
 Paper §5 ("Precompile Design and Native Binary-Field Precompiles") proves the link, the ports, the
 layout, Zbc, Xgf128 and Xkeccak, §6 ("Integer Arithmetic") proves M and Xbigint, and §7.1
 ("Misaligned memory access") proves Zicclsm. The Lean statements cover configurations up to
-RV64IM_Zicclsm. For Zicclsm they cover a variant that commits the straddle words
-([Formal verification](security/formal-verification.md)).
+RV64IM_Zicclsm ([Formal verification](security/formal-verification.md)).
 
 ## In the code
 

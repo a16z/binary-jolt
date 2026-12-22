@@ -67,11 +67,10 @@ The Lean development states completeness, round-by-round knowledge soundness and
 bound for RV64I, RV64IM and their Zicclsm variants over ideal commitments, with a halting run of
 the Sail RISC-V model as the witness ([Formal verification](../security/formal-verification.md)).
 
-- **Porting to the current format.** The Lean model and the executable Lean verifier follow a
-  different format version from the Rust verifier: their straddle records commit the two RAM words
-  that a misaligned access touches, while the Rust verifier reads those words virtually. Porting
-  both to the current format and its virtual straddle reads remains. No proof is owed, and the
-  soundness theorem assumes a published bound on primes in an interval.
+- **Comparison with Rust.** The Lean model and the executable Lean verifier are meant to follow the
+  current proof format, epoch 1. No theorem relates the Lean protocol to the Rust verifier, and no one has
+  recorded a full comparison of the two. No proof is owed, and the soundness theorem assumes a
+  published bound on primes in an interval.
 - **The executable verifier.** It covers public RV64I proofs without advice or hosted families,
   with a transparent opening in place of WHIR. Lean proves the WHIR verifier's kernels, Merkle check
   and wire format correct, but not yet the opening check that combines them. Extending the

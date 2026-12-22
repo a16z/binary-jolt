@@ -21,5 +21,5 @@ In Lean, follow [`verifyPrepared`](../../BinaryJoltQed/Verifier/Stages/Memory/By
 on the public RV64I route. It computes `columnsAt`, checks the last claim with
 those values and calls `absorbValues [m.addressClaim]`. The columns remain
 available to `foldsFromColumns`. See the [decoder guide](verifier.md) for the
-order of messages and the [trust review](../trust.md#executable-differences-by-module)
+order of messages and the [trust review](../trust.md#rust-correspondence-and-its-limits)
 for the limits of this comparison.

@@ -10,7 +10,7 @@ import BinaryJoltQed.Protocol.Correspondence.SpartanOuter
 /-!
 # Statements about the bytecode read-address batch
 
-This file states, without proof, what is owed about `protocol`, batch `memory.bytecode`: its
+This file states, without proof, what must be proved about `protocol`, batch `memory.bytecode`: its
 soundness error, its agreement with the executable stage `Verifier.Stages.Memory.Bytecode.run`,
 its completeness and round-by-round (knowledge) soundness in ArkLib's sense, and what its input
 and output languages mean for the machine tables. The proofs are in `Proofs/`.
