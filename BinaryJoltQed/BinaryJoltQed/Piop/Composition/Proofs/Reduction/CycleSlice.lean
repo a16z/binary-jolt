@@ -20,7 +20,8 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Epoch1
 
 open Interactive Interaction Verifier Verifier.Transcript Router.Cycles Reduce.Ports
-open Reduce.Ports.Epoch1 (Geometry Tables Draws drawOf parameters kinds selector placedRows)
+open Reduce.Ports.Epoch1 (Geometry Tables Draws drawOf parameters sliceParameters kinds selector
+  placedRows)
 open private select_slot certificate certificate_iff from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.DecodeChecks
 open private Reduce.Ports.Epoch1.cycle_certificate from
@@ -77,7 +78,7 @@ private theorem late_weights (occ : f ∈ occupiedFamilies G.ports)
   · funext i
     have lt := padding_lt (G.shape f).cycleMirrored i
     change _ < G.ports.cycleDrawCount f at lt
-    simp only [parameters, Nat.add_assoc, read _ lt, cp]
+    simp only [parameters, sliceParameters, read _ lt, cp]
 
 /-- Project the actual OneHot member without any decoding assumption.
 Neither earlier point varies in this implication.

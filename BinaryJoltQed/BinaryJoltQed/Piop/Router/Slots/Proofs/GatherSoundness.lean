@@ -148,6 +148,21 @@ theorem Checked.weaken {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Dat
   obtain ⟨tree⟩ := cert
   exact ⟨tree.weaken (mt start) fun _ h => ⟨h.1, finish _ _ h.2⟩⟩
 
+/-- **Two certificates of one script give a certificate of both.** If `state₁` is false, an
+accepting run with `post₁` true needs a bad draw. The same holds for `state₂` and `post₂`.
+Then an accepting run with both outputs true needs a bad draw when either state is false.
+
+How to read it: the error is the common error `err`, not a sum. Only one of the two premises
+is ever used, the one whose state is false. A certificate whose output can never hold holds at
+every error (`Checked.impossible`), so a deterministic output loses nothing here. -/
+theorem Checked.and {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
+    {state₁ state₂ : Prop} {post₁ post₂ : A → M.Data → Prop} {err : Errors p}
+    (cert₁ : Checked s d state₁ post₁ err) (cert₂ : Checked s d state₂ post₂ err) :
+    Checked s d (state₁ ∧ state₂) (fun a data => post₁ a data ∧ post₂ a data) err := by
+  by_cases h₁ : state₁
+  · exact cert₂.weaken (fun h => ⟨h₁, h⟩) fun _ _ h => h.2
+  · exact cert₁.weaken (fun h => absurd h h₁) fun _ _ h => h.1
+
 /-- Inline challenges use the bound at the root and the certificate for the sampled branch. -/
 theorem Checked.draw {C : Type} [SampleableType C]
     {k : C → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}

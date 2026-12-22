@@ -20,7 +20,7 @@ open PFunctor FreeM OracleComp
 open scoped ENNReal NNReal
 open private sum_cells native_ram_sum writer_sum combined_protection from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Cube
-open private productSum_eval initial_factor from
+open private productSum_eval from
   BinaryJoltQed.Piop.Memory.Read.Proofs.MemberClaims
 
 attribute [local instance] fieldComparison lawfulFieldComparison
@@ -79,7 +79,7 @@ private theorem ram_cube_overlap :
     rw [memberValue, Fin.sum_univ_succ]
     simp only [readFactors, Fin.cons_succ]
     erw [Fin.sum_univ_add (a := accessorCount plan) (b := writerCount plan)]
-    simp [portMemberFactors, portRamReadFactors, portRamTerms,
+    simp [portMemberFactors, portStateMemberFactors, portRamReadFactors, portRamTerms,
       native, reads, writes, protectedState, γp, q]
   · simp only [Finset.sum_add_distrib, native, reads, writes, protectedState,
       accessor_overlap config hooks bits data p draws, overlap, native_ram_sum, writer_sum,

@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Keccak.Defs.Chain
-import BinaryJoltQed.Piop.Keccak.Proofs.Opening
+import BinaryJoltQed.Piop.Keccak.Proofs.Opening.Tail
 
 /-!
 # Completeness and soundness of the Keccak GKR chain and reduction
@@ -363,8 +363,10 @@ private theorem head_collision [Fintype F] [DecidableEq F] {shape : Shape}
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => mul_left_comm _ _ _
     exact (hsum a).symm.trans (hy.trans (hsum b))
 
-/-- Honest committed scalars bind the head to the segment relation. -/
-private theorem head_sound [Fintype F] [DecidableEq F] (params : Params F) {shape : Shape}
+/-- **The head challenges against a false segment relation.** If the segment relation
+of the output claim fails, the first layer claim at the true middle value holds for at most a
+`(segLog + 5) / |F|` share of head challenges. -/
+theorem head_sound [Fintype F] [DecidableEq F] (params : Params F) {shape : Shape}
     (output : OutputClaim shape F) (start : States) (hfalse : ¬ output.SegmentsHold params start) :
     uniformProb Finset.univ (fun head : HeadChallenges shape F =>
       (firstClaim params output (middleValue params output start head) head).Holds

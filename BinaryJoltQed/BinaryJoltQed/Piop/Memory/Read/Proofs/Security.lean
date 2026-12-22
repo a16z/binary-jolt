@@ -20,8 +20,10 @@ namespace BinaryJoltQed.Piop.Memory.Read
 
 open Interactive BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 
-/-- With no mirror claims, the extra predicate holds at every prefix. -/
-private theorem noMirrors : CarriesThroughRounds (fun _ => True) :=
+/-- **Without mirror claims the side condition is always true.** The constant predicate `True`
+holds at the empty list and stays true at every round challenge, so it meets
+`CarriesThroughRounds` with no exceptional challenge. -/
+theorem noMirrors : CarriesThroughRounds (fun _ => True) :=
   ⟨fun _ _ _ => trivial, fun _ h => (h trivial).elim⟩
 
 /-- A tree for each false input gives soundness when the script preserves the data. -/

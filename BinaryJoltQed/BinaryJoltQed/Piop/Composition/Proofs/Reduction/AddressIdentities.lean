@@ -131,7 +131,8 @@ private theorem crossing_terms (g : Geometry) (view : O.Data → Tables g)
   have occupied : g.ports.occupied family = true := (List.mem_filter.mp hf).2
   let pre : List (HostedClaim O) := []
   let packet := portOutput (shape := shape) g draws pre out
-  have block : blockField g pre.length family (List.ofFn fun j => List.ofFn (out.2.2.2.1 j)) =
+  have block : blockField (firstMember g pre.length family)
+      (List.ofFn fun j => List.ofFn (out.2.2.2.1 j)) =
       fieldValues input.shared (parameters g draws family) (view data family)
         (packet.point family) := by
     have eq := portOutput_fields (shape := shape) g draws pre out family occupied
@@ -149,7 +150,7 @@ private theorem crossing_terms (g : Geometry) (view : O.Data → Tables g)
     (packet.point family) kind hk (unused family)
   unfold packet at terminal
   rw [portOutput_window (shape := shape) g draws pre out family occupied kind] at terminal
-  dsimp only [crossingClaim, MemberKind.shape]
+  dsimp only [crossingClaim, familyClaim, MemberKind.shape]
   rw [portOutput_lane (shape := shape) g draws pre out family occupied, block]
   exact terminal
 

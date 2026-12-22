@@ -124,9 +124,10 @@ def maxAdviceLogWords : ℕ := 22
 `crates/binary-jolt-verifier/src/advice/mod.rs::MIN_LOG_WORDS` -/
 def minAdviceLogWords : ℕ := 5
 
-/-- `NODE_ADVICE_BYTES`, the advice cap of the Node row.
+/-- `NODE_ADVICE_BYTES`, the advice cap of the Node row: $2^{23}$ bytes, or 8 MiB. It differs from
+the advice table limit $2^{\mathrm{maxAdviceLogWords}}$, which counts words.
 `crates/binary-jolt-verifier/src/join/union.rs::NODE_ADVICE_BYTES` -/
-def nodeAdviceBytes : ℕ := 2 ^ 22
+def nodeAdviceBytes : ℕ := 2 ^ 23
 
 /-- `KeccakRecordShape::MAX_RECORDS`, the largest record exponent of a Keccak partition.
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor/keccak.rs::KeccakRecordShape::MAX_RECORDS` -/
@@ -536,6 +537,10 @@ def StatementCaps.max : StatementCaps where
 `crates/binary-jolt-verifier/src/admission/descriptor/production.rs::StatementCaps::NODE` -/
 def StatementCaps.node : StatementCaps :=
   { StatementCaps.max with chunkCountMax := 1, adviceBytesMax := nodeAdviceBytes }
+
+-- keep: the Node row admits an advice region of 8 MiB and rejects the next power of two, 16 MiB.
+example : 8 * 2 ^ 20 ≤ StatementCaps.node.adviceBytesMax ∧
+    ¬ 16 * 2 ^ 20 ≤ StatementCaps.node.adviceBytesMax := by decide
 
 /-- `StatementCaps::check`: every cap is within `StatementCaps::MAX`, and the chunk cap is
 positive. Both scopes have the same chunk ceiling.

@@ -16,7 +16,9 @@ the bound weight $\eta$, and the base mirror and padding weights.
 ## Main definitions
 
 * `FamilyInput`, `Input`: the values the members read from earlier stages.
-* `Parameters`, `Draws`, `parameters`: the late parameters of a family and their draw vector.
+* `Parameters`, `Draws`: the late parameters of a family and the draw vector of the batch.
+* `sliceParameters`, `parameters`: a family's parameters from its own draws, and from the
+  batch's vector.
 * `parameterGroups`: the five challenge groups of a family.
 -/
 
@@ -124,27 +126,36 @@ abbrev Draws (geometry : Geometry) : Type := Fin geometry.drawCount → F128
 def drawOf {geometry : Geometry} (draws : Draws geometry) (index : ℕ) : F128 :=
   if hIndex : index < geometry.drawCount then draws ⟨index, hIndex⟩ else 0
 
-/-- **The parameters of a family** read from the draw vector at the family's offset.
+/-- **The family-local decoder**: the late parameters of a family read from its own draws.
+
+Read `slice index` as the family's draw at position `index`, counted from the family's first
+draw. The positions follow the five groups: the cycle mirror and padding weights, $\mu$ for a
+protected writer, the point $\tau_P$, the weight $\eta$, and the base mirror and padding
+weights. A mirrored digit reads its mirror weight at the chunk start and its padding weight
+just after the chunk. Every port batch decodes a straddle family with this one function.
+
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
-def parameters (geometry : Geometry) (draws : Draws geometry) (family : StraddleFamily) :
+def sliceParameters (geometry : Geometry) (family : StraddleFamily) (slice : ℕ → F128) :
     Parameters geometry family where
-  cycleMirror chunk := drawOf draws (geometry.familyOffset family +
-    chunkStart (geometry.shape family).cycleMirrored chunk.1)
-  cyclePadding chunk := drawOf draws (geometry.familyOffset family +
-    chunkStart (geometry.shape family).cycleMirrored chunk +
+  cycleMirror chunk := slice (chunkStart (geometry.shape family).cycleMirrored chunk.1)
+  cyclePadding chunk := slice (chunkStart (geometry.shape family).cycleMirrored chunk +
     ((geometry.shape family).cycleMirrored chunk).toNat)
   protectionWeight := if geometry.ports.protects family then
-    some (drawOf draws (geometry.familyOffset family + geometry.protectionStart family))
-    else none
-  recordPoint coordinate :=
-    drawOf draws (geometry.familyOffset family + geometry.recordPointStart family + coordinate)
-  boundWeight := drawOf draws (geometry.familyOffset family + geometry.recordPointStart family +
-    geometry.recordBits family)
-  baseMirror chunk := drawOf draws (geometry.familyOffset family + geometry.baseMirrorStart family +
+    some (slice (geometry.protectionStart family)) else none
+  recordPoint coordinate := slice (geometry.recordPointStart family + coordinate)
+  boundWeight := slice (geometry.recordPointStart family + geometry.recordBits family)
+  baseMirror chunk := slice (geometry.baseMirrorStart family +
     chunkStart (geometry.shape family).baseMirrored chunk.1)
-  basePadding chunk := drawOf draws (geometry.familyOffset family +
-    geometry.baseMirrorStart family + chunkStart (geometry.shape family).baseMirrored chunk +
+  basePadding chunk := slice (geometry.baseMirrorStart family +
+    chunkStart (geometry.shape family).baseMirrored chunk +
     ((geometry.shape family).baseMirrored chunk).toNat)
+
+/-- **The parameters of a family** in today's batch: the family-local decoder applied to the
+draw vector from the family's offset on.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
+def parameters (geometry : Geometry) (draws : Draws geometry) (family : StraddleFamily) :
+    Parameters geometry family :=
+  sliceParameters geometry family fun index => drawOf draws (geometry.familyOffset family + index)
 
 /-- **The five challenge groups of a family**, in draw order: the cycle mirror draws, $\mu$, the
 point $\tau_P$, $\eta$, and the base mirror draws.

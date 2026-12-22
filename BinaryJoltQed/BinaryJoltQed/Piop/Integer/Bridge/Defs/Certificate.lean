@@ -89,7 +89,9 @@ def chunkPoint (point : Fin view.logT → F128) (index : Fin certificate.digitCo
   Records.subPoint point (view.pointer.start index) (view.pointer.width index)
 
 /-- The coefficient of a digit value before eliminating zero. A mirror reads the
-bitwise complement in the same equality table. The padding read has zero constant.
+bitwise complement in the same equality table. The padding read has zero constant. The
+complement $2^w - 1 - x$ equals `x ^^^ (2 ^ w - 1)`, as the binary pointer writes it
+(`Piop.Binary.xor_two_pow_sub_one`).
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def valueWeight (point : Fin view.logT → F128) (draws : Fin certificate.mirrorCount → F128)
     (read : Fin certificate.readCount) (index : Fin certificate.digitCount) (value : ℕ) : F128 :=

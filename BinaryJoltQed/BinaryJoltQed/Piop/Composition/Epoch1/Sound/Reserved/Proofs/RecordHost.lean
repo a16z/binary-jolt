@@ -162,7 +162,8 @@ private theorem terms (native : NativePart O shape)
   simp only [crossingMembers, List.mem_flatMap, List.mem_map] at listed
   obtain ⟨family, hf, kind, hk, rfl⟩ := listed
   have occupied : g.ports.occupied family = true := (List.mem_filter.mp hf).2
-  have block : blockField g [r].length family (List.ofFn fun i => List.ofFn (outputs i)) =
+  have block : blockField (firstMember g [r].length family)
+      (List.ofFn fun i => List.ofFn (outputs i)) =
       fieldValues input.shared (parameters g z family) (view d family) (packet.point family) := by
     have eq := portOutput_fields (shape := shape) g z [r] u family occupied
     rw [fields family occupied] at eq
@@ -176,7 +177,7 @@ private theorem terms (native : NativePart O shape)
     (packet.point family) kind hk (unused d family)
   unfold packet at valid
   rw [portOutput_window (shape := shape) g z [r] u family occupied kind] at valid
-  dsimp only [crossingClaim, MemberKind.shape]
+  dsimp only [crossingClaim, familyClaim, MemberKind.shape]
   erw [portOutput_lane (shape := shape) g z [r] u family occupied, block]
   exact valid
 

@@ -95,7 +95,7 @@ private theorem encode (p : Parameters g f) (μ : F128) :
     put (g.recordBits f) (expand p.recordPoint) <|
     put 1 (fun _ => p.boundWeight) b
   refine ⟨v, fun z hd => ?_⟩
-  unfold parameters
+  dsimp only [parameters, sliceParameters]
   congr 1
   · funext i
     have lt : chunkStart (g.shape f).cycleMirrored i.val < g.ports.cycleDrawCount f :=
@@ -108,7 +108,7 @@ private theorem encode (p : Parameters g f) (μ : F128) :
   · funext i
     have lt := padding_lt (g.shape f).cycleMirrored i
     change _ < g.ports.cycleDrawCount f at lt
-    rw [Nat.add_assoc, hd]
+    rw [hd]
     · simp only [v, put_left _ _ lt, cp]
     unfold Geometry.familyDrawCount Geometry.baseMirrorStart
       Geometry.recordPointStart Geometry.protectionStart
@@ -122,13 +122,13 @@ private theorem encode (p : Parameters g f) (μ : F128) :
         omega
     · rfl
   · funext i
-    rw [Nat.add_assoc, hd]
+    rw [hd]
     · simp only [v, Geometry.recordPointStart, Geometry.protectionStart,
         Nat.add_assoc, put_right, put_left _ _ i.isLt]
       simp [expand]
     · unfold Geometry.familyDrawCount Geometry.baseMirrorStart
       omega
-  · rw [Nat.add_assoc, hd]
+  · rw [hd]
     · simp only [v, Geometry.recordPointStart, Geometry.protectionStart,
         Nat.add_assoc, put_right, put_last]
       rfl
@@ -137,7 +137,7 @@ private theorem encode (p : Parameters g f) (μ : F128) :
   · funext i
     have lt : chunkStart (g.shape f).baseMirrored i.val < g.ports.baseDrawCount f :=
       lt_of_le_of_lt (Nat.le_add_right _ _) (padding_lt _ _)
-    rw [Nat.add_assoc, hd]
+    rw [hd]
     · simp only [v, Geometry.baseMirrorStart, Geometry.recordPointStart,
         Geometry.protectionStart, Nat.add_assoc, put_right, bm]
     · unfold Geometry.familyDrawCount
@@ -145,7 +145,7 @@ private theorem encode (p : Parameters g f) (μ : F128) :
   · funext i
     have lt := padding_lt (g.shape f).baseMirrored i
     change _ < g.ports.baseDrawCount f at lt
-    rw [Nat.add_assoc, Nat.add_assoc, hd]
+    rw [hd]
     · simp only [v, Geometry.baseMirrorStart, Geometry.recordPointStart,
         Geometry.protectionStart, Nat.add_assoc, put_right, bp]
     · unfold Geometry.familyDrawCount
@@ -230,14 +230,15 @@ private theorem coordinate (G : Geometry) (i : ℕ) :
     Low 1 (fun z : Draws G => drawOf z i) :=
   Low.draw (n := G.drawCount) i
 
-private theorem weight_low (G : Geometry) (f : StraddleFamily)
+variable {n : ℕ} {s : (Fin n → F128) → ℕ → F128}
+
+private theorem weight_low (G : Geometry) (f : StraddleFamily) (hs : ∀ i, Low 1 fun x => s x i)
     (y : Fin (G.recordBits f) → F128) :
-    Low (G.recordBits f) (fun z : Draws G =>
-      equalityWeight (parameters G z f).recordPoint y) := by
+    Low (G.recordBits f) (fun x =>
+      equalityWeight (sliceParameters G f (s x)).recordPoint y) := by
   unfold equalityWeight Protocol.eq
   refine Low.product fun i => ?_
-  have h : Low 1 (fun z : Draws G => (parameters G z f).recordPoint i) :=
-    coordinate G (G.familyOffset f + G.recordPointStart f + i.val)
+  have h : Low 1 (fun x => (sliceParameters G f (s x)).recordPoint i) := hs _
   exact ((Low.const 1).add h).add (Low.const (y i))
 
 private theorem certified_low {n c : ℕ} {m : Fin c → Bool}
@@ -270,91 +271,91 @@ private theorem certificate_low {n bits : ℕ}
 
 end Certificate
 
-private theorem cycle_low (I : Input G) (T : Tables G) (f : StraddleFamily) :
-    Low 1 (fun z : Draws G => (oneHotMember G f I (parameters G z f)).sum T) := by
+private theorem cycle_low (I : Input G) (T : Tables G) (f : StraddleFamily)
+    (hs : ∀ i, Low 1 fun x => s x i) :
+    Low 1 (fun x => (oneHotMember G f I (sliceParameters G f (s x))).sum T) := by
   simp only [cycle_certificate]
   refine Low.sum _ fun g => ?_
   have h := certificate_low (bits := G.ports.logCycles)
     (T f g).cycleAux (selector G f g) I.shared.link
-    (fun z : Draws G => (parameters G z f).cycleMirror)
-    (fun z : Draws G => (parameters G z f).cyclePadding)
-    (fun i => coordinate G (G.familyOffset f + Reduce.Ports.chunkStart
-      (G.shape f).cycleMirrored i.val))
-    (fun i => coordinate G (G.familyOffset f + Reduce.Ports.chunkStart
-      (G.shape f).cycleMirrored i + ((G.shape f).cycleMirrored i).toNat))
+    (fun x => (sliceParameters G f (s x)).cycleMirror)
+    (fun x => (sliceParameters G f (s x)).cyclePadding)
+    (fun _ => hs _) (fun _ => hs _)
   exact (Low.const (d := 0) _).mul h
 
-private theorem base_low (I : Input G) (T : Tables G) (f : StraddleFamily) :
-    Low (G.recordBits f + 1) (fun z : Draws G =>
-      (portOneHotMember G f I (parameters G z f)).sum T) := by
+private theorem base_low (I : Input G) (T : Tables G) (f : StraddleFamily)
+    (hs : ∀ i, Low 1 fun x => s x i) :
+    Low (G.recordBits f + 1) (fun x =>
+      (portOneHotMember G f I (sliceParameters G f (s x))).sum T) := by
   simp only [base_certificate]
-  refine Low.sum _ fun g => (weight_low G f (vertexPoint g)).mul ?_
+  refine Low.sum _ fun g => (weight_low G f hs (vertexPoint g)).mul ?_
   exact certificate_low (bits := G.ports.logRamWords)
     (T f g).baseAux (selector G f g) I.shared.address
-    (fun z : Draws G => (parameters G z f).baseMirror)
-    (fun z : Draws G => (parameters G z f).basePadding)
-    (fun i => coordinate G (G.familyOffset f + G.baseMirrorStart f +
-      Reduce.Ports.chunkStart (G.shape f).baseMirrored i.val))
-    (fun i => coordinate G (G.familyOffset f + G.baseMirrorStart f +
-      Reduce.Ports.chunkStart (G.shape f).baseMirrored i + ((G.shape f).baseMirrored i).toNat))
+    (fun x => (sliceParameters G f (s x)).baseMirror)
+    (fun x => (sliceParameters G f (s x)).basePadding)
+    (fun _ => hs _) (fun _ => hs _)
 
-private theorem bounds_low (I : Input G) (T : Tables G) (f : StraddleFamily) :
-    Low (G.recordBits f + 1) (fun z : Draws G =>
-      (portBoundsMember G f I (parameters G z f)).sum T) := by
+private theorem bounds_low (I : Input G) (T : Tables G) (f : StraddleFamily)
+    (hs : ∀ i, Low 1 fun x => s x i) :
+    Low (G.recordBits f + 1) (fun x =>
+      (portBoundsMember G f I (sliceParameters G f (s x))).sum T) := by
   simp only [portBounds_sum]
-  have eta : Low 1 (fun z : Draws G => (parameters G z f).boundWeight) :=
-    coordinate G (G.familyOffset f + G.recordPointStart f + G.recordBits f)
+  have eta : Low 1 (fun x => (sliceParameters G f (s x)).boundWeight) := hs _
   rw [Nat.add_comm (G.recordBits f) 1]
   refine Low.sum _ fun g => ?_
-  exact ((eta.mul (weight_low G f (vertexPoint g))).scale _).scale _
+  exact ((eta.mul (weight_low G f hs (vertexPoint g))).scale _).scale _
 
-private theorem store_low (I : Input G) (T : Tables G) :
-    Low 1 (fun z : Draws G =>
-      (portWriteMember G .store I (parameters G z .store)).sum T) ∧
-    Low 1 (fun z : Draws G =>
-      MemberKind.portWrite.target G .store I (parameters G z .store)) := by
-  have μ := coordinate G (G.familyOffset .store + G.protectionStart .store)
+private theorem store_low (I : Input G) (T : Tables G) (hs : ∀ i, Low 1 fun x => s x i) :
+    Low 1 (fun x => (portWriteMember G .store I (sliceParameters G .store (s x))).sum T) ∧
+    Low 1 (fun x => MemberKind.portWrite.target G .store I (sliceParameters G .store (s x))) := by
+  have μ := hs (G.protectionStart .store)
   let claims : StoreWriteClaims := (I.family .store).memory.writeClaims
   simp only [write_affine]
   exact ⟨(Low.const (writeAt I T I.shared.value)).add (μ.scale (writeAt I T I.shared.read)),
     (Low.const claims.written).add (μ.scale claims.protectedShare)⟩
 
-/-- Both sides are evaluated on the full late vector. Only the base
-certificate and bounds multiply a fresh point weight by a coefficient. -/
-theorem member_low (I : Input G) (T : Tables G) (k : MemberKind) (hk : k ∈ kinds f) :
-    Low (G.recordBits f + 1) (fun z : Draws G =>
-      (k.member G f I (parameters G z f)).sum T) ∧
-    Low (G.recordBits f + 1) (fun z : Draws G => k.target G f I (parameters G z f)) := by
+/-- **The degree of a member and its target in the family's own draws.** Read the family's
+parameters with the shared decoder from any slice whose entries are affine in a vector `x`.
+Then the member's cube sum and its target have degree at most $m_P + 1$ in `x`.
+
+Read `s x i` as the family's draw at local position `i`. The premise `hs` asks each such draw
+to be affine, as a coordinate read is. The premise `hk` excludes `PortWrite` for the load.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
+theorem slice_member_low (I : Input G) (T : Tables G) (hs : ∀ i, Low 1 fun x => s x i)
+    (k : MemberKind) (hk : k ∈ kinds f) :
+    Low (G.recordBits f + 1) (fun x => (k.member G f I (sliceParameters G f (s x))).sum T) ∧
+    Low (G.recordBits f + 1) (fun x => k.target G f I (sliceParameters G f (s x))) := by
   cases k with
   | linkWeights =>
     constructor
-    · change Low (G.recordBits f + 1) (fun z : Draws G =>
-        (linkWeightsMember G f I (parameters G z f)).sum T)
+    · change Low (G.recordBits f + 1) (fun x =>
+        (linkWeightsMember G f I (sliceParameters G f (s x))).sum T)
       simp only [linkWeights_sum]
       exact Low.const _
     · simp only [MemberKind.target]
       exact Low.const _
   | linkCount =>
     constructor
-    · change Low (G.recordBits f + 1) (fun z : Draws G =>
-        (linkCountMember G f I (parameters G z f)).sum T)
+    · change Low (G.recordBits f + 1) (fun x =>
+        (linkCountMember G f I (sliceParameters G f (s x))).sum T)
       simp only [linkCount_sum]
       exact Low.const _
     · simp only [MemberKind.target]
       exact Low.const _
   | linkTable =>
     constructor
-    · change Low (G.recordBits f + 1) (fun z : Draws G =>
-        (linkTableMember G f I (parameters G z f)).sum T)
+    · change Low (G.recordBits f + 1) (fun x =>
+        (linkTableMember G f I (sliceParameters G f (s x))).sum T)
       simp only [linkTable_sum]
       exact Low.const _
     · simp only [MemberKind.target]
       exact Low.const _
-  | oneHot => exact ⟨(cycle_low I T f).mono (by omega), Low.const 0⟩
+  | oneHot => exact ⟨(cycle_low I T f hs).mono (by omega), Low.const 0⟩
   | portAccess =>
     constructor
-    · change Low (G.recordBits f + 1) (fun z : Draws G =>
-        (portAccessMember G f I (parameters G z f)).sum T)
+    · change Low (G.recordBits f + 1) (fun x =>
+        (portAccessMember G f I (sliceParameters G f (s x))).sum T)
       simp only [portAccess_sum]
       exact Low.const _
     · simp only [MemberKind.target]
@@ -363,10 +364,19 @@ theorem member_low (I : Input G) (T : Tables G) (k : MemberKind) (hk : k ∈ kin
     cases f with
     | load => simp [kinds] at hk
     | store =>
-      obtain ⟨lhs, rhs⟩ := store_low I T
+      obtain ⟨lhs, rhs⟩ := store_low I T hs
       exact ⟨lhs.mono (by omega), rhs.mono (by omega)⟩
-  | portBounds => exact ⟨bounds_low I T f, Low.const 0⟩
-  | portOneHot => exact ⟨base_low I T f, Low.const 0⟩
+  | portBounds => exact ⟨bounds_low I T f hs, Low.const 0⟩
+  | portOneHot => exact ⟨base_low I T f hs, Low.const 0⟩
+
+/-- Both sides are evaluated on the full late vector. Only the base
+certificate and bounds multiply a fresh point weight by a coefficient. -/
+theorem member_low (I : Input G) (T : Tables G) (k : MemberKind) (hk : k ∈ kinds f) :
+    Low (G.recordBits f + 1) (fun z : Draws G =>
+      (k.member G f I (parameters G z f)).sum T) ∧
+    Low (G.recordBits f + 1) (fun z : Draws G => k.target G f I (parameters G z f)) :=
+  slice_member_low (s := fun z i => drawOf z (G.familyOffset f + i)) I T
+    (fun i => coordinate G (G.familyOffset f + i)) k hk
 
 end Degrees
 

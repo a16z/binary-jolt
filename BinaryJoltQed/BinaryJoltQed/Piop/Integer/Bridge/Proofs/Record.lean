@@ -15,29 +15,33 @@ open MvPolynomial Hosted Verifier.Transcript Interactive
 
 variable {n : ℕ}
 
-/-- Evaluating the live mask gives exactly the mass of the live prefix. -/
-private lemma eval_liveMask (p : Fin n → F128) (live : ℕ) :
+/-- **The live mask evaluates to the live mass**: at any point $p$, the mask's value is the sum of
+$\mathrm{eq}(p, i)$ over the live records $i$. -/
+lemma eval_liveMask (p : Fin n → F128) (live : ℕ) :
     eval p (liveMask n live) = liveMass p live := by
   simp only [liveMask, map_sum, eval_cubeWeightPolynomial, liveMass]
 
-/-- At a Boolean vertex the live mask is the live-record indicator. -/
-private lemma liveMask_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
+/-- **At a Boolean vertex the live mask is the live-record indicator.** The premise
+`live ≤ 2 ^ n` keeps every live record inside the cube. -/
+lemma liveMask_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
     eval (bitVertex i) (liveMask n live) = if i.val < live then 1 else 0 := by
   rw [eval_liveMask, liveMass_eq_sum _ h]
   have hvertex := eval_tableExtension_vertex (fun j : Fin (2 ^ n) =>
     if j.val < live then 1 else 0) i
   simpa only [eval_tableExtension, multilinearAt, mul_ite, mul_one, mul_zero] using hvertex
 
-/-- Each basis polynomial in the live mask has individual degree one or less. -/
-private lemma degreeOf_liveMask {live : ℕ} (h : live ≤ 2 ^ n) (i : Fin n) :
+/-- **The live mask has degree at most one in each variable.** The premise `live ≤ 2 ^ n` keeps
+every basis polynomial an equality polynomial of a vertex. -/
+lemma degreeOf_liveMask {live : ℕ} (h : live ≤ 2 ^ n) (i : Fin n) :
     (liveMask n live).degreeOf i ≤ 1 := by
   refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j hj => ?_)
   have hindex : j < 2 ^ n := (Finset.mem_range.mp hj).trans_le h
   rw [cubeWeightPolynomial_eq (n := n) ⟨j, hindex⟩]
   exact eqPolynomial_degreeOf _ _
 
-/-- Interpolating equality weights in the second argument gives the equality kernel. -/
-private lemma eval_equality_table (x y : Fin n → F128) :
+/-- **Interpolating equality weights gives the equality kernel**: the multilinear extension of
+$i \mapsto \mathrm{eq}(x, i)$, evaluated at $y$, is $\mathrm{eq}(x, y)$. -/
+lemma eval_equality_table (x y : Fin n → F128) :
     eval y (tableExtension (fun i => cubeWeight x i)) = Records.pointEq x y := by
   rw [tableExtension_eq_MLE, Records.pointEq, ← eqTilde_eq_prod x y, eqTilde]
   apply congrArg (eval y)

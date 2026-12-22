@@ -228,7 +228,7 @@ private theorem register_triple (γp : F128) :
       γ 2 * twoPartValue (registerPoint aRam) r₄ (Tables.rdWa config.widths table config.pub) := by
     simp only [twoPartValue, Finset.mul_sum, ← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
-  dsimp only [tripleValue, registersFactors, Matrix.cons_val]
+  dsimp only [tripleValue, registersFactors, registerStateFactors, Matrix.cons_val]
   rw [register_weight, register_opening config aRam r₄ (fun i j =>
         γ 0 * Tables.rs1Ra config.widths table config.pub i j +
         γ 1 * Tables.rs2Ra config.widths table config.pub i j +
@@ -316,7 +316,8 @@ theorem terminal_memberValue (β : Fin 3 → F128) (aRam : Fin config.logKRam �
     simp only [tripleValue, cubeValue_const, mul_zero]
   dsimp only
   rw [dotProduct, Fin.sum_univ_three]
-  simp only [readFactors, memberValue_cons config, portMemberFactors, Matrix.cons_val,
+  simp only [readFactors, memberValue_cons config, portMemberFactors, portStateMemberFactors,
+    registerStateFactors_regVal, Matrix.cons_val,
     show (0 : Fin 3) ≠ 1 by decide, show (2 : Fin 3) ≠ 1 by decide,
     ite_false, ite_true, zero, Finset.sum_const_zero, add_zero]
   rw [register_triple config hooks bits data p r₃ γ aRam r₄ (protectionCoefficient plan draws.2),

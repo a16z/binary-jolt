@@ -8,6 +8,9 @@ The verifier draws the late parameters of the occupied families in key order and
 their members to the record members. The first member of each family sends its fields.
 Every terminal of the family reads that block, and the packet takes the same fields and
 the same suffix of the host point.
+
+`familyClaim` builds the hosted claim of one member. Today's batch and the straddle contracts
+of the general batch both build their claims with it.
 -/
 
 noncomputable section
@@ -50,10 +53,9 @@ def firstMember (geometry : Geometry) (preceding : ℕ) (family : StraddleFamily
   preceding + (((occupiedFamilies geometry.ports).takeWhile (· != family)).map
     fun earlier => (kinds earlier).length).sum
 
-/-- Read a field by its index in the family's single block. -/
-def blockField (geometry : Geometry) (preceding : ℕ) (family : StraddleFamily)
-    (blocks : List (List F128)) (index : ℕ) : F128 :=
-  (blocks.getD (firstMember geometry preceding family) []).getD index 0
+/-- **A field of the block sent by the member at index `first`**, with zero past the end. -/
+def blockField (first : ℕ) (blocks : List (List F128)) (index : ℕ) : F128 :=
+  (blocks.getD first []).getD index 0
 
 /-- Only LinkWeights has a nonempty output vector. Its window includes the lane coordinate. -/
 private def memberFields (geometry : Geometry) (family : StraddleFamily) (input : Input geometry)
@@ -64,34 +66,36 @@ private def memberFields (geometry : Geometry) (family : StraddleFamily) (input 
   · exact fieldOutputs input.shared params (tables family)
   all_goals exact fun _ index => Fin.elim0 index
 
-private theorem listed_degrees (geometry : Geometry) (input : Input geometry)
-    (draws : Draws geometry)
-    (entry : CrossingMember geometry) (listed : entry ∈ crossingMembers geometry input draws)
-    (tables : Tables geometry) (round : Fin (entry.kind.window geometry entry.family)) :
-    (entry.member.raw tables).degreeOf round ≤
-      entry.kind.degrees geometry entry.family round := by
-  simp only [crossingMembers, List.mem_flatMap, List.mem_map] at listed
-  obtain ⟨family, _, kind, _, rfl⟩ := listed
-  exact member_degrees geometry family input (parameters geometry draws family) tables kind round
+/-- **The hosted claim of one member of a straddle family.** Every port batch builds its
+straddle claims with this one constructor.
 
-/-- Host the listed polynomial and target. Each terminal reads its own window and the
-shared block at the lane challenge of LinkWeights.
+The claim sums the member of `kind` at the parameters `params` and has the member's target.
+Only `LinkWeights` sends outputs: the family's fields. Each terminal reads that block at the
+member index `first`. The lane is the host coordinate just before the record suffix.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::family_checks` -/
+def familyClaim (geometry : Geometry) (family : StraddleFamily) (view : O.Data → Tables geometry)
+    (input : Input geometry) (params : Parameters geometry family) (first : ℕ)
+    (kind : MemberKind) : HostedClaim O :=
+  ⟨kind.shape geometry family, {
+    summand data := (kind.member geometry family input params).raw (view data)
+    degreeOf_summand_le data round :=
+      member_degrees geometry family input params (view data) kind round
+    outputs data := memberFields geometry family input params (view data) kind
+    expectedFinalClaim endpoint :=
+      let lane := endpointLane (geometry.recordBits family) endpoint.hostPoint
+      (kind.member geometry family input params).terminal (fieldRead input.shared params lane
+        (blockField first endpoint.memberOutputs)) endpoint.windowPoint },
+    kind.target geometry family input params⟩
+
+/-- **The hosted claim of a listed crossing member** in today's batch: the family's claim at
+today's parameters, reading the block of the family's first member.
 See crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::family_checks. -/
 def crossingClaim (geometry : Geometry) (view : O.Data → Tables geometry)
     (input : Input geometry) (draws : Draws geometry) (preceding : ℕ)
     (entry : {e // e ∈ crossingMembers geometry input draws}) : HostedClaim O :=
-  let family := entry.val.family
-  let params := parameters geometry draws family
-  ⟨entry.val.kind.shape geometry family, {
-    summand data := entry.val.member.raw (view data)
-    degreeOf_summand_le data round :=
-      listed_degrees geometry input draws entry.val entry.property (view data) round
-    outputs data := memberFields geometry family input params (view data) entry.val.kind
-    expectedFinalClaim endpoint :=
-      let lane := endpointLane (geometry.recordBits family) endpoint.hostPoint
-      entry.val.member.terminal (fieldRead input.shared params lane
-        (blockField geometry preceding family endpoint.memberOutputs)) endpoint.windowPoint },
-    entry.val.target⟩
+  familyClaim geometry entry.val.family view input (parameters geometry draws entry.val.family)
+    (firstMember geometry preceding entry.val.family) entry.val.kind
 
 /-- Append the occupied crossing members in the precise order of the parameterized list. -/
 def hostClaims (geometry : Geometry) (view : O.Data → Tables geometry) (input : Input geometry)
@@ -149,7 +153,7 @@ def portOutput (geometry : Geometry) (draws : Draws geometry)
   hostPoint := List.ofFn out.1
   fields family index :=
     if geometry.ports.occupied family then
-      blockField geometry preceding.length family
+      blockField (firstMember geometry preceding.length family)
         (List.ofFn fun i => List.ofFn (out.2.2.2.1 i)) index.val
     else 0
 
@@ -313,8 +317,12 @@ theorem hostClaims_targets (geometry : Geometry) (view : O.Data → Tables geome
       preceding.map HostedClaim.target ++
         (crossingMembers geometry input draws).map CrossingMember.target := by
   rw [hostClaims, List.map_append, List.map_map]
-  exact congrArg (preceding.map HostedClaim.target ++ ·)
-    (List.attach_map_val (l := crossingMembers geometry input draws)
-      (f := CrossingMember.target))
+  refine congrArg (preceding.map HostedClaim.target ++ ·) ?_
+  rw [← List.attach_map_val (l := crossingMembers geometry input draws)
+    (f := CrossingMember.target)]
+  refine List.map_congr_left fun ⟨entry, listed⟩ _ => ?_
+  simp only [crossingMembers, List.mem_flatMap, List.mem_map] at listed
+  obtain ⟨family, _, kind, _, rfl⟩ := listed
+  rfl
 
 end BinaryJoltQed.Piop.Reduce.Ports.Epoch1
