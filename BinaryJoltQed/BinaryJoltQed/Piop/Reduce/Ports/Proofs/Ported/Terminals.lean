@@ -74,12 +74,13 @@ def RecordReadsHonest (first : ℕ) (data : O.Data) (view : HostView descriptor.
 honest. The terminal reads the selector and the masked increment from the family's endpoint,
 as the write member does. -/
 theorem incrementMember_terminal (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
-    (cubic : ∀ round, 3 ≤ degrees round) (first : ℕ) (statement : S) (data : O.Data)
+    (positive : ∀ round, 0 < degrees round) (fits : descriptor.IncrementFits degrees)
+    (first : ℕ) (statement : S) (data : O.Data)
     (view : HostView (descriptor.laneBits + descriptor.recordBits) 0)
     (honest : descriptor.GridReadsHonest first data view) :
-    (descriptor.incrementMember degrees cubic first statement).expectedFinalClaim view =
+    (descriptor.incrementMember degrees positive fits first statement).expectedFinalClaim view =
       eval view.windowPoint
-        ((descriptor.incrementMember degrees cubic first statement).summand data) := by
+        ((descriptor.incrementMember degrees positive fits first statement).summand data) := by
   change (∑ f, ∑ π, if descriptor.routes f π then
       descriptor.selectorValue (PortedEnd.ofView first view) f *
         descriptor.wordValue (PortedEnd.ofView first view) f π *

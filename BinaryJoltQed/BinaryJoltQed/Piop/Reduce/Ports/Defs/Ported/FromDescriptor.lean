@@ -17,7 +17,7 @@ exactly when it has an output view. Every Xkeccak and Xbigint instruction has a 
 every ported family writes and has a residual, and this file always includes both.
 
 The descriptor's degree laws are the premises: each member's round degrees are positive and fit
-its summand. The write degrees are at least three, as the increment summand needs.
+its summand. The write degrees also fit the increment summand, which shares the write rounds.
 
 ## Main definitions
 
@@ -41,16 +41,18 @@ variable {O : OracleBundle} {S : Type}
 namespace PortedDescriptor
 
 /-- **The degree laws of a descriptor's members**: every round degree is positive and fits the
-member's summand. The write degrees are at least three, for the increment summand. -/
+member's summand. The write degrees also fit the increment summand that $\mu'$ multiplies. -/
 structure DegreeLaws (descriptor : PortedDescriptor O S) : Prop where
   /-- The access degrees are positive. -/
   accessPositive : ∀ round, 0 < descriptor.accessDegrees round
   /-- The access summand fits the access degrees. -/
   accessFits : descriptor.AccessFits
-  /-- The write degrees are at least three. -/
-  writeCubic : ∀ round, 3 ≤ descriptor.writeDegrees round
+  /-- The write degrees are positive. -/
+  writePositive : ∀ round, 0 < descriptor.writeDegrees round
   /-- The write summand fits the write degrees. -/
   writeFits : descriptor.WriteFits
+  /-- The increment summand fits the write degrees. -/
+  incrementFits : descriptor.IncrementFits descriptor.writeDegrees
   /-- The bounds degrees are positive. -/
   boundsPositive : ∀ round, 0 < descriptor.boundsDegrees round
   /-- The bounds summand fits the bounds degrees. -/
@@ -59,14 +61,6 @@ structure DegreeLaws (descriptor : PortedDescriptor O S) : Prop where
   oneHotPositive : ∀ round, 0 < descriptor.oneHotDegrees round
   /-- The one-hot summand fits the one-hot degrees. -/
   oneHotFits : descriptor.OneHotFits
-
-variable {descriptor : PortedDescriptor O S}
-
-/-- The write degrees are positive, since they are at least three. -/
-theorem DegreeLaws.writePositive (laws : descriptor.DegreeLaws) (round) :
-    0 < descriptor.writeDegrees round := by
-  have := laws.writeCubic round
-  omega
 
 end PortedDescriptor
 
@@ -124,7 +118,8 @@ def PortedFamily.ofDescriptor (descriptor : PortedDescriptor O S)
   writeTarget statement slice := descriptor.writeTarget statement slice
   incrementSummand := descriptor.incrementSummand
   increment statement first :=
-    descriptor.incrementMember descriptor.writeDegrees laws.writeCubic first statement
+    descriptor.incrementMember descriptor.writeDegrees laws.writePositive laws.incrementFits first
+      statement
   increment_summand _ _ := rfl
   residual := descriptor.residualClaim
   afterShapes := [⟨_, descriptor.boundsDegrees, laws.boundsPositive, 0, false⟩,

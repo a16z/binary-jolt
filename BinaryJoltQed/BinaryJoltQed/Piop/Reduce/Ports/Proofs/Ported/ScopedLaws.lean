@@ -4,15 +4,12 @@ import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
 /-!
 # The degree laws of a descriptor with scopes, and what the ledger charges
 
-A descriptor whose degrees are the scoped ones (`PortedScopes.DegreesAgree`) satisfies the fit
+A descriptor whose degrees are the scoped ones (`PortedScopes.DegreesAgree`) satisfies all the
 laws of `PortedDescriptor.DegreeLaws`: each summand fits its degrees, and every degree is
-positive. One law needs more than the scopes. `DegreeLaws.writeCubic` asks for write degree at
-least three in every round, for the residual summand. Rust's residual term has three factors in
-scope in a record bit, but only two in a lane bit: the selector ignores the lanes. So in a lane
-bit the scoped write degree is three only when some head product has two factors in scope there.
-`degreeLaws` takes that as a premise. The residual summand itself fits the scoped write degrees in
-every round (`PortedScopes.degreeOf_incrementSummand_le`), so the premise is an artifact of
-`writeCubic`, not of the protocol.
+positive. The residual summand that $\mu'$ multiplies fits the scoped write degrees too
+(`PortedScopes.degreeOf_incrementSummand_le`). Its term has three factors in scope in a record bit
+but only two in a lane bit, since the selector ignores the lanes. Rust charges it so, and so does
+the law.
 
 ## The ledger
 
@@ -56,31 +53,28 @@ theorem three_le_writeDegrees {f : Fin descriptor.flavours} {π : Fin descriptor
 
 /-- **The degree laws of a descriptor whose degrees are the scoped ones.**
 
-Read `agree` as "the descriptor's degrees are Rust's scoped degrees". The premise `routed` says
-some port has an output view; every ported family has one (`keccakCall_writes`,
-`bigintCall_writes`). The premise `laneCubic` gives write degree three in each lane bit, which
-`DegreeLaws.writeCubic` asks for and Rust need not give.
+Read `agree` as "the descriptor's degrees are Rust's scoped degrees". It is the only premise, and
+it is real: Rust computes each member's round degrees from the factors' scopes.
+Positivity holds since every scoped degree is at least one. Each fit law, the residual summand's
+included, is a bound of a summand's degree by its scoped degree.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
-theorem degreeLaws (agree : scopes.DegreesAgree) (routed : ∃ f π, descriptor.routes f π)
-    (laneCubic : ∀ round : Fin (descriptor.laneBits + descriptor.recordBits),
-      (round : ℕ) < descriptor.laneBits → 3 ≤ scopes.writeDegrees round) :
-    descriptor.DegreeLaws where
+theorem degreeLaws (agree : scopes.DegreesAgree) : descriptor.DegreeLaws where
   accessPositive round := by
     rw [agree.access]
     exact one_le_scopedDegree _ _ _
   accessFits statement data round := by
     rw [agree.access]
     exact scopes.degreeOf_access_le statement data round
-  writeCubic round := by
+  writePositive round := by
     rw [agree.write]
-    by_cases lane : (round : ℕ) < descriptor.laneBits
-    · exact laneCubic round lane
-    · obtain ⟨f, π, h⟩ := routed
-      exact scopes.three_le_writeDegrees h round (Nat.le_of_not_lt lane)
+    exact one_le_scopedDegree _ _ _
   writeFits slice data round := by
     rw [agree.write]
     exact scopes.degreeOf_write_le slice data round
+  incrementFits statement data round := by
+    rw [agree.write]
+    exact scopes.degreeOf_incrementSummand_le statement data round
   boundsPositive round := by
     rw [agree.bounds]
     exact one_le_scopedDegree _ _ _

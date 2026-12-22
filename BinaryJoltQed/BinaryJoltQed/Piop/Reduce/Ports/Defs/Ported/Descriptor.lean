@@ -23,6 +23,7 @@ one product of three table extensions per term, over the lane bits then the reco
 * `PortedDescriptor`: the flavours, ports, word counts, selectors, increments and pushed weights.
 * `PortedDescriptor.incrementSummand`, `PortedDescriptor.incrementMember`: the summand that
   $\mu'$ multiplies, as a hosted member.
+* `PortedDescriptor.IncrementFits`: the law that the increment summand fits given round degrees.
 -/
 
 noncomputable section
@@ -277,21 +278,34 @@ theorem degreeOf_incrementSummand_le (statement : S) (data : O.Data)
     (degreeOf_sum_le _ _ _).trans <| Finset.sup_le fun π _ =>
       descriptor.degreeOf_incrementTerm_le statement data f π round
 
+/-- **The increment summand fits the round degrees `degrees`**: for every statement and oracle
+data, its degree in each variable is at most that round's degree.
+
+Rust computes the write member's round degrees from the scopes of each product's factors. A
+lane round has degree two unless some head has two factors in scope there. The bound three of
+`degreeOf_incrementSummand_le` holds always but can exceed Rust's degree, so this law is weaker.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+def IncrementFits (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ) : Prop :=
+  ∀ statement data round,
+    (descriptor.incrementSummand statement data).degreeOf round ≤ degrees round
+
 /-- **The increment summand as a hosted member**, for a write member whose round degrees are
-all at least three. Its terminal multiplies the selector and masked increment that it reads
-from the family's endpoint by the output weight, which the verifier evaluates itself.
+positive and fit the increment summand. Its terminal multiplies the selector and masked
+increment that it reads from the family's endpoint by the output weight, which the verifier
+evaluates itself.
 
 Read `degrees` as the round degrees of the write member, and `first` as the index of the
-family's first member, whose endpoint fields every member reads. The premise `cubic` is needed
-since each term is a product of three multilinear columns.
+family's first member, whose endpoint fields every member reads. The host needs positive round
+degrees (`positive`) and a degree bound for every round (`fits`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
 def incrementMember (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
-    (cubic : ∀ round, 3 ≤ degrees round) (first : ℕ) (statement : S) :
-    HostedMember O (descriptor.gridShape degrees fun round => by have := cubic round; omega) where
+    (positive : ∀ round, 0 < degrees round) (fits : descriptor.IncrementFits degrees)
+    (first : ℕ) (statement : S) :
+    HostedMember O (descriptor.gridShape degrees positive) where
   summand := descriptor.incrementSummand statement
-  degreeOf_summand_le data round :=
-    (descriptor.degreeOf_incrementSummand_le statement data round).trans (cubic round)
+  degreeOf_summand_le data round := fits statement data round
   outputs _ _ := Fin.elim0
   expectedFinalClaim view := ∑ f, ∑ π, if descriptor.routes f π then
     descriptor.selectorValue (PortedEnd.ofView first view) f *

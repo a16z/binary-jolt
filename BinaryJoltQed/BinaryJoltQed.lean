@@ -1571,6 +1571,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Bigint
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.BigintResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.HeadPaths
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
