@@ -109,7 +109,7 @@ theorem reading_vector :
 
 /-- **The integer equations move from the packed bits to the reading.** The reading has the
 packed layout and reads the packed logical vector.
-`crates/binary-jolt-verifier/src/bitz/front.rs::BitzFront::verify` -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem reading_arithmetic (layout : w.layout = plan.layout)
     (equations : IntegerEquationsHold (packedPlan packing).system
       ((packedPlan packing).witnessBits (read data))) :
@@ -194,8 +194,9 @@ variable {s : Spec.Epoch1.Shape} (on : s.placement.integer ≠ none) (π : ℕ �
     (i : Spec.Epoch1.Instance s)
     (sheets : s.Sheets)
 
-/-- **A reading of the reader's sheets meets the premises of `reading_record`.** The chunks
-of its trace are one-hot, and its advice words are the packed advice words.
+/-- **One-hot chunks select the position and bytecode row.** An agreeing reading supplies the
+packed advice words. These are three premises of `reading_record`. The caller still supplies
+the pointer digits and the class membership.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem reader_premises (chunks : ChunksHold i sheets) (r : ReaderReading on π i sheets) :
     let k := PublicVerifier.input on i
@@ -223,7 +224,7 @@ variable {π} {i} {sheets}
 
 /-- **The packed integer equations give the integer equations of a reading.** The premises
 are the one-hot chunks, the pointer digits and class membership.
-`crates/binary-jolt-verifier/src/bitz/front.rs::BitzFront::verify` -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on π i sheets)
     (pointers : r.1.Pointers) (member : r.1.Membership)
     (equations : let k := PublicVerifier.input on i

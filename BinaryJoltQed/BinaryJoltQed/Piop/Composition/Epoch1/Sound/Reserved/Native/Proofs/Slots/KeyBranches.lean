@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberWindow
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Window
 
 /-!
 # The branches of the reserved key callback
@@ -30,7 +30,7 @@ open Router.Slots (Checked)
 open Router.Slots.Virtual (VirtualOutput)
 open PathBudget (atNode)
 open private ReservedExtraction.MemberWindow.priced from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberWindow
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Window
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows

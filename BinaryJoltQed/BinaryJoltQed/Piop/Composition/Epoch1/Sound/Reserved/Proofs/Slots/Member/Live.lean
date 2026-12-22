@@ -1,6 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberFields
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Fields
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.PreparedJoin
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 

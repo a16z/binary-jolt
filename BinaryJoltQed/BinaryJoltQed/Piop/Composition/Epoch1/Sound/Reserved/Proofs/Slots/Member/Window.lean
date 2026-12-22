@@ -1,12 +1,12 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberBadCycle
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberDigits
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberLive
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberLoad
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.BadCycle
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Digits
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Live
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Load
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.KeyMismatch
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberRam
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberRead
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberResume
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Ram
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Read
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Resume
 
 /-!
 # The reserved slot callback at the reader's prices

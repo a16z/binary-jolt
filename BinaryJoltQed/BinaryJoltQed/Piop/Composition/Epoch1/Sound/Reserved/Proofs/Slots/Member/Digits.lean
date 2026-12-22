@@ -1,7 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.EpochReadChecked
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Mirror
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberBadCycle
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.BadCycle
 
 /-!
 # Address digits on the reserved cycle path

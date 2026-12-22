@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberBadCycle
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.BadCycle
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured

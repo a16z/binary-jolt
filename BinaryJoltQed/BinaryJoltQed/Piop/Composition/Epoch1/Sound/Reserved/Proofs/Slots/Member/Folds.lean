@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberCycle
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Cycle
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoveredCycles
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
