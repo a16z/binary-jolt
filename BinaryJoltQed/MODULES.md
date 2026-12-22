@@ -1569,6 +1569,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean) | The geometry of a ported family from its pointer layouts | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Layouts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Layouts.lean) | The pointer layouts of a ported family: digits, heads and carries | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean) | The link members of a ported family | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean) | The `LinkWeights` member of an Xbigint class | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Scopes.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Scopes.lean) | The scopes of a ported family's columns and its round degrees | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
@@ -1626,6 +1627,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean) | The native terms of the port batch's host agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean) | The terms of a port batch with two ported families agree | hand-written |

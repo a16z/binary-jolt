@@ -123,11 +123,15 @@ placed sheets. The premises are those of `termsAgree_of_two_ported`, less the ta
 theorem termsAgree_of_two_ported_placed {firstDescriptor secondDescriptor : PortedDescriptor O S}
     (firstLaws : firstDescriptor.DegreeLaws) (secondLaws : secondDescriptor.DegreeLaws)
     (firstOpens : firstDescriptor.FieldsOpenColumns)
-    (secondOpens : secondDescriptor.FieldsOpenColumns) {first second : PortId}
+    (secondOpens : secondDescriptor.FieldsOpenColumns)
+    {firstLinks secondLinks : List (LinkMember O S)}
+    (firstReads : firstDescriptor.LinksReadFields firstLinks)
+    (secondReads : secondDescriptor.LinksReadFields secondLinks) {first second : PortId}
     (firstListed : first ∈ ids) (secondListed : second ∈ ids) (distinct : second ≠ first)
-    (firstNamed : contracts first = (PortedFamily.ofDescriptor firstDescriptor firstLaws).contract)
-    (secondNamed :
-      contracts second = (PortedFamily.ofDescriptor secondDescriptor secondLaws).contract)
+    (firstNamed : contracts first =
+      ((PortedFamily.ofDescriptor firstDescriptor firstLaws).withLinks firstLinks).contract)
+    (secondNamed : contracts second =
+      ((PortedFamily.ofDescriptor secondDescriptor secondLaws).withLinks secondLinks).contract)
     (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (crossing : ∀ id ∈ ids, id ≠ first → id ≠ second →
@@ -137,7 +141,7 @@ theorem termsAgree_of_two_ported_placed {firstDescriptor secondDescriptor : Port
     (draws : Draws contracts ids) :
     Hosted.TermsAgree native (membersAt contracts ids preceding statement draws) :=
   termsAgree_of_two_ported contracts ids native preceding statement firstLaws secondLaws
-    firstOpens secondOpens firstListed secondListed distinct firstNamed secondNamed _ _ input
-    crossing (placedView_unused frame bits) nativeAgree early draws
+    firstOpens secondOpens firstReads secondReads firstListed secondListed distinct firstNamed
+    secondNamed _ _ input crossing (placedView_unused frame bits) nativeAgree early draws
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

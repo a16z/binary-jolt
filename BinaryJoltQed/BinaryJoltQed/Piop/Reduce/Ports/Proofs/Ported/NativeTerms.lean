@@ -69,11 +69,15 @@ theorem termsAgree_of_bytecode_host (trace : bundle.Data → BitTable admitted)
     {firstDescriptor secondDescriptor : PortedDescriptor bundle S}
     (firstLaws : firstDescriptor.DegreeLaws) (secondLaws : secondDescriptor.DegreeLaws)
     (firstOpens : firstDescriptor.FieldsOpenColumns)
-    (secondOpens : secondDescriptor.FieldsOpenColumns) {first second : PortId}
+    (secondOpens : secondDescriptor.FieldsOpenColumns)
+    {firstLinks secondLinks : List (LinkMember bundle S)}
+    (firstReads : firstDescriptor.LinksReadFields firstLinks)
+    (secondReads : secondDescriptor.LinksReadFields secondLinks) {first second : PortId}
     (firstListed : first ∈ ids) (secondListed : second ∈ ids) (distinct : second ≠ first)
-    (firstNamed : contracts first = (PortedFamily.ofDescriptor firstDescriptor firstLaws).contract)
-    (secondNamed :
-      contracts second = (PortedFamily.ofDescriptor secondDescriptor secondLaws).contract)
+    (firstNamed : contracts first =
+      ((PortedFamily.ofDescriptor firstDescriptor firstLaws).withLinks firstLinks).contract)
+    (secondNamed : contracts second =
+      ((PortedFamily.ofDescriptor secondDescriptor secondLaws).withLinks secondLinks).contract)
     (frame : PlacedHeader) (bits : bundle.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (crossing : ∀ id ∈ ids, id ≠ first → id ≠ second →
@@ -82,8 +86,9 @@ theorem termsAgree_of_bytecode_host (trace : bundle.Data → BitTable admitted)
     Hosted.TermsAgree (bytecodeNative (bundle := bundle) trace native occupancy points coefficients)
       (membersAt contracts ids preceding statement draws) :=
   termsAgree_of_two_ported_placed contracts ids _ preceding statement firstLaws secondLaws
-    firstOpens secondOpens firstListed secondListed distinct firstNamed secondNamed frame bits
-    input crossing (bytecode_nativeTermsAgree trace native occupancy points coefficients)
+    firstOpens secondOpens firstReads secondReads firstListed secondListed distinct firstNamed
+    secondNamed frame bits input crossing
+    (bytecode_nativeTermsAgree trace native occupancy points coefficients)
     (precedingTermsAgree_of_own contracts ids _ preceding statement laws) draws
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

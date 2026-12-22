@@ -123,7 +123,8 @@ variable (descriptor)
 first member holds the access member's honest fields, every link claim is its summand there.
 
 How to read it. The premises match those of `ofDescriptor_claims_agree`. `fits` says the host's
-point covers the family's window. `block` says the block at `first` holds the honest fields.
+point covers the family's window. `block` says the block at `first` holds the honest fields, at
+some mirror draws `mirror`. The law holds for every `mirror`, since a link member reads no draw.
 
 Rust indexes a link member's openings into the family's one endpoint, so its terminal reads
 those fields. The Keccak and Xbigint link developments prove this law for their members.
@@ -131,10 +132,10 @@ those fields. The Keccak and Xbigint link developments prove this law for their 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
 `FamilyPlan::index_openings`) -/
 def LinksReadFields (links : List (LinkMember O S)) : Prop :=
-  ∀ (statement : S) (first : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128),
-    descriptor.laneBits + descriptor.recordBits ≤ n →
+  ∀ (statement : S) (first : ℕ) (data : O.Data) (mirror : Fin descriptor.mirrorDraws → F128)
+    {n : ℕ} (point : Fin n → F128), descriptor.laneBits + descriptor.recordBits ≤ n →
     ∀ (nativeValues : List F128) (blocks : List (List F128)),
-      blocks.getD first [] = List.ofFn (descriptor.fieldValues data
+      blocks.getD first [] = List.ofFn (descriptor.fieldValues data mirror
         (tailPoint (descriptor.laneBits + descriptor.recordBits) point)) →
       ∀ link ∈ links, ClaimTermAgrees data point nativeValues blocks (link.claim statement first)
 
@@ -154,6 +155,7 @@ theorem withLinks_claims_agree (laws : descriptor.DegreeLaws)
     (fits : descriptor.laneBits + descriptor.recordBits ≤ n) (nativeValues : List F128)
     (blocks : List (List F128))
     (block : blocks.getD first [] = List.ofFn (descriptor.fieldValues data
+      (descriptor.mirrorCoefficients ((PortedFamily.ofDescriptor descriptor laws).clear slice))
       (tailPoint (descriptor.laneBits + descriptor.recordBits) point))) :
     ∀ c ∈ ((PortedFamily.ofDescriptor descriptor laws).withLinks links).claims statement slice
       first, ClaimTermAgrees data point nativeValues blocks c := by
@@ -165,7 +167,7 @@ theorem withLinks_claims_agree (laws : descriptor.DegreeLaws)
   · exact ofDescriptor_claims_agree laws opens statement slice first data point fits nativeValues
       blocks block c own
   · obtain ⟨member, mem, rfl⟩ := List.mem_map.1 link
-    exact reads statement first data point fits nativeValues blocks block member mem
+    exact reads statement first data _ point fits nativeValues blocks block member mem
 
 end PortedDescriptor
 

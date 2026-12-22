@@ -47,7 +47,8 @@ admitted capacity. Its flavours are those of a key's port plan, `keccakKeyCalls`
 on a padded table.
 
 Why each premise is there:
-* `laws`, `listed`, `named`, `others`, `agree`, `finish`: as in `keccak_checked_residual`.
+* `laws`, `listed`, `address`, `named`, `others`, `agree`, `finish`: as in
+  `keccak_checked_residual`. The contract lists the record members, then `LinkAddr`.
 * `exclusive`: at most one flag per row, which the link's `GroupFlags` member checks.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
@@ -63,10 +64,11 @@ theorem keccakCorner_checked_residual {keccak : KeccakShape} {entries : RecordEn
       geometry).DegreeLaws)
     (statement : S) (data : O.Data)
     (listed : PortId.keccak (partitionSponge (cornerPartition keccak c)) ∈ ids)
+    (address : LinkMember O S)
     (named : contracts (.keccak (partitionSponge (cornerPartition keccak c))) =
-      (PortedFamily.ofDescriptor (keccakDescriptor (partitionSponge (cornerPartition keccak c))
+      ((PortedFamily.ofDescriptor (keccakDescriptor (partitionSponge (cornerPartition keccak c))
         keccakKeyCalls (cornerCapacity keccak entries c) (fun data => cornerPortTable (corner data) c) p
-        endpoints geometry) laws).contract)
+        endpoints geometry) laws).withLinks (keccakLinks address)).contract)
     {post : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ General.portShapes contracts ids) →
         O.Data → Prop}
@@ -91,10 +93,11 @@ theorem keccakCorner_checked_residual {keccak : KeccakShape} {entries : RecordEn
     by_cases h : id = .keccak (partitionSponge (cornerPartition keccak c))
     · subst h
       rw [named]
-      exact PortedDescriptor.ofDescriptor_contract_lawful _ laws
+      exact PortedDescriptor.withLinks_contract_lawful laws _
     · exact others id hid h
   exact (portProtocol_checked_residual_of_lawful contracts ids native preceding nativeTargets
-      (PortedFamily.ofDescriptor _ laws) statement data _ listed named lawful agree finish).weaken
+      ((PortedFamily.ofDescriptor _ laws).withLinks _) statement data _ listed named lawful agree
+      finish).weaken
     (fun h => h.trans (cubeSum_keccakIncrement_of_idle _ keccakKeyCalls _ _ p endpoints geometry
       statement data (cornerPortTable_fits (corner data) c) fun record hr =>
         keccakCalledOrIdle_of_flags (exclusive record hr) (keccakFlagsCalled_keyCalls record)))

@@ -11,7 +11,7 @@ A family's claims agree in the batch (`FamilyTermsAgree`) when each is its summa
 with the honest blocks of the whole batch. Two kinds of family meet it:
 * a crossing family, from the law that its tables leave the ranks past capacity unused
   (`crossing_familyTermsAgree`);
-* a ported family, from its descriptor's reader law (`ported_familyTermsAgree`).
+* a ported family, from its descriptor's reader laws (`ported_familyTermsAgree`).
 
 In both cases the family's terminals read the block of its first member. The batch places the
 family's first claim there (`portClaims_firstMember`), so that block holds its honest fields.
@@ -25,7 +25,7 @@ family's first claim there (`portClaims_firstMember`), so that block holds its h
 
 * `othersTermsAgree_of_families`: `OthersTermsAgree` from each family's agreement.
 * `crossing_familyTermsAgree`: a crossing family's claims agree.
-* `ported_familyTermsAgree`: a ported family's claims agree, from its reader law.
+* `ported_familyTermsAgree`: a ported family's claims agree, from its reader laws.
 * `othersTermsAgree_of_crossing`: `OthersTermsAgree` when every other family is crossing.
 -/
 
@@ -149,19 +149,22 @@ theorem crossing_familyTermsAgree (geometry : Geometry) (family : StraddleFamily
   exact crossing_claims_agree geometry family view input statement slice _ data point fits
     (unused data) _ _ block c own
 
-/-- **A ported family's claims agree in the batch, from its reader law.** Family `id` is the
-ported family of `descriptor`.
+/-- **A ported family's claims agree in the batch, from its reader laws.** Family `id` is the
+ported family of `descriptor`, followed by its link members `links`.
 
 Why each premise is there:
-* `listed`, `named`: the batch runs the ported family under its name.
+* `listed`, `named`: the batch runs the ported family, with its link members, under its name.
 * `opens`: the readers find each column's value in the family's honest fields.
+* `reads`: each link member's terminal agrees on those honest fields.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
 (`with_port_members`) -/
 theorem ported_familyTermsAgree {descriptor : PortedDescriptor O S}
-    (laws : descriptor.DegreeLaws) (opens : descriptor.FieldsOpenColumns) {id : PortId}
+    (laws : descriptor.DegreeLaws) (opens : descriptor.FieldsOpenColumns)
+    {links : List (LinkMember O S)} (reads : descriptor.LinksReadFields links) {id : PortId}
     (listed : id ∈ ids)
-    (named : contracts id = (PortedFamily.ofDescriptor descriptor laws).contract) :
+    (named :
+      contracts id = ((PortedFamily.ofDescriptor descriptor laws).withLinks links).contract) :
     FamilyTermsAgree contracts ids native preceding statement id := by
   intro draws data point c own
   obtain ⟨slice, same⟩ := claims_of_named named statement
@@ -174,7 +177,7 @@ theorem ported_familyTermsAgree {descriptor : PortedDescriptor O S}
   have fits := window_le_of_mem contracts ids (shape := shape) preceding statement
     (drawOf contracts ids draws) (List.mem_iff_getElem?.mpr ⟨_,
       portClaims_firstMember contracts ids statement _ preceding listed head⟩)
-  refine PortedDescriptor.ofDescriptor_claims_agree laws opens statement slice _ data point fits
+  refine PortedDescriptor.withLinks_claims_agree laws opens reads statement slice _ data point fits
     _ _ ?_ c own
   exact (honestBlocks_firstMember contracts ids preceding statement _ listed head data point)
 
