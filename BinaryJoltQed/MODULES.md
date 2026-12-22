@@ -184,7 +184,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/StoredRecords.lean`](BinaryJoltQed/Piop/Binary/Defs/StoredRecords.lean) | The record reduction of a stored pointer | hand-written |
 | [`Piop/Binary/Defs/SuccinctWeight.lean`](BinaryJoltQed/Piop/Binary/Defs/SuccinctWeight.lean) | The succinct evaluation of the gather weights | hand-written |
 | [`Piop/Binary/Defs/Typed.lean`](BinaryJoltQed/Piop/Binary/Defs/Typed.lean) | Typed records in the binary view | hand-written |
+| [`Piop/Binary/Defs/WordClaim.lean`](BinaryJoltQed/Piop/Binary/Defs/WordClaim.lean) | The Xgf128 word read of a stored record table | hand-written |
 | [`Piop/Binary/Proofs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Proofs/Canonical.lean) | The canonical record reduction: agreement, completeness and soundness | hand-written |
+| [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
 | [`Piop/Binary/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Proofs/Certificate.lean) | Soundness of the mirror certificate | hand-written |
 | [`Piop/Binary/Proofs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedPointer.lean) | The committed pointer: its cells and the public suffix | hand-written |
 | [`Piop/Binary/Proofs/Component.lean`](BinaryJoltQed/Piop/Binary/Proofs/Component.lean) | Soundness of the composed binary component | hand-written |
@@ -209,6 +211,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/StoredRecords.lean`](BinaryJoltQed/Piop/Binary/Proofs/StoredRecords.lean) | The record reduction of a stored pointer: its reads are the verifier's tensor claims | hand-written |
 | [`Piop/Binary/Proofs/SuccinctWeight.lean`](BinaryJoltQed/Piop/Binary/Proofs/SuccinctWeight.lean) | The succinct gather weight is the multilinear extension | hand-written |
 | [`Piop/Binary/Proofs/Typed.lean`](BinaryJoltQed/Piop/Binary/Proofs/Typed.lean) | The binary view on typed records | hand-written |
+| [`Piop/Binary/Proofs/WordClaim.lean`](BinaryJoltQed/Piop/Binary/Proofs/WordClaim.lean) | The word read of a stored record table is Rust's word claim | hand-written |
 | [`Piop/Binary/Proofs/ZbcComponent.lean`](BinaryJoltQed/Piop/Binary/Proofs/ZbcComponent.lean) | The binary component for the Zbc product | hand-written |
 | [`Piop/Chains/Defs.lean`](BinaryJoltQed/Piop/Chains/Defs.lean) | End-aligned chains of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |

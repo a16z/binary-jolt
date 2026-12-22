@@ -3,7 +3,6 @@ import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Cube
 import BinaryJoltQed.Spec.Full.Proofs.Placement
 import BinaryJoltQed.Spec.Full.Proofs.Placement.Epoch1
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # The committed pointer: its cells and the public suffix
@@ -31,8 +30,6 @@ Rust's public suffix correction $S \cdot W$.
 -/
 
 namespace BinaryJoltQed.Full.Epoch1
-
-open private locateCell from BinaryJoltQed.Spec.Full.Proofs.Placement.Epoch1
 
 /-- **A cell lookup succeeds, and the cell lies inside its rectangle**, on rectangles of the
 segment sizes.
@@ -92,19 +89,19 @@ column `column` at rank `record` succeeds. It returns local index `x` of one of 
 below the rectangle's cell count. So the cell lies inside that rectangle.
 
 Why the premises: `hAux` and `hShape` say the rectangles have the sizes of the family's
-segments, as admission requires. `hGroup` says group 1 is the auxiliary group. `hcolumn` bounds
-the column by the group width, as every digit column is.
+segments, as admission requires. `hcolumn` bounds the column by the auxiliary width, as every
+digit column is. Group 1 is the auxiliary group for both kinds, so no premise names it.
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:456`
 (`BinaryRecordShape::segment_exponents`) -/
 theorem exists_cell_inside_of_lt_capacity {k column record : ℕ} (hAux : pointer.aux = 2 ^ k)
     (hShape : pointer.rects.map Full.Rect.logCells = pointer.family.segments pointer.aux)
-    (hGroup : (pointer.family.groupWidths pointer.aux)[1]? = some pointer.aux)
     (hcolumn : column < pointer.aux) (hrecord : record < pointer.family.capacity) :
     ∃ rect ∈ pointer.rects.drop (Full.capacityRanges pointer.family.capacity).length,
       ∃ x < 2 ^ rect.logCells,
         pointer.family.cell pointer.aux pointer.rects 1 column record = some (rect.cell x) := by
-  rw [hAux] at hShape hGroup hcolumn ⊢
-  simpa only [one_mul] using pointer.family.exists_cell_inside hShape hGroup hcolumn hrecord
+  rw [hAux] at hShape hcolumn ⊢
+  simpa only [one_mul] using
+    pointer.family.exists_cell_inside hShape (group := 1) rfl hcolumn hrecord
 
 /-- **Below the capacity, a stored indicator is its committed bit.** -/
 theorem stored_of_lt_capacity (data : O.Data) {record : ℕ}

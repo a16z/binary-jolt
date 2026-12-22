@@ -196,7 +196,9 @@ import BinaryJoltQed.Piop.Binary.Defs.SpanScales
 import BinaryJoltQed.Piop.Binary.Defs.StoredRecords
 import BinaryJoltQed.Piop.Binary.Defs.SuccinctWeight
 import BinaryJoltQed.Piop.Binary.Defs.Typed
+import BinaryJoltQed.Piop.Binary.Defs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.Canonical
+import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
 import BinaryJoltQed.Piop.Binary.Proofs.Certificate
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.Component
@@ -221,6 +223,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.StoredBytecode
 import BinaryJoltQed.Piop.Binary.Proofs.StoredRecords
 import BinaryJoltQed.Piop.Binary.Proofs.SuccinctWeight
 import BinaryJoltQed.Piop.Binary.Proofs.Typed
+import BinaryJoltQed.Piop.Binary.Proofs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
 import BinaryJoltQed.Piop.Chains.Defs.Layer
 import BinaryJoltQed.Piop.Chains.Defs.Tick

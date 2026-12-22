@@ -363,9 +363,9 @@ with reduced claims in the record input language and true deferred claims only a
 How to read it: two certificates of the same steps are joined (`Checked.and`).
 * The cycle join certifies the digits when they do not decode at all
   (`BinaryHost.CycleJoin.checked_certified`).
-* When the digits encode the pointers, a nonzero residual gives a false join input or a false
-  port exit claim. The join's soundness and the report of the port exit give false deferred
-  claims (`BinaryHost.CycleJoin.checked_outputs`).
+* When the digits encode the pointers, a nonzero sum of the prior term and the residual gives a
+  false join input or a false port exit claim. The join's soundness and the report of the port
+  exit give false deferred claims (`BinaryHost.CycleJoin.checked_outputs`).
 Digits that decode to other cycles are excluded by `hDecoded`. A false packed claim makes the
 deferred claims false. The reduced claims themselves are free here: the record draw and the
 bytecode batch check them. -/
@@ -418,8 +418,8 @@ then the step accepts with `post` true only with probability at most the errors 
   view has such a version (`BinaryView.pointerDecoded_decodedBy`).
 * `ports`: the memory and increment claims sent before the join (`BinaryHost.CycleJoin.PortExit`).
   Later stages check them. Without ports, use `BinaryHost.CycleJoin.noPorts`.
-* `hPre`: the step before the join carries a nonzero gather residual into a false join input or
-  a false port exit claim (`BinaryHost.CycleJoin.PreSound`).
+* `hPre`: the step before the join carries a nonzero sum of the prior term and the gather
+  residual into a false join input or a false port exit claim (`BinaryHost.CycleJoin.PreSound`).
 * `hBytecode`: if the record member's input claim or the deferred claims are false, the bytecode
   batch accepts with `done` only after a bad draw. The batch receives the outer output `y` and
   the gather draw $(\sigma, \lambda)$, so its record member uses the weights of that draw. A

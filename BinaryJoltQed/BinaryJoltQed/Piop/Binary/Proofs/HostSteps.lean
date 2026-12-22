@@ -13,8 +13,9 @@ from each of them, and proves what follows from the stages' own soundness.
   about the cycles that the digits decode to (`BinaryView.PointerDecoded`). Every view has a
   version whose pointers are the decoded cycles (`BinaryView.decodedBy`,
   `pointerDecoded_decodedBy`). No verifier stage checks this. It fixes what the relation means.
-* **The step before the join.** If the digits encode the view's pointers, a nonzero gather
-  residual leaves a false input claim of the cycle join or a false port exit claim
+* **The step before the join.** If the digits encode the view's pointers, a nonzero sum of the
+  prior term and the gather residual leaves a false input claim of the cycle join or a false
+  port exit claim
   (`BinaryHost.CycleJoin.PreSound`). The cycle join's own soundness then makes its output
   claims or the reported port exit false (`BinaryHost.CycleJoin.checked_outputs`).
 * **The port exit.** The memory and increment claims that the step before the join sends
@@ -208,8 +209,9 @@ def BinaryHost.CycleJoin.DeferredClaims (link : host.CycleJoin stage) (ports : l
     view.PackedClaim (host.endpoint y) (host.values y) data
 
 /-- **The step before the join carries the gather residual.** Take digits that encode the view's
-pointers. If the gather residual is nonzero, or the outer facts `outerOk` fail, the step before
-the join accepts with a true join input and a true port exit only after a bad draw.
+pointers, with cycle zero at every dead record. Suppose the prior term plus the gather residual
+is nonzero, or the outer facts `outerOk` fail. Then the step before the join accepts with a true
+join input and a true port exit only after a bad draw.
 
 How to read it: the step before the join is the slot batch and the split of its pending claim
 among the providers. That pending claim is shared by all providers. Its trace part is
@@ -217,8 +219,10 @@ $c_{\mathrm{trace}} = c_{\mathrm{gather}} + c_{\mathrm{mem}} + \sum_P c_{\Delta,
 and increment claims belong to the shared split, not to the binary product. The binary
 product's allocated contribution is its gather residual. The other providers' shares are the
 prior term `host.prior`. So the premise asks the prior term plus the gather residual to vanish.
-The join's input alone does not fix the gather residual. The join's input and the port exit's
-claims together do. The port exit's claims are deferred: the router steps report them
+A nonzero residual alone does not break this equation: in characteristic two, a residual equal
+to the prior term cancels it. For a fixed prior term, the equation fixes the gather residual.
+The join's input alone does not fix it. The join's input and the port exit's claims together
+do, given the prior term. The port exit's claims are deferred: the router steps report them
 (`PortExit.reported_after`), and `memory.read` and `reduce.ports` check them
 (`BinaryHost.CycleJoin.DeferredClaims`). Use `noPorts` only when no memory or increment claim
 remains. Then its claims are trivially true.
@@ -239,13 +243,13 @@ def BinaryHost.CycleJoin.PreSound (link : host.CycleJoin stage) (ports : link.Po
     (fun u out => stage.InputHolds (link.statement u) out ∧ ports.Holds (ports.sent u) out)
     preErr
 
-/-- **The router steps make false join outputs from a nonzero gather residual.** Take digits
-that encode the view's pointers. If the gather residual is nonzero or `outerOk` fails, the router
-steps accept with true join output claims and a true port exit only after a bad draw. The error
-is the join's own.
+/-- **The router steps make false join outputs from a failed residual equation.** Take digits
+that encode the view's pointers, with cycle zero at every dead record. Suppose the prior term
+plus the gather residual is nonzero, or `outerOk` fails. Then the router steps accept with true
+join output claims and a true port exit only after a bad draw. The error is the join's own.
 
-How to read it: the step before the join turns the residual into a false join input or a false
-port exit (`PreSound`). The configured join is sound (`configured_round_by_round_sound`). The
+How to read it: the step before the join turns the failed equation into a false join input or a
+false port exit (`PreSound`). The configured join is sound (`configured_round_by_round_sound`). The
 step after the join reports the join's output and the port exit, and keeps the data
 (`BinaryHost.CycleJoin`, `PortExit.checked_carried`). The port exit is read at the data `data`
 the steps start from.

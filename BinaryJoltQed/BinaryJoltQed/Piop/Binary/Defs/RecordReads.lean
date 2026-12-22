@@ -118,6 +118,10 @@ variable (R)
 Each pointer read gives a tensor claim on the committed cells (`ReadClaimHolds`). The word read
 reads the word group, which has no public suffix. Its claim is the read itself.
 
+Scope: the word read here is of the logical word `R.word`, and the write term follows `R.writes`.
+Nothing here ties them to the committed word group or to the Xgf128 family.
+`RecordReduction.readClaimsHold_iff_storedClaimsHold` does, under named premises.
+
 How to read it: `cyclePoint` is $r_3$, `writePoint` is $r_5$ and `point` is the member's final
 point $\rho$. `values` are the reported reads.
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:149` (`reads`),

@@ -15,7 +15,7 @@ base pointers per reserved record.
 
 * `binaryPointerColumns_ge`, `binaryPointerColumns_lt`: the pointer chunks fit their columns.
 * `BinaryFamily.segments_length`, `BinaryFamily.segments_area`: the binary segments.
-* `BinaryFamily.cell_isSome`, `BinaryFamily.cell_injective`: the binary cell map.
+* `BinaryFamily.cell_isSome`, `locateCell`, `BinaryFamily.cell_injective`: the binary cell map.
 * `straddleOffsetsOn_area`, `straddleSegments_area`: the crossing segments.
 -/
 
@@ -165,8 +165,17 @@ private theorem unpackIndex {a b i j n : ℕ} (hi : i < n) (hj : j < n)
   have right := (Nat.mul_add_le_iff_of_lt hj hi).mp eq.ge
   omega
 
-/-- A successful lookup gives an in-bounds local index in the selected span. -/
-private theorem locateCell (family : BinaryFamily) {k group column rank : ℕ} {rects : List Rect}
+/-- **A successful cell lookup names its rectangle and an in-bounds local index.**
+
+How to read it: suppose `family.cell` returns `cell`. Then the group has width `width`, and
+the rank lies in capacity range `i`. Rectangle `group · k + i` holds the cell, with `k` ranges
+in all. The local index `(rank - start) · width + column` is below the rectangle's cell count.
+`cell` is the cell at that index.
+
+Why the premise: `shape` gives each rectangle the size of its segment. Without it the local
+index has no bound.
+`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+theorem locateCell (family : BinaryFamily) {k group column rank : ℕ} {rects : List Rect}
     (shape : rects.map Rect.logCells = family.segments (2 ^ k)) {cell : ℕ × ℕ}
     (h : family.cell (2 ^ k) rects group column rank = some cell) :
     ∃ width i range rect, (family.groupWidths (2 ^ k))[group]? = some width ∧
