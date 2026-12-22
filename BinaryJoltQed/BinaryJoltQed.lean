@@ -563,11 +563,14 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Run
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
+import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedImage
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedOracle
 import BinaryJoltQed.Piop.Composition.Full.Program.DecodedSources
 import BinaryJoltQed.Piop.Composition.Full.Program.Encodes
 import BinaryJoltQed.Piop.Composition.Full.Program.FamilyReplay
+import BinaryJoltQed.Piop.Composition.Full.Program.FrameRows
+import BinaryJoltQed.Piop.Composition.Full.Program.FrameStart
 import BinaryJoltQed.Piop.Composition.Full.Program.FullRelation
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageLink
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageStage

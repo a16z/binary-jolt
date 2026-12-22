@@ -560,11 +560,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
+| [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
 | [`Piop/Composition/Full/Program/CommittedImage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedImage.lean) | What a committed image gives the memory checks | hand-written |
 | [`Piop/Composition/Full/Program/CommittedOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedOracle.lean) | The committed oracle of the full relation | hand-written |
 | [`Piop/Composition/Full/Program/DecodedSources.lean`](BinaryJoltQed/Piop/Composition/Full/Program/DecodedSources.lean) | The decoded run follows every committed source | hand-written |
 | [`Piop/Composition/Full/Program/Encodes.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Encodes.lean) | When a committed table encodes a program | hand-written |
 | [`Piop/Composition/Full/Program/FamilyReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FamilyReplay.lean) | The replay of a committed source, split by instruction family | hand-written |
+| [`Piop/Composition/Full/Program/FrameRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FrameRows.lean) | The committed rows with the frame's RAM columns | hand-written |
+| [`Piop/Composition/Full/Program/FrameStart.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FrameStart.lean) | The start and code-protection facts of a frame | hand-written |
 | [`Piop/Composition/Full/Program/FullRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FullRelation.lean) | The full halting relation | hand-written |
 | [`Piop/Composition/Full/Program/ImageLink.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageLink.lean) | From the image batch to the source words | hand-written |
 | [`Piop/Composition/Full/Program/ImageStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageStage.lean) | The image claim that `memory.value` receives from a committed key | hand-written |
