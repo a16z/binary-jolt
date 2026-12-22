@@ -74,6 +74,10 @@ and the word claim on the committed word group (`CommittedPointer.WordClaimHolds
 How to read it: `ReadClaimsHold` reads the word through the logical word `R.word` and asks the
 write term when `R.writes` holds. This definition reads the committed cells and asks the write
 term for an Xgf128 family, as Rust's `reads` does.
+
+Scope: the offsets come from `pointer.layout`, and the number of values from `R.pointer`. The
+order is the wire order only when the two layouts agree. They agree for the reduction built
+from the placement: see `ofPlacement_readsHold_iff_storedClaimsHold`.
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`) -/
 def StoredClaimsHold (pointer : CommittedPointer O R.logT) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
