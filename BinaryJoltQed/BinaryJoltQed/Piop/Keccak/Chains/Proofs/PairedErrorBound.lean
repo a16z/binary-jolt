@@ -16,7 +16,8 @@ Here `d_j` is the larger of the two layers' degrees in round `j` (`tickSchedule`
 
 This file sums these charges in three steps.
 1. `tick_pathError_le` bounds one shared tick, given bounds on each layer's parts.
-2. `alignedErrorRev_pathError_le` sums over two lists: the extra layers alone, then the ticks.
+2. `alignedErrorRev_pathError_le_sum` sums over two lists: the extra layers alone, then the
+   ticks, with a bound for each position. `alignedErrorRev_pathError_le` takes one bound for all.
 3. `keccakPaired_pathError_le` specializes the second stream to the Keccak stream with Rust's
    parameters. The first stream is any stream whose layers have bounded costs, rounds and
    degrees. The result is `pairedChainBound`, a closed formula.
@@ -24,7 +25,9 @@ This file sums these charges in three steps.
 ## Main statements
 
 * `tick_pathError_le`: the total along one shared tick.
-* `alignedErrorRev_pathError_le`: the total along two end-aligned lists of layers.
+* `alignedPositionBound`, `alignedErrorRev_pathError_le_sum`: the total along two end-aligned
+  lists of layers, position by position.
+* `alignedErrorRev_pathError_le`: the same total with one bound for all positions.
 * `pairedChainBound`, `keccakPaired_pathError_le`: the closed total of the paired chain.
 
 The shared tick is `Tick::verify` in
@@ -103,6 +106,115 @@ theorem tick_pathError_le (u : Layer O X) (v : Layer O Y) {openU openV closeU cl
   simp only [fieldShare, Nat.cast_one, one_div]
   ring
 
+/-! ### Two end-aligned lists of layers, position by position -/
+
+/-- A layer already in a reversed list keeps its position when a later layer joins. -/
+theorem mem_zipIdx_reverse_cons_of_mem {α : Type*} {a : α} {l : List α} {x : α × ℕ}
+    (h : x ∈ l.reverse.zipIdx) : x ∈ (a :: l).reverse.zipIdx := by
+  rw [List.reverse_cons, List.zipIdx_append]
+  exact List.mem_append_left _ h
+
+/-- A layer that joins a reversed list sits at the last position in protocol order. -/
+theorem mem_zipIdx_reverse_cons {α : Type*} (a : α) (l : List α) :
+    (a, l.length) ∈ (a :: l).reverse.zipIdx := by
+  rw [List.reverse_cons, List.zipIdx_append]
+  simp
+
+/-- A layer with a position in a list is in the list. -/
+theorem mem_of_mem_zipIdx {α : Type*} {a : α} {i : ℕ} {l : List α} (h : (a, i) ∈ l.zipIdx) :
+    a ∈ l := by
+  obtain ⟨hi, ha⟩ := List.mem_zipIdx' h
+  rw [ha]
+  exact List.getElem_mem hi
+
+/-- **The total along a stream run alone, layer by layer.** The list `us` is in reverse protocol
+order. Suppose that along every execution the layer at position `i` in protocol order, run
+alone, charges at most `bound i`. Then the stream run alone charges at most the sum of
+`bound i` over its positions. -/
+theorem aloneErrorRev_pathError_le_sum (bound : ℕ → ℝ≥0∞) :
+    (us : List (Layer O X)) →
+    (∀ u i, (u, i) ∈ us.reverse.zipIdx → ∀ path,
+      ∑ node ∈ challengeNodesOn oracleRoles u.aloneSpec path, u.aloneError node ≤ bound i) →
+    ∀ path, ∑ node ∈ challengeNodesOn oracleRoles (aloneSpecRev us) path,
+      aloneErrorRev us node ≤ ∑ i ∈ Finset.range us.length, bound i
+  | [], _, _ => by simp [aloneErrorRev]
+  | u :: us, h, path => by
+    refine (sum_challengeNodesOn_combineDraw (roles := oracleRoles) (aloneSpecRev us)
+      (fun _ => u.aloneSpec) (aloneErrorRev us) (fun _ => u.aloneError) path).trans_le ?_
+    rw [List.length_cons, Finset.sum_range_succ]
+    exact add_le_add
+      (aloneErrorRev_pathError_le_sum bound us
+        (fun w i hw => h w i (mem_zipIdx_reverse_cons_of_mem hw)) _)
+      (h u us.length (mem_zipIdx_reverse_cons u us) _)
+
+/-- **The bound of two end-aligned chains, position by position.** The first chain has `m`
+layers and the second `n`, numbered from `0` in protocol order. The chains end together. So:
+* the first `m - n` layers of the first chain run alone, each at most `aloneU i`;
+* the first `n - m` layers of the second chain run alone, each at most `aloneV j`;
+* the `k`-th shared tick pairs layer `m - min m n + k` with layer `n - min m n + k`, at most
+  `tickTotal` of those two positions.
+
+`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+def alignedPositionBound (m n : ℕ) (aloneU aloneV : ℕ → ℝ≥0∞) (tickTotal : ℕ → ℕ → ℝ≥0∞) :
+    ℝ≥0∞ :=
+  ∑ i ∈ Finset.range (m - n), aloneU i + ∑ j ∈ Finset.range (n - m), aloneV j +
+    ∑ k ∈ Finset.range (min m n), tickTotal (m - min m n + k) (n - min m n + k)
+
+/-- Adding a last layer to both chains adds one last shared tick, of the two last layers. -/
+theorem alignedPositionBound_succ_succ (m n : ℕ) (aloneU aloneV : ℕ → ℝ≥0∞)
+    (tickTotal : ℕ → ℕ → ℝ≥0∞) :
+    alignedPositionBound (m + 1) (n + 1) aloneU aloneV tickTotal =
+      alignedPositionBound m n aloneU aloneV tickTotal + tickTotal m n := by
+  rw [alignedPositionBound, alignedPositionBound, Nat.add_sub_add_right, Nat.add_sub_add_right,
+    min_add_add_right, Finset.sum_range_succ]
+  simp only [Nat.add_sub_add_right]
+  rw [Nat.sub_add_cancel (min_le_left m n), Nat.sub_add_cancel (min_le_right m n)]
+  ring
+
+/-- **The total along two end-aligned lists of layers, position by position.** The lists `us`
+and `vs` are in reverse protocol order. Suppose that along every execution:
+* the first-list layer at position `i`, run alone, charges at most `aloneU i`;
+* the second-list layer at position `j`, run alone, charges at most `aloneV j`;
+* the shared tick of those two layers charges at most `tickTotal i j`.
+
+Positions count in protocol order from `0`. Then the chain charges at most
+`alignedPositionBound`. A bound per position lets each tick carry its own round count.
+`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+theorem alignedErrorRev_pathError_le_sum (aloneU aloneV : ℕ → ℝ≥0∞)
+    (tickTotal : ℕ → ℕ → ℝ≥0∞) :
+    (us : List (Layer O X)) → (vs : List (Layer O Y)) →
+    (∀ u i, (u, i) ∈ us.reverse.zipIdx → ∀ path,
+      ∑ node ∈ challengeNodesOn oracleRoles u.aloneSpec path, u.aloneError node ≤ aloneU i) →
+    (∀ v j, (v, j) ∈ vs.reverse.zipIdx → ∀ path,
+      ∑ node ∈ challengeNodesOn oracleRoles v.aloneSpec path, v.aloneError node ≤ aloneV j) →
+    (∀ u i, (u, i) ∈ us.reverse.zipIdx → ∀ v j, (v, j) ∈ vs.reverse.zipIdx → ∀ path,
+      ∑ node ∈ challengeNodesOn oracleRoles (tickSpec u v) path, tickError u v node ≤
+        tickTotal i j) →
+    ∀ path, ∑ node ∈ challengeNodesOn oracleRoles (alignedSpecRev us vs) path,
+      alignedErrorRev us vs node ≤
+        alignedPositionBound us.length vs.length aloneU aloneV tickTotal
+  | [], [], _, _, _, path =>
+    (aloneErrorRev_pathError_le_sum aloneU ([] : List (Layer O X)) (by simp) path).trans
+      (by simp [alignedPositionBound])
+  | u :: us, [], hu, _, _, path =>
+    (aloneErrorRev_pathError_le_sum aloneU (u :: us) hu path).trans
+      (by simp [alignedPositionBound])
+  | [], v :: vs, _, hv, _, path =>
+    (aloneErrorRev_pathError_le_sum aloneV (v :: vs) hv path).trans
+      (by simp [alignedPositionBound])
+  | u :: us, v :: vs, hu, hv, ht, path => by
+    refine (sum_challengeNodesOn_combineDraw (roles := oracleRoles) (alignedSpecRev us vs)
+      (fun _ => tickSpec u v) (alignedErrorRev us vs) (fun _ => tickError u v) path).trans_le ?_
+    rw [List.length_cons, List.length_cons, alignedPositionBound_succ_succ]
+    exact add_le_add
+      (alignedErrorRev_pathError_le_sum aloneU aloneV tickTotal us vs
+        (fun w i hw => hu w i (mem_zipIdx_reverse_cons_of_mem hw))
+        (fun w j hw => hv w j (mem_zipIdx_reverse_cons_of_mem hw))
+        (fun w i hw z j hz => ht w i (mem_zipIdx_reverse_cons_of_mem hw) z j
+          (mem_zipIdx_reverse_cons_of_mem hz)) _)
+      (ht u us.length (mem_zipIdx_reverse_cons u us) v vs.length
+        (mem_zipIdx_reverse_cons v vs) _)
+
 /-! ### Two end-aligned lists of layers -/
 
 /-- **The total along two end-aligned lists of layers.** Suppose that along every execution:
@@ -125,24 +237,13 @@ theorem alignedErrorRev_pathError_le (aloneU aloneV tickTotal : ℝ≥0∞) :
       alignedErrorRev us vs node ≤
         ((us.length - vs.length : ℕ) : ℝ≥0∞) * aloneU +
           ((vs.length - us.length : ℕ) : ℝ≥0∞) * aloneV +
-          (min us.length vs.length : ℕ) * tickTotal
-  | [], [], _, _, _, path =>
-    (aloneErrorRev_pathError_le aloneU ([] : List (Layer O X)) (by simp) path).trans (by simp)
-  | u :: us, [], hu, _, _, path =>
-    (aloneErrorRev_pathError_le aloneU (u :: us) hu path).trans (by simp)
-  | [], v :: vs, _, hv, _, path =>
-    (aloneErrorRev_pathError_le aloneV (v :: vs) hv path).trans (by simp)
-  | u :: us, v :: vs, hu, hv, ht, path => by
-    refine (sum_challengeNodesOn_combineDraw (roles := oracleRoles) (alignedSpecRev us vs)
-      (fun _ => tickSpec u v) (alignedErrorRev us vs) (fun _ => tickError u v) path).trans_le ?_
-    rw [List.length_cons, List.length_cons, Nat.add_sub_add_right, Nat.add_sub_add_right,
-      min_add_add_right, Nat.cast_succ, add_mul, one_mul, ← add_assoc]
-    exact add_le_add
-      (alignedErrorRev_pathError_le aloneU aloneV tickTotal us vs
-        (fun w hw => hu w (List.mem_cons_of_mem _ hw))
-        (fun w hw => hv w (List.mem_cons_of_mem _ hw))
-        (fun w hw z hz => ht w (List.mem_cons_of_mem _ hw) z (List.mem_cons_of_mem _ hz)) _)
-      (ht u List.mem_cons_self v List.mem_cons_self _)
+          (min us.length vs.length : ℕ) * tickTotal := fun us vs hu hv ht path =>
+  (alignedErrorRev_pathError_le_sum (fun _ => aloneU) (fun _ => aloneV) (fun _ _ => tickTotal)
+    us vs (fun u _ h => hu u (List.mem_reverse.mp (mem_of_mem_zipIdx h)))
+    (fun v _ h => hv v (List.mem_reverse.mp (mem_of_mem_zipIdx h)))
+    (fun u _ hu' v _ hv' => ht u (List.mem_reverse.mp (mem_of_mem_zipIdx hu')) v
+      (List.mem_reverse.mp (mem_of_mem_zipIdx hv'))) path).trans_eq
+    (by simp [alignedPositionBound, Finset.sum_const, nsmul_eq_mul])
 
 /-! ### The Keccak stream beside another stream -/
 

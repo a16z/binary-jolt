@@ -1346,6 +1346,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Prices
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Router
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Schedule
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.Arithmetic
+import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakChain
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
 import BinaryJoltQed.Piop.Ledger.Proofs.Ports
 import BinaryJoltQed.Piop.Ledger.Proofs.Records

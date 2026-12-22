@@ -1343,6 +1343,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Proofs/Epoch1/Router.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Router.lean) | Prices of the epoch-1 outer and router sites | hand-written |
 | [`Piop/Ledger/Proofs/Epoch1/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Schedule.lean) | Structure of the epoch-1 schedule | hand-written |
 | [`Piop/Ledger/Proofs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/Arithmetic.lean) | The BitZ front under Xbigint: sizes and the M case | hand-written |
+| [`Piop/Ledger/Proofs/Full/KeccakChain.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/KeccakChain.lean) | The Keccak chain's error as the ledger's sum | hand-written |
 | [`Piop/Ledger/Proofs/Full/KeccakTicks.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/KeccakTicks.lean) | The Keccak chain's price against the ledger's tick events | hand-written |
 | [`Piop/Ledger/Proofs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Ports.lean) | Proofs of agreement of the port rounds with the ledger | hand-written |
 | [`Piop/Ledger/Proofs/Records.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Records.lean) | Proofs for the shared challenge of record preparation | hand-written |
