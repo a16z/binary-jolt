@@ -712,14 +712,10 @@ For every candidate the planner must do the following.
   projection. Keep the clear inputs and outputs unchanged. Fail comparison
   on a missing file, changed entry, stale digest or unexpected release row.
 
-**Review records.** Follow [S7, Policy and certification](zk-formats.md#policy-and-certification).
-Index each release candidate by the digest of its canonical profile inputs,
-including the descriptor domain, algorithm and schedule versions, variant,
-capacities, horizon, replay inventory, P6 game version and computed bounds.
-Exclude review metadata from that digest. Require an approved record for
-each applicable proof, including P2, P6, P7 and P9, with the exact profile digest,
-proof revision digest, reviewer and decision date. Compare against the
-reviewed artifacts and the trusted approval list, never proof-supplied data.
+**Review records.** Use the **Release evidence** requirements in
+[S7, Policy and certification](zk-formats.md#policy-and-certification)
+for the profile digest and each approval record. Check that every approval
+uses the same P6 record digest as the profile. Require P7 for flat packages.
 Withhold entries for missing, conflicting, stale or unapproved records.
 A recursive candidate requires its own profile, P8 and recursive soundness
 review. A matching review record alone never enables a reserved cell.
