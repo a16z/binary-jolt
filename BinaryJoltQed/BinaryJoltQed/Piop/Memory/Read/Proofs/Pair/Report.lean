@@ -31,9 +31,6 @@ open scoped Interactive.Choreo.ProtocolNotation ENNReal
 open Interactive Interaction PFunctor FreeM Sumcheck
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 
-open private bind_zero sendValues_certificate check_iff
-  from BinaryJoltQed.Piop.Memory.Read.Proofs.Report
-
 attribute [local instance] pairValuesUniformChallenges
 
 /-- **The pair batch after the last Sum-check round.** The prover sends `rs1Ra`, `rs2Ra`, `rdWa`
@@ -193,7 +190,7 @@ theorem pairReport_certificate (config : ReadConfig) (oracle : OracleBundle)
     Certificate.send w.rs2Reflected rfl fun x' => Certificate.send w.rdReflected rfl fun x'' =>
     Certificate.send values.ramRa rfl fun e => Certificate.send values.ramVal rfl fun f =>
     Certificate.send values.ramFinal rfl fun g => ?_
-  refine bind_zero (Certificate.mapped _
+  refine Certificate.bind_zero (Certificate.mapped _
     (sendValues_certificate oracle data (endpointCount plan) ports _)) ?_
   intro endpoints
   refine Certificate.finish rfl ?_
@@ -218,7 +215,7 @@ theorem pairReport_certificate (config : ReadConfig) (oracle : OracleBundle)
             config.pub) claims.p aRam r₄)) ⟨draws, endpoints⟩, data) ∈
         configuredOutputLanguage config oracle bitsOf plan hooks ∧
       actual.registersVal = pairVal ∧ actualPair = w) ∧ M (List.ofFn (Fin.append aRam r₄))
-  rw [check_iff, report_point, configuredOutputOf_mem_iff config bitsOf hooks _ _ data rfl]
+  rw [readCheck_iff, report_point, configuredOutputOf_mem_iff config bitsOf hooks _ _ data rfl]
   constructor
   · rintro ⟨⟨⟨⟨hs, ⟨ha, ht⟩, hm⟩, hv⟩, hw⟩, he⟩
     have split := (values_with_registersVal_iff actual values pairVal).mp hv

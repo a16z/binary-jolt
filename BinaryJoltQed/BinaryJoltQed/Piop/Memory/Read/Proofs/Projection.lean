@@ -238,7 +238,7 @@ private theorem protection_projection (bad : ¬ readsChecked c O b h d r m out) 
 
 end Protection
 
-open private bind_zero sendValues_certificate report_eq check_iff from
+open private report_eq from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Report
 
 /-- The values and endpoints that later batches must authenticate. -/
@@ -282,7 +282,7 @@ private theorem projected_report (config : ReadConfig) (oracle : OracleBundle)
     Certificate.send v.ramRa rfl fun e =>
     Certificate.send v.ramVal rfl fun f =>
     Certificate.send v.ramFinal rfl fun g => ?_
-  refine bind_zero (Certificate.mapped _
+  refine Certificate.bind_zero (Certificate.mapped _
     (sendValues_certificate oracle data (endpointCount plan) ports _)) ?_
   intro endpoints
   refine Certificate.finish rfl ?_
@@ -301,7 +301,7 @@ private theorem projected_report (config : ReadConfig) (oracle : OracleBundle)
       check.holds = true) ∧
     ProjectedOutput config bitsOf hooks ⟨claims.p, aRam, r₄, γp, actual⟩ ⟨draws, endpoints⟩ data ∧
       M (List.ofFn (Fin.append aRam r₄))
-  rw [check_iff, report_point]
+  rw [readCheck_iff, report_point]
   constructor
   · rintro ⟨⟨⟨hs, ht, hm⟩, hv⟩, he⟩
     exact ⟨((congrArg₂ total hv he).trans hs).symm, ⟨hv, rfl, ht, he⟩, hm⟩
