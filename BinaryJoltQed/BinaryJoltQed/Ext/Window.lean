@@ -17,10 +17,19 @@ A memory call reads and writes RAM directly. It does not run the PMP, PMA and MM
 ordinary load or store. The window predicate of this file asks two things: each port base is a
 multiple of 8, and each port lies inside the window.
 
-Rust's tracer checks more. Each port word must be observable, and each word of an output port
-must also be writable. These checks keep a call off protected words such as the stack canary.
-This file does not model them.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300` (`InstructionTable::check_port`)
+Rust's tracer checks more, and this file does not model it. There are three separate checks.
+* Port observability: each port word must be observable for a read. A read may observe the stack
+  canary, and below RAM the input and advice regions.
+* Output ports: each word of an output port must also be observable for a write. A word that
+  is not protected must lie outside the stack canary, and below RAM outside the input and advice
+  regions. A protected word passes this check.
+* Protected words: each word that a call writes is checked once more. The tracer rejects a write
+  that changes the value of a canary word or a protected word. A write of the same value passes.
+
+So a call may read the canary, and it may write a protected word without changing it.
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300` (`InstructionTable::check_port`),
+`crates/binary-jolt-tracer/src/source_trace/ram.rs:346` (`SourceMemory::is_observable`),
+`crates/binary-jolt-tracer/src/source_trace/memory.rs:124` (`SourceProgram::check_store_word`)
 
 This file holds what the two memory-call instruction sets share.
 

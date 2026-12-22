@@ -1256,6 +1256,7 @@ import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Paired
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.PairedErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Summand
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.TickPrice
 import BinaryJoltQed.Piop.Keccak.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Summand
 import BinaryJoltQed.Piop.Keccak.Concrete.Params
@@ -1334,6 +1335,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Prices
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Router
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Schedule
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.Arithmetic
+import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
 import BinaryJoltQed.Piop.Ledger.Proofs.Ports
 import BinaryJoltQed.Piop.Ledger.Proofs.Records
 import BinaryJoltQed.Piop.Ledger.Proofs.Statements

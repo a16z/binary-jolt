@@ -1253,6 +1253,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Chains/Proofs/PairedErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/PairedErrorBound.lean) | The total error of the Keccak stream beside another stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Stream.lean) | The Keccak GKR stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Summand.lean) | Facts about the summand of a Keccak GKR layer | hand-written |
+| [`Piop/Keccak/Chains/Proofs/TickPrice.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/TickPrice.lean) | The Keccak shared tick charged round by round | hand-written |
 | [`Piop/Keccak/Chains/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Stream.lean) | The Keccak GKR layers as a stream of the chain combinator | hand-written |
 | [`Piop/Keccak/Chains/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Summand.lean) | The summand of a Keccak GKR layer as a polynomial | hand-written |
 | [`Piop/Keccak/Concrete/Params.lean`](BinaryJoltQed/Piop/Keccak/Concrete/Params.lean) | The Keccak GKR parameters that Rust fixes | hand-written |
@@ -1331,6 +1332,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Proofs/Epoch1/Router.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Router.lean) | Prices of the epoch-1 outer and router sites | hand-written |
 | [`Piop/Ledger/Proofs/Epoch1/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Schedule.lean) | Structure of the epoch-1 schedule | hand-written |
 | [`Piop/Ledger/Proofs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/Arithmetic.lean) | The BitZ front under Xbigint: sizes and the M case | hand-written |
+| [`Piop/Ledger/Proofs/Full/KeccakTicks.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/KeccakTicks.lean) | The Keccak chain's price against the ledger's tick events | hand-written |
 | [`Piop/Ledger/Proofs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Ports.lean) | Proofs of agreement of the port rounds with the ledger | hand-written |
 | [`Piop/Ledger/Proofs/Records.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Records.lean) | Proofs for the shared challenge of record preparation | hand-written |
 | [`Piop/Ledger/Proofs/Statements.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Statements.lean) | Proofs of the statements about the soundness ledger | hand-written |
