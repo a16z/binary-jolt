@@ -200,9 +200,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/MirrorDigit.lean`](BinaryJoltQed/Piop/Binary/Proofs/MirrorDigit.lean) | One digit's mirror check as a polynomial | hand-written |
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
-| [`Piop/Binary/Proofs/PortExitIncrements.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitIncrements.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
-| [`Piop/Binary/Proofs/PortExitMemory.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitMemory.lean) | The memory read batch checks the port exit's memory claim | hand-written |
-| [`Piop/Binary/Proofs/PortExitResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitResidual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
+| [`Piop/Binary/Proofs/PortExit/Increments.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Increments.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
+| [`Piop/Binary/Proofs/PortExit/Memory.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Memory.lean) | The memory read batch checks the port exit's memory claim | hand-written |
+| [`Piop/Binary/Proofs/PortExit/Residual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Residual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |
 | [`Piop/Binary/Proofs/Product.lean`](BinaryJoltQed/Piop/Binary/Proofs/Product.lean) | The product zero-check: degree, terminal and sum | hand-written |
 | [`Piop/Binary/Proofs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReadClaims.lean) | The tensor claim of a pointer read holds exactly when the reported value is the logical read | hand-written |

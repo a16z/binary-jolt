@@ -212,9 +212,9 @@ import BinaryJoltQed.Piop.Binary.Proofs.Membership
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
-import BinaryJoltQed.Piop.Binary.Proofs.PortExitIncrements
-import BinaryJoltQed.Piop.Binary.Proofs.PortExitMemory
-import BinaryJoltQed.Piop.Binary.Proofs.PortExitResidual
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
 import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims

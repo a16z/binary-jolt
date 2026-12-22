@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Binary.Proofs.PortExitIncrements
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 
 /-!
