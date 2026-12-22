@@ -544,6 +544,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
@@ -605,6 +606,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing

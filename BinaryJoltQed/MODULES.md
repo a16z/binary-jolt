@@ -544,6 +544,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/DecodedRun.lean) | The decoded run follows the program of the relation | hand-written |
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Addons.lean) | The add-ons' exchanges as schedule steps | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean) | The members of the scheduled `memory.bytecode` batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Compose.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Compose.lean) | The full verifier as its stages in table order | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Derived.lean) | The stage table's facts and the ledger's shape, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
@@ -605,6 +606,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |
