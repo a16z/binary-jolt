@@ -208,6 +208,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Binary.Proofs.Ledger
+import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
@@ -218,7 +219,6 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
 import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims
-import BinaryJoltQed.Piop.Binary.Proofs.RecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.RecordMember
 import BinaryJoltQed.Piop.Binary.Proofs.RecordReads
 import BinaryJoltQed.Piop.Binary.Proofs.Records
