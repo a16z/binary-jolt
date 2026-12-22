@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Transport.Exchange
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Coverage
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Exchange
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Membership
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberWindow
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Window
 
 /-!
 # The slot input after coverage

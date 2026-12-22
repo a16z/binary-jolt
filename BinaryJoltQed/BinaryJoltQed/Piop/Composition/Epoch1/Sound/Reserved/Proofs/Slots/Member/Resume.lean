@@ -1,8 +1,8 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.CycleJoin
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberFolds
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberRouter
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberScale
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Folds
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Router
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Scale
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.SourceTerminal
 
 /-!

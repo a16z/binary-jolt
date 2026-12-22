@@ -1,5 +1,5 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberSources
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Sources
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ProviderAgreement
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReaderHost
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.TerminalKeys

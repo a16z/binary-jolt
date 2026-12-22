@@ -1,7 +1,7 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberKeys
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberLive
-import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberResume
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Keys
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Live
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Resume
 
 /-!
 # The corrected memory opening after a key mismatch
@@ -23,7 +23,7 @@ open JoinHost (CrossingInput)
 open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf AddedColumnClaim)
 open Configured.LinkProof (adjust)
 open private MemberFields.ram_history from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberFields
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Fields
 open private low_bits from
   BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private CrossingRegistration.cycle_value CrossingRegistration.cycle_wire
@@ -34,11 +34,11 @@ open private IntegerHost.noGroups from
 open private bridge_mle from
   BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private MemberLive.native_fields from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberLive
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Live
 open private MemberCorrection.corrected from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberCorrection
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Correction
 open private MemberKeys.checked MemberKeys.post from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.MemberKeys
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Keys
 
 section Opening
 
