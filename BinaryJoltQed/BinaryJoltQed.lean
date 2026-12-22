@@ -1529,6 +1529,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.FromDescriptor
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Geometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Heads
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Keccak
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Scopes
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Protocol
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Records
@@ -1565,12 +1566,14 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.MirrorDigits
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Parameters
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Plan
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.PortTensor
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Terminals
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RouterProofs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RowDecode
