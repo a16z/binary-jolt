@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.General
 
 /-!
@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.General
 
 The port reduction's host needs `Hosted.TermsAgree` for all its members: the earlier claims and
 every listed family's claims. This file splits that premise. A listed ported family's claims
-agree by the reader law of its descriptor (`ofDescriptor_claims_agree`). So the host needs the
+agree by the reader law of its descriptor and of its link members (`withLinks_claims_agree`). So the host needs the
 premise only for the native part and the other claims (`OthersTermsAgree`).
 
 The ported family's terminals read the block at the family's first member. The batch places the
@@ -130,18 +130,20 @@ private theorem claims_of_named {C D : PortFamilyContract O S} (named : C = D) (
   exact ⟨slice, rfl⟩
 
 /-- **The host's premise, with one ported family taken apart.** If family `id` is the ported
-family of `descriptor`, its reader law holds and the other claims agree, then the batch's terms
-agree at every draw.
+family of `descriptor` followed by `links`, its reader laws hold and the other claims agree, then
+the batch's terms agree at every draw.
 
 Why each premise is there:
-* `listed`, `named`: the batch runs the ported family under its name.
+* `listed`, `named`: the batch runs the ported family, with its link members, under its name.
 * `opens`: the readers find each column's value in the family's honest fields.
+* `reads`: each link member's terminal agrees on those honest fields.
 * `others`: the native part and every other claim agree. -/
 theorem termsAgree_of_ported {shape : Hosted.NativeShape} (native : Hosted.NativePart O shape)
     (preceding : List (HostedClaim O)) {descriptor : PortedDescriptor O S}
-    (laws : descriptor.DegreeLaws) (opens : descriptor.FieldsOpenColumns) (statement : S)
+    (laws : descriptor.DegreeLaws) (opens : descriptor.FieldsOpenColumns)
+    {links : List (LinkMember O S)} (reads : descriptor.LinksReadFields links) (statement : S)
     {id : PortId} (listed : id ∈ ids)
-    (named : contracts id = (PortedFamily.ofDescriptor descriptor laws).contract)
+    (named : contracts id = ((PortedFamily.ofDescriptor descriptor laws).withLinks links).contract)
     (others : OthersTermsAgree contracts ids native preceding statement id)
     (draws : Draws contracts ids) :
     Hosted.TermsAgree native (membersAt contracts ids preceding statement draws) := by
@@ -167,8 +169,8 @@ theorem termsAgree_of_ported {shape : Hosted.NativeShape} (native : Hosted.Nativ
         preceding]
       exact windowLength_le_hostRounds shape (List.mem_map_of_mem (f := HostedClaim.shape) hc)
   have fits := shaped _ (List.mem_iff_getElem?.mpr ⟨_, first⟩)
-  refine PortedDescriptor.ofDescriptor_claims_agree laws opens statement slice _ data point fits _
-    _ ?_ c own
+  refine PortedDescriptor.withLinks_claims_agree laws opens reads statement slice _ data point fits
+    _ _ ?_ c own
   unfold honestBlocks
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, first]
   rfl

@@ -11,8 +11,20 @@ shows the two counts give the same degrees whenever every product of a head has 
 ## The invariant
 
 `PortedScopes.HeadPathsAgree` says that any two products of the same head have the same factor
-scopes, up to order. Rust relies on it without checking it. A descriptor's scopes do not imply
-it, since a product's factors may lie in any chunks. So it stays a law of the scopes.
+scopes, up to order. Rust's construction makes it hold, so Rust needs no check.
+
+* One factor per chunk. A head's products are the paths through its carry matrices, one matrix
+  per chunk. Each path takes exactly one entry from each matrix
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:348`, `visit_products`).
+* Scopes fixed by the chunk. An entry's scope is read from the lane range of its chunk alone
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488`, `head_scope`). Those
+  ranges depend on the layout and the port's lane bits, not on the path
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:130`, in `ReadPlan::new`).
+
+So every path of a head has one factor per chunk, with that chunk's scope. Rust then counts one
+path per head (`builder.rs:216`, in `MemberPlan::expand`). A Lean descriptor's scopes are an
+abstract parameter, with no chunks. A product's factors may lie anywhere. So the invariant stays
+a law of the scopes, which a concrete geometry proves.
 
 ## Main definitions
 

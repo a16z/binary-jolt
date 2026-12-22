@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
 
 /-!
 # The port reduction checks the Keccak increment residual
@@ -15,10 +15,15 @@ Keccak increments. It combines the residual check of a ported family
 The access member sends the endpoint fields of the family. A terminal reads its selector, word,
 cycle, head, carry, base and padding values from those fields. The descriptor's laws
 `PortedDescriptor.GridReadsHonest` and `PortedDescriptor.RecordReadsHonest` say the fields are
-the committed columns at the member's point. Nothing in the port reduction checks this. Rust
-returns the fields as port endpoints (`with_port_members`), and the opening stage checks them
-against the commitments. Here they enter through the premise `agree`: with honest reads, each
-Keccak member's terminal is its summand at the point (`accessMember_terminal` and its siblings).
+the committed columns at the member's point. The port batch evaluates each terminal on the
+fields the prover sent. It returns those fields as port endpoints
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`,
+`with_port_members`). The verifier turns each one into a tensor claim of a later batch
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:140`,
+`PortClaims::new_fused`), which reduces it to an opening of a committed column. So this theorem
+takes the fields' honesty as the premise `agree`: with honest reads, each Keccak member's
+terminal is its summand at the point (`accessMember_terminal` and its siblings). The link
+member `LinkAddr` reads the same fields.
 
 ## Main statements
 
@@ -52,9 +57,11 @@ at the bridge's bit point `p`.
 
 Why each premise is there:
 * `laws`: the geometry's round degrees fit the members, so the family exists.
-* `listed`, `named`: the batch runs this family under its name.
+* `listed`, `named`: the batch runs this family under its name. Its contract lists the record
+  members, then the link members in Rust's order (`keccakLinks`).
+* `address`: the family's `LinkAddr` member. The residual check holds whatever it is.
 * `others`: every other family of the batch is lawful. This one is, by
-  `ofDescriptor_contract_lawful`.
+  `withLinks_contract_lawful`.
 * `agree`: every member's terminal is its summand at the point. For the Keccak members this
   follows from honest endpoint reads.
 * `finish`: the host's final output check, as in `portProtocol_checked_of_lawful`.
@@ -68,9 +75,11 @@ theorem keccak_checked_residual (sponge : Bool) (called : Fin 2 → Bool) (capac
       (keccakPortCount sponge))
     (laws : (keccakDescriptor sponge called capacity records p endpoints geometry).DegreeLaws)
     (statement : S) (data : O.Data) (listed : PortId.keccak sponge ∈ ids)
+    (address : LinkMember O S)
     (named : contracts (.keccak sponge) =
-      (PortedFamily.ofDescriptor (keccakDescriptor sponge called capacity records p endpoints
-        geometry) laws).contract)
+      ((PortedFamily.ofDescriptor (keccakDescriptor sponge called capacity records p endpoints
+        geometry) laws).withLinks
+        (keccakLinks address)).contract)
     {post : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ General.portShapes contracts ids) →
         O.Data → Prop}
@@ -93,10 +102,10 @@ theorem keccak_checked_residual (sponge : Bool) (called : Fin 2 → Bool) (capac
     by_cases h : id = .keccak sponge
     · subst h
       rw [named]
-      exact PortedDescriptor.ofDescriptor_contract_lawful _ laws
+      exact PortedDescriptor.withLinks_contract_lawful laws _
     · exact others id hid h
   exact (portProtocol_checked_residual_of_lawful contracts ids native preceding nativeTargets
-      (PortedFamily.ofDescriptor _ laws) statement data _ listed named lawful agree finish).weaken
+      ((PortedFamily.ofDescriptor _ laws).withLinks _) statement data _ listed named lawful agree finish).weaken
     (fun h => h.trans (cubeSum_keccakIncrement sponge called capacity records p endpoints geometry
       statement data fits active))
     fun _ _ h => h

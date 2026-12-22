@@ -8,7 +8,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.BigintResidual
 `keccak_checked_residual` and `bigint_checked_residual` take the premise `agree`: every member of
 the batch, the ported family's included, has its terminal equal to its summand. This file
 restates both theorems with that premise split (`termsAgree_of_ported`). The ported family's
-part follows from its descriptor's reader law `FieldsOpenColumns`. The premise `others` covers
+part follows from its descriptor's reader law `FieldsOpenColumns`, and its link members' part
+from `LinksReadFields`. The premise `others` covers
 only the native part, the earlier claims and the other families.
 
 ## What the reader law asks of the model
@@ -45,11 +46,13 @@ variable {O : OracleBundle} {S : Type}
   (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
 
 /-- **The port reduction checks the Keccak increment residual, given the reader law.** This is
-`keccak_checked_residual` with its premise `agree` replaced by two premises.
+`keccak_checked_residual` with its premise `agree` replaced by three premises.
 
 Why each new premise is there:
 * `opens`: the Keccak descriptor's readers find each column's opening in the honest fields.
   With it the Keccak members' terminals are their summands (`ofDescriptor_claims_agree`).
+* `reads`: each link member's terminal is its summand on the honest fields. The link
+  development proves it for `LinkAddr` and `LinkWeights`.
 * `agreeOthers`: the native part, the earlier claims and every other family agree.
 
 The other premises are those of `keccak_checked_residual`.
@@ -63,15 +66,19 @@ theorem keccak_checked_residual_of_opened (sponge : Bool) (called : Fin 2 → Bo
       (keccakPortCount sponge))
     (laws : (keccakDescriptor sponge called capacity records p endpoints geometry).DegreeLaws)
     (statement : S) (data : O.Data) (listed : PortId.keccak sponge ∈ ids)
+    (address : LinkMember O S)
     (named : contracts (.keccak sponge) =
-      (PortedFamily.ofDescriptor (keccakDescriptor sponge called capacity records p endpoints
-        geometry) laws).contract)
+      ((PortedFamily.ofDescriptor (keccakDescriptor sponge called capacity records p endpoints
+        geometry) laws).withLinks
+        (keccakLinks address)).contract)
     {post : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ General.portShapes contracts ids) →
         O.Data → Prop}
     (others : ∀ id ∈ ids, id ≠ .keccak sponge → (contracts id).Lawful)
     (opens : (keccakDescriptor sponge called capacity records p endpoints
       geometry).FieldsOpenColumns)
+    (reads : (keccakDescriptor sponge called capacity records p endpoints
+      geometry).LinksReadFields (keccakLinks address))
     (agreeOthers : OthersTermsAgree contracts ids native preceding statement (.keccak sponge))
     (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
       post (portOutput contracts ids draws preceding result, result) e →
@@ -87,17 +94,19 @@ theorem keccak_checked_residual_of_opened (sponge : Bool) (called : Fin 2 → Bo
         (Hosted.hostRbrError shape (claimShapes preceding ++ General.portShapes contracts ids))
         (fun _ => 0))) :=
   keccak_checked_residual contracts ids native preceding nativeTargets sponge called capacity
-    records p endpoints geometry laws statement data listed named others
-    (termsAgree_of_ported contracts ids native preceding laws opens statement listed named
+    records p endpoints geometry laws statement data listed address named others
+    (termsAgree_of_ported contracts ids native preceding laws opens reads statement listed named
       agreeOthers)
     finish fits active
 
 /-- **The port reduction checks the Xbigint increment residual, given the reader law.** This is
-`bigint_checked_residual` with its premise `agree` replaced by two premises.
+`bigint_checked_residual` with its premise `agree` replaced by three premises.
 
 Why each new premise is there:
 * `opens`: the Xbigint descriptor's readers find each column's opening in the honest fields.
   With it the Xbigint members' terminals are their summands (`ofDescriptor_claims_agree`).
+* `reads`: each link member's terminal is its summand on the honest fields. The link
+  development proves it for `LinkAddr` and `LinkWeights`.
 * `agreeOthers`: the native part, the earlier claims and every other family agree.
 
 The other premises are those of `bigint_checked_residual`.
@@ -112,15 +121,19 @@ theorem bigint_checked_residual_of_opened (flavour : Fin 10) (capacity live : �
       (bigintPortCount flavour))
     (laws : (bigintDescriptor flavour capacity live records p endpoints geometry).DegreeLaws)
     (statement : S) (data : O.Data) (listed : PortId.bigint flavour ∈ ids)
+    (address weights : LinkMember O S)
     (named : contracts (.bigint flavour) =
-      (PortedFamily.ofDescriptor (bigintDescriptor flavour capacity live records p endpoints
-        geometry) laws).contract)
+      ((PortedFamily.ofDescriptor (bigintDescriptor flavour capacity live records p endpoints
+        geometry) laws).withLinks
+        (bigintLinks address weights)).contract)
     {post : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ General.portShapes contracts ids) →
         O.Data → Prop}
     (others : ∀ id ∈ ids, id ≠ .bigint flavour → (contracts id).Lawful)
     (opens : (bigintDescriptor flavour capacity live records p endpoints
       geometry).FieldsOpenColumns)
+    (reads : (bigintDescriptor flavour capacity live records p endpoints
+      geometry).LinksReadFields (bigintLinks address weights))
     (agreeOthers : OthersTermsAgree contracts ids native preceding statement (.bigint flavour))
     (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
       post (portOutput contracts ids draws preceding result, result) e →
@@ -135,8 +148,8 @@ theorem bigint_checked_residual_of_opened (flavour : Fin 10) (capacity live : �
         (Hosted.hostRbrError shape (claimShapes preceding ++ General.portShapes contracts ids))
         (fun _ => 0))) :=
   bigint_checked_residual contracts ids native preceding nativeTargets flavour capacity live
-    records p endpoints geometry laws statement data listed named others
-    (termsAgree_of_ported contracts ids native preceding laws opens statement listed named
+    records p endpoints geometry laws statement data listed address weights named others
+    (termsAgree_of_ported contracts ids native preceding laws opens reads statement listed named
       agreeOthers)
     finish fits counted
 

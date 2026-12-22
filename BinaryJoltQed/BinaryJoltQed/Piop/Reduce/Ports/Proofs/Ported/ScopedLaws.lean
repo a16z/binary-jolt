@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
 
 /-!
@@ -18,6 +19,12 @@ The ledger takes each port family's member degrees and parameter groups as input
 and `FullShape.portGroups` draws `parameters` in the family's relation. Nothing in the ledger
 computes them. `LedgerCharges` states the inputs that Rust's scoped degrees and parameter groups
 give, and `ledgerCharges_members` shows the ledger then charges the descriptor's degrees.
+
+A family's members in the ledger are its four record members, then its link members: `LinkAddr`
+for a Keccak partition, `LinkAddr` and `LinkWeights` for an Xbigint class
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:768`, in `port_schedule`).
+`LedgerCharges` takes the link members as a parameter and charges their degrees after the
+record members' degrees.
 
 ## Main statements
 
@@ -89,13 +96,17 @@ theorem degreeLaws (agree : scopes.DegreesAgree) : descriptor.DegreeLaws where
     exact descriptor.degreeOf_oneHot_le statement slice data round
 
 /-- **A ledger port family charges a descriptor's family as Rust does**: it writes, its record
-point has the descriptor's record bits, its parameter groups are the family's draws, and its member
-degrees are the scoped ones.
+point has the descriptor's record bits, and its parameter groups are the family's draws. Its
+member degrees are the scoped ones of the four record members, then those of `links`.
+
+Read `links` as the family's link members in Rust's order (`keccakLinks` or `bigintLinks`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105`
 (`family_parameter_groups`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
-structure LedgerCharges (family : Ledger.Full.PortFamily) : Prop where
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:768` (in `port_schedule`) -/
+structure LedgerCharges (links : List (LinkMember O S)) (family : Ledger.Full.PortFamily) :
+    Prop where
   /-- The family writes RAM. -/
   writes : family.writes = true
   /-- Its record point has the descriptor's record bits. -/
@@ -103,23 +114,26 @@ structure LedgerCharges (family : Ledger.Full.PortFamily) : Prop where
   /-- Its parameter groups are the family's draws. -/
   parameters : family.parameters = portedGroups descriptor.protects descriptor.recordBits
     descriptor.ports descriptor.mirrorDraws
-  /-- Its member degrees are the scoped ones, in key order. -/
-  members : family.members = scopes.memberDegrees
+  /-- Its member degrees are the scoped ones in key order, then the link members' degrees. -/
+  members : family.members = scopes.memberDegrees ++ linkDegrees links
 
 variable {scopes}
 
-/-- **The ledger charges the descriptor's degrees**, member by member and round by round, when
-its inputs follow Rust and the descriptor's degrees are the scoped ones. -/
-theorem ledgerCharges_members {family : Ledger.Full.PortFamily}
-    (charges : scopes.LedgerCharges family) (agree : scopes.DegreesAgree) :
+/-- **The ledger charges the descriptor's degrees, then the link members' degrees**, member by
+member and round by round, when its inputs follow Rust and the descriptor's degrees are the
+scoped ones. -/
+theorem ledgerCharges_members {links : List (LinkMember O S)} {family : Ledger.Full.PortFamily}
+    (charges : scopes.LedgerCharges links family) (agree : scopes.DegreesAgree) :
     family.members = [List.ofFn descriptor.accessDegrees, List.ofFn descriptor.writeDegrees,
-      List.ofFn descriptor.boundsDegrees, List.ofFn descriptor.oneHotDegrees] := by
+      List.ofFn descriptor.boundsDegrees, List.ofFn descriptor.oneHotDegrees] ++
+        linkDegrees links := by
   rw [charges.members, memberDegrees, agree.access, agree.write, agree.bounds, agree.oneHot]
 
-/-- **The ledger draws the descriptor's family's groups**, when its inputs follow Rust. -/
-theorem ofDescriptor_groups {family : Ledger.Full.PortFamily}
-    (charges : scopes.LedgerCharges family) (laws : descriptor.DegreeLaws) :
-    (PortedFamily.ofDescriptor descriptor laws).groups = family.parameters := by
+/-- **The ledger draws the groups of the descriptor's family with its links**, when its inputs
+follow Rust. The link members draw nothing in the family. -/
+theorem ofDescriptor_groups {links : List (LinkMember O S)} {family : Ledger.Full.PortFamily}
+    (charges : scopes.LedgerCharges links family) (laws : descriptor.DegreeLaws) :
+    ((PortedFamily.ofDescriptor descriptor laws).withLinks links).groups = family.parameters := by
   rw [charges.parameters]
   rfl
 
