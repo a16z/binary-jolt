@@ -26,7 +26,7 @@ use crate::{
         },
     },
 };
-use binary_jolt_arith::{family::capacity::RecordEntries, FamilyKind};
+use binary_jolt_arith::family::capacity::RecordEntries;
 use jolt_field::F128;
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::stages::relations::ConcreteSumcheck;
@@ -38,7 +38,13 @@ pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
 ) -> Result<(Output, Option<AuxPending>), BinaryJoltVerifierError> {
-    let (output, auxiliary, _) = verify_batch(log_T, arithmetic, &[], channel, phases)?;
+    let (output, auxiliary, _) = verify_outer_with_products(
+        log_T,
+        arithmetic,
+        &RecordEntries::default(),
+        channel,
+        phases,
+    )?;
     Ok((output, auxiliary))
 }
 
@@ -48,22 +54,6 @@ pub(crate) fn verify_outer_with_products<'a, S: Source<'a>, T: FieldTranscript<F
     log_T: usize,
     arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
     records: &RecordEntries,
-    channel: &mut Channel<'a, S, T>,
-    phases: &mut StreamPhases,
-) -> Result<Verified, BinaryJoltVerifierError> {
-    verify_batch(
-        log_T,
-        arithmetic,
-        &gf::rounds(records).collect::<Vec<_>>(),
-        channel,
-        phases,
-    )
-}
-
-fn verify_batch<'a, S: Source<'a>, T: FieldTranscript<F128>>(
-    log_T: usize,
-    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
-    products: &[(FamilyKind, usize)],
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
 ) -> Result<Verified, BinaryJoltVerifierError> {
@@ -113,7 +103,7 @@ fn verify_batch<'a, S: Source<'a>, T: FieldTranscript<F128>>(
         log_T,
         prologue.as_ref(),
         auxiliary.as_ref(),
-        products,
+        records,
         channel,
         phases,
         &mut ClearDomain,
@@ -171,11 +161,12 @@ pub fn verify_outer_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDoma
     log_T: usize,
     prologue: Option<&SparsePrologue<D::Value>>,
     auxiliary: Option<&AuxDraw<'_, D::Value>>,
-    products: &[(FamilyKind, usize)],
+    records: &RecordEntries,
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
     domain: &mut D,
 ) -> Result<OuterOutput<D::Value>, BinaryJoltVerifierError> {
+    let products = gf::rounds(records).collect::<Vec<_>>();
     let product_rounds = products.iter().map(|&(_, n)| n).collect::<Vec<_>>();
     let (batch, product_tau) = phases.with(
         &mut channel.stream,
@@ -209,7 +200,7 @@ pub fn verify_outer_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDoma
                 .map(|degrees| HostInput::derived(degrees, domain.constant(F128::default()))),
         )
         .collect::<Vec<_>>();
-    let rounds = hosted::reduce_in(
+    let rounds = hosted::reduce_derived(
         "spartan.outer",
         &batch.geometry()?,
         &[domain.constant(claim)],
@@ -235,24 +226,26 @@ pub fn verify_outer_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDoma
     term.add_product(domain, claims.az.clone(), claims.bz.clone())?;
     let term = term.scale(domain, weight);
     domain.record_scalar("claim.output", &term.affine);
-    let mut sparse_wire = Vec::with_capacity(sparse.len());
+    let mut deferred = Vec::new();
     let mut values = Vec::with_capacity(sparse.len());
     for member in sparse {
         let shape = member.endpoint_shape();
         let fields = shape.from_values(&channel.stream.vector(shape.values().len())?)?;
         values.push(fields.bind(domain)?);
-        sparse_wire.push(fields);
+        domain.defer_wire(&mut deferred, fields.values());
     }
-    let partial_wire = auxiliary
-        .map(|_| channel.stream.values::<PARTIALS>())
-        .transpose()?;
-    let partials = partial_wire.map(|v| domain.private_array(v)).transpose()?;
-    let mut product_wire = Vec::with_capacity(products.len());
+    let partials = if auxiliary.is_some() {
+        let fields = channel.stream.values::<PARTIALS>()?;
+        domain.defer_wire(&mut deferred, &fields);
+        Some(domain.private_array(fields)?)
+    } else {
+        None
+    };
     let mut product_values = Vec::with_capacity(products.len());
-    for _ in products {
+    for _ in &products {
         let fields = channel.stream.values()?;
         product_values.push(domain.private_array(fields)?);
-        product_wire.push(fields);
+        domain.defer_wire(&mut deferred, &fields);
     }
     let mut endpoints = rounds.check_in(
         "spartan.outer",
@@ -289,15 +282,15 @@ pub fn verify_outer_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDoma
     )?;
     let transcript = &mut channel.transcript;
     append_output_values(transcript, &wire);
-    for fields in &sparse_wire {
-        append_output_values(transcript, fields.values());
-    }
-    if let Some(fields) = &partial_wire {
-        append_output_values(transcript, fields);
-    }
-    for fields in &product_wire {
-        append_output_values(transcript, fields);
-    }
+    domain.append_deferred(
+        transcript,
+        &deferred,
+        values
+            .iter()
+            .map(EndpointValues::values)
+            .chain(partials.as_ref().map(|fields| fields.as_slice()))
+            .chain(product_values.iter().map(|fields| fields.as_slice())),
+    );
     let start = endpoints
         .len()
         .checked_sub(products.len())
@@ -443,9 +436,16 @@ mod tests {
             };
             let mut phases = StreamPhases::new(plan);
             let mut counts = Counts::default();
-            let output =
-                verify_outer_in(1, None, None, &[], &mut channel, &mut phases, &mut counts)
-                    .unwrap();
+            let output = verify_outer_in(
+                1,
+                None,
+                None,
+                &RecordEntries::default(),
+                &mut channel,
+                &mut phases,
+                &mut counts,
+            )
+            .unwrap();
             phases.finish().unwrap();
             channel.stream.finish().unwrap();
             assert_eq!(channel.transcript.events(), prover.events());

@@ -26,6 +26,7 @@ use binary_jolt_arith::integer::{Comparison, LessThan, MOpcode};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
+use std::convert::Infallible;
 use std::ops::Range;
 use thiserror::Error;
 
@@ -277,22 +278,79 @@ pub fn comparison_selected<T: Copy>(
     add: impl Fn(T, T) -> T,
     mul: impl Fn(T, T) -> T,
 ) -> T {
-    let difference = add(left, right);
-    let nonzero = add(one, z);
-    let target = if signed {
-        mul(nonzero, add(one, mul(sign, add(one, k))))
+    let Ok(ComparisonTerms {
+        body: (mass, value),
+        digit: (selected, right),
+        target: (nonzero, factor),
+    }) = comparison_terms(
+        &mut (),
+        ComparisonInput {
+            values: [&left, &right, &right_k, &position_mass, &k, &z],
+            sign: signed.then_some(&sign),
+            one,
+            equal,
+        },
+        [record_equality, zero_mass, less, body, output],
+        |(), x, y| add(*x, *y),
+        |(), x, weight| mul(*x, weight),
+        &mul,
+        |(), x, y| Ok::<_, Infallible>(mul(x, y)),
+    );
+    let target = factor.map_or(nonzero, |factor| mul(nonzero, factor));
+    add(mul(mass, value), add(mul(selected, right), target))
+}
+
+struct ComparisonInput<'a, V> {
+    values: [&'a V; 6],
+    sign: Option<&'a V>,
+    one: V,
+    equal: V,
+}
+
+struct ComparisonTerms<V> {
+    body: (V, V),
+    digit: (V, V),
+    target: (V, Option<V>),
+}
+
+fn comparison_terms<D, V: Clone, F: Copy, E>(
+    domain: &mut D,
+    ComparisonInput {
+        values: [left, right, right_k, mass, k, z],
+        sign,
+        one,
+        equal,
+    }: ComparisonInput<'_, V>,
+    [record, zero, less, body, output]: [F; 5],
+    add: impl Fn(&D, &V, &V) -> V,
+    scale: impl Fn(&D, &V, F) -> V,
+    mul: impl Fn(F, F) -> F,
+    product: impl Fn(&mut D, V, V) -> Result<V, E>,
+) -> Result<ComparisonTerms<V>, E> {
+    let difference = add(domain, left, right);
+    let selected = add(domain, &scale(domain, &difference, less), &equal);
+    let gated = product(domain, k.clone(), selected)?;
+    let body = scale(domain, &add(domain, &gated, &difference), mul(record, body));
+    let selected_k = product(domain, mass.clone(), k.clone())?;
+    let output = mul(record, output);
+    let digit = scale(domain, right_k, output);
+    let nonzero = add(domain, &one, z);
+    let weight = mul(output, zero);
+    let target = if let Some(sign) = sign {
+        let complement = add(domain, &one, k);
+        let signed = product(domain, sign.clone(), complement)?;
+        (
+            nonzero,
+            Some(scale(domain, &add(domain, &one, &signed), weight)),
+        )
     } else {
-        nonzero
+        (scale(domain, &nonzero, weight), None)
     };
-    let body = mul(
-        mul(body, position_mass),
-        add(mul(k, add(mul(less, difference), equal)), difference),
-    );
-    let output = mul(
-        output,
-        add(mul(mul(position_mass, k), right_k), mul(zero_mass, target)),
-    );
-    mul(record_equality, add(body, output))
+    Ok(ComparisonTerms {
+        body: (mass.clone(), body),
+        digit: (selected_k, digit),
+        target,
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -620,29 +678,37 @@ impl<V: Clone> SparseMember<V> {
                     .map_err(sparse_failure)?
                     .factors();
                 let [less, equal] = factors.indicators;
-                let mass = product(domain, d0.clone(), d1.clone())?;
-                let difference = domain.add(left, right);
-                let selected =
-                    domain.add(&domain.scale(&difference, less), &domain.constant(equal));
-                let gated = product(domain, k.clone(), selected)?;
-                let body = domain.scale(&domain.add(&gated, &difference), eq_record * factors.body);
-                sum.add_product(domain, mass.clone(), body)?;
-                let selected_k = product(domain, mass, k.clone())?;
-                let output = eq_record * factors.output;
-                let right = domain.scale(right_k, output);
-                sum.add_product(domain, selected_k, right)?;
-                let one = domain.constant(F128::one());
-                let nonzero = domain.add(&one, z);
-                let scale = output * factors.position_zero;
-                match (relation.comparison.target, rest) {
-                    (LessThan::Divisor, []) => sum.add_scaled(domain, &nonzero, scale),
-                    (LessThan::SignedDivisor, [sign]) => {
-                        let complement = domain.add(&one, k);
-                        let signed = product(domain, sign.clone(), complement)?;
-                        let target = domain.scale(&domain.add(&one, &signed), scale);
-                        sum.add_product(domain, nonzero, target)?;
-                    }
+                let sign = match (relation.comparison.target, rest) {
+                    (LessThan::Divisor, []) => None,
+                    (LessThan::SignedDivisor, [sign]) => Some(sign),
                     _ => return Err(sparse_failure(SparseError::Shape).into()),
+                };
+                let mass = product(domain, d0.clone(), d1.clone())?;
+                let terms = comparison_terms(
+                    domain,
+                    ComparisonInput {
+                        values: [left, right, right_k, &mass, k, z],
+                        sign,
+                        one: domain.constant(F128::one()),
+                        equal: domain.constant(equal),
+                    },
+                    [
+                        eq_record,
+                        factors.position_zero,
+                        less,
+                        factors.body,
+                        factors.output,
+                    ],
+                    D::add,
+                    D::scale,
+                    |x, y| x * y,
+                    product,
+                )?;
+                sum.add_product(domain, terms.body.0, terms.body.1)?;
+                sum.add_product(domain, terms.digit.0, terms.digit.1)?;
+                match terms.target {
+                    (x, Some(y)) => sum.add_product(domain, x, y)?,
+                    (value, None) => sum.affine = domain.add(&sum.affine, &value),
                 }
             }
             MemberKind::Decoder(weights) => {

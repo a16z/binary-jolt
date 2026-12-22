@@ -505,7 +505,7 @@ impl<'a, V: Clone> AddressInputs<'a, V> {
             self.straddle,
             &challenges.bytecode_read_address,
         )?;
-        let rounds = hosted::reduce_in(
+        let rounds = hosted::reduce_derived(
             STAGE,
             &batch.geometry()?,
             &[input],

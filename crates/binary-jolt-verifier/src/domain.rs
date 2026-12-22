@@ -3,9 +3,10 @@
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
+use crate::stages::append_output_values;
 use jolt_field::F128;
 use jolt_protocol_traits::{claims::SumcheckChallenges, expr::Source};
-use jolt_transcript::{ClaimDomain, ClearDomain};
+use jolt_transcript::{ClaimDomain, ClearDomain, Transcript};
 use jolt_verifier::VerifierError;
 use std::borrow::Cow;
 
@@ -63,6 +64,23 @@ pub trait StageDomain: ClaimDomain<F128> {
         &bound.wire
     }
 
+    /// Retain messages for absorption after a terminal check. Clear endpoints
+    /// already contain the wire fields in order.
+    fn defer_wire(&self, saved: &mut Vec<F128>, fields: &[F128]) {
+        saved.extend_from_slice(fields);
+    }
+
+    fn append_deferred<'a>(
+        &self,
+        transcript: &mut impl Transcript,
+        saved: &[F128],
+        _endpoints: impl Iterator<Item = &'a [Self::Value]>,
+    ) where
+        Self::Value: 'a,
+    {
+        append_output_values(transcript, saved);
+    }
+
     fn add_scaled(&self, base: &Self::Value, value: &Self::Value, weight: F128) -> Self::Value {
         self.add(base, &self.scale(value, weight))
     }
@@ -115,6 +133,21 @@ impl StageDomain for ClearDomain {
 
     fn wire<'a>(&self, bound: &'a Bound<F128>) -> &'a [F128] {
         &bound.values
+    }
+
+    fn defer_wire(&self, _: &mut Vec<F128>, _: &[F128]) {}
+
+    fn append_deferred<'a>(
+        &self,
+        transcript: &mut impl Transcript,
+        _: &[F128],
+        endpoints: impl Iterator<Item = &'a [F128]>,
+    ) where
+        Self::Value: 'a,
+    {
+        for fields in endpoints {
+            append_output_values(transcript, fields);
+        }
     }
 
     fn add_scaled(&self, base: &F128, value: &F128, weight: F128) -> F128 {
@@ -200,7 +233,7 @@ impl<V: Clone> Sum<V> {
 }
 
 /// A derived leaf may include a private claim from an earlier stage.
-pub enum Factor<V> {
+pub(crate) enum Factor<V> {
     Public(F128),
     Private(V),
 }

@@ -320,7 +320,20 @@ impl<'a> HostInput<'a> {
     }
 }
 
-pub fn reduce_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
+fn derived_native_inputs(stage: &str) -> bool {
+    matches!(
+        batch_label(stage).unwrap_or(stage),
+        "spartan.outer"
+            | "router.slots"
+            | "router.cycles"
+            | "memory.read"
+            | "memory.value"
+            | "memory.bytecode"
+            | "reduce.cycles"
+    )
+}
+
+pub(crate) fn reduce_derived<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     stage: &str,
     native: &BatchPrelude<F128>,
     native_claims: &[D::Value],
@@ -328,6 +341,13 @@ pub fn reduce_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     channel: &mut Channel<'a, S, T>,
     domain: &mut D,
 ) -> Result<HostedRounds<D::Value>, BinaryJoltVerifierError> {
+    if !derived_native_inputs(stage) {
+        return Err(VerifierError::StageClaimSumcheckFailed {
+            stage: stage.to_owned(),
+            reason: "this batch requires explicit native input messages".to_owned(),
+        }
+        .into());
+    }
     let start = begin_in(
         stage,
         native,
@@ -399,17 +419,17 @@ fn begin<T: FieldTranscript<F128>>(
     evidence: Option<RoundEvidence<'_>>,
     transcript: &mut T,
 ) -> Result<Start, VerifierError> {
-    let derived = match batch_label(stage).unwrap_or(stage) {
-        "spartan.outer" | "router.slots" | "router.cycles" | "memory.read" | "memory.value"
-        | "memory.bytecode" | "reduce.cycles" => native_claims.len(),
-        _ => 0,
+    let native_wire = if derived_native_inputs(stage) {
+        &[][..]
+    } else {
+        native_claims
     };
     begin_in(
         stage,
         native,
         native_claims,
         members,
-        (evidence, native_claims.get(derived..).unwrap_or_default()),
+        (evidence, native_wire),
         transcript,
         &ClearDomain,
     )
@@ -444,23 +464,41 @@ fn begin_in<T: FieldTranscript<F128>, D: StageDomain>(
             .map_err(|source| error(source.to_string()))?;
     }
     let native_offset = schedule.native_offset();
-    let native = native
-        .members
-        .iter()
-        .zip(native_claims)
-        .map(|(member, claim)| {
-            let windows = member
-                .windows
-                .iter()
-                .map(|&(offset, rounds)| (offset + native_offset, rounds))
-                .collect();
-            (claim, windows)
-        });
+    // Validate geometry before binding any inputs. The prelude's field claims
+    // stay zero because the actual weighted claim lives in the domain.
+    let geometry = |windows| BatchMember {
+        input_claim: F128::default(),
+        coefficient: F128::default(),
+        windows,
+    };
+    let native_members = native.members.iter().map(|member| {
+        let windows = member
+            .windows
+            .iter()
+            .map(|&(offset, rounds)| {
+                let invalid = || error("native window outside its schedule".to_owned());
+                if offset
+                    .checked_add(rounds)
+                    .is_none_or(|end| end > schedule.native_rounds)
+                {
+                    return Err(invalid());
+                }
+                Ok((
+                    offset.checked_add(native_offset).ok_or_else(invalid)?,
+                    rounds,
+                ))
+            })
+            .collect::<Result<Vec<_>, VerifierError>>()?;
+        Ok(geometry(windows))
+    });
     let hosted = members
         .iter()
         .zip(schedule.member_offsets())
-        .map(|(member, offset)| (&member.claim, vec![(offset, member.degrees.len())]));
-    let ordered = in_member_order(native, hosted).collect::<Vec<_>>();
+        .map(|(member, offset)| Ok(geometry(vec![(offset, member.degrees.len())])));
+    let batch_members =
+        in_member_order(native_members, hosted).collect::<Result<Vec<_>, VerifierError>>()?;
+    let mut batch = BatchPrelude::try_new_scheduled(batch_members, schedule.degrees)
+        .map_err(|source| error(source.to_string()))?;
     for claim in native_wire {
         transcript.append(claim);
     }
@@ -468,25 +506,14 @@ fn begin_in<T: FieldTranscript<F128>, D: StageDomain>(
         transcript.append(input);
     }
     let mut claim = domain.constant(F128::default());
-    let batch_members = ordered
-        .into_iter()
-        .map(|(input_claim, windows)| {
-            domain.record_scalar("claim.input", input_claim);
-            let coefficient = transcript
-                .challenge()
-                .map_err(|source| error(source.to_string()))?;
-            // Zero extension leaves the input unscaled. The prelude describes
-            // only public windows and coefficients, never the private claim.
-            claim = domain.add(&claim, &domain.scale(input_claim, coefficient));
-            Ok(BatchMember {
-                input_claim: F128::default(),
-                coefficient,
-                windows,
-            })
-        })
-        .collect::<Result<Vec<_>, VerifierError>>()?;
-    let batch = BatchPrelude::try_new_scheduled(batch_members, schedule.degrees)
-        .map_err(|source| error(source.to_string()))?;
+    let inputs = in_member_order(native_claims, members.iter().map(|member| &member.claim));
+    for (member, input) in batch.members.iter_mut().zip(inputs) {
+        domain.record_scalar("claim.input", input);
+        member.coefficient = transcript
+            .challenge()
+            .map_err(|source| error(source.to_string()))?;
+        claim = domain.add(&claim, &domain.scale(input, member.coefficient));
+    }
     record!(message("round"));
     Ok(Start {
         claim,
@@ -731,9 +758,46 @@ mod tests {
     )]
 
     use super::*;
+    use crate::proof::stream::Stream;
     use crate::transcript::recorded_fixture;
     use binary_jolt_transcript::{sumcheck::BinaryDegreeSchedule, LaneKeccak};
     use jolt_field::{One, Zero};
+
+    // keep: (b) a native offset must not wrap into a hosted slot or bind any messages
+    #[test]
+    fn invalid_native_window_leaves_channel_unchanged() {
+        let mut native = BatchPrelude::try_new_scheduled(
+            vec![BatchMember {
+                input_claim: F128::zero(),
+                coefficient: F128::one(),
+                windows: vec![(0, 1)],
+            }],
+            DegreeSchedule::binary_uniform(1, 1),
+        )
+        .unwrap();
+        native.members[0].windows[0].0 = usize::MAX;
+        let mut channel = Channel {
+            stream: Stream::new(&[0; 32], 48),
+            transcript: recorded_fixture(b"native-window"),
+        };
+        let before = channel.transcript.events().to_vec();
+        let result = reduce_derived(
+            "spartan.outer",
+            &native,
+            &[F128::zero()],
+            &[HostInput::new(&[1, 1], F128::one())],
+            &mut channel,
+            &mut ClearDomain,
+        );
+        assert!(matches!(
+            result,
+            Err(BinaryJoltVerifierError::Verifier(
+                VerifierError::StageClaimSumcheckFailed { .. }
+            ))
+        ));
+        assert_eq!(channel.stream.position(), 48);
+        assert_eq!(channel.transcript.events(), before);
+    }
 
     // keep: (a) standalone geometry yields a tail window or a typed range error
     #[test]
