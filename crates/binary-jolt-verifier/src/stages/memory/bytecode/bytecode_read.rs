@@ -2,10 +2,10 @@
 
 use crate::proof::DimensionedRelation;
 use binary_jolt_arith::{Bytecode, Configuration, Grid, Layout, SHEET_COLUMNS};
-use jolt_field::JoltField;
+use jolt_field::{JoltField, F128};
 use jolt_protocol_traits::claims::SumcheckChallenges;
 use jolt_protocol_traits::expr::SymbolicSumcheck;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::stages::relations::ConcreteSumcheck;
 use jolt_verifier::VerifierError;
 
@@ -16,6 +16,7 @@ use crate::claims::bytecode_read::{
 pub use crate::claims::bytecode_read::{
     BytecodeReadAddressChallenges, BytecodeReadAddressInputClaims, BytecodeReadAddressOutputClaims,
 };
+use crate::domain::{affine_with, Factor, StageDomain};
 use crate::error::BinaryJoltVerifierError;
 use crate::ids::{
     BytecodeAddressDerived, BytecodeChallenge, ChallengeId, DerivedId, OpeningId, FAMILY,
@@ -144,8 +145,14 @@ impl<F: JoltField> BytecodeReadAddress<F> {
     }
 
     pub(crate) fn with_straddle(mut self, claim: F) -> Self {
-        self.symbolic.straddle = true;
         self.straddle = Some(claim);
+        self.with_straddle_shape()
+    }
+
+    /// The address input supplies the straddle handle separately from the public draws.
+    #[must_use]
+    pub fn with_straddle_shape(mut self) -> Self {
+        self.symbolic.straddle = true;
         self
     }
 
@@ -222,6 +229,74 @@ impl<F: JoltField> BytecodeReadAddress<F> {
     }
 }
 
+impl BytecodeReadAddress<F128> {
+    pub(super) fn straddle(&self) -> Option<&F128> {
+        self.straddle.as_ref()
+    }
+
+    pub(super) fn input_in<D: StageDomain>(
+        &self,
+        domain: &D,
+        values: &BytecodeReadAddressInputClaims<D::Value>,
+        straddle: Option<&D::Value>,
+        challenges: &BytecodeReadAddressChallenges<F128>,
+    ) -> Result<D::Value, VerifierError> {
+        if self.symbolic.straddle != straddle.is_some() {
+            return Err(VerifierError::MissingStageClaimDerived {
+                id: DerivedId::BytecodeReadAddress(BytecodeAddressDerived::StraddleFold).into(),
+            });
+        }
+        affine_with(
+            domain,
+            &self.symbolic.input_expression(),
+            |id| values.resolve_cell(id),
+            challenges,
+            |id| {
+                if *id == DerivedId::BytecodeReadAddress(BytecodeAddressDerived::StraddleFold) {
+                    return straddle
+                        .zip(challenges.straddle)
+                        .map(|(value, weight)| Factor::Private(domain.scale(value, weight)))
+                        .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() });
+                }
+                self.derive_input_term(id, challenges).map(Factor::Public)
+            },
+        )
+    }
+}
+
+impl<F: JoltField> BytecodeReadAddress<F> {
+    pub(super) fn expected_in<D: ClaimDomain<F>>(
+        &self,
+        domain: &D,
+        address: &D::Value,
+        columns: &[D::Value],
+        point: &[F],
+        challenges: &BytecodeReadAddressChallenges<F>,
+    ) -> Result<D::Value, VerifierError> {
+        let id = ChallengeId::BytecodeReadAddress(BytecodeChallenge::Kappa);
+        let kappa = challenges
+            .resolve_challenge(&id)
+            .ok_or(VerifierError::MissingStageClaimChallenge { id: id.into() })?;
+        let eq_final = self.eq_final(point)?;
+        let membership =
+            self.symbolic
+                .membership(domain.constant(F::zero()), |sum, lane, code| {
+                    let value =
+                        columns
+                            .get(lane)
+                            .ok_or_else(|| VerifierError::MissingOpeningClaim {
+                                id: BytecodeReadAddressOutputClaims::<F>::column_id(lane).into(),
+                            })?;
+                    Ok::<_, VerifierError>(if code == 0 {
+                        domain.add(&sum, value)
+                    } else {
+                        domain.add(&sum, &domain.scale(value, Self::halt_coefficient(code)))
+                    })
+                })?;
+        Ok(domain.add(address, &domain.scale(&membership, kappa * eq_final)))
+    }
+}
+
 impl<F: JoltField> ConcreteSumcheck<F> for BytecodeReadAddress<F> {
     fn instance_point_offset(&self, batch_num_vars: usize) -> Result<usize, VerifierError> {
         Self::point_offset(self.rounds(), batch_num_vars)
@@ -253,7 +328,11 @@ impl<F: JoltField> ConcreteSumcheck<F> for BytecodeReadAddress<F> {
                 challenges.family.push((coefficient, claim, value));
             }
         }
-        challenges.straddle = self.straddle.map(|_| transcript.challenge()).transpose()?;
+        challenges.straddle = self
+            .symbolic
+            .straddle
+            .then(|| transcript.challenge())
+            .transpose()?;
         Ok(challenges)
     }
     fn wire_output_openings(&self) -> BTreeSet<OpeningId> {
@@ -307,22 +386,12 @@ impl<F: JoltField> ConcreteSumcheck<F> for BytecodeReadAddress<F> {
         points: &BytecodeReadAddressOutputClaims<Vec<F>>,
         challenges: &BytecodeReadAddressChallenges<F>,
     ) -> Result<F, VerifierError> {
-        let id = ChallengeId::BytecodeReadAddress(BytecodeChallenge::Kappa);
-        let kappa = challenges
-            .resolve_challenge(&id)
-            .ok_or(VerifierError::MissingStageClaimChallenge { id: id.into() })?;
-        let eq_final = self.eq_final(&points.address_claim)?;
-        self.symbolic.output_value(
-            (values.address_claim, kappa, eq_final),
-            F::zero(),
-            |lane| {
-                values.columns.get(lane).copied().ok_or_else(|| {
-                    VerifierError::MissingOpeningClaim {
-                        id: BytecodeReadAddressOutputClaims::<F>::column_id(lane).into(),
-                    }
-                })
-            },
-            Self::halt_coefficient,
+        self.expected_in(
+            &ClearDomain,
+            &values.address_claim,
+            &values.columns,
+            &points.address_claim,
+            challenges,
         )
     }
 
@@ -366,7 +435,7 @@ mod tests {
     use crate::public::routes::SHORT_VARIABLES;
     use crate::transcript::recorded_fixture;
     use binary_jolt_arith::Addon;
-    use jolt_field::{Zero, F128};
+    use jolt_field::Zero;
 
     fn zero_points(configuration: Configuration) -> BytecodeReadPoints<F128> {
         BytecodeReadPoints::configured(

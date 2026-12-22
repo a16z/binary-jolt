@@ -2,7 +2,9 @@
 
 use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
 use jolt_field::F128;
-use jolt_poly::{eval_round_wire, WireFormat};
+#[cfg(test)]
+use jolt_poly::eval_round_wire;
+use jolt_poly::WireFormat;
 use jolt_sumcheck::{
     round_pow_bits, BooleanHypercube, CompressedSumcheckProof, DegreeSchedule, EvaluationClaim,
     MemberDegrees, SumcheckError, SumcheckVerifier,
@@ -11,6 +13,8 @@ use jolt_transcript::FieldTranscript;
 
 use crate::error::ProofDecodeError;
 
+#[path = "../../binary-jolt-transcript/src/schedule/round.rs"]
+pub mod round;
 mod stream;
 pub use stream::SlotReduction;
 

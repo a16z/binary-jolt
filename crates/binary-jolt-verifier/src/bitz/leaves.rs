@@ -199,9 +199,9 @@ impl CompiledLeaves {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BoundPiece {
+pub struct BoundPiece<V = F128> {
     pub piece: Piece,
-    pub value: F128,
+    pub value: V,
 }
 
 impl BoundPiece {
@@ -424,9 +424,9 @@ pub struct BigintNativeEndpoint {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AuxiliaryEndpoint {
+pub struct AuxiliaryEndpoint<V = F128> {
     pub terms: Vec<TensorTerm>,
-    pub value: F128,
+    pub value: V,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -24,10 +24,10 @@ impl From<usize> for ExitShape {
 
 /// The memory target and one increment target per post-state provider.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PortExit {
-    pub memory: Option<F128>,
+pub struct PortExit<V = F128> {
+    pub memory: Option<V>,
     /// Ported Xbigint classes in class order, then Keccak short and sponge if present.
-    pub deltas: Vec<F128>,
+    pub deltas: Vec<V>,
 }
 
 /// Field count after `c_native`: `c_mem` and one increment per provider.

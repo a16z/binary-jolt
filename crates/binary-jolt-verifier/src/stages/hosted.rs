@@ -12,6 +12,7 @@
 //! equation then fixes the member's weighted share of the reduced value, the
 //! residual, which the caller must discharge.
 
+use crate::domain::{StageDomain, Sum};
 use crate::error::{batch_label, BinaryJoltVerifierError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
@@ -20,7 +21,7 @@ use crate::stages::append_output_values;
 use crate::sumcheck::{degree_schedule, RoundEvidence};
 use jolt_field::{One, F128};
 use jolt_sumcheck::{BatchMember, BatchPrelude, DegreeSchedule, EvaluationClaim, SumcheckError};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 pub mod gf;
@@ -237,13 +238,13 @@ pub struct HostedEndpoint {
 }
 
 /// The reduced enlarged batch, before its terminal check and output absorbs.
-pub(crate) struct HostedRounds {
+pub struct HostedRounds<V = F128> {
     batch: BatchPrelude<F128>,
     native_members: usize,
     native_offset: usize,
     domains: Vec<usize>,
     point: Vec<F128>,
-    value: F128,
+    value: V,
 }
 
 /// Admits the proof against the enlarged schedule, absorbs the input claims,
@@ -270,11 +271,7 @@ pub(crate) fn reduce<T: FieldTranscript<F128>>(
         transcript,
     )?;
     let reduction = evidence
-        .reduce(
-            start.batch.degree_schedule(),
-            start.batch.claimed_sum,
-            transcript,
-        )
+        .reduce(start.batch.degree_schedule(), start.claim, transcript)
         .map_err(|source| VerifierError::StageClaimSumcheckFailed {
             stage: stage.to_owned(),
             reason: source.to_string(),
@@ -284,35 +281,73 @@ pub(crate) fn reduce<T: FieldTranscript<F128>>(
 
 /// The member information available before any output has arrived.
 #[derive(Clone, Copy)]
-pub(crate) struct HostInput<'a> {
-    pub(crate) degrees: &'a [usize],
-    pub(crate) claim: F128,
-    pub(crate) absorb_input: bool,
+pub struct HostInput<'a, V = F128> {
+    pub degrees: &'a [usize],
+    pub claim: V,
+    wire: Option<F128>,
+}
+
+impl<'a, V> HostInput<'a, V> {
+    pub fn derived(degrees: &'a [usize], claim: V) -> Self {
+        Self {
+            degrees,
+            claim,
+            wire: None,
+        }
+    }
+
+    pub fn sent(degrees: &'a [usize], claim: V, wire: F128) -> Self {
+        Self {
+            degrees,
+            claim,
+            wire: Some(wire),
+        }
+    }
 }
 
 impl<'a> HostInput<'a> {
     pub(crate) fn new(degrees: &'a [usize], claim: F128) -> Self {
-        Self {
-            degrees,
-            claim,
-            absorb_input: true,
-        }
-    }
-
-    pub(crate) fn derived(degrees: &'a [usize], claim: F128) -> Self {
-        Self {
-            absorb_input: false,
-            ..Self::new(degrees, claim)
-        }
+        Self::sent(degrees, claim, claim)
     }
 
     pub(crate) fn of(member: &'a dyn HostedMember) -> Self {
+        let claim = member.input_claim();
         Self {
             degrees: member.degrees(),
-            claim: member.input_claim(),
-            absorb_input: member.absorbs_input(),
+            claim,
+            wire: member.absorbs_input().then_some(claim),
         }
     }
+}
+
+pub fn reduce_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
+    stage: &str,
+    native: &BatchPrelude<F128>,
+    native_claims: &[D::Value],
+    members: &[HostInput<'_, D::Value>],
+    channel: &mut Channel<'a, S, T>,
+    domain: &mut D,
+) -> Result<HostedRounds<D::Value>, BinaryJoltVerifierError> {
+    let start = begin_in(
+        stage,
+        native,
+        native_claims,
+        members,
+        (None, &[]),
+        &mut channel.transcript,
+        domain,
+    )?;
+    let (point, value) =
+        channel.reduce_rounds_in(stage, start.batch.degree_schedule(), start.claim, domain)?;
+    domain.record_reduction(&value, &point);
+    Ok(HostedRounds {
+        batch: start.batch,
+        native_members: start.native_members,
+        native_offset: start.native_offset,
+        domains: start.domains,
+        point,
+        value,
+    })
 }
 
 pub(crate) fn reduce_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
@@ -330,15 +365,12 @@ pub(crate) fn reduce_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
         None,
         &mut channel.transcript,
     )?;
-    let reduction = channel.reduce_rounds(
-        stage,
-        start.batch.degree_schedule(),
-        start.batch.claimed_sum,
-    )?;
+    let reduction = channel.reduce_rounds(stage, start.batch.degree_schedule(), start.claim)?;
     Ok(start.finish(reduction))
 }
 
-struct Start {
+struct Start<V = F128> {
+    claim: V,
     batch: BatchPrelude<F128>,
     native_members: usize,
     native_offset: usize,
@@ -367,6 +399,31 @@ fn begin<T: FieldTranscript<F128>>(
     evidence: Option<RoundEvidence<'_>>,
     transcript: &mut T,
 ) -> Result<Start, VerifierError> {
+    let derived = match batch_label(stage).unwrap_or(stage) {
+        "spartan.outer" | "router.slots" | "router.cycles" | "memory.read" | "memory.value"
+        | "memory.bytecode" | "reduce.cycles" => native_claims.len(),
+        _ => 0,
+    };
+    begin_in(
+        stage,
+        native,
+        native_claims,
+        members,
+        (evidence, native_claims.get(derived..).unwrap_or_default()),
+        transcript,
+        &ClearDomain,
+    )
+}
+
+fn begin_in<T: FieldTranscript<F128>, D: StageDomain>(
+    stage: &str,
+    native: &BatchPrelude<F128>,
+    native_claims: &[D::Value],
+    members: &[HostInput<'_, D::Value>],
+    (evidence, native_wire): (Option<RoundEvidence<'_>>, &[F128]),
+    transcript: &mut T,
+    domain: &D,
+) -> Result<Start<D::Value>, VerifierError> {
     let error = |reason: String| VerifierError::StageClaimSumcheckFailed {
         stage: stage.to_owned(),
         reason,
@@ -391,7 +448,7 @@ fn begin<T: FieldTranscript<F128>>(
         .members
         .iter()
         .zip(native_claims)
-        .map(|(member, &claim)| {
+        .map(|(member, claim)| {
             let windows = member
                 .windows
                 .iter()
@@ -402,28 +459,27 @@ fn begin<T: FieldTranscript<F128>>(
     let hosted = members
         .iter()
         .zip(schedule.member_offsets())
-        .map(|(member, offset)| (member.claim, vec![(offset, member.degrees.len())]));
+        .map(|(member, offset)| (&member.claim, vec![(offset, member.degrees.len())]));
     let ordered = in_member_order(native, hosted).collect::<Vec<_>>();
-    let derived = match batch_label(stage).unwrap_or(stage) {
-        "spartan.outer" | "router.slots" | "router.cycles" | "memory.read" | "memory.value"
-        | "memory.bytecode" | "reduce.cycles" => native_claims.len(),
-        _ => 0,
-    };
-    for claim in native_claims.iter().skip(derived) {
+    for claim in native_wire {
         transcript.append(claim);
     }
-    for input in members.iter().filter(|m| m.absorb_input) {
-        transcript.append(&input.claim);
+    for input in members.iter().filter_map(|m| m.wire.as_ref()) {
+        transcript.append(input);
     }
+    let mut claim = domain.constant(F128::default());
     let batch_members = ordered
         .into_iter()
         .map(|(input_claim, windows)| {
-            record!(scalar("claim.input", input_claim));
+            domain.record_scalar("claim.input", input_claim);
             let coefficient = transcript
                 .challenge()
                 .map_err(|source| error(source.to_string()))?;
+            // Zero extension leaves the input unscaled. The prelude describes
+            // only public windows and coefficients, never the private claim.
+            claim = domain.add(&claim, &domain.scale(input_claim, coefficient));
             Ok(BatchMember {
-                input_claim,
+                input_claim: F128::default(),
                 coefficient,
                 windows,
             })
@@ -433,6 +489,7 @@ fn begin<T: FieldTranscript<F128>>(
         .map_err(|source| error(source.to_string()))?;
     record!(message("round"));
     Ok(Start {
+        claim,
         batch,
         native_members: native_claims.len(),
         native_offset,
@@ -486,12 +543,69 @@ fn idle_selector(domain: usize, challenge: F128) -> F128 {
     F128::one() - challenge
 }
 
-impl HostedRounds {
+impl<V: Clone> HostedRounds<V> {
     /// The native batch point: the tail of the host point.
-    pub(crate) fn native_point(&self) -> &[F128] {
+    pub fn native_point(&self) -> &[F128] {
         self.point.get(self.native_offset..).unwrap_or_default()
     }
 
+    /// Checks one joint equality in native then hosted order. Every hosted
+    /// member here finishes at the batch endpoint.
+    pub fn check_in<D: StageDomain<Value = V>>(
+        &self,
+        stage: &'static str,
+        native: &[Sum<V>],
+        members: usize,
+        domain: &mut D,
+        mut terminal: impl FnMut(usize, &[F128], &mut D) -> Result<Sum<V>, BinaryJoltVerifierError>,
+    ) -> Result<Vec<HostedEndpoint>, BinaryJoltVerifierError> {
+        #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
+        let _phase = Span::enter(RowPhase::Terminal);
+        let invalid = |reason| VerifierError::StageClaimSumcheckFailed {
+            stage: stage.to_owned(),
+            reason,
+        };
+        if native.len() != self.native_members
+            || self.batch.members.len().checked_sub(native.len()) != Some(members)
+        {
+            return Err(
+                invalid("final-claim terms do not match the batch members".to_owned()).into(),
+            );
+        }
+        let mut scales = self
+            .batch
+            .member_output_scales(&self.point)
+            .map_err(|e| invalid(e.to_string()))?;
+        let (head, tail) = self.batch.members.split_at(self.native_members);
+        let mut expected = Sum::new(domain.constant(F128::default()));
+        for ((member, term), scale) in head.iter().zip(native).zip(&mut scales) {
+            expected.include(domain, term, member.coefficient * scale);
+        }
+        let mut endpoints = Vec::with_capacity(members);
+        for (index, (member, scale)) in tail.iter().zip(scales).enumerate() {
+            let offset = member
+                .windows
+                .first()
+                .map_or(self.point.len(), |&(offset, _)| offset);
+            let point = self.point.get(offset..).unwrap_or_default();
+            let term = terminal(index, point, domain)?;
+            expected.include(domain, &term, member.coefficient * scale);
+            endpoints.push(HostedEndpoint {
+                point: point.to_vec(),
+                coefficient: member.coefficient,
+                scale,
+                residual: None,
+            });
+        }
+        domain.record_scalar("claim.expected", &expected.affine);
+        expected
+            .check(domain, &self.value)
+            .map_err(|e| D::error(e, || TerminalError::Mismatch.into_batch_error(stage)))?;
+        Ok(endpoints)
+    }
+}
+
+impl HostedRounds {
     /// Checks the reduced value against the native member outputs, given in
     /// member order without coefficients or idle factors, and the hosted members' outputs.
     /// At most one member may defer its final claim and receive the residual.

@@ -17,10 +17,14 @@ pub use decoder::{
 
 use super::auxiliary::{reduce::DEGREE, AuxSource};
 use super::bridge::claims::SourceId;
+use crate::{
+    domain::{StageDomain, Sum},
+    error::BinaryJoltVerifierError,
+};
 use binary_jolt_arith::family::capacity::check_capacity;
 use binary_jolt_arith::integer::{Comparison, LessThan, MOpcode};
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 use std::ops::Range;
 use thiserror::Error;
@@ -47,20 +51,35 @@ pub enum SparseError {
 
 /// Endpoint order is L(b), R(b), R(k), D0, D1, K, z, then s_B for signed DIV.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EndpointValues {
-    Comparison([F128; 7]),
-    SignedComparison([F128; 8]),
+pub enum EndpointValues<V = F128> {
+    Comparison([V; 7]),
+    SignedComparison([V; 8]),
     /// Wbar(t), D0, D1.
-    Decoder([F128; 3]),
+    Decoder([V; 3]),
 }
 
-impl EndpointValues {
-    pub fn values(&self) -> &[F128] {
+impl<V> EndpointValues<V> {
+    pub fn values(&self) -> &[V] {
         match self {
             Self::Comparison(v) => v,
             Self::SignedComparison(v) => v,
             Self::Decoder(v) => v,
         }
+    }
+}
+
+impl EndpointValues {
+    pub(crate) fn bind<D: StageDomain>(
+        &self,
+        domain: &mut D,
+    ) -> Result<EndpointValues<D::Value>, BinaryJoltVerifierError> {
+        Ok(match self {
+            Self::Comparison(v) => EndpointValues::Comparison(domain.private_array(*v)?),
+            Self::SignedComparison(v) => {
+                EndpointValues::SignedComparison(domain.private_array(*v)?)
+            }
+            Self::Decoder(v) => EndpointValues::Decoder(domain.private_array(*v)?),
+        })
     }
 
     pub fn degrees(&self, opcode: MOpcode, log_capacity: usize) -> Vec<usize> {
@@ -471,9 +490,9 @@ impl SparseGeometry {
 }
 
 #[derive(Clone, Debug)]
-pub struct SparseMember {
+pub struct SparseMember<V = F128> {
     shape: MemberShape,
-    input_claim: F128,
+    input_claim: V,
     kind: MemberKind,
 }
 
@@ -483,7 +502,7 @@ struct MemberPoint<'a> {
     record: &'a [F128],
 }
 
-impl SparseMember {
+impl<V: Clone> SparseMember<V> {
     pub fn shape(&self) -> &MemberShape {
         &self.shape
     }
@@ -508,8 +527,8 @@ impl SparseMember {
         self.shape.endpoint()
     }
 
-    pub fn input_claim(&self) -> F128 {
-        self.input_claim
+    pub fn input_claim(&self) -> V {
+        self.input_claim.clone()
     }
 
     fn points<'a>(&self, point: &'a [F128]) -> Result<MemberPoint<'a>, SparseError> {
@@ -551,43 +570,100 @@ impl HostedMember for SparseCheck<'_> {
     }
 
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.terminal(point)
-            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
-                stage: "spartan.outer".to_owned(),
-                reason: error.to_string(),
+        self.member
+            .terminal_in(&mut ClearDomain, point, self.endpoint)
+            .map(|sum| sum.affine)
+            .map_err(|failure| {
+                if let BinaryJoltVerifierError::Verifier(error) = failure {
+                    error
+                } else {
+                    sparse_failure(failure)
+                }
             })
     }
 }
 
-impl SparseCheck<'_> {
-    fn terminal(&self, point: &[F128]) -> Result<F128, SparseError> {
+fn sparse_failure(error: impl ToString) -> VerifierError {
+    VerifierError::StageClaimSumcheckFailed {
+        stage: "spartan.outer".to_owned(),
+        reason: error.to_string(),
+    }
+}
+
+impl<V: Clone> SparseMember<V> {
+    pub(crate) fn terminal_in<D: StageDomain<Value = V>>(
+        &self,
+        domain: &mut D,
+        point: &[F128],
+        endpoint: &EndpointValues<V>,
+    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
         let MemberPoint {
             bit,
             position,
             record,
-        } = self.member.points(point)?;
-        match &self.member.kind {
-            MemberKind::Comparison(relation) => relation.evaluate(
-                bit,
-                position,
-                eq(&relation.tau, record).map_err(|_| SparseError::Shape)?,
-                &self
-                    .endpoint
-                    .comparison_values(relation.comparison.target)?,
-            ),
-            MemberKind::Decoder(weights) => {
-                let EndpointValues::Decoder([word, d0, d1]) = self.endpoint else {
-                    return Err(SparseError::Shape);
+        } = self.points(point).map_err(sparse_failure)?;
+        let product = |domain: &mut D, x, y| {
+            domain
+                .product(x, y)
+                .map_err(|e| D::error(e, || sparse_failure(SparseError::Shape).into()))
+        };
+        let mut sum = Sum::new(domain.constant(F128::zero()));
+        match &self.kind {
+            MemberKind::Comparison(relation) => {
+                let [left, right, right_k, d0, d1, k, z, rest @ ..] = endpoint.values() else {
+                    return Err(sparse_failure(SparseError::Shape).into());
                 };
-                Ok(weights.evaluate(record, bit, position)? * word * d0 * d1)
+                let eq_record =
+                    eq(&relation.tau, record).map_err(|_| sparse_failure(SparseError::Shape))?;
+                let factors = relation
+                    .bind_bits(bit, position)
+                    .map_err(sparse_failure)?
+                    .factors();
+                let [less, equal] = factors.indicators;
+                let mass = product(domain, d0.clone(), d1.clone())?;
+                let difference = domain.add(left, right);
+                let selected =
+                    domain.add(&domain.scale(&difference, less), &domain.constant(equal));
+                let gated = product(domain, k.clone(), selected)?;
+                let body = domain.scale(&domain.add(&gated, &difference), eq_record * factors.body);
+                sum.add_product(domain, mass.clone(), body)?;
+                let selected_k = product(domain, mass, k.clone())?;
+                let output = eq_record * factors.output;
+                let right = domain.scale(right_k, output);
+                sum.add_product(domain, selected_k, right)?;
+                let one = domain.constant(F128::one());
+                let nonzero = domain.add(&one, z);
+                let scale = output * factors.position_zero;
+                match (relation.comparison.target, rest) {
+                    (LessThan::Divisor, []) => sum.add_scaled(domain, &nonzero, scale),
+                    (LessThan::SignedDivisor, [sign]) => {
+                        let complement = domain.add(&one, k);
+                        let signed = product(domain, sign.clone(), complement)?;
+                        let target = domain.scale(&domain.add(&one, &signed), scale);
+                        sum.add_product(domain, nonzero, target)?;
+                    }
+                    _ => return Err(sparse_failure(SparseError::Shape).into()),
+                }
+            }
+            MemberKind::Decoder(weights) => {
+                let EndpointValues::Decoder([word, d0, d1]) = endpoint else {
+                    return Err(sparse_failure(SparseError::Shape).into());
+                };
+                let scale = weights
+                    .evaluate(record, bit, position)
+                    .map_err(sparse_failure)?;
+                let prefix = product(domain, word.clone(), d0.clone())?;
+                let digit = domain.scale(d1, scale);
+                sum.add_product(domain, prefix, digit)?;
             }
         }
+        Ok(sum)
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct SparsePrologue {
-    members: Vec<SparseMember>,
+pub struct SparsePrologue<V = F128> {
+    members: Vec<SparseMember<V>>,
     sign_extensions: SparseEndpoints,
 }
 
@@ -599,6 +675,31 @@ impl SparsePrologue {
         nonce: Option<u64>,
         transcript: &mut T,
     ) -> Result<Self, SparseError> {
+        Self::verify_in(layout, geometry, decoder, nonce, transcript, &ClearDomain)
+    }
+
+    pub fn draw<'a, T: FieldTranscript<F128>>(
+        layout: &IntegerLayout,
+        geometry: &SparseGeometry,
+        decoder: impl Iterator<Item = &'a BoundPiece> + Clone,
+        transcript: &mut T,
+    ) -> Result<Self, SparseError> {
+        Self::draw_in(layout, geometry, decoder, transcript, &ClearDomain)
+    }
+}
+
+impl<V: Clone> SparsePrologue<V> {
+    pub fn verify_in<'a, T: FieldTranscript<F128>>(
+        layout: &IntegerLayout,
+        geometry: &SparseGeometry,
+        decoder: impl Iterator<Item = &'a BoundPiece<V>> + Clone,
+        nonce: Option<u64>,
+        transcript: &mut T,
+        domain: &impl StageDomain<Value = V>,
+    ) -> Result<Self, SparseError>
+    where
+        V: 'a,
+    {
         let bits = geometry
             .prologue_bits()
             .map_err(|_| SparseError::Transcript)?;
@@ -611,15 +712,19 @@ impl SparsePrologue {
                 .check_public_grind(bits, nonce)
                 .map_err(|_| SparseError::Transcript)?;
         }
-        Self::draw(layout, geometry, decoder, transcript)
+        Self::draw_in(layout, geometry, decoder, transcript, domain)
     }
 
-    pub fn draw<'a, T: FieldTranscript<F128>>(
+    fn draw_in<'a, T: FieldTranscript<F128>>(
         layout: &IntegerLayout,
         geometry: &SparseGeometry,
-        decoder: impl Iterator<Item = &'a BoundPiece> + Clone,
+        decoder: impl Iterator<Item = &'a BoundPiece<V>> + Clone,
         transcript: &mut T,
-    ) -> Result<Self, SparseError> {
+        domain: &impl StageDomain<Value = V>,
+    ) -> Result<Self, SparseError>
+    where
+        V: 'a,
+    {
         for input in decoder.clone() {
             let opcode = match input.piece.class {
                 PieceClass::Quotient(op) | PieceClass::Gap(op) => op,
@@ -674,18 +779,18 @@ impl SparsePrologue {
                         .filter(|shape| shape.block == block)
                         .ok_or(SparseError::Shape)?
                         .clone(),
-                    input_claim: F128::zero(),
+                    input_claim: domain.constant(F128::zero()),
                     kind: MemberKind::Comparison(relation),
                 });
             }
             if CatalogClass::of_opcode(opcode).descriptor().decoder {
                 let mut q = Omega::default();
                 let mut g = Omega::default();
-                let mut value = F128::zero();
+                let mut value = domain.constant(F128::zero());
                 for input in decoder.clone().filter(|input| matches!(input.piece.class, PieceClass::Quotient(op) | PieceClass::Gap(op) if op == opcode)) {
                     let PieceWeight::Original(weight) = &input.piece.weight else { return Err(SparseError::Weight); };
                     let coefficient = transcript.challenge().map_err(|_| SparseError::Transcript)?;
-                    value = decoder_claim(value, coefficient, input.value, |a, b| a + b, |a, b| a * b);
+                    value = domain.add(&value, &domain.scale(&input.value, coefficient));
                     match input.piece.class {
                         PieceClass::Quotient(_) => q.add_scaled(coefficient, weight),
                         PieceClass::Gap(_) => g.add_scaled(coefficient, weight),
@@ -735,10 +840,12 @@ impl SparsePrologue {
         })
     }
 
-    pub fn members(&self) -> &[SparseMember] {
+    pub fn members(&self) -> &[SparseMember<V>] {
         &self.members
     }
+}
 
+impl SparsePrologue {
     pub fn checks<'a>(
         &'a self,
         endpoints: &'a [EndpointValues],
