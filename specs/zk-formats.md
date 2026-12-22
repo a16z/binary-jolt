@@ -877,7 +877,7 @@ Use [S5, Prime selection and retries](zk-bitz.md#prime-selection-and-retries)
 for projection, candidate and base draws, raw caps and meter rollback. Preserve
 its existing 16-byte little-endian sampler draws. Never send or absorb q.
 
-Use consecutive F windows for binary draws except for the position
+Use consecutive F windows for binary draws, including the packed position
 batches in [Opening sites](#opening-sites). Follow
 [S2, Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding)
 and [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-and-binary-opening)
@@ -929,7 +929,7 @@ a nonce. Derived weights and powers consume no windows.
 | Packing challenges | - | - | F per scalar |
 | Packing messages | Raw fields | `New(pack-u,V)` on U, `New(pack-a,V)` on A at their respective sites | - |
 | Path hints | Leaf payloads and sibling hashes | - | - |
-| Position batch | - | - | Exactly `4Q` bytes in one call |
+| Position batch | - | - | `ceil(4Q/16)` whole F challenges. Keep the first `4Q` bytes and discard the tail. |
 | Public targets | - | `Tag(opening)` once and raw F per target including derived values and zeros | - |
 | Restricted base pair | - | - | F per entry of each complete candidate |
 | Root, overflow or answers | Applicable commitment table | Same table | - |
@@ -941,15 +941,15 @@ another grind or intervening absorb. Abort at S3's limit. This covers sample
 matrices, restricted entry coefficients and base pairs (P2 and P6,
 per report 12, unverified). Keep S3's point draws on a matrix retry.
 
-**Positions.** For Q sampled positions read Q little-endian u32 words from
-exactly `4Q` squeezed bytes. Check the multiplication. Use the projection of
-`crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions`. An
-exhaustive public source takes no window. The sampled batch is the only
-exception to the F window rule for binary draws. Preserve the very next
-duplex byte even for odd Q. The current clear helper
-`crates/binary-jolt-verifier/src/commitment.rs::squeeze_bytes` requests
-whole challenges and discards a partial tail. Leave clear replay unchanged.
-ZK needs an exact byte squeeze on the same duplex.
+**Positions.** Clear and ZK routes use the same rule. For Q sampled positions,
+`crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions` checks
+the product `4Q` and fills that many bytes through
+`crates/binary-jolt-verifier/src/commitment.rs::squeeze_bytes`. The helper
+draws `ceil(4Q/16)` whole 16-byte challenges, copies the first `4Q` bytes
+and discards the unused tail of the last challenge. Read the buffer as Q
+little-endian 32-bit words and apply the projection in `draw_positions`.
+The next draw starts at a fresh challenge. An exhaustive public source
+takes no window.
 
 **Path hints.** Write the raw lane fields at each distinct position in
 ascending order, followed by the raw 32-byte sibling digests in
@@ -1310,9 +1310,9 @@ branch, including initialization. The inputs follow
 difficulty. These short tests isolate cursor movement. Do not add their
 probe draws or artificial event adjacencies to S3's production tape.
 
-- For Q = 3 the position bytes are `e4a3bd6a324c8e301755773b`. The next
-  F is `d40af806ee98201832ebe4b0bcd84ff2`. Reading path hints between
-  these calls changes neither the cursor nor the draw.
+- For Q = 3 keep `e4a3bd6a324c8e301755773b` from one challenge and
+  discard `d40af806`. The next F is `ee98201832ebe4b0bcd84ff261d3ada9`.
+  Reading path hints between calls changes neither the cursor nor the draw.
 - Run one private sample draw group. In a test adapter advance the duplex
   normally but return an all-zero first matrix to the sampler. Accept the
   next matrix. The next F is `bed57b0e51cbf182ef2cd1f501bfbf10`. Repeat
@@ -1329,13 +1329,14 @@ in one transition using S3's event order. Use root `44^32`, answers
 the two-level case use three overflow fields. For the joined case use
 two private sources contributing three each and one trusted static
 source. Use actual sample draws at both roots. Immediately after the
-transition take a test position batch of size three and one probe F.
+transition take a test position batch of size three. Discard the final
+four bytes of its challenge before drawing the probe F.
 Hash only the transition's wire bytes with SHA-256.
 
 | Transition | Bytes | Wire hash | First sample point of new root | Position bytes | Next F |
 |---|---|---|---|---|---|
-| Ordinary | 112 | `e0a494bdf9836adc9779d68df0255d31541b4385512e94b088f1051ac21ab33c` | `88fc212925b991676d7662c42a4b88ac` | `a5eb0b233b94ceba55612d28` | `f98b0664d1df16d00cc71f717cd1f1f3` |
-| Joined | 160 | `eb5a3e6f97a31acfaa6bad10a93aa5d463ccc7490bc4ef801db851a21bccb334` | `555765d356c7422c18a145214d9a4984` | `c2802336813b18a80cb05767` | `eccb9d485c23c3eba398a6a31d0a6bf1` |
+| Ordinary | 112 | `e0a494bdf9836adc9779d68df0255d31541b4385512e94b088f1051ac21ab33c` | `88fc212925b991676d7662c42a4b88ac` | `a5eb0b233b94ceba55612d28` | `d1df16d00cc71f717cd1f1f315ceb9df` |
+| Joined | 160 | `eb5a3e6f97a31acfaa6bad10a93aa5d463ccc7490bc4ef801db851a21bccb334` | `555765d356c7422c18a145214d9a4984` | `c2802336813b18a80cb05767` | `5c23c3eba398a6a31d0a6bf1607df770` |
 
 **Seed replay.** Use seed 00 through 1f and `R = 11^32`. Concatenate
 the 129 bridge cells in S3's packing order for `W(0,0,0,3,0,0,0,t)`,
