@@ -243,9 +243,9 @@ open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 
 set_option maxHeartbeats 1000000 in
 /-- **The cycle batch evaluates a restricted polynomial.** Take a polynomial of degree at most
-two in each variable. If its restriction to the input slot point is nonzero, the cycle batch
-rejects, except with its own round error. Otherwise the polynomial vanishes at the output
-slot and cycle points.
+two in each variable. If its restriction to the input slot point is nonzero, then on accepting
+paths it stays nonzero at the sampled cycle point, except with the round error of the cycle
+batch. The continuation tests that this evaluation is zero.
 
 The link proof attaches the restriction to the cycle rounds. The later key and weight draws
 keep the claim.

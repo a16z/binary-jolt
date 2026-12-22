@@ -2,6 +2,7 @@ import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Blocks
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Report
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Slots.Assembly
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.BatchPoly
 
@@ -15,9 +16,8 @@ outer, bytecode, slots and cycles, memory. Its block applies, because the clause
 earlier group hold, and its tree rejects the sheets.
 
 The reduction and bytecode blocks follow from `ReservedExtraction.BatchPoly.batch_facts_checked`.
-The memory block follows from `MemoryReport.memory_checked`. The other two blocks at the public
-defaults are stated here without proof. Each is listed in `owed-proofs.txt`, and its docstring
-names the earlier soundness theorems that its proof should reuse.
+The outer block follows from `OuterBlock.outer_checked`, the slot and cycle block from
+`SlotAssembly.slot_cycle_checked` and the memory block from `MemoryReport.memory_checked`.
 
 ## Main results
 
@@ -135,7 +135,7 @@ placed routing `CoveredCycles.routing`. The evaluation equations are `SparseRepo
 `PackedInput.mapped_eval` and `CommonSchedule.spec_eq`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem outerBlock : ∀ i d, OuterBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
-  sorry
+  fun i d chunks => OuterBlock.outer_checked on _ _ i d chunks
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
 -- opens the trace sheet, the record columns and any auxiliary column at the last point.
@@ -154,11 +154,11 @@ theorem reductionBlock :
   (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ i d).weaken And.left
     fun _ _ h => h
 
--- CHECK: crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt
--- checks the entry PC and the halting final row after the Advice member port.
+-- CHECK: crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points
+-- checks the entry PC; `check_public_halt` checks the terminal successor.
 /-- **The reserved bytecode batch tests the entry PC and the final row.** Take a shape with an M
-reservation. At the public defaults, the reserved reader rejects sheets with a wrong entry PC or
-a final row that does not halt.
+reservation at the public defaults. The reader rejects a wrong entry PC. If a final row exists,
+it must match the panic flag.
 
 Read the statement as `BytecodeBlock` at every instance and sheet datum. It has no premise.
 A wrong entry PC is a fixed nonzero polynomial of the trace sheet. The halt check reads only

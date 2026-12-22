@@ -16,6 +16,7 @@ datum of the reader's bundle.
 
 ## Main results
 
+* `reading_at` reads a given datum of the sheets with a reading that agrees with the reader.
 * `exists_reader_reading` gives a reading that agrees with the reserved reader.
 * `reader_trace`: on a datum with the original cells of the sheets, the bridge trace is sheet
   zero.
@@ -75,14 +76,18 @@ theorem host_pointer_spans (i : Instance s) (k : PackedInput.Input i) :
   simp only [bridgeSpans, physicalAt, spans, List.drop_drop, List.map_map]
   rfl
 
-/-- **The reserved reader has a reading of any sheets.** Lift the sheets to a datum of the
-reader's bundle. Each structural equation is a field of the packed input or its host. The
-arithmetic witness takes the reader's layout, sparse shape and advice words. -/
-theorem exists_reader_reading (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (i : Instance s) (sheets : s.Sheets) : Nonempty (ReaderReading on π i sheets) := by
+/-- **Every datum with the original cells of the sheets is read by a reading.** Each
+structural equation is a field of the packed input or its host. The arithmetic witness takes the
+reader's layout, sparse shape and advice words. -/
+theorem reading_at (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : Instance s)
+    (sheets : s.Sheets)
+    (data : (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle.Data)
+    (original : (let k := PublicVerifier.input on i;
+      SparseReport.selected k.u k.v k.a).queries.original.f data =
+        (PublicVerifier.input on i).read sheets) :
+    ∃ r : ReaderReading on π i sheets, r.1.data = data := by
   let k := PublicVerifier.input on i
   let stage := (k.u.front k.v k.a).stage
-  obtain ⟨data, original⟩ := reader_original_surjective k.u k.v k.a (k.read sheets)
   have counts : k.u.layout.layout.counts = k.host.bridge.registration.placement.counts :=
     (funext fun op => (k.u.packing.live op).symm).trans k.host.commitment.counts.symm
   let w : ArithmeticWitness k.host.bridge :=
@@ -118,7 +123,7 @@ theorem exists_reader_reading (on : s.placement.integer ≠ none) (π : ℕ → 
                (k.u.ranks.trans (congrArg Spec.IntegerPlacement.ranks selected))
              digits := ?_
              spans := (host_pointer_spans i k).trans (congrArg (pointerSpans i) selected) },
-           original, rfl, rfl, fun _ _ => rfl⟩⟩
+           original, rfl, rfl, fun _ _ => rfl⟩, rfl⟩
   · intro j c
     refine (k.selected.flat data j c).trans ?_
     rw [original]
@@ -130,6 +135,15 @@ theorem exists_reader_reading (on : s.placement.integer ≠ none) (π : ℕ → 
       (congrArg (fun f : PlacedHeader => f.placement.integerCapacity op.index) frame)
   · refine k.host.digits.trans ?_
     rw [k.frame, selected]
+
+/-- **The reserved reader has a reading of any sheets.** Lift the sheets to a datum of the
+reader's bundle. Each structural equation is a field of the packed input or its host. The
+arithmetic witness takes the reader's layout, sparse shape and advice words. -/
+theorem exists_reader_reading (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
+    (i : Instance s) (sheets : s.Sheets) : Nonempty (ReaderReading on π i sheets) := by
+  let k := PublicVerifier.input on i
+  obtain ⟨data, original⟩ := reader_original_surjective k.u k.v k.a (k.read sheets)
+  exact ⟨(reading_at on π i sheets data original).choose⟩
 
 /-- **The bridge trace of a datum of the sheets is sheet zero.** Take a datum whose original
 cells are the sheets. It has the pointer cells of any reading of the same sheets. Its trace is

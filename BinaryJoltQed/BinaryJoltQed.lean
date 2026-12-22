@@ -359,6 +359,10 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Suffix
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Transfer
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Writes
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Host
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Price
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Reports
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Slots.Assembly
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Slots.Exchange
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Slots.KeyBranches
@@ -376,6 +380,10 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Conjunction
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Coverage
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.CycleJoin
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Extraction
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Block
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Checked
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Prices
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Spelled
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.FrontCount
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
@@ -412,6 +420,11 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Members
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.PreparedJoin
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.SlotInput
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.SourceTerminal
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Block
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Draw
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Endpoints
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Host
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Composition.Proofs.Auxiliary

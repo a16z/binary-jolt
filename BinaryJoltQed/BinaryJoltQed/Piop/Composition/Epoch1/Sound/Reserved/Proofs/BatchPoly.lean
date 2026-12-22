@@ -8,10 +8,11 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Reading
 # The chunk and bytecode facts on the reserved wire
 
 The reserved reader tests one fixed polynomial of the trace sheet. The polynomial has degree at
-most two in each slot variable. It is zero exactly when the chunks are one-hot, the first cycle
-starts at the entry PC and the final row halts. The coverage draws keep the datum. The slot
-exchange restricts the polynomial to the slot point and the cycle batch to the cycle point. The
-memory suffix tests the router facts there, which make the restriction vanish.
+most two in each slot variable. If it is zero, the chunks are one-hot, the first cycle starts at
+the entry PC and the final row halts. Conversely, the sampled mirror, halt and entry conditions
+make its sampled evaluation zero. The coverage draws keep the datum. The slot and cycle rounds
+connect the fixed polynomial to its evaluation at the slot and cycle points. The memory suffix
+tests the router facts there.
 
 ## Main results
 
@@ -142,8 +143,8 @@ local notation "conf" => CoverageJoin.host_configuration k.host
 
 set_option maxHeartbeats 1200000 in
 /-- **The continuation after the sparse report tests the batch facts.** Rebinding changes the
-endpoint values but not the trace sheet. The polynomial of `chunk_entry_polynomial` on that
-sheet is zero exactly when the facts hold. -/
+endpoint values but not the trace sheet. By `chunk_entry_polynomial`, a zero polynomial on that
+sheet gives the facts. The sampled conditions give a zero evaluation of the polynomial. -/
 theorem report_batch_facts (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)

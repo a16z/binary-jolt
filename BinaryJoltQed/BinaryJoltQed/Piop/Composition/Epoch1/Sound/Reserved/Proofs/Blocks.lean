@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Obligations
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Block
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Reading
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.ReaderJoin
@@ -62,7 +63,8 @@ The fit `PathBound.reserved_fits` gives each challenge its row.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_block (primeCount : Integer.PublishedPrimeCountBound) :
     ArithmeticBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
-  sorry
+  intro i d
+  exact FrontBlock.arithmetic_checked primeCount on (fun _ => 0) UnreservedVerifier.zeroRoute i d
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw
 -- draws the decoder and auxiliary coefficients after the front fixes its split.
@@ -80,7 +82,8 @@ draws. It should reuse `Integer.integerHost_round_by_round_sound` for the hosted
 the members. The final openings reject a false member value.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
 theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
-  sorry
+  intro i d
+  exact SparseBlock.sparse_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare
 -- checks the pointer certificate together with the record claim in one shared draw.

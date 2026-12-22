@@ -1,0 +1,211 @@
+import Batteries.Tactic.OpenPrivate
+import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.PrimePrice
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Prices
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Draw
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.Front
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Arithmetic.Prime
+import BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
+import BinaryJoltQed.Piop.Ledger.Proofs.Statements
+
+/-!
+# The selected reserved front tests the integer equations
+
+The selected reader runs one of four fronts: one level or several, with a fixed or a sampled
+prime. Each front is round-by-round sound for the integer equations. Its errors are the ideal
+prices of the front phases. The reserved ledger charges each of these phases at least that
+price. So the selected front tests the integer equations at the reserved node prices.
+
+## Main results
+
+* `front_checked`: the selected front tests the integer equations of its input.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontChecked
+
+open scoped ENNReal
+open Interactive Interaction Verifier Hosted Integer Integer.Records Ledger Ledger.Epoch1
+open CrossingRegistration CrossingRegistration.IntegerHost
+open CrossingRegistration.AdmittedShape (Auxiliary)
+open Configured.PrimePrice (Priced)
+open Router.Slots (Checked)
+open PathBudget (atNode)
+open private Integer.Bridge.selected_price from
+  BinaryJoltQed.Piop.Integer.Bridge.Proofs.Arithmetic.Prime
+open private Integer.front_sound_of_large from BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
+open private Ledger.Indexed.nodup Ledger.Indexed.append Ledger.indexed_batch
+  Ledger.indexed_exponent from
+  BinaryJoltQed.Piop.Ledger.Proofs.Statements
+open private ReservedExtraction.FrontCount.fixed ReservedExtraction.FrontCount.sampled
+  ReservedExtraction.FrontCount.exponent from
+  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.FrontCount
+open private CrossingRegistration.uniform_tree from
+  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open private CrossingRegistration.IntegerHost.SparseReport.reader from
+  BinaryJoltQed.Piop.Composition.Proofs.Reduction.SparseReport
+
+/-- The arithmetic and exponent phases of a plan have distinct identifiers, at any capacities. -/
+private theorem front_nodup (caps : Fin Verifier.mClassCount → ℕ) (plan : Spec.BitzPlan) :
+    ((arithmeticPhases caps plan ++ exponentPhases plan).map Phase.id).Nodup := by
+  simp only [arithmeticPhases]
+  rw [List.append_assoc _ (drawPhases .bitzArithmetic 1 ..)]
+  refine Ledger.Indexed.nodup (Ledger.Indexed.append (Ledger.Indexed.append
+    (Ledger.indexed_batch _ _ _ _ _) (Ledger.indexed_batch _ _ _ _ _) ?_)
+    (Ledger.indexed_exponent plan) ?_) <;> grind
+
+variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.Input i)
+
+local notation "st" => Integer.Bridge.CommittedFront.stage (FrontPacking.front k.u k.v k.a)
+local notation "reader" => SparseReport.selected k.u k.v k.a
+local notation "phases" => arithmeticPhases s.integerCapacity k.a.plan ++ exponentPhases k.a.plan
+
+/-- The selected plan recovers the front's sparse plan at the capacities of the shape. -/
+private theorem recovered :
+    arithmeticPlan s.integerCapacity k.u.frame.header.integerCount k.a.plan =
+      some (FrontPacking.front k.u k.v k.a).sparsePlan := by
+  have capacity : k.u.frame.header.integerCapacity = s.integerCapacity := by
+    rw [k.frame]
+    rfl
+  have h := k.a.recovered
+  rw [capacity] at h
+  exact h
+
+/-- A fixed prime is larger than every row sum. Selection takes the fixed prime only when the
+defect width is below its binary logarithm. -/
+private theorem lifts (branch : k.a.plan.prime = .fixed) :
+    ∀ q hp hl hu, fixedSource k.a.plan.rank = .fixed q hp hl hu →
+      2 ^ (st).plan.system.logBound ≤ q := by
+  have valid : Spec.bitzPlanAdmitted s.integerCapacity (some k.a.plan) = true :=
+    decide_eq_true (k.plan : Spec.selectedPlan s.integerCapacity = some k.a.plan)
+  obtain ⟨_, prime⟩ := Integer.Bridge.selected_price valid
+  have bound : (st).plan.system.logBound = (k.a.plan.toMLayout s.integerCapacity).logBound := by
+    rw [← k.a.plan.bound_logBound s.integerCapacity i.header.integerCount, ← k.layout]
+    rfl
+  intro q hp hl hu eq
+  unfold fixedSource at eq
+  injection eq with same
+  subst same
+  rw [bound]
+  exact (Nat.pow_lt_pow_right (by decide) (prime.mp branch)).le.trans
+    (Nat.pow_log_le_self 2 hp.ne_zero)
+
+/-- One level adds only the exponent checks to the modular prefix. -/
+private theorem priced_single {q : OracleProtocolSpec} {names : PhaseMap q}
+    {e : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (prefixPrice : Priced (arithmeticPhases s.integerCapacity k.a.plan) names e) :
+    Priced (phases) (PhaseMap.single (st) names) ((st).singleError q e) :=
+  (FrontPrice.priced_widen prefixPrice fun _ h => List.mem_append_left _ h).append
+    (FrontPrice.priced_widen
+      (Configured.PrimePrice.exponent (recovered k) (FrontPacking.front k.u k.v k.a).sources)
+      fun _ h => List.mem_append_right _ h)
+
+/-- Several levels add an auxiliary commitment, which has no challenge. -/
+private theorem priced_multiple {q : OracleProtocolSpec} {names : PhaseMap q}
+    {e : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (prefixPrice : Priced (arithmeticPhases s.integerCapacity k.a.plan) names e) :
+    Priced (phases) (PhaseMap.multiple (st) names)
+      (configuredError (st).levels (st).sources q e) := by
+  unfold PhaseMap.multiple configuredError
+  exact (FrontPrice.priced_widen prefixPrice fun _ h => List.mem_append_left _ h).append
+    ((Configured.PrimePrice.no_draw rfl).append (FrontPrice.priced_widen
+      (Configured.PrimePrice.exponent (recovered k) (FrontPacking.front k.u k.v k.a).sources)
+      fun _ h => List.mem_append_right _ h))
+
+/-- A sound front script whose challenges spell the front phases at their ideal prices tests
+its input at the reserved node prices. -/
+private theorem script_checked {B : OracleBundle} {p : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges p] (u : Choreo.UniformChallenges p)
+    (queries : FrontOracles B (st))
+    (script : Choreo.OracleScript (st).Stage (st).bundle ((st).Stage × (st).Split) B p Unit Unit)
+    {R : Set (((st).Stage × (st).Split) × B.Data)} {names : PhaseMap p}
+    {e : ChallengeNode oracleRoles p → ℝ≥0∞}
+    (sound : (Choreo.oracleVerifier script).rbrSoundness (st).inputLanguage R e)
+    (spells : Spells names ((arithmeticPhases s.integerCapacity k.a.plan).map Phase.id ++
+      (exponentPhases k.a.plan).map Phase.id))
+    (prices : Priced (phases) names e) (d : (st).bundle.Data)
+    (finish : ∀ result data, (result, queries.extend data) ∈ (st).outputLanguage →
+      (result, data) ∈ R) :
+    Checked (script ()) d (((), d) ∈ (st).inputLanguage)
+      (fun result e => (result, queries.extend e) ∈ (st).outputLanguage)
+      (atNode u (reservedNodes s)) := by
+  rw [← List.map_append] at spells
+  exact SparseDraw.checked_raise (Checked.of_sound sound id fun _ => finish _ _)
+    (FrontPrice.le_atNode u spells prices (front_nodup _ _) _ (FrontPrice.front_cover k))
+
+/-- Several levels with a sampled prime test the integer equations at the reserved prices. -/
+private theorem sampled_multiple (primeCount : PublishedPrimeCountBound) {c : Fin 5}
+    (h : k.a.plan.prime = .sampled c)
+    (finish : ∀ result data,
+      (result, (FrontOracles.multiple (st)).extend data) ∈ (st).outputLanguage →
+        (result, data) ∈ (st).outputLanguage)
+    (u : Choreo.UniformChallenges (configuredProtocolSpec (st).levels (st).sources
+      (idealBitzFrontProtocolSpec (idealInterval k.a.plan.rank c) (st).plan.system)))
+    (d : (st).bundle.Data) :
+    Checked ((st).idealBitzFront (idealInterval k.a.plan.rank c) ()) d
+      (((), d) ∈ (st).inputLanguage)
+      (fun result e => (result, (FrontOracles.multiple (st)).extend e) ∈ (st).outputLanguage)
+      (atNode u (reservedNodes s)) := by
+  have payload : Spells (spec := auxiliaryProtocolSpec (st).levels.Payload
+      (st).levels.payloadInterface) (fun _ => none) [] := .oracle (.done _)
+  have sound := Configured.PrimePrice.published_multiple primeCount (st) k.a.plan.rank c
+  have price := priced_multiple k (Configured.PrimePrice.sampled primeCount (recovered k) h)
+  have spells := (ReservedExtraction.FrontCount.sampled k h).append
+    (payload.append (ReservedExtraction.FrontCount.exponent k))
+  exact script_checked k u (FrontOracles.multiple (st)) _ sound spells price d finish
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 8000000 in
+/-- **The selected front tests the integer equations of its input.** A false input is
+rejected, or the output claims of the front fail, except with the reserved node prices. The
+premise `primeCount` bounds the probability of a bad sampled prime.
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
+theorem front_checked (primeCount : PublishedPrimeCountBound) (d : (st).bundle.Data) :
+    @Checked (st).bundle (reader).bundle ((st).Stage × (st).Split) (reader).moves.spec
+      ⟨(reader).moves.uniform⟩ (reader).first d (((), d) ∈ (st).inputLanguage)
+      (fun result e => (result, (reader).queries.extend e) ∈ (st).outputLanguage)
+      (atNode (reader).moves.uniform (reservedNodes s)) := by
+  have payload : Spells (spec := auxiliaryProtocolSpec (st).levels.Payload
+      (st).levels.payloadInterface) (fun _ => none) [] := .oracle (.done _)
+  have exp := ReservedExtraction.FrontCount.exponent k
+  let P := fun r : SparseReport.Reader (st) =>
+    @Checked (st).bundle r.bundle ((st).Stage × (st).Split) r.moves.spec ⟨r.moves.uniform⟩
+      r.first d (((), d) ∈ (st).inputLanguage)
+      (fun result e => (result, r.queries.extend e) ∈ (st).outputLanguage)
+      (atNode r.moves.uniform (reservedNodes s))
+  change P (reader)
+  simp only [SparseReport.selected]
+  split
+  · rename_i one
+    have finish : ∀ result data,
+        (result, (FrontOracles.single (st) one).extend data) ∈ (st).outputLanguage →
+          (result, data) ∈ (st).singleLanguage := fun result data held =>
+      (single_language_exact (st) one result data (fun _ => false)).mp
+        (by rwa [FrontOracles.single_extend (stage := st) one data] at held)
+    cases h : k.a.plan.prime with
+    | fixed =>
+      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
+        (single_front_round_by_round_sound (st) one _ (lifts k h))
+        ((ReservedExtraction.FrontCount.fixed k h).append exp)
+        (priced_single k (Configured.PrimePrice.fixed (recovered k) h)) d finish)
+    | sampled c =>
+      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
+        (Configured.PrimePrice.published_single primeCount (st) one k.a.plan.rank c)
+        ((ReservedExtraction.FrontCount.sampled k h).append exp)
+        (priced_single k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d finish)
+  · rename_i many
+    have finish : ∀ result data,
+        (result, (FrontOracles.multiple (st)).extend data) ∈ (st).outputLanguage →
+          (result, data) ∈ (st).outputLanguage := fun result data held => by
+      rwa [FrontOracles.multiple_extend (stage := st) many data] at held
+    split
+    · rename_i h
+      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
+        (Integer.front_sound_of_large (st) _ (lifts k h))
+        ((ReservedExtraction.FrontCount.fixed k h).append (payload.append exp))
+        (priced_multiple k (Configured.PrimePrice.fixed (recovered k) h)) d finish)
+    · rename_i c h
+      dsimp only [P, CrossingRegistration.IntegerHost.SparseReport.reader]
+      exact CrossingRegistration.uniform_tree (sampled_multiple k primeCount h finish _ d)
+
+end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontChecked
