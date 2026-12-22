@@ -15,20 +15,24 @@ the instruction that the decoded program lists. So the replay premise here names
 `ReplaysCommittedSource` at the run's length (`ReplaysCommittedSourceAlong.replays`).
 
 With that premise, the premises of `fullSet_committed_programRuns` give the committed half of
-`SourcesFollowed`. With the public half as a premise, they give `DecodeRunAgrees`, and so
-`FullRelation` at `semanticInstance x.1 x.2`.
+`SourcesFollowed`. With the public half as a premise, they give `FullRelation` at
+`semanticInstance x.1 x.2` on every message with the identities. From that the module builds the
+`Replay` (`replayOfSourcePremises`), and the decoded run agrees with it (`DecodeRunAgrees`).
 
 ## Main definitions
 
-* `CommittedReplayFacts`: the proved facts of a source, with the image claim that the run uses.
+* `CommittedReplayFacts`: the encoding of a source, with the image claim that the run uses.
 * `ReplaysCommittedSourceAlong`: the replay premise, along a given run.
 * `SourcePremises`: what the run needs at each program index.
+* `ExtractionPremises`: the length and `SourcePremises` on each message with the identities.
 
 ## Main statements
 
 * `fullSet_committed_sourcesFollowed`: the committed half of `SourcesFollowed`.
-* `decodeRunAgrees_of_sourcePremises`, `fullRelation_of_sourcePremises`: the link to the
-  extraction statement.
+* `fullRelation_of_sourcePremises`: the extraction premises give the full relation, with no
+  `Replay` given in advance.
+* `replayOfSourcePremises`, `decodeRunAgrees_of_sourcePremises`: the replay those premises build,
+  and the decoded run's agreement with it.
 -/
 
 noncomputable section
@@ -37,47 +41,49 @@ namespace BinaryJoltQed.Piop.Composition.Full.Program
 
 open BinaryJoltQed.Bytecode (Configuration)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open BinaryJoltQed.Full (fullSet fullHaltSelector baseProgram)
+open BinaryJoltQed.Full (fullSet fullHaltSelector)
 open BinaryJoltQed.Protocol (lift)
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Protocol.Tables (PublicRows ofBool)
-open BinaryJoltQed.Piop.Memory.Bytecode (committedHaltTerm)
 open BinaryJoltQed.Piop.Memory.Image (ImagePoint)
 open BinaryJoltQed.Spec.Full.Epoch1 (ValidMetadata CommittedSource RecordTyping Frame AdviceBytes
   Shape ProgramIndex ProgramData memoryOf noRows)
 
 /-! ### The replay premise along a given run -/
 
-/-- **The facts that the replay of a committed source may use.** Let `pub` be public rows,
-`source` a source of `fullSet cfg`. Let `memory.value` read the image claim `imageInput.2` at the
-point `imageInput.1`. The facts are five.
+/-- **What the replay of a committed source receives.** Let `source` be a source of `fullSet cfg`.
+Let `memory.value` read the image claim `imageInput.2` at the point `imageInput.1`. Two facts hold.
 
-* The rows give the reading facts of `table` and satisfy the codec identities.
-* The base part of the source is aligned.
-* A row whose halt term is 1 holds the selected halt at an aligned PC.
+* `table` encodes `source` under `key` (`EncodesSource`).
 * The claim is the evaluation of the source's image words at that point.
 
-These are the premises of `ReplaysCommittedSource`, gathered in one conjunction.
+Why the encoding, not the row facts: FENCE and `LUI x0, 0` lower to the same row. Rows alone
+cannot fix which of the two a fetched PC lists. The row, alignment, halt and image facts follow
+from the encoding: `CommittedReplayFacts.sourceFacts`.
 `crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
 def CommittedReplayFacts {cfg : Configuration} (key : ValidMetadata cfg) (logKRam : ℕ)
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key))
     (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128)
-    (source : CommittedSource (fullSet cfg)) (pub : PublicRows 0 key.logKBytecode) : Prop :=
-  ReadsCommittedRows key table source.code pub ∧
-    Protocol.Configured.RowsEncoded cfg key.lowestAddress.toBitVec pub ∧
-    Rv64i.Program.Aligned (baseProgram source.code) ∧
-    (∀ (panic' : Bool) (finalPc : BitVec 64) (f : Fin (2 ^ key.logKBytecode)),
-      key.pcBase.toNat + 4 * f.val = finalPc.toNat →
-      committedHaltTerm cfg panic' (fun c => ofBool (table .bytecode f c)) = 1 →
-      finalPc.toNat % 4 = 0 ∧ source.code finalPc = some ((fullHaltSelector cfg).instr panic')) ∧
+    (source : CommittedSource (fullSet cfg)) : Prop :=
+  EncodesSource key table source ∧
     imageInput.2 = mleAt imageInput.1.addressPoint fun k =>
       lift (source.imageWord k.val) imageInput.1.bitPoint
 
+/-- **The replay's evidence gives the proved facts of the source:** its rows, alignment, halt and
+image facts (`EncodesSource.sourceFacts`). -/
+theorem CommittedReplayFacts.sourceFacts {cfg : Configuration} {key : ValidMetadata cfg}
+    {logKRam : ℕ} {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam}
+    {table : CommittedTable (StaticShape.ofKey key)}
+    {imageInput : ImagePoint (committedImageShape key logKRam fits) × F128}
+    {source : CommittedSource (fullSet cfg)}
+    (h : CommittedReplayFacts key logKRam fits table imageInput source) :
+    CommittedSourceFacts key table source :=
+  h.1.sourceFacts
+
 variable {s : Shape}
 
-/-- **An accepting run replays each committed source along the decoded run.** Take a source and
-public rows with the facts of `CommittedReplayFacts`. If the run accepts, the decoded run `run`
+/-- **An accepting run replays each committed source along the decoded run.** Take a source with
+the evidence of `CommittedReplayFacts`. If the run accepts, the decoded run `run`
 follows the source: `RunFollows`. That is, the run's states are a halting run of the source from
 its image and the advice, and at each state the decoded program fetches the source's instruction.
 
@@ -90,8 +96,8 @@ def ReplaysCommittedSourceAlong (typing : RecordTyping (fullSet s.configuration)
     (logKRam : ℕ) (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)
     (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128) : Prop :=
-  ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
-    CommittedReplayFacts key logKRam fits table imageInput source pub → Accepts →
+  ∀ source : CommittedSource (fullSet s.configuration),
+    CommittedReplayFacts key logKRam fits table imageInput source → Accepts →
     RunFollows typing (fullHaltSelector s.configuration) panic header frame noRows
       (memoryOf s.adviceRegion source.imageWord bytes) source.code run
 
@@ -111,32 +117,27 @@ theorem ReplaysCommittedSourceAlong.replays
       Accepts imageInput) :
     ReplaysCommittedSource typing panic header frame s.adviceRegion bytes run.length key logKRam
       fits table Accepts imageInput :=
-  fun source pub reads encoded aligned halts imageClaim accepts =>
-    (h source pub ⟨reads, encoded, aligned, halts, imageClaim⟩ accepts).runsTo
+  fun source enc imageClaim accepts => (h source ⟨enc, imageClaim⟩ accepts).runsTo
 
 /-- **The decoded run follows every source that a committed table encodes.** This is the
 committed half of `SourcesFollowed`.
 
 Its premises are those of `fullSet_committed_programRuns`, with the replay along the run.
 
-* `checked` ties the run's image claim to the table.
-* `along` replays each source along the decoded run.
+* `checked` is the truth obligation of the image claim that the prover reports.
+* `along` replays each source along the decoded run, with the claim that `memory.value` receives.
 * `accepts` is the accepting run.
 
-Every other fact comes from `EncodesSource.sourceFacts`.
+The replay receives the encoding itself, and the image claim from `checked`.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
-theorem fullSet_committed_sourcesFollowed
-    (checked : ImageClaimChecked key logKRam fits table Accepts imageInput)
+theorem fullSet_committed_sourcesFollowed {handoff : ImageHandoff key logKRam fits}
+    (checked : ImageClaimChecked key logKRam fits table Accepts handoff)
     (along : ReplaysCommittedSourceAlong typing panic header frame bytes run key logKRam fits
-      table Accepts imageInput)
+      table Accepts handoff.valueInput)
     (accepts : Accepts) :
     SourcesFollowed typing (fullHaltSelector s.configuration) panic header frame bytes run
-      (.committed key) table := by
-  intro source enc
-  have facts : CommittedSourceFacts key table source := EncodesSource.sourceFacts enc
-  obtain ⟨pub, reads, encoded⟩ := facts.rows
-  exact along source pub ⟨reads, encoded, facts.aligned, facts.halts,
-    (checked accepts).trans (facts.imageClaim logKRam fits imageInput.1)⟩ accepts
+      (.committed key) table :=
+  fun source enc => along source ⟨enc, checked.valueClaim_eq enc accepts⟩ accepts
 
 end Along
 
@@ -146,18 +147,21 @@ end Along
 
 * A public program: the decoded run follows it. This half is not this module's subject, so it
   stays as stated in `SourcesFollowed`.
-* A committed key: for some RAM size that fits the key's image, the run's image claim
-  `imageInputOf key logKRam fits` is checked, and each encoded source is replayed along the run.
+* A committed key: the key's image fits the frame's RAM. The reported image claim meets its truth
+  obligation, and each encoded source is replayed along the run with the claim that
+  `memory.value` receives.
 
-Read `imageInputOf` as the point where the run's `memory.value` reads the image claim, with that
-claim, for each key and RAM size. It is fixed by the run, not chosen here.
+The RAM size is the frame's, $2^{\mathtt{logKRam}}$ words for the frame's chunk widths. It is not
+chosen here. Read `handoffOf key fits` as the image stage's data in this run: the final point of
+`memory.read`, the reported scalar and the image output (`ImageHandoff`).
 `crates/binary-jolt-verifier/src/program.rs::Program` -/
 def SourcePremises (typing : RecordTyping (fullSet s.configuration)) (panic : Bool) {t : ℕ}
     (header : Spec.Epoch1.Header s.configuration t) (frame : Frame)
     (bytes : AdviceBytes s.adviceRegion) (run : RunView s) (Accepts : Prop)
-    (imageInputOf : (key : ValidMetadata s.configuration) → (logKRam : ℕ) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) →
-      ImagePoint (committedImageShape key logKRam fits) × F128) :
+    (handoffOf : (key : ValidMetadata s.configuration) →
+      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+        2 ^ Protocol.Tables.logKRam frame.widths) →
+      ImageHandoff key (Protocol.Tables.logKRam frame.widths) fits) :
     (index : ProgramIndex s.configuration) →
       ProgramData (fullSet s.configuration) (committedOracle (fullSet s.configuration))
         s.configuration frame index → Prop
@@ -165,78 +169,105 @@ def SourcePremises (typing : RecordTyping (fullSet s.configuration)) (panic : Bo
     SourcesFollowed typing (fullHaltSelector s.configuration) panic header frame bytes run
       .publicProgram program
   | .committed key, table =>
-    ∃ (logKRam : ℕ) (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam),
-      ImageClaimChecked key logKRam fits table Accepts (imageInputOf key logKRam fits) ∧
-        ReplaysCommittedSourceAlong typing panic header frame bytes run key logKRam fits table
-          Accepts (imageInputOf key logKRam fits)
+    ∃ fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+        2 ^ Protocol.Tables.logKRam frame.widths,
+      ImageClaimChecked key _ fits table Accepts (handoffOf key fits) ∧
+        ReplaysCommittedSourceAlong typing panic header frame bytes run key _ fits table Accepts
+          (handoffOf key fits).valueInput
 
 /-- **The premises at an index give `SourcesFollowed` there,** once the run accepts. The
 committed case is `fullSet_committed_sourcesFollowed`. -/
 theorem SourcePremises.sourcesFollowed {typing : RecordTyping (fullSet s.configuration)}
     {panic : Bool} {t : ℕ} {header : Spec.Epoch1.Header s.configuration t} {frame : Frame}
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {Accepts : Prop}
-    {imageInputOf : (key : ValidMetadata s.configuration) → (logKRam : ℕ) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) →
-      ImagePoint (committedImageShape key logKRam fits) × F128} :
+    {handoffOf : (key : ValidMetadata s.configuration) →
+      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+        2 ^ Protocol.Tables.logKRam frame.widths) →
+      ImageHandoff key (Protocol.Tables.logKRam frame.widths) fits} :
     {index : ProgramIndex s.configuration} →
       {program : ProgramData (fullSet s.configuration) (committedOracle (fullSet s.configuration))
         s.configuration frame index} →
-      SourcePremises typing panic header frame bytes run Accepts imageInputOf index program →
+      SourcePremises typing panic header frame bytes run Accepts handoffOf index program →
       Accepts →
       SourcesFollowed typing (fullHaltSelector s.configuration) panic header frame bytes run
         index program
   | .publicProgram, _, h, _ => h
-  | .committed _, _, ⟨_, _, checked, along⟩, accepts =>
+  | .committed _, _, ⟨_, checked, along⟩, accepts =>
     fullSet_committed_sourcesFollowed checked along accepts
 
 section Extraction
 
 variable {typing : ∀ configuration, RecordTyping (fullSet configuration)}
-  {replay : Replay typing s}
   {decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s}
 
-/-- **The source premises give `DecodeRunAgrees`.** Take a statement, input oracle data and a
-message that satisfy the identities of `replay`. Let the decoded run have the extracted length
-and satisfy `SourcePremises` at the semantic instance's program. Then `decodeRun` agrees with
-`replay`.
+/-- **What the decoded run needs on each message that satisfies the identities.** Take
+identities `Identities` on the statement, the input oracle's data and the message, and a step
+count `steps` read from the sheets. On each message that satisfies the identities, two facts
+hold.
 
-Why `Accepts` is the identities here: the identities are what the verifier certifies on an
-accepting run. `imageInputOf x message` is the point and image claim that this run hands to
-`memory.value`.
+* The decoded run has the extracted length.
+* The decoded run meets `SourcePremises` at the semantic instance's program, with the identities
+  as acceptance.
+
+Why the identities are acceptance here: they are what the verifier certifies on an accepting
+run. `handoffOf x message` is the image stage's data in this run.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+def ExtractionPremises (typing : ∀ configuration, RecordTyping (fullSet configuration))
+    (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s)
+    (Identities : PublicStatement s × (programBundle s).Data → WitnessMessage s → Prop)
+    (steps : PublicStatement s × (programBundle s).Data → TraceSheets s → ℕ)
+    (handoffOf : (x : PublicStatement s × (programBundle s).Data) → WitnessMessage s →
+      (key : ValidMetadata s.configuration) →
+      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+        2 ^ Protocol.Tables.logKRam x.1.frame.widths) →
+      ImageHandoff key (Protocol.Tables.logKRam x.1.frame.widths) fits) : Prop :=
+  ∀ x message, Identities x message →
+    (decodeRun (semanticInstance x.1 x.2) (x.2, message)).length = steps x message.1 ∧
+      SourcePremises (typing s.configuration) x.1.frame.panic (s.headerAt x.1.frame.finalPc)
+        x.1.frame (adviceBytesOf s.adviceRegion message.2)
+        (decodeRun (semanticInstance x.1 x.2) (x.2, message)) (Identities x message)
+        (handoffOf x message) s.index (semanticInstance x.1 x.2).program
+
+variable {Identities : PublicStatement s × (programBundle s).Data → WitnessMessage s → Prop}
+  {steps : PublicStatement s × (programBundle s).Data → TraceSheets s → ℕ}
+  {handoffOf : (x : PublicStatement s × (programBundle s).Data) → WitnessMessage s →
+    (key : ValidMetadata s.configuration) →
+    (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+      2 ^ Protocol.Tables.logKRam x.1.frame.widths) →
+    ImageHandoff key (Protocol.Tables.logKRam x.1.frame.widths) fits}
+
+/-- **The extraction premises give the full relation.** On a message that satisfies the
+identities, the extracted witness `extractWith steps` is a witness of `FullRelation` at
+`semanticInstance x.1 x.2`.
+
+The proof reads no `Replay`: it uses the run's length and `SourcePremises.sourcesFollowed`. -/
+theorem fullRelation_of_sourcePremises
+    (premises : ExtractionPremises typing decodeRun Identities steps handoffOf)
+    (x : PublicStatement s × (programBundle s).Data) (message : WitnessMessage s)
+    (identities : Identities x message) :
+    FullRelation typing s x (extractWith steps x message) := by
+  obtain ⟨length, sources⟩ := premises x message identities
+  have runs := (sources.sourcesFollowed identities).programRuns
+  rw [length] at runs
+  exact runs
+
+/-- **The replay that the extraction premises build.** Its identities and step count are the
+given ones. Its `replays` field is `fullRelation_of_sourcePremises`. -/
+def replayOfSourcePremises
+    (premises : ExtractionPremises typing decodeRun Identities steps handoffOf) :
+    Replay typing s where
+  Identities := Identities
+  steps := steps
+  replays := fullRelation_of_sourcePremises premises
+
+/-- **The decoded run agrees with the replay that the premises build.** This is
+`DecodeRunAgrees` for `replayOfSourcePremises`.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
 theorem decodeRunAgrees_of_sourcePremises
-    (imageInputOf : PublicStatement s × (programBundle s).Data → WitnessMessage s →
-      (key : ValidMetadata s.configuration) → (logKRam : ℕ) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) →
-      ImagePoint (committedImageShape key logKRam fits) × F128)
-    (premises : ∀ x message, replay.Identities x message →
-      (decodeRun (semanticInstance x.1 x.2) (x.2, message)).length = replay.steps x message.1 ∧
-        SourcePremises (typing s.configuration) x.1.frame.panic (s.headerAt x.1.frame.finalPc)
-          x.1.frame (adviceBytesOf s.adviceRegion message.2)
-          (decodeRun (semanticInstance x.1 x.2) (x.2, message)) (replay.Identities x message)
-          (imageInputOf x message) s.index (semanticInstance x.1 x.2).program) :
-    DecodeRunAgrees replay decodeRun := fun x message identities =>
-  ⟨(premises x message identities).1, (premises x message identities).2.sourcesFollowed identities⟩
-
-/-- **The source premises give the full relation.** Under the premises of
-`decodeRunAgrees_of_sourcePremises`, the extracted witness is a witness of `FullRelation` at
-`semanticInstance x.1 x.2`. This is `DecodeRunAgrees.fullRelation`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
-theorem fullRelation_of_sourcePremises
-    (imageInputOf : PublicStatement s × (programBundle s).Data → WitnessMessage s →
-      (key : ValidMetadata s.configuration) → (logKRam : ℕ) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) →
-      ImagePoint (committedImageShape key logKRam fits) × F128)
-    (premises : ∀ x message, replay.Identities x message →
-      (decodeRun (semanticInstance x.1 x.2) (x.2, message)).length = replay.steps x message.1 ∧
-        SourcePremises (typing s.configuration) x.1.frame.panic (s.headerAt x.1.frame.finalPc)
-          x.1.frame (adviceBytesOf s.adviceRegion message.2)
-          (decodeRun (semanticInstance x.1 x.2) (x.2, message)) (replay.Identities x message)
-          (imageInputOf x message) s.index (semanticInstance x.1 x.2).program)
-    (x : PublicStatement s × (programBundle s).Data) (message : WitnessMessage s)
-    (identities : replay.Identities x message) :
-    FullRelation typing s x (extractWith replay.steps x message) :=
-  (decodeRunAgrees_of_sourcePremises imageInputOf premises).fullRelation x message identities
+    (premises : ExtractionPremises typing decodeRun Identities steps handoffOf) :
+    DecodeRunAgrees (replayOfSourcePremises premises) decodeRun := fun x message identities =>
+  ⟨(premises x message identities).1,
+    (premises x message identities).2.sourcesFollowed identities⟩
 
 end Extraction
 

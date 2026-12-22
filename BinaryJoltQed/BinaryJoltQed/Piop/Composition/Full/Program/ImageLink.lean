@@ -6,18 +6,19 @@ import BinaryJoltQed.Piop.Memory.Value.Proofs.Genesis
 # From the image batch to the source words
 
 With a committed program, the batch `memory.image` checks the image claim against the image face.
-`Memory.Image.imageBatch_secure` proves what an accepted run gives: the returned claim is the true
-claim `imageClaimValue` of the face, up to the batch's error. This module takes the next step.
-If the face encodes the source words (`ReadsCommittedImage`), that claim is the evaluation of the
-source words at the batch's point. This is the value that `memory.value` adds as its image term.
+The prover reports the claim, a scalar. The image reduction takes the point and that scalar as
+its input. Its soundness bounds the chance of accepting from a false scalar. This module states
+that soundness on the committed image face. It also shows what a true scalar is: if the face
+encodes the source words (`ReadsCommittedImage`), the true claim is the evaluation of the source
+words at the point. This is the value that `memory.value` adds as its image term.
 
-Three pieces make the step.
+Three pieces make the link.
 
 * The image face as the batch's table: `committedImageShape` and `committedImageView`.
 * The encoding facts in the batch's form: `ReadsCommittedImage.imageEncodes` gives
   `Memory.Value.ImageEncodes`, so `Memory.Value.imageClaimValue_eq_mleAt` applies.
-* The checked claim: with the carried claim `trueImageClaim`, every input is in the batch's input
-  language. So round-by-round soundness reaches outputs whose claim is the source evaluation.
+* Soundness from the reported claim. The image reduction takes the point and the scalar that
+  the prover reports. A false scalar is a false input, which its soundness bounds.
 
 The column values that the batch hands to the static opening are the column values of the face
 (`imageColumnValues_eq_columnValue`). So the column query of `Program.Oracle` checks them.
@@ -26,17 +27,15 @@ The column values that the batch hands to the static opening are the column valu
 
 * `committedImageShape`, `committedImageView`: the image face of a committed table as the
   image batch's table.
-* `trueImageClaim`: the carried claim "the claim is the true claim".
 
 ## Main statements
 
 * `ReadsCommittedImage.imageEncodes`, `ReadsCommittedImage.imageClaimValue_eq`: the true claim is
   the evaluation of the image words.
 * `imageColumnValues_eq_columnValue`: the batch's column values are those of the image face.
-* `committedImageBatch_round_by_round_sound`: the image batch is sound from every input to the
-  outputs whose claim is true.
-* `ReadsCommittedImage.checkedClaim_eq`, `EncodesSource.checkedClaim_eq`: such an output's claim
-  is the evaluation of the source words.
+* `committedImageReduction_round_by_round_sound`: the image reduction is sound from the reported
+  claim to the partial claims of the static opening.
+* `EncodesSource.mem_imageClaimLanguage_iff`: a true input holds the source's image evaluation.
 -/
 
 noncomputable section
@@ -52,9 +51,9 @@ open BinaryJoltQed.Spec.Full.Epoch1 (ValidMetadata CommittedSource)
 open BinaryJoltQed.Protocol (lift)
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Protocol.Tables (ofBool)
-open BinaryJoltQed.Piop.Memory.Image (ImageShape ImageView ImagePoint ImageOutput imageBatch
-  imageBatchError imageClaimValue imageColumnValues imageColumnPolynomial imageBatchInput
-  imageCarriedOutput imageBatch_round_by_round_sound)
+open BinaryJoltQed.Piop.Memory.Image (ImageShape ImageView ImagePoint imageReduction
+  imageRoundError imageClaimValue imageClaimLanguage imagePartialOutput imageColumnValues
+  imageColumnPolynomial imageReduction_round_by_round_sound)
 open BinaryJoltQed.Piop.Memory.Value (ImageEncodes imageClaimValue_eq_mleAt)
 
 open private eval_MLE' from BinaryJoltQed.Piop.Memory.Value.Proofs.Genesis
@@ -148,67 +147,40 @@ theorem imageColumnValues_eq_columnValue {O : OracleBundle}
   rw [imageColumnValues, imageColumnPolynomial, eval_MLE']
   exact congrArg (mleAt rowPoint) (funext fun row => face row lane)
 
-/-! ### The checked claim -/
+/-! ### Soundness with the reported claim in the input -/
 
-/-- **The carried claim "the claim is true".** At point `point`, the value `v` is the true image
-claim of the data. Carried through the image batch, it marks outputs whose claim is the true one.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
-def trueImageClaim {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
-    ImagePoint shape → F128 → O.Data → Prop :=
-  fun point v data => v = imageClaimValue view point data
+/-- **The image reduction on a committed table is sound from the reported claim.** The input is
+the point $(a, r)$ and the scalar $v$ that the prover reports, Rust `ram_initial_image`. The input
+is false when $v$ is not the true image claim at $(a, r)$. From a false input, the verifier with
+uniform challenges accepts with true partial claims only after a bad challenge. The errors are
+those of `imageRoundError`.
 
-/-- Every input of the image batch carries the true claim. -/
-theorem imageBatchInput_trueImageClaim {O : OracleBundle} {shape : ImageShape}
-    (view : ImageView O shape) : imageBatchInput view (trueImageClaim view) = Set.univ :=
-  Set.eq_univ_of_forall fun _ => rfl
+Why the scalar is in the input: a false image claim is then a false input, and the bound covers
+it. The static opening checks the partial claims (`imagePartialOutput`).
 
-/-- **The image batch is sound to the true claim.** From every input, the verifier with uniform
-challenges is round-by-round sound to the outputs whose claim is the true claim. Those outputs
-also have true partial claims for the static opening. The errors are those of `imageBatchError`.
-
-This is `Memory.Image.imageBatch_round_by_round_sound` with the carried claim `trueImageClaim`.
+This is `Memory.Image.imageReduction_round_by_round_sound` at the committed image face.
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
-theorem committedImageBatch_round_by_round_sound {O : OracleBundle} {shape : ImageShape}
-    (view : ImageView O shape) :
-    (Choreo.oracleVerifier (imageBatch view)).rbrSoundness Set.univ
-      (imageCarriedOutput view (trueImageClaim view)) (imageBatchError shape) := by
-  rw [← imageBatchInput_trueImageClaim view]
-  exact imageBatch_round_by_round_sound view (trueImageClaim view)
+theorem committedImageReduction_round_by_round_sound :
+    (Choreo.oracleVerifier (imageReduction (committedImageView key logKRam fits))).rbrSoundness
+      (imageClaimLanguage (committedImageView key logKRam fits))
+      (imagePartialOutput (committedImageView key logKRam fits))
+      (imageRoundError (committedImageShape key logKRam fits)) :=
+  imageReduction_round_by_round_sound _
 
-/-- **A checked claim is the evaluation of the image words.** Let an output of the image batch
-carry the true claim. Let its view read the image face of `table`, and let `imageWord` have the
-image facts of `table`. Then the output's claim is $\tilde M(a, r)$ at the output's point.
+/-- **A true input of the image reduction holds the source's image evaluation.** Let `table`
+encode `source` under `key`. The input $((a, r), v)$ on `table` is true exactly when
+$v = \tilde M(a, r)$, for $M$ the RAM that holds the source's image words.
 
-`committedImageBatch_round_by_round_sound` gives such outputs, up to the batch's error.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
-theorem ReadsCommittedImage.checkedClaim_eq {O : OracleBundle}
-    {view : ImageView O (committedImageShape key logKRam fits)}
-    {output : ImageOutput (committedImageShape key logKRam fits) × O.Data}
-    (reads : ReadsCommittedImage key table imageWord)
-    (face : ∀ row lane, view.cells output.2 row lane = ofBool (table .image row lane))
-    (checked : output ∈ imageCarriedOutput view (trueImageClaim view)) :
-    output.1.claim =
-      mleAt output.1.addressPoint fun k => lift (imageWord k.val) output.1.bitPoint :=
-  checked.1.trans (reads.imageClaimValue_eq face output.1.point)
-
-/-- **A checked claim is the evaluation of the source's image words.** Let `table` encode
-`source` under `key`. Let an output of the image batch on `table` carry the true claim. Then its
-claim is $\tilde M(a, r)$, for $M$ the RAM that holds the source's image words.
-
-Why the encoding premise is there: the verifier never checks that the table encodes a program.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
-theorem EncodesSource.checkedClaim_eq {I : InstructionSet} {source : CommittedSource I}
+So a false input of `committedImageReduction_round_by_round_sound` is a scalar that differs from
+the source's image evaluation.
+`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+theorem EncodesSource.mem_imageClaimLanguage_iff {I : InstructionSet} {source : CommittedSource I}
     (enc : EncodesSource key table source)
-    {output : ImageOutput (committedImageShape key logKRam fits) × CommittedTable
-      (StaticShape.ofKey key)}
-    (data : output.2 = table)
-    (checked : output ∈ imageCarriedOutput (committedImageView key logKRam fits)
-      (trueImageClaim (committedImageView key logKRam fits))) :
-    output.1.claim =
-      mleAt output.1.addressPoint fun k => lift (source.imageWord k.val) output.1.bitPoint :=
-  enc.readsImage.checkedClaim_eq (fun row lane => by rw [data]; rfl) checked
+    (input : ImagePoint (committedImageShape key logKRam fits) × F128) :
+    (input, table) ∈ imageClaimLanguage (committedImageView key logKRam fits) ↔
+      input.2 = mleAt input.1.addressPoint fun k => lift (source.imageWord k.val)
+        input.1.bitPoint := by
+  change input.2 = imageClaimValue (committedImageView key logKRam fits) input.1 table ↔ _
+  rw [enc.readsImage.imageClaimValue_eq (fun _ _ => rfl) input.1]
 
 end BinaryJoltQed.Piop.Composition.Full.Program

@@ -551,6 +551,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LoweredCodec
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
 import BinaryJoltQed.Piop.Composition.Full.Program.Relation
+import BinaryJoltQed.Piop.Composition.Full.Program.RowSourceReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements

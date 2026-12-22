@@ -43,7 +43,6 @@ open BinaryJoltQed.Full (fullSet fullHaltSelector PresentMember)
 open BinaryJoltQed.Full.InstructionSet (Retires Represents)
 open BinaryJoltQed.Machine.Run (SailPcIs SailKeepsWords SailOutputsMatch)
 open BinaryJoltQed.Protocol (ProtectedWord)
-open BinaryJoltQed.Protocol.Tables (PublicRows)
 open BinaryJoltQed.Piop.Memory.Image (ImagePoint)
 open BinaryJoltQed.Spec.Full.Epoch1 (ValidMetadata CommittedSource RecordTyping Frame AdviceBytes
   Shape CensusFits memoryOf noRows)
@@ -131,8 +130,8 @@ theorem RunFrameFollowed.runFollows
 
 /-! ### The parts from an accepting run -/
 
-/-- **An accepting run gives the frame of each committed source's run.** Take a source and public
-rows with the facts of `CommittedReplayFacts`. If the run accepts, the decoded run has the frame
+/-- **An accepting run gives the frame of each committed source's run.** Take a source with the
+evidence of `CommittedReplayFacts`. If the run accepts, the decoded run has the frame
 of a run of the source from its image and the advice.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
 def FrameReplayedOnAccept (typing : RecordTyping (fullSet s.configuration)) (panic : Bool)
@@ -141,13 +140,13 @@ def FrameReplayedOnAccept (typing : RecordTyping (fullSet s.configuration)) (pan
     (logKRam : ℕ) (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)
     (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128) : Prop :=
-  ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
-    CommittedReplayFacts key logKRam fits table imageInput source pub → Accepts →
+  ∀ source : CommittedSource (fullSet s.configuration),
+    CommittedReplayFacts key logKRam fits table imageInput source → Accepts →
     RunFrameFollowed typing panic header frame (memoryOf s.adviceRegion source.imageWord bytes)
       source.code run
 
 /-- **An accepting run executes one family of each committed source correctly.** Take a source
-and public rows with the facts of `CommittedReplayFacts`. If the run accepts, the decoded run
+with the evidence of `CommittedReplayFacts`: the encoding and the image claim. If the run accepts, the decoded run
 executes the steps of `member` correctly: `FamilyStepsFollowed`.
 
 This is the premise of one instruction family. Its proof needs that family's identities.
@@ -157,8 +156,8 @@ def FamilyReplayedOnAccept (member : PresentMember s.configuration) (frame : Fra
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)
     (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128) : Prop :=
-  ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
-    CommittedReplayFacts key logKRam fits table imageInput source pub → Accepts →
+  ∀ source : CommittedSource (fullSet s.configuration),
+    CommittedReplayFacts key logKRam fits table imageInput source → Accepts →
     FamilyStepsFollowed member frame source.code run
 
 /-- **The frame and every family give the replay along the run.** This splits
@@ -174,8 +173,7 @@ theorem replaysCommittedSourceAlong_of_families {bytes : AdviceBytes s.adviceReg
       imageInput) :
     ReplaysCommittedSourceAlong typing panic header frame bytes run key logKRam fits table Accepts
       imageInput :=
-  fun source pub facts accepts =>
-    (frameReplay source pub facts accepts).runFollows fun member =>
-      families member source pub facts accepts
+  fun source facts accepts =>
+    (frameReplay source facts accepts).runFollows fun member => families member source facts accepts
 
 end BinaryJoltQed.Piop.Composition.Full.Program

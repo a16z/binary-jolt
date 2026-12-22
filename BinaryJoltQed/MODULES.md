@@ -527,7 +527,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/FamilyReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FamilyReplay.lean) | The replay of a committed source, split by instruction family | hand-written |
 | [`Piop/Composition/Full/Program/FullRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FullRelation.lean) | The full halting relation | hand-written |
 | [`Piop/Composition/Full/Program/ImageLink.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageLink.lean) | From the image batch to the source words | hand-written |
-| [`Piop/Composition/Full/Program/ImageStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageStage.lean) | What the image stage must certify for a committed key | hand-written |
+| [`Piop/Composition/Full/Program/ImageStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageStage.lean) | The image claim that `memory.value` receives from a committed key | hand-written |
 | [`Piop/Composition/Full/Program/LoweredRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/LoweredRows.lean) | Two row facts that a public program gets from admission | hand-written |
 | [`Piop/Composition/Full/Program/Oracle.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Oracle.lean) | The committed program as an input oracle | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/Committed.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Committed.lean) | The checks of a committed program: the column query and the halt term | hand-written |
@@ -539,6 +539,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Proofs/RowsEncoded.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/RowsEncoded.lean) | The rows of a committed `fullSet` table are encoded rows | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Run.lean) | What the relation's run of a committed program reads | hand-written |
 | [`Piop/Composition/Full/Program/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Relation.lean) | The halting relation at the committed oracle | hand-written |
+| [`Piop/Composition/Full/Program/RowSourceReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/RowSourceReplay.lean) | The base family's replay from the rows that the bytecode batch reads | hand-written |
 | [`Piop/Composition/Full/Program/ScheduledSources.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ScheduledSources.lean) | The source premises at the scheduled verifier's acceptance | hand-written |
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |

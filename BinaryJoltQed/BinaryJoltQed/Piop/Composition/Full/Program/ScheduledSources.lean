@@ -37,8 +37,6 @@ namespace BinaryJoltQed.Piop.Composition.Full.Program
 
 open Interactive
 open BinaryJoltQed.Full (fullSet fullHaltSelector BaseConfiguration)
-open BinaryJoltQed.Piop.Memory.Image (ImagePoint)
-open BinaryJoltQed.Verifier.Transcript (F128)
 open BinaryJoltQed.Spec.Full.Epoch1 (Shape ValidMetadata RecordTyping Frame)
 open Schedule (DerivedFacts HostBatches Extensions fullWire fullRemaining)
 
@@ -110,6 +108,7 @@ witness is a witness of `FullRelation` at `semanticInstance x.1 x.2`.
 Why each premise is there:
 * `instanceOf` and `dataOf` give the host's view of the statement and the message. For the full
   verifier's host they are `semanticInstance x.1 x.2` and `(x.2, message)`.
+* `handoffOf` is the image stage's data in this run, at the frame's RAM size (`ImageHandoff`).
 * `length` ties the decoded run to the extracted step count.
 * `premises` is what the run needs at the program index: the image claim and the replay of each
   source.
@@ -122,10 +121,11 @@ theorem fullRelation_of_scheduledSourcePremises
     (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s)
     (instanceOf : PublicStatement s × (programBundle s).Data → H.Instance s)
     (dataOf : PublicStatement s × (programBundle s).Data → WitnessMessage s → (H.Bundle s).Data)
-    (imageInputOf : (key : ValidMetadata s.configuration) → (logKRam : ℕ) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) →
-      ImagePoint (committedImageShape key logKRam fits) × F128)
     (x : PublicStatement s × (programBundle s).Data) (message : WitnessMessage s)
+    (handoffOf : (key : ValidMetadata s.configuration) →
+      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+        2 ^ Protocol.Tables.logKRam x.1.frame.widths) →
+      ImageHandoff key (Protocol.Tables.logKRam x.1.frame.widths) fits)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s)))
     (length : (decodeRun (semanticInstance x.1 x.2) (x.2, message)).length = steps x message.1)
     (premises : SourcePremises (typing s.configuration) x.1.frame.panic
@@ -133,7 +133,7 @@ theorem fullRelation_of_scheduledSourcePremises
       (decodeRun (semanticInstance x.1 x.2) (x.2, message))
       (ScheduledAccepts H σ facts batches ext priced routeFree s (instanceOf x)
         (dataOf x message) tr)
-      imageInputOf s.index (semanticInstance x.1 x.2).program)
+      handoffOf s.index (semanticInstance x.1 x.2).program)
     (accepts : ScheduledAccepts H σ facts batches ext priced routeFree s (instanceOf x)
       (dataOf x message) tr) :
     FullRelation typing s x (extractWith steps x message) := by
@@ -147,7 +147,7 @@ theorem fullRelation_of_scheduledSourcePremises
 configuration be one of masks 0 to 3 (`BaseConfiguration`). Let the scheduled verifier accept the
 instance `i`, the committed data `data` and the transcript `tr`. Then the decoded run executes
 the base RV64IM steps of each committed source correctly: `FamilyReplayedOnAccept` at the base
-member.
+member. The RAM size is the frame's, and `handoff` is the image stage's data in the run.
 
 This is a statement, not yet a theorem. The parity theorems `Host.scheduled_remaining_ofEpoch1`
 do not reach it. They hold only on plain shapes, and a plain shape has a public program
@@ -155,14 +155,15 @@ do not reach it. They hold only on plain shapes, and a plain shape has a public 
 A proof needs the epoch-1 replay for rows read from a committed table.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def BaseFamilyReplayedOnScheduledAccept {s : Shape} (frame : Frame) (run : RunView s)
-    (key : ValidMetadata s.configuration) (logKRam : ℕ)
-    (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
+    (key : ValidMetadata s.configuration)
+    (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
+      2 ^ Protocol.Tables.logKRam frame.widths)
     (table : CommittedTable (StaticShape.ofKey key)) (i : H.Instance s)
     (data : (H.Bundle s).Data) (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s)))
-    (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128) : Prop :=
+    (handoff : ImageHandoff key (Protocol.Tables.logKRam frame.widths) fits) : Prop :=
   BaseConfiguration s.configuration →
-    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key logKRam fits table
-      (ScheduledAccepts H σ facts batches ext priced routeFree s i data tr) imageInput
+    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key _ fits table
+      (ScheduledAccepts H σ facts batches ext priced routeFree s i data tr) handoff.valueInput
 
 end Scheduled
 
