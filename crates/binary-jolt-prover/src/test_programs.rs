@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use self::{interp::Machine, replay::State};
-use crate::commitment::{transparent::TransparentBits, BitsCommitmentDriver};
+use crate::commitment::{driver::BitsCommitmentDriver, transparent::TransparentBits};
 use crate::key::StaticBytecode;
 use crate::plane::BinaryJoltWitness;
 use crate::prover::ProverPreprocessing;

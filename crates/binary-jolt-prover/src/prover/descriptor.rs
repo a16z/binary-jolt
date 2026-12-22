@@ -2,8 +2,8 @@
 
 use super::ProverPreprocessing;
 use crate::commitment::{
-    driver::{SchemeError, StaticKey, VerifierSetup},
-    BitsCommitmentDriver, BitsCommitmentProver,
+    driver::{BitsCommitmentDriver, SchemeError, StaticKey, VerifierSetup},
+    BitsCommitmentProver,
 };
 use crate::key::{
     check_raw_source, derive_from_bytecode_descriptor, AdviceKeyError, ProgramKeyError,

@@ -14,7 +14,7 @@ use crate::integer::{IntegerRecords, IntegerWitnessError};
 use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
 use crate::stages::link::ports::straddle_records;
 use crate::{
-    commitment::BitsCommitmentDriver,
+    commitment::driver::BitsCommitmentDriver,
     error::{BinaryJoltProverError, CapacityError as ProverCapacityError, PrecompileReplayError},
     family::FamilyWitness,
     plane::{

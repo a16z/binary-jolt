@@ -3,7 +3,7 @@ use super::{
     WitnessAdmission,
 };
 use crate::{
-    commitment::BitsCommitmentDriver,
+    commitment::driver::BitsCommitmentDriver,
     error::BinaryJoltProverError,
     plane::{BinaryJoltWitness, TraceRef, WitnessTrace},
     prover::{advice::AdviceReplay, ProverPreprocessing},

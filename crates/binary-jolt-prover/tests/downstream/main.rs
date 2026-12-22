@@ -3,7 +3,7 @@ mod scheme;
 use binary_jolt_arith::{BitsRow, Configuration};
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
-    commitment::{BitsCommitmentDriver, PcsDispatchError},
+    commitment::{driver::BitsCommitmentDriver, PcsDispatchError},
     prover::{prove, TraceCommit, TraceOpeningRequest},
     test_programs::{program_words_fixture_with_facts, Program},
 };
@@ -18,6 +18,7 @@ use binary_jolt_verifier::{
     whir::{error::WhirError, params::ParameterSet, wire::WhirCommitment, WhirBits},
 };
 use scheme::{verify_probe, ProbeBits};
+use std::error::Error;
 use std::sync::Arc;
 
 struct ProbeDriver;
@@ -94,7 +95,7 @@ impl BitsCommitmentDriver for ProbeDriver {
 
 // keep: (a) a downstream driver proves both program modes with the verifier's own key type
 #[test]
-fn downstream_rv64i() -> Result<(), Box<dyn std::error::Error>> {
+fn downstream_rv64i() -> Result<(), Box<dyn Error>> {
     let program = Program::CountingLoop;
     for mode in [ProgramMode::Committed, ProgramMode::Public] {
         let (statement, preprocessing, witness, _) = program_words_fixture_with_facts::<ProbeDriver>(

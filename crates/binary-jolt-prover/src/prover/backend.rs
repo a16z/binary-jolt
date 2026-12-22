@@ -14,7 +14,7 @@ pub use crate::bitz::front::{
 };
 use crate::bitz::piop::BigintRows;
 use crate::commitment::{
-    BitsCommitmentDriver, BitsCommitmentProver, CommitExecution, PcsDispatchError,
+    driver::BitsCommitmentDriver, BitsCommitmentProver, CommitExecution, PcsDispatchError,
 };
 use crate::continuation::ContinuationSnapshots;
 use crate::error::BinaryJoltProverError;

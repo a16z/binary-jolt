@@ -16,6 +16,7 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
     type Oracle;
 
     fn backend(&self) -> &Self::Backend;
+    fn defer(&self, oracle: Self::Oracle) -> Self::Oracle;
 
     fn commit<D: DigitWord, T: PreparedTranscript>(
         &self,
@@ -76,6 +77,10 @@ impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
         S::commit_trace(commit, source.rows, transcript)
     }
 
+    fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
+        S::defer_trace(oracle)
+    }
+
     fn open<T: PreparedTranscript>(
         &self,
         setup: &S::ProverSetup,
@@ -103,7 +108,7 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, Self::Oracle), PcsDispatchError> {
-        let (root, state) = if let Some(handle) = source.replay {
+        if let Some(handle) = source.replay {
             self.commit_resident_trace(commit, handle, transcript)
         } else {
             self.ingress_and_commit_compact(
@@ -116,13 +121,11 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
                 transcript,
                 CommitExecution::Cpu,
             )
-        }?;
-        let state = if checked.continuation().is_some() {
-            self.defer_trace::<S>(state)
-        } else {
-            state
-        };
-        Ok((root, state))
+        }
+    }
+
+    fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
+        self.defer_trace::<S>(oracle)
     }
 
     fn open<T: PreparedTranscript>(

@@ -44,6 +44,11 @@ pub trait BitsCommitmentDriver: Sized {
         transcript: &mut T,
     ) -> Result<(Commitment<Self>, Self::TraceState), PcsDispatchError>;
 
+    /// Releases regenerable trace storage during a continuation's native stages.
+    fn defer_trace(state: Self::TraceState) -> Self::TraceState {
+        state
+    }
+
     fn open_trace<T: PreparedTranscript>(
         setup: &Self::ProverSetup,
         state: Self::TraceState,
@@ -98,6 +103,10 @@ impl<S: BitsCommitmentProver> BitsCommitmentDriver for S {
             transcript,
             CommitExecution::Cpu,
         )
+    }
+
+    fn defer_trace(state: S::DispatchState) -> S::DispatchState {
+        S::defer_trace_codeword(state)
     }
 
     fn open_trace<T: PreparedTranscript>(

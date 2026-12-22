@@ -2,8 +2,8 @@
 //! the prover's rows for a public program.
 
 use crate::commitment::{
-    driver::{SchemeError, StaticKey},
-    BitsCommitmentDriver,
+    driver::{BitsCommitmentDriver, SchemeError, StaticKey},
+    BitsCommitmentProver,
 };
 use crate::plane::{DigitWord, TraceRef};
 use crate::state::BinaryProofState;
@@ -315,10 +315,7 @@ impl<E> From<BytecodeError> for ProgramKeyError<E> {
     }
 }
 
-type DerivedProgram<S> = (
-    ProgramKey<<S as BitsCommitmentDriver>::Scheme>,
-    ProverStatic<S>,
-);
+type DerivedProgram<S, D = S> = (ProgramKey<S>, ProverStatic<D>);
 
 /// Raw instructions and image words cannot establish ELF section permissions or overlap.
 pub(crate) fn check_raw_source<E>(row: &RegistrationDescriptor) -> Result<(), KeyError<E>> {
@@ -335,11 +332,20 @@ pub(crate) fn check_raw_source<E>(row: &RegistrationDescriptor) -> Result<(), Ke
 /// Cache keys are identified by their key digest: lookup by program digest and profile must also
 /// select and check the expected metadata through `ProgramKey::metadata`. Decoding does not make
 /// a key trusted; its root must be locally re-derived or supplied by that trusted pipeline.
-pub fn derive_program_key<S: BitsCommitmentDriver>(
+pub fn derive_program_key<S: BitsCommitmentProver>(
     setup: &S::ProverSetup,
     program: &ProgramSource<'_>,
     admission: &Admission,
-) -> Result<DerivedProgram<S>, ProgramKeyError<SchemeError<S>>> {
+) -> Result<DerivedProgram<S>, ProgramKeyError<S::Error>> {
+    derive_program_key_with_driver::<S>(setup, program, admission)
+}
+
+/// Derives the verifier scheme's key and the driver's reusable proving state.
+pub fn derive_program_key_with_driver<S: BitsCommitmentDriver>(
+    setup: &S::ProverSetup,
+    program: &ProgramSource<'_>,
+    admission: &Admission,
+) -> Result<DerivedProgram<S::Scheme, S>, ProgramKeyError<SchemeError<S>>> {
     let row = admission.selected_row();
     check_raw_source(row)?;
     let bytecode = Arc::new(Bytecode::preprocess(program.instructions, program.layout)?);
@@ -365,7 +371,7 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
     digest: DescriptorDigest,
     admission: &Admission,
     entry_pc: u64,
-) -> Result<DerivedProgram<S>, ProgramKeyError<SchemeError<S>>> {
+) -> Result<DerivedProgram<S::Scheme, S>, ProgramKeyError<SchemeError<S>>> {
     let image = image.into();
     let (key, rows, state) =
         commit_program::<S>(setup, &bytecode, &image, digest, admission, entry_pc)?;

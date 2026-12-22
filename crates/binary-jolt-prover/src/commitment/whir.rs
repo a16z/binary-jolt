@@ -22,7 +22,14 @@ use binary_jolt_verifier::{
         WhirBits,
     },
 };
+#[cfg(test)]
+use std::cell::Cell;
 use std::sync::Arc;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TRACE_DEFERRALS: Cell<usize> = const { Cell::new(0) };
+}
 
 #[cfg(feature = "test-utils")]
 #[path = "selected.rs"]
@@ -57,6 +64,8 @@ impl BitsCommitmentProver for WhirBits {
     type StaticProverState = StaticProverState;
 
     fn defer_trace_codeword(mut state: Self::DispatchState) -> Self::DispatchState {
+        #[cfg(test)]
+        TRACE_DEFERRALS.set(TRACE_DEFERRALS.get() + 1);
         match &mut state {
             WhirDispatchState::Host(state) => state.defer_codeword(),
         }

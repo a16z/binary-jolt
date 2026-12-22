@@ -42,7 +42,8 @@ use crate::plane::clear_spare_columns;
 use crate::{
     backend::BinaryJoltBackend,
     commitment::{
-        driver::VerifierSetup, BitsCommitmentDriver, BitsCommitmentProver, PcsDispatchError,
+        driver::{BitsCommitmentDriver, VerifierSetup},
+        BitsCommitmentProver, PcsDispatchError,
     },
     error::BinaryJoltProverError,
     family::{BigintRecordSource, FamilyWitness},
@@ -972,6 +973,11 @@ fn prove_in_execution_with<S: BitsCommitmentDriver, T: PreparedTranscript, D: Di
             })
             .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
     })?;
+    let state = if checked.continuation().is_some() {
+        dispatch.defer(state)
+    } else {
+        state
+    };
     let setup = tracing::info_span!("rv64i.setup").entered();
     let mut kernels = KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(
         backend,
