@@ -185,6 +185,8 @@ import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Defs.Component
 import BinaryJoltQed.Piop.Binary.Defs.Gather
 import BinaryJoltQed.Piop.Binary.Defs.Packed
+import BinaryJoltQed.Piop.Binary.Defs.PlacedPointer
+import BinaryJoltQed.Piop.Binary.Defs.PlacedView
 import BinaryJoltQed.Piop.Binary.Defs.Pointer
 import BinaryJoltQed.Piop.Binary.Defs.Product
 import BinaryJoltQed.Piop.Binary.Defs.ReadClaims
@@ -198,6 +200,7 @@ import BinaryJoltQed.Piop.Binary.Defs.SuccinctWeight
 import BinaryJoltQed.Piop.Binary.Defs.Typed
 import BinaryJoltQed.Piop.Binary.Defs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.Canonical
+import BinaryJoltQed.Piop.Binary.Proofs.CanonicalPlaced
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
 import BinaryJoltQed.Piop.Binary.Proofs.Certificate
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
@@ -211,6 +214,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.Ledger
 import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
+import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
+import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments

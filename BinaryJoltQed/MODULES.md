@@ -178,6 +178,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/Component.lean`](BinaryJoltQed/Piop/Binary/Defs/Component.lean) | The composed binary component: its segment of the verifier | hand-written |
 | [`Piop/Binary/Defs/Gather.lean`](BinaryJoltQed/Piop/Binary/Defs/Gather.lean) | The binary gather: from record claims to trace sources | hand-written |
 | [`Piop/Binary/Defs/Packed.lean`](BinaryJoltQed/Piop/Binary/Defs/Packed.lean) | The packed claim: opening the committed part of the product | hand-written |
+| [`Piop/Binary/Defs/PlacedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/PlacedPointer.lean) | The committed pointer of a placed binary family | hand-written |
+| [`Piop/Binary/Defs/PlacedView.lean`](BinaryJoltQed/Piop/Binary/Defs/PlacedView.lean) | The binary record reduction fixed by the placement | hand-written |
 | [`Piop/Binary/Defs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Defs/Pointer.lean) | The binary record pointer: stored digits and the mirror certificate | hand-written |
 | [`Piop/Binary/Defs/Product.lean`](BinaryJoltQed/Piop/Binary/Defs/Product.lean) | The product zero-check | hand-written |
 | [`Piop/Binary/Defs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Defs/ReadClaims.lean) | The tensor claims of the stored pointer's reads | hand-written |
@@ -191,6 +193,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/Typed.lean`](BinaryJoltQed/Piop/Binary/Defs/Typed.lean) | Typed records in the binary view | hand-written |
 | [`Piop/Binary/Defs/WordClaim.lean`](BinaryJoltQed/Piop/Binary/Defs/WordClaim.lean) | The Xgf128 word read of a stored record table | hand-written |
 | [`Piop/Binary/Proofs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Proofs/Canonical.lean) | The canonical record reduction: agreement, completeness and soundness | hand-written |
+| [`Piop/Binary/Proofs/CanonicalPlaced.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalPlaced.lean) | The canonical segments on the placement | hand-written |
 | [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
 | [`Piop/Binary/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Proofs/Certificate.lean) | Soundness of the mirror certificate | hand-written |
 | [`Piop/Binary/Proofs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedPointer.lean) | The committed pointer: its cells and the public suffix | hand-written |
@@ -204,6 +207,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/LedgerRecordCounts.lean`](BinaryJoltQed/Piop/Binary/Proofs/LedgerRecordCounts.lean) | The full ledger's binary record counts match the record reduction | hand-written |
 | [`Piop/Binary/Proofs/Membership.lean`](BinaryJoltQed/Piop/Binary/Proofs/Membership.lean) | The membership point of the binary gather | hand-written |
 | [`Piop/Binary/Proofs/MirrorDigit.lean`](BinaryJoltQed/Piop/Binary/Proofs/MirrorDigit.lean) | One digit's mirror check as a polynomial | hand-written |
+| [`Piop/Binary/Proofs/PlacedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedPointer.lean) | The committed pointer of a placed family sits on its placement | hand-written |
+| [`Piop/Binary/Proofs/PlacedRecords.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedRecords.lean) | The placed record reduction reads Rust's tensor claims without premises | hand-written |
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Increments.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Increments.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
