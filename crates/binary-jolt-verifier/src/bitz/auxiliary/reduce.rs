@@ -205,6 +205,10 @@ impl<'a> AuxDraw<'a> {
     pub fn input_claim(&self) -> F128 {
         self.input_in(&ClearDomain)
     }
+
+    fn terminal(&self, point: &[F128], partials: &[F128; PARTIALS]) -> Result<F128, AuxError> {
+        self.terminal_in(&ClearDomain, point, partials)
+    }
 }
 
 impl HostedMember for AuxMember<'_> {
@@ -225,12 +229,12 @@ impl HostedMember for AuxMember<'_> {
     }
 
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.draw
-            .terminal_in(&ClearDomain, point, self.partials)
-            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
+        self.draw.terminal(point, self.partials).map_err(|error| {
+            VerifierError::StageClaimSumcheckFailed {
                 stage: "spartan.outer".to_owned(),
                 reason: error.to_string(),
-            })
+            }
+        })
     }
 }
 

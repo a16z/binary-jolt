@@ -466,8 +466,7 @@ impl Inputs {
     ) -> Result<Output, BinaryJoltVerifierError> {
         let challenges = draw_host_challenges(checked, self, &mut channel.transcript)?;
         let reduced = self.reduce_stream(checked, &challenges, &[], channel)?;
-        reduced
-            .finish_stream(checked, &[], &mut channel.transcript)
+        Self::finish_stream(reduced, checked, &[], &mut channel.transcript)
             .map(|(output, _)| output)
     }
 
@@ -628,14 +627,16 @@ impl<V: Clone> Reduced<'_, V> {
     }
 }
 
-impl Reduced<'_, F128> {
+impl Inputs {
+    /// Finishes, in the clear, a batch that [`Inputs::reduce_stream`] reduced.
     pub(crate) fn finish_stream(
-        self,
+        reduced: Reduced<'_, F128>,
         checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
         members: &[&dyn HostedMember],
         transcript: &mut impl FieldTranscript<F128>,
     ) -> Result<(Output, Vec<HostedEndpoint>), BinaryJoltVerifierError> {
-        let (output, endpoints) = self.finish_in(checked, members, transcript, &mut ClearDomain)?;
+        let (output, endpoints) =
+            reduced.finish_in(checked, members, transcript, &mut ClearDomain)?;
         record!(fields("bytecode_folds", &output.bytecode_folds));
         Ok((
             Output {

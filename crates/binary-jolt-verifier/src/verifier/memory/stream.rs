@@ -9,6 +9,7 @@ use crate::{
     error::{BinaryJoltVerifierError, ProofDecodeError},
     stages::{
         hosted::{HostInput, HostedMember},
+        memory::bytecode::verify::Inputs as BytecodeInputs,
         reduce::ports::prepare_ports_stream,
     },
     statement::CheckedInputs,
@@ -232,7 +233,8 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>
                     bigint,
                     ports,
                 };
-                let (output, endpoints) = reduced.finish_stream(checked, &hosts.members(), t)?;
+                let (output, endpoints) =
+                    BytecodeInputs::finish_stream(reduced, checked, &hosts.members(), t)?;
                 let ends = hosts.split(&endpoints)?;
                 let mut bigint_claims = Vec::new();
                 for ((record, member), endpoint) in

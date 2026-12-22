@@ -91,7 +91,7 @@ class VerifierStageTest(unittest.TestCase):
     # keep: (b) a family setup caller previously masked the inlined outer
     def test_outer_inside_arithmetic_front(self):
         frames = [
-            self.frame("verifier/outer.rs", "let rounds = hosted::reduce_stream("),
+            self.frame("verifier/outer.rs", "let rounds = hosted::reduce_derived("),
             self.frame("verifier/commitments/stream.rs",
                        "let (outer, auxiliary, product) = verify_outer_with_products("),
             self.frame("verifier.rs",
@@ -103,7 +103,7 @@ class VerifierStageTest(unittest.TestCase):
     def test_slots_prefix_inside_slots(self):
         frames = [
             self.frame("bitz/bridge/slots/stream.rs",
-                       "let reduced = channel.reduce_prefix(STAGE, &schedule, claimed, providers)?;"),
+                       "let reduced = channel.reduce_prefix_in(STAGE, &schedule, claimed, providers, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
                        "let (slots, prefix) = slots::verify_stream(checked, &mut channel, &outer, &gathers, providers)"),
         ]

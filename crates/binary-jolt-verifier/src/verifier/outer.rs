@@ -38,7 +38,7 @@ pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
 ) -> Result<(Output, Option<AuxPending>), BinaryJoltVerifierError> {
-    let (output, auxiliary, _) = verify_outer_with_products(
+    let (output, auxiliary, _) = verify_batch(
         log_T,
         arithmetic,
         &RecordEntries::default(),
@@ -51,6 +51,16 @@ pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
 type Verified = (Output, Option<AuxPending>, Vec<ProductEndpoint>);
 
 pub(crate) fn verify_outer_with_products<'a, S: Source<'a>, T: FieldTranscript<F128>>(
+    log_T: usize,
+    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
+    records: &RecordEntries,
+    channel: &mut Channel<'a, S, T>,
+    phases: &mut StreamPhases,
+) -> Result<Verified, BinaryJoltVerifierError> {
+    verify_batch(log_T, arithmetic, records, channel, phases)
+}
+
+fn verify_batch<'a, S: Source<'a>, T: FieldTranscript<F128>>(
     log_T: usize,
     arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
     records: &RecordEntries,
