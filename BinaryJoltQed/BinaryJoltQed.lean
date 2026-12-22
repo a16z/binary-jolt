@@ -180,10 +180,12 @@ import BinaryJoltQed.NumberTheory.PrimeIntervals
 import BinaryJoltQed.Piop.Bigint.Defs.Class
 import BinaryJoltQed.Piop.Bigint.Defs.Records
 import BinaryJoltQed.Piop.Bigint.Defs.Registration
+import BinaryJoltQed.Piop.Bigint.Defs.Spans
 import BinaryJoltQed.Piop.Bigint.Defs.Terminal
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
 import BinaryJoltQed.Piop.Bigint.Proofs.Records
 import BinaryJoltQed.Piop.Bigint.Proofs.Registration
+import BinaryJoltQed.Piop.Bigint.Proofs.Spans
 import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
 import BinaryJoltQed.Piop.Binary.Defs.Canonical
 import BinaryJoltQed.Piop.Binary.Defs.Certificate

@@ -175,10 +175,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Defs/Class.lean`](BinaryJoltQed/Piop/Bigint/Defs/Class.lean) | The integer classes of the ten Xbigint instructions | hand-written |
 | [`Piop/Bigint/Defs/Records.lean`](BinaryJoltQed/Piop/Bigint/Defs/Records.lean) | The record reduction of one Xbigint class | hand-written |
 | [`Piop/Bigint/Defs/Registration.lean`](BinaryJoltQed/Piop/Bigint/Defs/Registration.lean) | What the statement registers for Xbigint | hand-written |
+| [`Piop/Bigint/Defs/Spans.lean`](BinaryJoltQed/Piop/Bigint/Defs/Spans.lean) | Xbigint record claims on the packed rank spans | hand-written |
 | [`Piop/Bigint/Defs/Terminal.lean`](BinaryJoltQed/Piop/Bigint/Defs/Terminal.lean) | The terminal claim of an Xbigint record member | hand-written |
 | [`Piop/Bigint/Proofs/Class.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Class.lean) | The Xbigint class equations hold exactly on the correct results | hand-written |
 | [`Piop/Bigint/Proofs/Records.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Records.lean) | The claims of an Xbigint record reduction hold exactly on the honest reads | hand-written |
 | [`Piop/Bigint/Proofs/Registration.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Registration.lean) | The laws of the Xbigint registration | hand-written |
+| [`Piop/Bigint/Proofs/Spans.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Spans.lean) | The packed Xbigint record claims agree with the logical ones | hand-written |
 | [`Piop/Bigint/Proofs/Terminal.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Terminal.lean) | The terminal claim of an Xbigint record member | hand-written |
 | [`Piop/Binary/Defs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Defs/Canonical.lean) | The canonical record reduction of a binary view | hand-written |
 | [`Piop/Binary/Defs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Defs/Certificate.lean) | Soundness of the mirror certificate: what it proves and its error | hand-written |
