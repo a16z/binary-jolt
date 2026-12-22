@@ -17,6 +17,9 @@ placement factor gives the placement weight $s_R$ times $\mathrm{eq}(r_3, r_4)$.
 * `reflected_selector_value`, `reflected_placement_value`, `state_opening_value`,
   `cycle_opening_value`: the four factors of the reflected term at the round point.
 * `state_registers_value`: the native registers term over any state at the round point.
+* `reflected_term_value`: the reflected term at the round point is `pairRegisterClaim`.
+* `terminalClaim_registersVal`: the final claim splits off its registers term.
+* `pairBatch_terminal_iff`: after the last round the batch's claim is the verifier's final check.
 -/
 
 noncomputable section
@@ -26,9 +29,6 @@ namespace BinaryJoltQed.Piop.Memory.Read
 open CPoly Interactive Sumcheck Matrix
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-
-open private cubeValue_append cubeValue_const register_opening register_weight
-  twoPartValue_mleAt from BinaryJoltQed.Piop.Memory.Read.Proofs.Terminal
 
 attribute [local instance] fieldComparison lawfulFieldComparison
 
@@ -135,7 +135,9 @@ theorem state_opening_value (state : Fin 32 → Fin 64 → Fin (2 ^ config.logT)
   (register_opening config aRam r₄ (fun i j => mleAt p fun bit => state i bit j)).trans
     (twoPartValue_mleAt (registerPoint aRam) p r₄ state)
 
-/-- **A table on the cycles alone opens at the cycle point** $r_4$. The tag factor is one. -/
+/-- **A table on the cycles alone opens at the cycle point** $r_4$. The equality weights over
+the address coordinates sum to one. Summing them leaves the extension of the table at $r_4$.
+For the tag table this is the tag value at $r_4$, which may be zero. -/
 theorem cycle_opening_value (f : Fin (2 ^ config.logT) → F128) :
     cubeValue (Fin.append aRam r₄) (fun point => f (cycleIndex point)) = mleAt r₄ f := by
   rw [cubeValue_append]
@@ -171,6 +173,122 @@ theorem state_registers_value (state : Fin 32 → Fin 64 → Fin (2 ^ config.log
   rw [selectors, opened]
   exact congrArg (· * _) (congrArg (· * _) (register_weight config aRam r₄ r₃))
 
+/-- **The reflected term at the round point is the reflected part of the final claim**
+(`pairRegisterClaim`). Its four factors give $s_R\,\mathrm{eq}(r_3, r_4)$, the reflected
+selectors, the opened register value over the state with pair writes, and the tag.
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::RegistersReadCheckingSymbolic` -/
+theorem reflected_term_value :
+    cubeValue (Fin.append aRam r₄) (pairRegisterFactors config bits tag high p r₃ γHigh 0) *
+        cubeValue (Fin.append aRam r₄) (pairRegisterFactors config bits tag high p r₃ γHigh 1) *
+        cubeValue (Fin.append aRam r₄) (pairRegisterFactors config bits tag high p r₃ γHigh 2) *
+        cubeValue (Fin.append aRam r₄) (pairRegisterFactors config bits tag high p r₃ γHigh 3) =
+      pairRegisterClaim r₃ γHigh aRam r₄
+        (stateRegistersValue (pairRegisterState config bits high) p aRam r₄)
+        (pairTrueValues config bits tag aRam r₄) := by
+  have opened : cubeValue (Fin.append aRam r₄)
+      (pairRegisterFactors config bits tag high p r₃ γHigh 2) =
+      stateRegistersValue (pairRegisterState config bits high) p aRam r₄ :=
+    state_opening_value config p aRam r₄ (pairRegisterState config bits high)
+  have tagged : cubeValue (Fin.append aRam r₄)
+      (pairRegisterFactors config bits tag high p r₃ γHigh 3) =
+      (pairTrueValues config bits tag aRam r₄).tag :=
+    cycle_opening_value config aRam r₄ tag
+  have selectors := reflected_selector_value config bits tag high p r₃ γHigh aRam r₄
+  dsimp only at selectors
+  rw [reflected_placement_value, selectors, opened, tagged]
+  unfold pairRegisterClaim
+  exact rfl
+
 end Factors
+
+/-! ### The final claim -/
+
+section Final
+
+variable (config : ReadConfig) (oracle : OracleBundle) (bitsOf : oracle.Data → ReadBits config)
+    {plan : PortPlan} (hooks : PortHooks config oracle plan) (reads : PairReads config oracle)
+    (data : oracle.Data) (p : Fin 6 → F128) (r₃ : Fin config.logT → F128)
+    (τ : Fin config.logKRam → F128) (γ : PairCoefficients) (draws : PortDraws config.logKRam plan)
+    (β : Fin 3 → F128) (s : F128)
+
+/-- **The final claim splits off its registers term.** Replace the register value of `values`
+by `registersVal`. The final claim is then $\beta_R$ times the registers term at `registersVal`,
+plus the final claim of `values` with $\beta_R$ set to zero. -/
+theorem terminalClaim_registersVal (config : ReadConfig) (p : Fin 6 → F128)
+    (r₃ : Fin config.logT → F128) (τ : Fin config.logKRam → F128) (γ β : Fin 3 → F128)
+    (aRam : Fin config.logKRam → F128) (r₄ : Fin config.logT → F128) (values : ReadValues)
+    (registersVal : F128) :
+    terminalClaim config p r₃ τ γ β aRam r₄ { values with registersVal := registersVal } =
+      β 0 * (registerPlacementWeight aRam * Protocol.eq r₃ r₄ *
+          (γ 0 * values.rs1Ra + γ 1 * values.rs2Ra + γ 2 * values.rdWa) * registersVal) +
+        terminalClaim config p r₃ τ γ ![0, β 1, β 2] aRam r₄ values := by
+  simp only [terminalClaim, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
+    Matrix.head_cons, Matrix.tail_cons]
+  ring
+
+/-- **After the last round the pair batch's claim is the verifier's final check.** The round
+point is $(a_{\rm ram}, r_4)$, read from the fixed challenges. The final check is
+`terminalClaim` at the true values, with `registersVal` opened over the register state with pair
+writes. It adds $\beta_M$ times the port claim (`portRamClaim`) and $\beta_R$ times the
+reflected claim (`pairRegisterClaim`) at the true extra values (`pairTrueValues`).
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` -/
+theorem pairBatch_terminal_iff (fixed : FixedChallenges (config.logKRam + config.logT) 0) :
+    let aRam := pointAddress (config := config) fixed
+    let r₄ := pointCycle (config := config) fixed
+    let values := portTrueValues config hooks (bitsOf data) data p
+      (protectionCoefficient plan draws.2) aRam r₄
+    let registersVal := stateRegistersValue
+      (pairRegisterState config (bitsOf data) (reads.high data)) p aRam r₄
+    ((s, (β, fun _ => fixed)), fun _ => data) ∈
+        (Summand.sumOf (pairMembers config oracle bitsOf hooks reads p r₃ τ γ draws)).language
+          ![0, 1] 0 ↔
+      terminalClaim config p r₃ τ γ.1 β aRam r₄ { values with registersVal := registersVal } +
+        β 1 * portRamClaim config r₃ draws aRam r₄ values.ramVal
+          (portEndpoints config hooks data p draws aRam r₄) +
+        β 0 * pairRegisterClaim r₃ γ.2 aRam r₄ registersVal
+          (pairTrueValues config (bitsOf data) (reads.tag data) aRam r₄) = s := by
+  intro aRam r₄ values registersVal
+  have one : cubeValue (Fin.append aRam r₄) (fun _ => (1 : F128)) = 1 := cubeValue_const _ 1
+  have zero : cubeValue (Fin.append aRam r₄) (fun _ => (0 : F128)) = 0 := cubeValue_const _ 0
+  refine (Summand.mem_sumOf_language _ _ _ _ _ _).trans ?_
+  apply iff_of_eq
+  refine congrArg (· = s) (Eq.trans (Finset.sum_congr rfl fun member _ =>
+    congrArg (β member * ·) ((Fintype.sum_unique _).trans
+      (fourProductSum_eval fixed _ _ (terminal_factor config fixed _) (endpointCount plan + 1)
+        (pairMemberFactors config oracle bitsOf hooks reads data p r₃ τ γ draws member)))) ?_)
+  have rest := terminal_memberValue config hooks (bitsOf data) data p r₃ τ γ.1 draws
+    ![0, β 1, β 2] aRam r₄
+  have native := state_registers_value config (bitsOf data) p r₃ aRam r₄
+    (pairRegisterState config (bitsOf data) (reads.high data)) γ.1
+  have reflected := reflected_term_value config (bitsOf data) (reads.tag data) (reads.high data)
+    p r₃ γ.2 aRam r₄
+  -- Each selector opening is stated against its extension, so that the kernel never compares
+  -- two whole value records with different protection coefficients.
+  let table := readFieldTable (bitsOf data)
+  have rs1 : (trueValues config (bitsOf data) p 0 aRam r₄).rs1Ra =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rs1Ra config.widths table config.pub) := rfl
+  have rs2 : (trueValues config (bitsOf data) p 0 aRam r₄).rs2Ra =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rs2Ra config.widths table config.pub) := rfl
+  have rd : (trueValues config (bitsOf data) p 0 aRam r₄).rdWa =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rdWa config.widths table config.pub) := rfl
+  have rs1' : values.rs1Ra =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rs1Ra config.widths table config.pub) := rfl
+  have rs2' : values.rs2Ra =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rs2Ra config.widths table config.pub) := rfl
+  have rd' : values.rdWa =
+      twoPartValue (registerPoint aRam) r₄ (Tables.rdWa config.widths table config.pub) := rfl
+  dsimp only at rest native
+  rw [rs1, rs2, rd] at native
+  rw [dotProduct, Fin.sum_univ_three] at rest
+  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two, Matrix.head_cons,
+    Matrix.tail_cons, zero_mul, zero_add] at rest
+  rw [Fin.sum_univ_three,
+    registers_fourMemberValue config oracle bitsOf hooks reads data p r₃ τ γ draws _ one zero,
+    ram_fourMemberValue config oracle bitsOf hooks reads data p r₃ τ γ draws _ one zero,
+    output_fourMemberValue config oracle bitsOf hooks reads data p r₃ τ γ draws _ one zero,
+    native, reflected, terminalClaim_registersVal, rs1', rs2', rd']
+  linear_combination rest
+
+end Final
 
 end BinaryJoltQed.Piop.Memory.Read

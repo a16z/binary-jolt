@@ -32,8 +32,10 @@ theorem cubeValue_eq_eval_MLE (x : Fin n → F128) (f : (Fin n → Fin 2) → F1
     MvPolynomial.eqPolynomial_symm]
   rfl
 
-/-- Interpolation preserves a constant table, including the table on no coordinates. -/
-private theorem cubeValue_const (x : Fin n → F128) (c : F128) :
+/-- **The multilinear extension of a constant table is that constant**, at every point. In Lean
+the table `fun _ => c` has value `c` under `cubeValue x`. This holds for every number of
+coordinates, including none. -/
+theorem cubeValue_const (x : Fin n → F128) (c : F128) :
     cubeValue x (fun _ => c) = c := by
   rw [cubeValue_eq_eval_MLE, ← MvPolynomial.eq_MLE_of_degreeOf_le_one_of_eval_zeroOne_eq
     _ (MvPolynomial.C c) (by simp) (by simp), MvPolynomial.eval_C]
@@ -61,8 +63,11 @@ private theorem cubeValue_at_zero (x : Fin n → F128) :
     simp [h]
   · simp
 
-/-- Evaluate a table one coordinate block at a time. -/
-private theorem cubeValue_append (x : Fin m → F128) (y : Fin n → F128)
+/-- **A multilinear extension can be evaluated one coordinate block at a time.** At the point
+$(x, y)$ the extension of `f` equals the extension in the first block, at `x`, of the
+extensions in the second block, at `y`. Here `Fin.append x y` joins the two blocks, low block
+first. -/
+theorem cubeValue_append (x : Fin m → F128) (y : Fin n → F128)
     (f : (Fin (m + n) → Fin 2) → F128) :
     cubeValue (Fin.append x y) f =
       cubeValue x fun a => cubeValue y fun b => f (Fin.append a b) := by
@@ -123,8 +128,10 @@ private theorem cubeValue_two (x : Fin m → F128) (y : Fin n → F128)
   rw [Exec.BooleanTable.extension_ofTwo]
   simp only [twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
 
-/-- Fixing the middle bit point first gives the same three-part opening. -/
-private theorem twoPartValue_mleAt (x : Fin m → F128) (p : Fin l → F128) (y : Fin n → F128)
+/-- **Opening the middle coordinates first gives the three-part opening.** Take a table `f` with
+three indices. Open its middle index at the bit point `p` with `mleAt`. Then the two-part
+opening at `x` and `y` is `threePartValue x p y f`. -/
+theorem twoPartValue_mleAt (x : Fin m → F128) (p : Fin l → F128) (y : Fin n → F128)
     (f : Fin (2 ^ m) → Fin (2 ^ l) → Fin (2 ^ n) → F128) :
     twoPartValue x y (fun i k => mleAt p fun j => f i j k) = threePartValue x p y f := by
   simp only [twoPartValue, threePartValue, mleAt, Finset.mul_sum]
@@ -138,8 +145,11 @@ section Placement
 
 variable (config : ReadConfig) (aRam : Fin config.logKRam → F128) (r₄ : Fin config.logT → F128)
 
-/-- A register table depends only on the top five address coordinates and the cycles. -/
-private theorem register_opening (f : Fin 32 → Fin (2 ^ config.logT) → F128) :
+/-- **A register table opens at the register point and the cycle point.** The table reads only
+the five top address coordinates (`registerIndex`) and the cycle coordinates (`cycleIndex`).
+So its extension at $(a_{\rm ram}, r_4)$ is the two-part opening at `registerPoint aRam` and
+`r₄`. -/
+theorem register_opening (f : Fin 32 → Fin (2 ^ config.logT) → F128) :
     cubeValue (Fin.append aRam r₄) (fun b => f (registerIndex b) (cycleIndex b)) =
       twoPartValue (registerPoint aRam) r₄ f := by
   rw [cubeValue_append]
@@ -149,8 +159,11 @@ private theorem register_opening (f : Fin 32 → Fin (2 ^ config.logT) → F128)
   simp only [cubeValue, Equiv.apply_symm_apply, twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
   rfl
 
-/-- The register member's first factor combines the low-address placement and cycle weight. -/
-private theorem register_weight (r₃ : Fin config.logT → F128) :
+/-- **The weight factor of the register member is the placement weight times an equality
+kernel.** The factor is one on the low-address-zero rows (`lowAddressZero`) times
+$\mathrm{eq}(r_3, \text{cycle})$. Its extension at $(a_{\rm ram}, r_4)$ is
+`registerPlacementWeight aRam` times $\mathrm{eq}(r_3, r_4)$. -/
+theorem register_weight (r₃ : Fin config.logT → F128) :
     cubeValue (Fin.append aRam r₄)
       (fun b => lowAddressZero b * Protocol.eq r₃ (Protocol.bits (cycleIndex b))) =
         registerPlacementWeight aRam * Protocol.eq r₃ r₄ := by

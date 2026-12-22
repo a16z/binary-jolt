@@ -40,6 +40,7 @@ $z_{0,P} = \sum_x \mathrm{eq}(\rho_{0,P}, x) \sum_\pi \beta_\pi \widetilde V_\pi
 ## References
 
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
+* `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases`
 -/
 
 noncomputable section
@@ -87,7 +88,9 @@ def emptyHooks (config : ReadConfig) (oracle : OracleBundle) : PortHooks config 
 
 /-- **The comparison value** for the draws `draw` at the bit point $p$:
 $\sum_x \mathrm{eq}(\rho, x) \sum_\pi \beta_\pi \widetilde V_\pi(x, p)$, with the old words
-`words` (`RamReadPorts::draw_comparisons`, `z_{0,P} = Σ β_π eq(ρ, lane ‖ record) lift(old)`). -/
+`words`:
+$z_{0,P} = \sum_\pi \beta_\pi\,\mathrm{eq}(\rho, \text{lane} \| \text{record})\,\mathrm{lift}(\text{old})$.
+-/
 def comparisonValue (shape : ComparisonShape) (draw : ComparisonDraw shape) (p : Fin 6 → F128)
     (words : Fin (2 ^ shape.pointBits) → Fin shape.ports → Fin 64 → F128) : F128 :=
   ∑ index, Protocol.eq draw.1 (Protocol.bits index) *

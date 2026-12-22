@@ -1353,10 +1353,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Memory/Read/Proofs/Mirrors.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Mirrors.lean) | Mirror identities through the address rounds | hand-written |
 | [`Piop/Memory/Read/Proofs/OutputDraw.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/OutputDraw.lean) | The output challenge | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair.lean) | The memory read batch without pair reads | hand-written |
+| [`Piop/Memory/Read/Proofs/Pair/Assembly.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Assembly.lean) | The certificate of the pair batch | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/Batching.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Batching.lean) | The protection draw and the batching draw of the pair batch | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/Comparisons.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Comparisons.lean) | The comparison phases of the memory read batch with pair reads | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/Cube.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Cube.lean) | The reflected term of the pair batch on the Boolean cube | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/OutputDraw.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/OutputDraw.lean) | The first draw of the memory read batch with pair reads | hand-written |
+| [`Piop/Memory/Read/Proofs/Pair/Report.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Report.lean) | The opening report of the pair batch | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/Sums.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Sums.lean) | The claimed sums of the pair batch before the first round | hand-written |
 | [`Piop/Memory/Read/Proofs/Pair/Terminal.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/Pair/Terminal.lean) | The end of the pair batch's Sum-check | hand-written |
 | [`Piop/Memory/Read/Proofs/PairDegree.lean`](BinaryJoltQed/Piop/Memory/Read/Proofs/PairDegree.lean) | The round degrees and rounds of the memory read batch with pair reads | hand-written |

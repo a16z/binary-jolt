@@ -86,8 +86,14 @@ private theorem pairPhases_certificate {D : Type} (offset : ℕ) (shapes : List 
 /-- **The comparison phases of the pair batch carry their obligations.** Each comparison draw
 restricts the gaps `f` to the honest outcomes seen so far. The last draw holds the six register
 coefficients and tests the six values `u` against the six claims `v`. Without a comparison the
-first draw already holds the coefficients, so the test `pairRegisterTest` passes through. The
-premise `form` says each gap is affine in each comparison draw, which bounds its error.
+first draw already holds the coefficients, so the test `pairRegisterTest` passes through.
+
+The premise `form` describes each gap at one comparison draw $(\rho, \beta)$. The earlier
+outcomes and the later tail are fixed. The gap is then a constant plus the multilinear
+extension at $\rho$ of the weighted values $\beta \cdot v_i$ (`PhaseForm`). With $\beta$ fixed it
+has degree at most one in each coordinate of $\rho$. With $\rho$ fixed it is linear in
+$\beta$. It is not jointly affine: it contains products of a coordinate of $\rho$ and a
+coefficient of $\beta$. These degree bounds give the error of each draw.
 `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` -/
 theorem pairComparison_certificate (shapes : List ComparisonShape)
     (τ : PairOutputDraw config.logKRam shapes) (P : Prop) (u v : PairRegisterValues)

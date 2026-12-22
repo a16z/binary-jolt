@@ -1364,10 +1364,12 @@ import BinaryJoltQed.Piop.Memory.Read.Proofs.Meaning
 import BinaryJoltQed.Piop.Memory.Read.Proofs.MemberClaims
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
 import BinaryJoltQed.Piop.Memory.Read.Proofs.OutputDraw
+import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Assembly
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Batching
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Comparisons
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Cube
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.OutputDraw
+import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Report
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Sums
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair.Terminal
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Pair

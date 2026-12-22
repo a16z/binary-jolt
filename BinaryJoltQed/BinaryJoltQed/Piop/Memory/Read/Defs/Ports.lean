@@ -31,6 +31,7 @@ comparing family and one for the bridge target $c_{\rm mem}$ when some family re
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan`
+* `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases`
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups`
 -/
 

@@ -15,7 +15,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 open Interactive Interaction Memory Read Reduce.Ports Verifier.Transcript
 open Memory.Bytecode.HostComposition
 open private projected_read_point from BinaryJoltQed.Piop.Composition.Proofs.Honest.Memory
-open private sound_of_certificates from BinaryJoltQed.Piop.Memory.Read.Proofs.Security
 open private Witness from BinaryJoltQed.Piop.Memory.Read.Proofs.Correction
 open private overlap from BinaryJoltQed.Piop.Memory.Read.Proofs.Projection
 variable {bundle : OracleBundle} {s : Spec.Shape}
