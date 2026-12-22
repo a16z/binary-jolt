@@ -23,12 +23,15 @@ by definition, and the final claims become Rust's claims on the committed cells
 ## The premises that remain
 
 * `hPlaced`: the pointer's family and rectangles are what `binaryRectsOf` looks up for the
-  family `gf`. It is only a lookup. It does not say the placement is admitted, that the
-  rectangles have the segment sizes, or that the auxiliary width fits the digit layout. Those
-  are facts of a separately validated placement (`Full.Epoch1.PlacementAdmitted`). The
-  theorems here do not use them: the claims they end with are claims on whatever cells the
-  lookup names. `CommittedPointer.ofPlacement` meets `hPlaced`
-  (`CommittedPointer.binaryRectsOf_ofPlacement`), and its auxiliary width is the placement's.
+  family `gf`. It is only a lookup. The lookup fails, and Rust has no pointer, for an absent
+  family, an incomplete run of rectangles, or a Keccak partition with no segments. Admission
+  (`Full.Epoch1.PlacementAdmitted`) gives other facts: the rectangles have the segment sizes,
+  and the placement has a pointer of a searched digit count. The theorems here use neither. Two
+  agreement facts stay separate from the lookup. The digit layout must be the placement's, so
+  that its columns fit the auxiliary width. The cells must be the committed table at the cells
+  the placement names. `PlacedBinaryFamily` gives both (`PlacedBinaryFamily.layout_fits`,
+  `PlacedBinaryFamily.pointer_cell_eq`). `CommittedPointer.ofPlacement` meets `hPlaced`
+  (`CommittedPointer.binaryRectsOf_ofPlacement`) for any layout and cells.
 * `hLive`: the live records fit in the capacity's record cube (`BinaryView.onPlacement`).
   Rust takes the live count from the class tiles. The model does not tie them to the capacity.
 
@@ -42,19 +45,29 @@ $\lceil \log_2 B \rceil$.
 
 ## The output language the bytecode batch should fix
 
-Rust's `memory.bytecode` batch returns two things. One is the native output claims of the
-bytecode read-address check. The other is one endpoint per hosted member, the record member
-among them. Each endpoint holds the member's point and its reported outputs. The verifier
-appends both to the transcript and defers them to the openings.
+Rust's `memory.bytecode` batch keeps two parts apart. The first is the reported values. These are
+the native output claims of the bytecode read-address check, then each hosted member's outputs,
+the record member among them. The streaming verifier reads each member's values from the proof,
+and the verifier appends them to the transcript in member order. The second part is one
+endpoint per hosted member, from the terminal check. An endpoint holds only metadata: the
+member's point, its coefficient, its idle scale and an optional residual. The verifier then
+pairs each binary product's endpoint point with that member's values (`ProductClaims::finish`).
 
 So the batch's output language should be the hosted one, `hostOutputLanguage`, for the
 `memory.bytecode` native part and its hosted members. It asks the native values at the native
 point and each member's outputs at its own point. The record member is not deferred, so no
-residual is asked of it. With that language, `hSplit` holds with `Rest` the native claims and the
-other members' claims.
+residual is asked of it. With that language, `hSplit` holds with `Rest` the native claims, the
+other members' claims and the terminal condition on the rest of the host. That condition is the
+terminal check: the batch's final value is the sum over members of coefficient, idle scale and
+expected final claim. When one member is deferred, its term is left out, and its endpoint
+carries the difference as its residual.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:249`
 (`verify_hosting_with_rounds`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`)
+`crates/binary-jolt-verifier/src/stages/hosted.rs:572` (`check_terminal`),
+`crates/binary-jolt-verifier/src/stages/hosted.rs:581` (`check_terminal`),
+`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:211` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:236` (`verify`)
 -/
 
 noncomputable section

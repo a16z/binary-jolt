@@ -11,8 +11,15 @@ the record reduction that the binary component runs (`BinaryView.records`).
 
 * The record draw has as many coordinates as the reduction draws
   (`records_drawCount_gf`, `records_drawCount_cl`).
-* The output count is the reduction's reads and one more, the advice count $C$
+* The output count is the reduction's reads and one more claim, the packed high read
   (`records_readCount_gf`, `records_readCount_cl`).
+
+The packed high read is a claim on the family's committed word cells at the record endpoint. Its
+value is the endpoint's high value. It is not the count. The count $C$ and its coefficient
+$\beta$ enter only the input target $\beta C$, with the write term for Xgf128.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:164` (`RegisteredProduct::prepare`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:186` (`ProductClaims::finish`)
 
 Both rest on two facts about any record reduction with a stored pointer: its draw length
 (`drawCount_eq_coordinates`) and its read count (`readCount_add_one`).
@@ -62,7 +69,7 @@ theorem drawCount_eq_coordinates (R : RecordReduction O) (product : Product) (di
     DigitLayout.mirrorDrawCount, Ledger.Epoch1.ProductShape.storedMirrors]
   omega
 
-/-- **The ledger's output count is the reduction's reads and the count claim.** The reads are
+/-- **The ledger's output count is the reduction's reads and the packed high read.** The reads are
 $d$ direct, $d$ mirrored and one padding read, and with the write term $d + 1$ more.
 
 How to read the premises: the reduction has the write term exactly for the Xgf128 product, and
@@ -105,14 +112,14 @@ theorem records_drawCount_cl (view : BinaryView O) (hKind : view.kind = .carryle
     (by simp [BinaryView.records, hKind, BinaryKind.sources, RecordReduction.writeCount,
       Ledger.Epoch1.Product.recordCoefficients]) hRecords hDigits
 
-/-- **The Xgf128 output count is its record reads and the count claim.** -/
+/-- **The Xgf128 output count is its record reads and the packed high read.** -/
 theorem records_readCount_gf (view : BinaryView O) (digits : DigitPointer O view.logT)
     (dims : ProductShape) (hDigits : digits.layout.digitCount = dims.digits)
     (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) :
     (view.records digits true rho sigma lambdas).readCount + 1 = dims.storedOutputs .gf :=
   readCount_add_one _ .gf dims (by simp [BinaryView.records]) hDigits
 
-/-- **The Zbc output count is its record reads and the count claim.** -/
+/-- **The Zbc output count is its record reads and the packed high read.** -/
 theorem records_readCount_cl (view : BinaryView O) (digits : DigitPointer O view.logT)
     (dims : ProductShape) (hDigits : digits.layout.digitCount = dims.digits)
     (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) :

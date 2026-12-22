@@ -28,7 +28,7 @@ open Interactive Verifier.Transcript Piop.Hosted
 open Router.Slots (Checked Errors)
 open Constraints.Run (CarrylessRecord CarrylessRow GfRecord GfSources GfProductHolds)
 
-variable {O : OracleBundle}
+variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool}
   {outerSpec joinSpec bytecodeSpec : OracleProtocolSpec}
   [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec]
   [Choreo.HasUniformChallenges bytecodeSpec]
@@ -46,11 +46,16 @@ tiles. The conclusion is `checked_placedZbcSegment` for that view and the family
 Why the premises: none is about the placement or the live count. The placed family's pointer
 sits on its placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit
 the record cube (`PlacedBinaryFamily.live_le`). What remains:
-* `family.valid` and `family.present`, inside `family`: the header reader's check on the
-  entries, and that the placement holds the family. The header reader checks the first.
-  Admission places every binary family with a positive capacity, which gives the second.
+* The proof fields of `family`: the header reader's check on the entries, that the placement
+  holds the family, and that the placement has a pointer of a searched digit count. The digit
+  layout and the cells are not inputs: they come from the placement and the committed table.
+  `PlacedBinaryFamily.ofAdmitted` builds `family` from admission of the placement.
 * `hColumns`: each live record's typed record is read from the view's columns. It fixes what
-  the product relation in the conclusion means.
+  the product relation in the conclusion means. The placement gives only part of it. The class
+  part and the committed-word part hold once the typed record takes its operation from the
+  census and its word from the committed table. The source parts do not: they read the base
+  view's trace columns at the decoded cycle. No admission fact says those columns hold Boolean
+  64-bit words. That fact belongs to the trace table and its commitment.
 * `hOuter`, `hPre`, `agree`, `contract` and `linkSound`: the host's certificates. They cover the
   outer product zero-check, the split before the join and the cycle join. The module docstring
   of `Proofs/Canonical.lean` says what discharges each.
@@ -59,7 +64,7 @@ the record cube (`PlacedBinaryFamily.live_le`). What remains:
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
 -/
 theorem checked_tiledZbcSegment
-    (base : BinaryView O) (family : PlacedBinaryFamily O base.logT false)
+    (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
@@ -129,11 +134,16 @@ tiles. The conclusion is `checked_placedGfSegment` for that view and the family'
 Why the premises: none is about the placement or the live count. The placed family's pointer
 sits on its placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit
 the record cube (`PlacedBinaryFamily.live_le`). What remains:
-* `family.valid` and `family.present`, inside `family`: the header reader's check on the
-  entries, and that the placement holds the family. The header reader checks the first.
-  Admission places every binary family with a positive capacity, which gives the second.
+* The proof fields of `family`: the header reader's check on the entries, that the placement
+  holds the family, and that the placement has a pointer of a searched digit count. The digit
+  layout and the cells are not inputs: they come from the placement and the committed table.
+  `PlacedBinaryFamily.ofAdmitted` builds `family` from admission of the placement.
 * `hColumns`: each live record's typed record is read from the view's columns. It fixes what
-  the product relation in the conclusion means.
+  the product relation in the conclusion means. The placement gives only part of it. The class
+  part and the committed-word part hold once the typed record takes its operation from the
+  census and its word from the committed table. The source parts do not: they read the base
+  view's trace columns at the decoded cycle. No admission fact says those columns hold Boolean
+  64-bit words. That fact belongs to the trace table and its commitment.
 * `hOuter`, `hPre`, `agree`, `contract` and `linkSound`: the host's certificates. They cover the
   outer product zero-check, the split before the join and the cycle join. The module docstring
   of `Proofs/Canonical.lean` says what discharges each.
@@ -142,7 +152,7 @@ the record cube (`PlacedBinaryFamily.live_le`). What remains:
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
 -/
 theorem checked_tiledGfSegment
-    (base : BinaryView O) (family : PlacedBinaryFamily O base.logT true)
+    (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
