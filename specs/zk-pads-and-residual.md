@@ -5,7 +5,7 @@
 | Author(s) | Codex (draft for review) |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | |
+| PR | Pending |
 
 ## Summary
 
@@ -47,25 +47,35 @@ The stage argument alone does not establish it.
 
 ### Non-Goals
 
-- Hidden shape (S4) defines public capacities, neutral inactive records and hidden
-  selectors. S2 consumes that shape. It does not hide a count that the header reveals.
-- ZK WHIR (S3) defines the private encoding, bridge from packed bits, joint opening
-  and its hiding proof. Private levels retain the affine combiner (D15).
-- BitZ (S5) handles messages over the runtime prime field `F_q` and replaces raw
-  integer partial sums. It keeps a one-column terminal and raises the planner budget
-  under a separate execution model (D17). Its exponent circuit over `F` uses S2.
-- The continuation spec (S6) defines flat private hand-offs between chunks (D12).
-  Each chunk uses fresh pad material. Recursion comes later, with ZK at the last
+- [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products)
+  defines the capacity-based relations. S2 needs their public schedules, including
+  the checks in [Private halt and advice](zk-hidden-shape.md#private-halt-and-advice).
+- ZK WHIR (S3, pending) defines the private encoding, bridge from packed bits,
+  joint opening and its hiding proof. Private levels retain the affine combiner (D15).
+- [S5, Integer pads](zk-bitz.md#integer-pads) and
+  [The prime-field residual](zk-bitz.md#the-prime-field-residual) govern all
+  runtime prime-field messages. Reduce integer pads modulo `q` there. Keep the
+  scaled endpoint pads and separate prime residual. Never add a second offset
+  or apply the binary unit-coefficient test to these endpoints. S5 reduces the
+  claims to bits. Only its binary stages use S2. See
+  [Planner and admission](zk-bitz.md#planner-and-admission) for D17.
+- [S6, Part A](zk-continuations.md#part-a-flat-private-continuations) defines
+  flat private continuations (D12). Recursion comes later, with ZK at the last
   step over non-ZK children.
-- Formats (S7) assigns identifiers, transcript domains and admission rules. New
-  proof kinds and parameter sets are additive in epoch 1 (D4).
+- [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
+  is the sole registry under D4. Allocation does not enable a route. Require
+  [Admission matrix](zk-formats.md#admission-matrix) and
+  [Policy and certification](zk-formats.md#policy-and-certification) to permit
+  the role and schedule before reading the body.
 
 ## Evaluation
 
 ### Acceptance Criteria
 
 Each checkbox names a test or command. The letter gives the test-policy keep class
-for each new test in that item.
+for each new test in that item. Real opening, end-to-end and device acceptance
+remain pending until independent implementations agree on S3's layout,
+commitment, opening and seeded transcript vectors.
 
 - [ ] **(a) End to end.** Prove and verify a single-chunk public RV64I program
   without advice on CPU under an experimental ZK row. Verify with the real joint
@@ -74,13 +84,22 @@ for each new test in that item.
   rows for distinct executions of the same public shape, including empty and full
   record slots and zero carries. Match ordered event IDs, ranges, the structure of
   defining rows and pair counts. Coefficients and targets may differ. Reconcile
-  field widths with serialized bytes. Check that each decoded send contains
+  field widths with serialized bytes. Check that each decoded binary stage send contains
   its own pad with coefficient one before batching.
 - [ ] **(d) Transcript.** Inject distinct nonzero offsets in the mixed BitZ and
   Keccak fixture. Match every write, absorb, nonce, challenge and final transcript
   state across prover and verifier. Compare clear folds at those same draws.
   Exercise a prefix exit, aliases, scheduled zeros and a shared tick. Require the
-  same comparison against device receipts before enabling CUDA.
+  same comparison against device receipts before enabling CUDA. Freeze the two
+  event sequences in Order of events separately. Force redraws and exhaustion,
+  and compare the least passing nonce with an ascending CPU scan.
+- [ ] **(d) Mixed route.** Match S5's worked exponent vector and the shared S4
+  Xbigint fixture below. Check each root, split, sparse endpoint and auxiliary
+  partial against the scheduled host and pad index. Compare the ordered rows
+  below, including the empty case, across counting and recording.
+- [ ] **(c) Geometry.** Given the same candidates in opposite enumeration
+  orders, require identical selected geometry, offsets and counts or the same
+  admission failure. Include an exact fit, a tie and a case with no fit.
 - [ ] **(c) Equivalence.** In tests only, resolve the expressions with known pads.
   Compare every running claim, terminal equality, opening request and verdict with
   clear evaluation on the decoded messages and the same challenge sequence.
@@ -88,20 +107,29 @@ for each new test in that item.
   extension factor. Compare the unbatched rows before testing random batching.
 - [ ] **(c) Residual.** On small systems enumerate the Boolean cube and compare the
   weighted row sum with the cube sum of the covered integrand before masking.
-  Include a row whose products
-  satisfy only their sum, a chain of products and unused slots. Check the mask sum,
+  Include a row whose products satisfy only their sum, a chain of products
+  and unused slots. Check the mask sum,
   endpoint equations and final linear functional against direct evaluation.
   Exercise rejection sampling with both excluded values.
-- [ ] **(e) Rejection.** Mutate each class of send, an intermediate, the mask sum,
-  a residual coefficient, each endpoint and the opening target in valid fixtures.
-  Reject each mutation. Also reject truncated or extra events, stale pad indices,
-  cyclic definitions, invalid grinds, incomplete openings and either mode mismatch.
-- [ ] **(c) Simulation.** Run the P1 simulator with just the public inputs and a
-  simulated opening. Check acceptance and all transcript relations. This checks
-  the construction of the simulator. It cannot establish the hiding bound.
+- [ ] **(e) Wire rejection.** Require a decoding error for truncated vectors or
+  trailing data, a grind error for a failing nonce and a dispatch error for a
+  mode mismatch. Mutate each class of send, an intermediate, the mask sum, a
+  residual coefficient, each endpoint and the opening proof in fixed fixtures.
+  Pin the first rejection for each vector (transcript grind, relation or joint
+  opening). A downstream grind failure alone does not test the equation.
+- [ ] **(e) Local rejection.** Inject stale pad indices, duplicate events,
+  forward references and cycles directly into the builder. Require typed
+  range, order or dependency errors there. Inject a missing or repeated
+  obligation at finalization and require a consumption error. With the transcript
+  fixed, alter a computed target and require a failed equation against the
+  known assignment. These indices and targets have no independent wire field.
+- [ ] **(c) Simulation.** Run the test-only replay below twice with a fixed
+  public instance and seed. Require identical bytes, draws, ordered obligations
+  and final states, and reject a changed opening request. This checks the
+  simulator interface without establishing the hiding bound.
 - [ ] **(d) Compatibility.** Run the clear golden suite and compare proof, key,
   descriptor, registration and first-challenge digests against the M2-0 baseline.
-  Account for every intentional change in S7.
+  Account for every intentional change in [S7, Compatibility](zk-formats.md#compatibility).
 - [ ] **(a) Build boundaries.** Check normal, build and dev edges with
   `cargo metadata --locked --format-version 1`. Build the downstream driver and
   the isolated verifier for host and guest. Fail CI on a reverse dependency or
@@ -125,6 +153,23 @@ For each such change, regenerate affected fixtures and record the digest and
 generated-table differences in S7. Keep tests that import ZK crates downstream.
 Prefix each new test with `// keep: (x) <reason>` using the class above.
 
+**Test-only replay.** Use the public RV64I fixture, its admitted shape,
+public commitment handles from the simulated commitment phase, and a fixed
+test randomness stream. The P1 simulator has no witness or real pads. At the
+opening boundary give the simulated opener the public instance, handles,
+selected geometry, ordered typed equations with targets, pre-opening transcript
+state and remaining test coins. Return simulated opening bytes, a replay log of
+transcript effects and the final state or a typed abort. Freeze these outputs
+and the complete input request as a fixture.
+
+Run the recording verifier from the start with the same deterministic test
+oracle. It must rebuild the request without reading the fixture's equations.
+Only the test adapter may match that request and the opening bytes against
+the fixture, replay the effects, check every draw and final state, and consume
+the obligations. Return a test verdict only. Wrap this mock replay in a
+test-only envelope outside S7's admitted formats. Require production dispatch
+to reject that envelope. Keep the real-opening test separate.
+
 ### Performance
 
 Measure the full prover and verifier on matched clear and ZK workloads. Use the
@@ -136,8 +181,9 @@ Measure cold and warm layout caches separately. Report median ratios, peak memor
 recording time, weight construction time and bytes by section. Use unchanged
 paired runs of `binary-jolt-bench-prod` to set the clear-path noise tolerance.
 
-The plan §2.2 and D14 estimate **8–9 rounds, about 0.6 KiB and about 35 private
-cells** for the residual, per the security review, unverified. Count pairs after
+The plan §2.2 estimates 8–9 rounds. Report 10, decision 4, estimates about
+0.6 KiB and 35 private cells for its residual (per the security review, unverified).
+Count pairs after
 lowering before using that estimate. The exact cost formula below takes precedence
 for allocation. Report pad and mask cells as a fraction of the main trace and
 flag every change in the number of sheets.
@@ -167,7 +213,7 @@ clear stage kernels -> scheduled sends + pads -> wire and transcript
 
 | Crate | Responsibility |
 |---|---|
-| `binary-jolt-zk-common` | Define the layout over plain shape inputs, event indices, row types, checked linear equations, transcript labels and the seed with independent labelled streams. Depend on arithmetic, transcript and the upstream field and masking interfaces. |
+| `binary-jolt-zk-common` | Define the layout over plain shape inputs, event indices, row types, checked linear equations and the seed interface specified by S7. Depend on arithmetic, transcript and the upstream field and masking interfaces. |
 | `binary-jolt-zk-verifier` | Run the counting and recording domains through the existing verifier, cache layouts by public shape, verify the residual, construct opening weights and finalize with the ZK WHIR scheme. Depend on common and the existing verifier. |
 | `binary-jolt-zk-prover` | Provide a local driver for that scheme, sample the private cells, pad scheduled sends, evaluate intermediates, prove the residual and call the commitment and opening code. Depend on both ZK libraries, the existing prover and `binary-jolt-pcs`. Enable upstream `masking-prover` only here. |
 
@@ -176,34 +222,51 @@ dependencies on the prover, `binary-jolt-pcs` and CUDA.
 
 #### Public layout and private coordinates
 
-Before the first challenge, replay the verifier once in a counting domain. Use the
-admitted configuration, program mode, trace and RAM dimensions, record and advice
-capacities, and the resulting schedules. Include the encoding and shape version in
-the cache key. Traverse public structure even when a coefficient later evaluates
-to zero. Never size from live counts, witness values, sampled challenges or a
-length supplied by the prover. Use checked arithmetic and reject shapes that
-exceed admission limits before allocating.
+Count before choosing a WHIR schedule. For each candidate geometry supplied
+by the planner, derive the stage plan from the configuration, program mode,
+role, trace and RAM dimensions, reservations, advice capacity and the candidate
+BitZ geometry. Use S4's [Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
+and S5's [Planner and admission](zk-bitz.md#planner-and-admission) for those inputs.
+Replay the generic verifier symbolically once per distinct candidate. Cache by
+all these public inputs and the protocol and encoding versions. Keep every
+structurally present term even if its coefficient later vanishes.
 
-Reserve consecutive ranges in this order, measured in elements of `F`.
+Return the following **binary subtotal** in elements of `F`. Indices are
+relative to the start of S2's range. All intervals are half-open.
 
-```text
-region size = pads + intermediate pads + residual cells + alignment
-```
+| Relative range | Count | Order |
+|---|---|---|
+| `[0,G)` | Binary stage sends | Event order, then lane, after filtering |
+| `[G,G+I)` | Intermediate sends | Definition order below |
+| `[G+I,G+I+R)` | Residual cells | Mask coefficients, covers and product-table pad as specified below |
 
-The first range follows stage send order, including any split endpoint reads.
-The second follows the dependency order below. The third holds the residual
-mask coefficients, the two cover scalars and the product-table pad. S3 specifies
-the trailing alignment. No event may address that padding. The prover samples
-all pads and masks from fresh, independently labelled randomness and binds them
-as private input coordinates of the trace codeword before any challenge, including
-the BitZ prime draw. All pads are fixed at this point. The prover computes
-the corresponding intermediate products only after their input challenges
-and operands exist (E1, computed from source).
+Here `R = d(k+1)+3` uses the actual pair count for that candidate. Pass these
+counts to the **one checked offset function in S3**. Require it to combine
+them with S5's separate integer bit count, bridge cells, opening masks, seeds
+and other private inputs. Require contiguous ranges with no internal gaps,
+one final zero-filled alignment tail and checked conversions between bits and
+field cells. No send may address the tail. S3 alone assigns bases and totals.
 
-Keep these extra coordinates very small relative to the main trace (D10).
-They share its commitment and queries. Do not allocate a spare packed bit column,
-a separate pad root or a second sheet by default. Only an explicitly admitted
-rare edge case in S3 may double a one-sheet trace.
+S3 must price all levels and select the smallest supported feasible fit with
+a deterministic tie rule. If a change in geometry affects a stage, count that
+candidate separately. Both sides use the winner's layout. Reject overflow,
+a missing schedule or a mismatch before allocating proof buffers. Never derive
+sizes from live counts, the proof body or sampled challenges.
+
+The prover samples and commits all pads and masks before the first challenge.
+It computes intermediate products only after their operands and challenges
+exist (E1, computed from source). Keep private inputs small relative to the
+trace (D10). They share the trace codeword, tree and queries. Only S3's rare
+admitted exceptions may double a one-sheet trace.
+
+Require S3 to hide commit-time out-of-domain answers with additional
+private coordinates and to specify the unsalted leaf construction (D13).
+Each leaf tag must bind the role, level, position and proof nonce. Require
+extra seeds per lane and minimum fold dimensions. Require S7 admission
+and the S4 and S5 padding rules to lift
+undersized private inputs to sampled schedules. No private tree may open
+every leaf. These are dependencies on P6 and P9 (report 11, unverified).
+S3 sets the counts and dimensions, independently of this subtotal.
 
 #### Send inventory
 
@@ -216,7 +279,8 @@ wire census identify the following groups.
 | Memory and records | Read, image, value and bytecode rounds, inputs and terminals, read and write addresses, hosted record and port reads, address links, coverage and straddle values |
 | Reductions and advice | Cycle reductions, column claims, column-opening reduction rounds and outputs, advice evaluation, rounds and columns, and snapshot columns when sent |
 | Keccak | Output lanes and flags, product coefficients, standalone rounds, initial scalar, layer terminals, slices, split and link values |
-| BitZ over F | Exponent rounds, children, leaves and splits, plus each joint BitZ and Keccak round once |
+| BitZ over F | Common nonterminal roots, exponent rounds, children, leaves, multisource splits, sparse endpoints, hosted auxiliary partials and each joint BitZ and Keccak round once |
+| Hidden shape | Any new activity, selector, neutral-record, halt or advice-length rounds and endpoint reads in S4's schedule |
 
 Include coefficients of a cofactor when the codec factors out a public equality
 polynomial. Include scheduled zeros. Exclude reconstructed coefficients, aliases,
@@ -249,21 +313,25 @@ Neither figure is an admission rule.
 
 #### Order of events
 
-Identify each event by stage, member, occurrence, field, encoding, width and
-action. Number lanes within a vector in wire order. The action distinguishes a
-send, an absorb without a send and a skipped alias.
+Both parties expand the same public schedule into a list of events (the
+**tape**). Identify an event by stage, member, occurrence, field, encoding,
+width and action. Number occurrences from zero within each stage and member
+in traversal order. Number vector lanes from zero in wire order. Reject a
+missing action or a duplicate ID. A producer and a consumer of one claim
+have different event IDs.
 
-1. Filter aliases first. A skipped alias uses the original handle and consumes
-   neither bytes nor pads. For an absorb alone the schedule must name a value
-   that the verifier can derive from public inputs, prior wire elements and
-   challenges. Never absorb a hidden clear value. If it needs a new disclosure,
-   schedule a padded send and count it.
+1. Resolve aliases by public opening identity. `Skip` reuses a handle or
+   computes an expression locally, with no write, absorb or pad. `Absorb`
+   binds the specified public expression without a write or pad. `Send`
+   writes and binds each new binary element with its own pad. Only `Send`
+   advances the binary pad cursor. Dispatch prime events to S5 unchanged.
 2. Form the clear scheduled vector `m`. For a compressed Boolean round omit the
    linear term and fill trailing zeros to the admitted width. For a joint round
    combine the members before encoding. Keep the clear polynomial and claims
    for arithmetic.
-3. Apply the offset once, after filtering and encoding. For lane `i` form
-   `s_i = m_i + p_i`. Use this single transformed vector for both the write
+3. Apply the offset once, after filtering and encoding. For lane `j` in a
+   vector starting at cursor `b`, form `s_{b+j} = m_j + p_{b+j}`. Advance
+   by the width. Use this single transformed vector for both the write
    and transcript absorption. Preserve the codec's order and framing. Never
    draw from one representation and serialize another.
 4. After binding the vector, perform the scheduled grind and draw. The verifier
@@ -271,6 +339,54 @@ send, an absorb without a send and a skipped alias.
    folds the clear polynomial at that challenge. The verifier uses the symbolic
    values `s_i + p_i` in the same arithmetic. Addition undoes the pad in
    characteristic two.
+
+**Production tape.** Follow the checked verifier's stage and member
+traversal, including prologue and exit events. Within a host use native
+members then hosted members in registration order, as in
+`crates/binary-jolt-verifier/src/stages/hosted.rs::in_member_order`.
+Bind new inputs before the host mix, then run rounds and bind outputs.
+Use the following action map on the inventory above. Every actual round
+coefficient and new endpoint is a `Send`, including a zero coefficient in a
+scheduled lane. Reconstructed terms are `Skip`. No derived input defaults
+to `Absorb`.
+
+| Site | Action and verifier expression |
+|---|---|
+| BitZ forest | Import [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-and-binary-opening). Between the column and slot draws, `Send` the common root of each nonterminal equality once. `Skip` its second occurrence, the public terminal and identity roots, and the interpolated input to each layer. Use the preceding child evaluations at the child selector for the next layer. |
+| Forest reduction | `Send` children even for a zero-round layer, and the scheduled leaves. For the split target (claim plus its constant), `Skip` an empty decomposition and check zero, `Skip` a sole piece and reuse the target, or `Send` every piece and check the sum. Import piece IDs and events from S5. Never send the removed raw partials. |
+| Keccak wrapper | `Send` partition lanes and flags. `Absorb` the public instance coordinates, native shape and depth at their wrapper observations. For the repeated output lane observation `j`, `Absorb` the public sum `Σ_c eq(top,c) s[c,j]` of already transmitted lanes, with weight one for a single partition. Use the decoded lanes in the same sum for arithmetic. `Skip` recomputed layer inputs and the second member's copy of a joint round. |
+| Spartan outer | `Skip` the native zero input, sparse inputs derived from decoder claims, the auxiliary mix of prior bit claims and public zero product inputs. `Send` the lane triple, each sparse member's endpoint vector, the hosted auxiliary partials when present and the product endpoints. |
+| Slot router | `Skip` the native input `lane_a az + lane_b bz + cz + ControlOne` and gathered prefix targets from earlier claims. `Send` the prefix exit fields when present and final folds. |
+| Cycle inputs | `Skip` the five slot folds in variant, shift, memory, compare and branch order. `Send` the flag then class links. `Skip` the pending gather residual from the prefix split. `Send` the straddle inputs for the present load then store. |
+| Cycle outputs | `Skip` each aliased native opening, using the canonical source in its relation's alias map. `Send` the other native openings. For flag and class links `Skip` register, Advice and Imm references to native cells. Use native Inc if present, otherwise `Send` the first linked Inc and `Skip` later copies. `Send` weights and flag counts. For straddles `Send` shared Code and Address once and one weight per present family. |
+| Memory read and value | `Skip` native inputs derived from the router, prior reads, initial image, advice and boundary claims. `Send` the independent register and RAM outputs and new port addresses. RAM Store and Inc are `Skip` aliases of register Store and Inc before the derived-output range is applied. Neither causes an extra absorb. |
+| Image, advice and snapshots | `Send` the initial-image input and genesis advice evaluation on their respective routes. `Send` the scheduled columns. `Skip` evaluations reconstructed from those columns at the public points. Later chunks bind the advice identity under S6 without another advice evaluation. |
+| Bytecode | `Skip` native inputs from the preceding batches and hosted inputs from earlier targets. `Send` new link addresses, the address claim and independent hosted reads. `Skip` public program columns computed from public rows, configuration and address point. `Send` committed program columns. |
+| Cycle and column reductions | `Skip` the input combinations of registered reads. `Send` the reduced columns. For growth sheets `Skip` the new input computed from the residual and the public mix of those columns, then `Send` the column rounds and endpoint partials. |
+
+Use the verifier's checked traversal in
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`.
+Within the outer host, keep the sparse endpoint shapes, now derived from
+capacities, and the auxiliary reduction over S5's revised bit sources. Read
+each sparse vector in member order and each lane in endpoint-shape order.
+Keep the auxiliary vector of 128 partials in increasing low-column index
+for each scheduled auxiliary member (computed from source, report 01 and
+`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`). Include
+its contribution in the joint host rounds only. These partials are distinct
+from both raw integer sums and growth-sheet partials. Count S5's events by
+reference to the host ID, never by appending another copy.
+
+The Keccak observation uses the weights of
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::native_statement`
+at `crates/binary-jolt-keccak/src/wrapper.rs::Adapter::observe`. For cycle
+aliases use
+`crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks::opening_values`,
+`crates/binary-jolt-prover/src/stages/router/cycles.rs::cycle_layout` and
+`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_ports`.
+For the RAM pair use
+`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::RamValEvaluation::aliased_output_openings`.
 
 The ordinary round path starts at
 `crates/binary-jolt-prover/src/recorder.rs::StreamRecorder::absorb_round_with_encoding`
@@ -297,6 +413,86 @@ E3 measured agreement on all 959 binary-field and 11 prime-field challenge
 values in a CPU proof with 101 nonzero test offsets across the slot batch and
 first shared tick. The test verifier knew the offsets. E3 tested event order
 on CPU only.
+
+**Separate fixtures.** Freeze E3's clear geometry for the committed mixed
+guest in `shared_ticks_match_the_cpu_prover`. Pin both lists below as ordered
+subsequences of complete, independently generated logs. Compare the prover
+and verifier logs within each fixture, including every intervening draw.
+Widths and multiplicities come from E3 (measured) and the production skip
+from source. Recompute the ZK geometry separately under S5. `N × w` means
+`N` consecutive events of width `w`.
+
+| Occurrence | Clear production | Offset fixture |
+|---|---|---|
+| First joint tick | Send 4 × 5, then 13 × 3 | Same |
+| Native slot input before slot mix | Skip | Absorb 1 × 1 |
+| Slot prefix rounds | Send 6 × 2 | Same |
+| Native exit, memory, increment | Send 3 × 1 | Same |
+| Tail rounds | Send 11 × 2 | Same |
+| Final folds, then their cycle aliases | Send 5 × 1, then Skip 5 × 1 | Same |
+
+In the offset replay only, evaluate the slot expression on test-decoded
+outer values as in
+`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::input_expression`.
+For this new test vector offset only the 101 transmitted lanes in the
+table with successive raw field words `1,2,…` in tape order. All other
+sends use the clear path. E3 derived offsets from IDs. Its counts apply,
+but its challenge bytes need not match. Include a case with a zero high
+coefficient and check that the wire contains its offset. Freeze each tape's
+own challenge vector. The extra test absorb changes subsequent draws.
+
+#### Challenges and grinding
+
+[S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+defines the preamble, framing, tags and versioned seed derivation. Require
+independent streams for proof randomness, binary sends, intermediates,
+mask coefficients, each cover and the target pad. Bind the fresh proof nonce
+before the first squeeze (P6, report 11, unverified). Use the following
+dependencies in each admitted execution, including each flat chunk.
+
+1. Bind applicable advice, role and cut identities before the first stage
+   draw. Complete the trace commitment and its sample answers before prime
+   selection. Import [S5, Commitments and draws](zk-bitz.md#commitments-and-draws)
+   as one subprotocol. Its prime residual and batching draw precede the
+   auxiliary commitment, which must finish before exponent challenges.
+2. Follow the production tape. Insert S4 checks at their scheduled hosts.
+   For [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate),
+   bind local boundary columns before their column draw. Finish all stage
+   sends before binding the intermediate block.
+3. Bind that block, draw the affine coefficient and product-row point, bind
+   the mask sum, draw the mask multiplier, then alternate residual messages
+   and challenges. Bind all endpoint fields before submitting the opening list.
+
+For existing binary draws preserve the stage verifier's ordered calls, vector
+lengths and phase sites on the candidate geometry. Use the full field for
+each scalar or vector coordinate once, with only the exceptions below.
+A reused challenge incurs no squeeze. In particular the slot mix draws the
+native coefficient and, only for nonempty gathers, one shared coefficient
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`).
+
+| Draw | Support and attempt limit |
+|---|---|
+| Keccak product point | Outside the proper subfield, as tested by `s^(2^64) ≠ s`. Four attempts total, computed from `crates/binary-jolt-keccak-gkr/src/transcript.rs::product_point`. |
+| Each covered binary residual coordinate | `F` excluding zero and one. Four attempts total per coordinate, an S2 protocol choice. |
+| Other S2 draws, including `ρ`, each coordinate of `τ`, `ε` and remaining residual coordinates | All of `F`, one attempt per coordinate. |
+
+Consume rejected draws in order with no intervening message or additional
+grind. Accept the first permitted value. On exhaustion abort proving and
+return a typed sampler error on verification. Neither side restarts the
+session. S5 supplies the corresponding prime-field supports and limits,
+including exclusion of zero and one for its covers.
+
+Keep existing binary phase and round grind sites, including shared rounds
+once. For the new S2 events put a difficulty entry before `ρ`, before a
+nonempty `τ` vector, before `ε` and before each residual round draw, after
+binding the corresponding inputs. No other S2 event adds a site. Each
+admitted schedule supplies the difficulty at every site. Zero means no
+nonce. At positive difficulty `g` the prover, simulator and every accelerator
+search from zero and return the least passing nonce below
+`crates/binary-jolt-keccak/src/nonce.rs::GrindBits::nonce_bound`. Abort on
+exhaustion. The verifier checks the bound and predicate before squeezing.
+The fresh proof nonce is independent of these searches. This rule depends on
+P6 (report 11, unverified).
 
 #### One verifier and three domains
 
@@ -354,19 +550,35 @@ A product needs an **intermediate** when a later operation needs its value in
 affine form, for example as a factor of another product. Keep the last pair of
 each term pending through addition and public scaling until the actual equality.
 If a sum must become affine first, materialize each pending pair in order.
-Use source traversal order within each stage and member. Do not merge products
-across terms or members. Reuse explicit aliases only.
+The counting pass assigns permanent indices. Start separate zero-based
+counters for affine rows, product rows, pairs and intermediate slots.
+Visit checks in verifier order, native then hosted members within a batch.
+Visit terms on the left before terms on the right, in expression order on
+each side. Preserve the order of sums and factors. Fold a product chain
+from the left. Attach a public scale on a pending pair to the right operand.
+Keep the two operand positions even when the field is commutative. Do not
+sort, deduplicate, distribute across terms or merge common products. Reuse
+only declared aliases.
 
-For each materialized pair allocate a fresh intermediate pad during counting.
-During stage verification record the operands and a reference to the future
-slot. After all stage sends, the prover evaluates these instructions in
-dependency order. It sends one block of `u_j = L_j R_j + p_j` in allocation
-order, before any row batching or opening draw. Bind that block and check its
-exact length. Resolve each slot as `u_j + p_j` and emit its defining product
-row. Operands may refer only to public values, earlier stage handles or earlier
-slots. No stage draw depends on the block. Buffer the instructions until the
-block arrives because the upstream recording domain consumes a slot on
-`product`.
+At each operation that needs an affine result, visit its pending pairs in
+order. For each pair reserve the next slot `j`, its pad at relative index
+`G+j`, and the next product row **immediately**, before continuing with the
+consumer. Record `L_j R_j = u_j + p_{G+j}` there. Only earlier handles and
+slots may occur in the operands. At an equality subtract the right side,
+move the affine remainder to the target and reserve one row for all remaining
+pairs in traversal order. Without pairs reserve an affine row instead. Each
+product row occupies a consecutive run of pair positions. Do not drop a
+term based on a sampled coefficient.
+
+During stage verification buffer this instruction sequence with references
+to the reserved slots. After the last stage send, the prover evaluates it
+in dependency order and sends one block of `u_j = L_j R_j + p_{G+j}` in slot
+order. No stage draw depends on the block. Bind it and require the exact
+count. Replay the buffered instructions at their original positions with
+the received values. Each upstream `product` call consumes the next slot and
+fills its already numbered row. Never append definitions after the host
+equality. Reject any difference from the counted indices and require that
+all counters finish at their planned bounds before drawing `ρ`.
 
 For example, in `x y z + a b = t`, send only the padded value of `h = x y`.
 Record `x y = h` and `h z + a b = t`. A chain of `d` hidden digits with a
@@ -378,23 +590,17 @@ Two cases fix the traversal and the endpoint encoding.
   visit every structurally present carry edge, even when the incoming hidden
   value is zero. Simplify only the public initial state and absent edges.
 - In `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::PointerCertificate::bigint_claims_with`,
-  a hidden digit would enter a mirror's opening weights. At the ZK bytecode
-  exit send the direct digits, required mirror reads in digit order, then the
-  padding read, all separately padded. Restore each read's public constant
-  when converting between the read and its stored linear part. Authenticate
-  each read with public weights in the later reduction. Process the record
-  prefixes before the port members.
-
-For the Xbigint check, write `D_j` for a direct digit, `M_j` for its mirror
-and `G` for the padding read. With mirror coefficients `β_j`, form the sum
-`J = dead · G + Σ_j β_j D_j M_j` over the digits with mirrors. The host
-includes `w ∏_j D_j + e_B (constant + J)`. Here `e_B` is the record equality
-weight and `constant` is the mirror certificate's public constant. This is
-the split form of
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::PointerCertificate::bigint_terminal`
-and `crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual`.
-Use S4's capacity-based membership weight `w` and inactive-slot weight `dead`.
-If S4 requires a hidden selector, count it as a factor, never a public weight.
+  a hidden digit would enter a mirror's opening weights. Use the split
+  reads from [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products).
+  Give each supplied read a distinct send and authenticate its stored
+  linear part with public weights. Include its affine constant on the
+  target side. Use S4's public tail `1 − P_B(u)` on the padding read,
+  where `P_B` is the capacity prefix at record point `u`. Keep the separate
+  activity correction for inactive slots **inside** the reservation.
+  Include any hidden selector as a factor. In the shared S4 fixture compare
+  the corrected gather with the sum over live ranks and match S4's split
+  read indices, including a live pointer to cycle zero and an inactive slot.
+  Process record prefixes before port members.
 
 E1 computed the following example from source, assuming public capacity weights
 and no product reuse. The comparisons use the same host equalities.
@@ -409,10 +615,58 @@ and no product reuse. The comparisons use the same host equalities.
 Thus E1 computes **27 added sends versus 47** including the split reads. These
 checks use different example geometries. Their sum is not a whole-proof count.
 
+**Ordered E1 fixture.** These indices are computed from E1's source trace.
+Use a component fixture containing just the listed terms, first the outer
+equality, then the bytecode equality with record and port members. Use
+`h_j` for decoded slot `j`. Write `D_j,M_j` for record digits and mirrors
+and `P_1 = D_1`. For the port member, `a_i,c_i` are the two carry head
+inputs, `F_p` the flag, `W_p` the increment read and `C_i,T_i` the access
+and write cycle reads. `U,μ,μ′,V` are the public access, protection,
+increment and output coefficients. `G_0,P_1^b,G_1` are the bounds reads,
+with public weight `eη`. Keep the public host scales on the final terms.
+Use the access and write head computations before their respective runs.
+The fixture shows the public factors already inside each operand. Apply
+any additional scale on a pending pair to its right operand.
+
+| Product row | Definition or pending pairs in order |
+|---|---|
+| 0 | Outer host, `az · (e_outer bz)` with the affine `cz` contribution in the target |
+| 1–6 | For `j = 2…7`, `h_{j−2} = P_{j−1} D_j`, then use `P_j = h_{j−2}` |
+| 7–8 | Access head, `h_6 = a_0 c_0`, `h_7 = a_1 c_1` |
+| 9–10 | Access prefix, `h_8 = (U F_p) C_0`, `h_9 = h_8 C_1` |
+| 11–12 | Write head, `h_10 = a_0 c_0`, `h_11 = a_1 c_1` |
+| 13–15 | Write prefix, `h_12 = F_p W_p`, `h_13 = h_12 T_0`, `h_14 = h_13 T_1` |
+| 16–18 | Protected prefix, `h_15 = (μ F_p) W_p`, `h_16 = h_15 C_0`, `h_17 = h_16 C_1` |
+| 19 | Bounds prefix, `h_18 = (eη F_p) G_0` |
+| 20 | Bytecode host, the ordered list below, with its single affine target |
+
+Row 20 contains the following runs. The positions are local to the row.
+
+1. Position 0 is `P_7 · (w D_8)` with S4's membership weight. Positions
+   1–8 are the digit and mirror pairs in digit order with S4's mirror
+   coefficients and equality weight.
+2. Position 9 is `h_9 · (h_6 + h_7)`. Positions 10–11 are
+   `(h_14 + h_17) · (h_10 + h_11)` and `(μ′ F_p) · (V W_p)`.
+3. Positions 12–13 are `h_18 · P_1^b` and `(eη F_p) · G_1`.
+4. Positions 14–15 pair the active base's digits with their reflected
+   reads in digit order. Position 16 pairs that base's padding read with
+   the flag. Positions 17–18 hold the unused base's digit pairs. Finish
+   each base before starting the next, as in
+   `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_one_hot`
+   and `crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_summand`.
+5. Positions 19–20 pair the weighted flag with the low then high address
+   digit. Include the remaining public scales and affine corrections in
+   the host equation exactly as in the clear check.
+
+The fixture has 21 product rows and 41 pairs. An empty batch adds no rows,
+pairs or slots and leaves every counter unchanged. A batch with a scalar
+member but no rounds still records its endpoint. If the entire system has
+no product rows, use the empty residual layout below.
+
 #### Affine batch
 
-After the intermediate block, draw one independent challenge `ρ`. Number the
-affine rows in emission order starting at zero. For rows `b_i + ⟨a_i,p⟩ = 0`,
+After the intermediate block, draw one independent challenge `ρ`. Use the
+affine row indices assigned during counting. For rows `b_i + ⟨a_i,p⟩ = 0`,
 append the following equation to the list for the opening.
 
 ```text
@@ -429,8 +683,8 @@ The residual must test **row sums**. Testing each pair against the row target
 would change the relation. This draft specializes the public row weights of
 MORPS §5 to the following layout. Its equivalence is part of P1.
 
-Number the `R` product rows from zero in emission order. After `ρ`, draw a
-fresh point `τ` of length `ceil(log2(max(1,R)))` over `F`. This consumes no
+Use the counted indices of the `N` product rows. After `ρ`, draw a fresh
+point `τ` of length `ceil(log2(max(1,N)))` over `F`. This consumes no
 draws for zero or one row. For row `i` let `w_i = eq(τ,i)`,
 the product of `τ_j` for set bits and `1 − τ_j` for unset bits. A single row
 has weight one. List all pairs consecutively, first by row, then in their
@@ -484,7 +738,7 @@ U(X)   = Σ_{e=0}^{d−1} P_e(X) Σ_{i=0}^k σ_{i,e} ∏_{j=i+1}^k X_j
    draws `α_j` and evaluates the polynomial there. These messages already
    contain the polynomial mask. They do not start another stage pad allocation.
 3. For **both** `α_1` and `α_2`, draw uniformly outside `{0,1}` by repeated
-   transcript draws until admissible. Both sides consume every rejected draw.
+   transcript draws subject to the limit in Challenges and grinding.
    Each cover multiplier must be nonzero (per the security review, unverified).
    Draw the remaining coordinates over `F`.
 4. Bind the endpoint fields `a = A'(α)`, `b = B'(α)`, `c = C(α) + π_C`, in that
@@ -505,31 +759,50 @@ computes `W(α)` directly. It must never request the separate clear values of
 For this uniform-width encoding, the mask formula and M1-4 field width give
 `d(k + 1) + 3` private cells and `16(1 + dk + 3)` wire bytes before grinding.
 At the plan's estimated 8–9 rounds, the counts computed from those sources
-are 39–43 cells and 576–640 bytes. This exceeds D14's estimate of 35 cells
-(per the security review, unverified).
+are 39–43 cells and 576–640 bytes. This exceeds the 35-cell estimate in
+report 10, decision 4 (per the security review, unverified).
 
 #### Opening contract
 
-Give S3 one general linear functional on the private pad coordinates at a point
-fixed after all stages. Form it as follows.
+S2 hands one **ordered list of typed equations** to S3's finalizer. The
+list carries no joint batching weights. The verifier derives it locally.
+Each equation has a unique obligation ID, an ordered list of terms and a
+public target in `F`. A term identifies the commitment instance, logical
+domain, coefficient layout and public linear weight. Use the producer
+event ID and the local equation ordinal for stage obligations. Give the
+remaining equations distinct IDs by their position in the suffix below.
 
-1. For each hidden table evaluation with public weight `w` and padded send
-   `s_i`, require `⟨w,T⟩ + p_i = s_i` for committed table `T`. Move public
-   offsets to the right. Use the corresponding affine expression for a
-   derived claim. Preserve the commitment, domain and coefficient layout of
-   every term through the bridge.
-2. Include the affine batch, the mask sum and all endpoint equations. Compute
-   their coefficients from the public transcript, using multilinear weights at
-   `α` on the pair positions. Collect constants on the right.
-3. Once the targets are bound, use the joint opening's fresh batching weights
-   on **both** sides of every equation. Sum the pad terms by coordinate into
-   one vector `λ`. The joint equation has the form
-   `⟨λ,p⟩ + Σ_T ⟨w_T,T⟩ = t`, with public `t`. Here `p` includes all residual
-   cells. Reject a term outside its admitted range or an unconsumed equation.
+1. Append stage opening obligations in registration order, with ties in
+   event and lane order. Register each required evaluation once, even if
+   other checks reuse its handle. For a hidden read of table `T` with
+   weight `w`, constant `b` and send `s_i`, append
+   `⟨w,T⟩ + p_i = s_i − b`. For a derived claim substitute its affine
+   expression. Retain every pad coefficient through the packing bridge.
+   Include S4's activity, halt and advice claims, S5's bit and auxiliary
+   claims and the applicable S6 local requests. No prime scalar enters
+   this list.
+2. Append the affine batch, the mask sum, then the two covered factor
+   equations, the padded product target equation and the combined mask
+   equation, in the order displayed above. Include the zero affine batch.
+   Expand table evaluations with multilinear weights at `α`, and move
+   constants to the right. Within a derived form preserve expression order
+   and enumerate each weight in increasing logical coordinate order.
+3. Require S3 to check the IDs, sources, dimensions and ranges against the
+   plan, bind all targets and draw fresh joint weights **once**. Its sole
+   finalizer applies each weight to both sides and consumes every obligation
+   exactly once. It rejects duplicates, omissions, extra terms, invalid
+   ranges and wrong modes. Only the completed opening can yield acceptance.
 
-The verifier must be able to specify arbitrary coefficients for the small
-region. A single tensor evaluation of the region does not suffice. Prove the
-joint equation in one hiding opening. Do not disclose its separate summands.
+The resulting joint equation has the form
+`⟨λ,p⟩ + Σ_T ⟨w_T,T⟩ = t`. Here `p` includes the residual cells. S3 must
+support an arbitrary linear functional `λ` on these coordinates fixed after
+all stages, and prove the equation without revealing individual summands.
+A single tensor evaluation does not suffice.
+
+A chunk uses its trace and pads in this opening once. A cut certificate
+is a separate proof instance with its own codeword, fresh cells and
+finalizer. It cannot reuse either chunk's pad region. S3 and S6 must account
+jointly for any repeated openings of the boundary objects themselves.
 
 #### Proof obligation P1
 
@@ -558,6 +831,37 @@ Adapt MORPS `docs/zk-pads.md` §13, Jolt's ZK front end and ZOOK Lemma 6.2 for
 the mask. The generic verifier and differential tests support this obligation.
 They do not discharge it.
 
+#### Inputs to the adaptive hiding bound
+
+S1 (ZK overview, pending) defines the adaptive game and P6. It must specify
+the public view, oracle and proof budgets, supported chunk horizons, allowed
+aborts and session retry policy. Supply the following inputs for each
+admitted shape and role to its versioned combined bound.
+
+- P1 must justify a **zero conditional statistical contribution** for the
+  binary sends and residual on successful sampling, assuming independent
+  uniform pads, the stated cover restrictions and a simulated hiding
+  opening. This is the target from report 11 §1.3, rows 1–2, unverified.
+  Include the full joint distribution of the repeated Keccak observations,
+  intermediate block and endpoint equations. Charge any deviation from
+  ideal randomness separately in P6.
+- Supply the ordered public events, message lengths, counts of cells and
+  rows, squeeze supports, redraw limits, maximum transcript calls and all
+  public failure outcomes. For the two binary covers, report the exhaustion
+  bound `2 (2 / |F|)^4` per invocation under independent ideal draws,
+  computed from the S2 attempt limit. Include the Keccak product-point
+  limits separately. Record the realized retry counts in test logs.
+- Supply the difficulty vector, nonce bounds, worst-case oracle calls and
+  abort events for the least-nonce searches. The simulator must run the
+  same search. P6 must justify identical abort distributions and zero
+  additional hiding loss for this step (report 11 §1.3, row 11, unverified).
+  The search limit is a completeness condition. Report aborts even when
+  they coincide in both worlds.
+- S1 must compose these inputs with S3's opening and leaf terms (including
+  P9), S5's prime-field terms and the applicable continuation bounds.
+  An individual component cannot spend the entire hiding budget or claim the
+  adaptive guarantee on its own.
+
 ### Alternatives Considered
 
 - **Mask every stage polynomial and cover its factors.** Covers change the
@@ -569,8 +873,8 @@ They do not discharge it.
   a target, as in E1. Keeping each sum intact lets the verifier apply one public
   weight to the whole equality.
 - **A second sum-check as in MORPS.** MORPS pads the system rounds and reduces
-  the endpoint claims over columns in another sum-check. The plan estimates
-  about 1 KiB for this option (report 10, per the security review, unverified).
+  the endpoint claims over columns in another sum-check. Report 10, decision 4,
+  estimates about 1 KiB for this option (per the security review, unverified).
   The general linear functional in S3 lets the verifier compute the endpoint
   weights directly and use one sum-check with covers.
 - **Commit the pads separately.** E2 computed the expected costs from the
@@ -587,14 +891,21 @@ They do not discharge it.
   the S4 capacity schedules and S5 endpoint definitions to publish base sends,
   intermediate sends, affine rows, product rows, pairs and residual widths for
   each admitted route. Reconcile these counts with the serialized ZK fixtures.
-- **Private geometry.** S3 must specify alignment, the maximum relative size of
-  the region and the rare cases that permit doubling. Settle these with the
-  encoder layout and a planner sweep through all opening levels, including
-  small traces.
-- **Transcript and error budget.** Complete P1 and review it against the
-  actual mask polynomial and pair layout. The combined hiding and soundness
-  accounts must determine the grinding schedule and any limits on resampling.
-  S7 must pin domain tags, framing and challenge order in transcript vectors.
+- **S3 layout and opening (P03, X07, X18).** S3 must publish the checked
+  offset function, feasible-fit comparison and tie rule, the private-size
+  denominator and limit, and the rare expansion cutoff. Sweep all levels,
+  including small traces. Require independent seeded encoders and verifiers
+  to match offsets, ordered equations, opening weights and final states.
+  Verify the separate cut-certificate layout before enabling flat proofs.
+- **Cross-spec fixtures (X06, X09, X16, X17).** S4 and S5 must supply their
+  capacity schedules and worked vectors. S7 must encode the events, assign
+  tags and seed streams and freeze full transcripts, including advice,
+  cuts, rejected draws and exhaustion. Price the specified grind sites in
+  the schedule certificate and compare CPU and device least-nonce results.
+- **Proofs and combined budget (X14).** Review P1 against the actual
+  row layout, mask polynomial and simulated opening. S1 must establish P6
+  at every enabled horizon with the inputs above. S3 must supply P9 for
+  the unsalted construction. Keep release admission closed pending review.
 - **Cost limits.** Measure unchanged paired runs for the clear tolerance and
   compare the first integrated ZK routes against the plan's targets. Report
   the costs of the recording pass and opening weights separately before
@@ -635,7 +946,8 @@ in [Soundness proofs](../docs/book/src/security/proofs.md).
    workspace CI, including feature, dependency and isolated guest checks.
 4. **Extend the opening and encoder (M2-4 and M2-5).** Pair
    `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with a
-   checked list of linear equations. The clear adapter supplies an empty list.
+   checked, ordered list of linear equations. Give S3's finalizer sole
+   responsibility for batching them. The clear adapter supplies an empty list.
    Distinguish logical coordinates, extra inputs per lane, transform span,
    domain offset and code size. Preserve the existing zero-extra case.
 5. **Integrate on CPU.** First compare resolved rows with the clear verifier
@@ -660,7 +972,7 @@ in [Soundness proofs](../docs/book/src/security/proofs.md).
 - Design and evidence labels refer to the Binary Jolt ZK plan §§2, 4, 5, 9,
   11 and 12 and the owner decisions of 2026-12-22. Reports 01 and 02 cover
   the stage and commitment interfaces, 05 the Jolt front end, 08 MORPS,
-  09 engineering and 10 the security review. E1 traces intermediates, E2
+  09 engineering, 10 the security review and 11 the unverified hiding-error account. E1 traces intermediates, E2
   and E2b price placement, E3 measures event order, E4 tests the driver,
   E5 checks BitZ schedules and E6 prices folding. M1-4 is the wire census
   and M2-0 the clear compatibility baseline.
