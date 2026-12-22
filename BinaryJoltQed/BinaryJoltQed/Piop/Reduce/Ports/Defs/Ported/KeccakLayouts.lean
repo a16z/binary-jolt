@@ -61,7 +61,7 @@ def keccakRecords {recordBits : ℕ} (sponge : Bool) (records : O.Data → List 
   base data π g := (keccakRow (records data) (vertexIndex g)).bases.toList.getD π 0
 
 /-- **The geometry of a Keccak partition**: `PortedGeometry.ofLayouts` over the partition's
-layouts and records.
+layouts and records, with the records' honest indicator columns.
 
 How to read it. The arguments shared with `keccakDescriptor` mean the same here. `points` holds
 $a_{\rm ram}$, $r_4$, $r_5$ and the word-bit point. `plan`, `pointBits`, `claims` and `degrees`
@@ -76,7 +76,9 @@ def keccakGeometry (sponge : Bool) (called : Fin 2 → Bool) (capacity logT : �
     PortedGeometry O S (keccakLaneBits sponge called) (keccakRecordBits capacity) 2
       (keccakPortCount sponge) :=
   PortedGeometry.ofLayouts (keccakLayouts sponge called logT widths protects) points
-    (keccakRecords sponge records) (keccakWords sponge called)
+    (keccakRecords sponge records)
+    ((keccakRecords sponge records).indicator (keccakLayouts sponge called logT widths protects))
+    (keccakWords sponge called)
     (fun data => keccakSelector (records data)) (fun data => keccakIncrement sponge p (records data))
     plan pointBits claims degrees
 

@@ -189,17 +189,19 @@ end PortedPlan
 /-- **The geometry of a ported family from its pointer layouts.**
 
 How to read it. `layouts` is what `PortFamily::new` takes, and `points` the points drawn before
-the reduction. `records` gives the honest pointers. `words`, `selector` and `increment` are the
-lowering's, which the endpoint also carries. `plan` holds the inputs of the endpoint plan, and
+the reduction. `records` gives the honest pointers, and `indicator` the committed indicator
+columns of their digits. `words`, `selector` and `increment` are the lowering's, which the
+endpoint also carries. `plan` holds the inputs of the endpoint plan, and
 `pointBits` the trailing host coordinates. `claims` and `degrees` come from elsewhere. The
-fields are the linear parts of the plan's groups on the honest indicator columns. Every other
-field follows from the layouts as `Layouts.lean` states.
+fields are the linear parts of the plan's groups on the committed indicator columns. Every other
+field reads the pointers of `records`, as `Layouts.lean` states.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:500` (`PortFamily::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
 def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
     {laneBits recordBits flavours ports : ℕ} (layouts : PortedLayouts ports)
     (points : PortedPoints) (records : PortedRecords O recordBits ports)
+    (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
     (words : Fin flavours → Fin ports → ℕ)
     (selector : O.Data → Fin flavours → Vertex recordBits → F128)
     (increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128)
@@ -212,7 +214,7 @@ def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
   fieldCount := (plan.groups layouts words).length
   fieldValues data draws point i := MvPolynomial.eval point
     (gridColumn (layouts.keyLinear points plan.origin words (selector data) (increment data)
-      (records.indicator layouts data) draws ((plan.groups layouts words).get i).first))
+      (indicator data) draws ((plan.groups layouts words).get i).first))
   virtualFold := claims.virtualFold
   accessClaim := claims.accessClaim
   writtenShare := claims.writtenShare

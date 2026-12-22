@@ -1645,6 +1645,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutOpens
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Address
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkWeights
@@ -1659,6 +1661,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ProviderLaws
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.SentReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Terminals
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RouterProofs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RowDecode

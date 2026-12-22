@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Terminals
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.SentReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ClaimTerms
 
 /-!
@@ -9,8 +9,9 @@ term of $\mu'$, the bounds member and the one-hot member. Each terminal reads th
 that the access member sent. This file proves that every terminal of the family is its summand
 at its point, in two forms.
 
-* From honest reads. If every grid read and every record read of the block at `first` is the
-  value of its column at the point, every claim agrees (`ofDescriptor_claims_agree_of_honest`).
+* From honest reads. If every read that Rust sends from the block at `first` is the value of its
+  column at the point, every claim agrees (`ofDescriptor_claims_agree_of_honest`). Rust sends no
+  field for an inactive flavour's flag or a one-bit digit's mirror (`SentReads.lean`).
 * From the fields. If the block at `first` holds the access member's honest fields, and the
   descriptor's readers find each column's value among them (`FieldsOpenColumns`), every claim
   agrees (`ofDescriptor_claims_agree`).
@@ -26,8 +27,8 @@ reader law `FieldsOpenColumns`: the readers pick each column's opening out of th
 
 ## Main definitions
 
-* `PortedDescriptor.FieldsOpenColumns`: the readers find each column's value in the honest
-  fields.
+* `PortedDescriptor.FieldsOpenColumns`: the readers find each sent column's value in the
+  honest fields.
 
 ## Main statements
 
@@ -81,13 +82,14 @@ namespace PortedDescriptor
 variable {descriptor : PortedDescriptor O S}
 
 /-- **The endpoint fields open the columns that the terminals read.** At every host point long
-enough for the family's window, the readers applied to the honest fields give each column's
-value at the member's point.
+enough for the family's window, the readers applied to the honest fields give each sent
+column's value at the member's point.
 
 How to read it. The access member sends `fieldValues data β x`, at its point `x`, the last
 `laneBits + recordBits` coordinates of the host's point. Here `β` are the mirror draws in the
 family's draws `slice`. A grid read must give its grid column at `x`. A record read must give
-its record column at the last `recordBits` coordinates.
+its record column at the last `recordBits` coordinates. Only the reads that Rust sends count
+(`GridSent`, `RecordSent`). `shape` says the members read selectors only of active flavours.
 
 Why it is a law. The descriptor's readers and fields are parameters of its geometry. Rust lays
 out the fields by the family's endpoint plan, and each reader names a field of that plan. This
@@ -97,17 +99,21 @@ law says the two layouts match.
 (`with_port_members`), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`
 (`PortClaims::new_fused`) -/
 structure FieldsOpenColumns (descriptor : PortedDescriptor O S) : Prop where
-  /-- A grid read of the honest fields is its grid column at the member's point. -/
+  /-- Routed ports and padding flavours are active. -/
+  shape : descriptor.SentShape
+  /-- A sent grid read of the honest fields is its grid column at the member's point. -/
   grid : ∀ (slice : descriptor.Draws) data {n : ℕ} (point : Fin n → F128),
-    descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.gridValue
+    descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.GridSent read →
+      descriptor.gridValue
         ⟨List.ofFn (descriptor.fieldValues data (descriptor.mirrorCoefficients slice)
           (tailPoint (descriptor.laneBits + descriptor.recordBits) point)), List.ofFn point⟩
         read =
       eval (tailPoint (descriptor.laneBits + descriptor.recordBits) point)
         (descriptor.gridColumnOf data read)
-  /-- A record read of the honest fields is its record column at the record point. -/
+  /-- A sent record read of the honest fields is its record column at the record point. -/
   record : ∀ (slice : descriptor.Draws) data {n : ℕ} (point : Fin n → F128),
-    descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.recordValue
+    descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.RecordSent read →
+      descriptor.recordValue
         ⟨List.ofFn (descriptor.fieldValues data (descriptor.mirrorCoefficients slice)
           (tailPoint (descriptor.laneBits + descriptor.recordBits) point)), List.ofFn point⟩
         read =
@@ -117,16 +123,20 @@ structure FieldsOpenColumns (descriptor : PortedDescriptor O S) : Prop where
 is its summand at its point, when the block at `first` reads honestly.
 
 How to read it. `blocks` are the output blocks the host reports, and `first` the index of the
-family's access member. `grid` and `record` are `GridReadsHonest` and `RecordReadsHonest` for
+family's access member. `grid` and `record` are `GridReadsSent` and `RecordReadsSent` for
 every member's view at the host point `point`. The members read the draws with $\mu'$ cleared,
-so the record columns take those draws. -/
-theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws) (statement : S)
+so the record columns take those draws. `shape` says the members read selectors only of active
+flavours. -/
+theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws)
+    (shape : descriptor.SentShape) (statement : S)
     (slice : descriptor.Draws) (first : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128)
     (nativeValues : List F128) (blocks : List (List F128))
-    (grid : ∀ read, descriptor.gridValue ⟨blocks.getD first [], List.ofFn point⟩ read =
+    (grid : ∀ read, descriptor.GridSent read →
+      descriptor.gridValue ⟨blocks.getD first [], List.ofFn point⟩ read =
       eval (tailPoint (descriptor.laneBits + descriptor.recordBits) point)
         (descriptor.gridColumnOf data read))
-    (record : ∀ read, descriptor.recordValue ⟨blocks.getD first [], List.ofFn point⟩ read =
+    (record : ∀ read, descriptor.RecordSent read →
+      descriptor.recordValue ⟨blocks.getD first [], List.ofFn point⟩ read =
       eval (tailPoint descriptor.recordBits point)
         (descriptor.recordColumnOf ((PortedFamily.ofDescriptor descriptor laws).clear slice) data
           read)) :
@@ -137,19 +147,20 @@ theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws) (stat
     List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl
   · intro _
-    refine descriptor.accessMember_terminal _ _ first statement _ data _ ?_
+    refine descriptor.accessMember_terminal_of_sent _ _ first statement _ data _ ?_
     exact grid
   · refine residualClaim_termAgrees _ _ _ _ data point nativeValues blocks ?_ ?_
     · intro _
-      refine descriptor.writeMember_terminal _ _ first _ data _ ?_
+      refine descriptor.writeMember_terminal_of_sent shape _ _ first _ data _ ?_
       exact grid
-    · refine descriptor.incrementMember_terminal _ laws.writePositive laws.incrementFits first statement data _ ?_
+    · refine descriptor.incrementMember_terminal_of_sent shape _ laws.writePositive
+        laws.incrementFits first statement data _ ?_
       exact grid
   · intro _
-    refine descriptor.boundsMember_terminal _ _ first _ data _ ?_
+    refine descriptor.boundsMember_terminal_of_sent _ _ first _ data _ ?_
     exact record
   · intro _
-    refine descriptor.oneHotMember_terminal _ _ first statement _ data _ ?_
+    refine descriptor.oneHotMember_terminal_of_sent shape _ _ first statement _ data _ ?_
     exact record
 
 /-- **The reader law makes every terminal of a ported family agree.** If the block at `first`
@@ -171,7 +182,8 @@ theorem ofDescriptor_claims_agree (laws : descriptor.DegreeLaws)
       (tailPoint (descriptor.laneBits + descriptor.recordBits) point))) :
     ∀ c ∈ (PortedFamily.ofDescriptor descriptor laws).claims statement slice first,
       ClaimTermAgrees data point nativeValues blocks c :=
-  ofDescriptor_claims_agree_of_honest laws statement slice first data point nativeValues blocks
+  ofDescriptor_claims_agree_of_honest laws opens.shape statement slice first data point
+    nativeValues blocks
     (by rw [block]; exact opens.grid _ data point fits)
     (by rw [block]; exact opens.record _ data point fits)
 
