@@ -1,14 +1,16 @@
 use crate::{
-    commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
     prover::advice::{ProofHeader, ProverAdvice},
 };
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::{
-    bitz::bigint::BigintHeader, commitment::BitsWire, proof::write_header, statement::CheckedInputs,
+    bitz::bigint::BigintHeader,
+    commitment::{BitsCommitmentScheme, BitsWire},
+    proof::write_header,
+    statement::CheckedInputs,
 };
 
-pub(super) fn start<S: BitsCommitmentProver>(
+pub(super) fn start<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     advice: &impl ProverAdvice,
     bits: &S::Commitment,

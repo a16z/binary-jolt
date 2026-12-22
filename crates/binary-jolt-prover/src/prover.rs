@@ -41,7 +41,9 @@ use crate::optimized::source::SourcePreparation;
 use crate::plane::clear_spare_columns;
 use crate::{
     backend::BinaryJoltBackend,
-    commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError},
+    commitment::{
+        driver::VerifierSetup, BitsCommitmentDriver, BitsCommitmentProver, PcsDispatchError,
+    },
     error::BinaryJoltProverError,
     family::{BigintRecordSource, FamilyWitness},
     plane::{BinaryJoltPlane, BinaryJoltWitness, DigitWord, InitialRam, TraceRef, WitnessTrace},
@@ -52,6 +54,7 @@ use crate::{
         TakeReadChecks, TakeRouterSlots, TakeRouters, TakeTail,
     },
 };
+use backend::driver::{DriverBackend, TraceSource};
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_arith::Bytecode;
@@ -406,22 +409,22 @@ pub fn defer_drop_for_test<T: Send + 'static>(value: T) {
 }
 
 /// Shared verifier preprocessing and scheme-specific prover setup for a single program.
-pub struct ProverPreprocessing<S: BitsCommitmentProver> {
-    verifier: VerifierPreprocessing<S>,
+pub struct ProverPreprocessing<S: BitsCommitmentDriver> {
+    verifier: VerifierPreprocessing<S::Scheme>,
     scheme: S::ProverSetup,
     statics: ProverStatic<S>,
     #[cfg(feature = "test-utils")]
     verifier_generation: u64,
 }
 
-impl<S: BitsCommitmentProver> Deref for ProverPreprocessing<S> {
-    type Target = VerifierPreprocessing<S>;
+impl<S: BitsCommitmentDriver> Deref for ProverPreprocessing<S> {
+    type Target = VerifierPreprocessing<S::Scheme>;
     fn deref(&self) -> &Self::Target {
         &self.verifier
     }
 }
-impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
-    pub fn verifier(&self) -> &VerifierPreprocessing<S> {
+impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
+    pub fn verifier(&self) -> &VerifierPreprocessing<S::Scheme> {
         &self.verifier
     }
 
@@ -430,7 +433,7 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
     /// Fails closed when no committed key is bound.
     pub fn reset_verifier_caches(&mut self) -> Result<(), DomainError>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         let key = self
             .verifier
@@ -478,9 +481,9 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
 
     /// Deliberately pairs foreign verifier key material with this prover's static state.
     #[cfg(feature = "test-utils")]
-    pub fn with_foreign_key(self, foreign_key: Arc<ProgramKey<S>>) -> Self
+    pub fn with_foreign_key(self, foreign_key: Arc<ProgramKey<S::Scheme>>) -> Self
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         Self {
             verifier: VerifierPreprocessing::committed(
@@ -500,7 +503,7 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
 
     pub(crate) fn initial_ram_words<'a>(
         &'a self,
-        checked: &'a CheckedInputs<'_, S>,
+        checked: &'a CheckedInputs<'_, S::Scheme>,
     ) -> impl Iterator<Item = (u64, u64)> + 'a {
         checked
             .input_words()
@@ -510,7 +513,7 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
     }
 
     /// Initial witness words: public inputs followed by the program image.
-    pub fn initial_ram(&self, checked: &CheckedInputs<'_, S>) -> Vec<(u64, u64)> {
+    pub fn initial_ram(&self, checked: &CheckedInputs<'_, S::Scheme>) -> Vec<(u64, u64)> {
         self.initial_ram_words(checked).collect()
     }
     pub fn bytecode(&self) -> &Bytecode {
@@ -524,7 +527,7 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
 /// Proves the statement using the reference protocol transcript and the supplied kernel registries.
 /// Returns the first witness, batch
 /// or commitment error; output agreement is checked by the protocol.
-pub fn prove<S: BitsCommitmentProver>(
+pub fn prove<S: BitsCommitmentDriver>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
@@ -540,7 +543,7 @@ pub fn prove<S: BitsCommitmentProver>(
 }
 
 /// Proves with per-proof trace options while reusing the program's static preprocessing.
-pub fn prove_with_parameters<S: BitsCommitmentProver>(
+pub fn prove_with_parameters<S: BitsCommitmentDriver>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
@@ -553,7 +556,7 @@ pub fn prove_with_parameters<S: BitsCommitmentProver>(
         witness,
         None,
         backend,
-        &CpuBackend,
+        CpuBackend,
         parameters,
         SourcePreparation::Cpu,
         |_| {},
@@ -564,7 +567,7 @@ pub fn prove_with_parameters<S: BitsCommitmentProver>(
 /// Proves the checked statement using the witness's RAM exponent and final PC.
 /// Checks row count, layout and initial RAM before commitment; public outputs remain protocol obligations.
 #[cfg(any(test, feature = "test-utils"))]
-pub fn prove_with_transcript<S: BitsCommitmentProver, T: PreparedTranscript>(
+pub fn prove_with_transcript<S: BitsCommitmentDriver, T: PreparedTranscript>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
@@ -576,7 +579,7 @@ pub fn prove_with_transcript<S: BitsCommitmentProver, T: PreparedTranscript>(
         witness,
         None,
         backend,
-        &CpuBackend,
+        CpuBackend,
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         |_| {},
@@ -588,7 +591,7 @@ pub fn prove_with_transcript<S: BitsCommitmentProver, T: PreparedTranscript>(
 /// a public program has no `memory.image` or `static_open`. Each callback starts the named phase;
 /// `complete` ends the openings.
 #[cfg(any(test, feature = "test-utils"))]
-pub fn prove_observed<S: BitsCommitmentProver>(
+pub fn prove_observed<S: BitsCommitmentDriver>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
@@ -601,7 +604,7 @@ pub fn prove_observed<S: BitsCommitmentProver>(
         witness,
         None,
         backend,
-        &CpuBackend,
+        CpuBackend,
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         observe,
@@ -711,13 +714,13 @@ pub fn prove_resident_front<S: BitsCommitmentScheme, T: PreparedTranscript>(
     )
 }
 
-fn proof_preamble<S: BitsCommitmentProver, T: PreparedTranscript>(
-    checked: &CheckedInputs<'_, S>,
+fn proof_preamble<S: BitsCommitmentDriver, T: PreparedTranscript>(
+    checked: &CheckedInputs<'_, S::Scheme>,
     parameters: &S::TraceParameters,
 ) -> Result<T, BinaryJoltProverError> {
     tracing::info_span!("rv64i.preamble")
         .in_scope(|| {
-            binary_jolt_verifier::bitz::placement::commit_preamble::<S, T>(
+            binary_jolt_verifier::bitz::placement::commit_preamble::<S::Scheme, T>(
                 checked,
                 S::transcript_parameter_set(parameters),
             )
@@ -731,14 +734,14 @@ fn proof_preamble<S: BitsCommitmentProver, T: PreparedTranscript>(
     clippy::too_many_arguments,
     reason = "the admitted inputs of `prove_inner`, passed through unchanged"
 )]
-fn prove_typed<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     preprocessing: &ProverPreprocessing<S>,
-    checked: CheckedInputs<'_, S>,
+    checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     family: Option<FamilyWitness>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     preparation: SourcePreparation,
     mut observe: impl FnMut(&'static str),
@@ -764,14 +767,14 @@ fn prove_typed<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
     clippy::too_many_arguments,
     reason = "checked proof inputs and the owning execution"
 )]
-fn prove_in_execution<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+fn prove_in_execution<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     preprocessing: &ProverPreprocessing<S>,
-    checked: CheckedInputs<'_, S>,
+    checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     admitted_family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     execution: &ProofExecution,
     transcript: Option<T>,
@@ -808,20 +811,21 @@ impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
     clippy::too_many_arguments,
     reason = "checked proof inputs and the owning execution"
 )]
-fn prove_in_execution_with<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+fn prove_in_execution_with<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     preprocessing: &ProverPreprocessing<S>,
-    checked: CheckedInputs<'_, S>,
+    checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     admitted_family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    dispatch: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     execution: &ProofExecution,
     transcript: Option<T>,
     advice: impl ProverAdvice,
     mut observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
+    let proving = dispatch.backend();
     proving.check_configuration(checked.layout().configuration())?;
     if !checked.role().has_output()
         && !HaltSuccessor::ends_at(
@@ -950,34 +954,24 @@ fn prove_in_execution_with<S: BitsCommitmentProver, T: PreparedTranscript, D: Di
         let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
         tracing::info_span!("commit.pcs")
             .in_scope(|| {
-                if let Some(handle) = replay {
-                    proving.commit_resident_trace(trace_commit(), handle, &mut transcript)
-                } else {
-                    let compact = trace.compact_ingress_inputs(rows);
-                    let rects = if family.is_some() {
-                        checked.families().placement().rects()
-                    } else {
-                        &[]
-                    };
-                    proving.ingress_and_commit_compact(
-                        &checked,
-                        trace_commit(),
+                dispatch.commit(
+                    &checked,
+                    trace_commit(),
+                    TraceSource {
                         rows,
-                        compact,
-                        rects,
-                        trace.try_reader(),
-                        &mut transcript,
-                        CommitExecution::Cpu,
-                    )
-                }
+                        trace,
+                        rects: if family.is_some() {
+                            checked.families().placement().rects()
+                        } else {
+                            &[]
+                        },
+                        replay,
+                    },
+                    &mut transcript,
+                )
             })
             .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
     })?;
-    let state = if checked.continuation().is_some() {
-        proving.defer_trace::<S>(state)
-    } else {
-        state
-    };
     let setup = tracing::info_span!("rv64i.setup").entered();
     let mut kernels = KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(
         backend,
@@ -1005,7 +999,7 @@ fn prove_in_execution_with<S: BitsCommitmentProver, T: PreparedTranscript, D: Di
         source_through_slots,
         (family, execution),
         advice,
-        proving,
+        dispatch,
     );
     observe("complete");
     tracing::info_span!("rv64i.kernels_finish").in_scope(|| kernels.finish());

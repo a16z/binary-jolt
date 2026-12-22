@@ -1,7 +1,10 @@
 //! Explicit fixture identity selection for staged proving.
 
 use super::ProverPreprocessing;
-use crate::commitment::BitsCommitmentProver;
+use crate::commitment::{
+    driver::{SchemeError, StaticKey, VerifierSetup},
+    BitsCommitmentDriver, BitsCommitmentProver,
+};
 use crate::key::{
     check_raw_source, derive_from_bytecode_descriptor, AdviceKeyError, ProgramKeyError,
     ProverStatic, StaticBytecode,
@@ -149,7 +152,38 @@ fn scout_metadata(
     Ok(metadata)
 }
 
-impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
+// The key determines the driver for clear callers that omit the type argument.
+impl<S: BitsCommitmentProver> ProverPreprocessing<S>
+where
+    S::VerifierSetup: Clone,
+    S::StaticKey: PartialEq,
+{
+    /// Rebuilds a clear program's static oracle from its decoded key.
+    pub fn from_descriptor_key(
+        bytecode: impl Into<Arc<Bytecode>>,
+        image: Vec<(u64, u64)>,
+        scheme: S::ProverSetup,
+        key: ProgramKey<S>,
+        admission: &Admission,
+        entry_pc: u64,
+    ) -> Result<Self, ProgramKeyError<S::Error>> {
+        Self::from_descriptor_key_with_driver(bytecode, image, scheme, key, admission, entry_pc)
+    }
+
+    /// Rebuilds a clear advised program's static oracle from its ELF and key.
+    pub fn from_advice_key(
+        elf: &[u8],
+        memory_config: MemoryConfig,
+        mode: DecodeMode,
+        scheme: S::ProverSetup,
+        key: ProgramKey<S>,
+        admission: &Admission,
+    ) -> Result<(Self, AdmittedAdviceElf), AdviceKeyError<S::Error>> {
+        Self::from_advice_key_with_driver(elf, memory_config, mode, scheme, key, admission)
+    }
+}
+
+impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
     /// Canonical nonzero program image shared with the trace adapter.
     pub fn image(&self) -> Vec<(u64, u64)> {
         self.image_words().collect()
@@ -167,15 +201,15 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         config: MachineConfig,
         scheme: S::ProverSetup,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         let bytecode = bytecode.into();
         let admission = if bytecode.grid().pad_index().is_some() {
-            Admission::chunk_fixture::<S>(bytecode.configuration(), config.program)
+            Admission::chunk_fixture::<S::Scheme>(bytecode.configuration(), config.program)
         } else {
-            Admission::fixture::<S>(bytecode.configuration(), config.program)
+            Admission::fixture::<S::Scheme>(bytecode.configuration(), config.program)
         };
         Self::admitted(bytecode, image, config, scheme, &admission, entry_pc)
     }
@@ -188,9 +222,9 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         scheme: S::ProverSetup,
         admission: &Admission,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         Self::new_descriptor(
             bytecode,
@@ -212,9 +246,9 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         digest: DescriptorDigest,
         admission: &Admission,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         let descriptor = admission
             .resolve_row(&digest)
@@ -230,17 +264,17 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
     /// Rebuilds the static proving oracle and checks it against a descriptor key
     /// decoded under the caller's expected registration and this scheme's verifier setup.
     /// Advised rows require ELF admission through the advised constructor.
-    pub fn from_descriptor_key(
+    pub fn from_descriptor_key_with_driver(
         bytecode: impl Into<Arc<Bytecode>>,
         image: Vec<(u64, u64)>,
         scheme: S::ProverSetup,
-        key: ProgramKey<S>,
+        key: ProgramKey<S::Scheme>,
         admission: &Admission,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
-        S::StaticKey: PartialEq,
+        VerifierSetup<S>: Clone,
+        StaticKey<S>: PartialEq,
     {
         let digest = key.descriptor_digest();
         let descriptor = admission
@@ -254,13 +288,13 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         bytecode: Arc<Bytecode>,
         image: Vec<(u64, u64)>,
         scheme: S::ProverSetup,
-        key: ProgramKey<S>,
+        key: ProgramKey<S::Scheme>,
         admission: &Admission,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
-        S::StaticKey: PartialEq,
+        VerifierSetup<S>: Clone,
+        StaticKey<S>: PartialEq,
     {
         let digest = key.descriptor_digest();
         let key = Arc::new(key);
@@ -293,9 +327,9 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         continuations: bool,
         configuration: Configuration,
         admission: &Admission,
-    ) -> Result<(Self, AdmittedAdviceElf), AdviceKeyError<S::Error>>
+    ) -> Result<(Self, AdmittedAdviceElf), AdviceKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         let program = tracing::info_span!("continuation.block.pre.advice_program").entered();
         let (bytecode, image, admitted) = Self::advice_program(
@@ -324,17 +358,17 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
     }
 
     /// Rebuilds a cached key's static oracle from the same checked ELF as a fresh key.
-    pub fn from_advice_key(
+    pub fn from_advice_key_with_driver(
         elf: &[u8],
         memory_config: MemoryConfig,
         mode: DecodeMode,
         scheme: S::ProverSetup,
-        key: ProgramKey<S>,
+        key: ProgramKey<S::Scheme>,
         admission: &Admission,
-    ) -> Result<(Self, AdmittedAdviceElf), AdviceKeyError<S::Error>>
+    ) -> Result<(Self, AdmittedAdviceElf), AdviceKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
-        S::StaticKey: PartialEq,
+        VerifierSetup<S>: Clone,
+        StaticKey<S>: PartialEq,
     {
         let row = admission
             .resolve_row(&key.descriptor_digest())
@@ -368,7 +402,7 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         continuations: bool,
         configuration: Configuration,
         admission: &Admission,
-    ) -> Result<AdviceProgram, AdviceKeyError<S::Error>> {
+    ) -> Result<AdviceProgram, AdviceKeyError<SchemeError<S>>> {
         let row = admission
             .advice_row(configuration, continuations)
             .ok_or(KeyError::Descriptor(DomainError::NotAdmitted))
@@ -427,9 +461,9 @@ impl<S: BitsCommitmentProver> ProverPreprocessing<S> {
         digest: DescriptorDigest,
         admission: &Admission,
         entry_pc: u64,
-    ) -> Result<Self, ProgramKeyError<S::Error>>
+    ) -> Result<Self, ProgramKeyError<SchemeError<S>>>
     where
-        S::VerifierSetup: Clone,
+        VerifierSetup<S>: Clone,
     {
         let setup = S::verifier_setup(&scheme).clone();
         let (verifier, statics) = match config.program {

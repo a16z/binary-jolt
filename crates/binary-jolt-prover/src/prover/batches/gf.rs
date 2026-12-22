@@ -1,5 +1,5 @@
 use super::{
-    BinaryJoltProverError, BinaryJoltVerifierError, BitsCommitmentProver, CheckedInputs,
+    BinaryJoltProverError, BinaryJoltVerifierError, BitsCommitmentScheme, CheckedInputs,
     HostedProver, NativeColumns, PreparedTranscript, VectorProver, Wire,
 };
 use crate::bitz::bridge::committed::ProductRun;
@@ -19,7 +19,7 @@ use binary_jolt_verifier::verifier::bigint::merge_columns;
 use jolt_field::F128;
 
 pub(crate) fn register<T: PreparedTranscript>(
-    checked: &CheckedInputs<'_, impl BitsCommitmentProver>,
+    checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
     (endpoint, columns): (ProductEndpoint, NativeColumns),
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
 ) -> Result<ProductRun, BinaryJoltProverError> {
@@ -75,7 +75,7 @@ pub(crate) fn coverage(
 
 pub(crate) fn prepare<T: PreparedTranscript>(
     run: &ProductRun,
-    checked: &CheckedInputs<'_, impl BitsCommitmentProver>,
+    checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
     family: Option<&FamilyWitness>,
     value: &MemoryValue,
     r_3: &[F128],

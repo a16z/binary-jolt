@@ -197,7 +197,7 @@ impl<'a, R> TraceRows<'a, R> {
 }
 
 /// The checked geometry of one trace commit, shared by every backend.
-pub struct TraceCommit<'a, S: BitsCommitmentProver> {
+pub struct TraceCommit<'a, S: BitsCommitmentDriver> {
     pub setup: &'a S::ProverSetup,
     pub suite: HashSuite,
     pub parameters: &'a S::TraceParameters,
@@ -207,7 +207,7 @@ pub struct TraceCommit<'a, S: BitsCommitmentProver> {
 
 /// The two openings the trace oracle answers: the trace alone for a public
 /// program, or the trace with the program's static faces when it is committed.
-pub enum TraceOpeningRequest<'a, 'q, S: BitsCommitmentProver> {
+pub enum TraceOpeningRequest<'a, 'q, S: BitsCommitmentDriver> {
     Public(&'a BitsOpening<'q>),
     Committed {
         trace: &'a BitsOpening<'q>,

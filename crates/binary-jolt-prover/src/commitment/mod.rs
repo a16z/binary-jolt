@@ -16,9 +16,11 @@ use binary_jolt_verifier::whir::WhirBits;
 use std::error::Error as StdError;
 use std::sync::Arc;
 use thiserror::Error;
+pub mod driver;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod transparent;
 pub mod whir;
+pub use driver::BitsCommitmentDriver;
 
 /// Prover half of the bit-table scheme, with commit absorption matching `verify_commit` and opening after column absorption.
 /// Packed rows share their allocation; the codeword is a new buffer, with no packed copy of the rows.
