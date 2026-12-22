@@ -1597,6 +1597,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.BatchTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Bigint
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.BigintResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ClaimTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.CrossingBatch
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.CrossingTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.HeadPaths
@@ -1609,6 +1611,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.OpenedResidual
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws

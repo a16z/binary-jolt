@@ -1592,6 +1592,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Bigint.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Bigint.lean) | The Xbigint descriptor follows the Xbigint records | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/BigintResidual.lean) | The port reduction checks the Xbigint increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ClaimTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ClaimTerms.lean) | The terminal agreement of a list of hosted claims, without casts | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/CrossingBatch.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/CrossingBatch.lean) | The other claims of a port batch agree, family by family | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean) | The terminals of a crossing family agree with their summands | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Degrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Degrees.lean) | The scoped degrees fit a ported family's members | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean) | The members of a descriptor's family read the draws with low degree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean) | One path per head: Rust's count of the scoped degrees | hand-written |
@@ -1604,6 +1606,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean) | The terms of a port batch with two ported families agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean) | The terminals of a ported family agree, from honest reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean) | The degree laws of a descriptor with scopes, and what the ledger charges | hand-written |
