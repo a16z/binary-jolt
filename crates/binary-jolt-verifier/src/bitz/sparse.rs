@@ -26,7 +26,6 @@ use binary_jolt_arith::integer::{Comparison, LessThan, MOpcode};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
-use std::convert::Infallible;
 use std::ops::Range;
 use thiserror::Error;
 
@@ -278,79 +277,22 @@ pub fn comparison_selected<T: Copy>(
     add: impl Fn(T, T) -> T,
     mul: impl Fn(T, T) -> T,
 ) -> T {
-    let Ok(ComparisonTerms {
-        body: (mass, value),
-        digit: (selected, right),
-        target: (nonzero, factor),
-    }) = comparison_terms(
-        &mut (),
-        ComparisonInput {
-            values: [&left, &right, &right_k, &position_mass, &k, &z],
-            sign: signed.then_some(&sign),
-            one,
-            equal,
-        },
-        [record_equality, zero_mass, less, body, output],
-        |(), x, y| add(*x, *y),
-        |(), x, weight| mul(*x, weight),
-        &mul,
-        |(), x, y| Ok::<_, Infallible>(mul(x, y)),
-    );
-    let target = factor.map_or(nonzero, |factor| mul(nonzero, factor));
-    add(mul(mass, value), add(mul(selected, right), target))
-}
-
-struct ComparisonInput<'a, V> {
-    values: [&'a V; 6],
-    sign: Option<&'a V>,
-    one: V,
-    equal: V,
-}
-
-struct ComparisonTerms<V> {
-    body: (V, V),
-    digit: (V, V),
-    target: (V, Option<V>),
-}
-
-fn comparison_terms<D, V: Clone, F: Copy, E>(
-    domain: &mut D,
-    ComparisonInput {
-        values: [left, right, right_k, mass, k, z],
-        sign,
-        one,
-        equal,
-    }: ComparisonInput<'_, V>,
-    [record, zero, less, body, output]: [F; 5],
-    add: impl Fn(&D, &V, &V) -> V,
-    scale: impl Fn(&D, &V, F) -> V,
-    mul: impl Fn(F, F) -> F,
-    product: impl Fn(&mut D, V, V) -> Result<V, E>,
-) -> Result<ComparisonTerms<V>, E> {
-    let difference = add(domain, left, right);
-    let selected = add(domain, &scale(domain, &difference, less), &equal);
-    let gated = product(domain, k.clone(), selected)?;
-    let body = scale(domain, &add(domain, &gated, &difference), mul(record, body));
-    let selected_k = product(domain, mass.clone(), k.clone())?;
-    let output = mul(record, output);
-    let digit = scale(domain, right_k, output);
-    let nonzero = add(domain, &one, z);
-    let weight = mul(output, zero);
-    let target = if let Some(sign) = sign {
-        let complement = add(domain, &one, k);
-        let signed = product(domain, sign.clone(), complement)?;
-        (
-            nonzero,
-            Some(scale(domain, &add(domain, &one, &signed), weight)),
-        )
+    let difference = add(left, right);
+    let nonzero = add(one, z);
+    let target = if signed {
+        mul(nonzero, add(one, mul(sign, add(one, k))))
     } else {
-        (scale(domain, &nonzero, weight), None)
+        nonzero
     };
-    Ok(ComparisonTerms {
-        body: (mass.clone(), body),
-        digit: (selected_k, digit),
-        target,
-    })
+    let body = mul(
+        mul(body, position_mass),
+        add(mul(k, add(mul(less, difference), equal)), difference),
+    );
+    let output = mul(
+        output,
+        add(mul(mul(position_mass, k), right_k), mul(zero_mass, target)),
+    );
+    mul(record_equality, add(body, output))
 }
 
 #[derive(Clone, Debug)]
@@ -628,16 +570,37 @@ impl HostedMember for SparseCheck<'_> {
     }
 
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.member
-            .terminal_in(&mut ClearDomain, point, self.endpoint)
-            .map(|sum| sum.affine)
-            .map_err(|failure| {
-                if let BinaryJoltVerifierError::Verifier(error) = failure {
-                    error
-                } else {
-                    sparse_failure(failure)
-                }
+        self.terminal(point)
+            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
+                stage: "spartan.outer".to_owned(),
+                reason: error.to_string(),
             })
+    }
+}
+
+impl SparseCheck<'_> {
+    fn terminal(&self, point: &[F128]) -> Result<F128, SparseError> {
+        let MemberPoint {
+            bit,
+            position,
+            record,
+        } = self.member.points(point)?;
+        match &self.member.kind {
+            MemberKind::Comparison(relation) => relation.evaluate(
+                bit,
+                position,
+                eq(&relation.tau, record).map_err(|_| SparseError::Shape)?,
+                &self
+                    .endpoint
+                    .comparison_values(relation.comparison.target)?,
+            ),
+            MemberKind::Decoder(weights) => {
+                let EndpointValues::Decoder([word, d0, d1]) = self.endpoint else {
+                    return Err(SparseError::Shape);
+                };
+                Ok(weights.evaluate(record, bit, position)? * word * d0 * d1)
+            }
+        }
     }
 }
 
@@ -678,37 +641,29 @@ impl<V: Clone> SparseMember<V> {
                     .map_err(sparse_failure)?
                     .factors();
                 let [less, equal] = factors.indicators;
-                let sign = match (relation.comparison.target, rest) {
-                    (LessThan::Divisor, []) => None,
-                    (LessThan::SignedDivisor, [sign]) => Some(sign),
-                    _ => return Err(sparse_failure(SparseError::Shape).into()),
-                };
                 let mass = product(domain, d0.clone(), d1.clone())?;
-                let terms = comparison_terms(
-                    domain,
-                    ComparisonInput {
-                        values: [left, right, right_k, &mass, k, z],
-                        sign,
-                        one: domain.constant(F128::one()),
-                        equal: domain.constant(equal),
-                    },
-                    [
-                        eq_record,
-                        factors.position_zero,
-                        less,
-                        factors.body,
-                        factors.output,
-                    ],
-                    D::add,
-                    D::scale,
-                    |x, y| x * y,
-                    product,
-                )?;
-                sum.add_product(domain, terms.body.0, terms.body.1)?;
-                sum.add_product(domain, terms.digit.0, terms.digit.1)?;
-                match terms.target {
-                    (x, Some(y)) => sum.add_product(domain, x, y)?,
-                    (value, None) => sum.affine = domain.add(&sum.affine, &value),
+                let difference = domain.add(left, right);
+                let selected =
+                    domain.add(&domain.scale(&difference, less), &domain.constant(equal));
+                let gated = product(domain, k.clone(), selected)?;
+                let body = domain.scale(&domain.add(&gated, &difference), eq_record * factors.body);
+                sum.add_product(domain, mass.clone(), body)?;
+                let selected_k = product(domain, mass, k.clone())?;
+                let output = eq_record * factors.output;
+                let right = domain.scale(right_k, output);
+                sum.add_product(domain, selected_k, right)?;
+                let one = domain.constant(F128::one());
+                let nonzero = domain.add(&one, z);
+                let scale = output * factors.position_zero;
+                match (relation.comparison.target, rest) {
+                    (LessThan::Divisor, []) => sum.add_scaled(domain, &nonzero, scale),
+                    (LessThan::SignedDivisor, [sign]) => {
+                        let complement = domain.add(&one, k);
+                        let signed = product(domain, sign.clone(), complement)?;
+                        let target = domain.scale(&domain.add(&one, &signed), scale);
+                        sum.add_product(domain, nonzero, target)?;
+                    }
+                    _ => return Err(sparse_failure(SparseError::Shape).into()),
                 }
             }
             MemberKind::Decoder(weights) => {
@@ -1043,9 +998,16 @@ pub(crate) fn planned_native_sources(
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "hand-computed prologue draw fixtures")]
 mod tests {
-    use super::{IntegerLayout, SparseGeometry};
+    use super::{
+        ComparisonRelation, EndpointValues, IntegerLayout, MemberBlock, MemberKind, MemberShape,
+        SparseGeometry, SparseMember,
+    };
     use crate::bitz::piop::RecordCounts;
+    use crate::points::eq;
+    use crate::stages::reduce::ports::tests::random_fields;
     use binary_jolt_arith::integer::MOpcode;
+    use jolt_field::F128;
+    use jolt_transcript::ClearDomain;
 
     fn layout(entries: &[(MOpcode, u64)]) -> IntegerLayout {
         let mut counts = RecordCounts::default();
@@ -1059,6 +1021,52 @@ mod tests {
         let geometry = SparseGeometry::new(layout, decoder_count, None).unwrap();
         assert_eq!(geometry.prologue_loss(), loss);
         assert_eq!(geometry.prologue_bits().unwrap(), bits);
+    }
+
+    // keep: (c) signed and unsigned stream terminals must match the catalogue expression
+    #[test]
+    fn stream_comparisons_match_catalogue() {
+        let layout = layout(&MOpcode::ALL.map(|opcode| (opcode, 8)));
+        let mut fields = random_fields(0xb059_5136_1174_8cfd_4e55_36c1_94b2_e7d3);
+        let mut draw = || fields.next().unwrap();
+        for (opcode, &block) in layout.m_blocks() {
+            let Some(&comparison) = opcode.class().comparison() else {
+                continue;
+            };
+            let block = MemberBlock::from_block(&layout, block).unwrap();
+            for _ in 0..16 {
+                let relation = ComparisonRelation {
+                    comparison,
+                    tau: (0..block.log_capacity).map(|_| draw()).collect(),
+                    xi: std::array::from_fn(|_| draw()),
+                    alpha: draw(),
+                    beta: draw(),
+                };
+                let bit: [F128; 6] = std::array::from_fn(|_| draw());
+                let position: [F128; 6] = std::array::from_fn(|_| draw());
+                let record: Vec<_> = (0..block.log_capacity).map(|_| draw()).collect();
+                let values = std::array::from_fn(|_| draw());
+                let expected = relation
+                    .evaluate(
+                        &bit,
+                        &position,
+                        eq(&relation.tau, &record).unwrap(),
+                        &values,
+                    )
+                    .unwrap();
+                let endpoint = EndpointValues::comparison(values, comparison.target);
+                let member = SparseMember {
+                    shape: MemberShape::new(block, endpoint.clone()),
+                    input_claim: F128::default(),
+                    kind: MemberKind::Comparison(relation),
+                };
+                let point = [bit.as_slice(), &position, &record].concat();
+                let actual = member
+                    .terminal_in(&mut ClearDomain, &point, &endpoint)
+                    .unwrap();
+                assert_eq!(actual.affine, expected, "{opcode:?}");
+            }
+        }
     }
 
     // keep: (d) Reference prologue draws depend on the comparison block's log-capacity.
