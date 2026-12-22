@@ -132,9 +132,9 @@ jobs:
           --features binary-jolt-pcs/arch,binary-jolt-pcs/test-utils,binary-jolt-planner/test-utils
           --features binary-jolt-trace/test-utils,binary-jolt-transcript/test-codecs,binary-jolt-verifier/test-utils
       - name: Lint Binary Jolt verifier without prover features
-        run: >-
-          cargo clippy --locked -p binary-jolt-verifier -p binary-jolt-zk-common -p binary-jolt-zk-verifier
-          --lib --no-default-features
+        run: cargo clippy --locked -p binary-jolt-verifier --lib --no-default-features
+      - name: Lint Binary Jolt ZK verifier libraries without prover features
+        run: cargo clippy --locked -p binary-jolt-zk-common -p binary-jolt-zk-verifier --lib --no-default-features
       # jolt-kernels/allocative adds a trait bound that CUDA kernels do not satisfy.
       - name: Lint portable CUDA targets
         run: >-

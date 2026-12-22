@@ -3,18 +3,16 @@
 
 The check fails when
   (a) a workspace crate outside the ZK crates depends on a ZK crate on a normal, build or dev edge,
-  (b) a ZK crate depends directly on a workspace crate or jolt crate outside its allowed list, or
+  (b) a ZK crate depends directly on a project crate outside its allowed list, where project crates
+      are the jolt crates and every path package under the workspace root, members or not, or
   (c) the normal and build graph of binary-jolt-zk-verifier reaches a prover-side crate,
 and prints each edge that breaks a rule. It reads `cargo metadata` from the workspace root.
 """
 
-import json
 from pathlib import Path
-import subprocess
 import sys
 
-WORKSPACE = Path(__file__).resolve().parents[2]
-JOLT_SOURCE = "git+https://github.com/a16z/jolt?branch=extension-points#"
+from resolved_workspace import JOLT_SOURCE, metadata
 
 # The direct project dependencies each ZK crate may have, on any edge kind.
 ALLOWED = {
@@ -35,9 +33,11 @@ def edge_kinds(dep: dict) -> set[str]:
 def violations(meta: dict) -> list[str]:
     names = {package["id"]: package["name"] for package in meta["packages"]}
     members = set(meta["workspace_members"])
+    root = Path(meta["workspace_root"])
     project = {
         package["id"] for package in meta["packages"]
-        if package["id"] in members or (package["source"] or "").startswith(JOLT_SOURCE)
+        if (package["source"] or "").startswith(JOLT_SOURCE)
+        or (package["source"] is None and Path(package["manifest_path"]).is_relative_to(root))
     }
     nodes = {node["id"]: node["deps"] for node in meta["resolve"]["nodes"]}
     found = []
@@ -50,9 +50,9 @@ def violations(meta: dict) -> list[str]:
                 found.append(f"(a) {name} -> {target} [{kinds}]: no existing crate may depend on a ZK crate")
             if name in ALLOWED and dep["pkg"] in project and target not in ALLOWED[name]:
                 found.append(f"(b) {name} -> {target} [{kinds}]: not an allowed direct dependency of {name}")
-    root = next(package for package in members if names[package] == VERIFIER)
-    parent = {root: None}
-    pending = [root]
+    start = next(package for package in members if names[package] == VERIFIER)
+    parent = {start: None}
+    pending = [start]
     while pending:
         package = pending.pop()
         for dep in nodes[package]:
@@ -70,11 +70,7 @@ def violations(meta: dict) -> list[str]:
 
 
 def main() -> int:
-    output = subprocess.run(
-        ["cargo", "metadata", "--locked", "--all-features", "--format-version", "1"],
-        cwd=WORKSPACE, check=True, stdout=subprocess.PIPE,
-    ).stdout
-    meta = json.loads(output)
+    meta = metadata()
     missing = set(ALLOWED) - {package["name"] for package in meta["packages"]}
     if missing:
         print(f"missing ZK crates: {', '.join(sorted(missing))}", file=sys.stderr)
