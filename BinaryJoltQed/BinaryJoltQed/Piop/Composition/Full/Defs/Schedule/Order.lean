@@ -220,8 +220,12 @@ def anyCrossing : Condition :=
 * `gf`, `cl`: the binary products of Xgf128 and of Zbc.
 * `m`, `xbigint`, `keccak`, `crossing`: the add-ons M, Xbigint, Xkeccak and Zicclsm.
 * `portLinks`: the cycle links of the Keccak partitions and the ported Xbigint classes.
-* `pending`: the one joint claim on the pending gathers, of M, the products, Xbigint, Keccak and
-  the crossings in that order, `crates/binary-jolt-verifier/src/verifier/lanes.rs:53` (`Pending`).
+* `pending`: the one joint residual claim on the pending gathers. The pending weights are split
+  by source in the order M, the products, Xbigint, Keccak and the scalar crossings
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:62`, `Pending::split`). The Keccak weights
+  serve the port prefix only. The joint residual is that of M, the products, Xbigint and the
+  scalar crossings, without Keccak
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:138`, `Pending::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
 `crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/

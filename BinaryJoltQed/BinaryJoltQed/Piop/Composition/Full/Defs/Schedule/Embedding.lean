@@ -185,18 +185,18 @@ open BinaryJoltQed.Piop.Composition.Epoch1.Commitment (Bundle)
 
 variable {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Placement}
   {plan : Option _root_.BinaryJoltQed.Full.JointPlan}
-  (base : BaseConfiguration core.configuration) (H : Host) (σ : Type)
+  (base : BaseConfiguration core.configuration) (H : Host) (σ : Shape → Type)
   (facts : Shape → DerivedFacts)
-  (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) σ)
-  (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) σ)
+  (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+  (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
-  (routeFree : ∀ s r i, (fullRemaining (facts s) s (batches s) (ext s) (r, i)).toPublic =
-    (fullRemaining (facts s) s (batches s) (ext s) (H.defaultRoute s, i)).toPublic)
+  (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (admitted : (shapeOf core placement plan).Admitted)
 include base
 
 /-- **At masks 0 to 3 the scheduled host runs today's verifier.** Fix a route `r`. Suppose the
-host's committed oracles are today's sheets (`hB`) and its threaded value is empty (`hσ`).
+host's committed oracles are today's sheets (`hB`) and its threaded value at this shape is empty
+(`hσ`). The value type is chosen per shape, so other shapes may pass exchange results.
 Suppose its batches, read along `i ↦ (r, ofEpoch1 i)`, are today's whole script (`pull`). Then
 the scheduled host's verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`.
 
@@ -204,12 +204,13 @@ The premise `base` says the configuration is one of masks 0 to 3. The instances 
 tables of the host's supplement.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 theorem scheduled_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
-    (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core) (hσ : σ = Unit)
+    (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core)
+    (hσ : σ (shapeOf core placement plan) = Unit)
     (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (plainHost core π ρ)) :
-    HEq (fun i => (H.scheduled σ facts batches ext priced routeFree).remaining
+    HEq (fun i => (H.scheduled σ facts batches ext priced hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
@@ -221,11 +222,12 @@ and `spartanOuter` run the empty-front check and the outer batch.
 theorem scheduled_remaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
     (off : core.placement.integer = none)
     (hB : H.Bundle (shapeOf core placement plan) = Bundle core)
-    (hσ : σ = Unreserved.OuterResult core) (r : H.Route (shapeOf core placement plan))
+    (hσ : σ (shapeOf core placement plan) = Unreserved.OuterResult core)
+    (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (Unreserved.host off ρ)) :
-    HEq (fun i => (H.scheduled σ facts batches ext priced routeFree).remaining
+    HEq (fun i => (H.scheduled σ facts batches ext priced hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=

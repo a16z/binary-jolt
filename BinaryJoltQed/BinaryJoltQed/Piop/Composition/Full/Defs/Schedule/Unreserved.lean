@@ -72,18 +72,14 @@ def startValue (s : Spec.Epoch1.Shape) : OuterResult s :=
 an integer pointer. Without a reservation the check always passes (`OuterBind.noPointer_eq`).
 With M off the step does nothing. The step adds no move.
 `crates/binary-jolt-verifier/src/bitz/front.rs:289` (`empty_front`) -/
-def frontStep : Step (Instance s) (Bundle s) (OuterResult s) where
-  wire q := q
-  uniform _ h := h
-  run i x _ k :=
-    if s.configuration.m then Choreo.check "FrontError::Shape" (OuterBind.noPointer i) (k x)
-    else k x
+def frontStep : Step (Instance s) (Bundle s) (OuterResult s) :=
+  Step.checkIf s.configuration.m "FrontError::Shape" fun i _ => OuterBind.noPointer i
 
 /-- With M off, the empty-front step is the empty step. -/
 theorem frontStep_eq_pass (off : s.configuration.m = false) :
     (frontStep : Step (Instance s) (Bundle s) (OuterResult s)) = Step.pass := by
-  simp only [frontStep, off, Bool.false_eq_true, ↓reduceIte]
-  rfl
+  rw [frontStep, off]
+  exact Step.checkIf_false _ _
 
 /-- **Spartan's outer batch, as a step.** It runs today's `IndexedOuter.run` and passes the outer
 result on. The premise `off` says the placement reserves no integer pointer.

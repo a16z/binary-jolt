@@ -33,14 +33,29 @@ open Spec.Full.Epoch1 (Shape)
 
 variable {I I' : Type} {B : OracleBundle} {σ : Type} (f : I' → I)
 
+/-- **A stage read along the map `f`, with no law yet.** At the instance `i`, it runs the stage
+at `f i`. The wire and the draws are those of the stage. -/
+def RawStep.comap (a : RawStep I B σ) : RawStep I' B σ where
+  wire := a.wire
+  uniform := a.uniform
+  run i := a.run (f i)
+
+/-- **Reading along a map keeps the hand-over to the rest.** Each form of a step reads the
+instance only inside its own moves. -/
+theorem RawStep.Continues.comap {a : RawStep I B σ} (h : a.Continues) :
+    (a.comap f).Continues := by
+  induction h with
+  | pass => exact .pass
+  | ofScript p script merge => exact .ofScript p (fun i => script (f i)) merge
+  | checkIf on name ok => exact .checkIf on name fun i => ok (f i)
+  | andThen _ _ iha ihb => exact .andThen iha ihb
+
 namespace Step
 
 /-- **A stage read along the map `f`.** At the instance `i`, it runs the stage at `f i`. The wire
 and the draws are those of the stage. -/
-def comap (a : Step I B σ) : Step I' B σ where
-  wire := a.wire
-  uniform := a.uniform
-  run i := a.run (f i)
+def comap (a : Step I B σ) : Step I' B σ :=
+  { toRawStep := a.toRawStep.comap f, continues := a.continues.comap f }
 
 /-- The empty stage pulls back to the empty stage. -/
 theorem comap_pass : (pass : Step I B σ).comap f = pass :=
