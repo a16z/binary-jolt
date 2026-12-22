@@ -1542,6 +1542,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/Bigint.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Bigint.lean) | The descriptor of an Xbigint class | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Checks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Checks.lean) | The bounds and one-hot members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Descriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Descriptor.lean) | The descriptor of a ported family and its increment summand | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/EndpointPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/EndpointPlan.lean) | The endpoint plan of a ported family, as Rust groups it | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Family.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Family.lean) | The ported port families and their increment residual | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Formula.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Formula.lean) | Members of a ported family as product formulas, and the draws they read | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean) | The ported family of a descriptor | hand-written |
