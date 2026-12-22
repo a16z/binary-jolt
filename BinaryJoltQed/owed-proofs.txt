@@ -1,1 +1,4 @@
 # One fully qualified declaration name per line, sorted. Remove each name when proved.
+BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.arithmetic_block
+BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.sparse_block
+BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.outerBlock

@@ -121,6 +121,12 @@ private theorem cycle_data (s : CycleSource host placed) (x : host.Statement)
   intros
   rfl
 
+/-- A checked cycle batch returns its oracle data unchanged. -/
+theorem cycle_run_keeps_data (s : CycleSource host placed) (x : host.Statement)
+    (data : oracles.bundle.Data) (tr : OracleTranscript s.checkedSpec) :
+    ((s.run x).eval data tr).2.2 = data :=
+  cycle_data s x data tr
+
 end Data
 
 /-- Compare the evaluations of one selected continuation on its actual unread transcript.

@@ -59,26 +59,38 @@ section Memory
 open Protocol.EvalContext Reduce.Cycles
 open Router.Slots (posChunk posChunk_width posSlot posMirrorResidual)
 
-variable {f : PlacedHeader}
-    {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
-    {host : JoinHost a (Original.oracles f a ht)}
-    (s : CycleSource host (Original.placement f a ht hr hw))
-    (y : CycleResult host s.links (Original.placement f a ht hr hw))
-    (d : f.Sheets)
+section Mirrors
+
+open Router.Cycles (ConfiguredOracles)
+
+variable {o : ConfiguredOracles a} {view : TableView a o.bundle} {p : Placement view}
+    {host : JoinHost a o} (s : CycleSource host p) (y : CycleResult host s.links p)
+    (d : o.bundle.Data)
 
 set_option maxHeartbeats 800000 in
-private theorem sampled_mirrors
-    (m : MemoryClaims (geometry := portGeometry f) s.native (Original.table f a)
+/-- **The final checks give the router mirrors at the sampled points.** Take memory claims
+whose bytecode claims hold before the address coefficients. Let the canonical claims of
+one bytecode output hold on a binary table. Then every mirror residual vanishes at the slot
+point, the cycle point and the RAM read point.
+
+The bytecode chunks come from the configured bytecode identity. The RAM chunks and the
+position digits come from the canonical mirror claims of the final opening.
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+theorem sampled_router_mirrors
+    (m : MemoryClaims (geometry := portGeometry p.frame) s.native view
       ((Crossings.fromRouter y.after).sources s.records))
+    (binary : ∀ i j, view.cells d i j = 0 ∨ view.cells d i j = 1)
     (before : CheckedPorts.BeforeCoefficients s y m d)
-    (kept : BytecodeFinish.Retained s y m d) :
-    let r := Read.ConfiguredOutput.native (readPlan (portGeometry f)).toPortPlan m.read
+    (address : Bytecode.ConfiguredOutput a s.native (bytecodeOccupancy p.frame))
+    (evidence : PacketClaims.Canonical view (s.nativeInput y m address) d) :
+    let r := Read.ConfiguredOutput.native (readPlan (portGeometry p.frame)).toPortPlan m.read
     Configured.MirrorCarry (s.trace d) (s.slotPoint y) (host.cyclePoint y.after.output)
       (List.ofFn (Fin.append r.aRam r.r₄)) := by
   intro r
-  obtain ⟨out, _, evidence, _⟩ := kept.2
+  have rows : (fun j => sheetZero (view.traceRow d j)) = fieldTable (s.trace d) :=
+    RecordValueChecked.same_trace s y d binary
   have mirrors := evidence.2
-  rw [BytecodeFinish.rows s y d] at mirrors
+  rw [rows] at mirrors
   constructor
   · intro c hi hw'
     split
@@ -88,7 +100,7 @@ private theorem sampled_mirrors
       rw [Bytecode.mirrorResidualAtCycle, aeval_eq_bind₁] at hz
       exact hz
     next lo =>
-      let base := s.nativeInput y m out.address
+      let base := s.nativeInput y m address
       have ram := Configured.ram_digit base c (le_of_not_gt lo) hi
       have same : pointOf base.aRam = r.aRam := RecordValueChecked.unpack r.aRam
       rw [List.ofFn_fin_append, Read.sliceVanishes_full _ _ _ (digitPoint base c)
@@ -103,7 +115,7 @@ private theorem sampled_mirrors
           rfl),
         Read.eval_fixedMirror]
       have hz := mirrors c hw'
-      rw [show pointOf (s.nativeInput y m out.address).r₃ = host.cyclePoint y.after.output from
+      rw [show pointOf (s.nativeInput y m address).r₃ = host.cyclePoint y.after.output from
         RecordValueChecked.unpack _] at hz
       exact hz
   · intro digit
@@ -124,7 +136,15 @@ private theorem sampled_mirrors
     rw [point]
     exact hz
 
-private theorem carry_and {P : List F128 → Prop} (h : Read.CarriesThroughRounds P) (Q : Prop) :
+end Mirrors
+
+variable {f : PlacedHeader}
+    {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
+    (d : f.Sheets)
+
+/-- **A fixed assertion rides along a round carry.** If `P` carries through the read rounds,
+so does `P` together with any fixed proposition `Q`. -/
+theorem carries_and_fixed {P : List F128 → Prop} (h : Read.CarriesThroughRounds P) (Q : Prop) :
     Read.CarriesThroughRounds (fun xs => P xs ∧ Q) := by
   constructor
   · exact fun xs ok r => ⟨h.keep xs ok.1 r, ok.2⟩
@@ -187,7 +207,7 @@ private theorem memory_checks
     Configured.MirrorCarry (s.trace d) x t (List.ofFn (Fin.append r.aRam r.r₄)) ∧ fixed
   have first := EpochReadChecked.checked_restriction (readConfig s.native) (Original.bundle f)
     s.trace (readPlan g) hooks reads.toInput target d
-    (carry_and (Configured.mirror_carry (s.trace d) x t) fixed)
+    (carries_and_fixed (Configured.mirror_carry (s.trace d) x t) fixed)
   refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun u _ => atRead u) (err := readCost)
@@ -210,7 +230,8 @@ private theorem memory_checks
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)
   rintro ⟨before, packet⟩
-  exact ⟨sampled_mirrors s z d m before packet,
+  obtain ⟨out, _, evidence, _⟩ := packet.2
+  exact ⟨sampled_router_mirrors s z d m (Original.binary f a d) before out.address evidence,
     Configured.BaseResiduals.bytecode (x := s.bytecode z m) (b := s.trace d) before.1⟩
 
 end Memory
@@ -221,7 +242,15 @@ open Router.Cycles hiding configuredProtocolSpec configuredRoundError
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 
 set_option maxHeartbeats 1000000 in
-private theorem cycle_check {o : ConfiguredOracles a} {v : Reduce.Cycles.TableView a o.bundle}
+/-- **The cycle batch evaluates a restricted polynomial.** Take a polynomial of degree at most
+two in each variable. If its restriction to the input slot point is nonzero, the cycle batch
+rejects, except with its own round error. Otherwise the polynomial vanishes at the output
+slot and cycle points.
+
+The link proof attaches the restriction to the cycle rounds. The later key and weight draws
+keep the claim.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
+theorem cycle_batch_restricts {o : ConfiguredOracles a} {v : Reduce.Cycles.TableView a o.bundle}
     {p : Placement v} {host : JoinHost a o} (s : CycleSource host p)
     (stmt : host.Statement) (d : o.bundle.Data) (loss : ℕ)
     (q : MvPolynomial (Fin 17 ⊕ Fin a.logT) F128) (deg : ∀ i, q.degreeOf i ≤ 2) :
@@ -280,7 +309,7 @@ private theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Resul
   let _ : Choreo.HasUniformChallenges (MemoryCarry.moves p).spec :=
     ⟨(MemoryCarry.moves p).uniform⟩
   let rest := withoutInteger p.source p.absent (Original.access i.frame (reader i).admitted)
-  have first := cycle_check p.source stmt d
+  have first := cycle_batch_restricts p.source stmt d
     (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups) q deg
   refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
     (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p)
@@ -399,7 +428,15 @@ end Router
 
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 
-private theorem batch_polynomial (n : Bytecode.NativeConfiguration a) (b : BitTable a) :
+/-- **One fixed polynomial tests the chunks, the entry PC and the final row.** The polynomial
+has degree at most two in each variable. If it is zero, the chunks are one-hot, the entry PC
+is right and the final row halts. It vanishes at every point where the router mirrors, the
+halt check and the entry residual all hold.
+
+A failed one-hot check gives a nonzero mirror residual. A failed halt check gives the constant
+one. Otherwise the entry residual is a polynomial of the low slot coordinates.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
+theorem chunk_entry_polynomial (n : Bytecode.NativeConfiguration a) (b : BitTable a) :
     ∃ q : MvPolynomial (Fin 17 ⊕ Fin a.logT) F128, (∀ j, q.degreeOf j ≤ 2) ∧
       (q = 0 → Protocol.ChunksOneHot a.widths (fieldTable b) ∧
         Protocol.EntryPc a.widths (fieldTable b) n.pub ∧
@@ -430,7 +467,9 @@ private theorem batch_polynomial (n : Bytecode.NativeConfiguration a) (b : BitTa
   rw [proj, zero, map_zero] at h
   exact h.symm
 
-private theorem reindex_batches (n : Bytecode.NativeConfiguration a)
+/-- **The batch facts move along equal dimensions.** The one-hot, entry and halt facts on an
+admitted trace hold on the same cells indexed by equal dimensions and equal public rows. -/
+theorem reindex_batch_facts (n : Bytecode.NativeConfiguration a)
     {t : ℕ} {w : Protocol.Layout.ChunkWidths}
     {P : Protocol.Tables.PublicRows (Protocol.Tables.logKRam w) (Protocol.Tables.logKBytecode w)}
     (time : t = a.logT) (widths : w = a.widths) (rows : HEq n.pub P)
@@ -451,7 +490,7 @@ private theorem checked_batches {s : Shape} (off : s.placement.integer = none) (
     (empty : NoCrossingCapacity s) (i : Instance s) (d : (Bundle s).Data) :
     LocalChecked off aux i d (ChunksHold i d.2 ∧ BytecodeHolds i d.2) := by
   let r := reader i
-  obtain ⟨q, deg, recover, vanish⟩ := batch_polynomial r.program ((ResumeCycles.oracles i).trace d.2)
+  obtain ⟨q, deg, recover, vanish⟩ := chunk_entry_polynomial r.program ((ResumeCycles.oracles i).trace d.2)
   refine LocalChecked.mono off aux i d (A := q = 0) ?_
     (localChecked_of_exchange off aux i d (fun _ _ =>
       exchange_check off aux i (RunSlots.routeAt i d.2) d.2 q deg vanish empty _))
@@ -459,7 +498,7 @@ private theorem checked_batches {s : Shape} (off : s.placement.integer = none) (
   have rows : HEq r.program.pub (SheetExtraction.selectedRows i) :=
     r.pub.trans (cast_heq (congrArg₂ Protocol.Tables.PublicRows i.selectedLayout.2.2.1.symm
       i.selectedLayout.2.2.2.symm) i.base.pub).symm
-  obtain ⟨hot, entry, halt⟩ := reindex_batches r.program r.time r.widths rows
+  obtain ⟨hot, entry, halt⟩ := reindex_batch_facts r.program r.time r.widths rows
     (d.2 ⟨0, Nat.two_pow_pos _⟩) (recover zero)
   rw [r.config, r.panic] at halt
   obtain ⟨_, k, final, valid⟩ := halt

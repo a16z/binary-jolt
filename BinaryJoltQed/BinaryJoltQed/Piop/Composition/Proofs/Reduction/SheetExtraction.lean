@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Defs.Epoch1.SheetOracle
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.Original
 import BinaryJoltQed.Piop.Ports.Proofs.Run.Selected.Indexed
 
@@ -132,47 +133,11 @@ theorem replay_of_identities (i : Instance s) (sheets : s.Sheets)
   · exact fun j => congrArg Prod.fst (congrArg (rowAt i sheets) (index j))
   · exact fun j => congrArg Prod.snd (congrArg (rowAt i sheets) (index j))
 
-/-- The oracle interface depends only on the shape, including the growth sheets.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
-@[reducible] def sheetInterface (s : Shape) : OracleInterface s.Sheets where
-  Query := (Fin 8 → F128) × (Fin s.logT → F128) × (Fin s.placement.logSheets → F128)
-  spec := ((Fin 8 → F128) × (Fin s.logT → F128) ×
-    (Fin s.placement.logSheets → F128)) →ₒ F128
-  answer sheets query :=
-    multilinearAt query.2.2 fun sheet => multilinearAt query.2.1 fun cycle =>
-      multilinearAt query.1 fun column => Integer.Records.boolField (sheets sheet cycle column)
-
 /-- Every admitted instance of this shape uses the original oracle without a cast. -/
 theorem sheetInterface_eq (i : Instance s) :
     sheetInterface s = Original.witnessInterface i.frame := rfl
 
-/-- The remaining verifier receives the empty input bundle paired with the new oracle. -/
-abbrev Remaining (s : Shape) (rest : OracleProtocolSpec) :=
-  Choreo.OracleScript (Instance s) (.sum .empty (OracleBundle.of s.Sheets (sheetInterface s)))
-    Unit .empty rest Unit Unit
-
-/-- Place the original oracle before all draws and any auxiliary commitments. -/
-def withSheetsSpec (s : Shape) (rest : OracleProtocolSpec) : OracleProtocolSpec :=
-  OracleProtocolSpec.oracle s.Sheets (sheetInterface s) rest
-
-instance withSheetsUniform (s : Shape) (rest : OracleProtocolSpec)
-    [u : Choreo.HasUniformChallenges rest] :
-    Choreo.HasUniformChallenges (withSheetsSpec s rest) :=
-  ⟨.oracle _ _ u.uniform⟩
-
 variable {rest : OracleProtocolSpec}
-
-/-- Send all sheets as the first message, then execute the supplied script.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def withSheets (remaining : Remaining s rest) :
-    Choreo.OracleScript (Instance s) .empty Unit .empty (withSheetsSpec s rest) s.Sheets Unit :=
-  fun i => (Choreo.attachWitness (In := .empty) (sheetInterface s) i).bind remaining
-
-/-- No challenge occurs in the first message. Each later node keeps its local price. -/
-def withSheetsError (s : Shape) (price : ChallengeNode oracleRoles rest → ENNReal) :
-    ChallengeNode oracleRoles (withSheetsSpec s rest) → ENNReal :=
-  let first := OracleProtocolSpec.oracle s.Sheets (sheetInterface s) OracleProtocolSpec.done
-  combineDraw (m := fun _ => ENNReal) oracleRoles first (fun _ => rest) 0 (fun _ => price)
 
 /-- Embedding a challenge after the sheet message preserves its exact price. -/
 theorem withSheetsError_tail (s : Shape) (price : ChallengeNode oracleRoles rest → ENNReal)

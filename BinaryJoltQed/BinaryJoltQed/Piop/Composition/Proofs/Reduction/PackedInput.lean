@@ -52,10 +52,10 @@ theorem seedExists (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic) :
   · rw [same]
     exact ⟨(sheets, fun _ => false)⟩
 
-/-- A single choice of placement, arithmetic and host for this public input
-and supplied pointer. Registration retains the pointer for every coverage
-result. Its agreement with the live ranks is a separate property. -/
-structure Input (i : Instance s) (π : ℕ → ℕ) where
+/-- A single choice of placement, arithmetic and host for this public input.
+No M pointer enters the choice. The verifier receives the pointer separately,
+and the same choice serves every pointer. -/
+structure Input (i : Instance s) where
   u : FrontPacking
   v : u.ReaderValid
   a : u.Arithmetic
@@ -80,31 +80,32 @@ structure Input (i : Instance s) (π : ℕ → ℕ) where
   projection : ∀ w, (u.front v a).projection.f (read w) =
     (packedPlan u.packing).witnessBits (read w)
   host : u.Host v a (SparseReport.selected u v a).queries
-  selected : FrontPacking.Selected i π host
+  selected : FrontPacking.Selected i host
   seed : (SparseReport.selected u v a).bundle.Data
 
 /-- Admission and capacity suffice for both the decoder and its selected host.
 No record has to be live.
 `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::with_arithmetic` -/
-theorem existsInput (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
-    (π : ℕ → ℕ) : Nonempty (Input i π) := by
+theorem existsInput (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM) :
+    Nonempty (Input i) := by
   obtain ⟨u, v, a, frame, pub, plan, layout, registration, records, words, geometry,
     capacities, counts, reservation, physical, rectangles, _, sparse, uses, _, read, laws⟩ :=
     PackingAdapter.selectedPacking i pos
   obtain ⟨host, selected⟩ := u.selectedHost v a i frame pub
-    (SparseReport.selected u v a).queries (selectedBranch u v a) π
+    (SparseReport.selected u v a).queries (selectedBranch u v a)
   obtain ⟨seed⟩ := seedExists u v a
   exact ⟨⟨u, v, a, frame, pub, plan, layout, registration, records, words, geometry,
     capacities, counts, reservation, physical, rectangles, sparse, uses, read,
     fun w => (laws w).1, fun w => (laws w).2, host, selected, seed⟩⟩
 
-/-- Fix all dependent choices together before receiving any prover message. -/
-def input (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
-    (π : ℕ → ℕ) : Input i π :=
-  Classical.choice (existsInput i pos π)
+/-- Fix all dependent choices together before receiving any prover message.
+The choice reads the public instance alone. -/
+def input (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM) :
+    Input i :=
+  Classical.choice (existsInput i pos)
 
-variable {i : Instance s} {π : ℕ → ℕ}
+variable {i : Instance s}
 
 /-- Both query interfaces interpolate columns, cycles and sheets in that order.
 The public trace and sheet exponents are the only indices of the interface. -/
@@ -119,7 +120,7 @@ private theorem sameBundle (s : Shape) (p : RecordPlacement)
   rfl
 
 /-- The stage reads the entire original commitment, including all growth sheets. -/
-theorem Input.bundle_eq (k : Input i π) :
+theorem Input.bundle_eq (k : Input i) :
     OracleBundle.of s.Sheets (SheetExtraction.sheetInterface s) =
       (k.u.front k.v k.a).stage.bundle :=
   sameBundle s k.u.packing.placement
@@ -137,24 +138,24 @@ private theorem retarget_data {A B C : OracleBundle} (eq : B = C) (q : OracleMap
 
 /-- Transport the original query implementation along the bundle equality.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def Input.toStage (k : Input i π) :
+def Input.toStage (k : Input i) :
     OracleMap (Bundle s) (k.u.front k.v k.a).stage.bundle :=
   retarget k.bundle_eq (Commitment.original s)
 
 /-- The transported oracle uses precisely the supplied first message. -/
-theorem firstSheets (k : Input i π) (d : (Bundle s).Data) :
+theorem firstSheets (k : Input i) (d : (Bundle s).Data) :
     k.toStage.f d = k.read d.2 :=
   eq_of_heq ((retarget_data k.bundle_eq (Commitment.original s) d).trans (k.original d.2).symm)
 
 /-- The stage projects the physical M vector of these sheets on every input. -/
-theorem firstProjection (k : Input i π) (d : (Bundle s).Data) :
+theorem firstProjection (k : Input i) (d : (Bundle s).Data) :
     (k.u.front k.v k.a).projection.f (k.toStage.f d) =
       (packedPlan k.u.packing).witnessBits (k.read d.2) :=
   (congrArg (k.u.front k.v k.a).projection.f (firstSheets k d)).trans (k.projection d.2)
 
 /-- Changing the input oracle preserves the entire reserved play, including
 failed checks. The supplied route and pointer are fixed on both sides. -/
-theorem mapped_eval (k : Input i π) (route : Straddle.Family → ℕ → ℕ)
+theorem mapped_eval (k : Input i) (π : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ)
     (d : (Bundle s).Data) (tr : OracleTranscript (SparseReport.moves k.host).spec) :
     ((SparseReport.run k.host π route k.seed).mapBundle
       (c' := .base (Bundle s)) k.toStage).eval d tr =

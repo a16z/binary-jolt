@@ -24,7 +24,7 @@ open Commitment (Bundle Committed)
 open CrossingRegistration
 open UnreservedVerifier (Route zeroRoute)
 open private Branch Branch.wire Branch.draws Branch.scripts branch_off from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.VerifierAttachment
+  BinaryJoltQed.Piop.Composition.Defs.Epoch1.PublicVerifier
 
 variable {s : Shape} (off : s.placement.integer = none)
 
@@ -90,6 +90,8 @@ theorem defaultRun_perfectlyComplete (policy : CapacityPolicy)
       {x | Policy.Input policy x.1.1 x.2} Set.univ :=
   (run_off_perfectlyComplete_iff off (fun _ => 0) zeroRoute _ _).mpr prior
 
+/-- The default verifier has zero completeness error for every oracle and capacity policy,
+given perfect completeness of the unreserved default verifier. -/
 theorem defaultRun_complete (policy : CapacityPolicy)
     (prior : Choreo.PerfectlyComplete (UnreservedVerifier.defaultRun off)
       {x | Policy.Input policy x.1.1 x.2} Set.univ)
@@ -162,6 +164,8 @@ theorem defaultRun_complete_of_no_ranks (policy : CapacityPolicy)
   | load => exact (empty i).1
   | store => exact (empty i).2
 
+/-- With no crossing ranks, the default verifier has zero completeness error at the ladder
+policy. -/
 theorem defaultRun_complete_ladder_of_no_ranks
     (empty : ∀ i : Instance s, i.frame.ranks .load = 0 ∧ i.frame.ranks .store = 0)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
