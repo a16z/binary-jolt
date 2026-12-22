@@ -29,3 +29,5 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | [Zero-knowledge formats and admission in epoch 1](zk-formats.md) | `proposed` | ZK proof and parameter identifiers, admission, sessions, BitZ planning and clear proof compatibility | — |
 ||||||| parent of 80aaa58433a (docs(specs): propose zk-pads-and-residual)
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |
+||||||| parent of 0c9b84eef9f (docs(specs): propose zk-hidden-shape)
+| [Hidden execution shape in zero-knowledge proofs](zk-hidden-shape.md) | `proposed` | Public capacities, private activity, neutral records, halt and advice checks, and pad sizing for a single execution | — |
