@@ -1544,6 +1544,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.MirrorDigits
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Parameters
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Plan
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.PortTensor
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RouterProofs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RowDecode

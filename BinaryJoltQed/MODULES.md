@@ -1532,6 +1532,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Parameters.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Parameters.lean) | The parameter draw | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Plan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Plan.lean) | Coverage of the shared endpoint plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/PortTensor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/PortTensor.lean) | The linear part of a port endpoint | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RouterProofs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RouterProofs.lean) | Routing decoded records and counting straddles | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RowDecode.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RowDecode.lean) | Decoding a row of flags and pointers | hand-written |
