@@ -23,8 +23,8 @@ Lean definition that fixes it today. Today's Lean fixes the default version thro
 | Layouts with Xbigint classes | rejected | admitted | `crates/binary-jolt-verifier/src/bitz/front.rs:319-337,373-380`, `crates/binary-jolt-verifier/src/bitz/prepared.rs:405-415,455-466` | `MLayout` has only M blocks |
 | Constant forms of Xbigint classes in the product count | not counted | counted | `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:39-60` (`multiplications`) | `Planner.constantForms` reads M classes only |
 | Pointer of Xbigint records | none | the 64-bit record layout | `crates/binary-jolt-verifier/src/bitz/plan/mod.rs:557-575` (`pointers_from_m`), `crates/binary-jolt-verifier/src/bitz/plan/version.rs:166-173` | none |
-| Front dimensions: $E$, $D$, $\eta$, $3E$ coefficients $\lambda$, joint-draw degree, projection grind | M blocks only | M blocks and Xbigint classes: $E \ge 2$, $D \ge 512$ | `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`, `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`, `crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` | `MLayout.equationCount`, `MLayout.logBound`, `Planner.projectionBits`; the ledger's `Epoch1.FrontShape` reads them from M blocks |
-| Placement protocol label | `default/v1` | `bigint-fixture/v1` | `crates/binary-jolt-verifier/src/bitz/plan/version.rs:150-158`, `crates/binary-jolt-verifier/src/bitz/placement.rs:41-47` | not modelled |
+| Front dimensions: $E$, $D$, $\eta$, $3E$ coefficients $\lambda$, joint-draw degree, projection grind | M blocks only | M blocks and Xbigint classes: $E \ge 2$, $D \ge 512$ | `crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:205-215` (`IntegerClass::descriptor`, the bounds 513 and 512), `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`, `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`, `crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` | `MLayout.equationCount`, `MLayout.logBound`, `Planner.projectionBits`; the ledger's `Epoch1.FrontShape` reads them from M blocks |
+| Placement protocol label without an M pointer | `default/v1` | `bigint-fixture/v1` | `crates/binary-jolt-verifier/src/bitz/plan/version.rs:150-158`, `crates/binary-jolt-verifier/src/bitz/placement.rs:41-47`, `crates/binary-jolt-verifier/src/statement/integer.rs:21-26` | `BitzVersion.protocolLabel` |
 | Frontier table and cached prices | default bucket | Xbigint bucket | `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:435-441`, `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:381-395` | none: `PrimeSchedule.MatchesPlanner` minimizes over every chain |
 
 This file now fixes the budget and the row cap of both versions. The names `workBudget` and
@@ -33,7 +33,9 @@ This file now fixes the budget and the row cap of both versions. The names `work
 `PrimeSchedule.MatchesPlanner` take the version, with the default version as default argument.
 `Piop/Integer/Proofs/Version.lean` proves the reductions at the default version.
 
-The placement label is `unified-m/v1` in both versions whenever M records are live. The frontier
+The placement label is `unified-m/v1` in both versions whenever the integer placement has an M
+pointer. Rust keeps that pointer exactly when M has reserved ranks, even if every reserved rank
+is dead (`crates/binary-jolt-arith/src/integer/placement.rs:368-370`). The frontier
 tables only prune the planner's search. They follow from the budget and the score, so Lean needs
 no counterpart.
 
@@ -127,12 +129,18 @@ such a layout before the prime phase.
 def admitsXbigintClasses (version : BitzVersion) : Bool :=
   version.includesXbigint
 
-/-- **The protocol label absorbed at placement.** Live M records select the unified label in
-both versions. Otherwise each version has its own label.
+/-- **The protocol label absorbed at placement.** An M pointer in the integer placement selects
+the unified label in both versions. Otherwise each version has its own label.
+
+The flag `hasMPointer` says whether the placement has an M pointer. Rust keeps that pointer
+exactly when M has reserved ranks. So the flag can be true when no M record is live: a positive
+live count is not the test.
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::protocol`,
-`crates/binary-jolt-verifier/src/bitz/placement.rs::placement_transcript` -/
-def protocolLabel (version : BitzVersion) (liveM : Bool) : String :=
-  if liveM then "binary-jolt/bitz-integer/unified-m/v1"
+`crates/binary-jolt-verifier/src/bitz/placement.rs::commit_preamble`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::has_integer_records`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::pointer` -/
+def protocolLabel (version : BitzVersion) (hasMPointer : Bool) : String :=
+  if hasMPointer then "binary-jolt/bitz-integer/unified-m/v1"
   else match version with
     | .default => "binary-jolt/bitz-integer/default/v1"
     | .xbigint => "binary-jolt/bitz-integer/bigint-fixture/v1"

@@ -58,9 +58,11 @@ theorem select_unregistered (xbigint : Bool) : select false xbigint = .default :
 /-- Rust runs the Xbigint version when Xbigint is registered and configured. -/
 theorem select_xbigint : select true true = .xbigint := rfl
 
-/-- **Live M records fix the placement label** in both versions.
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::protocol` -/
-theorem protocolLabel_liveM (version : BitzVersion) :
+/-- **An M pointer fixes the placement label** in both versions. The pointer is present when M
+has reserved ranks, even if none of them is live.
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::protocol`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::has_integer_records` -/
+theorem protocolLabel_hasMPointer (version : BitzVersion) :
     version.protocolLabel true = "binary-jolt/bitz-integer/unified-m/v1" := rfl
 
 /-- **One occupied `MULMOD` class and no M blocks**, as Rust prices it: two equation slots, the

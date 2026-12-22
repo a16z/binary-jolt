@@ -24,7 +24,6 @@ classes can use it too.
 namespace BinaryJoltQed.Piop.Integer.Records
 
 open scoped BigOperators
-open private low_bits_sum interval_sum from BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Forms
 
 /-- **The views read back from bits.** View `v` starts at logical bit `offset v` and has
 `width v` bits. Its value is the number whose bit $i$ is logical bit `offset v + i`, for $i$
@@ -52,7 +51,7 @@ private theorem slice_expand (offset width : ℕ → ℕ) (total : ℕ) (bits : 
       c * ↑(decodeViewsAt offset width bits v / 2 ^ lo % 2 ^ len) := by
   have hend' : offset v + lo + len ≤ total := by omega
   simp only [ite_mul, zero_mul]
-  rw [interval_sum _ _ _ hend', ← low_bits_sum, Finset.mul_sum]
+  rw [sum_range_ite_interval _ _ _ hend', ← sum_two_pow_mul_testBit, Finset.mul_sum]
   apply Finset.sum_congr rfl
   intro j hj
   have below : j + lo < width v := by

@@ -41,8 +41,9 @@ open Integer.Records.LinearForm (eval_eq_sum eval_map_terms eval_add eval_sub ev
 
 /-! ## Evaluating forms -/
 
-/-- The constant one has value one. -/
-private theorem eval_oneForm (v : ℕ → ℕ) : oneForm.eval v = 1 := by
+/-- **The constant form one has value one** on any view values.
+`crates/binary-jolt-arith/src/integer/form.rs::LinearForm::constant` -/
+theorem eval_oneForm (v : ℕ → ℕ) : oneForm.eval v = 1 := by
   simp [oneForm, LinearForm.eval, LinearForm.constant, FormTerm.coefficient]
 
 /-- A sum of forms has the sum of their values. -/
@@ -70,8 +71,11 @@ private theorem sum_digits (n : ℕ) :
   norm_num
   omega
 
-/-- A form times a constant below $2^{256}$ has the value times the constant. -/
-private theorem eval_scaleByConstant (f : LinearForm) (n : ℕ) (v : ℕ → ℕ) :
+/-- **A form times a constant has the form's value times the constant.** The constant is cut to
+its low 256 bits, because Rust scales by its eight base-$2^{32}$ digits.
+`crates/binary-jolt-arith/src/integer/form.rs::LinearForm::scale_unit_terms`,
+`crates/binary-jolt-arith/src/integer/bigint.rs::digits` -/
+theorem eval_scaleByConstant (f : LinearForm) (n : ℕ) (v : ℕ → ℕ) :
     (scaleByConstant f n).eval v = f.eval v * ((n % 2 ^ 256 : ℕ) : ℤ) := by
   rw [scaleByConstant, eval_formSum, List.map_map, ← sum_digits n]
   push_cast [Nat.cast_list_sum, List.map_map]
@@ -108,8 +112,10 @@ private theorem sum_limbs (k : ℕ) : ∀ (n w x : ℕ), w ≤ k * n →
     · rw [min_eq_left h]
       conv_rhs => rw [show w = k + (w - k) by omega, pow_add, Nat.mod_mul]
 
-/-- A limb form reads its view cut to the width. -/
-private theorem eval_limbForm (view width : ℕ) (v : ℕ → ℕ) :
+/-- **A limb form reads its view cut to the width.** The form sums 64-bit limbs of view `view`.
+Its value is the view's value modulo $2^{\mathrm{width}}$.
+`crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::new` (`form`) -/
+theorem eval_limbForm (view width : ℕ) (v : ℕ → ℕ) :
     (limbForm view width).eval v = ((v view % 2 ^ width : ℕ) : ℤ) := by
   rw [← sum_limbs 64 ((width + 63) / 64) width (v view) (by omega), eval_eq_sum, limbForm,
     List.map_map]

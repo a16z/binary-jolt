@@ -27,11 +27,9 @@ namespace BinaryJoltQed.Piop.Integer
 
 open Records (RankOneEquation)
 open Ext.Bigint (Call Modulus)
-open Bigint (viewForm viewIndex viewWidth mainEquation guardEquation)
+open Bigint (viewForm viewIndex viewWidth mainEquation guardEquation eval_limbForm
+  eval_scaleByConstant eval_oneForm)
 open Records.LinearForm (eval_add eval_sub eval_zero)
-open private eval_limbForm eval_scaleByConstant eval_oneForm
-  from BinaryJoltQed.Piop.Bigint.Proofs.Class
-open private slot_eval from BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 
 /-- Two naturals below $2^D$ differ by less than $2^D$. -/
 private theorem nat_sub_abs_lt {x y D : ℕ} (hx : x < 2 ^ D) (hy : y < 2 ^ D) :
@@ -52,9 +50,15 @@ private theorem port_lt (call : Call) (kind : Bigint.ViewKind) (v : ℕ → ℕ)
     v (viewIndex call kind) % 2 ^ viewWidth call kind < 2 ^ 256 :=
   (view_lt call kind v).trans_eq (by rw [hk])
 
-/-- The square of $2^{256}$ is $2^{512}$. -/
-private theorem pow_256_mul : (2 : ℕ) ^ 256 * 2 ^ 256 = 2 ^ 512 :=
-  (pow_add 2 256 256).symm
+/-- The square of $2^{256}$ is $2^{512}$. The proof adds the exponents and never evaluates a
+power. -/
+private theorem pow_256_mul : (2 : ℕ) ^ 256 * 2 ^ 256 = 2 ^ 512 := by
+  rw [← pow_add, show (256 : ℕ) + 256 = 512 from rfl]
+
+/-- Twice $2^w$ is $2^{w+1}$. -/
+private theorem two_pow_add_two_pow (w : ℕ) : (2 : ℕ) ^ w + 2 ^ w = 2 ^ (w + 1) := by
+  rw [pow_succ]
+  ring
 
 /-- The `MULMOD` output $Q p + C$ is below $2^{513}$. The quotient has $513 - s$ bits, with $s$
 the bit width of $p - 1$, and $p < 2^s$ because $p$ is odd. -/
@@ -75,9 +79,8 @@ private theorem mulmod_output_lt (m : Modulus) {Q C : ℕ}
     rw [← pow_add]
     congr 1
     omega
-  have hX : 2 ^ 257 ≤ 2 ^ (513 - Nat.size (m.value - 1)) :=
-    Nat.pow_le_pow_right (by norm_num) (by omega)
-  have h256 : (2 : ℕ) ^ 256 < 2 ^ 257 := pow_lt_pow_right₀ (by norm_num) (by norm_num)
+  have hX : 2 ^ 256 < 2 ^ (513 - Nat.size (m.value - 1)) :=
+    pow_lt_pow_right₀ (by norm_num) (by omega)
   generalize 2 ^ (513 - Nat.size (m.value - 1)) = X at hQ hprod hX
   generalize 2 ^ Nat.size (m.value - 1) = P at hle heven hprod
   obtain ⟨a, rfl⟩ : ∃ a, X = a + 1 := ⟨X - 1, by omega⟩
@@ -118,7 +121,7 @@ private theorem mulmod_main_lt (m : Modulus) (v : ℕ → ℕ) :
   generalize v (viewIndex (.mulmod m) .c) % 2 ^ viewWidth (.mulmod m) .c = C at hC ⊢
   generalize v (viewIndex (.mulmod m) .quotient) % 2 ^ (513 - Nat.size (m.value - 1)) = Q at hQ ⊢
   have h := nat_sub_abs_lt (D := 513) ((Nat.mul_lt_mul'' hA hB).trans_le
-    (pow_256_mul.trans_le (Nat.pow_le_pow_right (by norm_num) (by norm_num))))
+    (pow_256_mul.trans_le (pow_le_pow_right₀ (by norm_num) (by norm_num))))
     (mulmod_output_lt m hQ hC)
   rwa [Nat.cast_mul, Nat.cast_add, Nat.cast_mul] at h
 
@@ -170,7 +173,7 @@ private theorem guard_lt (call : Call) (v : ℕ → ℕ) (hs : Bigint.slackBits 
   have hC := port_lt call .c v rfl
   have hS : v (viewIndex call .slack) % 2 ^ viewWidth call .slack < 2 ^ 256 :=
     (view_lt _ _ v).trans_le (Nat.pow_le_pow_right (by norm_num) hs)
-  have h256 : (2 : ℕ) ^ 256 + 2 ^ 256 = 2 ^ (256 + 1) := (two_mul _).symm.trans (pow_succ' 2 256).symm
+  have h256 := two_pow_add_two_pow 256
   have hout : (guardEquation call).output.eval v =
       ((v (viewIndex call .c) % 2 ^ viewWidth call .c : ℕ) : ℤ) +
         ((v (viewIndex call .slack) % 2 ^ viewWidth call .slack : ℕ) : ℤ) -
@@ -263,9 +266,9 @@ theorem residualBounded (layout : ClassLayout) (slots : layout.SlotsInBlocks) :
       simp [slotForm, hs, AffineForm.eval, CatalogueClass.formConstant_of_none he,
         CatalogueClass.bitCoefficient_of_none he, pow_pos]
     | some eqn =>
-      rw [slot_eval layout hs (CatalogueClass.formsDecode cls) he,
-        slot_eval layout hs (CatalogueClass.formsDecode cls) he,
-        slot_eval layout hs (CatalogueClass.formsDecode cls) he]
+      rw [slotForm_eval_decodedViews layout hs (CatalogueClass.formsDecode cls) he,
+        slotForm_eval_decodedViews layout hs (CatalogueClass.formsDecode cls) he,
+        slotForm_eval_decodedViews layout hs (CatalogueClass.formsDecode cls) he]
       simp only [RankOneEquation.side]
       exact (CatalogueClass.residual_lt cls _ (List.mem_of_getElem? he)).trans_le
         (pow_le_pow_right₀ (by norm_num) (defectBits_le_foldr (slots slot cls hs)))

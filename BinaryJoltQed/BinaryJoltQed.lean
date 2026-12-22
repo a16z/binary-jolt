@@ -1108,6 +1108,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
 import BinaryJoltQed.Piop.Integer.Proofs.Catalogue
 import BinaryJoltQed.Piop.Integer.Proofs.Composition

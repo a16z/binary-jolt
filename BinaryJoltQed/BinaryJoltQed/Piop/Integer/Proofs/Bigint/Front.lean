@@ -12,8 +12,18 @@ layout. This file proves three things about it.
 
 * At the default version it is today's M check: an M layout gives the same integer system.
 * Its dimensions are the version's: $E$, $D$, the joint draw and the $\lambda$ count.
-* It is sound and complete. If it accepts, every used slot's class equations hold on the slot's
-  decoded bits, except with the front's error. Honest records pass, Xbigint records included.
+* It is sound: round by round, it reduces the integer equations of the layout to a true bit
+  query, with the error `bitzFrontRoundError`. The premise is the residual bound, and a fixed
+  prime must be at least $2^D$.
+* The integer equations are every used slot's class equations on its decoded bits
+  (`integerEquationsHold_iff`). This needs every slot's class among the blocks (`SlotsInBlocks`)
+  and every block's forms to decode (`FormsDecode`).
+* It is complete: bits on which every used slot's class equations hold reach a true bit query,
+  except with the sampler's abort probability `primeAbortProbability`.
+* Rust's Xbigint records, encoded or padding, satisfy their class equations on their view values.
+  `Piop/Integer/Proofs/Bigint/RecordBits.lean` shows that a slot's projected bits decode to those
+  view values when they are the record's logical bits. That the honest bit vector carries each
+  record at its slot's positions is not proved here: it is the premise `hbits` there.
 
 ## Main statements
 
@@ -22,6 +32,7 @@ layout. This file proves three things about it.
   `ClassLayout.jointCharge_eq_jointDrawDegree`, `ClassLayout.jointDrawCount_eq`,
   `ClassLayout.lambdaCount_eq`: the dimensions.
 * `ClassLayout.integerEquationsHold_iff`: the integer language is every slot's class equations.
+* `ClassLayout.slotForm_eval_decodedViews`: a placed form is its class form on decoded views.
 * `ClassLayout.classFront_round_by_round_sound`, `ClassLayout.classFront_complete`.
 * `classFrontError_default`: the M value of the error.
 * `CatalogueClass.formsDecode_m`: every M class reads its forms on decoded bits.
@@ -288,9 +299,13 @@ private theorem sample_bit (slot bit : ℕ) (bits : Fin (2 ^ layout.logBits) →
     · have ne (p : Fin (2 ^ layout.logBits)) : n ≠ p.val := by omega
       simp [hn, ne]
 
-/-- On a used slot whose class reads its forms, the placed form is the class form on the
-slot's decoded bits. -/
-private theorem slot_eval {slot equation : ℕ} {cls : CatalogueClass}
+/-- **A placed form is its class form on the slot's decoded views.** Take a used slot whose class
+reads its forms on decoded bits. The slot's form of an equation side, evaluated on the bits,
+equals the class form evaluated on the views decoded from the slot's projected bits.
+
+The premise `decodes` is what turns bit coefficients back into views.
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout` -/
+theorem slotForm_eval_decodedViews {slot equation : ℕ} {cls : CatalogueClass}
     (hs : layout.slotClass slot = some cls) (decodes : cls.FormsDecode) {eqn : RankOneEquation}
     (he : cls.equations[equation]? = some eqn) (bits : Fin (2 ^ layout.logBits) → Bool)
     (side : FormSide) :
@@ -349,9 +364,9 @@ theorem integerEquationsHold_iff (hBound : layout.ResidualBounded) (slots : layo
     have h : (layout.slotForm e .left slot).eval bits * (layout.slotForm e .right slot).eval bits -
         (layout.slotForm e .output slot).eval bits = 0 := holds ⟨e, lt⟩ slot
     rw [sub_eq_zero] at h
-    rw [slot_eval layout hs (decodes cls (slots slot cls hs)) he,
-      slot_eval layout hs (decodes cls (slots slot cls hs)) he,
-      slot_eval layout hs (decodes cls (slots slot cls hs)) he] at h
+    rw [slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he,
+      slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he,
+      slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he] at h
     exact h
   · intro checks e slot
     cases hs : layout.slotClass slot.val with
@@ -363,9 +378,9 @@ theorem integerEquationsHold_iff (hBound : layout.ResidualBounded) (slots : layo
       | some eqn =>
         show (layout.slotForm e .left slot).eval bits * (layout.slotForm e .right slot).eval bits -
           (layout.slotForm e .output slot).eval bits = 0
-        rw [sub_eq_zero, slot_eval layout hs (decodes cls (slots slot cls hs)) he,
-          slot_eval layout hs (decodes cls (slots slot cls hs)) he,
-          slot_eval layout hs (decodes cls (slots slot cls hs)) he]
+        rw [sub_eq_zero, slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he,
+          slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he,
+          slotForm_eval_decodedViews layout hs (decodes cls (slots slot cls hs)) he]
         exact checks slot cls hs eqn (List.mem_of_getElem? he)
 
 /-! ### Soundness and completeness -/
@@ -396,9 +411,10 @@ theorem classFront_round_by_round_sound (version : BitzVersion) (admits : layout
 
 /-- **Completeness of the check over catalogue classes.** Take bits on which every used slot's
 class equations hold on its decoded bits. The equations of the layout then hold, and the honest
-run is accepted with a true bit query except with the sampler's abort probability. For Xbigint
-slots, `bigint_equationsHoldOn_encode` and `bigint_equationsHoldOn_dummy` give the class equations
-of Rust's records. The premises are those of `integerEquationsHold_iff`.
+run is accepted with a true bit query except with the sampler's abort probability. For an
+Xbigint slot whose projected bits are an encoded or padding record's logical bits,
+`ClassLayout.equationsHoldOn_projectBit_encode` and `ClassLayout.equationsHoldOn_projectBit_dummy`
+give the premise `honest`. The other premises are those of `integerEquationsHold_iff`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem classFront_complete (hBound : layout.ResidualBounded) (slots : layout.SlotsInBlocks)
     (decodes : ∀ cls ∈ layout.blocks, cls.FormsDecode) (source : PrimeSource)
