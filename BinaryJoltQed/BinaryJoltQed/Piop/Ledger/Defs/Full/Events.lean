@@ -324,10 +324,25 @@ def Row.charge (row : Row) : Charge :=
 /-- The node of a row. -/
 def Row.nodes (row : Row) : List Node := [⟨.draw row.site, row.charge⟩]
 
-/-- The nodes of a window, one per round priced at its degree. -/
+/-- **The loss that round `index` of `window` carries beyond its degree.** It is 1 on the last
+round of each Keccak slot window, and 0 elsewhere.
+
+That round draws the segment selector $s$ of a boundary opening: coordinate 5 of the slot point.
+The split check fixes the opening's input target only when $s \ne 1$. The event $s = 1$ has
+probability $1/|\mathbb{F}|$ over the round's uniform challenge. One more unit of loss charges it.
+
+The nonce stays at the round's degree. Rust's grinding table prices these rounds at degree 2.
+`crates/binary-jolt-keccak/src/schedule.rs:75`, `challenge_policy` -/
+def Window.selectorLoss (window : Window) (index : ℕ) : ℕ :=
+  match window.stage with
+  | .keccakMiddle | .keccakInputs => if index + 1 = window.degrees.length then 1 else 0
+  | _ => 0
+
+/-- The nodes of a window, one per round. A round is priced at its degree plus its selector loss
+(`Window.selectorLoss`). -/
 def Window.nodes (window : Window) : List Node :=
   window.degrees.zipIdx.map fun (degree, index) =>
-    ⟨.round window.stage index, .base (.binary degree)⟩
+    ⟨.round window.stage index, .base (.binary (degree + window.selectorLoss index))⟩
 
 /-- **The ledger nodes of one entry.** An epoch-1 entry keeps its own nodes. -/
 def Event.nodes : Event → List Node
@@ -463,7 +478,8 @@ def keccakProductEvents (layer : ℕ) (shared : Bool) : List Event :=
 def keccakBetaEvents (layer : ℕ) : List Event := [.row ⟨.keccakBeta layer, 1, 2, .field⟩]
 
 /-- The GKR tail. The middle slot rounds end in the middle word and its check. The input pack and
-slot rounds end in the slices and their check. The slice vector follows at loss 6.
+slot rounds end in the slices and their check. The slice vector follows at loss 6. The last
+round of each slot window also charges its segment selector (`Window.selectorLoss`).
 `crates/binary-jolt-keccak-gkr/src/verify.rs::VerificationClaim::verify_tail` -/
 def keccakTailEvents : List Event :=
   sumcheck ⟨.keccakMiddle, List.replicate keccakSlotLog 2⟩ ++

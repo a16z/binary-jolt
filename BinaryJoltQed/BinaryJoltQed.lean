@@ -1256,6 +1256,7 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Reduction
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Tail
 import BinaryJoltQed.Piop.Keccak.ArkLib.Statements
+import BinaryJoltQed.Piop.Keccak.ArkLib.VerifierAgreement
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Alone
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.ErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Member
@@ -1282,6 +1283,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.Batch
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BatchOrder
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BoundaryAffine
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.CheckpointOpenings
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.CheckpointSpans
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Endpoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.ExtensionFactor
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.FlaggedIncrements
@@ -1291,6 +1293,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.LaneRegroup
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.MergedWeights
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeTail
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.OccupiedShape
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram

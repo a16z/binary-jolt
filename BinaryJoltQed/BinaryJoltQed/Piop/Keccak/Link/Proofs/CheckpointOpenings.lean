@@ -40,6 +40,17 @@ open Ledger.Full (KeccakShape)
 open Verifier.Transcript (F128)
 open Rv64i (Word)
 open Piop.Keccak (States eqAt bitValue position)
+open BinaryJoltQed.Full.Epoch1 (RecordEntries)
+
+variable {entries : RecordEntries}
+
+/-- **The admitted capacity of corner `c`**, read through its records: the capacity of the
+partition's record entry in the header (`cornerCapacity`).
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:83`,
+`RetainedInput::capacity` -/
+abbrev CornerRecords.capacity {keccak : KeccakShape} (_g : CornerRecords keccak entries)
+    (c : Fin keccak.partitions.length) : ℕ :=
+  cornerCapacity keccak entries c
 
 /-! ## The claims and the layout -/
 
@@ -47,7 +58,7 @@ open Piop.Keccak (States eqAt bitValue position)
 committed checkpoint of the record. From the capacity on it is the dead record's checkpoint, as
 the GKR pads with the dead state.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
-def CornerRecords.checkpointWord {keccak : KeccakShape} (g : CornerRecords keccak)
+def CornerRecords.checkpointWord {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (j : ℕ) (l : Fin 25) : Word :=
   if j < g.capacity c then (g.records c j).s12[l.val]'(by omega)
   else Ports.deadCheckpoint[l.val]'(by omega)
@@ -60,7 +71,8 @@ Why it is a premise: no verifier check compares the GKR's states with the commit
 The split check and the checkpoint claims together tie the opening to this layout. It is the
 layout of Rust's GKR witness.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
-def CheckpointLayout {keccak : KeccakShape} (g : CornerRecords keccak) (start : States) : Prop :=
+def CheckpointLayout {keccak : KeccakShape} (g : CornerRecords keccak entries) (start : States) :
+    Prop :=
   ∀ (c : Fin keccak.partitions.length) (j : ℕ), j < 2 ^ keccak.low → ∀ (l : Fin 25) (z : Fin 64),
     (bitValue (start (j + 2 ^ keccak.low * c.val) 1 (position l z)) : F128) =
       bitOf (g.checkpointWord c j l) z.val
@@ -82,7 +94,7 @@ def cornerRecordPoint {keccak : KeccakShape} (o : OpeningPoint keccak)
 \, C(j)$. Here $B$ is the capacity, $\rho$ the record point and $C(j)$ the value of record `j`'s
 committed checkpoint. Only committed cells enter it. Rust reads it span by span.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
-def CornerRecords.checkpointRead {keccak : KeccakShape} (g : CornerRecords keccak)
+def CornerRecords.checkpointRead {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) : F128 :=
   ∑ j ∈ Finset.range (g.capacity c), eqIndex (cornerRecordPoint o c) j *
     checkpointRowValue o.lane o.bit fun l => (g.records c j).s12[l.val]'(by omega)
@@ -91,7 +103,7 @@ def CornerRecords.checkpointRead {keccak : KeccakShape} (g : CornerRecords kecca
 of the records past the capacity $B$ in the corner's cube of exponent $k$.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`,
 `RecordPieces::suffix_mass` -/
-def CornerRecords.suffixMass {keccak : KeccakShape} (g : CornerRecords keccak)
+def CornerRecords.suffixMass {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) : F128 :=
   ∑ j ∈ Finset.Ico (g.capacity c) (2 ^ cornerLog keccak c), eqIndex (cornerRecordPoint o c) j
 
@@ -100,7 +112,7 @@ is its checkpoint value plus the suffix mass times the dead record's padding.
 
 Why it is a premise: Rust hands these claims to the opening stage, which certifies them.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:326`, `Routing::checkpoint_claim` -/
-def CheckpointClaimsHold {keccak : KeccakShape} (g : CornerRecords keccak)
+def CheckpointClaimsHold {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak) : Prop :=
   ∀ c, g.checkpointRead (openingPointOf keccak point) c =
     targets.checkpoints c + g.suffixMass (openingPointOf keccak point) c *
@@ -269,8 +281,8 @@ The equality factors of the cube sum to one. In characteristic two, one minus a 
 it. Rust sums the mass below the capacity span by span.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`,
 `RecordPieces::suffix_mass` -/
-theorem CornerRecords.suffixMass_eq_one_add {keccak : KeccakShape} (g : CornerRecords keccak)
-    (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) :
+theorem CornerRecords.suffixMass_eq_one_add {keccak : KeccakShape}
+    (g : CornerRecords keccak entries) (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) :
     g.suffixMass o c = 1 + ∑ j ∈ Finset.range (g.capacity c), eqIndex (cornerRecordPoint o c) j := by
   have total := sum_eqIndex (cornerRecordPoint o c)
   rw [← Finset.sum_range_add_sum_Ico _ (g.capacity_le c)] at total
@@ -281,8 +293,8 @@ theorem CornerRecords.suffixMass_eq_one_add {keccak : KeccakShape} (g : CornerRe
 low equality factors over all $2^\ell$ low indices, give the corner's term of the checkpoint
 side: the extension factor times the checkpoint value, plus one plus that factor times the
 padding. The premise is corner `c`'s checkpoint claim. -/
-theorem cornerSum_eq {keccak : KeccakShape} (g : CornerRecords keccak) (o : OpeningPoint keccak)
-    (c : Fin keccak.partitions.length) (value : F128)
+theorem cornerSum_eq {keccak : KeccakShape} (g : CornerRecords keccak entries)
+    (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) (value : F128)
     (claim : g.checkpointRead o c = value + g.suffixMass o c * checkpointPadding o.lane o.bit) :
     ∑ j ∈ Finset.range (2 ^ keccak.low),
         eqIndex o.low j * checkpointRowValue o.lane o.bit (g.checkpointWord c j) =
@@ -347,7 +359,7 @@ Why each premise: `nonempty` holds because Rust builds the Keccak routing only f
 partition. `layout` is the layout of the GKR witness, which no check compares with the columns.
 `claims` holds because the opening stage certifies Rust's checkpoint claims.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:420`, `Routing::finish` -/
-theorem checkpointSideOpened_of_claims {keccak : KeccakShape} (g : CornerRecords keccak)
+theorem checkpointSideOpened_of_claims {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (start : States) (nonempty : keccak.partitions ≠ []) (layout : CheckpointLayout g start)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak)
     (claims : CheckpointClaimsHold g point targets) :
@@ -381,7 +393,7 @@ theorem checkpointSideOpened_of_claims {keccak : KeccakShape} (g : CornerRecords
 `CheckedCheckpoints` from Rust's checkpoint claims at the middle and input openings. -/
 theorem checkedCheckpoints_of_claims {keccak : KeccakShape}
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
-    (g : CornerRecords keccak) (start : States) (nonempty : keccak.partitions ≠ [])
+    (g : CornerRecords keccak entries) (start : States) (nonempty : keccak.partitions ≠ [])
     (layout : CheckpointLayout g start)
     (middle : CheckpointClaimsHold g (boundaryPoint split.middle) split.targets.middle)
     (inputs : CheckpointClaimsHold g (boundaryPoint claims.inputs) split.targets.inputs) :

@@ -16,9 +16,10 @@ point. Rust draws each coordinate of these points as one uniform element of the 
 a slot sumcheck round. The event $s = 1$ is the root of the degree-1 polynomial $s - 1$. So it
 has probability at most $1/|\mathbb{F}|$ for each opening.
 
-Which ledger row charges it: none. The ledger charges each slot round at loss 2, the error of
-its degree-2 sumcheck round (`keccakTailEvents`). The split check is `keccakFinishEvents`, an
-absorb and a check without a row. Neither covers the two selector events.
+Which ledger node charges it: the round that draws the selector. Each selector is drawn in the
+last round of its slot window. The ledger prices that round at loss 3: degree 2 for the sumcheck
+round, plus 1 for the selector event (`Ledger.Full.Window.selectorLoss`). The round's nonce stays
+at degree 2, as in Rust's grinding table, which prices the round at degree 2 only.
 
 ## Main statements
 
@@ -27,6 +28,9 @@ absorb and a check without a row. Neither covers the two selector events.
 * `inputSelector_eq`, `middleSelector_eq`: the selectors are coordinate 5 of the slot points.
 * `inputSelector_event`, `middleSelector_event`: each selector is 1 with probability at most
   $1/|\mathbb{F}|$.
+* `middleSlotWindow_nodes`, `inputSlotWindow_nodes`: the ledger prices the last round of each
+  slot window at loss 3.
+* `selectorRound_error`: loss 3 is the round's own error plus the selector event's.
 -/
 
 noncomputable section
@@ -120,7 +124,8 @@ theorem middleSelector_eq (run : NativeTail keccak params) (split : CheckedSplit
   exact append3_mid _ _ _ ⟨5, five_lt_slotLog keccak⟩ _
 
 /-- **The input selector is 1 with probability at most $1/|\mathbb{F}|$**, over the uniform
-input slot challenge. No ledger row charges this event.
+input slot challenge. The ledger charges it on the last input slot round
+(`inputSlotWindow_nodes`).
 `crates/binary-jolt-keccak-gkr/src/transcript.rs:133`, `Transcript::sumcheck_round` -/
 theorem inputSelector_event (keccak : KeccakShape) :
     uniformProb (Finset.univ : Finset (Fin (gkrShape keccak).slotLog → F128))
@@ -129,12 +134,43 @@ theorem inputSelector_event (keccak : KeccakShape) :
   uniformProb_coord_eq_one _
 
 /-- **The middle selector is 1 with probability at most $1/|\mathbb{F}|$**, over the uniform
-middle slot challenge. No ledger row charges this event.
+middle slot challenge. The ledger charges it on the last middle slot round
+(`middleSlotWindow_nodes`).
 `crates/binary-jolt-keccak-gkr/src/transcript.rs:133`, `Transcript::sumcheck_round` -/
 theorem middleSelector_event (keccak : KeccakShape) :
     uniformProb (Finset.univ : Finset (Fin (gkrShape keccak).middleRoundCount → F128))
         (fun slot => slot ⟨5, five_lt_middleRoundCount keccak⟩ = 1) ≤
       1 / (Fintype.card F128 : ℝ≥0∞) :=
   uniformProb_coord_eq_one _
+
+/-- **The ledger prices the last middle slot round at loss 3.** The first five rounds carry
+loss 2, their sumcheck degree. Round 5 draws the middle selector and carries loss 3. -/
+theorem middleSlotWindow_nodes :
+    Ledger.Full.Window.nodes ⟨.keccakMiddle, List.replicate Ledger.Full.keccakSlotLog 2⟩ =
+      (List.range 5).map (fun index => ⟨.round .keccakMiddle index, .base (.binary 2)⟩) ++
+        [⟨.round .keccakMiddle 5, .base (.binary 3)⟩] :=
+  rfl
+
+/-- **The ledger prices the last input slot round at loss 3.** The four pack rounds and the
+first five slot rounds carry loss 2, their sumcheck degree. Round 9 draws the input selector and
+carries loss 3. -/
+theorem inputSlotWindow_nodes :
+    Ledger.Full.Window.nodes ⟨.keccakInputs, List.replicate (4 + Ledger.Full.keccakSlotLog) 2⟩ =
+      (List.range 9).map (fun index => ⟨.round .keccakInputs index, .base (.binary 2)⟩) ++
+        [⟨.round .keccakInputs 9, .base (.binary 3)⟩] :=
+  rfl
+
+/-- **Loss 3 covers a slot round and its selector event.** The error at loss 3 is the error at
+loss 2, the round's degree-2 sumcheck bound, plus $1/|\mathbb{F}|$, the bound of
+`inputSelector_event` and `middleSelector_event`. -/
+theorem selectorRound_error :
+    (Ledger.Full.Charge.base (.binary 3)).error =
+      (Ledger.Full.Charge.base (.binary 2)).error + 1 / (Fintype.card F128 : ℝ≥0∞) := by
+  have card : (Fintype.card F128 : ℝ≥0∞) = Ledger.fieldSize := rfl
+  rw [card]
+  simp only [Ledger.Full.Charge.error, Ledger.Price.error, Ledger.Price.idealError,
+    Ledger.nodeError]
+  rw [ENNReal.div_add_div_same]
+  norm_num
 
 end BinaryJoltQed.Piop.Keccak.Link

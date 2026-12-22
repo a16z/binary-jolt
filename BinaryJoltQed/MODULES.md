@@ -1253,6 +1253,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/ArkLib/Sound/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Steps.lean) | Soundness of the steps of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Tail.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Tail.lean) | Round-by-round soundness of the tail of the Keccak GKR | hand-written |
 | [`Piop/Keccak/ArkLib/Statements.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Statements.lean) | Statements about the Keccak GKR oracle reduction | hand-written |
+| [`Piop/Keccak/ArkLib/VerifierAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/VerifierAgreement.lean) | The ArkLib Keccak GKR verifier against `verifyReduction` | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Alone.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Alone.lean) | The lone form of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Chains/Proofs/ErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/ErrorBound.lean) | The errors of the Keccak chain layers as explicit numbers | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Member.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Member.lean) | The member form of a Keccak GKR layer | hand-written |
@@ -1279,6 +1280,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/BatchOrder.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BatchOrder.lean) | Why the Keccak RAM endpoints are fixed before their coefficients | hand-written |
 | [`Piop/Keccak/Link/Proofs/BoundaryAffine.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BoundaryAffine.lean) | A GKR boundary opening is affine in its segment selector | hand-written |
 | [`Piop/Keccak/Link/Proofs/CheckpointOpenings.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CheckpointOpenings.lean) | The checkpoint side of a split from the corner checkpoint openings | hand-written |
+| [`Piop/Keccak/Link/Proofs/CheckpointSpans.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CheckpointSpans.lean) | A corner's checkpoint claim in Rust's span form | hand-written |
 | [`Piop/Keccak/Link/Proofs/Endpoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Endpoints.lean) | The Keccak RAM endpoint lemmas over the checked endpoints | hand-written |
 | [`Piop/Keccak/Link/Proofs/ExtensionFactor.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/ExtensionFactor.lean) | Rust's zero-extension factor never fails on a Keccak shape | hand-written |
 | [`Piop/Keccak/Link/Proofs/FlaggedIncrements.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/FlaggedIncrements.lean) | The Keccak gathers feed the port sums without the inactive-zero premise | hand-written |
@@ -1288,6 +1290,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/MergedWeights.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/MergedWeights.lean) | Rust's merged gather weights give the same residual | hand-written |
 | [`Piop/Keccak/Link/Proofs/NativeRun.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeRun.lean) | A native tail from an accepting GKR run, and the input opening's point | hand-written |
 | [`Piop/Keccak/Link/Proofs/NativeTail.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeTail.lean) | The checked openings of a successful native tail | hand-written |
+| [`Piop/Keccak/Link/Proofs/OccupiedShape.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/OccupiedShape.lean) | The Keccak shape of an admitted header has a partition | hand-written |
 | [`Piop/Keccak/Link/Proofs/OutputPoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/OutputPoints.lean) | Rust's output points are the points of `outputPointOf` | hand-written |
 | [`Piop/Keccak/Link/Proofs/PortBridge.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PortBridge.lean) | The Keccak RAM gathers and the port check | hand-written |
 | [`Piop/Keccak/Link/Proofs/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Ram.lean) | Soundness and completeness of the two Keccak RAM gathers | hand-written |
