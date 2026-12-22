@@ -37,6 +37,8 @@ particular advice, not about some advice.
 * `FullRelation`: the halting relation at the semantic instance of a statement and an oracle.
 * `honestCommitted`, `DecodeRunAgrees`: what the full verifier supplies to the
   host: the honest committed data and the agreement of the decoded run with the extractor.
+* `hostDecodeRun`: the host's decoder of a public statement, from a decoder of semantic
+  instances.
 -/
 
 noncomputable section
@@ -221,7 +223,11 @@ instance that the two make, `semanticInstance x.1 x.2`, at the committed bit tab
 typing `typing`. That is `Program.CommittedHaltingRun`.
 
 The table has one copy, in the input oracle. So no statement pairs one table with an oracle that
-holds another, and every statement constrains the witness.
+holds another.
+
+For a committed key the relation is conditional. If the table encodes no program, every witness
+satisfies it, with no execution behind it. Soundness proves this relation. Completeness instead
+starts from `HonestRun`, which names an encoded program and its halting run.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def FullRelation (typing : ∀ configuration, RecordTyping (fullSet configuration)) (s : Shape)
     (x : PublicStatement s × (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s) : Prop :=
@@ -267,11 +273,12 @@ is a run of the relation, with the extracted witness:
   advice bytes that the extractor returns. Its states witness each source's run in the
   instance's window, and at each state the decoded program lists the source's instruction.
 
-Read `decodeRun` as `HostObjects.decodeRun s` of the full verifier, with `committedBundle s` as
-the host's committed oracles. The host's field takes the statement and reads `decodeRun` at
-`HostObjects.semantic`. Add-ons read the decoded run. This premise makes it the run of the
-extracted witness, so their claims about it are claims about the relation's run. A length alone
-would not do: other states or other fetched words keep the length. -/
+Here `decodeRun` reads a semantic instance. The host's field `HostObjects.decodeRun` reads the
+public statement instead. The full verifier sets that field to `hostDecodeRun decodeRun`, with
+`committedBundle s` as the host's committed oracles. `hostDecodeRun_committed` shows that both
+read the same run on the committed data. Add-ons read the decoded run. This premise makes it the
+run of the extracted witness. So their claims about it are claims about the relation's run. A
+length alone would not do: other states or other fetched words keep the length. -/
 def DecodeRunAgrees {typing : ∀ configuration, RecordTyping (fullSet configuration)} {s : Shape}
     (replay : Replay typing s)
     (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s) : Prop :=
@@ -281,5 +288,31 @@ def DecodeRunAgrees {typing : ∀ configuration, RecordTyping (fullSet configura
       SourcesFollowed (typing s.configuration) (BinaryJoltQed.Full.fullHaltSelector s.configuration)
         x.1.frame.panic (s.headerAt x.1.frame.finalPc) x.1.frame
         (adviceBytesOf s.adviceRegion message.2) run s.index (semanticInstance x.1 x.2).program
+
+
+/-- **The host's decoder, built from a decoder of semantic instances.** The host's field
+`HostObjects.decodeRun` takes the public statement `i` and the committed data `d`. The first
+component of `d` is the input oracle's data. With `i` it gives the semantic instance
+`semanticInstance i d.1`. The host's decoder reads the semantic decoder there.
+
+So the full verifier sets `Bundle := committedBundle`, `inputData s d := d.1` and
+`decodeRun := hostDecodeRun decodeRun`. Then `HostObjects.semantic` is the instance that
+`decodeRun` reads.
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
+def hostDecodeRun {s : Shape}
+    (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s) :
+    PublicStatement s → (committedBundle s).Data → RunView s :=
+  fun i d => decodeRun (semanticInstance i d.1) d
+
+/-- **Both decoders read the same run on the committed data.** Take a statement with input
+oracle data, `x`, and a message. On the committed data `(x.2, message)`, the host's decoder at
+`x.1` is the semantic decoder at `semanticInstance x.1 x.2`. This is the run that
+`DecodeRunAgrees` speaks about. -/
+theorem hostDecodeRun_committed {s : Shape}
+    (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s)
+    (x : PublicStatement s × (programBundle s).Data) (message : WitnessMessage s) :
+    hostDecodeRun decodeRun x.1 (x.2, message) =
+      decodeRun (semanticInstance x.1 x.2) (x.2, message) :=
+  rfl
 
 end BinaryJoltQed.Piop.Composition.Full

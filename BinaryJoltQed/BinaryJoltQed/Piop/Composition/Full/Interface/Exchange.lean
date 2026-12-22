@@ -21,13 +21,18 @@ off runs the empty exchange `StageExchange.skip`.
 * `StageExchange`: the uniform draws and the steps of one exchange over a fixed protocol spec.
 * `StageExchange.skip`: the empty exchange with a fixed result.
 * `StageExchange.Skips`: an exchange is the empty one.
-* `StageExchange.Completes`: on given committed data and route, the honest prover always passes
-  and its result satisfies a condition.
+* `StageExchange.SkipsAt`: an exchange is the empty one and returns the transcript it was given.
+* `StageExchange.Completes`: on given committed data and route, the honest prover always passes,
+  the committed data is unchanged, and the result satisfies a condition.
+* `StageExchange.Reaches`: a result that some honest run of the exchange outputs.
 
 ## Main results
 
 * `StageExchange.skip_completes`: the empty exchange completes exactly when its fixed result
   satisfies the condition.
+* `StageExchange.Completes.post_of_reaches`: every result of a complete exchange satisfies the
+  condition.
+* `StageExchange.SkipsAt.reaches_eq`: an exchange that keeps the transcript outputs it.
 -/
 
 noncomputable section
@@ -77,16 +82,37 @@ def Skips {spec : OracleProtocolSpec} (e : StageExchange O R Out spec) : Prop :=
 theorem skip_skips (x : Out) : (skip x : StageExchange O R Out _).Skips :=
   ⟨x, HEq.rfl⟩
 
+/-- **The exchange is the empty one and keeps the transcript `t`.** Its fixed result pairs some
+value with `t` itself. A disabled add-on's exchange must skip this way. The next step then starts
+from the transcript that the step before it produced.
+
+The result type is a pair of a value and a transcript, as for every exchange of an add-on. -/
+def SkipsAt {X T : Type} {spec : OracleProtocolSpec} (e : StageExchange O R (X × T) spec)
+    (t : T) : Prop :=
+  ∃ x : X, HEq e (skip (O := O) (R := R) (x, t))
+
+theorem skip_skipsAt {X T : Type} (x : X) (t : T) :
+    (skip (x, t) : StageExchange O R (X × T) _).SkipsAt t :=
+  ⟨x, HEq.rfl⟩
+
+/-- An exchange that keeps the transcript is in particular the empty one. -/
+theorem SkipsAt.skips {X T : Type} {spec : OracleProtocolSpec} {e : StageExchange O R (X × T) spec}
+    {t : T} (h : e.SkipsAt t) : e.Skips :=
+  let ⟨x, hx⟩ := h
+  ⟨(x, t), hx⟩
+
 /-- **The exchange is complete on the data `d` and route `r` towards `post`.** Run the honest
 prover on the route `r` and the verifier together on `d`. Every run ends with the verifier's
-acceptance, and the verifier's result satisfies `post`.
+acceptance. The committed data at the end is still `d`, and the verifier's result satisfies
+`post`. The next exchange reads the same committed data, so the data must not change.
 
 Read `Choreo.PerfectlyComplete` as ArkLib's perfect completeness on the joint run. The input
 statement and the prover's state are `Unit`. The condition `post` lets the add-on demand an
 honest result. For example, a registered share must equal its true value. -/
 def Completes {spec : OracleProtocolSpec} (e : StageExchange O R Out spec) (d : O.Data) (r : R)
     (post : Out → Prop) : Prop :=
-  Choreo.PerfectlyComplete (fun (_ : Unit) => e.protocol r) {x | x.1.2 = d} {y | post y.1.1}
+  Choreo.PerfectlyComplete (fun (_ : Unit) => e.protocol r) {x | x.1.2 = d}
+    {y | y.1.2 = d ∧ post y.1.1}
 
 /-- **The empty exchange completes exactly when its result satisfies the condition.** It has no
 check, so its only output is its fixed result. -/
@@ -98,15 +124,44 @@ theorem skip_completes (x : Out) (d : O.Data) (r : R) (post : Out → Prop) :
     have run := h ((), d) () rfl
     change ∀ obs ∈ support ((Choreo.finish (m := .oracle) (c := .base O)
       (OracleMap.id O) (.pure x)).jointRunAux () d true),
-      obs.2.2 = some obs.2.1.1 ∧ post obs.2.1.1.1 at run
+      obs.2.2 = some obs.2.1.1 ∧ obs.2.1.1.2 = d ∧ post obs.2.1.1.1 at run
     rw [jointRunAux_finish] at run
-    exact (run _ ((mem_support_pure_iff _ _).2 rfl)).2
-  · rintro hx ⟨⟨⟩, e⟩ ⟨⟩ - obs hobs
+    exact (run _ ((mem_support_pure_iff _ _).2 rfl)).2.2
+  · rintro hx ⟨⟨⟩, e⟩ ⟨⟩ he obs hobs
     change obs ∈ support ((Choreo.finish (m := .oracle) (c := .base O)
       (OracleMap.id O) (.pure x)).jointRunAux () e true) at hobs
     rw [jointRunAux_finish, mem_support_pure_iff] at hobs
     subst hobs
-    exact ⟨rfl, hx⟩
+    exact ⟨rfl, he, hx⟩
+
+/-- **The exchange can output `x` on the data `d` and route `r`.** Some run of the honest prover on
+the route `r` and the verifier together on `d` ends with the verifier's result `x`. An honest run
+of the whole verifier can only continue from such a result. -/
+def Reaches {spec : OracleProtocolSpec} (e : StageExchange O R Out spec) (d : O.Data) (r : R)
+    (x : Out) : Prop :=
+  ∃ obs ∈ support (Choreo.jointRun (fun (_ : Unit) => e.protocol r) () d ()), obs.2.1.1.1 = x
+
+/-- **A complete exchange gives the condition on every result it can output.** -/
+theorem Completes.post_of_reaches {spec : OracleProtocolSpec} {e : StageExchange O R Out spec}
+    {d : O.Data} {r : R} {post : Out → Prop} {x : Out} (h : e.Completes d r post)
+    (hx : e.Reaches d r x) : post x := by
+  obtain ⟨obs, hobs, rfl⟩ := hx
+  exact (h ((), d) () rfl obs hobs).2.2
+
+/-- **The empty exchange outputs only its fixed result.** -/
+theorem reaches_skip {x y : Out} {d : O.Data} {r : R}
+    (h : (skip x : StageExchange O R Out _).Reaches d r y) : y = x :=
+  ((skip_completes x d r (· = x)).2 rfl).post_of_reaches h
+
+/-- **An exchange that keeps the transcript outputs that transcript.** Its spec must be the empty
+spec, as `EmptySlots` requires. -/
+theorem SkipsAt.reaches_eq {X T : Type} {spec : OracleProtocolSpec}
+    {e : StageExchange O R (X × T) spec} {t : T} (h : e.SkipsAt t) (hspec : spec = .done)
+    {d : O.Data} {r : R} {y : X × T} (hy : e.Reaches d r y) : y.2 = t := by
+  subst hspec
+  obtain ⟨x, hx⟩ := h
+  obtain rfl := eq_of_heq hx
+  rw [reaches_skip hy]
 
 end StageExchange
 

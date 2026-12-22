@@ -560,11 +560,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Decomposition.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Decomposition.lean) | One ordered decomposition of the host's stages | hand-written |
 | [`Piop/Composition/Full/Interface/Examples.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Examples.lean) | The add-on interface at work | hand-written |
 | [`Piop/Composition/Full/Interface/Exchange.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Exchange.lean) | A bounded challenge exchange of one add-on | hand-written |
+| [`Piop/Composition/Full/Interface/HonestAssembly.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestAssembly.lean) | An honest assembled run exists | hand-written |
+| [`Piop/Composition/Full/Interface/HonestRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestRun.lean) | The honest input of completeness | hand-written |
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
 | [`Piop/Composition/Full/Interface/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Pricing.lean) | Pricing the challenges of a protocol by a ledger | hand-written |
 | [`Piop/Composition/Full/Interface/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Proof.lean) | What an add-on must prove | hand-written |
 | [`Piop/Composition/Full/Interface/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Run.lean) | Which add-on answers for which step | hand-written |
+| [`Piop/Composition/Full/Interface/RunProjection.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/RunProjection.lean) | The honest view as a projection of the verifier's honest run | hand-written |
 | [`Piop/Composition/Full/Interface/SegmentAnchors.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/SegmentAnchors.lean) | The schedule's add-on tables read off the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |

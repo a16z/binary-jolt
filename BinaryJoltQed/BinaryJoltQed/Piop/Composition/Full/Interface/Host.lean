@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
+import BinaryJoltQed.Piop.Composition.Full.Interface.HonestRun
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
@@ -38,6 +39,7 @@ statement and the input oracle's data, and reads the semantic instance.
 * `FullInput`: the public statement with the input oracle's data, the input of the relation.
 * `HostObjects`: the objects of the whole verifier that add-on slots read.
 * `HostObjects.semantic`: the semantic instance of a statement and committed data.
+* `HostObjects.HonestInput`: the honest input of completeness, an encoded program's halting run.
 * `Host`: those objects with the verifier, its ledger and its honest run.
 * `Host.error`: the error of each challenge of the verifier, read from the ledger.
 * `Host.Block`: a soundness block of the verifier after the commitments.
@@ -215,10 +217,12 @@ structure Host extends HostObjects where
   `t` at position `p`, the honest run can expose `v` and continue with transcript `t'`. -/
   HonestView : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s →
     (p : HostPosition) → Transcript s → Draws s p → Transcript s → Prop
-  /-- **An honest transcript always continues.** When `w` witnesses the relation at `x`, every
-  transcript has an honest next view. -/
-  honestView_exists : ∀ s x w, Program.CommittedHaltingRun typing (semanticInstance x.1 x.2) w →
-    ∀ p t, ∃ v t', HonestView s x w p t v t'
+  /-- **An honest transcript always continues.** On an honest input every transcript has an
+  honest next view. The input is `HonestRun` at the semantic instance of `x`: for a committed key
+  it names an encoded program and its run. -/
+  honestView_exists : ∀ s x w,
+    HonestRun (Program.committedSupplement typing) (semanticInstance x.1 x.2) w →
+      ∀ p t, ∃ v t', HonestView s x w p t v t'
 
 attribute [instance] Host.wireUniform
 
@@ -249,6 +253,13 @@ abbrev Holds (s : Shape) (x : FullInput s) (w : Spec.Full.Epoch1.Witness s) : Pr
 /-- The witness of a shape. -/
 abbrev Witness (_H : HostObjects) (s : Shape) : Type := Spec.Full.Epoch1.Witness s
 
+/-- **The honest input of completeness at the relation input `x`.** It is `HonestRun` at the
+semantic instance of `x`. For a committed key it names a program the table encodes, with its
+halting run. Completeness starts from it. Soundness keeps the relation `Holds`.
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
+abbrev HonestInput (s : Shape) (x : FullInput s) (w : Spec.Full.Epoch1.Witness s) : Prop :=
+  HonestRun H.sup (semanticInstance x.1 x.2) w
+
 end HostObjects
 
 namespace Host
@@ -264,10 +275,10 @@ default route, and each challenge takes its ledger error. -/
 abbrev Block (s : Shape) : Type :=
   Full.Block (I := H.Instance s) (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
 
-/-- **An honest transcript never stops.** No true statement has a transcript without an honest
+/-- **An honest transcript never stops.** No honest input has a transcript without an honest
 next view. An empty `HonestView` would make every honest obligation vacuous. -/
 theorem not_forall_not_honestView {s : Shape} {x : H.Input s} {w : H.Witness s}
-    (hw : H.Holds s x w) (p : HostPosition) (t : H.Transcript s) :
+    (hw : H.HonestInput s x w) (p : HostPosition) (t : H.Transcript s) :
     ¬ ∀ v t', ¬ H.HonestView s x w p t v t' := fun h =>
   let ⟨v, t', hv⟩ := H.honestView_exists s x w hw p t
   h v t' hv

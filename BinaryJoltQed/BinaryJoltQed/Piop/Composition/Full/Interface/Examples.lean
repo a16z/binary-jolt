@@ -4,11 +4,13 @@ import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.BlockChain
 /-!
 # The add-on interface at work
 
-This file shows the interface on two small cases.
+This file shows the interface on three small cases.
 
 * **The add-on that adds nothing.** Its identities are its own step obligation, and it fills
   no slot. Its replay and disabled obligations are immediate, and the ledger prices its empty
   exchanges. It is the simplest value of each structure.
+* **A mixed configuration.** M, Zbc, Xbigint and Xkeccak register gathers once. The two stages
+  read them in their own orders.
 * **A list of add-ons.** Their advice terms add up, and their members, gathers, providers,
   claims, port families and ledger rows are listed one add-on after another. Their soundness
   blocks extend a chain of core blocks. When each premise follows from the claims before it,
@@ -20,6 +22,8 @@ This file shows the interface on two small cases.
 * `directSemantics`, `emptyContents`, `emptySlots`: the add-on that adds nothing.
 * `ExchangeResults`: the results of one add-on's four exchanges.
 * `combinedAdviceCount` and the `combined` lists: the contributions of a list of add-ons.
+* `mixedSlotOrder`, `mixedCycleOrder`: the gather registrations of a mixed configuration in the
+  order of each stage.
 * `EventsAssemble`: the add-ons' ledger rows are the rows the host reserves.
 * `ProvedExtension`: an add-on with its proofs.
 * `PremisesFollow`: each add-on's premise follows from the claims before it.
@@ -28,6 +32,8 @@ This file shows the interface on two small cases.
 
 * `emptyContents_empty`, `emptyContents_prices`, `honestAddonPasses_emptySlots`: the add-on that
   adds nothing fills nothing, is priced, and passes on an honest run when its identities hold.
+* `mixed_registeredGathers`, `mixed_registeredProviders`, `mixed_gathers_perm`: in the mixed
+  configuration each stage reads its own order, and no gather is read twice.
 * `combinedAdviceCount_of_disabled`: disabled add-ons add nothing to the advice sum.
 * `combinedAdviceCount_eq_coverage`: the advice sum is the sum of live-record evaluations.
 * `chain_of_premisesFollow`: the add-ons' blocks extend a chain of core blocks.
@@ -75,8 +81,7 @@ def emptyContents : SlotContents H where
   Registered _ := Unit
   beforeSlots _ _ _ t _ := .skip ((), t)
   closingDraw _ _ := none
-  gathers _ _ _ _ := []
-  cycleProviders _ _ _ _ := []
+  registrations _ _ _ _ := []
   adviceCount _ _ _ _ := 0
   portIds _ := []
   Certified _ := Unit
@@ -92,17 +97,16 @@ def emptyContents : SlotContents H where
 /-- **The add-on that adds nothing fills nothing**, at every shape. -/
 theorem emptyContents_empty (s : Shape) : EmptySlots (emptyContents H) s where
   spec _ := rfl
-  beforeOuter _ t _ := StageExchange.skip_skips ((), t)
+  beforeOuter _ t _ := StageExchange.skip_skipsAt () t
   outerMembers _ _ _ := rfl
-  beforeSlots _ _ t _ := StageExchange.skip_skips ((), t)
+  beforeSlots _ _ t _ := StageExchange.skip_skipsAt () t
   closingDraw _ := rfl
-  gathers _ _ _ := rfl
-  cycleProviders _ _ _ := rfl
+  registrations _ _ _ := rfl
   adviceCount _ _ _ := rfl
   portIds := rfl
-  afterCycles _ _ _ t _ := StageExchange.skip_skips ((), t)
+  afterCycles _ _ _ t _ := StageExchange.skip_skipsAt () t
   cycleExports _ := rfl
-  beforeBytecode _ _ _ _ t _ := StageExchange.skip_skips ((), t)
+  beforeBytecode _ _ _ _ t _ := StageExchange.skip_skipsAt () t
   portAddresses _ := rfl
   bytecodeMembers _ _ _ _ _ _ := rfl
   cycleClaims _ _ _ _ _ _ := rfl
@@ -129,11 +133,12 @@ honest commitment. Every exchange is empty and every list is empty. -/
 theorem honestAddonPasses_emptySlots (a : Addon) (s : Shape) (x : H.Input s)
     (w : H.Witness s) (h : (directSemantics H.toHostObjects a).Identities s x.1 (H.commit s x w)) :
     HonestAddonPasses H (emptySlots H.toHostObjects a) s x w := by
-  refine ⟨h, ?_⟩
+  refine ⟨h, fun y => ⟨?_, ?_⟩⟩
+  · simp [AddonSlice.Accepts, emptySlots, emptyContents, StageExchange.skip_completes]
   -- Rewriting `s.core.logT` to `s.logT` would change the type of the providers, so `simp` could
   -- no longer empty their list.
-  simp [emptySlots, emptyContents, StageExchange.skip_completes,
-    -Spec.Full.Epoch1.Shape.core_logT]
+  · simp [AddonSlice.ClaimsHold, emptySlots, emptyContents, SlotContents.slotGathers,
+      registeredGathers, -Spec.Full.Epoch1.Shape.core_logT]
 
 end EmptyProof
 
@@ -173,12 +178,13 @@ def combinedOuterMembers (runs : List (AddonRun H s)) (i : H.Instance s) (v : H.
     List (HostedClaim (H.Bundle s)) :=
   runs.flatMap fun x => x.1.contents.outerMembers s i x.2.early v
 
-/-- The combined gathers of `router.slots` that no provider owns. -/
-def combinedGathers (runs : List (AddonRun H s)) (i : H.Instance s) :
+/-- The combined gathers of `router.slots`. Pass the add-ons in the order of `router.slots`. -/
+def combinedSlotGathers (runs : List (AddonRun H s)) (i : H.Instance s) :
     List (RoutedGather (H.Bundle s)) :=
-  runs.flatMap fun x => x.1.contents.gathers s i x.2.early x.2.registered
+  runs.flatMap fun x => x.1.contents.slotGathers s i x.2.early x.2.registered
 
-/-- The combined providers of `router.cycles`. -/
+/-- The combined providers of `router.cycles`. Pass the add-ons in the order of
+`router.cycles`, which differs from that of `router.slots`. -/
 def combinedProviders (runs : List (AddonRun H s)) (i : H.Instance s) :
     List (Provider (H.Bundle s) s.core.logT) :=
   runs.flatMap fun x => x.1.contents.cycleProviders s i x.2.early x.2.registered
@@ -222,6 +228,58 @@ theorem extracts_of_identities (l : List (ExtensionSlots H)) (i : H.Instance s)
     exact e.semantics.replay s on i d core (ids e he)
 
 end Assembly
+
+section Mixed
+
+/-! ### A mixed configuration
+
+M, Zbc, Xbigint and Xkeccak are on. M, Zbc and Xbigint each register one provider with its
+gathers. Xkeccak registers two RAM gathers that no provider reads. The two stages read the
+add-ons in different orders. `router.slots` reads M, Zbc, Xbigint, then Xkeccak.
+`router.cycles` reads M, Xbigint, then Zbc. Each gather is still read exactly once. -/
+
+variable {O : OracleBundle} {logT : ℕ} (m zbc bigint : Provider O logT)
+  (ram₁ ram₂ : RoutedGather O)
+
+/-- **The registrations of the mixed configuration, in the order of `router.slots`.**
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) -/
+def mixedSlotOrder : List (GatherRegistration O logT) :=
+  [.provided m, .provided zbc, .provided bigint, .free ram₁, .free ram₂]
+
+/-- **The same registrations, in the order of `router.cycles`.**
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:310` (`RouterSession::cycle_batch`) -/
+def mixedCycleOrder : List (GatherRegistration O logT) :=
+  [.provided m, .provided bigint, .provided zbc, .free ram₁, .free ram₂]
+
+/-- **`router.slots` reads every gather once, in its order.** M's gathers come first, then Zbc's,
+then Xbigint's, then the two Keccak gathers. -/
+theorem mixed_registeredGathers :
+    registeredGathers (mixedSlotOrder m zbc bigint ram₁ ram₂) =
+      m.gathers ++ (zbc.gathers ++ (bigint.gathers ++ [ram₁, ram₂])) := by
+  simp [mixedSlotOrder, registeredGathers, GatherRegistration.slotGathers]
+
+/-- **`router.cycles` reads the three providers in its order.** Xkeccak adds no provider. -/
+theorem mixed_registeredProviders :
+    registeredProviders (mixedCycleOrder m zbc bigint ram₁ ram₂) = [m, bigint, zbc] := by
+  simp [mixedCycleOrder, registeredProviders, GatherRegistration.provider?]
+
+/-- **No gather of the mixed configuration is read twice.** The gathers of `router.slots` are
+the Keccak gathers and the gathers of the providers of `router.cycles`, each once. -/
+theorem mixed_gathers_perm :
+    (registeredGathers (mixedSlotOrder m zbc bigint ram₁ ram₂)).Perm
+      ([ram₁, ram₂] ++ (registeredProviders (mixedCycleOrder m zbc bigint ram₁ ram₂)).flatMap
+        (·.gathers)) := by
+  rw [mixed_registeredGathers, mixed_registeredProviders]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  have swap := ((List.perm_append_comm (l₁ := zbc.gathers) (l₂ := bigint.gathers)).append_right
+    [ram₁, ram₂]).append_left m.gathers
+  simp only [List.append_assoc] at swap
+  refine swap.trans ?_
+  simpa only [List.append_assoc] using
+    List.perm_append_comm (l₁ := m.gathers ++ (bigint.gathers ++ zbc.gathers))
+      (l₂ := [ram₁, ram₂])
+
+end Mixed
 
 section Chain
 

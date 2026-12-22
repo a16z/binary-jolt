@@ -37,13 +37,12 @@ citations below the table give the Rust place of every filled entry.
 | `beforeOuter` | - | - | - | - | (a) | (b) |
 | `outerMembers` | (c) | - | (d) | (d) | - | (c) |
 | `beforeSlots` | (e) | (f) | (g) | (g) | - | - |
-| `gathers` | - | (h) | - | - | (i) | (j) |
-| `cycleProviders` | (k) | (k) | (k) | (k) | - | (l) |
+| `registrations` | (k) | (h) | (l) | (l) | (i) | (j) |
 | `adviceCount` | (m) | - | (m) | (m) | (m) | (m) |
 | `portIds` | - | (n) | - | - | (o) | (p) |
 | `closingDraw` | (w) | (w) | (w) | (w) | - | - |
 | `afterCycles` | (q) | - | (x) | (x) | - | (q) |
-| `cycleExports` | - | - | (x) | (x) | - | (q) |
+| `cycleExports` | (z) | - | (x) | (x) | - | (q) |
 | `portAddresses` | - | - | - | - | (y) | - |
 | `beforeBytecode` | - | - | (r) | (r) | (s) | - |
 | `bytecodeMembers` | (t) | - | (t) | (t) | (t) | (t) |
@@ -62,13 +61,21 @@ citations below the table give the Rust place of every filled entry.
   and `:216` (`register`).
 * (g) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191`
   (`RegisteredProduct::register`).
-* (h) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:219` (`prefix_claim`).
+* (h) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218` and `:219`
+  (`prefix_claim`). Each straddle family registers a trace gather and a RAM gather. Its provider
+  reads the trace gathers (`crates/binary-jolt-verifier/src/verifier/lanes.rs:354`,
+  `CycleGather::new`). No provider reads the RAM gather.
 * (i) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:202`
-  (`OffsetGather::prefix_claim`).
-* (j) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199` (`prefix_claims`).
-* (k) `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`).
-* (l) `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431`
-  (`RegisteredBigint::cycle_member`).
+  (`OffsetGather::prefix_claim`). No provider reads these gathers.
+* (j) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199` (`prefix_claims`) and
+  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431` (`RegisteredBigint::cycle_member`).
+  One provider owns the gathers, and `cycle_member` reads the same list.
+* (k) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (coverage gathers)
+  and `crates/binary-jolt-verifier/src/verifier/lanes.rs:317` (`CycleGather::new`). M's
+  provider reads its coverage gathers.
+* (l) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:196`
+  (`RegisteredProduct::gathers`) and `crates/binary-jolt-verifier/src/verifier/lanes.rs:338`
+  (`CycleGather::with_reflected`). Each binary product's provider reads its gathers.
 * (m) `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
   (`check_port_advice_coverage`).
 * (n) `crates/binary-jolt-verifier/src/statement.rs:844` (`port_families`).
@@ -90,15 +97,41 @@ citations below the table give the Rust place of every filled entry.
   and `:483` (`column_claim`). Each product reads its count and reduces its columns.
 * (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:141` (`LateInputs`). The
   Keccak addresses feed the shared port preparation.
+* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`) and `:497`
+  (`column_claim`). M's exchange after `router.cycles` draws the pointer certificate. It then
+  reduces its read plan to a column claim.
+
+## One registration, two views
+
+Rust registers each gather once, in `router.slots`. A provider of `router.cycles` reads the
+gathers it owns from that registration. So an add-on lists its gathers once, in
+`registrations`. Each entry is a gather that no provider reads, or a provider with its gathers.
+`router.slots` reads `SlotContents.slotGathers`, and `router.cycles` reads
+`SlotContents.cycleProviders`. Both keep the add-on's registration order.
+
+Across add-ons the two stages use different orders. `router.slots` reads M, the binary products,
+Xbigint, Xkeccak, then Zicclsm (`stream.rs:184` to `:219`). `router.cycles` reads M, Xbigint,
+the binary products, then Zicclsm (`lanes.rs:310` to `:354`). The assembly lists the add-ons in
+each stage's order.
+
+The host reads M's column claim from M's `cycleExports`, after M's exchange after
+`router.cycles`. It merges that claim with the binary products' column claims, as Rust does.
 
 Zicclsm's members in `memory.bytecode` and `reduce.ports` come from the shared port families,
 so it reaches them through `portIds` only.
 
 ## Main definitions
 
-* `SlotContents`: the exchanges, members, gathers, providers and claims of an add-on.
+* `GatherRegistration`: one gather registration, free or with its provider.
+* `registeredGathers`, `registeredProviders`, `freeGathers`: the two stage views of one list.
+* `SlotContents`: the exchanges, members, registrations and claims of an add-on.
 * `EmptySlots`: an add-on fills nothing at a shape.
 * `ExtensionSlots`: the add-on's meaning, its contents, and the rule for a disabled add-on.
+
+## Main results
+
+* `registeredGathers_perm`: `router.slots` reads each free gather and each provider's gathers
+  once.
 -/
 
 noncomputable section
@@ -112,6 +145,80 @@ open Router.Slots.Virtual (RoutedGather)
 open Router.Cycles.Join (Provider)
 open Verifier.Transcript (F128)
 
+
+/-- **One gather registration of an add-on.** Rust registers each gather once, in
+`router.slots`. A gather either has no provider, or comes with the provider of `router.cycles`
+that reads it. Both stages read their lists off one list of registrations, so no gather is
+counted twice.
+
+* `free g` is a gather that no provider reads, such as a Keccak RAM gather.
+* `provided p` is a provider with its own gathers, such as M's coverage gathers.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) -/
+inductive GatherRegistration (O : OracleBundle) (logT : ℕ)
+  /-- A gather that no provider reads. -/
+  | free (g : RoutedGather O)
+  /-- A provider of `router.cycles` with the gathers it reads. -/
+  | provided (p : Provider O logT)
+
+namespace GatherRegistration
+
+variable {O : OracleBundle} {logT : ℕ}
+
+/-- The gathers that `router.slots` reads from one registration, in order. -/
+def slotGathers : GatherRegistration O logT → List (RoutedGather O)
+  | free g => [g]
+  | provided p => p.gathers
+
+/-- The provider that `router.cycles` reads from one registration, if any. -/
+def provider? : GatherRegistration O logT → Option (Provider O logT)
+  | free _ => none
+  | provided p => some p
+
+/-- The gather of one registration that no provider reads, if any. -/
+def free? : GatherRegistration O logT → Option (RoutedGather O)
+  | free g => some g
+  | provided _ => none
+
+end GatherRegistration
+
+section Registrations
+
+variable {O : OracleBundle} {logT : ℕ}
+
+/-- **The gathers that `router.slots` reads**, in registration order. Each registration adds its
+free gather or its provider's gathers. -/
+def registeredGathers (l : List (GatherRegistration O logT)) : List (RoutedGather O) :=
+  l.flatMap GatherRegistration.slotGathers
+
+/-- **The providers that `router.cycles` reads**, in registration order. -/
+def registeredProviders (l : List (GatherRegistration O logT)) : List (Provider O logT) :=
+  l.filterMap GatherRegistration.provider?
+
+/-- The gathers that no provider reads, in registration order. -/
+def freeGathers (l : List (GatherRegistration O logT)) : List (RoutedGather O) :=
+  l.filterMap GatherRegistration.free?
+
+/-- **Each registered gather is read once.** The gathers of `router.slots` are the free gathers
+and the providers' gathers, each once, up to order. -/
+theorem registeredGathers_perm (l : List (GatherRegistration O logT)) :
+    (registeredGathers l).Perm
+      (freeGathers l ++ (registeredProviders l).flatMap (·.gathers)) := by
+  induction l with
+  | nil => simp [registeredGathers, freeGathers, registeredProviders]
+  | cons x l ih =>
+    cases x with
+    | free g =>
+      simp only [registeredGathers, freeGathers, registeredProviders, List.flatMap_cons,
+        List.filterMap_cons, GatherRegistration.slotGathers, GatherRegistration.free?,
+        GatherRegistration.provider?] at ih ⊢
+      exact ih.cons g
+    | provided p =>
+      simp only [registeredGathers, freeGathers, registeredProviders, List.flatMap_cons,
+        List.filterMap_cons, GatherRegistration.slotGathers, GatherRegistration.free?,
+        GatherRegistration.provider?] at ih ⊢
+      exact (ih.append_left p.gathers).trans (List.perm_append_comm_assoc _ _ _)
+
+end Registrations
 
 /-- **What an add-on puts into the verifier, relative to the host `H`.** Every field reads the
 shape `s` and the public instance. Later fields also read the results of earlier exchanges and
@@ -147,12 +254,11 @@ structure SlotContents (H : HostObjects) where
       (spec s .beforeSlots)
   /-- The lane pair and slot multipliers, when this add-on closes the gather. -/
   closingDraw : (s : Shape) → Registered s → Option (H.ClosingDraw s)
-  /-- The gathers of `router.slots` that no provider owns. -/
-  gathers : (s : Shape) → H.Instance s → Early s → Registered s →
-    List (RoutedGather (H.Bundle s))
-  /-- The providers of `router.cycles`. -/
-  cycleProviders : (s : Shape) → H.Instance s → Early s → Registered s →
-    List (Provider (H.Bundle s) s.core.logT)
+  /-- The gather registrations of `router.slots`, each once, in the add-on's order. A
+  registration is a gather that no provider reads, or a provider of `router.cycles` with its
+  gathers. -/
+  registrations : (s : Shape) → H.Instance s → Early s → Registered s →
+    List (GatherRegistration (H.Bundle s) s.core.logT)
   /-- The add-on's term of the advice coverage equation at a cycle point. -/
   adviceCount : (s : Shape) → H.Instance s → (H.Bundle s).Data → (Fin s.core.logT → F128) → F128
   /-- The port families of the add-on. -/
@@ -184,21 +290,38 @@ structure SlotContents (H : HostObjects) where
   /-- The ledger rows of the exchange at each position, in transcript order. -/
   events : Shape → ExchangePosition → List Ledger.Full.Event
 
+namespace SlotContents
+
+variable {H : HostObjects} (c : SlotContents H)
+
+/-- **The gathers that `router.slots` reads from the add-on**, in registration order. -/
+def slotGathers (s : Shape) (i : H.Instance s) (e : c.Early s) (r : c.Registered s) :
+    List (RoutedGather (H.Bundle s)) :=
+  registeredGathers (c.registrations s i e r)
+
+/-- **The providers that `router.cycles` reads from the add-on**, in registration order. -/
+def cycleProviders (s : Shape) (i : H.Instance s) (e : c.Early s) (r : c.Registered s) :
+    List (Provider (H.Bundle s) s.core.logT) :=
+  registeredProviders (c.registrations s i e r)
+
+end SlotContents
+
 /-- **The add-on fills nothing at the shape `s`.** Every exchange has the empty spec and is the
-empty one. Every list is empty, nothing closes the gather, and the advice term is zero. -/
+empty one. It returns the transcript it was given, so it cannot replace the transcript that
+the next step reads. Every list is empty, nothing closes the gather, and the advice term is
+zero. -/
 structure EmptySlots {H : HostObjects} (c : SlotContents H) (s : Shape) : Prop where
   spec : ∀ p, c.spec s p = OracleProtocolSpec.done
-  beforeOuter : ∀ i t v, (c.beforeOuter s i t v).Skips
+  beforeOuter : ∀ i t v, (c.beforeOuter s i t v).SkipsAt t
   outerMembers : ∀ i e v, c.outerMembers s i e v = []
-  beforeSlots : ∀ i e t v, (c.beforeSlots s i e t v).Skips
+  beforeSlots : ∀ i e t v, (c.beforeSlots s i e t v).SkipsAt t
   closingDraw : ∀ r, c.closingDraw s r = none
-  gathers : ∀ i e r, c.gathers s i e r = []
-  cycleProviders : ∀ i e r, c.cycleProviders s i e r = []
+  registrations : ∀ i e r, c.registrations s i e r = []
   adviceCount : ∀ i d r, c.adviceCount s i d r = 0
   portIds : c.portIds s = []
-  afterCycles : ∀ i e r t v, (c.afterCycles s i e r t v).Skips
+  afterCycles : ∀ i e r t v, (c.afterCycles s i e r t v).SkipsAt t
   cycleExports : ∀ x, c.cycleExports s x = []
-  beforeBytecode : ∀ i e r x t v, (c.beforeBytecode s i e r x t v).Skips
+  beforeBytecode : ∀ i e r x t v, (c.beforeBytecode s i e r x t v).SkipsAt t
   portAddresses : ∀ x, c.portAddresses s x = []
   bytecodeMembers : ∀ i e r x y v, c.bytecodeMembers s i e r x y v = []
   cycleClaims : ∀ i e r x y v, c.cycleClaims s i e r x y v = []
