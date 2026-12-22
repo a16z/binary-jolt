@@ -1530,6 +1530,9 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.FromDescriptor
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Geometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Heads
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Keccak
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.KeccakLayouts
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Layouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Scopes
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Protocol
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.ProtocolSpec

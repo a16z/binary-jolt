@@ -1523,6 +1523,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/Geometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Geometry.lean) | A ported descriptor from its lowering and its pointer geometry | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Heads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Heads.lean) | The access and write members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Keccak.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Keccak.lean) | The descriptor of a Keccak partition | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/KeccakLayouts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/KeccakLayouts.lean) | The pointer layouts and the geometry of a Keccak partition | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean) | The geometry of a ported family from its pointer layouts | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Layouts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Layouts.lean) | The pointer layouts of a ported family: digits, heads and carries | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Scopes.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Scopes.lean) | The scopes of a ported family's columns and its round degrees | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
