@@ -43,7 +43,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => CoverageJoin.host_configuration k.host
 
-set_option maxHeartbeats 1200000 in
 /-- **The selected run tests the packed integer equations.** The front tests them. The run
 after the exponent split rejects false front claims. Any claim that follows from the packed
 equations is then tested too. -/

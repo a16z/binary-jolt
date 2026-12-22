@@ -91,12 +91,12 @@ variable (split : (k.u.front k.v k.a).stage.Split)
     {e : (SparseReport.selected k.u k.v k.a).bundle.Data} (bits : RecordBitsAgree k w e)
     (original : (SparseReport.selected k.u k.v k.a).queries.original.f e = k.read w)
 
-/- These notations name section variables inside field projections, which quotation precheck
-cannot check. -/
-set_option quotPrecheck false
-local notation "sparse" => Prologue.ofSparse (reader).queries split x
-local notation "claims" => ((sparse).finish (logT := (setup).bridge.logT) output).endpoints
-local notation "records" => (plan).recordsOf (k.read w)
+/- Quotation precheck cannot check field projections on parenthesized terms. These notations
+therefore apply the projection functions by name. -/
+local notation "sparse" => Prologue.ofSparse (SparseReport.Reader.queries (reader)) split x
+local notation "claims" => FrontResult.endpoints
+  (Prologue.finish (sparse) (logT := BridgeView.logT (FrontSetup.bridge (setup))) output)
+local notation "records" => ConfiguredLayout.recordsOf (plan) (k.read w)
 
 include bits in
 /-- **Coverage gives the native endpoints.** Each live bit that an endpoint weighs is the bit

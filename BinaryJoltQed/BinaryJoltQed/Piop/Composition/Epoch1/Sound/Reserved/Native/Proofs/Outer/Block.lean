@@ -108,7 +108,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => CoverageJoin.host_configuration k.host
 
-set_option maxHeartbeats 2400000 in
 /-- **The run after the exponent split tests the lane residuals.** Take a datum with the
 original cells of one-hot sheets. The sparse draw keeps the datum. The joint batch then tests
 the lane residuals of its witness, and the continuation fixes every output of the batch.
@@ -162,7 +161,6 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   rw [held]
   exact PostReport.afterReport_checked k a π route conf e result.2 x _
 
-set_option maxHeartbeats 1200000 in
 /-- **The selected run tests the lane residuals.** Let the lane residuals of the joint witness,
 on a datum with the original cells of the sheets, give the state. Then the selected run tests
 the state. -/

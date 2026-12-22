@@ -64,7 +64,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => CoverageJoin.host_configuration k.host
 
-set_option maxHeartbeats 1600000 in
 /-- **The joint batch tests the sparse claims and the remaining claims of the front.** Its host
 tests the member sums. If a sign-extension claim or a front claim fails, the reports after the
 batch cannot hold.
@@ -118,7 +117,6 @@ private theorem joint_sums {w : s.Sheets} {e : (reader).bundle.Data}
     exact ⟨SparseEndpoints.remaining_holds result.2 x _ bits original facts result.1,
       SparseEndpoints.signs_zero result.2 x _ bits original facts⟩
 
-set_option maxHeartbeats 2400000 in
 /-- **The run after the exponent split tests the claims of the front and the sparse relations.**
 Take one-hot sheets and a datum with their original cells, where the live record bits are the
 bits of the packed records. The sparse draw tests the relations at the datum. The joint batch
@@ -192,7 +190,6 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
   exact PostReport.afterReport_checked k a π route conf e result.2
     x _
 
-set_option maxHeartbeats 1200000 in
 /-- **The selected run tests the packed record checks.** The sparse draw tests them for the
 shape of the run. Any claim that follows from these checks, for any shape with the class blocks
 of the layout, is then tested too. -/

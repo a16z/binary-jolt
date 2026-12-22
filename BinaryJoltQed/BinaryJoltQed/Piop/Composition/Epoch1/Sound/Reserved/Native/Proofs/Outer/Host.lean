@@ -51,7 +51,6 @@ private theorem checked_of_eval {A : Type} {p : OracleProtocolSpec}
   unfold Checked at cert ⊢
   simpa only [same] using cert
 
-set_option maxHeartbeats 800000 in
 /-- **The joint outer batch tests the lane residuals.** The members `ms` have the final claims
 of the hosted sparse members. If the continuation trusts an output, its three native values and
 its member outputs must be correct at the reported point. The price is one draw for the
