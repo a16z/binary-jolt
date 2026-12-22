@@ -169,8 +169,12 @@ def «protocol» (admitted : Admitted) :
 /-- **The comparison phases** of the families `shapes`, the first at position `offset` in
 comparison order, then the `RegisterRead` phase. In each comparison phase the verifier draws
 $\rho_{0,P}$ and the $\beta_\pi$, and the prover sends the target $z_{0,P}$ at the bit point $p$
-(`target`). The
-`RegisterRead` phase draws $\gamma$. The oracles pass through unchanged.
+(`target`). The `RegisterRead` phase draws $\gamma$. The oracles pass through unchanged.
+
+Rust has no comparison phase. Epoch 1 has no comparing family
+(`Epoch1.portComparisons_toPortPlan`), so the batch never runs this protocol. It draws
+$\gamma$ together with $\tau$ instead (`OutputDraw`).
+The cited function places only the `RegisterRead` coefficients and the `RamProtect` phase.
 `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` -/
 def comparisonPhasesProtocol (oracle : OracleBundle)
     (target : ℕ → (shape : ComparisonShape) → ComparisonDraw shape → (Fin 6 → F128) →

@@ -40,7 +40,9 @@ $z_{0,P} = \sum_x \mathrm{eq}(\rho_{0,P}, x) \sum_\pi \beta_\pi \widetilde V_\pi
 ## References
 
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
-* `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases`
+* `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases`: only the `RegisterRead`
+  and `RamProtect` phases, not the comparison phases. Epoch 1 has no comparison, so the
+  comparison target above is never sent (`Ports.lean` gives the Rust lines that show this).
 -/
 
 noncomputable section
@@ -86,11 +88,11 @@ def emptyHooks (config : ReadConfig) (oracle : OracleBundle) : PortHooks config 
   virtualRead index := Fin.elim0 index
   writeTable index := Fin.elim0 index
 
-/-- **The comparison value** for the draws `draw` at the bit point $p$:
-$\sum_x \mathrm{eq}(\rho, x) \sum_\pi \beta_\pi \widetilde V_\pi(x, p)$, with the old words
+/-- **The comparison value** for the draws `draw` at the bit point $p$, with the old words
 `words`:
-$z_{0,P} = \sum_\pi \beta_\pi\,\mathrm{eq}(\rho, \text{lane} \| \text{record})\,\mathrm{lift}(\text{old})$.
--/
+$z_{0,P} = \sum_x \mathrm{eq}(\rho, x) \sum_\pi \beta_\pi \widetilde V_\pi(x, p)$.
+Here $x = \text{lane} \| \text{record}$ runs over every lane and record index.
+$\widetilde V_\pi(x, p)$ is the multilinear extension of the 64 old-word bits at $p$. -/
 def comparisonValue (shape : ComparisonShape) (draw : ComparisonDraw shape) (p : Fin 6 → F128)
     (words : Fin (2 ^ shape.pointBits) → Fin shape.ports → Fin 64 → F128) : F128 :=
   ∑ index, Protocol.eq draw.1 (Protocol.bits index) *

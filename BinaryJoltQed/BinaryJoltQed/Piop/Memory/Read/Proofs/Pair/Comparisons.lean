@@ -91,9 +91,14 @@ first draw already holds the coefficients, so the test `pairRegisterTest` passes
 The premise `form` describes each gap at one comparison draw $(\rho, \beta)$. The earlier
 outcomes and the later tail are fixed. The gap is then a constant plus the multilinear
 extension at $\rho$ of the weighted values $\beta \cdot v_i$ (`PhaseForm`). With $\beta$ fixed it
-has degree at most one in each coordinate of $\rho$. With $\rho$ fixed it is linear in
-$\beta$. It is not jointly affine: it contains products of a coordinate of $\rho$ and a
-coefficient of $\beta$. These degree bounds give the error of each draw.
+has degree at most one in each coordinate of $\rho$. With $\rho$ fixed it is affine in $\beta$:
+a constant plus a linear term. It need not be jointly affine in $(\rho, \beta)$. It may contain
+products of a coordinate of $\rho$ and a coefficient of $\beta$, but a constant gap is also
+allowed. These degree bounds give the error of each draw.
+
+Rust has no comparison phase, and epoch 1 has no comparing family
+(`Epoch1.portComparisons_toPortPlan`). Only the case without a comparison runs there. The cited
+function joins the six register coefficients to the first draw in that case.
 `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` -/
 theorem pairComparison_certificate (shapes : List ComparisonShape)
     (τ : PairOutputDraw config.logKRam shapes) (P : Prop) (u v : PairRegisterValues)
@@ -148,6 +153,8 @@ private theorem folded_split :
 /-- **The comparison phases of the pair batch as a certificate step.** They carry the
 obligations after the first draw $\tau$ to those before the protection draw, at the outcome of
 the phases. The folded port reads become claims at the honest comparison targets.
+Rust has no comparison phase, and epoch 1 has no comparing family. The cited function places
+only the register coefficients and the protection phase.
 `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` -/
 theorem pairComparisons_step (τ : PairOutputDraw config.logKRam (portComparisons plan)) :
     letI := pairComparisonsUniformChallenges (portComparisons plan)

@@ -500,6 +500,8 @@ def pairRegisterClaim {config : ReadConfig} (r₃ : Fin config.logT → F128) (�
 /-! ### The pair batch -/
 
 /-- The comparison phases with six coefficients at the end, as `comparisonPhasesProtocol`.
+Rust has no comparison phase, and epoch 1 has no comparing family. The cited function places
+only the six register coefficients and the protection phase.
 `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` -/
 def pairPhasesProtocol (oracle : OracleBundle)
     (target : ℕ → (shape : ComparisonShape) → ComparisonDraw shape → (Fin 6 → F128) →

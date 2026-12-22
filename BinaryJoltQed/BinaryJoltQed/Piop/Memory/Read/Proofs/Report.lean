@@ -147,13 +147,18 @@ theorem Certificate.bind_zero {I J O : OracleBundle} {X Y : Type} {p q : OracleP
   rw [← errors]
   exact h.bind hk
 
-/-- **Sending values draws nothing and keeps the reported vector honest.** The script
-`sendValues` receives `count` field elements. Its certificate says the received vector equals
-`values data`, and that the prior fact `P` still holds, at zero error.
+/-- **Sending values draws nothing and adds no error.** The protocol `sendValues` receives
+`count` field elements and makes no check. Its output predicate says that the prior fact `P`
+still holds and that the received vector equals `values data`. The error is zero.
 
-How to read it: a message cannot repair a false claim, so each received value is tested at the
-end against its honest value. `P` is carried so a caller can chain the report's earlier
-facts. -/
+The equality has two roles. For the honest prover it is a guarantee: its messages are exactly
+`values data`. In the soundness part it is a premise at each leaf. The zero bound covers only
+runs whose received vector is honest. The verifier never compares a received value with its
+oracle value. The batch's one terminal test is the scalar check `s = t` (`readCheck_iff`). It
+comes after the messages and is not part of this certificate.
+
+How to read it: a message cannot make a false `P` true, which is why the error is zero. `P` is
+carried so a caller can chain the report's earlier facts. -/
 theorem sendValues_certificate (oracle : OracleBundle) (data : oracle.Data) (count : ℕ)
     (values : oracle.Data → Fin count → F128) (P : Prop) :
     letI := messagesUniformChallenges count
