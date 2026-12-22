@@ -1607,6 +1607,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean) | The terms of a port batch with two ported families agree | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean) | What the pointer products of a ported family read on honest pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean) | The terminals of a ported family agree, from honest reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean) | The degree laws of a descriptor with scopes, and what the ledger charges | hand-written |

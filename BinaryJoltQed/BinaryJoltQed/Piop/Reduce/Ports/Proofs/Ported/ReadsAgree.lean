@@ -84,9 +84,10 @@ variable {descriptor : PortedDescriptor O S}
 enough for the family's window, the readers applied to the honest fields give each column's
 value at the member's point.
 
-How to read it. The access member sends `fieldValues data x`, at its point `x`, the last
-`laneBits + recordBits` coordinates of the host's point. A grid read must give its grid column
-at `x`. A record read must give its record column at the last `recordBits` coordinates.
+How to read it. The access member sends `fieldValues data β x`, at its point `x`, the last
+`laneBits + recordBits` coordinates of the host's point. Here `β` are the mirror draws in the
+family's draws `slice`. A grid read must give its grid column at `x`. A record read must give
+its record column at the last `recordBits` coordinates.
 
 Why it is a law. The descriptor's readers and fields are parameters of its geometry. Rust lays
 out the fields by the family's endpoint plan, and each reader names a field of that plan. This
@@ -97,27 +98,28 @@ law says the two layouts match.
 (`PortClaims::new_fused`) -/
 structure FieldsOpenColumns (descriptor : PortedDescriptor O S) : Prop where
   /-- A grid read of the honest fields is its grid column at the member's point. -/
-  grid : ∀ data {n : ℕ} (point : Fin n → F128),
+  grid : ∀ (slice : descriptor.Draws) data {n : ℕ} (point : Fin n → F128),
     descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.gridValue
-        ⟨List.ofFn (descriptor.fieldValues data
+        ⟨List.ofFn (descriptor.fieldValues data (descriptor.mirrorCoefficients slice)
           (tailPoint (descriptor.laneBits + descriptor.recordBits) point)), List.ofFn point⟩
         read =
       eval (tailPoint (descriptor.laneBits + descriptor.recordBits) point)
         (descriptor.gridColumnOf data read)
   /-- A record read of the honest fields is its record column at the record point. -/
-  record : ∀ data {n : ℕ} (point : Fin n → F128),
+  record : ∀ (slice : descriptor.Draws) data {n : ℕ} (point : Fin n → F128),
     descriptor.laneBits + descriptor.recordBits ≤ n → ∀ read, descriptor.recordValue
-        ⟨List.ofFn (descriptor.fieldValues data
+        ⟨List.ofFn (descriptor.fieldValues data (descriptor.mirrorCoefficients slice)
           (tailPoint (descriptor.laneBits + descriptor.recordBits) point)), List.ofFn point⟩
         read =
-      eval (tailPoint descriptor.recordBits point) (descriptor.recordColumnOf data read)
+      eval (tailPoint descriptor.recordBits point) (descriptor.recordColumnOf slice data read)
 
 /-- **Honest reads make every terminal of a ported family agree.** Every claim of the family
 is its summand at its point, when the block at `first` reads honestly.
 
 How to read it. `blocks` are the output blocks the host reports, and `first` the index of the
 family's access member. `grid` and `record` are `GridReadsHonest` and `RecordReadsHonest` for
-every member's view at the host point `point`. -/
+every member's view at the host point `point`. The members read the draws with $\mu'$ cleared,
+so the record columns take those draws. -/
 theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws) (statement : S)
     (slice : descriptor.Draws) (first : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128)
     (nativeValues : List F128) (blocks : List (List F128))
@@ -125,7 +127,9 @@ theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws) (stat
       eval (tailPoint (descriptor.laneBits + descriptor.recordBits) point)
         (descriptor.gridColumnOf data read))
     (record : ∀ read, descriptor.recordValue ⟨blocks.getD first [], List.ofFn point⟩ read =
-      eval (tailPoint descriptor.recordBits point) (descriptor.recordColumnOf data read)) :
+      eval (tailPoint descriptor.recordBits point)
+        (descriptor.recordColumnOf ((PortedFamily.ofDescriptor descriptor laws).clear slice) data
+          read)) :
     ∀ c ∈ (PortedFamily.ofDescriptor descriptor laws).claims statement slice first,
       ClaimTermAgrees data point nativeValues blocks c := by
   intro c listed
@@ -133,7 +137,7 @@ theorem ofDescriptor_claims_agree_of_honest (laws : descriptor.DegreeLaws) (stat
     List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl
   · intro _
-    refine descriptor.accessMember_terminal _ _ first statement data _ ?_
+    refine descriptor.accessMember_terminal _ _ first statement _ data _ ?_
     exact grid
   · refine residualClaim_termAgrees _ _ _ _ data point nativeValues blocks ?_ ?_
     · intro _
@@ -155,19 +159,21 @@ Why each premise is there:
 * `opens`: the readers find each column's value in the honest fields.
 * `fits`: the host's point is long enough for the family's window, as in any host that runs
   the family (`windowLength_le_hostRounds`).
-* `block`: the block at `first` is the access member's honest output. -/
+* `block`: the block at `first` is the access member's honest output, at the draws with
+  $\mu'$ cleared. -/
 theorem ofDescriptor_claims_agree (laws : descriptor.DegreeLaws)
     (opens : descriptor.FieldsOpenColumns) (statement : S) (slice : descriptor.Draws) (first : ℕ)
     (data : O.Data) {n : ℕ} (point : Fin n → F128)
     (fits : descriptor.laneBits + descriptor.recordBits ≤ n) (nativeValues : List F128)
     (blocks : List (List F128))
     (block : blocks.getD first [] = List.ofFn (descriptor.fieldValues data
+      (descriptor.mirrorCoefficients ((PortedFamily.ofDescriptor descriptor laws).clear slice))
       (tailPoint (descriptor.laneBits + descriptor.recordBits) point))) :
     ∀ c ∈ (PortedFamily.ofDescriptor descriptor laws).claims statement slice first,
       ClaimTermAgrees data point nativeValues blocks c :=
   ofDescriptor_claims_agree_of_honest laws statement slice first data point nativeValues blocks
-    (by rw [block]; exact opens.grid data point fits)
-    (by rw [block]; exact opens.record data point fits)
+    (by rw [block]; exact opens.grid _ data point fits)
+    (by rw [block]; exact opens.record _ data point fits)
 
 end PortedDescriptor
 

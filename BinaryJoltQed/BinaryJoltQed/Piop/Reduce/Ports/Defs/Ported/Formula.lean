@@ -16,6 +16,7 @@ the record point $\tau_P$, one $\eta_\pi$ per port, then the mirror coefficients
 
 * `formulaMember`: a hosted member from a formula, its columns and its endpoint values.
 * `PortedDescriptor.Draws` and the indices `muIndex`, `tauIndex`, `etaIndex`, `mirrorIndex`.
+* `PortedDescriptor.mirrorCoefficients`: the family's mirror and padding draws.
 -/
 
 noncomputable section
@@ -92,6 +93,12 @@ def etaIndex (π : Fin descriptor.ports) : Fin descriptor.drawCount :=
 def mirrorIndex (m : Fin descriptor.mirrorDraws) : Fin descriptor.drawCount :=
   ⟨descriptor.protects.toNat + 1 + descriptor.recordBits + descriptor.ports + m, by
     rw [drawCount_eq]; omega⟩
+
+/-- **The family's mirror draws** $(\beta_u, \beta''_u)$ in the family's draws, in order.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+def mirrorCoefficients (slice : descriptor.Draws) : Fin descriptor.mirrorDraws → F128 :=
+  fun m => slice (descriptor.mirrorIndex m)
 
 /-- The record point $\tau_P$ in the family's draws. -/
 def recordPoint (slice : descriptor.Draws) : Fin descriptor.recordBits → F128 :=

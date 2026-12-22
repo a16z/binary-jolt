@@ -43,8 +43,9 @@ structure PortedGeometry (O : OracleBundle) (S : Type) (laneBits recordBits flav
   pointBits : ℕ
   /-- The number of endpoint fields that the first member sends. -/
   fieldCount : ℕ
-  /-- The honest endpoint fields at the family's point. -/
-  fieldValues : O.Data → (Fin (laneBits + recordBits) → F128) → Fin fieldCount → F128
+  /-- The honest endpoint fields at the family's point, given the family's mirror draws. -/
+  fieldValues : O.Data → (Fin mirrorDraws → F128) → (Fin (laneBits + recordBits) → F128) →
+    Fin fieldCount → F128
   /-- The fold $\gamma_{0,P}$ of the virtual read view, the access member's coefficient. -/
   virtualFold : S → F128
   /-- The access target $RA_P(a_{\rm ram}, r_4)$. -/
@@ -83,10 +84,12 @@ structure PortedGeometry (O : OracleBundle) (S : Type) (laneBits recordBits flav
   baseMirror : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
   /-- Whether the base pointer of port `π` has a padding block. -/
   basePadded : Fin ports → Bool
-  /-- The padding read of a base pointer, on each record. -/
-  basePadding : O.Data → Fin ports → Vertex recordBits → F128
+  /-- The unweighted padding read $1 + e_u(0)$ of a base digit, on each record. -/
+  basePadding : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
   /-- The mirror draw that weighs a base digit. -/
   mirrorSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
+  /-- The padding draw $\beta''_u$ that weighs the padding read of a base digit. -/
+  paddingSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
   /-- The public value $c_u$ of base digit `u` of port `π`. -/
   mirrorTarget : S → (π : Fin ports) → Fin (baseChunks π) → F128
   /-- The flavours whose selector multiplies the padding of port `π`. -/
@@ -165,6 +168,7 @@ def PortedDescriptor.ofGeometry {O : OracleBundle} {S : Type}
   basePadded := geometry.basePadded
   basePadding := geometry.basePadding
   mirrorSlot := geometry.mirrorSlot
+  paddingSlot := geometry.paddingSlot
   mirrorTarget := geometry.mirrorTarget
   paddingFlavours := geometry.paddingFlavours
   selectorValue := geometry.selectorValue

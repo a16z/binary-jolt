@@ -415,7 +415,7 @@ theorem boundsTerm_mem (f : Fin descriptor.flavours) (π : Fin descriptor.ports)
 /-- **The bounds summand fits the scoped bounds degrees.** -/
 theorem degreeOf_bounds_le (slice : descriptor.Draws) (data : O.Data)
     (round : Fin descriptor.recordBits) :
-    (formulaPolynomial (descriptor.recordColumnOf data)
+    (formulaPolynomial (descriptor.recordColumnOf slice data)
       (descriptor.boundsFormula slice)).degreeOf round ≤ descriptor.scopedBoundsDegrees round := by
   unfold formulaPolynomial boundsFormula
   rw [map_sum]
@@ -459,7 +459,7 @@ theorem le_scopedOneHotDegrees (round : Fin descriptor.recordBits) (k : ℕ)
 /-- **The one-hot summand fits the scoped one-hot degrees.** -/
 theorem degreeOf_oneHot_le (statement : S) (slice : descriptor.Draws) (data : O.Data)
     (round : Fin descriptor.recordBits) :
-    (formulaPolynomial (descriptor.recordColumnOf data)
+    (formulaPolynomial (descriptor.recordColumnOf slice data)
       (descriptor.oneHotFormula statement slice)).degreeOf round ≤
       descriptor.scopedOneHotDegrees round := by
   unfold formulaPolynomial oneHotFormula

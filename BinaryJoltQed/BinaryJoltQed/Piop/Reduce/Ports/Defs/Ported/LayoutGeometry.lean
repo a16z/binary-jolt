@@ -21,6 +21,7 @@ The claims of the earlier stages and the round degrees are inputs too.
 * `PortedField`, `fieldAt`: an endpoint field and its value in the endpoint block.
 * `PortedRecords`, `PortedClaims`, `PortedDegrees`: the honest pointers, the earlier claims and
   the round degrees.
+* `PortedLayouts.paddingRead`, `weighedPadding`: a digit's padding read, and the weighed sum.
 * `PortedLayouts.fieldTable`: the honest table of an endpoint field.
 * `PortedGeometry.ofLayouts`: the geometry of a family from its layouts.
 -/
@@ -122,12 +123,22 @@ def paths (π : Fin ports) : List (List Bool) :=
 def generators (π : Fin ports) (words : ℕ) : List ℕ :=
   boundGenerators (layouts.baseWidths π) words
 
-/-- **The padding read of a base value**: the number of its nonzero digits, as a field element.
-Rust weighs digit `u` by its padding draw $\beta''_u$; this read leaves the draws out.
+/-- **The unweighted padding read of digit `u` of a base value**: $1 + e_u(0)$, which is one
+when the digit is nonzero and zero otherwise. Rust weighs it by the digit's padding draw.
 
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`) -/
-def paddingRead (widths : List ℕ) (base : ℕ) : F128 :=
-  ∑ u ∈ Finset.range widths.length, if digitOf widths base u = 0 then 0 else 1
+def paddingRead (widths : List ℕ) (base u : ℕ) : F128 :=
+  if digitOf widths base u = 0 then 0 else 1
+
+/-- **The padding read $G_\pi$ of a base value**: $\sum_u \beta''_u\,(1 + e_u(0))$, each digit's
+padding read weighed by its padding draw among the family's mirror draws `draws`.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in
+`MirrorCertificate::new_with_tables`) -/
+def weighedPadding (draws : Fin layouts.mirrorDraws → F128) (π : Fin ports) (base : ℕ) :
+    F128 :=
+  ∑ u, draws (layouts.paddingSlotOf π u) * paddingRead (layouts.baseWidths π) base u
 
 /-- **The honest table of an endpoint field** on the lane-and-record grid. A record column is
 the same on every lane. A field with an index out of range reads zero.
@@ -137,7 +148,8 @@ def fieldTable (points : PortedPoints) (records : PortedRecords O recordBits por
     (words : Fin flavours → Fin ports → ℕ)
     (selector : O.Data → Fin flavours → Vertex recordBits → F128)
     (increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128)
-    (data : O.Data) : PortedField → Vertex laneBits → Vertex recordBits → F128
+    (data : O.Data) (draws : Fin layouts.mirrorDraws → F128) :
+    PortedField → Vertex laneBits → Vertex recordBits → F128
   | .selector f => fun _ g => if h : f < flavours then selector data ⟨f, h⟩ g else 0
   | .word f π =>
     if h : f < flavours ∧ π < ports then
@@ -165,7 +177,7 @@ def fieldTable (points : PortedPoints) (records : PortedRecords O recordBits por
     else 0
   | .padding π => fun _ g =>
     if h : π < ports then
-      paddingRead (layouts.baseWidths ⟨π, h⟩) (records.base data ⟨π, h⟩ g)
+      layouts.weighedPadding draws ⟨π, h⟩ (records.base data ⟨π, h⟩ g)
     else 0
 
 end PortedLayouts
@@ -193,8 +205,9 @@ def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
   mirrorDraws := layouts.mirrorDraws
   pointBits := pointBits
   fieldCount := order.length
-  fieldValues data point i := MvPolynomial.eval point
-    (gridColumn (layouts.fieldTable points records words selector increment data (order.get i)))
+  fieldValues data draws point i := MvPolynomial.eval point
+    (gridColumn (layouts.fieldTable points records words selector increment data draws
+      (order.get i)))
   virtualFold := claims.virtualFold
   accessClaim := claims.accessClaim
   writtenShare := claims.writtenShare
@@ -221,8 +234,10 @@ def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
     mirroredWeight points.address (digitStart (layouts.baseWidths π) u)
       (digitWidth (layouts.baseWidths π) u) (digitOf (layouts.baseWidths π) (records.base data π g) u)
   basePadded π := decide (0 < (layouts.baseWidths π).length)
-  basePadding data π g := PortedLayouts.paddingRead (layouts.baseWidths π) (records.base data π g)
+  basePadding data π u g :=
+    PortedLayouts.paddingRead (layouts.baseWidths π) (records.base data π g) u
   mirrorSlot := layouts.mirrorSlotOf
+  paddingSlot := layouts.paddingSlotOf
   mirrorTarget _ π u := Protocol.mirrorTarget fun i : Fin (digitWidth (layouts.baseWidths π) u) =>
     points.address (digitStart (layouts.baseWidths π) u + i)
   paddingFlavours π := Finset.univ.filter fun f => 0 < words f π

@@ -21,6 +21,7 @@ one product of three table extensions per term, over the lane bits then the reco
 * `lanePart`, `recordPart`, `gridColumn`, `laneMask`: tables on the lane-and-record grid.
 * `CycleEndpoint`, `PortedEnd`: the cycle endpoints and what a terminal reads.
 * `PortedDescriptor`: the flavours, ports, word counts, selectors, increments and pushed weights.
+* `PortedDescriptor.paddingTable`: the padding read of a base, weighed by the padding draws.
 * `PortedDescriptor.incrementSummand`, `PortedDescriptor.incrementMember`: the summand that
   $\mu'$ multiplies, as a hosted member.
 * `PortedDescriptor.IncrementFits`: the law that the increment summand fits given round degrees.
@@ -128,8 +129,10 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   pointBits : ℕ
   /-- The number of endpoint fields that the first member sends. -/
   fieldCount : ℕ
-  /-- The honest endpoint fields at the family's point. -/
-  fieldValues : O.Data → (Fin (laneBits + recordBits) → F128) → Fin fieldCount → F128
+  /-- The honest endpoint fields at the family's point, given the family's mirror draws. The
+  padding fields read the padding draws among them. -/
+  fieldValues : O.Data → (Fin mirrorDraws → F128) → (Fin (laneBits + recordBits) → F128) →
+    Fin fieldCount → F128
   /-- The fold $\gamma_{0,P}$ of the virtual read view, the access member's coefficient. -/
   virtualFold : S → F128
   /-- The access target $RA_P(a_{\rm ram}, r_4)$. -/
@@ -168,10 +171,13 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   baseMirror : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
   /-- Whether the base pointer of port `π` has a padding block. -/
   basePadded : Fin ports → Bool
-  /-- The padding read of a base pointer, on each record. -/
-  basePadding : O.Data → Fin ports → Vertex recordBits → F128
+  /-- The unweighted padding read $1 + e_u(0)$ of base digit `u`, on each record. On an
+  honest record it is one when the digit is nonzero. -/
+  basePadding : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
   /-- The mirror draw that weighs a base digit. -/
   mirrorSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
+  /-- The padding draw $\beta''_u$ that weighs the padding read of a base digit. -/
+  paddingSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
   /-- The public value $c_u = \prod_h r_{3,u,h}(1 + r_{3,u,h})$ of base digit `u` of port `π`,
   over that digit's coordinates of the link point. -/
   mirrorTarget : S → (π : Fin ports) → Fin (baseChunks π) → F128
@@ -219,6 +225,18 @@ def mirrorConstant (statement : S) (π : Fin descriptor.ports)
     (draws : Fin descriptor.mirrorDraws → F128) : F128 :=
   ∑ u, if descriptor.baseMirrored π u then
     draws (descriptor.mirrorSlot π u) * descriptor.mirrorTarget statement π u else 0
+
+/-- **The padding read $G_\pi$ of the base of port `π`**, on each record:
+$\sum_u \beta''_u\,(1 + e_u(0))$, each digit's padding read weighed by its padding draw.
+
+Read `draws` as the family's mirror draws, which hold the padding draws $\beta''_u$.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in
+`MirrorCertificate::new_with_tables`) -/
+def paddingTable (draws : Fin descriptor.mirrorDraws → F128) (data : O.Data)
+    (π : Fin descriptor.ports) : Vertex descriptor.recordBits → F128 :=
+  fun record => ∑ u, draws (descriptor.paddingSlot π u) * descriptor.basePadding data π u record
 
 /-- The selector of flavour `f` as a grid table: the same on every lane. -/
 def selectorTable (data : O.Data) (f : Fin descriptor.flavours) :

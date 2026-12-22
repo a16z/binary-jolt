@@ -45,17 +45,19 @@ inductive RecordRead : Type where
   | direct (π : Fin descriptor.ports) (u : Fin (descriptor.baseChunks π))
   /-- The mirrored read $\bar A_u$ of digit `u` of the base of port `π`. -/
   | mirror (π : Fin descriptor.ports) (u : Fin (descriptor.baseChunks π))
-  /-- The padding read $G$ of the base of port `π`. -/
+  /-- The padding read $G_\pi$ of the base of port `π`, weighed by the padding draws. -/
   | padding (π : Fin descriptor.ports)
 
-/-- **The polynomial of a record column**: the extension of its table over the records. -/
-def recordColumnOf (data : O.Data) :
+/-- **The polynomial of a record column**: the extension of its table over the records. The
+padding read weighs each digit by its padding draw, so it reads the family's draws. -/
+def recordColumnOf (slice : descriptor.Draws) (data : O.Data) :
     descriptor.RecordRead → MvPolynomial (Fin descriptor.recordBits) F128
   | .selector f => recordColumn (descriptor.selector data f)
   | .carry f π product factor => recordColumn (descriptor.carry data f π product factor)
   | .direct π u => recordColumn (descriptor.baseDirect data π u)
   | .mirror π u => recordColumn (descriptor.baseMirror data π u)
-  | .padding π => recordColumn (descriptor.basePadding data π)
+  | .padding π =>
+    recordColumn (descriptor.paddingTable (descriptor.mirrorCoefficients slice) data π)
 
 /-- **The terminal's value of a record column**, read from the family's endpoint. -/
 def recordValue (endpoint : PortedEnd) : descriptor.RecordRead → F128
@@ -95,9 +97,10 @@ def mirrorWeight (slice : descriptor.Draws) (π : Fin descriptor.ports)
 /-- **The one-hot formula**: per port, the mirror certificate of its base,
 $E_g \bigl(\sum_u \beta_u A_u \bar A_u + c + G + \sum_f G\, s_f\bigr)$.
 
-How to read it. The constant $c$ is the certificate's constant, a function of the mirror draws. The sums over `u` run over all digits; an uncertified digit has weight zero,
-so it adds nothing. The padding terms appear only when the base has a padding block. The
-flavours `f` are `paddingFlavours π`.
+How to read it. The constant $c$ is the certificate's constant, a function of the mirror draws.
+The sums over `u` run over all digits; an uncertified digit has weight zero, so it adds nothing.
+The padding read $G = \sum_u \beta''_u (1 + e_u(0))$ is one column, `paddingTable`. The padding
+terms appear only when the base has a padding block. The flavours `f` are `paddingFlavours π`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:285` (`plan_one_hot`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:348` (`mirror_summand`) -/
@@ -105,7 +108,7 @@ def oneHotFormula (statement : S) (slice : descriptor.Draws) : descriptor.Record
   ∑ π, descriptor.recordEqualityFactor slice *
     (∑ u, C (descriptor.mirrorWeight slice π u) * readVariable (.direct π u) *
         readVariable (.mirror π u) +
-      C (descriptor.mirrorConstant statement π fun m => slice (descriptor.mirrorIndex m)) +
+      C (descriptor.mirrorConstant statement π (descriptor.mirrorCoefficients slice)) +
       if descriptor.basePadded π then
         readVariable (.padding π) +
           ∑ f ∈ descriptor.paddingFlavours π, readVariable (.padding π) * readVariable (.selector f)
@@ -113,13 +116,13 @@ def oneHotFormula (statement : S) (slice : descriptor.Draws) : descriptor.Record
 
 /-- **The bounds summand fits the bounds degrees**, for every draw: a law of the descriptor. -/
 def BoundsFits : Prop :=
-  ∀ slice data round, (formulaPolynomial (descriptor.recordColumnOf data)
+  ∀ slice data round, (formulaPolynomial (descriptor.recordColumnOf slice data)
     (descriptor.boundsFormula slice)).degreeOf round ≤ descriptor.boundsDegrees round
 
 /-- **The one-hot summand fits the one-hot degrees**, for every statement and draw: a law of
 the descriptor. -/
 def OneHotFits : Prop :=
-  ∀ statement slice data round, (formulaPolynomial (descriptor.recordColumnOf data)
+  ∀ statement slice data round, (formulaPolynomial (descriptor.recordColumnOf slice data)
     (descriptor.oneHotFormula statement slice)).degreeOf round ≤ descriptor.oneHotDegrees round
 
 /-- **`PortBounds_P` of a ported family**, with target zero: every port's words lie in RAM.
@@ -131,7 +134,7 @@ positive and fit the summand.
 def boundsMember (positive : ∀ round, 0 < descriptor.boundsDegrees round)
     (fits : descriptor.BoundsFits) (first : ℕ) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.boundsDegrees, positive, 0, false⟩ :=
-  formulaMember descriptor.boundsDegrees positive 0 descriptor.recordColumnOf
+  formulaMember descriptor.boundsDegrees positive 0 (descriptor.recordColumnOf slice)
     descriptor.recordValue first (descriptor.boundsFormula slice) (fun _ _ => Fin.elim0)
     (fits slice)
 
@@ -144,7 +147,7 @@ positive and fit the summand.
 def oneHotMember (positive : ∀ round, 0 < descriptor.oneHotDegrees round)
     (fits : descriptor.OneHotFits) (first : ℕ) (statement : S) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.oneHotDegrees, positive, 0, false⟩ :=
-  formulaMember descriptor.oneHotDegrees positive 0 descriptor.recordColumnOf
+  formulaMember descriptor.oneHotDegrees positive 0 (descriptor.recordColumnOf slice)
     descriptor.recordValue first (descriptor.oneHotFormula statement slice) (fun _ _ => Fin.elim0)
     (fits statement slice)
 

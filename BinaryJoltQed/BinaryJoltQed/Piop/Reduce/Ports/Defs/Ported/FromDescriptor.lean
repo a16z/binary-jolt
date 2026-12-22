@@ -109,8 +109,8 @@ def PortedFamily.ofDescriptor (descriptor : PortedDescriptor O S)
   mirror := descriptor.mirrorDraws
   pointBits := descriptor.pointBits
   beforeShapes := [⟨_, descriptor.accessDegrees, laws.accessPositive, descriptor.fieldCount, false⟩]
-  before statement _ first :=
-    [⟨_, descriptor.accessMember laws.accessPositive laws.accessFits first statement,
+  before statement slice first :=
+    [⟨_, descriptor.accessMember laws.accessPositive laws.accessFits first statement slice,
       descriptor.accessTarget statement⟩]
   before_shapes _ _ _ := rfl
   writeShape := descriptor.gridShape descriptor.writeDegrees laws.writePositive

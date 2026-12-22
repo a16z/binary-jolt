@@ -140,15 +140,17 @@ def WriteFits : Prop :=
 /-- **`PortAccess_P` of a ported family.** It is the family's first member, so it sends the
 endpoint fields.
 
-Read `first` as the index of this member among the host's members. The premises say the round
+Read `first` as the index of this member among the host's members, and `slice` as the family's
+draws. The honest padding fields read the padding draws in `slice`. The premises say the round
 degrees are positive and fit the summand.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:122` (`PortFamily::access`) -/
 def accessMember (positive : ∀ round, 0 < descriptor.accessDegrees round)
-    (fits : descriptor.AccessFits) (first : ℕ) (statement : S) :
+    (fits : descriptor.AccessFits) (first : ℕ) (statement : S) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.accessDegrees, positive, descriptor.fieldCount, false⟩ :=
   formulaMember descriptor.accessDegrees positive descriptor.fieldCount descriptor.gridColumnOf
-    descriptor.gridValue first (descriptor.accessFormula statement) descriptor.fieldValues
+    descriptor.gridValue first (descriptor.accessFormula statement)
+    (fun data => descriptor.fieldValues data (descriptor.mirrorCoefficients slice))
     (fits statement)
 
 /-- **The target of `PortAccess_P`**: $RA_P(a_{\rm ram}, r_4)$.

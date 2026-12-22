@@ -53,7 +53,7 @@ characteristic two.
 * `digitStart`, `digitOf`, `digitWeight`, `mirroredWeight`: one digit of a pointer.
 * `carryPaths`, `headEntry`: the carry paths and the factors of a head.
 * `boundAddend`, `boundGenerators`, `carryRead`: the carry products of a bound.
-* `baseDraws`, `mirrorSlotOf`: the place of each mirror draw.
+* `baseDraws`, `mirrorSlotOf`, `paddingSlotOf`: the place of each mirror and padding draw.
 -/
 
 noncomputable section
@@ -236,6 +236,15 @@ theorem digitDraws_take_lt (widths : List ℕ) (u : ℕ) (hu : u < widths.length
   rw [baseDraws, ← hsplit, ← List.map_take]
   omega
 
+/-- The draws of the digits up to digit `u` end within the base's draws. -/
+theorem digitDraws_take_add_le (widths : List ℕ) (u : ℕ) (hu : u < widths.length) :
+    ((widths.take u).map digitDraws).sum + digitDraws widths[u] ≤ baseDraws widths := by
+  have hsplit := List.sum_take_add_sum_drop (widths.map digitDraws) u
+  rw [List.drop_eq_getElem_cons (by simpa using hu), List.sum_cons, List.getElem_map,
+    ← List.map_take] at hsplit
+  rw [baseDraws]
+  omega
+
 /-- **The mirror draw $\beta_u$ of digit `u` of port `π`**: after the draws of the earlier
 ports and of the earlier digits of the same base.
 
@@ -246,6 +255,21 @@ def mirrorSlotOf (π : Fin ports) (u : Fin (layouts.baseWidths π).length) :
   ⟨layouts.portDrawStart π + (((layouts.baseWidths π).take u).map digitDraws).sum, by
     have := digitDraws_take_lt (layouts.baseWidths π) u u.isLt
     have := layouts.portDrawStart_add_le π
+    omega⟩
+
+/-- **The padding draw $\beta''_u$ of digit `u` of port `π`**: the digit's last draw, after its
+mirror draw if it has one.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+def paddingSlotOf (π : Fin ports) (u : Fin (layouts.baseWidths π).length) :
+    Fin layouts.mirrorDraws :=
+  ⟨layouts.portDrawStart π + (((layouts.baseWidths π).take u).map digitDraws).sum +
+      ((layouts.baseWidths π)[(u : ℕ)] != 1).toNat, by
+    have := digitDraws_take_add_le (layouts.baseWidths π) u u.isLt
+    have := layouts.portDrawStart_add_le π
+    have : digitDraws (layouts.baseWidths π)[(u : ℕ)] =
+        1 + ((layouts.baseWidths π)[(u : ℕ)] != 1).toNat := rfl
     omega⟩
 
 end PortedLayouts

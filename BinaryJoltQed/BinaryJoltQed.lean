@@ -1612,6 +1612,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.OpenedResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws

@@ -64,11 +64,11 @@ def GridReadsHonest {outputCount : ℕ} (first : ℕ) (data : O.Data)
     eval view.windowPoint (descriptor.gridColumnOf data read)
 
 /-- **The record reads of a ported family are honest**: every record column's endpoint value is
-its column at the member's point. -/
-def RecordReadsHonest (first : ℕ) (data : O.Data) (view : HostView descriptor.recordBits 0) :
-    Prop :=
+its column at the member's point. The padding column reads the family's draws `slice`. -/
+def RecordReadsHonest (first : ℕ) (slice : descriptor.Draws) (data : O.Data)
+    (view : HostView descriptor.recordBits 0) : Prop :=
   ∀ read, descriptor.recordValue (PortedEnd.ofView first view) read =
-    eval view.windowPoint (descriptor.recordColumnOf data read)
+    eval view.windowPoint (descriptor.recordColumnOf slice data read)
 
 /-- **The increment terminal is the increment summand at the point**, when the grid reads are
 honest. The terminal reads the selector and the masked increment from the family's endpoint,
@@ -102,11 +102,13 @@ theorem incrementMember_terminal (degrees : Fin (descriptor.laneBits + descripto
 /-- **The access terminal is the access summand at the point**, when the grid reads are
 honest. -/
 theorem accessMember_terminal (positive : ∀ round, 0 < descriptor.accessDegrees round)
-    (fits : descriptor.AccessFits) (first : ℕ) (statement : S) (data : O.Data)
+    (fits : descriptor.AccessFits) (first : ℕ) (statement : S) (slice : descriptor.Draws)
+    (data : O.Data)
     (view : HostView (descriptor.laneBits + descriptor.recordBits) descriptor.fieldCount)
     (honest : descriptor.GridReadsHonest first data view) :
-    (descriptor.accessMember positive fits first statement).expectedFinalClaim view =
-      eval view.windowPoint ((descriptor.accessMember positive fits first statement).summand data) :=
+    (descriptor.accessMember positive fits first statement slice).expectedFinalClaim view =
+      eval view.windowPoint
+        ((descriptor.accessMember positive fits first statement slice).summand data) :=
   formulaMember_terminal _ _ _ _ _ _ _ _ _ data view honest
 
 /-- **The write terminal is the write summand at the point**, when the grid reads are honest. -/
@@ -122,7 +124,8 @@ theorem writeMember_terminal (positive : ∀ round, 0 < descriptor.writeDegrees 
 honest. -/
 theorem boundsMember_terminal (positive : ∀ round, 0 < descriptor.boundsDegrees round)
     (fits : descriptor.BoundsFits) (first : ℕ) (slice : descriptor.Draws) (data : O.Data)
-    (view : HostView descriptor.recordBits 0) (honest : descriptor.RecordReadsHonest first data view) :
+    (view : HostView descriptor.recordBits 0)
+    (honest : descriptor.RecordReadsHonest first slice data view) :
     (descriptor.boundsMember positive fits first slice).expectedFinalClaim view =
       eval view.windowPoint ((descriptor.boundsMember positive fits first slice).summand data) :=
   formulaMember_terminal _ _ _ _ _ _ _ _ _ data view honest
@@ -132,7 +135,7 @@ honest. -/
 theorem oneHotMember_terminal (positive : ∀ round, 0 < descriptor.oneHotDegrees round)
     (fits : descriptor.OneHotFits) (first : ℕ) (statement : S) (slice : descriptor.Draws)
     (data : O.Data) (view : HostView descriptor.recordBits 0)
-    (honest : descriptor.RecordReadsHonest first data view) :
+    (honest : descriptor.RecordReadsHonest first slice data view) :
     (descriptor.oneHotMember positive fits first statement slice).expectedFinalClaim view =
       eval view.windowPoint
         ((descriptor.oneHotMember positive fits first statement slice).summand data) :=
