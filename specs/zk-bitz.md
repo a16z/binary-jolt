@@ -118,8 +118,14 @@ grind count, accepted coordinate and next draw against independent replay.
 Then reject both windows at that coordinate. Require `ChallengeExhausted`
 before the next send. Check the P6 counts on both paths.
 
+For the prime endpoint, freeze the expanded event ordinal, width two,
+ordered lanes `(a,d)` and the next challenge `theta` after the batch grind.
+Compare the prover, stream verifier and independent replay with this fixture.
+In the cursor test, replace the vector with two singleton sends carrying
+the same residues. Require rejection at the first width mismatch.
+
 In the shared Keccak fixture, compare the first affected draw, one shared
-tick and the permutation count with [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+tick and the permutation count with [S7, Independent codec vectors](zk-formats.md#independent-codec-vectors).
 For a two-level opening and a joined opening, reconcile each frame with
 the encoded byte ranges and replay the next draw. Reject gaps or double
 charges in the byte totals.
@@ -257,8 +263,10 @@ splits, auxiliary reductions and bridge values. Grinding nonces remain public.
 #### Commitments and draws
 
 [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
-defines the preamble and session domains. Use the event table and versioned
-seed derivation in [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+defines the preamble and session domains. Use the event table in
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+and the versioned seed derivation in
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding).
 Require the preamble to bind the statement, program or key, capacities, optional advice,
 placement, role and model before the trace commitment. Preserve the relative
 order of existing events in
@@ -323,12 +331,9 @@ Each trial permits 4,096 candidates, 70 strong tests per surviving candidate,
 Reject a submitted branch on `CandidatesExhausted`, `RawDrawsExhausted`,
 `Draw(Exhausted)` or `WorkBudgetExceeded`. Propagate transcript failures.
 
-At every positive difficulty `g`, CPU and accelerators search from zero
-in increasing order below the exclusive bound in
-`crates/binary-jolt-keccak/src/nonce.rs::GrindBits::nonce_bound`.
-Select the least passing nonce, independently of thread completion order.
-The verifier checks only the submitted branch. At zero difficulty use no
-nonce. On projection only, discard an aborted sampler trial, restore the
+For nonce search and verification on every backend follow
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding).
+On projection only, discard an aborted sampler trial, restore the
 pre-trial transcript and meter, and resume at the next nonce as in
 `crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_with_search`.
 Retry only the four exhaustion cases above. Report `RetryExhausted` at
@@ -355,7 +360,7 @@ Each draw below follows its grind. A zero-length vector has no draw or grind.
 | Each inner round | Quadratic pair | One scalar | 2 |
 | After the inner rounds | Padded `u` | None | None |
 | Each of four residual rounds | Quadratic pair | One scalar outside zero and one | 2 |
-| Batch | Both residual endpoints | One `theta` | 4 |
+| Batch | One width-two event `(a,d)` | One `theta` | 4 |
 
 The first four losses follow
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::sites`
@@ -380,12 +385,13 @@ For a candidate schedule let `r_max` be the maximum row exponent including
 the pad reduction and merged terminal. Set `b = 128 - r_max` and require
 `q < 2^b` (computed from source, E5). For each sent residue sample an
 independent uniform integer `p_i` in `[0, 2^(b+136))` (width per report 11, unverified,
-P4 and P6). Store its bits in
-event order, least significant first, in a disjoint private input region of
-the trace codeword. Allocate outer coefficient pairs, triples in equation
-order, inner pairs, the query value, residual pairs and the two endpoint
-pads in that order. The region has exactly `L(b+136)` bits. Address bit
-`j` of event `i` at relative bit `i(b+136)+j` across packed cell boundaries.
+P4 and P6). Number residues by event, then by lane within each event.
+Store each pad in that order, least significant bit first, in a disjoint
+private input region of the trace codeword. Allocate outer coefficient
+pairs, triples in equation order, inner pairs, the query value, residual
+pairs and the two endpoint pads in that order. The exact bit count is
+`J_bits = L(b+136)` with arithmetic and `J_bits = 0` without it. Address
+bit `j` of pad `i` at relative bit `i(b+136)+j` across packed cell boundaries.
 Pass this exact bit count and order to [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function).
 Use its absolute mapping and alignment. Do not round the integer subtotal
 to a cell boundary. Reject out-of-range accesses. The exponent leaves and
@@ -445,8 +451,10 @@ product is zero. It hides an endpoint without changing the Boolean sum.
    `c_1 = v - 2c_0 - c_2` on the hidden coefficients. Evaluate at a fresh
    challenge uniform in `Fq` excluding zero and one. Use bounded rejection
    sampling and reject exhaustion.
-3. At the resulting point `z`, send `a = A'(z)` then `d = B'(z)`.
-   These already include their pads with multipliers `eq(z,14)` and
+3. At the resulting point `z`, send one vector of width two with
+   `a = A'(z)` first and `d = B'(z)` second. Bind the entire vector
+   before the batch grind and draw of `theta`.
+   The endpoints already include their pads with multipliers `eq(z,14)` and
    `eq(z,15)`, both nonzero. Here `eq(z,i)` is the multilinear indicator
    of the Boolean index `i`. Do not pad them twice. Record the final
    running claim `s_res = a d` and both endpoint equations. Since `a,d`
@@ -691,8 +699,9 @@ to unaligned spans and the short quotient. Do not apply the clear
 power-of-two alignment test to these spans. Use zero weights outside
 them. Send all resulting equations with their public weights and pad
 terms to [S2, Opening contract](zk-pads-and-residual.md#opening-contract).
-Use the single finalizer in [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing)
-after the binary residual and [S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
+After the binary residual, run the single finalizer in the order specified by
+[S3, Opening event order](zk-whir.md#opening-event-order).
+Use [S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
 for the combined opening. Require authenticated Boolean packing and
 rejection of mismatched ranges or unused obligations without disclosing
 any individual summand.
@@ -952,9 +961,9 @@ protocol, including adaptively chosen statements and all flat chunks.
   residual endpoints, nonces, shared ticks and openings. The sum of all
   component errors for the proof must be at most `2^-128`.
 
-**Inputs to P6.** The pending overview S1 (`zk-overview.md`, P6) defines the
-public view, oracle access and query budgets, number of proofs and chunks,
-permitted retries and the combined bound for each supported horizon.
+**Inputs to P6.** [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
+defines the public view, oracle access and query budgets, number of proofs
+and chunks, permitted retries and required bound for each supported horizon.
 For each active BitZ instance, S5 supplies the BitZ entry in
 [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1).
 Pass the same entry to S1 for P6. Count it once across the two specs.
@@ -962,8 +971,8 @@ An absent instance contributes zero. Record these inputs for accounting
 without adding proof fields or transcript events.
 
 - Give the public capacities, limb count `L` (one integer pad per sent
-  prime-field element), prime bit bound `b`, pad width `b+136` and total
-  integer bits from [Integer pads](#integer-pads). Record the planned
+  prime-field element), prime bit bound `b`, pad width `b+136` and
+  `J_bits` from [Integer pads](#integer-pads). Record the planned
   prime source and the selected modulus `q` on successful replay.
 - For [Prime selection and retries](#prime-selection-and-retries) record
   nonce queries, candidate and base draws, rejected range draws, discarded
@@ -1034,8 +1043,8 @@ of a transcript-selected prime and a binary WHIR opening.
   arithmetic evaluator and have reviewers check the free cells, power
   batch and two-block reduction. Require P4 and P6 review of all four
   restricted coordinates, including successful retries, exhaustion and
-  the costs in the BitZ ledger. S1 must supply the P6 game, budgets and
-  combined error certificate. Reject any horizon without coverage.
+  the costs in the BitZ ledger. The P6 calculation and approvals remain
+  pending for each horizon. Reject any horizon without coverage.
 - **S3 records and review.** Generate the sampled rows, ranks, prices and
   resource ceilings under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection).
   Measure the private fractions and obtain owner approval for the limits
