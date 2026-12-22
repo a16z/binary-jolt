@@ -1816,10 +1816,15 @@ import BinaryJoltQed.Spec.Full.Epoch1.BaseGeometry
 import BinaryJoltQed.Spec.Full.Epoch1.Census
 import BinaryJoltQed.Spec.Full.Epoch1.Frame
 import BinaryJoltQed.Spec.Full.Epoch1.Instance
+import BinaryJoltQed.Spec.Full.Epoch1.MirrorLaws
+import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
 import BinaryJoltQed.Spec.Full.Epoch1.PlacementValid
+import BinaryJoltQed.Spec.Full.Epoch1.PlanLevels
 import BinaryJoltQed.Spec.Full.Epoch1.ProgramIndex
+import BinaryJoltQed.Spec.Full.Epoch1.ProjectedPlacement
 import BinaryJoltQed.Spec.Full.Epoch1.Relation
 import BinaryJoltQed.Spec.Full.Epoch1.Release
+import BinaryJoltQed.Spec.Full.Epoch1.SearchedPlacement
 import BinaryJoltQed.Spec.Full.Epoch1.Shape
 import BinaryJoltQed.Spec.Full.Proofs.Header
 import BinaryJoltQed.Spec.Full.Proofs.Index

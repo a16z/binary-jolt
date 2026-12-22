@@ -1,4 +1,4 @@
-import BinaryJoltQed.Spec.Full.Epoch1.BaseGeometry
+import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
 
 /-!
 # Header admission of today's instances as full shapes
@@ -8,8 +8,9 @@ is `fullPlacement core` (`Spec.Full.Epoch1.BaseGeometry`). This module builds th
 shape and reads the full admission checks off what today's instance already checks.
 
 Today's instance checks the record entries, the layout exponents and the compiled geometry, so
-`Shape.Admitted` needs no premise. The placement and plan clauses of header admission do not
-follow yet. The final statement takes each of them as a named premise.
+`Shape.Admitted` needs no premise. Today's placement check gives every clause of the full placement
+check except the M rectangle sizes (`placementValid_of_instance`). The final statement takes that
+clause, the mirror's choice of placement and the presence of a plan as named premises.
 
 ## Main definitions
 
@@ -20,8 +21,8 @@ follow yet. The final statement takes each of them as a named premise.
 * `layout_of_instance`: today's instance passes the layout exponent checks.
 * `jointPlanOf_eq_of_reserved_eq_zero`: without M and Xbigint capacities the plan needs no mirror.
 * `shapeOf_admitted_of_instance`: today's instance gives an admitted full shape.
-* `shapeOf_headerAdmitted_of_instance`: the same shape passes header admission, given the
-  placement clauses and the presence of the plan.
+* `shapeOf_headerAdmitted_of_instance`: the same shape passes header admission, given the M
+  rectangle clause, the mirror's choice of placement and the presence of the plan.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
@@ -139,28 +140,30 @@ theorem shapeOf_admitted_of_instance {core : Spec.Epoch1.Shape}
 /-- **Today's instance gives a full shape that passes header admission.** The shape is
 `shapeOf core` at `fullPlacement core` and `fullPlan mirrors core`.
 
-Read `shapeOf_headerAdmitted_of_instance i placementValid placementChosen present`.
+Read `shapeOf_headerAdmitted_of_instance i integerRects placementChosen present`.
 
-* `placementValid` says the full placement is a valid placement of the capacities.
+* `integerRects` says each M rectangle of today's placement has the size of its full M segment.
+  The other clauses of the placement check follow from `placementValid_of_instance`.
 * `placementChosen` says Rust's placement mirror selects the full placement.
 * `present` says Rust's planner accepts the header. Without M capacities it holds for every
   mirror, by `jointPlanOf_eq_of_reserved_eq_zero`.
 
-The first should follow from today's placement check. The last two need
+The first needs today's advice segments to match the full reservation's. The last two need
 laws that tie the mirrors to today's search and planner. `Full.Epoch1.Mirrors` has no laws yet.
 
 `crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
 theorem shapeOf_headerAdmitted_of_instance {mirrors : Full.Epoch1.Mirrors}
     {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core)
-    (placementValid : Full.Epoch1.PlacementAdmitted mirrors core.logT core.logKRam.toNat
-      core.logKBytecode core.records (fullPlacement core))
+    (integerRects : (fullPlacement core).integerRects.map Full.Rect.logCells =
+      (fullPlacement core).integerSegments)
     (placementChosen : mirrors.choosePlacement core.configuration core.logT core.logKRam.toNat
       core.logKBytecode core.records.reserved = some (fullPlacement core))
     (present : (jointPlanOf mirrors core.configuration core.logT core.records.reserved
       (fullPlacement core)).isSome = true) :
     (shapeOf core (fullPlacement core) (fullPlan mirrors core)).HeaderAdmitted mirrors :=
-  shapeOf_headerAdmitted (shapeOf_admitted_of_instance i) placementValid
-    placementChosen (jointPlanOf_eq_fullPlan present)
+  shapeOf_headerAdmitted (shapeOf_admitted_of_instance i)
+    (placementValid_of_instance mirrors i integerRects) placementChosen
+    (jointPlanOf_eq_fullPlan present)
 
 end BinaryJoltQed.Spec.Full.Epoch1

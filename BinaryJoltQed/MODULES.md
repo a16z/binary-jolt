@@ -106,10 +106,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Census.lean`](BinaryJoltQed/Spec/Full/Epoch1/Census.lean) | The record census of a run over any instruction set | hand-written |
 | [`Spec/Full/Epoch1/Frame.lean`](BinaryJoltQed/Spec/Full/Epoch1/Frame.lean) | The admitted statement of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Instance.lean`](BinaryJoltQed/Spec/Full/Epoch1/Instance.lean) | The public input of a full shape | hand-written |
+| [`Spec/Full/Epoch1/MirrorLaws.lean`](BinaryJoltQed/Spec/Full/Epoch1/MirrorLaws.lean) | Proposed laws for the epoch-1 mirrors | hand-written |
+| [`Spec/Full/Epoch1/PlacementAdmitted.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementAdmitted.lean) | Today's placement passes the full placement check | hand-written |
 | [`Spec/Full/Epoch1/PlacementValid.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementValid.lean) | Today's placement checks as full placement checks | hand-written |
+| [`Spec/Full/Epoch1/PlanLevels.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLevels.lean) | The levels and dimensions of the selected plan | hand-written |
 | [`Spec/Full/Epoch1/ProgramIndex.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProgramIndex.lean) | The program index of an epoch-1 statement | hand-written |
+| [`Spec/Full/Epoch1/ProjectedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProjectedPlacement.lean) | The projection of the full placement gives back today's placement | hand-written |
 | [`Spec/Full/Epoch1/Relation.lean`](BinaryJoltQed/Spec/Full/Epoch1/Relation.lean) | The halting relation of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Release.lean`](BinaryJoltQed/Spec/Full/Epoch1/Release.lean) | Release admission of an epoch-1 registration | hand-written |
+| [`Spec/Full/Epoch1/SearchedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/SearchedPlacement.lean) | What today's placement search returns | hand-written |
 | [`Spec/Full/Epoch1/Shape.lean`](BinaryJoltQed/Spec/Full/Epoch1/Shape.lean) | The shape of a full epoch-1 statement | hand-written |
 | [`Spec/Full/Proofs/Header.lean`](BinaryJoltQed/Spec/Full/Proofs/Header.lean) | Facts about the record header | hand-written |
 | [`Spec/Full/Proofs/Index.lean`](BinaryJoltQed/Spec/Full/Proofs/Index.lean) | Facts about the full index | hand-written |

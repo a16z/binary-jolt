@@ -93,19 +93,23 @@ def baseRect (rect : _root_.BinaryJoltQed.Full.Rect) : Spec.Rect :=
 
 * The chunk counts are those of the selected native layout.
 * The M part is today's advice layout of the M capacities, with the advice choice of the full
-  placement and one pointer chunk per digit of the M pointer.
+  placement and one pointer chunk per digit of the M pointer. Its ranks are the physical ranks
+  of the reservation, padded or not. Rust's `AdviceLayout::padded` changes only the ranks.
 * The rectangles are the retained ones, then the M ones. Today's placement has no Xbigint
   rectangles, so the projection drops them.
 
-The projection forgets the searched layout, the binary pointer, the padding of the M ranks and
-the Xbigint rectangles. Read `basePlacement placement`. -/
+The projection forgets the searched layout, the binary pointer and the Xbigint rectangles. Read
+`basePlacement placement`.
+
+`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`) -/
 def basePlacement (placement : _root_.BinaryJoltQed.Full.Placement) : Spec.Placement :=
   { bytecodeChunks := placement.native.bytecodeChunks
     ramChunks := placement.native.ramChunks
     logSheets := placement.logSheets
     integer := placement.integer.map fun reservation =>
-      Spec.adviceLayout reservation.capacities reservation.inWord
-        (placement.integerPointer.getD []).length
+      { Spec.adviceLayout reservation.capacities reservation.inWord
+          (placement.integerPointer.getD []).length with
+        ranks := reservation.ranks }
     rects := (placement.rects ++ placement.integerRects).map baseRect }
 
 /-- The projection of a shape to today's epoch-1 shape. It keeps the registration, the
