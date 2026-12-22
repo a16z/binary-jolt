@@ -1,0 +1,143 @@
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization
+
+/-!
+# Crossing tables read from the placed sheets leave the ranks past capacity unused
+
+The crossing terminals agree with their summands under one law of the tables:
+`PastCapacityUnused`, the ranks past a family's capacity are unused rows. That premise quantifies
+over all oracle data, so it must hold for a dishonest prover too. This file shows it does, for
+the tables the verifier actually sees.
+
+## Which case holds
+
+The law holds by construction of the view from the oracle data. It is not an extra condition,
+and no verifier check supplies it.
+
+* The verifier never masks those ranks with a selector. The live selector `s(g) = [g < L]`
+  enters some members, but a sent field is a plain linear functional of the committed cells.
+* Those ranks have no committed cells at all. The record pieces of a family span only the
+  allocated ranks: `RecordPieces::new` splits the capacity into its binary spans
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`). The endpoint
+  reduces each field to weights on the placed blocks alone
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:616`,
+  `segment_reads_with`). So the fields sum over the allocated ranks only, as `fieldOutputs` does.
+* The Lean tables have `2 ^ m` ranks. The verifier's view reads each cell from its placed
+  rectangle, and a cell with no address reads as zero (`placedRows`). Every rank past the
+  reservation has no address, so its row is blank on any committed data
+  (`placedRows_unused`).
+
+So with the view `placedView`, every theorem that took `PastCapacityUnused` as a premise holds
+without it. The composed reserved protocol already discharges the premise this way.
+
+## Main definitions
+
+* `placedView`: the crossing tables the verifier reads from the oracle data.
+
+## Main statements
+
+* `placedView_unused`: the law holds at every oracle datum.
+* `crossing_familyTermsAgree_placed`: a crossing family's claims agree, with no table premise.
+* `othersTermsAgree_of_placed_crossing`: the other claims agree when every other family is
+  crossing.
+* `termsAgree_of_two_ported_placed`: the host's premise for two ported families and the crossing
+  families.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
+
+open Interactive Verifier.Transcript
+open BinaryJoltQed.Piop.Ports (PortId)
+open BinaryJoltQed.Spec.Epoch1 (PlacedHeader)
+open Epoch1 (Geometry Input Tables PastCapacityUnused PlacedBits placedRows placedRows_unused)
+open General
+
+variable {O : OracleBundle} {S : Type}
+
+/-- **The crossing tables the verifier reads from the oracle data.** Each cell of a row is read
+from its placed rectangle in the committed sheets. A cell with no address reads as zero.
+
+Read `bits data` as the committed Boolean table of the datum `data`.
+
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
+(`RecordPieces::new`) -/
+def placedView (frame : PlacedHeader) (bits : O.Data → PlacedBits frame) :
+    O.Data → Tables (Geometry.ofPlaced frame) :=
+  fun data => placedRows frame (bits data)
+
+/-- **The placed tables leave every rank past the capacity unused, at every oracle datum.**
+Those ranks have no placed cells, so their rows read as blank whatever the prover committed.
+
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
+(`RecordPieces::new`) -/
+theorem placedView_unused (frame : PlacedHeader) (bits : O.Data → PlacedBits frame) :
+    ∀ data family,
+      PastCapacityUnused (Geometry.ofPlaced frame) family (placedView frame bits data family) :=
+  fun data family => placedRows_unused frame (bits data) family
+
+variable (contracts : PortId → PortFamilyContract O S) (ids : List PortId)
+  {shape : Hosted.NativeShape} (native : Hosted.NativePart O shape)
+  (preceding : List (HostedClaim O)) (statement : S)
+
+/-- **A crossing family's claims agree in the batch, read from the placed sheets.** This is
+`crossing_familyTermsAgree` with the verifier's view, which needs no premise on the tables.
+
+Why each premise is there:
+* `listed`, `named`: the batch runs the crossing family under its name.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200`
+(`expected_final_claim`) -/
+theorem crossing_familyTermsAgree_placed (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
+    (family : StraddleFamily) (input : S → Input (Geometry.ofPlaced frame)) {id : PortId}
+    (listed : id ∈ ids)
+    (named : contracts id = crossingContract _ family (placedView frame bits) input) :
+    FamilyTermsAgree contracts ids native preceding statement id :=
+  crossing_familyTermsAgree contracts ids native preceding statement _ family _ input listed
+    named fun data => placedView_unused frame bits data family
+
+/-- **The other claims agree when every other family is crossing**, read from the placed sheets.
+
+Why each premise is there:
+* `nativeAgree`, `early`: the native terms and the earlier claims agree.
+* `crossing`: every listed family other than `skip` is a straddle family.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
+(`with_port_members`) -/
+theorem othersTermsAgree_of_placed_crossing (frame : PlacedHeader)
+    (bits : O.Data → PlacedBits frame) (input : S → Input (Geometry.ofPlaced frame))
+    (skip : PortId) (nativeAgree : Hosted.NativeTermsAgree native)
+    (early : PrecedingTermsAgree contracts ids native preceding statement)
+    (crossing : ∀ id ∈ ids, id ≠ skip →
+      ∃ family, contracts id = crossingContract _ family (placedView frame bits) input) :
+    OthersTermsAgree contracts ids native preceding statement skip :=
+  othersTermsAgree_of_crossing contracts ids native preceding statement _ _ input skip
+    nativeAgree early crossing (placedView_unused frame bits)
+
+/-- **The host's premise for two ported families and the crossing families**, read from the
+placed sheets. The premises are those of `termsAgree_of_two_ported`, less the table law.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
+(`with_port_members`) -/
+theorem termsAgree_of_two_ported_placed {firstDescriptor secondDescriptor : PortedDescriptor O S}
+    (firstLaws : firstDescriptor.DegreeLaws) (secondLaws : secondDescriptor.DegreeLaws)
+    (firstOpens : firstDescriptor.FieldsOpenColumns)
+    (secondOpens : secondDescriptor.FieldsOpenColumns) {first second : PortId}
+    (firstListed : first ∈ ids) (secondListed : second ∈ ids) (distinct : second ≠ first)
+    (firstNamed : contracts first = (PortedFamily.ofDescriptor firstDescriptor firstLaws).contract)
+    (secondNamed :
+      contracts second = (PortedFamily.ofDescriptor secondDescriptor secondLaws).contract)
+    (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
+    (input : S → Input (Geometry.ofPlaced frame))
+    (crossing : ∀ id ∈ ids, id ≠ first → id ≠ second →
+      ∃ family, contracts id = crossingContract _ family (placedView frame bits) input)
+    (nativeAgree : Hosted.NativeTermsAgree native)
+    (early : PrecedingTermsAgree contracts ids native preceding statement)
+    (draws : Draws contracts ids) :
+    Hosted.TermsAgree native (membersAt contracts ids preceding statement draws) :=
+  termsAgree_of_two_ported contracts ids native preceding statement firstLaws secondLaws
+    firstOpens secondOpens firstListed secondListed distinct firstNamed secondNamed _ _ input
+    crossing (placedView_unused frame bits) nativeAgree early draws
+
+end BinaryJoltQed.Piop.Reduce.Ports.Ported

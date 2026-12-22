@@ -1613,9 +1613,12 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.NativeTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.OpenedResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PlacedCapacity
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PrecedingTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws
