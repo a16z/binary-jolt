@@ -10,9 +10,9 @@ A ported family built from its pointer layouts sends one field per group of read
 proves that the readers find each sent column's value in the honest fields. That is
 `FieldsOpenColumns` for `PortedGeometry.ofLayouts`.
 
-How to read it. Each reader adds a group's field to the key's public constant. On honest
-indicator columns this sum is the key's digit read (`LayoutReads.lean`), which is the column
-the descriptor reads. A column that does not depend on the lane is a record column in the
+How to read it. Each reader adds a group's field to the key's public constant. On any committed
+indicator columns this sum is the key's read value (`PortedLayouts.digitValue`), which is the
+column the descriptor reads (`LayoutReads.lean`). A column that does not depend on the lane is a record column in the
 last coordinates (`gridColumn_recordOnly`).
 
 The proof takes four laws as hypotheses. The plan lists every read the members use
@@ -20,8 +20,8 @@ The proof takes four laws as hypotheses. The plan lists every read the members u
 direct read through a head entry carries nothing (`PortedPlan.DirectHeadsLaneFree`). A tile
 selector is its tile (`plan.source`), and routed ports have words.
 
-It also takes `encoded`: the committed indicator columns encode the records' pointers. The
-record check must prove this. The other columns still read the pointers of `records`.
+The indicator columns need not encode pointers. The fields and the summand columns read the
+same functionals of them, so the law holds for all committed columns.
 
 ## Main results
 
@@ -99,14 +99,15 @@ end Columns
 
 /-! ### Word forms and flags among the candidates -/
 
-/-- A used port's word form is among the family's word forms. -/
+/-- A used and routed port's word form is among the family's word forms. -/
 theorem mem_wordForms {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ)
-    (f : Fin flavours) (π : Fin ports) (active : 0 < words f π) :
-    (π.val, words f π) ∈ wordForms words := by
+    (routes : Fin flavours → Fin ports → Bool) (f : Fin flavours) (π : Fin ports)
+    (active : 0 < words f π) (routed : routes f π = true) :
+    (π.val, words f π) ∈ wordForms words routes := by
   unfold wordForms
   rw [List.mem_eraseDups, List.mem_flatMap]
   exact ⟨f, List.mem_finRange f, List.mem_map.mpr
-    ⟨π, List.mem_filter.mpr ⟨List.mem_finRange π, decide_eq_true active⟩, rfl⟩⟩
+    ⟨π, List.mem_filter.mpr ⟨List.mem_finRange π, by simp [active, routed]⟩, rfl⟩⟩
 
 /-- The point of a cycle endpoint is the point of its place. -/
 theorem PortedPoints.placePoint_place (points : PortedPoints) (e : CycleEndpoint) :
@@ -117,10 +118,11 @@ namespace PortedPlan
 
 variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavours ports)
   (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
+  (routes : Fin flavours → Fin ports → Bool)
 
 /-- Every word form is a candidate. -/
-theorem word_mem (w : ℕ) (hw : w < (wordForms words).length) :
-    (EndpointKey.word w, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words := by
+theorem word_mem (w : ℕ) (hw : w < (wordForms words routes).length) :
+    (EndpointKey.word w, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words routes := by
   unfold candidateReads EndpointShape.candidates
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ ?_)))
@@ -129,7 +131,7 @@ theorem word_mem (w : ℕ) (hw : w < (wordForms words).length) :
 /-- The flag of an active flavour with a flag selector is a candidate. -/
 theorem flag_mem (f : Fin flavours) (source : plan.source f = .flag) (π : Fin ports)
     (active : 0 < words f π) :
-    (EndpointKey.flag f, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words := by
+    (EndpointKey.flag f, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words routes := by
   unfold candidateReads EndpointShape.candidates
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_right _ ?_)))
@@ -148,26 +150,27 @@ namespace PortedLayouts
 
 variable {laneBits recordBits flavours ports : ℕ}
   (layouts : PortedLayouts ports) (points : PortedPoints) (origin : ℕ)
-  (words : Fin flavours → Fin ports → ℕ) (selector : Fin flavours → Vertex recordBits → F128)
+  (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
+  (selector : Fin flavours → Vertex recordBits → F128)
   (increment : Fin ports → Vertex laneBits → Vertex recordBits → F128)
   (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128)
   (draws : Fin layouts.mirrorDraws → F128)
 
 /-- A flag key reads its flavour's selector. -/
 theorem keyRead_flag (f : Fin flavours) (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment indicator draws (.flag f) lane g +
+    layouts.keyLinear points origin words routes selector increment indicator draws (.flag f) lane g +
       layouts.keyConstant points origin (.flag f) lane = selector f g := by
   simp [keyLinear, keyConstant, keyDigitRead]
 
-/-- A word key reads its port's masked increment. -/
+/-- A word key of a used and routed port reads its port's masked increment. -/
 theorem keyRead_word (f : Fin flavours) (π : Fin ports) (active : 0 < words f π)
-    (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment indicator draws
-        (.word ((wordForms words).idxOf (π.val, words f π))) lane g +
-      layouts.keyConstant points origin (.word ((wordForms words).idxOf (π.val, words f π))) lane =
+    (routed : routes f π = true) (lane : Vertex laneBits) (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.word ((wordForms words routes).idxOf (π.val, words f π))) lane g +
+      layouts.keyConstant points origin (.word ((wordForms words routes).idxOf (π.val, words f π))) lane =
       laneMask (words f π) (increment π) lane g := by
-  have mem := mem_wordForms words f π active
-  have found : (wordForms words)[(wordForms words).idxOf (π.val, words f π)]? =
+  have mem := mem_wordForms words routes f π active routed
+  have found : (wordForms words routes)[(wordForms words routes).idxOf (π.val, words f π)]? =
       some (π.val, words f π) := by
     rw [List.getElem?_eq_getElem (List.idxOf_lt_length_of_mem mem), List.getElem_idxOf]
   simp [keyLinear, keyConstant, keyDigitRead, found]
@@ -180,9 +183,8 @@ section Readers
 
 variable {O : OracleBundle} {S : Type} {laneBits recordBits flavours ports : ℕ}
   (layouts : PortedLayouts ports) (points : PortedPoints)
-  (records : PortedRecords O recordBits ports)
   (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
-  (words : Fin flavours → Fin ports → ℕ)
+  (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
   (selector : O.Data → Fin flavours → Vertex recordBits → F128)
   (increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128)
   (plan : PortedPlan recordBits flavours ports) (pointBits : ℕ) (claims : PortedClaims S)
@@ -194,23 +196,23 @@ column of `table` at the window's tail. -/
 theorem ofLayouts_read (data : O.Data) (draws : Fin layouts.mirrorDraws → F128) {n : ℕ}
     (point : Fin n → F128) (fits : laneBits + recordBits ≤ n)
     (aliases : AliasesShareLinearParts plan.constantRead plan.aliasClass
-      (plan.candidateReads layouts words)
-      (layouts.keyLinear points plan.origin words (selector data) (increment data)
+      (plan.candidateReads layouts words routes)
+      (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
         (indicator data) draws))
-    (c : EndpointKey × Option (PointerOf × ℕ)) (mem : c ∈ plan.candidateReads layouts words)
+    (c : EndpointKey × Option (PointerOf × ℕ)) (mem : c ∈ plan.candidateReads layouts words routes)
     (table : Vertex laneBits → Vertex recordBits → F128)
-    (column : ∀ lane g, layouts.keyLinear points plan.origin words (selector data)
+    (column : ∀ lane g, layouts.keyLinear points plan.origin words routes (selector data)
         (increment data) (indicator data) draws c.1 lane g +
       layouts.keyConstant points plan.origin c.1 lane = table lane g) :
-    plan.read (laneBits := laneBits) layouts points words
-        ⟨List.ofFn ((PortedGeometry.ofLayouts (S := S) layouts points records indicator words
-          selector increment plan pointBits claims degrees).fieldValues data draws
+    plan.read (laneBits := laneBits) layouts points words routes
+        ⟨List.ofFn ((PortedGeometry.ofLayouts (S := S) layouts points indicator words
+          routes selector increment plan pointBits claims degrees).fieldValues data draws
           (tailPoint (laneBits + recordBits) point)), List.ofFn point⟩ c.1 =
       eval (tailPoint (laneBits + recordBits) point) (gridColumn table) := by
   have zero : eval (tailPoint (laneBits + recordBits) point)
       (gridColumn (0 : Vertex laneBits → Vertex recordBits → F128)) = 0 := by
     simp [gridColumn, tableExtension]
-  obtain rfl : table = fun lane g => layouts.keyLinear points plan.origin words (selector data)
+  obtain rfl : table = fun lane g => layouts.keyLinear points plan.origin words routes (selector data)
       (increment data) (indicator data) draws c.1 lane g +
       layouts.keyConstant points plan.origin c.1 lane :=
     funext fun lane => funext fun g => (column lane g).symm
@@ -230,7 +232,6 @@ section Opens
 
 variable {O : OracleBundle} {S : Type} {laneBits recordBits flavours ports : ℕ}
   (layouts : PortedLayouts ports) (points : PortedPoints)
-  (records : PortedRecords O recordBits ports)
   (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
   (words : Fin flavours → Fin ports → ℕ)
   (routes : Fin flavours → Fin ports → Bool)
@@ -243,21 +244,21 @@ variable {O : OracleBundle} {S : Type} {laneBits recordBits flavours ports : ℕ
 /-- The ported descriptor of a layout geometry. -/
 local notation "layoutDescriptor" => PortedDescriptor.ofGeometry laneBits recordBits flavours
   ports words routes selector increment inWeight outWeight (PortedGeometry.ofLayouts layouts
-  points records indicator words selector increment plan pointBits claims degrees)
+  points indicator words routes selector increment plan pointBits claims degrees)
 
 /-- A flag selector reads its flag key. -/
 theorem ofLayouts_selectorValue_flag (f : Fin flavours) (source : plan.source f = .flag)
     (e : PortedEnd) :
-    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points records indicator words
-        selector increment plan pointBits claims degrees).selectorValue e f =
-      plan.read (laneBits := laneBits) layouts points words e (.flag f) := by
+    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points indicator words
+        routes selector increment plan pointBits claims degrees).selectorValue e f =
+      plan.read (laneBits := laneBits) layouts points words routes e (.flag f) := by
   simp only [PortedGeometry.ofLayouts, source]
 
 /-- A tile selector reads its tile's record column at the endpoint's tail. -/
 theorem ofLayouts_selectorValue_tile (f : Fin flavours) (table : Vertex recordBits → F128)
     (source : plan.source f = .tile table) (e : PortedEnd) :
-    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points records indicator words
-        selector increment plan pointBits claims degrees).selectorValue e f =
+    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points indicator words
+        routes selector increment plan pointBits claims degrees).selectorValue e f =
       eval (e.tail recordBits) (recordColumn table) := by
   simp only [PortedGeometry.ofLayouts, source]
 
@@ -265,30 +266,40 @@ theorem ofLayouts_selectorValue_tile (f : Fin flavours) (table : Vertex recordBi
 theorem ofLayouts_directValue_none (π : Fin ports) (u : Fin (layouts.baseWidths π).length)
     (direct : plan.directHead π u = none)
     (e : PortedEnd) :
-    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points records indicator words
-        selector increment plan pointBits claims degrees).directValue e π u =
-      plan.read (laneBits := laneBits) layouts points words e (.direct π u) := by
+    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points indicator words
+        routes selector increment plan pointBits claims degrees).directValue e π u =
+      plan.read (laneBits := laneBits) layouts points words routes e (.direct π u) := by
   simp only [PortedGeometry.ofLayouts, direct]
 
 /-- A direct read through a head entry reads that entry's key. -/
 theorem ofLayouts_directValue_some (π : Fin ports) (u : Fin (layouts.baseWidths π).length)
     (carryIn carryOut : Bool)
     (direct : plan.directHead π u = some (carryIn, carryOut)) (e : PortedEnd) :
-    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points records indicator words
-        selector increment plan pointBits claims degrees).directValue e π u =
-      plan.read (laneBits := laneBits) layouts points words e (.head π u carryIn carryOut) := by
+    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points indicator words
+        routes selector increment plan pointBits claims degrees).directValue e π u =
+      plan.read (laneBits := laneBits) layouts points words routes e (.head π u carryIn carryOut) := by
   simp only [PortedGeometry.ofLayouts, direct]
 
-variable {layouts points records indicator words selector increment plan}
+/-- A routed port's word value reads its word key. -/
+theorem ofLayouts_wordValue_routed (f : Fin flavours) (π : Fin ports) (routed : routes f π = true)
+    (e : PortedEnd) :
+    (PortedGeometry.ofLayouts (S := S) (laneBits := laneBits) layouts points indicator words
+        routes selector increment plan pointBits claims degrees).wordValue e f π =
+      plan.read (laneBits := laneBits) layouts points words routes e
+        (.word ((wordForms words routes).idxOf (π.val, words f π))) := by
+  show (if routes f π then _ else 0) = _
+  rw [ite_eq_left routed]
+
+variable {layouts points indicator words routes selector increment plan}
 
 /-- **The sent grid reads of a layout geometry open their columns.** -/
-theorem ofLayouts_gridOpens (encoded : ∀ data, indicator data = records.indicator layouts data)
-    (lists : plan.ListsReads layouts words)
+theorem ofLayouts_gridOpens (lists : plan.ListsReads layouts words routes)
     (aliases : ∀ data draws, AliasesShareLinearParts plan.constantRead plan.aliasClass
-      (plan.candidateReads layouts words)
-      (layouts.keyLinear points plan.origin words (selector data) (increment data)
+      (plan.candidateReads layouts words routes)
+      (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
         (indicator data) draws))
     (tiles : ∀ f table, plan.source f = .tile table → ∀ data, selector data f = table)
+    (routed : ∀ f π, routes f π = true → 0 < words f π)
     (slice : (layoutDescriptor).Draws) (data : O.Data) {n : ℕ} (point : Fin n → F128)
     (fits : laneBits + recordBits ≤ n) (read : (layoutDescriptor).GridRead)
     (sent : (layoutDescriptor).GridSent read) :
@@ -298,41 +309,41 @@ theorem ofLayouts_gridOpens (encoded : ∀ data, indicator data = records.indica
           List.ofFn point⟩ read =
       eval (tailPoint (laneBits + recordBits) point)
         ((layoutDescriptor).gridColumnOf data read) := by
-  obtain rfl : indicator = fun data => records.indicator layouts data := funext encoded
-  have opens := fun draws => ofLayouts_read (S := S) layouts points records _ words selector
+  have opens := fun draws => ofLayouts_read (S := S) layouts points _ words routes selector
     increment plan pointBits claims degrees data draws point fits (aliases _ draws)
   cases read with
   | selector f =>
     obtain ⟨π, active⟩ := sent
     cases source : plan.source f with
     | flag =>
-      exact (ofLayouts_selectorValue_flag layouts points records (records.indicator layouts) words
-        selector increment plan pointBits claims degrees f source _).trans (opens _ _
-        (plan.flag_mem layouts words f source π active) _ fun lane g => layouts.keyRead_flag points
-    _ words _ _ _ _ f lane g) | tile table =>
-      refine (ofLayouts_selectorValue_tile layouts points records (records.indicator layouts)
-        words selector increment plan pointBits claims degrees f table source _).trans ?_
+      exact (ofLayouts_selectorValue_flag layouts points indicator words
+        routes selector increment plan pointBits claims degrees f source _).trans (opens _ _
+        (plan.flag_mem layouts words routes f source π active) _ fun lane g => layouts.keyRead_flag points
+    _ words routes _ _ _ _ f lane g) | tile table =>
+      refine (ofLayouts_selectorValue_tile layouts points indicator
+        words routes selector increment plan pointBits claims degrees f table source _).trans ?_
       rw [PortedEnd.tail_ofFn _ point _ (by omega), ← tiles f table source data]
       exact (eval_gridColumn_recordOnly point fits (selector data f)).symm
   | word f π =>
-    exact opens _ _ (plan.word_mem layouts words _ (List.idxOf_lt_length_of_mem
-      (mem_wordForms words f π sent))) _ fun lane g =>
-      layouts.keyRead_word points _ words _ _ _ _ f π sent lane g
+    have active := routed f π sent
+    exact (ofLayouts_wordValue_routed layouts points indicator words
+      routes selector increment plan pointBits claims degrees f π sent _).trans
+      (opens _ _ (plan.word_mem layouts words routes _ (List.idxOf_lt_length_of_mem
+        (mem_wordForms words routes f π active sent))) _ fun lane g =>
+        layouts.keyRead_word points _ words routes _ _ _ _ f π active sent lane g)
   | cycle e u =>
     exact opens _ _ (lists.cycle e u)
-      (fun _ g => digitRead layouts.cycleWidths (points.cycle e) (records.cycle data g) u)
-      fun lane g => (layouts.keyRead_cycle points _ words _ _ _ records data e.place u lane g).trans
-        (by rw [points.placePoint_place])
+      (fun _ g => layouts.digitValue points plan.origin 0 (indicator data) (.cycle e.place u) g)
+      fun lane g => layouts.keyRead_cycle_value points _ words routes _ _ _ _ e.place u lane g
   | head π t k =>
     exact opens _ _ (lists.head π t k) _ fun lane g =>
-      layouts.keyRead_head points _ words _ _ _ records data π k _ _ lane g
+      layouts.keyRead_head_value points _ words routes _ _ _ _ π k _ _ lane g
 
 /-- **The sent record reads of a layout geometry open their columns.** -/
-theorem ofLayouts_recordOpens (encoded : ∀ data, indicator data = records.indicator layouts data)
-    (lists : plan.ListsReads layouts words)
+theorem ofLayouts_recordOpens (lists : plan.ListsReads layouts words routes)
     (aliases : ∀ data draws, AliasesShareLinearParts plan.constantRead plan.aliasClass
-      (plan.candidateReads layouts words)
-      (layouts.keyLinear points plan.origin words (selector data) (increment data)
+      (plan.candidateReads layouts words routes)
+      (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
         (indicator data) draws))
     (heads : plan.DirectHeadsLaneFree layouts)
     (tiles : ∀ f table, plan.source f = .tile table → ∀ data, selector data f = table)
@@ -344,9 +355,8 @@ theorem ofLayouts_recordOpens (encoded : ∀ data, indicator data = records.indi
           ((layoutDescriptor).mirrorCoefficients slice) (tailPoint (laneBits + recordBits) point)),
           List.ofFn point⟩ read =
       eval (tailPoint recordBits point) ((layoutDescriptor).recordColumnOf slice data read) := by
-  obtain rfl : indicator = fun data => records.indicator layouts data := funext encoded
   have opens := fun draws c mem (t : Vertex recordBits → F128) column =>
-    (ofLayouts_read (S := S) layouts points records _ words selector increment plan
+    (ofLayouts_read (S := S) layouts points _ words routes selector increment plan
       pointBits claims degrees data draws point fits
       (aliases _ draws) c mem (fun _ g => t g) column).trans
       (eval_gridColumn_recordOnly point fits t)
@@ -355,57 +365,55 @@ theorem ofLayouts_recordOpens (encoded : ∀ data, indicator data = records.indi
     obtain ⟨π, active⟩ := sent
     cases source : plan.source f with
     | flag =>
-      exact (ofLayouts_selectorValue_flag layouts points records (records.indicator layouts) words
-        selector increment plan pointBits claims degrees f source _).trans (opens _ _
-        (plan.flag_mem layouts words f source π active) _ fun lane g => layouts.keyRead_flag points
-    _ words _ _ _ _ f lane g) | tile table =>
-      refine (ofLayouts_selectorValue_tile layouts points records (records.indicator layouts)
-        words selector increment plan pointBits claims degrees f table source _).trans ?_
+      exact (ofLayouts_selectorValue_flag layouts points indicator words
+        routes selector increment plan pointBits claims degrees f source _).trans (opens _ _
+        (plan.flag_mem layouts words routes f source π active) _ fun lane g => layouts.keyRead_flag points
+    _ words routes _ _ _ _ f lane g) | tile table =>
+      refine (ofLayouts_selectorValue_tile layouts points indicator
+        words routes selector increment plan pointBits claims degrees f table source _).trans ?_
       rw [PortedEnd.tail_ofFn _ point _ (by omega), ← tiles f table source data]
       rfl
   | carry f π j k =>
     exact opens _ _ (lists.carry f π j k (Nat.lt_sub_iff_add_lt'.mp k.isLt)) _ fun lane g =>
-      layouts.keyRead_carry points _ words _ _ _ records data π _ _ _ lane g
+      layouts.keyRead_carry_value points _ words routes _ _ _ _ π _ _ _ lane g
   | direct π u =>
     have mirrored : (layouts.baseWidths π).get u ≠ 1 := bne_iff_ne.mp sent
     have mem := lists.direct π u mirrored
     cases direct : plan.directHead π u with
     | none =>
       rw [direct] at mem
-      exact (ofLayouts_directValue_none layouts points records (records.indicator layouts) words
-        selector increment plan pointBits claims degrees π u direct _).trans (opens _ _ mem _ fun
-        lane g => layouts.keyRead_direct points _ words _ _ _ records data π u lane g)
+      exact (ofLayouts_directValue_none layouts points indicator words
+        routes selector increment plan pointBits claims degrees π u direct _).trans (opens _ _ mem _ fun
+        lane g => layouts.keyRead_direct_value points _ words routes _ _ _ _ π u lane g)
     | some carries =>
       obtain ⟨carryIn, carryOut⟩ := carries
       obtain ⟨rfl, rfl, free⟩ := heads π u carryIn carryOut direct
       rw [direct] at mem
-      exact (ofLayouts_directValue_some layouts points records (records.indicator layouts) words
-        selector increment plan pointBits claims degrees π u false false direct _).trans (opens _ _
-        mem _ fun lane g => (layouts.keyRead_head points _ words _ _ _ records data π u false false
-          lane g).trans (headWeight_of_laneFree _ _ _ _ _ _ free (digitOf_lt _ _ _)))
+      exact (ofLayouts_directValue_some layouts points indicator words
+        routes selector increment plan pointBits claims degrees π u false false direct _).trans (opens _ _
+        mem _ fun lane g =>
+          layouts.keyRead_directHead_value points _ words routes _ _ _ _ π u free lane g)
   | mirror π u =>
     have mirrored : (layouts.baseWidths π).get u ≠ 1 := bne_iff_ne.mp sent
     exact opens _ _ (lists.mirror π u mirrored) _ fun lane g =>
-      layouts.keyRead_mirror points _ words _ _ _ records data π u lane g
+      layouts.keyRead_mirror_value points _ words routes _ _ _ _ π u lane g
   | padding π =>
     have padded : 0 < (layouts.baseWidths π).length := of_decide_eq_true sent
-    have padding := layouts.keyLinear_padding points plan.origin words (selector data)
-      (increment data) (PortedDescriptor.mirrorCoefficients _ slice) records data π
     exact opens _ _ (lists.padding π padded) _ fun lane g =>
-      (congrArg₂ (· + ·) (padding lane g).1 (padding lane g).2).trans (add_zero _)
+      layouts.keyRead_padding_value points plan.origin words routes (selector data)
+        (increment data) (indicator data) (PortedDescriptor.mirrorCoefficients _ slice) π lane g
 
 /-- **The fields of a layout geometry open its columns.** The readers find each sent column's
 value in the honest fields.
 
-How to read it. `encoded` says the committed indicators encode the records' pointers. The record
-check must prove it. `lists`, `aliases` and `heads` are the plan's laws. `tiles` says a tile
+How to read it. The committed indicator columns are arbitrary: they need not encode pointers.
+`lists`, `aliases` and `heads` are the plan's laws. `tiles` says a tile
 selector is its tile. `routed` says a routed port has words. -/
 theorem ofLayouts_fieldsOpenColumns
-    (encoded : ∀ data, indicator data = records.indicator layouts data)
-    (lists : plan.ListsReads layouts words)
+    (lists : plan.ListsReads layouts words routes)
     (aliases : ∀ data draws, AliasesShareLinearParts plan.constantRead plan.aliasClass
-      (plan.candidateReads layouts words)
-      (layouts.keyLinear points plan.origin words (selector data) (increment data)
+      (plan.candidateReads layouts words routes)
+      (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
         (indicator data) draws))
     (heads : plan.DirectHeadsLaneFree layouts)
     (tiles : ∀ f table, plan.source f = .tile table → ∀ data, selector data f = table)
@@ -413,11 +421,10 @@ theorem ofLayouts_fieldsOpenColumns
     (layoutDescriptor).FieldsOpenColumns where
   shape := ⟨routed, fun _ _ listed => (Finset.mem_filter.mp listed).2⟩
   grid slice data _ point fits read sent :=
-    ofLayouts_gridOpens routes inWeight outWeight pointBits claims degrees encoded lists aliases
-      tiles
-      slice data point fits read sent
+    ofLayouts_gridOpens inWeight outWeight pointBits claims degrees lists aliases tiles
+      routed slice data point fits read sent
   record slice data _ point fits read sent :=
-    ofLayouts_recordOpens routes inWeight outWeight pointBits claims degrees encoded lists aliases
+    ofLayouts_recordOpens inWeight outWeight pointBits claims degrees lists aliases
       heads tiles slice data point fits read sent
 
 end Opens

@@ -12,15 +12,21 @@ reader takes its key's field and adds the key's public constant (`readerValue`).
 group is a constant read, and reads its constant alone. A selector is a flag field or a public
 tile, and a digit whose direct read is a head entry reads that entry's field.
 
-The field's linear part is taken on the honest indicator columns of the records' pointers. The
-claims of the earlier stages, the round degrees, the digit shapes of the plan and Rust's
-symbolic support and alias tests are inputs.
+The committed indicator columns are an input, and need not be one-hot. Each field is a linear
+part on those columns. Each summand column is the value of the same read on them, its linear part
+plus its constant (`PortedLayouts.digitValue`). The claims of the earlier stages, the round
+degrees, the digit shapes of the plan and Rust's symbolic support and alias tests are inputs.
+
+The honest pointers of the records (`PortedRecords`) do not enter the geometry. They give the
+honest indicator columns (`PortedRecords.indicator`). The law `PortedRecords.Encodes` says the
+committed columns are those, which the record check must prove.
 
 ## Main definitions
 
 * `PortedRecords`, `PortedClaims`, `PortedDegrees`: the honest pointers, the earlier claims and
   the round degrees.
 * `PortedRecords.indicator`: the honest indicator columns of the records' pointers.
+* `PortedRecords.Encodes`: the committed indicator columns encode the records' pointers.
 * `PortedPlan`, `PortedPlan.groups`: the inputs of the endpoint plan, and its sent fields.
 * `PortedEnd.tail`, `PortedPlan.read`: the endpoint's point, and a reader's value.
 * `PortedLayouts.paddingRead`, `weighedPadding`: a digit's padding read, and the weighed sum.
@@ -120,6 +126,20 @@ def PortedRecords.indicator {O : OracleBundle} {recordBits ports : ℕ}
     | .base π => if h : π < ports then records.base data ⟨π, h⟩ g else 0
   if digitOf (layouts.pointerWidths pointer) value u = v then 1 else 0
 
+/-- **The committed indicator columns encode the records' pointers**: on every record, digit
+and data, the columns are one at the pointer's digit and zero elsewhere.
+
+How to read it. This is one-hot plus digit consistency. Each digit's columns are one-hot, and
+the hot value is the digit of the record's pointer. The record check must prove it, through the
+family's one-hot member. This development does not yet state that check for a ported
+family, so the law is a premise of the honest specialization only.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}
+    (records : PortedRecords O recordBits ports) (layouts : PortedLayouts ports)
+    (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128) : Prop :=
+  ∀ data, indicator data = records.indicator layouts data
+
 /-- **The inputs of a family's endpoint plan** that this file does not derive.
 
 How to read it. `shape` lists the reads of each base digit, the cycle endpoints read and the
@@ -148,10 +168,10 @@ variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavour
 word forms and the sent flags come from the lowering, and the cycle digits from the layouts.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
-def groups (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ) :
-    List EndpointGroup :=
+def groups (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
+    (routes : Fin flavours → Fin ports → Bool) : List EndpointGroup :=
   groupCandidates plan.constantRead plan.aliasClass
-    (plan.shape.candidates (wordForms words).length (sentFlags plan.source words)
+    (plan.shape.candidates (wordForms words routes).length (sentFlags plan.source words)
       layouts.cycleWidths.length)
 
 /-- The head entry that is the direct read of digit `u` of port `π`, if the plan says one is. -/
@@ -168,6 +188,7 @@ namespace PortedPlan
 
 variable {laneBits recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavours ports)
   (layouts : PortedLayouts ports) (points : PortedPoints) (words : Fin flavours → Fin ports → ℕ)
+  (routes : Fin flavours → Fin ports → Bool)
 
 /-- **A key's public constant at the endpoint**: its constant table over the lanes, extended to
 the grid and evaluated at the member's point. -/
@@ -181,7 +202,7 @@ def endpointConstant (endpoint : PortedEnd) (key : EndpointKey) : F128 :=
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
 (`endpoint_values_for_verifier`) -/
 def read (endpoint : PortedEnd) (key : EndpointKey) : F128 :=
-  readerValue (plan.groups layouts words)
+  readerValue (plan.groups layouts words routes)
     (plan.endpointConstant (laneBits := laneBits) layouts points endpoint) endpoint.fields key
 
 end PortedPlan
@@ -189,20 +210,22 @@ end PortedPlan
 /-- **The geometry of a ported family from its pointer layouts.**
 
 How to read it. `layouts` is what `PortFamily::new` takes, and `points` the points drawn before
-the reduction. `records` gives the honest pointers, and `indicator` the committed indicator
-columns of their digits. `words`, `selector` and `increment` are the lowering's, which the
-endpoint also carries. `plan` holds the inputs of the endpoint plan, and
+the reduction. `indicator` gives the committed indicator columns of the pointers' digits, on any
+data, one-hot or not. `words`, `selector` and `increment` are the lowering's, which the
+endpoint also carries. `routes` says which ports have an output view: only those have a word
+form, and an unrouted port's word value is zero. `plan` holds the inputs of the endpoint plan, and
 `pointBits` the trailing host coordinates. `claims` and `degrees` come from elsewhere. The
-fields are the linear parts of the plan's groups on the committed indicator columns. Every other
-field reads the pointers of `records`, as `Layouts.lean` states.
+fields are the linear parts of the plan's groups on the committed indicator columns. Each summand
+column is the value of the same read on those columns (`digitValue`). On columns that encode
+pointers, the columns are those of `Layouts.lean` (`ofLayouts_cycle_of_encodes` and its
+siblings).
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:500` (`PortFamily::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
 def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
     {laneBits recordBits flavours ports : ℕ} (layouts : PortedLayouts ports)
-    (points : PortedPoints) (records : PortedRecords O recordBits ports)
-    (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
-    (words : Fin flavours → Fin ports → ℕ)
+    (points : PortedPoints) (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
+    (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
     (selector : O.Data → Fin flavours → Vertex recordBits → F128)
     (increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128)
     (plan : PortedPlan recordBits flavours ports) (pointBits : ℕ) (claims : PortedClaims S)
@@ -211,63 +234,63 @@ def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
   protects := layouts.protects
   mirrorDraws := layouts.mirrorDraws
   pointBits := pointBits
-  fieldCount := (plan.groups layouts words).length
+  fieldCount := (plan.groups layouts words routes).length
   fieldValues data draws point i := MvPolynomial.eval point
-    (gridColumn (layouts.keyLinear points plan.origin words (selector data) (increment data)
-      (indicator data) draws ((plan.groups layouts words).get i).first))
+    (gridColumn (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
+      (indicator data) draws ((plan.groups layouts words routes).get i).first))
   virtualFold := claims.virtualFold
   accessClaim := claims.accessClaim
   writtenShare := claims.writtenShare
   protectedShare := claims.protectedShare
   residualClaim := claims.residualClaim
   cycleChunks := layouts.cycleWidths.length
-  cycle data e u g := digitRead layouts.cycleWidths (points.cycle e) (records.cycle data g) u
+  cycle data e u g := layouts.digitValue points plan.origin 0 (indicator data) (.cycle e.place u) g
   headTerms π := (layouts.paths π).length
   headFactors π _ := (layouts.baseWidths π).length
   head data π t k lane g :=
     let path := (layouts.paths π).get t
-    headEntry (layouts.baseWidths π) (layouts.portLaneBits π) points.address
-      (records.base data π g) (vertexIndex lane) k (pathCarryIn path k) (path.getD k false)
+    layouts.digitValue points plan.origin (vertexIndex lane) (indicator data)
+      (.head π k (pathCarryIn path k) (path.getD k false)) g
   boundProducts f π := (layouts.generators π (words f π)).length
   boundFactors f π j := (layouts.baseWidths π).length - (layouts.generators π (words f π)).get j
   carry data f π j k g :=
     let u := (layouts.generators π (words f π)).get j + k
-    carryRead (layouts.baseWidths π) (records.base data π g) u
-      (boundAddend (layouts.baseWidths π) (words f π) u) (k.val == 0)
+    layouts.digitValue points plan.origin 0 (indicator data)
+      (.carry π u (k.val == 0) (boundAddend (layouts.baseWidths π) (words f π) u)) g
   baseChunks π := (layouts.baseWidths π).length
   baseMirrored π u := (layouts.baseWidths π).get u != 1
-  baseDirect data π u g := digitRead (layouts.baseWidths π) points.address (records.base data π g) u
-  baseMirror data π u g :=
-    mirroredWeight points.address (digitStart (layouts.baseWidths π) u)
-      (digitWidth (layouts.baseWidths π) u) (digitOf (layouts.baseWidths π) (records.base data π g) u)
+  baseDirect data π u g := layouts.digitValue points plan.origin 0 (indicator data) (.direct π u) g
+  baseMirror data π u g := layouts.digitValue points plan.origin 0 (indicator data) (.mirror π u) g
   basePadded π := decide (0 < (layouts.baseWidths π).length)
   basePadding data π u g :=
-    PortedLayouts.paddingRead (layouts.baseWidths π) (records.base data π g) u
+    (layouts.digitReadOf (.base π) u paddingWeight).value (indicator data (.base π) u g)
   mirrorSlot := layouts.mirrorSlotOf
   paddingSlot := layouts.paddingSlotOf
   mirrorTarget _ π u := Protocol.mirrorTarget fun i : Fin (digitWidth (layouts.baseWidths π) u) =>
     points.address (digitStart (layouts.baseWidths π) u + i)
   paddingFlavours π := Finset.univ.filter fun f => 0 < words f π
   selectorValue e f := match plan.source f with
-    | .flag => plan.read (laneBits := laneBits) layouts points words e (.flag f)
+    | .flag => plan.read (laneBits := laneBits) layouts points words routes e (.flag f)
     | .tile table => MvPolynomial.eval (e.tail recordBits) (recordColumn table)
-  wordValue e f π := plan.read (laneBits := laneBits) layouts points words e
-      (.word ((wordForms words).idxOf (π.val, words f π)))
-  cycleValue e p u := plan.read (laneBits := laneBits) layouts points words e (.cycle p.place u)
+  wordValue e f π := if routes f π then
+      plan.read (laneBits := laneBits) layouts points words routes e
+        (.word ((wordForms words routes).idxOf (π.val, words f π)))
+    else 0
+  cycleValue e p u := plan.read (laneBits := laneBits) layouts points words routes e (.cycle p.place u)
   headValue e π t k :=
     let path := (layouts.paths π).get t
-    plan.read (laneBits := laneBits) layouts points words e
+    plan.read (laneBits := laneBits) layouts points words routes e
       (.head π k (pathCarryIn path k) (path.getD k false))
   carryValue e f π j k :=
     let u := (layouts.generators π (words f π)).get j + k
-    plan.read (laneBits := laneBits) layouts points words e
+    plan.read (laneBits := laneBits) layouts points words routes e
       (.carry π u (k.val == 0) (boundAddend (layouts.baseWidths π) (words f π) u))
   directValue e π u := match plan.directHead π u with
-    | some (cin, cout) => plan.read (laneBits := laneBits) layouts points words e
+    | some (cin, cout) => plan.read (laneBits := laneBits) layouts points words routes e
       (.head π u cin cout)
-    | none => plan.read (laneBits := laneBits) layouts points words e (.direct π u)
-  mirrorValue e π u := plan.read (laneBits := laneBits) layouts points words e (.mirror π u)
-  paddingValue e π := plan.read (laneBits := laneBits) layouts points words e (.padding π)
+    | none => plan.read (laneBits := laneBits) layouts points words routes e (.direct π u)
+  mirrorValue e π u := plan.read (laneBits := laneBits) layouts points words routes e (.mirror π u)
+  paddingValue e π := plan.read (laneBits := laneBits) layouts points words routes e (.padding π)
   accessDegrees := degrees.access
   writeDegrees := degrees.write
   boundsDegrees := degrees.bounds

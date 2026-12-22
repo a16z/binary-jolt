@@ -7,7 +7,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
 family read on an honest base. This file proves both statements.
 
 * The head of a port sums one product per carry path. Only the true carry path of
-  $A + \ell$ gives a nonzero product, and that product is $\mathrm{eq}(a_{\rm ram}, A + \ell)$.
+  $A + \ell$ can give a nonzero product. Its product is $\mathrm{eq}(a_{\rm ram}, A + \ell)$,
+  which may itself be zero.
 * The bound of a port sums one carry product per generating digit. This is a carry-lookahead
   sum: it is the final carry of $A + (n - 1)$.
 
@@ -344,8 +345,8 @@ variable {ports : ℕ} (layouts : PortedLayouts ports)
 /-- **The head products of every port read $\mathrm{eq}(a_{\rm ram}, A + \ell)$.**
 
 Take an honest base $A$ and a lane $\ell$. The head's sum of carry-path products is then the
-equality weight of $A + \ell$ at the RAM point. Only the true carry path of $A + \ell$ gives a
-nonzero product.
+equality weight of $A + \ell$ at the RAM point. Only the true carry path of $A + \ell$ can give
+a nonzero product. Its product is that equality weight, which may itself be zero.
 
 The lane premise matches the lane bits that the head reads. The width premise rules out a final
 carry, since no carry path carries out of the last digit.

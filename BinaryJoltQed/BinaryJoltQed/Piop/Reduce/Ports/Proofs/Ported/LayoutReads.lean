@@ -1,14 +1,15 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.EndpointReaders
 
 /-!
-# On honest indicators, a key's read is its geometry column
+# A key's read is its geometry column
 
 `PortedGeometry.ofLayouts` sends one field per group of the endpoint plan: the linear part of the
 group's first key on the committed indicator columns. A reader adds its key's public constant.
 This file proves three facts about these reads.
 
-* On honest indicators, a key's linear part plus its constant is the column that the geometry
-  gives for it (`PortedLayouts.keyRead_cycle` and its siblings).
+* On any indicator columns, a key's linear part plus its constant is the column that the
+  geometry gives for it (`PortedLayouts.keyRead_cycle_value` and its siblings). On honest
+  indicators, this is the number-based read (`PortedLayouts.keyRead_cycle` and its siblings).
 * The sent fields are the groups' linear parts, in order (`ofLayouts_fieldValues`).
 * The plan lists every read that the formulas use: the law `PortedPlan.ListsReads`.
 
@@ -23,8 +24,13 @@ This file proves three facts about these reads.
 
 * `PortedRecords.digitReadOf_value_indicator`: a digit read on honest indicators is its weight
   on the record's digit.
+* `PortedLayouts.keyRead_eq_digitValue`: on any indicator columns, a digit key reads its
+  `digitValue`.
+* `PortedLayouts.keyRead_cycle_value`, `keyRead_head_value`, `keyRead_carry_value`,
+  `keyRead_direct_value`, `keyRead_mirror_value`, `keyRead_directHead_value`,
+  `keyRead_padding_value`: each key's read is its column, on any indicator columns.
 * `PortedLayouts.keyRead_cycle`, `keyRead_head`, `keyRead_carry`, `keyRead_direct`,
-  `keyRead_mirror`, `keyRead_directHead`, `keyLinear_padding`: each key's read is its column.
+  `keyRead_mirror`, `keyLinear_padding`: on honest indicators, each key reads its number.
 * `ofLayouts_fieldValues`: the sent fields are the groups' linear parts.
 -/
 
@@ -71,7 +77,8 @@ namespace PortedLayouts
 
 variable {O : OracleBundle} {laneBits recordBits flavours ports : ℕ}
   (layouts : PortedLayouts ports) (points : PortedPoints) (origin : ℕ)
-  (words : Fin flavours → Fin ports → ℕ) (selector : Fin flavours → Vertex recordBits → F128)
+  (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
+  (selector : Fin flavours → Vertex recordBits → F128)
   (increment : Fin ports → Vertex laneBits → Vertex recordBits → F128)
   (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128)
   (draws : Fin layouts.mirrorDraws → F128)
@@ -86,11 +93,11 @@ Read `found` as: the key reads digit `u` of pointer `p` through `read` at this l
 theorem keyLinear_add_keyConstant (key : EndpointKey) (lane : Vertex laneBits)
     (g : Vertex recordBits) (p : PointerOf) (u : ℕ) (read : DigitRead)
     (found : layouts.keyDigitRead points origin (vertexIndex lane) key = some (p, u, read)) :
-    layouts.keyLinear points origin words selector increment indicator draws key lane g +
+    layouts.keyLinear points origin words routes selector increment indicator draws key lane g +
         layouts.keyConstant points origin key lane =
       read.value (indicator p u g) := by
   have linear :
-      layouts.keyLinear points origin words selector increment indicator draws key lane g =
+      layouts.keyLinear points origin words routes selector increment indicator draws key lane g =
       match layouts.keyDigitRead points origin (vertexIndex lane) key with
       | some (p, u, read) => read.linearPart (indicator p u g)
       | none => 0 := by
@@ -98,65 +105,167 @@ theorem keyLinear_add_keyConstant (key : EndpointKey) (lane : Vertex laneBits)
   rw [linear, keyConstant, found]
   rfl
 
+/-- A digit key's value is its digit read's value on the key's indicator columns. -/
+theorem digitValue_of_found (lane : ℕ) (key : EndpointKey) (g : Vertex recordBits) (p : PointerOf)
+    (u : ℕ) (read : DigitRead) (found : layouts.keyDigitRead points origin lane key = some (p, u, read)) :
+    layouts.digitValue points origin lane indicator key g = read.value (indicator p u g) := by
+  simp only [digitValue, found]
+
+/-- **A digit key's linear part plus its constant is its `digitValue`**, on any indicator
+columns. -/
+theorem keyRead_eq_digitValue (key : EndpointKey) (lane : Vertex laneBits) (g : Vertex recordBits)
+    (p : PointerOf) (u : ℕ) (read : DigitRead)
+    (found : layouts.keyDigitRead points origin (vertexIndex lane) key = some (p, u, read)) :
+    layouts.keyLinear points origin words routes selector increment indicator draws key lane g +
+        layouts.keyConstant points origin key lane =
+      layouts.digitValue points origin (vertexIndex lane) indicator key g := by
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment indicator
+    draws key lane g p u read found, layouts.digitValue_of_found points origin indicator _ key g p u
+    read found]
+
+/-- A key other than a head entry reads the same on every lane. -/
+theorem digitValue_lane (lane : ℕ) (key : EndpointKey) (g : Vertex recordBits)
+    (free : ∀ π u carryIn carryOut, key ≠ .head π u carryIn carryOut) :
+    layouts.digitValue points origin lane indicator key g =
+      layouts.digitValue points origin 0 indicator key g := by
+  cases key <;> first | rfl | exact absurd rfl (free _ _ _ _)
+
+/-- **Two reads of a digit with the same weights on its values have the same value**, on any
+indicator columns. -/
+theorem digitReadOf_value_congr (p : PointerOf) (u : ℕ) (weight weight' : ℕ → F128)
+    (same : ∀ v < 2 ^ digitWidth (layouts.pointerWidths p) u, weight v = weight' v)
+    (columns : ℕ → F128) :
+    (layouts.digitReadOf p u weight).value columns =
+      (layouts.digitReadOf p u weight').value columns := by
+  simp only [DigitRead.value, DigitRead.linearPart, DigitRead.constant, DigitRead.coefficient,
+    digitReadOf, ↓reduceIte, same 0 (Nat.two_pow_pos _)]
+  refine congrArg (· + weight' 0) (Finset.sum_congr rfl fun v hv => ?_)
+  rw [same v (Finset.mem_range.mp hv)]
+
+/-- A cycle key reads its cycle column, on any indicator columns. -/
+theorem keyRead_cycle_value (place : CyclePlace) (u : ℕ) (lane : Vertex laneBits)
+    (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.cycle place u) lane g + layouts.keyConstant points origin (.cycle place u) lane =
+      layouts.digitValue points origin 0 indicator (.cycle place u) g :=
+  (layouts.keyRead_eq_digitValue points origin words routes selector increment indicator draws
+    (.cycle place u) lane g .cycle u _ rfl).trans
+    (layouts.digitValue_lane points origin indicator _ _ g fun _ _ _ _ h => by cases h)
+
+/-- A head key reads its head column, on any indicator columns. -/
+theorem keyRead_head_value (π : Fin ports) (u : ℕ) (carryIn carryOut : Bool)
+    (lane : Vertex laneBits) (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.head π u carryIn carryOut) lane g +
+        layouts.keyConstant points origin (.head π u carryIn carryOut) lane =
+      layouts.digitValue points origin (vertexIndex lane) indicator (.head π u carryIn carryOut) g :=
+  layouts.keyRead_eq_digitValue points origin words routes selector increment indicator draws
+    (.head π u carryIn carryOut) lane g (.base π) u _ (by simp [keyDigitRead]; rfl)
+
+/-- A carry key reads its carry column, on any indicator columns. -/
+theorem keyRead_carry_value (π : Fin ports) (u : ℕ) (generate : Bool) (addend : ℕ)
+    (lane : Vertex laneBits) (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.carry π u generate addend) lane g +
+        layouts.keyConstant points origin (.carry π u generate addend) lane =
+      layouts.digitValue points origin 0 indicator (.carry π u generate addend) g :=
+  (layouts.keyRead_eq_digitValue points origin words routes selector increment indicator draws
+    (.carry π u generate addend) lane g (.base π) u _ (by simp [keyDigitRead]; rfl)).trans
+    (layouts.digitValue_lane points origin indicator _ _ g fun _ _ _ _ h => by cases h)
+
+/-- A direct key reads its direct column, on any indicator columns. -/
+theorem keyRead_direct_value (π : Fin ports) (u : ℕ) (lane : Vertex laneBits)
+    (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.direct π u) lane g + layouts.keyConstant points origin (.direct π u) lane =
+      layouts.digitValue points origin 0 indicator (.direct π u) g :=
+  (layouts.keyRead_eq_digitValue points origin words routes selector increment indicator draws
+    (.direct π u) lane g (.base π) u _ (by simp [keyDigitRead]; rfl)).trans
+    (layouts.digitValue_lane points origin indicator _ _ g fun _ _ _ _ h => by cases h)
+
+/-- A mirror key reads its mirror column, on any indicator columns. -/
+theorem keyRead_mirror_value (π : Fin ports) (u : ℕ) (lane : Vertex laneBits)
+    (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.mirror π u) lane g + layouts.keyConstant points origin (.mirror π u) lane =
+      layouts.digitValue points origin 0 indicator (.mirror π u) g :=
+  (layouts.keyRead_eq_digitValue points origin words routes selector increment indicator draws
+    (.mirror π u) lane g (.base π) u _ (by simp [keyDigitRead]; rfl)).trans
+    (layouts.digitValue_lane points origin indicator _ _ g fun _ _ _ _ h => by cases h)
+
+/-- **The padding key reads the weighed padding column**, on any indicator columns: each
+digit's padding read, its linear part plus a zero constant, weighed by its padding draw. -/
+theorem keyRead_padding_value (π : Fin ports) (lane : Vertex laneBits) (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.padding π) lane g + layouts.keyConstant points origin (.padding π) lane =
+      ∑ u, draws (layouts.paddingSlotOf π u) *
+        (layouts.digitReadOf (.base π) u paddingWeight).value (indicator (.base π) u g) := by
+  have constant : layouts.keyConstant points origin (.padding π) lane = 0 := by
+    simp [keyConstant, keyDigitRead]
+  rw [constant, add_zero]
+  simp only [keyLinear, π.isLt, ↓reduceDIte]
+  refine Finset.sum_congr rfl fun u _ => ?_
+  simp [DigitRead.value, DigitRead.constant, digitReadOf, paddingWeight]
+
 variable (records : PortedRecords O recordBits ports) (data : O.Data)
 
 /-- **A cycle key reads its cycle digit**, on honest indicators. -/
 theorem keyRead_cycle (place : CyclePlace) (u : ℕ) (lane : Vertex laneBits)
     (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.cycle place u) lane g + layouts.keyConstant points origin (.cycle place u) lane =
       digitRead layouts.cycleWidths (points.placePoint place) (records.cycle data g) u := by
-  rw [layouts.keyLinear_add_keyConstant points origin words selector increment _ draws _ lane g
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment _ draws _ lane g
     .cycle u _ rfl, records.digitReadOf_value_indicator]
   rfl
 
 /-- **A head key reads its head entry**, on honest indicators. -/
 theorem keyRead_head (π : Fin ports) (u : ℕ) (carryIn carryOut : Bool) (lane : Vertex laneBits)
     (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.head π u carryIn carryOut) lane g +
         layouts.keyConstant points origin (.head π u carryIn carryOut) lane =
       headEntry (layouts.baseWidths π) (layouts.portLaneBits π) points.address
         (records.base data π g) (vertexIndex lane) u carryIn carryOut := by
-  rw [layouts.keyLinear_add_keyConstant points origin words selector increment _ draws _ lane g
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment _ draws _ lane g
     (.base π) u _ (by simp [keyDigitRead]; rfl), records.digitReadOf_value_indicator]
   simp [PortedRecords.pointerValue, headEntry, headWeight]
 
 /-- **A carry key reads its carry factor**, on honest indicators. -/
 theorem keyRead_carry (π : Fin ports) (u : ℕ) (generate : Bool) (addend : ℕ)
     (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.carry π u generate addend) lane g +
         layouts.keyConstant points origin (.carry π u generate addend) lane =
       carryRead (layouts.baseWidths π) (records.base data π g) u addend generate := by
-  rw [layouts.keyLinear_add_keyConstant points origin words selector increment _ draws _ lane g
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment _ draws _ lane g
     (.base π) u _ (by simp [keyDigitRead]; rfl), records.digitReadOf_value_indicator]
   simp [PortedRecords.pointerValue, carryRead, carryWeight]
 
 /-- **A direct key reads its base digit**, on honest indicators. -/
 theorem keyRead_direct (π : Fin ports) (u : ℕ) (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.direct π u) lane g + layouts.keyConstant points origin (.direct π u) lane =
       digitRead (layouts.baseWidths π) points.address (records.base data π g) u := by
-  rw [layouts.keyLinear_add_keyConstant points origin words selector increment _ draws _ lane g
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment _ draws _ lane g
     (.base π) u _ (by simp [keyDigitRead]; rfl), records.digitReadOf_value_indicator]
   simp [PortedRecords.pointerValue, digitRead]
 
 /-- **A mirror key reads its mirrored base digit**, on honest indicators. -/
 theorem keyRead_mirror (π : Fin ports) (u : ℕ) (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.mirror π u) lane g + layouts.keyConstant points origin (.mirror π u) lane =
       mirroredWeight points.address (digitStart (layouts.baseWidths π) u)
         (digitWidth (layouts.baseWidths π) u)
         (digitOf (layouts.baseWidths π) (records.base data π g) u) := by
-  rw [layouts.keyLinear_add_keyConstant points origin words selector increment _ draws _ lane g
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment _ draws _ lane g
     (.base π) u _ (by simp [keyDigitRead]; rfl), records.digitReadOf_value_indicator]
   simp [PortedRecords.pointerValue]
 
 /-- **The padding key reads the weighed padding of its base**, on honest indicators, and has no
 constant. -/
 theorem keyLinear_padding (π : Fin ports) (lane : Vertex laneBits) (g : Vertex recordBits) :
-    layouts.keyLinear points origin words selector increment (records.indicator layouts data)
+    layouts.keyLinear points origin words routes selector increment (records.indicator layouts data)
         draws (.padding π) lane g =
       layouts.weighedPadding draws π (records.base data π g) ∧
       layouts.keyConstant points origin (.padding π) lane = 0 := by
@@ -190,18 +299,41 @@ theorem headWeight_of_laneFree (widths : List ℕ) (lanes : ℕ) (address : ℕ 
     simp [laneDigit, Nat.div_eq_of_lt below]
   simp [headWeight, zero, Nat.div_eq_of_lt hv, Nat.mod_eq_of_lt hv]
 
+/-- **A lane-free head entry with no carries reads the direct column**, on any indicator columns.
+Its weights agree with the direct read's on every digit value. -/
+theorem PortedLayouts.keyRead_directHead_value {laneBits recordBits flavours ports : ℕ}
+    (layouts : PortedLayouts ports) (points : PortedPoints) (origin : ℕ)
+    (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
+    (selector : Fin flavours → Vertex recordBits → F128)
+    (increment : Fin ports → Vertex laneBits → Vertex recordBits → F128)
+    (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128)
+    (draws : Fin layouts.mirrorDraws → F128) (π : Fin ports) (u : ℕ)
+    (free : layouts.portLaneBits π ≤ digitStart (layouts.baseWidths π) u)
+    (lane : Vertex laneBits) (g : Vertex recordBits) :
+    layouts.keyLinear points origin words routes selector increment indicator draws
+        (.head π u false false) lane g +
+        layouts.keyConstant points origin (.head π u false false) lane =
+      layouts.digitValue points origin 0 indicator (.direct π u) g := by
+  rw [layouts.keyLinear_add_keyConstant points origin words routes selector increment indicator
+    draws _ lane g (.base π) u _ (by simp [PortedLayouts.keyDigitRead]; rfl),
+    layouts.digitValue_of_found points origin indicator 0 _ g (.base π) u _
+      (by simp [PortedLayouts.keyDigitRead]; rfl)]
+  refine layouts.digitReadOf_value_congr _ _ _ _ (fun v hv => ?_) _
+  exact headWeight_of_laneFree _ _ _ _ _ _ free (by simpa using hv)
+
 namespace PortedPlan
 
 variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavours ports)
   (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
+  (routes : Fin flavours → Fin ports → Bool)
 
 /-- **The candidate reads of a family's plan**, in Rust's order: what `groups` groups. -/
 def candidateReads : List (EndpointKey × Option (PointerOf × ℕ)) :=
-  plan.shape.candidates (wordForms words).length (sentFlags plan.source words)
+  plan.shape.candidates (wordForms words routes).length (sentFlags plan.source words)
     layouts.cycleWidths.length
 
-theorem groups_eq : plan.groups layouts words =
-    groupCandidates plan.constantRead plan.aliasClass (plan.candidateReads layouts words) :=
+theorem groups_eq : plan.groups layouts words routes =
+    groupCandidates plan.constantRead plan.aliasClass (plan.candidateReads layouts words routes) :=
   rfl
 
 /-- **A head entry that is a direct read carries nothing.** Rust takes the direct read of a digit
@@ -235,13 +367,13 @@ structure ListsReads : Prop where
   /-- Every cycle digit at both cycle endpoints. -/
   cycle : ∀ (e : CycleEndpoint) (u : Fin layouts.cycleWidths.length),
     (EndpointKey.cycle e.place u, some (PointerOf.cycle, (u : ℕ))) ∈
-      plan.candidateReads layouts words
+      plan.candidateReads layouts words routes
   /-- Every head factor. -/
   head : ∀ (π : Fin ports) (t : Fin (layouts.paths π).length)
     (k : Fin (layouts.baseWidths π).length),
     (EndpointKey.head π k (pathCarryIn ((layouts.paths π).get t) k)
       (((layouts.paths π).get t).getD k false), some (PointerOf.base π, (k : ℕ))) ∈
-      plan.candidateReads layouts words
+      plan.candidateReads layouts words routes
   /-- Every carry factor of a used port. -/
   carry : ∀ (f : Fin flavours) (π : Fin ports) (j : Fin (layouts.generators π (words f π)).length)
     (k : ℕ), (layouts.generators π (words f π)).get j + k < (layouts.baseWidths π).length →
@@ -249,19 +381,19 @@ structure ListsReads : Prop where
       (boundAddend (layouts.baseWidths π) (words f π)
         ((layouts.generators π (words f π)).get j + k)),
       some (PointerOf.base π, (layouts.generators π (words f π)).get j + k)) ∈
-      plan.candidateReads layouts words
+      plan.candidateReads layouts words routes
   /-- The direct read of a mirrored digit, or its head entry when one is the direct read. -/
   direct : ∀ (π : Fin ports) (u : Fin (layouts.baseWidths π).length),
     (layouts.baseWidths π).get u ≠ 1 →
       ((plan.directHead π u).elim (EndpointKey.direct π u) fun h => EndpointKey.head π u h.1 h.2,
-        some (PointerOf.base π, (u : ℕ))) ∈ plan.candidateReads layouts words
+        some (PointerOf.base π, (u : ℕ))) ∈ plan.candidateReads layouts words routes
   /-- The mirrored read of a mirrored digit. -/
   mirror : ∀ (π : Fin ports) (u : Fin (layouts.baseWidths π).length),
     (layouts.baseWidths π).get u ≠ 1 →
-      (EndpointKey.mirror π u, some (PointerOf.base π, (u : ℕ))) ∈ plan.candidateReads layouts words
+      (EndpointKey.mirror π u, some (PointerOf.base π, (u : ℕ))) ∈ plan.candidateReads layouts words routes
   /-- The padding read of a port with digits. -/
   padding : ∀ π : Fin ports, 0 < (layouts.baseWidths π).length →
-    (EndpointKey.padding π, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words
+    (EndpointKey.padding π, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words routes
 
 end PortedPlan
 
@@ -271,18 +403,17 @@ end PortedPlan
 linear part of group `i`'s first key, on the committed indicators, at the member's point. -/
 theorem ofLayouts_fieldValues {O : OracleBundle} {S : Type} {laneBits recordBits flavours ports : ℕ}
     (layouts : PortedLayouts ports) (points : PortedPoints)
-    (records : PortedRecords O recordBits ports)
     (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
-    (words : Fin flavours → Fin ports → ℕ)
+    (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
     (selector : O.Data → Fin flavours → Vertex recordBits → F128)
     (increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128)
     (plan : PortedPlan recordBits flavours ports) (pointBits : ℕ) (claims : PortedClaims S)
     (degrees : PortedDegrees laneBits recordBits) (data : O.Data)
     (draws : Fin layouts.mirrorDraws → F128) (point : Fin (laneBits + recordBits) → F128) :
-    List.ofFn ((PortedGeometry.ofLayouts layouts points records indicator words selector increment
+    List.ofFn ((PortedGeometry.ofLayouts layouts points indicator words routes selector increment
         plan pointBits claims degrees).fieldValues data draws point) =
-      (plan.groups layouts words).map fun group => MvPolynomial.eval point
-        (gridColumn (layouts.keyLinear points plan.origin words (selector data) (increment data)
+      (plan.groups layouts words routes).map fun group => MvPolynomial.eval point
+        (gridColumn (layouts.keyLinear points plan.origin words routes (selector data) (increment data)
           (indicator data) draws group.first)) := by
   apply List.ext_getElem
   · simp [PortedGeometry.ofLayouts]

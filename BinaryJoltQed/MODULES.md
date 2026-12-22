@@ -1641,6 +1641,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean) | The terminals of a crossing family agree with their summands | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Degrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Degrees.lean) | The scoped degrees fit a ported family's members | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean) | The members of a descriptor's family read the draws with low degree | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean) | On columns that encode pointers, the layout geometry is the number-based one | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean) | A reader of the endpoint plan reads its key's value | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean) | One path per head: Rust's count of the scoped degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
@@ -1653,7 +1654,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean) | The fields of a layout geometry open its columns | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean) | On honest indicators, a key's read is its geometry column | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean) | A key's read is its geometry column | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |
@@ -1673,6 +1674,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean) | The degree laws of a descriptor with scopes, and what the ledger charges | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/SentReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/SentReads.lean) | The terminals of a ported family need only the reads Rust sends | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Terminals.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Terminals.lean) | The terminals of a ported family's members agree with their summands | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/WordForms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/WordForms.lean) | The word forms of the Keccak partitions and of two Xbigint classes | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RouterProofs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RouterProofs.lean) | Routing decoded records and counting straddles | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RowDecode.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RowDecode.lean) | Decoding a row of flags and pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Statements.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Statements.lean) | Proofs of the statements about the straddle port reductions | hand-written |

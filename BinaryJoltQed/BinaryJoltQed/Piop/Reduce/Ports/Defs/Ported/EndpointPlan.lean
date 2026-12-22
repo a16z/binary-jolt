@@ -271,7 +271,12 @@ def fieldIndex (groups : List EndpointGroup) (key : EndpointKey) : Option ℕ :=
   groups.findIdx? fun g => g.first == key || g.aliases.contains key
 
 /-- **A reader's value**: the sent linear part of its group plus the read's own constant. A key
-that no group holds is a constant read, and reads its constant alone.
+that no group holds gets no field, so it reads its constant alone.
+
+This is a fallback, not a claim that the key's linear part is zero. The read is right only when
+it is: for a candidate the plan skips as a constant read, under the law
+`AliasesShareLinearParts`. The theorem `readerValue_of_listed` proves the read for every listed
+candidate.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
 (`endpoint_values_for_verifier`) -/

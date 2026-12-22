@@ -3,9 +3,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Terminals
 /-!
 # The terminals of a ported family need only the reads Rust sends
 
-Rust sends no field for an inactive flavour's flag, and no direct or mirrored read for a digit
-of one bit. The members' formulas never use these reads: an inactive flavour's selector sits
-under a port with no words, and an unmirrored digit has mirror weight zero. This file proves
+Rust sends no field for an inactive flavour's flag, no word form for a port without an output
+view, and no direct or mirrored read for a digit of one bit. The members' formulas never use
+these reads. An inactive flavour's selector sits under a port with no words, a word form only
+under a routed port, and an unmirrored digit has mirror weight zero. This file proves
 that each terminal of the family is its summand when only the sent reads are honest.
 
 ## Main definitions
@@ -77,10 +78,15 @@ def ActiveFlavour (f : Fin descriptor.flavours) : Prop :=
   ∃ π, 0 < descriptor.words f π
 
 /-- **The grid reads that Rust sends**: every read but an inactive flavour's selector and the word
-form of a port without words. -/
+form of a port without an output view. Only a routed port stores an increment, so only it has a
+word form.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
+(`PortLowering::increment_forms`) -/
 def GridSent : descriptor.GridRead → Prop
   | .selector f => descriptor.ActiveFlavour f
-  | .word f π => 0 < descriptor.words f π
+  | .word f π => descriptor.routes f π = true
   | _ => True
 
 /-- **The record reads that Rust sends**: every read but an inactive flavour's selector, the
@@ -209,7 +215,7 @@ theorem eval_writeFormula_congr (shape : descriptor.SentShape) (slice : descript
       · exact eval_zero_congr
     exact eval_mul_congr (eval_mul_congr (eval_mul_congr
       (eval_readVariable_congr (sent (.selector f) ⟨π, shape.routed f π h⟩))
-      (eval_readVariable_congr (sent (.word f π) (shape.routed f π h))))
+      (eval_readVariable_congr (sent (.word f π) h)))
       (eval_add_congr (eval_cyclePrefix_congr sent .value) muTerm)) (eval_headSum_congr sent π)
   · rw [ite_eq_right h]
     exact eval_zero_congr
@@ -295,7 +301,7 @@ theorem incrementMember_terminal_of_sent (shape : descriptor.SentShape)
     have word : descriptor.wordValue (PortedEnd.ofView first view) f π =
         eval view.windowPoint
           (gridColumn (laneMask (descriptor.words f π) (descriptor.increment data π))) :=
-      honest (.word f π) (shape.routed f π h)
+      honest (.word f π) h
     rw [selector, word, map_mul, map_mul]
   · rw [map_zero]
 

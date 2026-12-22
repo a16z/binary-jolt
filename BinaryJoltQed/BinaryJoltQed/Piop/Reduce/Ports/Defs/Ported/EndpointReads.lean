@@ -21,6 +21,8 @@ a flag are committed columns, with constant zero.
 * `PortedLayouts.keyDigitRead`: the digit that a key reads, and its weights.
 * `wordForms`, `sentFlags`: the word forms and the sent flags, in Rust's order.
 * `PortedLayouts.keyLinear`, `PortedLayouts.keyConstant`: a key's linear part and constant.
+* `PortedLayouts.digitValue`: a digit key's read on committed columns, linear part plus
+  constant.
 -/
 
 noncomputable section
@@ -97,10 +99,15 @@ def digitReadOf (pointer : PointerOf) (u : ℕ) (weight : ℕ → F128) : DigitR
   ⟨2 ^ digitWidth (layouts.pointerWidths pointer) u, true, weight⟩
 
 /-- **The digit that a key reads, and its weights**, at lane `lane`. A word form, a flag, a
-padding read and a key outside the layouts read no single digit.
+padding read and a key whose port is outside the layouts read no single digit.
 
 How to read it. `origin` is the RAM's word origin, for the byte-address reads. The weights are
 those of `Layouts.lean`, as functions of the digit value.
+
+The digit index is not checked. A cycle or base index past the last digit still gets a read.
+That digit has width zero, so its only value is zero, and its weight there can be one. The
+result reads a real digit only for an index inside the layout. The geometry's columns take
+such indices, and the plan's candidates take cycle indices below `cycleWidths.length`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:406` (`PortReads::read`) -/
 def keyDigitRead (points : PortedPoints) (origin lane : ℕ) :
@@ -136,14 +143,27 @@ def keyDigitRead (points : PortedPoints) (origin lane : ℕ) :
 
 end PortedLayouts
 
-/-- **The word forms of a family, first use first**: the pairs (port, words) over the used ports
-of each flavour, flavours in flag order. Flavours that share a port and a word count share the
-form.
+/-- **The word forms of a family, first use first**: the pairs (port, words) over the used and
+routed ports of each flavour, flavours in flag order. Flavours that share a port and a word count
+share the form.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`) -/
-def wordForms {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ) : List (ℕ × ℕ) :=
+How to read it. `routes f π` says port `π` of flavour `f` has an output view. Only such a port
+stores an increment, so only it has a word form. A read-only port adds no form, even with words.
+
+Why both filters. Rust walks the used ports (words above zero) of each active flavour. Each
+port's increment forms are empty unless its increment is stored, which happens exactly when the
+port has an output view.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
+(`PortLowering::increment_forms`) -/
+def wordForms {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ)
+    (routes : Fin flavours → Fin ports → Bool) : List (ℕ × ℕ) :=
   ((List.finRange flavours).flatMap fun f =>
-    ((List.finRange ports).filter fun π => 0 < words f π).map fun π => (π.val, words f π)).eraseDups
+    ((List.finRange ports).filter fun π => decide (0 < words f π) && routes f π).map
+      fun π => (π.val, words f π)).eraseDups
 
 /-- **The flavours whose flag is sent**: the active flavours with a flag selector, in flag
 order. A flavour is active when some port has words.
@@ -166,16 +186,17 @@ for the key's group.
 How to read it. `indicator p u g v` is the committed indicator column of value `v` of digit `u`
 of pointer `p`, on record `g`. A digit read is the linear part of its `DigitRead` on those
 columns. The padding read sums its digits' linear parts, weighed by the padding draws among
-`draws`. A word form is its masked increment and a flag its selector column.
+`draws`. A word form is its masked increment and a flag its selector column. `routes` says
+which ports have an output view, and so a word form.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:470` (`PortFamily::endpoint`) -/
 def keyLinear (points : PortedPoints) (origin : ℕ) (words : Fin flavours → Fin ports → ℕ)
-    (selector : Fin flavours → Vertex recordBits → F128)
+    (routes : Fin flavours → Fin ports → Bool) (selector : Fin flavours → Vertex recordBits → F128)
     (increment : Fin ports → Vertex laneBits → Vertex recordBits → F128)
     (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128)
     (draws : Fin layouts.mirrorDraws → F128) :
     EndpointKey → Vertex laneBits → Vertex recordBits → F128
-  | .word w => match (wordForms words)[w]? with
+  | .word w => match (wordForms words routes)[w]? with
     | some (π, n) => if h : π < ports then laneMask n (increment ⟨π, h⟩) else fun _ _ => 0
     | none => fun _ _ => 0
   | .flag f => fun _ g => if h : f < flavours then selector ⟨f, h⟩ g else 0
@@ -195,6 +216,25 @@ def keyConstant (points : PortedPoints) (origin : ℕ) (key : EndpointKey)
     (lane : Vertex laneBits) : F128 :=
   match layouts.keyDigitRead points origin (vertexIndex lane) key with
   | some (_, _, read) => read.constant
+  | none => 0
+
+/-- **The value of a digit key's read on committed indicator columns**: its `DigitRead`'s
+linear part plus its constant. A word form, a flag or a padding read reads no single digit, and
+gives zero here.
+
+How to read it. `lane` is the lane index, which only a head entry reads. `indicator p u g v`
+is the committed column of value `v` of digit `u` of pointer `p`, on record `g`. The columns
+need not be one-hot. `PortedGeometry.ofLayouts` takes its summand columns from this value. So
+the members' summands and the sent fields use the same affine functionals.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:616` (`segment_reads_with`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25`
+(`tensor_claims_with`) -/
+def digitValue (points : PortedPoints) (origin lane : ℕ)
+    (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128) (key : EndpointKey)
+    (g : Vertex recordBits) : F128 :=
+  match layouts.keyDigitRead points origin lane key with
+  | some (p, u, read) => read.value (indicator p u g)
   | none => 0
 
 end PortedLayouts

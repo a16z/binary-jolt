@@ -5,14 +5,15 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 
 `PortedGeometry.ofLayouts` reads each base pointer through two kinds of products of digit
 reads. This file states what each kind reads when the pointer is the honest number on a record.
-The statements are not proved here.
+`PointerHonest.lean` proves both statements (`PortedLayouts.headProductsHonest`,
+`PortedLayouts.carryProductsHonest`).
 
 * The head of port `π` sums one product per carry path. On an honest base $A$ and lane
-  $\ell$, the sum should be $\mathrm{eq}(a_{\rm ram}, A + \ell)$: only the true carry path
-  gives a nonzero product. Rust's head is the shifted pointer factor.
+  $\ell$, the sum is $\mathrm{eq}(a_{\rm ram}, A + \ell)$. Only the true carry path can give a
+  nonzero product, and its product is that equality weight, which may itself be zero. Rust's
+  head is the shifted pointer factor.
 * The bound on port `π` with $n$ words sums one carry product per generating digit. On an
-  honest base $A$, the sum should be the final carry of $A + (n - 1)$: at most one product is
-  one.
+  honest base $A$, the sum is the final carry of $A + (n - 1)$: at most one product is one.
 
 ## Main definitions
 
@@ -48,7 +49,7 @@ $A + \ell$ inside the pointer's width, the sum over the carry paths of `headProd
 equality weight of $A + \ell$ at the RAM point. The width premise rules out a final carry,
 which no path carries. The lane premise matches the lane bits that the head reads.
 
-This is a statement, not yet a theorem.
+`PortedLayouts.headProductsHonest` in `PointerHonest.lean` proves it.
 
 `crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`) -/
 def HeadProductsHonest (address : ℕ → F128) : Prop :=
@@ -74,7 +75,7 @@ width, the sum of `carryProduct` over the generating digits is one when $A + (n 
 the width, and zero otherwise. The premises say that both $A$ and $n - 1$ fit the width, so
 the digits of the addend are those of $n - 1$.
 
-This is a statement, not yet a theorem.
+`PortedLayouts.carryProductsHonest` in `PointerHonest.lean` proves it.
 
 `crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`),
 `crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:208` (`carry_factors`) -/
