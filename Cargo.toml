@@ -25,6 +25,9 @@ members = [
   "crates/binary-jolt-transcript",
   "crates/binary-jolt-kernels",
   "crates/binary-jolt-cuda",
+  "crates/binary-jolt-zk-common",
+  "crates/binary-jolt-zk-verifier",
+  "crates/binary-jolt-zk-prover",
 ]
 
 # Path dependencies add binary-jolt-keccak as a member. Listing its directory
@@ -225,6 +228,7 @@ jolt-poly = { git = "https://github.com/a16z/jolt", branch = "extension-points",
 jolt-transcript = { git = "https://github.com/a16z/jolt", branch = "extension-points", default-features = false }
 jolt-utils = { git = "https://github.com/a16z/jolt", branch = "extension-points" }
 jolt-sumcheck = { git = "https://github.com/a16z/jolt", branch = "extension-points" }
+jolt-zk = { git = "https://github.com/a16z/jolt", branch = "extension-points" }
 jolt-riscv = { git = "https://github.com/a16z/jolt", branch = "extension-points", default-features = false }
 binary-jolt-xbigint = { path = "./crates/binary-jolt-xbigint" }
 binary-jolt-arith = { path = "./crates/binary-jolt-arith" }

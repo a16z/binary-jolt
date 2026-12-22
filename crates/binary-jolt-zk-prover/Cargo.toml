@@ -1,0 +1,24 @@
+[package]
+name = "binary-jolt-zk-prover"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Zero-knowledge prover for Binary Jolt"
+
+[package.metadata.cargo-machete]
+# The crate holds no code yet; the ZK slices that fill it in use these.
+ignored = [
+  "binary-jolt-pcs",
+  "binary-jolt-prover",
+  "binary-jolt-zk-common",
+  "binary-jolt-zk-verifier",
+]
+
+[lints]
+workspace = true
+
+[dependencies]
+binary-jolt-pcs.workspace = true
+binary-jolt-prover.workspace = true
+binary-jolt-zk-common = { path = "../binary-jolt-zk-common" }
+binary-jolt-zk-verifier = { path = "../binary-jolt-zk-verifier" }

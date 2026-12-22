@@ -32,6 +32,9 @@ The `jolt-*` dependency crates (such as `jolt-field` and `jolt-sumcheck`), `comm
 - `binary-jolt-recursion`: recursive tree and block-stream proving (`tree/`, `node/`, `guest.rs`).
 - `binary-jolt-lean-gen`: generator of the protocol tables in the Lean development `BinaryJoltQed/` (`main.rs`, `protocol/mod.rs`).
 - `binary-jolt-cuda`: CUDA prover backend and device runtime (`backend/`, `device/`; kernels in `cuda/`).
+- `binary-jolt-zk-common`: definitions the ZK prover and verifier share (pad layout, check rows, ZK identifiers); verifier lint set, no code yet (`lib.rs`).
+- `binary-jolt-zk-verifier`: ZK verifier over `binary-jolt-verifier`, with no prover-side dependency so that it builds for the guest; no code yet (`lib.rs`).
+- `binary-jolt-zk-prover`: ZK prover over `binary-jolt-prover` and `binary-jolt-pcs`; no code yet (`lib.rs`). No existing crate depends on a ZK crate (`scripts/ci/check_zk_dependency_direction.py`).
 - `binary-jolt-bench-prod`: production benchmark harness (`cargo bench --locked -p binary-jolt-bench-prod --bench real_programs`; its `README.md` describes paired runs).
 
 ## Protocol pipeline and trust boundary

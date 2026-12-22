@@ -150,7 +150,7 @@ jobs:
           cargo clippy --locked -p binary-jolt-transcript --all-targets
           --features prover-grinding,test-codecs,jolt-transcript/solinas
       - name: Clippy Binary Jolt verifier-only build
-        run: cargo clippy --locked -p binary-jolt-verifier --lib
+        run: cargo clippy --locked -p binary-jolt-verifier -p binary-jolt-zk-common -p binary-jolt-zk-verifier --lib
       - name: Check provider verifier features
         run: |
           scripts/ci/checkout-jolt.sh "$RUNNER_TEMP/locked-jolt"
