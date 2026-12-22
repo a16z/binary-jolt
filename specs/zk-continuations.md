@@ -102,6 +102,8 @@ obligations without claiming that the proposed constructions meet them.
   proofs. The checker validates the record against the generated profile.
 - [ ] **Later root.** Reject the reserved role in version 1. Once the experimental
   role is enabled, verify a direct group and a tree with an intermediate level.
+  For each branch keep the registration and guest key fixed and reject a
+  proof that substitutes the raw or length-prefixed advice convention.
   At fixed outer inputs and bound vary child sizes, count and tree. Compare the
   deterministic root fields and success output and repeat the length replay.
   Reject mixed child types, invalid fan-in, gaps, invalid children, wrong keys,
@@ -137,7 +139,7 @@ Prefix each new test with `// keep: (x) <reason>` using the indicated class.
 |---|---|
 | (a) Public contract | Flat and root round trips, comparison with uninterrupted execution, public results and capacity overflow at the prover API. |
 | (c) Independent invariant | Enumerate short padding columns against the last active row. Compare boundary evaluations with direct word-by-word replay. Compare paired shapes, query lengths and single-segment versus multi-segment GKR obligations. Count pad uses and root ends. Recompute the planner's endpoint bounds independently. |
-| (d) Wire compatibility | Freeze seeded chunk, cut and root bytes, the absorbed events through each seal, the first certificate draw, the crossing of a rate block, key and registration digests. Compare batch and streamed proofs. |
+| (d) Wire compatibility | Freeze seeded chunk, cut and root bytes, inherited Keccak frames at both cut depths, the absorbed events through each seal, the first certificate draw, the crossing of a rate block, key and registration digests. Compare batch and streamed proofs. |
 | (e) Rejection | Exercise each negative case above. Commit inconsistent endpoints before generating otherwise valid local proofs. Change the PC, a register and a high RAM word separately. For the hash variant, substitute a valid hash of unrelated state. Test stale review records, profile omission, segment mismatches and both policy switches. |
 
 ZK adds proof bytes, key and descriptor fixtures and transcript domains inside epoch 1
@@ -202,8 +204,9 @@ and limits are computed from the cited source.
 #### Common ZK interface
 
 Require adaptive non-interactive zero knowledge with hiding error at most
-$2^{-128}$ for the published proof. S1 (pending, **Combined hiding statement**,
-P6) defines the adaptive game, oracle and proof budgets, permitted retries and
+$2^{-128}$ for the published proof.
+[S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
+defines the P6 adaptive game, oracle and proof budgets, permitted retries and
 aborts, and composition across invocations. The book's independent permutation
 and random-function model applies. The average-case soundness calculation is
 separate.
@@ -238,13 +241,15 @@ in every chunk, including those without arithmetic.
   to the single finalizer in [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing).
   Use [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
   for the ordered sources of each opening, including a cut certificate.
-  Require the finalizer to draw the joint weights once after binding all
-  targets. Finish all openings and grinding before deriving the seal.
+  Follow [S3, Opening event order](zk-whir.md#opening-event-order) for
+  both chunk and certificate openings and [S7, Opening sites](zk-formats.md#opening-sites)
+  for their encodings. Require the finalizer to draw the joint weights once
+  after binding all targets. Finish all openings and grinding before deriving the seal.
 
 **Hiding requirements.** Apply the following rules to every private session.
 
 - **P6, randomness (per report 11, unverified).** Use
-  [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+  [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
   for fresh nonces, independent streams, least-nonce grinding and exhaustion.
   Bind each proof or commitment nonce before its session's first squeeze.
   Keep the original commitment nonce on replay. Test identical winning
@@ -591,9 +596,10 @@ The proof constrains the unused slots to zero. These bytes are private.
 
 Use the independent identities in
 [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats).
-Take the frame and digest widths from
+Take the commitment frame and digest widths from
 [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
-and [Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+and the equality send encoding from
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
 Price the openings under [S3, Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding).
 Count each wire byte once. Measure the full change in package size for both variants.
 
@@ -619,10 +625,24 @@ inputs and output on every schedule.
 `crates/binary-jolt-keccak-gkr/src/verify.rs::VerificationClaim::verify_tail`
 also returns a middle-state claim only when the permutation has more than
 one segment. Charge the middle sum-check, sends, pads and opening terms only
-in that case. Discharge all returned claims against committed bits. Test a
-single segment with no middle messages and multiple segments with the middle
-claim present. Reject a surplus or missing middle claim and a valid hash of
-unrelated state.
+in that case. Discharge all returned claims against committed bits.
+
+**Hash cut fixture.** The current wrapper accepts only depth 12
+(`crates/binary-jolt-keccak/src/wrapper.rs::PermutationStatement::new`).
+Run the fixture once per depth below. For each run the adapter must
+check the depth admitted by the cut profile as specified under **Hash reads**
+in [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order).
+The segment counts follow from
+`crates/binary-jolt-keccak-gkr/src/shape.rs::Shape::new`.
+
+- At depth 12 require two segments and the middle claim.
+- At depth 24 require one segment and no middle messages.
+
+At each depth compare the prover's and verifier's inherited label and
+field frames against [S2, Order of events](zk-pads-and-residual.md#order-of-events)
+and [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+Reject a depth mismatch, a surplus or missing middle claim and a valid
+hash of unrelated state.
 
 #### Root spacing
 
@@ -727,10 +747,11 @@ A capped experimental opt-in supplies no certified level.
 
 #### Inputs to the combined hiding statement
 
-For each supported horizon supply S1's pending P6 account with the versioned
-public view, the count of each role, the maximum proof invocations and retries
-used under S1's limits, and the following contributions as functions of the
-oracle budgets. The estimates for repeated invocations
+For each supported horizon use the P6 game in
+[S1, Combined hiding statement](zk-overview.md#combined-hiding-statement).
+Supply the versioned public view, the count of each role, the maximum
+number of proof invocations and retries under S1's limits, and the following
+contributions as functions of the oracle budgets. The estimates for repeated invocations
 (per report 11, unverified, §1.4) cannot establish a certified horizon.
 
 - For Part A include the first and last chunk, every middle chunk and all
@@ -817,7 +838,14 @@ any different or trailing value.
   profile from the public inputs. Publish no hash of a private receipt,
   child proof, advice identity or actual tree.
 
-**Private frame.** For the first experimental root require $2\le N\le B$
+**Private frame.** Only the last node uses the full-capacity advice convention
+in [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice).
+Apply its prefix rule and the advice host equations in
+[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order).
+The guest checks the child count, internal lengths and zero fill. It must
+never interpret the child count as a byte length.
+
+For the first experimental root require $2\le N\le B$
 and bound $B$ by the minimum of the application's cap, the child admission
 horizon, the root profile limit and the current recursive prover limit
 given below. Set the children's declared horizon to $B$. Reject a single
@@ -990,7 +1018,9 @@ only the last proof leaves the prover.
   commitment. Select the variant and secret **state-digest** salt length
   only after the hiding and binding calculations and paired measurements.
   Set performance thresholds from those runs.
-- **Release domain.** S1 must fix the adaptive budgets, retries and aborts.
+- **Release domain.** The P6 calculation and approvals remain pending for
+  each horizon. Apply the budgets, retry and abort rules in
+  [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement).
   Generate the ZK ledger with the versioned P6 bound, equality errors and
   every extra commitment session. Review the result at each candidate
   horizon to determine the covered rows and work limits. Public-program
