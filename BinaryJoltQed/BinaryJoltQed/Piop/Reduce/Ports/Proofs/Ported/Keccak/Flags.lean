@@ -9,11 +9,12 @@ of a called flavour. This file splits that premise into the two facts that Rust'
 * At most one flag is set (`KeccakFlagsExclusive`). Each flag is one committed bit. The Keccak
   link's `GroupFlags` member is a zero-check of `eq · prefix · Fl_1 · Fl_0` with claimed sum
   zero, which forces `Fl_0 · Fl_1 = 0` on every row up to its soundness error.
-* A set flag is of a called flavour (`KeccakFlagsCalled`). The link's `LinkWeights` and
-  `LinkCount` members tie each flagged row to a trace cycle that calls its flavour, and only a
-  flavour the key's bytecode holds is called.
+* A set flag is of a flavour that the port plan activates (`KeccakFlagsCalled`). A key's plan
+  activates both flavours of each occupied partition, so for a key this holds for every row
+  (`keccakFlagsCalled_keyCalls`). It is a real premise only for the port fixture's plan.
 
-No Lean statement of the Keccak link's members exists yet, so both facts are named premises here.
+Both facts are named premises here. `keccakFlagsExclusive_of_groupFlags` derives the first from a
+zero `GroupFlags` sum, off a bad draw of probability at most $(m + 1)/|F|$.
 
 ## Main definitions
 
@@ -22,6 +23,7 @@ No Lean statement of the Keccak link's members exists yet, so both facts are nam
 ## Main statements
 
 * `keccakCalledOrIdle_of_flags`: together they give `KeccakCalledOrIdle`.
+* `keccakFlagsCalled_keyCalls`: every row meets `KeccakFlagsCalled` under a key's plan.
 -/
 
 namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
@@ -37,15 +39,14 @@ checks: the product of the two flags is zero on every row. The flags are bits by
 def KeccakFlagsExclusive (record : KeccakPortRecord) : Prop :=
   ¬(record.flags[(0 : Fin 2)] = true ∧ record.flags[(1 : Fin 2)] = true)
 
-/-- **Every set flag of a row is of a called flavour.** Read `called f` as: the key's bytecode
-calls flavour `f`.
+/-- **Every set flag of a row is of a flavour that the port plan activates.** Read `called f`
+as: the port plan activates flavour `f`.
 
-Rust gets this from the link to the trace. `LinkWeights` and `LinkCount` weigh each row's flags
-by its cycle pointer, against the trace's per-flavour call claims, and a flavour the bytecode
-lacks has no call. The lowering keeps only called flavours.
+A key's plan activates every flavour of each occupied partition (`keccakKeyCalls`), so under a
+key this premise holds for every row. Only the port fixture's plan, built from its port
+bytecode, can leave a flavour out.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:153` (`link_members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:379` (`early_members`),
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
 def KeccakFlagsCalled (called : Fin 2 → Bool) (record : KeccakPortRecord) : Prop :=
   ∀ f : Fin 2, record.flags[f] = true → called f = true
@@ -67,5 +68,11 @@ theorem keccakCalledOrIdle_of_flags {called : Fin 2 → Bool} {record : KeccakPo
   rw [flags_eq_pair record.flags]
   cases h0 : record.flags[(0 : Fin 2)] <;> cases h1 : record.flags[(1 : Fin 2)] <;>
     simp_all +decide
+
+/-- **Under a key's plan every row meets `KeccakFlagsCalled`**, because the plan activates both
+flavours. -/
+theorem keccakFlagsCalled_keyCalls (record : KeccakPortRecord) :
+    KeccakFlagsCalled keccakKeyCalls record :=
+  fun _ _ => rfl
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Flags
 
 `keccak_checked_residual` takes the Keccak records as a parameter and assumes they fit the
 capacity and each set the one flag of a called flavour. This file states the same soundness for
-the committed table of one corner of the Keccak link, padding included. The table fits by
-construction, and the flag premises are the two facts the link's checks give: at most one flag
-per row, and a set flag is of a called flavour.
+the committed table of one corner of the Keccak link, padding included, under a key's port plan.
+That plan activates both flavours (`keccakKeyCalls`). The table fits by construction, and the one
+flag premise left is what the link's `GroupFlags` check gives: at most one flag per row.
 
 ## Main statements
 
@@ -43,30 +43,29 @@ host error.
 
 How to read it. `corner data` is the Keccak records that `data` commits, by corner and rank. The
 descriptor's records are corner `c`'s table, padding included, and its capacity is the corner's
-admitted capacity. This should replace `keccak_checked_residual`, whose `active` premise fails
+admitted capacity. Its flavours are those of a key's port plan, `keccakKeyCalls`. This should replace `keccak_checked_residual`, whose `active` premise fails
 on a padded table.
 
 Why each premise is there:
 * `laws`, `listed`, `named`, `others`, `agree`, `finish`: as in `keccak_checked_residual`.
 * `exclusive`: at most one flag per row, which the link's `GroupFlags` member checks.
-* `calledFlags`: a set flag is of a called flavour, which the link to the trace gives.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
 theorem keccakCorner_checked_residual {keccak : KeccakShape} {entries : RecordEntries}
     (corner : O.Data → CornerRecords keccak entries) (c : Fin keccak.partitions.length)
-    (called : Fin 2 → Bool) (p : Fin 6 → F128) (endpoints : S → List Endpoint)
+    (p : Fin 6 → F128) (endpoints : S → List Endpoint)
     (geometry : PortedGeometry O S (keccakLaneBits (partitionSponge (cornerPartition keccak c))
-      called) (keccakRecordBits (cornerCapacity keccak entries c)) 2
+      keccakKeyCalls) (keccakRecordBits (cornerCapacity keccak entries c)) 2
       (keccakPortCount (partitionSponge (cornerPartition keccak c))))
-    (laws : (keccakDescriptor (partitionSponge (cornerPartition keccak c)) called
+    (laws : (keccakDescriptor (partitionSponge (cornerPartition keccak c)) keccakKeyCalls
       (cornerCapacity keccak entries c) (fun data => cornerPortTable (corner data) c) p endpoints
       geometry).DegreeLaws)
     (statement : S) (data : O.Data)
     (listed : PortId.keccak (partitionSponge (cornerPartition keccak c)) ∈ ids)
     (named : contracts (.keccak (partitionSponge (cornerPartition keccak c))) =
       (PortedFamily.ofDescriptor (keccakDescriptor (partitionSponge (cornerPartition keccak c))
-        called (cornerCapacity keccak entries c) (fun data => cornerPortTable (corner data) c) p
+        keccakKeyCalls (cornerCapacity keccak entries c) (fun data => cornerPortTable (corner data) c) p
         endpoints geometry) laws).contract)
     {post : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ General.portShapes contracts ids) →
@@ -79,9 +78,7 @@ theorem keccakCorner_checked_residual {keccak : KeccakShape} {entries : RecordEn
       post (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage native
         (membersAt contracts ids preceding statement draws))
-    (exclusive : ∀ record ∈ cornerPortTable (corner data) c, KeccakFlagsExclusive record)
-    (calledFlags :
-      ∀ record ∈ cornerPortTable (corner data) c, KeccakFlagsCalled called record) :
+    (exclusive : ∀ record ∈ cornerPortTable (corner data) c, KeccakFlagsExclusive record) :
     Checked (portProtocol contracts ids native preceding nativeTargets statement) data
       (geometry.residualClaim statement =
         (keccakReads (partitionSponge (cornerPartition keccak c)) (cornerPortTable (corner data) c)
@@ -98,9 +95,9 @@ theorem keccakCorner_checked_residual {keccak : KeccakShape} {entries : RecordEn
     · exact others id hid h
   exact (portProtocol_checked_residual_of_lawful contracts ids native preceding nativeTargets
       (PortedFamily.ofDescriptor _ laws) statement data _ listed named lawful agree finish).weaken
-    (fun h => h.trans (cubeSum_keccakIncrement_of_idle _ called _ _ p endpoints geometry
+    (fun h => h.trans (cubeSum_keccakIncrement_of_idle _ keccakKeyCalls _ _ p endpoints geometry
       statement data (cornerPortTable_fits (corner data) c) fun record hr =>
-        keccakCalledOrIdle_of_flags (exclusive record hr) (calledFlags record hr)))
+        keccakCalledOrIdle_of_flags (exclusive record hr) (keccakFlagsCalled_keyCalls record)))
     fun _ _ h => h
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

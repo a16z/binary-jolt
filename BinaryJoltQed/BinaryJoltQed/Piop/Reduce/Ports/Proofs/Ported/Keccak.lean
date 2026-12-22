@@ -10,7 +10,7 @@ proves those laws for the descriptor of a Keccak partition, against the reads bu
 committed records.
 
 The laws need two facts about the records. The table has room for every active record, and every
-active record sets exactly one flag, of a flavour that the key calls.
+active record sets exactly one flag, of a flavour that the port plan activates.
 
 ## Main definitions
 
@@ -35,10 +35,11 @@ open Straddle (wordBits)
 
 variable {O : OracleBundle} {S : Type}
 
-/-- **A record of a called flavour**: it sets exactly one flag, and the key calls that flavour.
+/-- **A record of a called flavour**: it sets exactly one flag, and the port plan activates that
+flavour.
 
-Rust admits an active record only with one flag set (`flavour`). A flavour's records exist only
-when the key's bytecode calls it.
+Rust admits an active record only with one flag set (`flavour`). A key's plan activates both
+flavours (`keccakKeyCalls`), so for a key the second condition always holds.
 
 `crates/binary-jolt-arith/src/records.rs:103` (`KeccakRecord::flavour`) -/
 def KeccakCalled (called : Fin 2 → Bool) (record : KeccakPortRecord) : Prop :=
@@ -87,7 +88,7 @@ theorem accesses_of_called {sponge : Bool} {called : Fin 2 → Bool} {record : K
   rcases h with ⟨hf, -⟩ | ⟨hf, -⟩ <;>
     simp [PortRecord.accesses, KeccakPortRecord.flavour?, keccakFlagOf, hf]
 
-/-- A record of a called flavour has the flavour of its flag index, which the key calls. -/
+/-- A record of a called flavour has the flavour of its flag index, which the plan activates. -/
 theorem called_flagOf {called : Fin 2 → Bool} {record : KeccakPortRecord}
     (h : KeccakCalled called record) : called (keccakFlagOf record) = true := by
   rcases h with ⟨hf, hc⟩ | ⟨hf, hc⟩ <;> simp [keccakFlagOf, hf, hc]
@@ -112,6 +113,24 @@ theorem called_ports {sponge : Bool} {called : Fin 2 → Bool} {record : KeccakP
     interval_cases π <;>
     simp [keccakFlagOf, hf, hc, keccakWords, keccakRoutes, keccakFlavour, keccakPortCount,
       callAccesses, laneIncrement, Ext.Keccak.Call.ports, Ext.Direction.writes]
+
+/-- **On a record of a called flavour the raw word is the record's increment.** Port `π` of
+the record's flavour reads the same word as the raw column, and a port that the flavour lacks
+reads zero. So the raw column agrees with the semantic increment on every live row. -/
+theorem keccakRawWord_of_called {sponge : Bool} {called : Fin 2 → Bool}
+    {record : KeccakPortRecord} (h : KeccakCalled called record)
+    (π : Fin (keccakPortCount sponge)) (lane : ℕ) :
+    keccakRawWord sponge record π lane =
+      (((PortRecord.keccak sponge record).accesses[(π : ℕ)]?).map
+        fun access => access.increment lane).getD 0 := by
+  rw [accesses_of_called h]
+  obtain ⟨π, hπ⟩ := π
+  rcases h with ⟨hf, -⟩ | ⟨hf, -⟩ <;> cases sponge <;>
+    simp only [keccakPortCount, keccakFlavour, Ext.Keccak.Call.ports, List.length_cons,
+      List.length_nil] at hπ <;>
+    interval_cases π <;>
+    simp [keccakRawWord, keccakFlagOf, hf, keccakFlavour, callAccesses, laneIncrement,
+      Ext.Keccak.Call.ports, Ext.Direction.writes]
 
 variable (sponge : Bool) (called : Fin 2 → Bool) (capacity : ℕ)
   (records : O.Data → List KeccakPortRecord) (p : Fin 6 → F128) (endpoints : S → List Endpoint)
@@ -144,8 +163,8 @@ with the endpoints that the bridge registered for the statement.
 
 Why each premise is there:
 * `fits`: the table's admitted capacity holds every active record.
-* `active`: every active record sets one flag, of a flavour that the key calls. Rust's record
-  admission gives the flag, and the key's bytecode gives the call.
+* `active`: every active record sets one flag, of a flavour that the port plan activates.
+  Rust's record admission gives the flag. A key's plan activates both flavours.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`) -/
 theorem keccakDescriptor_incrementLaws (statement : S) (data : O.Data)
@@ -201,7 +220,8 @@ theorem keccakDescriptor_incrementLaws (statement : S) (data : O.Data)
     rw [key] at hrec
     subst hrec
     simp only [keccakIncrement, CommittedRecord.ofPort] at hπ ⊢
-    rw [List.getElem?_eq_getElem hπ]
+    rw [keccakRawWord_of_called (active _ (keccakRow_mem hr)) π (vertexIndex lane),
+      List.getElem?_eq_getElem hπ]
     rfl
   unrouted r π hπ lane routed small := by
     have hr : (r : ℕ) < (records data).length := by simpa [keccakReads] using r.2

@@ -10,15 +10,19 @@ port of four words. The sponge partition has `KECCAKF` and `KECCAKF_XOR`, with t
 state of 25 words, read and written, and the message of 17 words, read by `KECCAKF_XOR` only.
 
 This file fills the lowering fields of the partition's `PortedDescriptor` from the Lean model of
-the committed Keccak records. Rust's lowering marks a flavour active when the key's bytecode
-calls it, and only active flavours add terms. Here `called` says which flavours are active.
+the committed Keccak records. Rust's lowering adds terms only for the flavours that the port plan
+activates, and `called` says which those are. The plan of a key activates every flavour of each
+occupied partition (`keccakKeyCalls`), whatever the program calls. Only the port fixture's plan
+activates just the flavours that its separate port bytecode calls.
 
 ## Main definitions
 
+* `keccakKeyCalls`: the flavours that a key's port plan activates, which is both.
 * `keccakPortCount`, `keccakWords`, `keccakRoutes`: the ports of a partition, their word counts
   $n_{f,\pi}$ and their output views.
 * `keccakLaneBits`, `keccakRecordBits`: the lane cube and the record cube.
-* `keccakRow`, `keccakSelector`, `keccakIncrement`: the committed columns of the records.
+* `keccakRow`, `keccakSelector`, `keccakRawWord`, `keccakIncrement`: the committed columns of
+  the records.
 * `keccakReads`, `pushedWeight`: the family's reads and its pushed weights.
 * `keccakDescriptor`: the descriptor of a Keccak partition.
 -/
@@ -28,7 +32,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 
 open Interactive Verifier.Transcript
-open BinaryJoltQed.Piop.Ports (KeccakPortRecord PortRecord keccakFlavour)
+open BinaryJoltQed.Piop.Ports (KeccakPortRecord PortRecord keccakFlavour laneIncrement)
 open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord)
 open Memory.Read.Epoch1 (Endpoint FamilyReads RecordWeights pointWeight)
 open Straddle (wordBits)
@@ -42,10 +46,23 @@ port. It is three for the short partition and two for the sponge partition.
 def keccakPortCount (sponge : Bool) : ℕ :=
   (keccakFlavour sponge 1).ports.length
 
-/-- **The word count $n_{f,\pi}$** of port `π` of flavour `f`: the port's words when the key
-calls the flavour, and zero otherwise. A port that the flavour lacks has zero words.
+/-- **The flavours that a key's port plan activates**: both flavours of the partition.
 
-Read `called f` as: the key's bytecode calls flavour `f`.
+Rust builds a key's plan from its configuration, not its bytecode. A configuration with Xkeccak
+activates every Keccak flavour, and each partition in the header is occupied. So a program that
+calls only `KECCAKF` still lowers the message port of `KECCAKF_XOR`. A plan from bytecode serves
+only the port fixture.
+
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
+`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`FamilyDescriptor::key_port_plan`) -/
+def keccakKeyCalls : Fin 2 → Bool :=
+  fun _ => true
+
+/-- **The word count $n_{f,\pi}$** of port `π` of flavour `f`: the port's words when the port plan
+activates the flavour, and zero otherwise. A port that the flavour lacks has zero words.
+
+Read `called f` as: the port plan activates flavour `f`. A key's plan activates both flavours
+(`keccakKeyCalls`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
 def keccakWords (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
@@ -53,8 +70,8 @@ def keccakWords (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
   if called f then (((keccakFlavour sponge f).ports[(π : ℕ)]?).map fun port => port.words).getD 0
   else 0
 
-/-- **Whether port `π` of flavour `f` has an output view**: the key calls the flavour, and the
-port is written. Only the written port of a Keccak flavour has an increment.
+/-- **Whether port `π` of flavour `f` has an output view**: the port plan activates the flavour,
+and the port is written. Only the written port of a Keccak flavour has an increment.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
 def keccakRoutes (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
@@ -99,19 +116,35 @@ The bridge evaluates every RAM word at this point. -/
 def bitPointValue (p : Fin 6 → F128) (word : BitVec 64) : F128 :=
   ∑ z ∈ Finset.range 64, pointWeight p z * wordBits word z
 
-/-- **The increment $\Delta_\pi$** of port `π` on a lane and a record row, at the bit point.
+/-- **The raw increment word** of port `π` on lane `lane` of a record. It is the record's
+increment word on that lane when the port is written and the lane is one of the port's words.
+Otherwise it is zero. It reads no flag, so a record with no flag set keeps its words.
 
-How to read it. The ports of a record are `PortRecord.accesses`. Only the written port reads the
-record's increment words, and only on its first $n_{f,\pi}$ lanes. Every other entry is zero.
+How to read it. Both flavours of a partition write the same port with the same word count. So
+the port is read from the second flavour, which has every port of the partition.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:41` (in `port_family`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:49` (`WordForm`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
+(`PortLowering::increment_forms`) -/
+def keccakRawWord (sponge : Bool) (record : KeccakPortRecord) (π lane : ℕ) : Rv64i.Word :=
+  match (keccakFlavour sponge 1).ports[π]? with
+  | some port => laneIncrement port.direction port.words record.increment lane
+  | none => 0
+
+/-- **The increment column $\Delta_\pi$** of port `π` on a lane and a record row, at the bit
+point. It is the raw increment word of the row's record, on every row of the capacity.
+
+How to read it. This is the column that Rust opens: the lane-masked increment word over the
+whole table. It does not read the flags. The selector $s_f$ multiplies it as a separate column in
+the summand, so a row with no flag set adds zero to the cube sum. Its words still enter the
+column's extension at a random point. A padding row holds the dead record, whose words are zero.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575` (`word_reads`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
 def keccakIncrement {laneBits recordBits : ℕ} (sponge : Bool) (p : Fin 6 → F128)
     (records : List KeccakPortRecord) (π : Fin (keccakPortCount sponge))
     (lane : Vertex laneBits) (record : Vertex recordBits) : F128 :=
-  match (PortRecord.keccak sponge (keccakRow records (vertexIndex record))).accesses[(π : ℕ)]? with
-  | some access => bitPointValue p (access.increment (vertexIndex lane))
-  | none => 0
+  bitPointValue p (keccakRawWord sponge (keccakRow records (vertexIndex record)) π
+    (vertexIndex lane))
 
 /-- **The reads of a Keccak partition**: its committed records and the RAM endpoints that the
 bridge registers for it. -/
@@ -126,7 +159,8 @@ def pushedWeight {laneBits recordBits ports : ℕ} (weight : RecordWeights) (π 
 
 /-- **The descriptor of a Keccak partition.**
 
-How to read it. `sponge` picks the partition and `called` its active flavours. `capacity` is
+How to read it. `sponge` picks the partition and `called` the flavours that the port plan
+activates, which for a key is `keccakKeyCalls`. `capacity` is
 the table's admitted record count, and `records data` the active records that `data` commits.
 `p` is the bridge's word-bit point and `endpoints statement` the endpoints that the bridge
 registers, each with its coefficient. Both are drawn before the port reduction, so they are

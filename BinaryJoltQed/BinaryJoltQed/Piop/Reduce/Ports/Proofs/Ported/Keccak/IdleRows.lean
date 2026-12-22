@@ -14,7 +14,9 @@ statement the laws serve: the increment summand sums to the family's true increm
 adds zero to both sides. Its selectors are zero, and as a committed record it has no port.
 
 The proof replaces each idle row by a record of a called flavour whose increments are zero. That
-record adds zero to both sides too, and the new table meets the laws.
+record adds zero to both sides too, and the new table meets the laws. The increment column holds
+an idle row's raw words, which need not be zero. They add nothing because the row's selectors are
+zero, and the summand multiplies each increment by a selector.
 
 ## Main definitions
 
@@ -139,6 +141,17 @@ theorem keccakSelector_idle {recordBits : ℕ} {records : List KeccakPortRecord}
   rw [h]
   fin_cases g <;> rfl
 
+/-- A zero-increment record has zero raw words. -/
+theorem keccakRawWord_fill (sponge : Bool) (f : Fin 2) (π lane : ℕ) :
+    keccakRawWord sponge (keccakIdleFill f) π lane = 0 := by
+  unfold keccakRawWord
+  split
+  · simp only [laneIncrement]
+    split_ifs
+    · exact replicate_getD lane
+    · rfl
+  · rfl
+
 /-- A zero-increment row has zero increments in the increment column. -/
 theorem keccakIncrement_fill {laneBits recordBits : ℕ} (sponge : Bool) (p : Fin 6 → F128)
     {records : List KeccakPortRecord} (f : Fin 2) {record : Vertex recordBits}
@@ -146,12 +159,8 @@ theorem keccakIncrement_fill {laneBits recordBits : ℕ} (sponge : Bool) (p : Fi
     (π : Fin (keccakPortCount sponge)) (lane : Vertex laneBits) :
     keccakIncrement sponge p records π lane record = 0 := by
   unfold keccakIncrement
-  rw [h]
-  split
-  · rename_i access hacc
-    rw [increment_of_mem_fill (List.mem_of_getElem? hacc)]
-    simp [bitPointValue, wordBits, Straddle.boolF]
-  · rfl
+  rw [h, keccakRawWord_fill]
+  simp [bitPointValue, wordBits, Straddle.boolF]
 
 /-! ### The replacement keeps both sides -/
 
