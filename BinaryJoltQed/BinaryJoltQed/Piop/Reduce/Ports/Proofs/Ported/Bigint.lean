@@ -9,9 +9,11 @@ descriptor's tables follow the family's records (`PortedDescriptor.IncrementLaws
 proves those laws for the descriptor of an Xbigint class, against the reads built from the same
 committed records.
 
-The laws need two facts about the records. The class's public live count is the number of
-committed records, and the admitted capacity holds them. Unlike a Keccak partition, no premise
-on the records' flavours is needed: a class has one flavour, and its records commit no flags.
+The laws need two facts about the table. The admitted capacity holds the live records, and the
+committed table has a row for each of them. The increment column is the raw word over the whole
+table. `bigintRawWord_eq_access` shows it is the record's increment on every row. Unlike a Keccak
+partition, no premise on the records' flavours is needed: a class has one flavour, and its
+records commit no flags.
 
 ## Main statements
 
@@ -62,6 +64,25 @@ theorem bigint_access_increment (flavour : Fin 10) (record : BigintPortRecord fl
   simp [PortRecord.accesses, callAccesses]
   rfl
 
+/-- **The raw word is the record's increment.** Port `π` of an Xbigint record reads the same word
+as the raw column. An Xbigint record commits no flags, so this holds on every row. -/
+theorem bigintRawWord_eq_access (flavour : Fin 10) (record : BigintPortRecord flavour)
+    (π : Fin (bigintPortCount flavour)) (lane : ℕ)
+    (h : (π : ℕ) < (PortRecord.bigint flavour record).accesses.length) :
+    bigintRawWord flavour record π lane =
+      ((PortRecord.bigint flavour record).accesses[(π : ℕ)]).increment lane := by
+  have hπ : (π : ℕ) < (bigintCall flavour).ports.length := π.isLt
+  rw [bigint_access_increment flavour record π h]
+  simp only [bigintRawWord, List.getElem?_eq_getElem hπ]
+  rfl
+
+/-- The reads of the first `live` rows of a table with at least `live` rows have `live` records. -/
+theorem bigintReads_take_length (flavour : Fin 10) (table : List (BigintPortRecord flavour))
+    (endpoints : List Endpoint) {live : ℕ} (table_le : live ≤ table.length) :
+    (bigintReads flavour (table.take live) endpoints).records.length = live := by
+  simp only [bigintReads, List.length_map, List.length_take]
+  omega
+
 /-- **A port without an output view has no increment.** Only the written port reads the
 record's increment words. -/
 theorem bigint_unrouted_increment (flavour : Fin 10) (record : BigintPortRecord flavour)
@@ -102,70 +123,85 @@ with the endpoints that the bridge registered for the statement.
 Why each premise is there:
 * `fits`: the class's admitted capacity holds its live records. Rust checks it when it builds
   the tile table.
-* `counted`: the public live count is the number of committed records. The selector reads the
-  public count, and the true increment reads the records.
+* `table`: the committed table has a row for each live record. The selector reads the public
+  count, and the true increment reads the first `live` rows. The raw increment column also keeps
+  the padding rows, which the selector zeroes in the summand.
 
 `crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`) -/
 theorem bigintDescriptor_incrementLaws (statement : S) (data : O.Data) (fits : live ≤ capacity)
-    (counted : (records data).length = live) :
+    (table : live ≤ (records data).length) :
     (bigintDescriptor flavour capacity live records p endpoints geometry).IncrementLaws
-      statement data (bigintReads flavour (records data) (endpoints statement)) p
+      statement data (bigintReads flavour ((records data).take live) (endpoints statement)) p
       (fun _ => (0 : Fin 1)) where
   fits := by
-    show (bigintReads flavour (records data) (endpoints statement)).records.length ≤
+    show (bigintReads flavour ((records data).take live) (endpoints statement)).records.length ≤
       2 ^ bigintRecordBits capacity
-    simpa [bigintReads, counted] using le_two_pow_bigintRecordBits fits
+    rw [bigintReads_take_length flavour (records data) (endpoints statement) table]
+    exact le_two_pow_bigintRecordBits fits
   selector f record := by
     show bigintSelector live f record = _
+    have hlen := bigintReads_take_length flavour (records data) (endpoints statement) table
     have hf : (0 : Fin 1) = f := Subsingleton.elim _ _
     by_cases h : vertexIndex record < live
-    · rw [dite_eq_left_of_eq_true (by simpa [bigintReads, counted] using h)]
+    · have hc : vertexIndex record <
+          (bigintReads flavour ((records data).take live) (endpoints statement)).records.length :=
+        by rw [hlen]; exact h
+      simp only [hc, ↓reduceDIte]
       simp [bigintSelector, h, hf]
-    · rw [dite_eq_right_of_eq_false (by simpa [bigintReads, counted] using h)]
+    · have hc : ¬ vertexIndex record <
+          (bigintReads flavour ((records data).take live) (endpoints statement)).records.length :=
+        by rw [hlen]; exact h
+      simp only [hc, ↓reduceDIte]
       simp [bigintSelector, h]
   ports_le r := by
-    have hr : (r : ℕ) < (records data).length := by simpa [bigintReads] using r.2
-    have key : (bigintReads flavour (records data) (endpoints statement)).records[r] =
-        CommittedRecord.ofPort (.bigint flavour ((records data)[(r : ℕ)]'hr)) :=
+    have hr : (r : ℕ) < ((records data).take live).length := by simpa [bigintReads] using r.2
+    have key : (bigintReads flavour ((records data).take live) (endpoints statement)).records[r] =
+        CommittedRecord.ofPort (.bigint flavour (((records data).take live)[(r : ℕ)]'hr)) :=
       bigintReads_getElem _ _ _ r r.2
     rw [key]
     exact (bigint_accesses_length _ _).le
   words r π := by
-    have hr : (r : ℕ) < (records data).length := by simpa [bigintReads] using r.2
-    have key : (bigintReads flavour (records data) (endpoints statement)).records[r] =
-        CommittedRecord.ofPort (.bigint flavour ((records data)[(r : ℕ)]'hr)) :=
+    have hr : (r : ℕ) < ((records data).take live).length := by simpa [bigintReads] using r.2
+    have key : (bigintReads flavour ((records data).take live) (endpoints statement)).records[r] =
+        CommittedRecord.ofPort (.bigint flavour (((records data).take live)[(r : ℕ)]'hr)) :=
       bigintReads_getElem _ _ _ r r.2
-    generalize hrec : (bigintReads flavour (records data) (endpoints statement)).records[r] = rec
+    generalize hrec :
+      (bigintReads flavour ((records data).take live) (endpoints statement)).records[r] = rec
     rw [key] at hrec
     subst hrec
-    have hπ : (π : ℕ) < (PortRecord.bigint flavour ((records data)[(r : ℕ)]'hr)).accesses.length :=
+    have hπ : (π : ℕ) <
+        (PortRecord.bigint flavour (((records data).take live)[(r : ℕ)]'hr)).accesses.length :=
       (bigint_accesses_length _ _).symm ▸ π.2
     split
     next h' => exact (bigint_access_words _ _ π h').symm
     next h' => exact absurd hπ h'
   lanes f π := bigintWords_le flavour f π
   increment record h π hπ lane := by
-    have hr : vertexIndex record < (records data).length := by simpa [bigintReads] using h
+    have hlive : vertexIndex record < live := by
+      rw [← bigintReads_take_length flavour (records data) (endpoints statement) table]
+      exact h
+    have hr : vertexIndex record < (records data).length := lt_of_lt_of_le hlive table
     show bigintIncrement flavour p (records data) π lane record = _
-    generalize hrec : (bigintReads flavour (records data) (endpoints statement)).records[
-      vertexIndex record]'h = rec at hπ ⊢
-    rw [bigintReads_getElem] at hrec
+    generalize hrec :
+      (bigintReads flavour ((records data).take live) (endpoints statement)).records[
+        vertexIndex record]'h = rec at hπ ⊢
+    rw [bigintReads_getElem, List.getElem_take] at hrec
     subst hrec
     simp only [bigintIncrement, CommittedRecord.ofPort] at hπ ⊢
     rw [List.getElem?_eq_getElem hr]
     simp only
-    rw [List.getElem?_eq_getElem hπ]
+    rw [bigintRawWord_eq_access flavour _ π (vertexIndex lane) hπ]
     rfl
   unrouted r π hπ lane routed small := by
     have general : ∀ rec : CommittedRecord,
         rec = CommittedRecord.ofPort (.bigint flavour
-          ((records data)[(r : ℕ)]'(by simpa [bigintReads] using r.2))) →
+          (((records data).take live)[(r : ℕ)]'(by simpa [bigintReads] using r.2))) →
         ∀ hπ : (π : ℕ) < rec.accesses.length, rec.accesses[(π : ℕ)].increment lane = 0 := by
       rintro _ rfl hπ
       exact bigint_unrouted_increment flavour _ π hπ lane routed
-    have key : (bigintReads flavour (records data) (endpoints statement)).records[r] =
+    have key : (bigintReads flavour ((records data).take live) (endpoints statement)).records[r] =
         CommittedRecord.ofPort (.bigint flavour
-          ((records data)[(r : ℕ)]'(by simpa [bigintReads] using r.2))) :=
+          (((records data).take live)[(r : ℕ)]'(by simpa [bigintReads] using r.2))) :=
       bigintReads_getElem _ _ _ r r.2
     exact general _ key hπ
   out _ _ _ := rfl
@@ -174,12 +210,12 @@ theorem bigintDescriptor_incrementLaws (statement : S) (data : O.Data) (fits : l
 $\sum_\pi s\,[\ell < n_\pi]\,\Delta_\pi\,\omega_{{\rm Out},\pi}$ is the `RamPost` weights on the
 committed increments. The premises are those of `bigintDescriptor_incrementLaws`. -/
 theorem cubeSum_bigintIncrement (statement : S) (data : O.Data) (fits : live ≤ capacity)
-    (counted : (records data).length = live) :
+    (table : live ≤ (records data).length) :
     Hosted.cubeSum ((bigintDescriptor flavour capacity live records p endpoints geometry)
         |>.incrementSummand statement data) =
-      (bigintReads flavour (records data) (endpoints statement)).incrementPart p :=
+      (bigintReads flavour ((records data).take live) (endpoints statement)).incrementPart p :=
   PortedDescriptor.cubeSum_incrementSummand
     (bigintDescriptor_incrementLaws flavour capacity live records p endpoints geometry statement
-      data fits counted)
+      data fits table)
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

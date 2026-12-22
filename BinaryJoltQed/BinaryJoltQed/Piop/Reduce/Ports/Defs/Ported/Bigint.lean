@@ -10,16 +10,22 @@ $B$, read, and the result $C$, written. Only the result port has an increment $\
 
 This file fills the lowering fields of the class's `PortedDescriptor` from the Lean model of the
 committed Xbigint records. It differs from a Keccak partition in three ways. The class has one
-flavour, which the key always calls, since a class exists only for a called flavour. Its records
-commit no flags: the selector is the public live prefix $[g < \mathrm{live}]$. And every port has
-four words, so the lane cube has two bits.
+flavour, which the port plan always activates. Its records commit no flags: the selector is the
+public live prefix $[g < \mathrm{live}]$. And every port has four words, so the lane cube has two
+bits.
+
+When a class exists. A class exists exactly when the statement's Xbigint header gives it a
+positive record count; that count fixes its exponent $e_P = m_c + 1$. Whether the program calls
+the flavour does not matter. A key's port plan comes from its configuration, and a configuration
+with Xbigint activates all ten flavours. Only the port fixture's plan comes from bytecode.
 
 ## Main definitions
 
 * `bigintPortCount`, `bigintWords`, `bigintRoutes`: the ports of a class, their word counts
   $n_\pi$ and their output views.
 * `bigintLaneBits`, `bigintRecordBits`: the lane cube and the record cube.
-* `bigintSelector`, `bigintIncrement`: the selector and the committed increments.
+* `bigintSelector`, `bigintRawWord`, `bigintIncrement`: the selector and the committed
+  increment columns.
 * `bigintReads`: the class's reads.
 * `bigintDescriptor`: the descriptor of an Xbigint class.
 -/
@@ -29,7 +35,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 
 open Interactive Verifier.Transcript
-open BinaryJoltQed.Piop.Ports (BigintPortRecord PortRecord bigintCall)
+open BinaryJoltQed.Piop.Ports (BigintPortRecord PortRecord bigintCall laneIncrement)
 open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord)
 open Memory.Read.Epoch1 (Endpoint FamilyReads)
 
@@ -43,10 +49,12 @@ def bigintPortCount (flavour : Fin 10) : ℕ :=
 
 /-- **The word count $n_\pi$** of port `π`: four, since every port holds one 256-bit integer.
 
-How to read it. The class has one flavour, so the flavour index `f` ranges over `Fin 1`. The key
-always calls that flavour.
+How to read it. The class has one flavour, so the flavour index `f` ranges over `Fin 1`. The
+port plan always activates that flavour.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`),
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:276` (`class_exponents`) -/
 def bigintWords (flavour : Fin 10) (_f : Fin 1) (π : Fin (bigintPortCount flavour)) : ℕ :=
   ((bigintCall flavour).ports[(π : ℕ)]'π.isLt).words
 
@@ -78,22 +86,33 @@ def bigintSelector {recordBits : ℕ} (live : ℕ) (_f : Fin 1) (record : Vertex
     F128 :=
   if vertexIndex record < live then 1 else 0
 
-/-- **The increment $\Delta_\pi$** of port `π` on a lane and a record row, at the bit point.
+/-- **The raw increment word** of port `π` on lane `lane` of a record. It is the record's
+increment word on that lane when the port is written and the lane is one of the port's words.
+Otherwise it is zero. It does not ask whether the record is live.
 
-How to read it. The ports of a record are `PortRecord.accesses`. Only the result port reads the
-record's increment words $\Delta_C$, on its four lanes. Every other entry is zero, and so is
-every row past the records.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
+(`PortLowering::increment_forms`) -/
+def bigintRawWord (flavour : Fin 10) (record : BigintPortRecord flavour) (π lane : ℕ) :
+    Rv64i.Word :=
+  match (bigintCall flavour).ports[π]? with
+  | some port => laneIncrement port.direction port.words record.increment lane
+  | none => 0
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:425` (`PortSegments::bigint`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:49` (`WordForm`) -/
+/-- **The increment column $\Delta_\pi$** of port `π` on a lane and a record row, at the bit
+point. It is the raw increment word of the row, on every row of the committed table.
+
+How to read it. `table` lists the rows that the class commits, from row zero. The first `live`
+rows are the live records. The rest are padding rows, and this column keeps their words. Rust
+opens the lane-masked word over the whole record cube. The public selector multiplies it as a
+separate column, so a padding row adds zero to the cube sum. A row past `table` reads zero.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575` (`word_reads`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
 def bigintIncrement {laneBits recordBits : ℕ} (flavour : Fin 10) (p : Fin 6 → F128)
-    (records : List (BigintPortRecord flavour)) (π : Fin (bigintPortCount flavour))
+    (table : List (BigintPortRecord flavour)) (π : Fin (bigintPortCount flavour))
     (lane : Vertex laneBits) (record : Vertex recordBits) : F128 :=
-  match records[vertexIndex record]? with
-  | some row =>
-    match (PortRecord.bigint flavour row).accesses[(π : ℕ)]? with
-    | some access => bitPointValue p (access.increment (vertexIndex lane))
-    | none => 0
+  match table[vertexIndex record]? with
+  | some row => bitPointValue p (bigintRawWord flavour row π (vertexIndex lane))
   | none => 0
 
 /-- **The reads of an Xbigint class**: its committed records and the RAM endpoints that the
@@ -105,11 +124,12 @@ def bigintReads (flavour : Fin 10) (records : List (BigintPortRecord flavour))
 /-- **The descriptor of an Xbigint class.**
 
 How to read it. `flavour` names the class. `capacity` is the class's admitted record count and
-`live` its public count of live records. `records data` are the live records that `data`
-commits. `p` is the bridge's word-bit point and `endpoints statement` the endpoints that the
-bridge registers, each with its coefficient. Both are drawn before the port reduction, so they
-are parameters. The pushed input weight $\omega_{\rm In}$ sums every endpoint, and the output
-weight $\omega_{\rm Out}$ only the `RamPost` endpoints. The geometry gives the remaining fields.
+`live` its public count of live records. `records data` are the rows of the class's table that
+`data` commits, from row zero: the first `live` are the live records, and the rest pad. `p` is
+the bridge's word-bit point and `endpoints statement` the endpoints that the bridge registers,
+each with its coefficient. Both are drawn before the port reduction, so they are parameters.
+The pushed input weight $\omega_{\rm In}$ sums every endpoint, and the output weight
+$\omega_{\rm Out}$ only the `RamPost` endpoints. The geometry gives the remaining fields.
 
 `crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`),
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/

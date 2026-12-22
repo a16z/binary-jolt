@@ -58,8 +58,8 @@ Why each premise is there:
 * `agree`: every member's terminal is its summand at the point. For the Xbigint members this
   follows from honest endpoint reads.
 * `finish`: the host's final output check, as in `portProtocol_checked_of_lawful`.
-* `fits`, `counted`: the capacity holds the live records, and the public live count is the
-  number of committed records.
+* `fits`, `table`: the capacity holds the live records, and the committed table has a row for
+  each. The residual is the true increment of the first `live` rows.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
@@ -84,10 +84,10 @@ theorem bigint_checked_residual (flavour : Fin 10) (capacity live : ℕ)
       post (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage native
         (membersAt contracts ids preceding statement draws))
-    (fits : live ≤ capacity) (counted : (records data).length = live) :
+    (fits : live ≤ capacity) (table : live ≤ (records data).length) :
     Checked (portProtocol contracts ids native preceding nativeTargets statement) data
       (geometry.residualClaim statement =
-        (bigintReads flavour (records data) (endpoints statement)).incrementPart p)
+        (bigintReads flavour ((records data).take live) (endpoints statement)).incrementPart p)
       post
       (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
         (Hosted.hostRbrError shape (claimShapes preceding ++ General.portShapes contracts ids))
@@ -101,7 +101,7 @@ theorem bigint_checked_residual (flavour : Fin 10) (capacity live : ℕ)
   exact (portProtocol_checked_residual_of_lawful contracts ids native preceding nativeTargets
       ((PortedFamily.ofDescriptor _ laws).withLinks _) statement data _ listed named lawful agree finish).weaken
     (fun h => h.trans (cubeSum_bigintIncrement flavour capacity live records p endpoints geometry
-      statement data fits counted))
+      statement data fits table))
     fun _ _ h => h
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

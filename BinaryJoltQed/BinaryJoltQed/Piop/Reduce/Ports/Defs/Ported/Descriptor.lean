@@ -108,10 +108,10 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   /-- The number of ports. -/
   ports : ℕ
   /-- The word count $n_{f,\pi}$ of port `π` in flavour `f`: zero for an unused port and for
-  every port of a flavour that the key's bytecode does not call. -/
+  every port of a flavour that the port plan does not activate. -/
   words : Fin flavours → Fin ports → ℕ
   /-- Whether port `π` of flavour `f` has an output view: false for an unused port and for
-  every port of a flavour that the key's bytecode does not call. -/
+  every port of a flavour that the port plan does not activate. -/
   routes : Fin flavours → Fin ports → Bool
   /-- The selector $s_f$ of flavour `f` on each record. -/
   selector : O.Data → Fin flavours → Vertex recordBits → F128

@@ -1636,6 +1636,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PlacedCapacity
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerHonest
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PrecedingTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ProviderLaws
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws

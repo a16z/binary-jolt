@@ -139,10 +139,10 @@ theorem bigint_checked_residual_of_opened (flavour : Fin 10) (capacity live : �
       post (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage native
         (membersAt contracts ids preceding statement draws))
-    (fits : live ≤ capacity) (counted : (records data).length = live) :
+    (fits : live ≤ capacity) (table : live ≤ (records data).length) :
     Checked (portProtocol contracts ids native preceding nativeTargets statement) data
       (geometry.residualClaim statement =
-        (bigintReads flavour (records data) (endpoints statement)).incrementPart p)
+        (bigintReads flavour ((records data).take live) (endpoints statement)).incrementPart p)
       post
       (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
         (Hosted.hostRbrError shape (claimShapes preceding ++ General.portShapes contracts ids))
@@ -151,6 +151,6 @@ theorem bigint_checked_residual_of_opened (flavour : Fin 10) (capacity live : �
     records p endpoints geometry laws statement data listed address weights named others
     (termsAgree_of_ported contracts ids native preceding laws opens reads statement listed named
       agreeOthers)
-    finish fits counted
+    finish fits table
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported
