@@ -9,8 +9,9 @@ of the family's write member. The member's sum gains $\mu'$ times the provider's
 weights on its committed increments.
 
 This file states what the port reduction must give as a named property
-(`PortInventory.IncrementsChecked`). `PortExit/Residual.lean` proves it for the port reduction
-with ported families.
+(`PortInventory.IncrementsChecked`). It asks for a certificate at every data the reduction may
+run on. `PortExit/Residual.lean` proves the port reduction's certificate at the exit's own data
+instead, after a memory segment that keeps its data.
 
 It then joins the two checks. A false port exit is a false memory claim or a false increment
 claim. The read batch prices the first and the port reduction the second. Run one after the
@@ -42,8 +43,9 @@ variable {O M N : OracleBundle} {A B : Type} {p q : OracleProtocolSpec}
   [Choreo.HasUniformChallenges p] [Choreo.HasUniformChallenges q]
 
 /-- **The port reduction checks the increment claims.** This is the segment result that a model
-of `reduce.ports` with increment residuals must give. `incrementsChecked_of_ports` in
-`PortExit/Residual.lean` proves it for ported families.
+of `reduce.ports` with increment residuals must give at every data `d`. For ported families,
+`incrementsChecked_of_ports` in `PortExit/Residual.lean` proves the certificate at the exit's
+own data, which is where the port reduction runs after a data-keeping memory segment.
 
 How to read it: `reduction a` is the port reduction, run on its own data `d` after an earlier
 stage returned `a`. `carried a d` is what the earlier stages hand on as true. The increment

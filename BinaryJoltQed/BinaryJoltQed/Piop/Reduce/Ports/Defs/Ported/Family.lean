@@ -56,8 +56,10 @@ the family's members without the residual term. Those parts see the slice with $
 zero, so by construction they do not read $\mu'$. `PortedFamily.contract` adds the residual
 term to the write member.
 
-The members of the Keccak and Xbigint families are not modeled in Lean. Both families are
-instances of `PortedFamily`, with their members as its fields.
+The Keccak and Xbigint families are modeled through their descriptors, `keccakDescriptor` and
+`bigintDescriptor`. `PortedFamily.ofDescriptor` turns a descriptor into a `PortedFamily`. Its
+increment summand is the descriptor's, which sums to the family's true increment under the
+descriptor's laws (`PortedDescriptor.cubeSum_incrementSummand`).
 
 ## Main definitions
 

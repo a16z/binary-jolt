@@ -22,6 +22,8 @@ forces the memory claim to be true.
 * `PortInventory.memoryHolds_of_pairInput`: a true input claim of the pair read batch gives it.
 * `PortInventory.memoryHolds_checked`: the pair read batch's segment result, a `Checked`
   certificate whose state is the memory equation.
+* `PortInventory.pairBatch_keeps`: the pair read batch returns the data it starts from, so the
+  port reduction after it runs on the same data.
 
 The result has the shape of `AddonCall.SegmentChecked` in
 `Piop/Composition/Full/Defs/Schedule/Addons.lean`: a `Router.Slots.Checked` certificate of one
@@ -121,6 +123,8 @@ How to read it: `Checked s d state post err` says that when `state` is false, th
 every check with `post` true with at most the error `err` at each challenge. Here `state` is the
 memory equation and `post` is the batch's output language. The batch's port tables use the same
 router prefix as the memory equation. The premises are those of `memoryHolds_of_pairInput`.
+The output test reads the initial `data`, not the data the run returns. The two are equal, since
+the batch keeps its data (`pairBatch_keeps`).
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`) -/
 theorem memoryHolds_checked (reads : PairReads config O)
@@ -153,6 +157,18 @@ theorem memoryHolds_checked (reads : PairReads config O)
       (pairRoundError inventory.plan.toPortPlan config.logKRam config.logT) := cert.sound
   exact checked.weaken (fun h => memoryHolds_of_pairInput config bitsOf inventory claims
     data reads opened cycles inRam input index entry atPoint h.1) fun _ _ h => ⟨h, trivial⟩
+
+/-- **The pair read batch keeps its oracle data.** Every run returns the data it starts from.
+So the stage after it runs on the same committed data, and needs its premises there only. This
+is why the output test of `memoryHolds_checked` may read the initial data.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` -/
+theorem pairBatch_keeps (reads : PairReads config O)
+    (input : PairReadInput config inventory.plan.toPortPlan) :
+    ∀ tr, ((pairPortProtocol config O bitsOf inventory.plan.toPortPlan
+      (inventory.hooks claims.router) reads input).eval data tr).2.2 = data := by
+  let _ := pairUniformChallenges inventory.plan.toPortPlan config.logKRam config.logT
+  exact (Memory.Read.pair_certificate config O bitsOf inventory.plan.toPortPlan
+    (inventory.hooks claims.router) reads data input (fun _ => True) Memory.Read.noMirrors).stable
 
 end PortInventory
 

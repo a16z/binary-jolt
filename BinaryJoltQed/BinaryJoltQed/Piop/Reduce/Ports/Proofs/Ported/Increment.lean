@@ -255,8 +255,8 @@ theorem sum_lane_port
 the cube sum of $\sum_{(f,\pi)} s_f\,[\ell < n_{f,\pi}]\,\Delta_\pi\,\omega_{{\rm Out},\pi}$ is
 `FamilyReads.incrementPart`, the `RamPost` weights on the committed increments.
 
-This discharges the premise `trueIncrement` of `PortedTables.holds_checked_of_ports` for a family
-whose increment member is `PortedDescriptor.incrementMember`.
+This gives the premise `trueIncrement` of `PortInventory.holds_checked_of_ports` for a family
+built by `PortedFamily.ofDescriptor`, through `PortInventory.trueIncrement_of_descriptors`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
 theorem cubeSum_incrementSummand

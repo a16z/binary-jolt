@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Plan
+import BinaryJoltQed.Piop.Ports.Proofs.Id
 
 /-!
 # The port exit of a host with ported providers
@@ -41,16 +42,21 @@ Rust: `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`
 
 ## The families
 
-One inventory keyed by `PortId` (`PortInventory`) gives each family's RAM use and records. The
-memory plan, the virtual readers, the writers and the providers are all read from it. A
-provider is an occupied Xbigint class or Keccak partition, in Rust's provider order. A crossing
-family has no output port, so it leaves no increment residual and is never a provider.
+One inventory keyed by `PortId` (`PortInventory`) says which families are occupied and gives
+their committed records. A family's RAM use is not an input: it is read from the family's ports
+(`familyUse`), as Rust reads it from the family's lowering. The memory plan, the virtual
+readers, the writers and the providers are all read from the inventory. A provider is an
+occupied Xbigint class or Keccak partition, in Rust's provider order. A crossing family has no
+output port, so it leaves no increment residual and is never a provider. Every provider writes
+and reads virtually, so it is also a writer and a virtual reader, with the same records
+(`writes_eq_provider`, `reads_eq_provider`).
 
 ## Main definitions
 
 * `FamilyGathers`, `RouterPrefix`, `RouterPrefix.familyReads`: the gathers, the router's draws,
   and the endpoints they give a family's records.
-* `PortInventory`: the RAM history and each family's RAM use and committed records.
+* `portsUse`, `familyUse`: the RAM use of a family, read from its ports.
+* `PortInventory`: the RAM history, the occupied families and their committed records.
 * `PortInventory.plan`, `readerIds`, `writerIds`, `providerIds`: the views read from it.
 * `PortInventory.reads`, `writes`, `provider`, `hooks`: the reader, writer and provider tables.
 * `PortedClaims`: the router prefix, the memory claim and the increment claims.
@@ -64,7 +70,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Binary
 
 open Interactive Verifier.Transcript
-open BinaryJoltQed.Piop.Ports (PortId Ram)
+open BinaryJoltQed.Piop.Ports (PortId Ram PortSpan keccakFlavour)
 open Ports.Epoch1 (CommittedRecord)
 open Memory.Read (PortHooks ReadConfig accessorCount writerCount)
 open Memory.Read.Epoch1 (ReadFamily ReadPlan RamSource RecordWeights Endpoint FamilyReads
@@ -137,20 +143,102 @@ theorem familyReads_incrementWeight (router : RouterPrefix) (id : PortId)
 
 end RouterPrefix
 
+/-! ## The RAM use of a family -/
+
+/-- **The RAM use of a list of ports**, as Rust reads it from a family's lowering.
+
+A port is used when it has words. Every used port has an old word: its input, or its output
+less its increment. So the family reads virtually when some port is used. It writes when some
+used port is written, since a written port has an increment.
+
+How to read it: the first field is `readsVirtually`, the second is `writes`.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:218`
+(`RamPortFamily::reads_virtually`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`FamilyLowering::writes`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:107` (`PortLowering::old_word`) -/
+def portsUse (spans : List PortSpan) : ReadFamily :=
+  ⟨spans.any fun span => decide (0 < span.words),
+    spans.any fun span => decide (0 < span.words) && span.direction.writes⟩
+
+/-- **The RAM use of family `id`**: the use of its ports (`PortId.spans`).
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:149` (`RamPortPlan::occupied`) -/
+def familyUse (id : PortId) : ReadFamily :=
+  portsUse id.spans
+
+/-- A Boolean test that gives `b` on every element of a nonempty list gives `b` on the list. -/
+private theorem any_eq_of_forall {α : Type} {l : List α} {g : α → Bool} {b : Bool}
+    (nonempty : l ≠ []) (each : ∀ a ∈ l, g a = b) : l.any g = b := by
+  obtain ⟨c, hc⟩ := List.exists_mem_of_ne_nil l nonempty
+  cases b
+  · exact List.any_eq_false.mpr fun a ha => by simp [each a ha]
+  · exact List.any_eq_true.mpr ⟨c, hc, each c hc⟩
+
+/-- **Flavours of one use give that use together.** Rust reads a family's use from the ports of
+all its active flavours at once. If each active flavour alone has the use `common`, and some
+flavour is active, then all of them together have the use `common`. -/
+theorem portsUse_flatMap {α : Type} (calls : List α) (ports : α → List PortSpan)
+    (common : ReadFamily) (nonempty : calls ≠ [])
+    (each : ∀ call ∈ calls, portsUse (ports call) = common) :
+    portsUse (calls.flatMap ports) = common := by
+  obtain ⟨reads, writes⟩ := common
+  have readsEach : ∀ call ∈ calls,
+      (ports call).any (fun span => decide (0 < span.words)) = reads :=
+    fun call h => congrArg ReadFamily.readsVirtually (each call h)
+  have writesEach : ∀ call ∈ calls,
+      (ports call).any (fun span => decide (0 < span.words) && span.direction.writes) = writes :=
+    fun call h => congrArg ReadFamily.writes (each call h)
+  simp only [portsUse, ReadFamily.mk.injEq, List.any_flatMap]
+  exact ⟨any_eq_of_forall nonempty readsEach, any_eq_of_forall nonempty writesEach⟩
+
+/-- **A Keccak partition has the same use whichever flavours are active.** Rust reads the use
+from the partition's active flavours, the ones the program calls. The Lean reads it from
+flavour 1, which has every port. The two agree for every nonempty set of active flags.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`) -/
+theorem portsUse_keccak (sponge : Bool) (flags : List (Fin 2)) (nonempty : flags ≠ []) :
+    portsUse (flags.flatMap fun flag =>
+        (keccakFlavour sponge flag).ports.map BinaryJoltQed.Ext.Port.span) =
+      familyUse (.keccak sponge) := by
+  have each : ∀ flag : Fin 2,
+      portsUse ((keccakFlavour sponge flag).ports.map BinaryJoltQed.Ext.Port.span) =
+        familyUse (.keccak sponge) := by
+    cases sponge <;> decide
+  exact portsUse_flatMap _ _ _ nonempty fun flag _ => each flag
+
+/-- **The straddle families' use**: both read virtually, and only the store writes. An Xbigint
+class has one flavour, so `familyUse` is its lowering's use by definition.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs:38`
+(`FamilyLowering::straddle`) -/
+theorem familyUse_straddle :
+    familyUse .straddleLoad = ⟨true, false⟩ ∧ familyUse .straddleStore = ⟨true, true⟩ :=
+  ⟨rfl, rfl⟩
+
+/-- **A family that is not a crossing family reads virtually and writes.** Every Keccak and
+Xbigint flavour has a written port. -/
+theorem familyUse_of_straddle_none (id : PortId) (notCrossing : id.straddle? = none) :
+    familyUse id = ⟨true, true⟩ := by
+  rcases id with _ | _ | sponge | flavour
+  · simp [PortId.straddle?] at notCrossing
+  · simp [PortId.straddle?] at notCrossing
+  · cases sponge <;> decide
+  · revert flavour
+    decide
+
 /-! ## The family inventory -/
 
 /-- **The port families of a run, keyed by `PortId`.**
 
-How to read it: `ram data` is the RAM word history by cycle. `use id` is how family `id` uses
-RAM, or `none` when the run has no such family. `records id data` is the family's committed
-records. One table of records per family serves its reads, its writes and its increments.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan`,
+How to read it: `ram data` is the RAM word history by cycle. `present id` says that the run has
+family `id`, which Rust reads from a positive exponent $e_P$. `records id data` is the family's
+committed records. One table of records per family serves its reads, its writes and its
+increments. The family's RAM use is not a field: `ramUse` reads it from the family's ports.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123` (`RamPortPlan::occupied`),
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
 structure PortInventory (O : OracleBundle) where
   /-- The RAM word history: the words before each cycle. -/
   ram : O.Data → ℕ → Ram
-  /-- How each occupied family uses RAM. An unoccupied family has `none`. -/
-  use : PortId → Option ReadFamily
+  /-- Whether the run has each family. -/
+  present : PortId → Bool
   /-- The committed records of each family, in record order. -/
   records : PortId → O.Data → List CommittedRecord
 
@@ -166,9 +254,14 @@ namespace PortInventory
 
 variable {O : OracleBundle} (inventory : PortInventory O)
 
+/-- **The RAM use of family `id`** in this run: `familyUse id` when the run has it, else
+`none`. -/
+def ramUse (id : PortId) : Option ReadFamily :=
+  if inventory.present id then some (familyUse id) else none
+
 /-- The occupied families with their RAM use, in the order of the memory plan. -/
 def occupied : List (PortId × ReadFamily) :=
-  PortId.all.filterMap fun id => (inventory.use id).map (id, ·)
+  PortId.all.filterMap fun id => (inventory.ramUse id).map (id, ·)
 
 /-- **The memory plan** of `memory.read`: the RAM use of each occupied family in plan order.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan` -/
@@ -187,7 +280,7 @@ def writerIds : List PortId :=
 increment claim.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:159` (`CycleSession::port_prefix`) -/
 def providerIds : List PortId :=
-  providerOrder.filter fun id => (inventory.use id).isSome
+  providerOrder.filter fun id => (inventory.ramUse id).isSome
 
 /-- The number of providers, which is the number of increment claims. -/
 def providerCount : ℕ :=
@@ -253,7 +346,7 @@ def hooks {config : ReadConfig} (router : RouterPrefix) :
 
 /-- **A family is a provider exactly when it is occupied and is not a crossing family.** -/
 theorem mem_providerIds (id : PortId) :
-    id ∈ inventory.providerIds ↔ (inventory.use id).isSome ∧ id.straddle? = none := by
+    id ∈ inventory.providerIds ↔ (inventory.ramUse id).isSome ∧ id.straddle? = none := by
   rcases id with _ | _ | (_ | _) | flavour <;>
     simp [providerIds, providerOrder, PortId.straddle?]
 
@@ -267,14 +360,45 @@ theorem provider_eq (router : RouterPrefix) (slot : Fin inventory.providerCount)
           g port lane :=
   ⟨rfl, RouterPrefix.familyReads_incrementWeight router _ _⟩
 
-/-- **A provider that writes RAM writes its own records**: when the provider at `slot` is the
-writer `writer`, the writer's records are the provider's records. -/
-theorem writes_eq_provider (router : RouterPrefix) (slot : Fin inventory.providerCount)
-    (writer : Fin (writerCount inventory.plan.toPortPlan))
-    (same : inventory.writerId writer = inventory.providerId slot) (data : O.Data) :
-    inventory.writes writer data = (inventory.provider router slot data).records := by
-  rw [writes, same]
-  rfl
+/-- **Every provider is a writer and a virtual reader of the memory plan.** A provider is
+occupied and is not a crossing family. So its ports read virtually and write
+(`familyUse_of_straddle_none`). -/
+theorem mem_writerIds_readerIds_of_provider (id : PortId) (provider : id ∈ inventory.providerIds) :
+    id ∈ inventory.writerIds ∧ id ∈ inventory.readerIds := by
+  obtain ⟨isOccupied, notCrossing⟩ := (inventory.mem_providerIds id).mp provider
+  have present : inventory.present id = true := by
+    cases h : inventory.present id
+    · simp [ramUse, h] at isOccupied
+    · rfl
+  have listed : (id, familyUse id) ∈ inventory.occupied :=
+    List.mem_filterMap.mpr ⟨id, PortId.mem_all id, by simp [ramUse, present]⟩
+  have flags := familyUse_of_straddle_none id notCrossing
+  simp only [writerIds, readerIds]
+  exact ⟨List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨listed, by simp [flags]⟩, rfl⟩,
+    List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨listed, by simp [flags]⟩, rfl⟩⟩
+
+/-- **A provider writes its own records.** The provider at `slot` is a writer of the memory
+plan, and that writer's records are the provider's records. -/
+theorem writes_eq_provider (router : RouterPrefix) (slot : Fin inventory.providerCount) :
+    ∃ writer, inventory.writerId writer = inventory.providerId slot ∧
+      ∀ data, inventory.writes writer data = (inventory.provider router slot data).records := by
+  obtain ⟨i, bound, found⟩ := List.getElem_of_mem
+    (inventory.mem_writerIds_readerIds_of_provider _ (List.getElem_mem slot.isLt)).1
+  have same : inventory.writerId ⟨i, by rw [← writerIds_length]; exact bound⟩ =
+      inventory.providerId slot := found
+  exact ⟨_, same, fun data => congrArg (inventory.records · data) same⟩
+
+/-- **A provider reads its own records virtually.** The provider at `slot` is a virtual reader
+of the memory plan, and that reader's reads are the provider's reads. -/
+theorem reads_eq_provider (router : RouterPrefix) (slot : Fin inventory.providerCount) :
+    ∃ reader, inventory.readerId reader = inventory.providerId slot ∧
+      ∀ data, inventory.reads router reader data = inventory.provider router slot data := by
+  obtain ⟨i, bound, found⟩ := List.getElem_of_mem
+    (inventory.mem_writerIds_readerIds_of_provider _ (List.getElem_mem slot.isLt)).2
+  have same : inventory.readerId ⟨i, by rw [← readerIds_length]; exact bound⟩ =
+      inventory.providerId slot := found
+  exact ⟨_, same, fun data =>
+    congrArg (fun id => router.familyReads id (inventory.records id data)) same⟩
 
 end PortInventory
 
