@@ -108,6 +108,8 @@ repository's [test policy](../.claude/skills/test-policy/SKILL.md).
 | Route conformance | (a) Exercise each enabled entry point with its public program or registered key, including the base verifier's exact error. |
 | Wrong route and malformed input | (e) Swap one field at a time, including the registration digest, commitment prefix and pinned model. Reject wrong epochs, missing bytes, nonzero padding, excessive lengths, trailing bytes and unfinished checks. |
 | Policy boundary | (e) Try uncovered sizes, a clear certificate on a ZK row, an auxiliary ID as a trace, a chunk on a single row and a recursive request on a flat row. |
+| Halt boundary | (e) Change the test envelope's PC and check the transcript and halt check. Reject the envelope at every admitted entry and withhold release without the private halt. |
+| Root advice | (e) Check both private branches under the root convention. Reject a crossed convention, a malformed internal length and nonzero fill on each branch. |
 | Approval and finalization | (e) Remove or corrupt each evidence input and each required obligation separately. Reject stale projections and incomplete transcripts. |
 | Seeded transcripts | (d) Compare the independent codec vectors and all scheduled events including retry windows, least nonces, root spacing and seals. |
 | Frame replay | (d) Match all Keccak, shared tick, opening, transition and spacing vectors, including permutation counts. Compare full two-level and joined logs against S3's scheduled replay. |
@@ -117,6 +119,7 @@ repository's [test policy](../.claude/skills/test-policy/SKILL.md).
 | Catalogue isolation | (c) Compare against a fixed list of legal pairs and rates. Inject duplicates, a missing ID and a cheaper foreign source and tail. |
 | Planner and session vectors | (d) Compare all legacy records and new ZK preimages, session IDs and initial draws against independent fixtures. |
 | Component map and sizing | (c) Enumerate every site against the generated records. At logical `log_T` 11, 12, 15 and 16 compare physical capacity with S3's floor and verify unchanged logical lengths. |
+| Static reuse | (c) Replay one key at two horizons with different certified query modes or counts. Compare the fixed fields and check each row's queries. Reject a changed entrance even with the original root. |
 | Admission failures | (e) Remove, duplicate or swap a component mapping. Reject each bad map, an undersized physical trace and any private exhaustive level. |
 | BitZ model | (c) Compare the generated frontier and both caches with constrained enumeration, including the E5 boundary and different live counts at fixed capacities. |
 | M2-0 clear compatibility | (d) Recreate the clear objects from fixed inputs and compare their full digests with the frozen values. |
@@ -414,8 +417,7 @@ Check the marker and planned ID before decoding answers. Reject a wrong marker a
 Never apply the clear set-1 exception in
 `crates/binary-jolt-verifier/src/whir/wire.rs::WhirCommitment::encoded_parameters`.
 
-**Ordinary transition.** Use [S3, Affine opening at a private level,
-Switch](zk-whir.md#affine-opening-at-a-private-level) for the fields and
+**Ordinary transition.** Use [S3, Opening event order](zk-whir.md#opening-event-order) for the fields and
 their order. Let `o` be its predecessor overflow count. The frame takes
 `32 + 16(o+s)` bytes. The plan fixes the next level. There is no prefix,
 set word, nonce copy or alignment. The switch depends on P2 (per report 12, unverified).
@@ -427,8 +429,9 @@ set word, nonce copy or alignment. The switch depends on P2 (per report 12, unve
 | Sample draws | - | - | S3 sample windows |
 | Sample answers | `s` raw F | Same fields | - |
 
-**Joined transition.** Use [S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
-for the fields, source order and event order. Let `o_j` be the transmitted
+**Joined transition.** Use [S3, Opening event order](zk-whir.md#opening-event-order)
+for the fields and their order and [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
+for source order. Let `o_j` be the transmitted
 overflow count for source j. The frame takes `32 + 16(Σ_j o_j + s)` bytes.
 Use no prefix, set word, nonce copy, source delimiter or alignment. The
 joined switch requires P2 and P3 (per report 12, unverified).
@@ -471,6 +474,17 @@ Start under `DescriptorPolicy::experimental()`, available only to tests or with
 pair, route, parameter, resource and full-capacity checks. A mock opening can exercise
 tests but cannot yield a verified execution.
 
+**Temporary public halt.** Run M5-9 only under `DescriptorPolicy::experimental()`.
+Its test verifier takes the final program counter (PC) in a test-only
+envelope outside the proof bytes. Pass the proof and a separate
+`W(final_pc)` to that verifier. At
+the private halt endpoint in [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
+absorb `Tag(shape)` then that word in place of the private endpoint vector.
+Check the public halt against the program and panic flag. This test exposes
+the PC and returns only a test verdict. No admitted ZK proof carries the
+final PC. Release requires the M6-7 private halt in
+[S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice).
+
 For `DescriptorPolicy::release()`, dispatch on the pair before
 `crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers`.
 Keep the clear certificate restricted to `(1, 5)`. Generate ZK cells separately, keyed by
@@ -490,20 +504,29 @@ Do not reuse a clear profile. Recursion requires its own later review and explic
 
 **Release evidence.** The planner computes a profile digest independent of the
 review records. Use `SHA3-256(Tag(profile) || P(descriptor) || W(role,variant,
-horizon) || concat P(artifact))` with these canonical version-controlled artifact
-bytes. In order use statement and convention rules, algorithm and model definitions,
-schedule and placement tables, capacity and size domain, replay inventory including
-grinds and resource bounds, P6 game and budgets, then the computed component and
-combined bounds. Use the exact checked-in bytes of each input, an empty string
-only for an inapplicable component, and zero for an absent variant. Include all
+horizon) || concat P(artifact))`. The horizon word is the largest chunk count
+the profile certifies. Use 1 for a bare Single, the certified limit for an
+advised Single or package, and B for a last node. Reject an instance declaration
+above the limit. Neither the declaration nor the actual count replaces the
+certified limit, even for an advised execution with one chunk.
+
+Use seven artifacts in order. They are the statement and convention rules,
+algorithm and model definitions, schedule and placement tables, capacity and
+size domain, replay inventory including grinds and resource bounds, SHA3-256
+of the P6 record, and the computed component and combined bounds. The P6
+record binds the game and all limits in [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement),
+including query, invocation and session budgets. Use the exact checked-in
+bytes of each input, an empty string only for an inapplicable component,
+and zero for an absent variant. Include all
 roles in a package's inventory. Use the package marker 10 for the aggregate
 profile. Exclude approvals, generated release projections and the digest itself.
 Do not include instance values such as a particular program key or the root
 guest's digest-bearing input in the profile definition.
 
 For each applicable proof require one trusted approval record containing that
-profile digest, proof ID, SHA3-256 of the reviewed proof revision, named reviewer,
-decision date and explicit approval. Require P1, P2, P3, P5, P6 and P9, plus P4
+profile digest, the same P6 record digest, proof ID, SHA3-256 of the reviewed
+proof revision, named reviewer, decision date and explicit approval.
+Require P1, P2, P3, P5, P6 and P9, plus P4
 for integer configurations, P7 for flat packages and P8 and recursive soundness
 for the last node. Verify revision hashes against the actual reviewed files
 and reviewer identities against the project's trusted approval list. Human
@@ -513,7 +536,7 @@ Check the whole horizon, including smaller counts unless monotonicity is proved.
 Release reads only the checked projection. CI regenerates it and fails on drift.
 No evidence comes from the prover.
 
-**Inputs to P6.** S1 (pending, Combined hiding statement) decides the adaptive
+**Inputs to P6.** [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement) defines the adaptive
 game, oracle and invocation budgets, allowed retries and composition at every
 horizon. Supply the complete public byte and event view including lengths,
 identifiers, statement, masks visible on the wire, tree paths, root positions,
@@ -567,10 +590,14 @@ and admission projection. Use [S3, Catalogue and certification](zk-whir.md#catal
 for the required records and [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
 for applicable sources. Index by admitted trace set, row, role, public
 geometry and scheduled commitment site, including source and level.
-Return one checked byte ID and its complete S3 schedule record per site,
+For each opening return one checked byte ID and its complete S3 schedule record per site,
 including implicit transitions. Check global uniqueness of definitions,
-role eligibility and the static key's fixed entrance. For a given key,
-require the same static mapping at every execution size and horizon. Verify that every
+role eligibility and the static key's fixed entrance. At key creation return
+the static component ID, geometry, entrance (width, padding and lane order)
+and root. Require exact equality of these fields at every size and horizon.
+For an opening, complete the mapping with the static query mode and count
+from that opening row. S3 selects them with the rest of the schedule and
+they may differ between rows for the same key. Verify that every
 reachable site resolves exactly once and the generated projection matches.
 Reject absent, ambiguous, stale or incompatible mappings before parsing
 commitments. Only standalone frames transmit a component ID. Keep the
@@ -678,7 +705,8 @@ reserved formats and root spacing complete the session encoders.
   registration of `(R,K)` must contain
   exactly one matching convention for every advised key. Reject missing, conflicting
   or unknown declarations and replay of the same key under another convention.
-  Apply [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice).
+  Apply [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice)
+  for each convention's prefix, including the full-capacity root wrapper.
   Require a crossed-convention rejection fixture before enabling framed guests.
 - `A` is the layout's maximum untrusted advice size. Derive the start word and
   logical word exponent by `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new`
@@ -847,11 +875,30 @@ The later write and second member produce no further absorb, grind or draw.
 
 Classify by the scheduled message, even when its fields are masked or its
 capacity changes. Preserve the clear codec for replacements at a clear
-site. Use `stage-send` for additions with no clear site, including new
-shape hosts, intermediate and residual vectors, new Keccak observations
-that send fields, and cut equality sends. Each S2 or S5 send event defines
-one vector. Each S6 equality evaluation is a separate send. Commitment
-and opening events have their own tables.
+site. Use `stage-send` for additions with no clear site. All fields the
+supplier sends together at one step form one vector in its lane order.
+Count one event ordinal, absorb one label and frame each field separately.
+Never split a step into scalar sends or combine successive steps. An empty
+vector sends nothing and takes no label. Keep any scheduled skip and
+absorb-only block tag. Commitment and opening events have their own tables.
+
+The following widths count transmitted fields per new event. The supplier
+determines which steps occur. A wider vector at an inherited site still
+uses that site's frame.
+
+| Event | Width | Supplier |
+|---|---|---|
+| Intermediate block | Number of reserved intermediate slots | [S2, Intermediate products](zk-pads-and-residual.md#intermediate-products) |
+| Binary residual mask sum, each round, endpoint | 1, compressed degree `d`, 3 respectively | [S2, One residual zero-check](zk-pads-and-residual.md#one-residual-zero-check) |
+| Added terminal reads at a separate step | Number of new private reads after alias removal | [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products) |
+| Register vector | Number of present sides | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
+| Shape endpoint | Incoming PC bit count if present, plus the lengths of `f` and `h`, plus one for an outgoing edge | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
+| Each new host round | Host's individual degree | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
+| Each nonempty host exit | Number of private terminal lanes after excluding public values and reuses | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
+| New Keccak output observation per boundary batch | Number of packed output words sent together | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) and [S2, Order of events](zk-pads-and-residual.md#order-of-events) |
+| Each prime residual round, endpoint before the batch draw | 2 per round, 2 at the endpoint | [S5, Prime-field events](zk-bitz.md#prime-field-events) |
+| Each new multisource split | Number of pieces in the split | [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-and-binary-opening) |
+| Each cut equality evaluation | 1 | [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate) |
 
 Use F for binary lanes and 16-byte little-endian canonical residues strictly
 below q for prime lanes. Reject noncanonical residues before absorption.
@@ -896,10 +943,11 @@ unused opening obligations before acceptance or seal generation.
 
 #### Opening sites
 
-Use S3's event order, source order, multiplicities, supports, retry limits
-and grinding sites. Import the ordered sources from
+Use [S3, Opening event order](zk-whir.md#opening-event-order) for traversal,
+multiplicities and grinding sites. Import the ordered sources from
 [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection). The following table is a codec lookup, independent
-of traversal order. Require an ordered record for every source under
+of traversal order. Require an ordered record with draw supports and
+retry limits for every source under
 [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification).
 Use [Checked equations and packing](zk-whir.md#checked-equations-and-packing)
 for padding, targets, joint batching and packing,
@@ -907,7 +955,7 @@ for padding, targets, joint batching and packing,
 and [Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
 for entries and transitions, and [Affine base case and closing](zk-whir.md#affine-base-case-and-closing)
 for the last level. Use [Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
-for each sample exchange. Require the same traversal for the counter,
+for sample exchanges and the restricted draw limit. Require the same traversal for the counter,
 prover and verifier. Reject a missing site or conflicting record.
 
 Each raw field occupies one F. A draw consumes one consecutive F window per
@@ -1152,7 +1200,9 @@ Require exactly `W(NODE_SUCCESS)` from
 `crates/binary-jolt-verifier/src/join/union/output.rs::NODE_SUCCESS` as output
 and a false outer panic flag. The base panic is independent. Expose no receipt.
 
-The private root convention is 3, permitted only on this guest. Let
+Only the later root uses convention 3. Apply [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order)
+for its advice host and [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice)
+for the guest's checks. The first word counts base chunks. Let
 `N_child` be the private base chunk count, independent of the outer Single.
 Use `W(N_child) || P(child_context) || W(branch) || P(active_list)` followed by zeros
 to exactly the profile's advice capacity. Branch 1 means Base and 2 Recursive.
@@ -1206,6 +1256,24 @@ The following lengths, hashes and draws are computed from the encodings above
 using the independent [Python duplex](../crates/binary-jolt-verifier/tests/vectors/generate_session_vectors.py).
 Use hexadecimal for octets, decimal for word arguments and `xx^n` for n
 copies of byte xx. Test fields separately before comparing the final hashes.
+
+**Profile digest probes.** Use descriptor byte `aa` and artifact bytes
+`01`, `02`, `03`, `04`, `05`, `SHA3-256(06)`, `07` in order, where
+`06` is the single byte of the synthetic P6 record. Check the 216-byte
+preimage from [Policy and certification](#policy-and-certification)
+before hashing it. The example counts are test inputs only.
+
+| Profile | Actual chunks | Declared horizon | `W(role,variant,horizon)` | SHA3-256 |
+|---|---|---|---|---|
+| Bare Single | 1 | Absent | `W(0,0,1)` | `b7e8675cca13a9e5386c77eaaad18626f3433250ea062fc80447dd2f9412557c` |
+| Advised Single | 1 | 4 | `W(0,0,8)` | `7c8c0dac823f8e75b945f0738c175ba198a9ff5d0bb74ce8d94ab2830e2b9d7b` |
+| Hash package | 3 | 6 | `W(10,1,8)` | `066ad82b5fbcdf7fcd6ffdae14d3649d4b84a841b13a186305231835c8576ef1` |
+| Last node, B = 16 | 5 base chunks | 1 for outer guest | `W(4,0,16)` | `bb3e405a7d4e479d893dd87e0b84936908aa4dd5dba93db1c6803b4b60b36a1d` |
+
+Changing either declaration of 4 or 6 to 8 preserves the corresponding
+digest. Reject 9. Changing only the P6 record must invalidate the approval.
+
+**Session probes.**
 
 For each of the three active purposes use the preimage
 `D(purpose) || LE32(1) || W(0,34,1,128)`. This is a committed SHA3-256
@@ -1306,6 +1374,22 @@ branch, including initialization. The inputs follow
 3. Restart with the same ID. For one ZK-only send of `F(1),F(2)` the
    `stage-send` frame gives next F `bd24012e13194cd9054be6383108789f`.
 
+**Stage vector probes.** Restart with ID 00 through 1f for each row.
+Isolate the send at ordinal zero, without earlier block tags or grinding.
+Use consecutive small integers as transmitted values in the supplier's
+order. Check one label, lane indices zero through width minus one and the next
+raw squeeze before any reduction. These probes add no production draws.
+
+| Step | Values | Next window |
+|---|---|---|
+| S2 binary residual endpoint | 1, 2, 3 | `41828d350d56f2f782d2d5ce34bc042e` |
+| S4 advice host exit | 6, 7, 8 | `f93fe8b08b5204ac6e0b22b242200fff` |
+| S5 prime residual endpoint | 4, 5 | `1ad7cf613b16248d83ef13908c105f8fa68133cb27f29993f133695391ccf26e44f4f6dbdc43c0af` |
+
+Repeat with an empty exit before the send. Expect unchanged bytes and
+draw. Reject a replay that inserts a label between lanes. In the full
+fixtures compare each supplier's widths, ordinals and next scheduled draw.
+
 **Opening probes.** Use that same synthetic ID afresh per case. Use zero
 difficulty. These short tests isolate cursor movement. Do not add their
 probe draws or artificial event adjacencies to S3's production tape.
@@ -1355,10 +1439,21 @@ stream calls and reject replacement of the derived square by a fresh cell.
 | Outgoing RAM, local opening | `opening-mask` | `7,1,1,1,0,0,0,0` | `c977b3747b85b7ce0c4b147430e2a0d2` |
 | Same RAM, certificate opening | `boundary-mask-cut` | `7,1,1,1,0,0,0,0` | `d821085f4746b0b5051e1354f0097153` |
 
-Replay the full mask ranges twice. Require identical tuples and fields
-per use, disjoint streams across uses, and one original boundary identity
-including its nonce and samples. Verify that intervening stage events
-change no tree ordinal.
+Between the two trace roots replay the synthetic stage tape
+`Skip, Send, Skip, Skip, Send` with width one for each send. For `binary-send`
+use `W(0,0,0,0,0,0,e,0)`. Expect `deb709a9f8ee4a5beef88187d28b1f33`
+at e = 1 and `f317b67e0b4594fb04a8de6c217fa3a0` at e = 4. Remove the
+skips and repeat. The sends now use 0 and 1. In both runs compare the
+full tree ranges, including seeds and masks, at commitment ordinals 0
+and 1. The second base mask must still match the table.
+
+Create the outgoing RAM root once at cut 1. Replay that same identity
+in the first chunk and the cut equality session. Compare the nonce,
+root and sample answers byte for byte. Require the two original mask
+blocks above, no new draws for either block and no advance of either
+consumer's commitment counter on reuse. Replay the full mask ranges
+twice and require identical tuples and fields per use and disjoint
+streams across uses.
 
 #### Compatibility
 
@@ -1458,8 +1553,9 @@ together can conceal drift.
   both private root branches, caps and the approved guest before enabling
   the root. Keep Later cells closed in V1. A public or unadvised flat
   profile needs a separate program binding, role rules and fixtures.
-- **S1, combined bound (X14).** S1 must publish the versioned adaptive game,
-  budgets, retry policy and composition for each horizon. Require the review
+- **S1, combined bound (X14).** The calculation and approvals for each horizon
+  under [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
+  remain pending. Require the review
   records under Policy and certification before release. The provisional inputs
   depend on P6 and P9 (per report 11, unverified).
 - **Timing tolerance.** Run the paired unchanged-code benchmark on a quiet host
