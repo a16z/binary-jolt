@@ -187,6 +187,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Registration
 import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
 import BinaryJoltQed.Piop.Binary.Defs.Canonical
 import BinaryJoltQed.Piop.Binary.Defs.Certificate
+import BinaryJoltQed.Piop.Binary.Defs.ClassTiles
 import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Defs.Component
 import BinaryJoltQed.Piop.Binary.Defs.Gather
@@ -203,12 +204,14 @@ import BinaryJoltQed.Piop.Binary.Defs.Sound
 import BinaryJoltQed.Piop.Binary.Defs.SpanScales
 import BinaryJoltQed.Piop.Binary.Defs.StoredRecords
 import BinaryJoltQed.Piop.Binary.Defs.SuccinctWeight
+import BinaryJoltQed.Piop.Binary.Defs.TiledView
 import BinaryJoltQed.Piop.Binary.Defs.Typed
 import BinaryJoltQed.Piop.Binary.Defs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.Canonical
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalPlaced
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
 import BinaryJoltQed.Piop.Binary.Proofs.Certificate
+import BinaryJoltQed.Piop.Binary.Proofs.ClassTiles
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.Component
 import BinaryJoltQed.Piop.Binary.Proofs.CycleResidual
@@ -238,6 +241,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.SpanScales
 import BinaryJoltQed.Piop.Binary.Proofs.StoredBytecode
 import BinaryJoltQed.Piop.Binary.Proofs.StoredRecords
 import BinaryJoltQed.Piop.Binary.Proofs.SuccinctWeight
+import BinaryJoltQed.Piop.Binary.Proofs.TiledSegments
+import BinaryJoltQed.Piop.Binary.Proofs.TiledView
 import BinaryJoltQed.Piop.Binary.Proofs.Typed
 import BinaryJoltQed.Piop.Binary.Proofs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
