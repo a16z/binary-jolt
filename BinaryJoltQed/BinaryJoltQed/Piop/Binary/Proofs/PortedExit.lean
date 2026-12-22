@@ -1,22 +1,61 @@
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
-import BinaryJoltQed.Piop.Memory.Read.Defs.Epoch1
+import BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Plan
 
 /-!
 # The port exit of a host with ported providers
 
 With ported providers, the bridge sends two kinds of claim after the gather residual. The memory
 claim $c_{\mathrm{mem}}$ is the old words that the virtual readers read. One increment claim
-$c_{\Delta,P}$ per provider $P$ is the provider's weights on its committed increments. Both are
-taken at the word-bit point $r_{\mathrm{bit}}$ that the bridge fixes. This file writes each
-claim's truth as an equation over the committed records and the RAM history. It then builds the
-port exit (`BinaryHost.CycleJoin.PortExit`) whose two truth fields are these equations.
+$c_{\Delta,P}$ per provider $P$ is the provider's weights on its committed increments. This file
+writes each claim's truth as an equation over the committed records and the RAM history. It then
+builds the port exit (`BinaryHost.CycleJoin.PortExit`) whose two truth fields are these
+equations.
+
+## What is committed, what is drawn, and when
+
+Rust fixes the data and the challenges in this order.
+1. The prover commits the records of every port family before the bridge. A record holds its
+   cycle, its ports and their increments (`CommittedRecord`).
+2. Each family registers RAM endpoints before the router. Each endpoint draws its own
+   coefficient, and its weights are added into the gather of its source, `RamPre` or `RamPost`.
+   So each family has two gathers $\Omega_{P,\mathrm{pre}}$ and $\Omega_{P,\mathrm{post}}$, by
+   port lane. Each is a tensor in the record index and the word bits.
+3. The router draws its mix coefficient, then one coefficient $\alpha$ shared by every gather.
+   Its six prefix rounds then draw the word-bit point $r_{\mathrm{bit}}$.
+4. The bridge then sends $c_{\mathrm{mem}}$ and the increments $c_{\Delta,P}$.
+
+The weight of a lane at record $g$ is $\alpha\,\Omega(g, r_{\mathrm{bit}})$. `PortPrefix::new`
+gives every lane of a gather the gather's coefficient $\alpha$. `PortWeights::evaluate_pushed`
+contracts $\Omega$ at the record point and at $r_{\mathrm{bit}}$, then multiplies by $\alpha$.
+The old-word view adds both gathers. The new-word view, which also weights the increments, has
+only $\Omega_{P,\mathrm{post}}$. So the weights depend on $\alpha$ and $r_{\mathrm{bit}}$, drawn
+after the records. Here the records are data, and the weights are a function of the router
+prefix (`RouterPrefix`).
+
+Rust: `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`
+(`register_port_gathers_with`), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57`
+(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86`
+(`verify_inputs`), `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:338`
+(`PortPrefix::new`), `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:263`
+(`PortWeights::evaluate_pushed`).
+
+## The families
+
+One inventory keyed by `PortId` (`PortInventory`) gives each family's RAM use and records. The
+memory plan, the virtual readers, the writers and the providers are all read from it. A
+provider is an occupied Xbigint class or Keccak partition, in Rust's provider order. A crossing
+family has no output port, so it leaves no increment residual and is never a provider.
 
 ## Main definitions
 
-* `PortedClaims`: the word-bit point, the memory claim and the increment claims.
-* `PortedTables`: the RAM history, the virtual readers' endpoints and the providers' endpoints.
-* `PortedTables.MemoryHolds`: the memory claim is the readers' old words at the point.
-* `PortedTables.IncrementsHold`: each increment claim is its provider's increment part.
+* `FamilyGathers`, `RouterPrefix`, `RouterPrefix.familyReads`: the gathers, the router's draws,
+  and the endpoints they give a family's records.
+* `PortInventory`: the RAM history and each family's RAM use and committed records.
+* `PortInventory.plan`, `readerIds`, `writerIds`, `providerIds`: the views read from it.
+* `PortInventory.reads`, `writes`, `provider`, `hooks`: the reader, writer and provider tables.
+* `PortedClaims`: the router prefix, the memory claim and the increment claims.
+* `PortInventory.MemoryHolds`: the memory claim is the readers' old words at the point.
+* `PortInventory.IncrementsHold`: each increment claim is its provider's increment part.
 * `BinaryHost.CycleJoin.portedExit`: the port exit with these two equations.
 -/
 
@@ -25,71 +64,272 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Binary
 
 open Interactive Verifier.Transcript
-open Memory.Read.Epoch1 (FamilyReads virtualTarget)
+open BinaryJoltQed.Piop.Ports (PortId Ram)
+open Ports.Epoch1 (CommittedRecord)
+open Memory.Read (PortHooks ReadConfig accessorCount writerCount)
+open Memory.Read.Epoch1 (ReadFamily ReadPlan RamSource RecordWeights Endpoint FamilyReads
+  recordHooks virtualTarget accessorCount_toPortPlan writerCount_toPortPlan)
 
-/-- **The claims of the ported exit**: the point they are taken at, the memory claim and one
-increment claim per provider.
+/-! ## The router prefix -/
+
+/-- **The two RAM gathers of one family**, as the bridge registers them before the router.
+
+How to read it: `pre x g port lane` is $\Omega_{P,\mathrm{pre}}$ at the word-bit point `x`, on
+lane `lane` of port `port` of record `g`. It already adds each `RamPre` endpoint's weight times
+that endpoint's own coefficient. `post` is the same for `RamPost`. They are functions of the
+point because the router draws $r_{\mathrm{bit}}$ after the gathers are fixed.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174` (`register_port_gathers_with`) -/
+structure FamilyGathers where
+  /-- $\Omega_{P,\mathrm{pre}}$ at a word-bit point, by record, port and lane. -/
+  pre : (Fin 6 → F128) → RecordWeights
+  /-- $\Omega_{P,\mathrm{post}}$ at a word-bit point, by record, port and lane. -/
+  post : (Fin 6 → F128) → RecordWeights
+
+/-- **The router prefix of the port exit**: the gathers of every family, then the router's two
+draws that the endpoint weights use.
+
+How to read it: `gathers` is fixed before the router. The router draws `coefficient` first,
+one value $\alpha$ for every gather. Its prefix rounds then draw `point`, the word-bit point
+$r_{\mathrm{bit}}$. The bridge sends the exit's claims only after both draws.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57` (`draw_mix`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86` (`verify_inputs`) -/
+structure RouterPrefix where
+  /-- The two gathers of each family. -/
+  gathers : PortId → FamilyGathers
+  /-- The coefficient $\alpha$ that the router draws for every gather. -/
+  coefficient : F128
+  /-- The word-bit point $r_{\mathrm{bit}}$ of the router's prefix rounds. -/
+  point : Fin 6 → F128
+
+namespace RouterPrefix
+
+/-- **The endpoints of family `id`** under the router's draws: one `RamPre` endpoint and one
+`RamPost` endpoint. Each has weight $\alpha\,\Omega(g, r_{\mathrm{bit}})$ from its gather.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:338` (`PortPrefix::new`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:263` (`PortWeights::evaluate_pushed`) -/
+def endpoints (router : RouterPrefix) (id : PortId) : List Endpoint :=
+  [⟨.pre, fun g port lane => router.coefficient * (router.gathers id).pre router.point g port lane⟩,
+    ⟨.post, fun g port lane =>
+      router.coefficient * (router.gathers id).post router.point g port lane⟩]
+
+/-- **The reads of family `id`**: its committed records `records` with the endpoints that the
+router's draws give it. The records are data. The weights come from the router prefix. -/
+def familyReads (router : RouterPrefix) (id : PortId) (records : List CommittedRecord) :
+    FamilyReads :=
+  ⟨records, router.endpoints id⟩
+
+/-- **The old-word weight of a family** is $\alpha$ times the sum of its two gathers.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+theorem familyReads_memoryWeight (router : RouterPrefix) (id : PortId)
+    (records : List CommittedRecord) (g port lane : ℕ) :
+    (router.familyReads id records).memoryWeight g port lane =
+      router.coefficient * ((router.gathers id).pre router.point g port lane +
+        (router.gathers id).post router.point g port lane) := by
+  simp [familyReads, endpoints, FamilyReads.memoryWeight, mul_add]
+
+/-- **The increment weight of a family** is $\alpha$ times its `RamPost` gather only.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+theorem familyReads_incrementWeight (router : RouterPrefix) (id : PortId)
+    (records : List CommittedRecord) (g port lane : ℕ) :
+    (router.familyReads id records).incrementWeight g port lane =
+      router.coefficient * (router.gathers id).post router.point g port lane := by
+  simp [familyReads, endpoints, FamilyReads.incrementWeight]
+
+end RouterPrefix
+
+/-! ## The family inventory -/
+
+/-- **The port families of a run, keyed by `PortId`.**
+
+How to read it: `ram data` is the RAM word history by cycle. `use id` is how family `id` uses
+RAM, or `none` when the run has no such family. `records id data` is the family's committed
+records. One table of records per family serves its reads, its writes and its increments.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+structure PortInventory (O : OracleBundle) where
+  /-- The RAM word history: the words before each cycle. -/
+  ram : O.Data → ℕ → Ram
+  /-- How each occupied family uses RAM. An unoccupied family has `none`. -/
+  use : PortId → Option ReadFamily
+  /-- The committed records of each family, in record order. -/
+  records : PortId → O.Data → List CommittedRecord
+
+/-- **Rust's provider order**: the ten Xbigint classes in class order, then the short and the
+sponge Keccak partitions. No crossing family is listed: it has no output port, so no residual.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:30` (`PortExit::deltas`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:275`
+(`FamilyLowering::increment_residual`) -/
+def providerOrder : List PortId :=
+  (List.finRange 10).map PortId.bigint ++ [.keccak false, .keccak true]
+
+namespace PortInventory
+
+variable {O : OracleBundle} (inventory : PortInventory O)
+
+/-- The occupied families with their RAM use, in the order of the memory plan. -/
+def occupied : List (PortId × ReadFamily) :=
+  PortId.all.filterMap fun id => (inventory.use id).map (id, ·)
+
+/-- **The memory plan** of `memory.read`: the RAM use of each occupied family in plan order.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan` -/
+def plan : ReadPlan :=
+  inventory.occupied.map Prod.snd
+
+/-- The virtual readers, in plan order. -/
+def readerIds : List PortId :=
+  (inventory.occupied.filter fun family => family.2.readsVirtually).map Prod.fst
+
+/-- The writers, in plan order. -/
+def writerIds : List PortId :=
+  (inventory.occupied.filter fun family => family.2.writes).map Prod.fst
+
+/-- **The providers**: the occupied families of `providerOrder`, in that order. Each sends one
+increment claim.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:159` (`CycleSession::port_prefix`) -/
+def providerIds : List PortId :=
+  providerOrder.filter fun id => (inventory.use id).isSome
+
+/-- The number of providers, which is the number of increment claims. -/
+def providerCount : ℕ :=
+  inventory.providerIds.length
+
+/-- The virtual readers are the read-address accessors of the memory plan. -/
+theorem readerIds_length :
+    inventory.readerIds.length = accessorCount inventory.plan.toPortPlan := by
+  rw [accessorCount_toPortPlan, readerIds, plan, List.length_map, List.filter_map,
+    List.length_map]
+  rfl
+
+/-- The writers are the writers of the memory plan. -/
+theorem writerIds_length :
+    inventory.writerIds.length = writerCount inventory.plan.toPortPlan := by
+  rw [writerCount_toPortPlan, writerIds, plan, List.length_map, List.filter_map,
+    List.length_map]
+  rfl
+
+/-- The family of virtual reader `reader` of the memory plan. -/
+def readerId (reader : Fin (accessorCount inventory.plan.toPortPlan)) : PortId :=
+  inventory.readerIds[reader.val]'(by rw [readerIds_length]; exact reader.isLt)
+
+/-- The family of writer `writer` of the memory plan. -/
+def writerId (writer : Fin (writerCount inventory.plan.toPortPlan)) : PortId :=
+  inventory.writerIds[writer.val]'(by rw [writerIds_length]; exact writer.isLt)
+
+/-- The family of the provider at increment slot `slot`. -/
+def providerId (slot : Fin inventory.providerCount) : PortId :=
+  inventory.providerIds[slot.val]
+
+/-- Each virtual reader of the memory plan is a family of `readerIds`. -/
+theorem readerId_mem (reader : Fin (accessorCount inventory.plan.toPortPlan)) :
+    inventory.readerId reader ∈ inventory.readerIds :=
+  List.getElem_mem _
+
+/-- **The reads of virtual reader `reader`** under the router prefix: its family's records with
+the endpoints that the router's draws give that family. -/
+def reads (router : RouterPrefix) (reader : Fin (accessorCount inventory.plan.toPortPlan))
+    (data : O.Data) : FamilyReads :=
+  router.familyReads (inventory.readerId reader)
+    (inventory.records (inventory.readerId reader) data)
+
+/-- **The writes of writer `writer`**: its family's committed records. -/
+def writes (writer : Fin (writerCount inventory.plan.toPortPlan)) (data : O.Data) :
+    List CommittedRecord :=
+  inventory.records (inventory.writerId writer) data
+
+/-- **The reads of the provider at slot `slot`** under the router prefix: its family's records
+with the endpoints that the router's draws give that family. -/
+def provider (router : RouterPrefix) (slot : Fin inventory.providerCount) (data : O.Data) :
+    FamilyReads :=
+  router.familyReads (inventory.providerId slot)
+    (inventory.records (inventory.providerId slot) data)
+
+/-- **The port tables of `memory.read`** under the router prefix: the readers' shares from their
+weights, and the writers' shares from their records.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:100`
+(`PortBatchInputs::new`) -/
+def hooks {config : ReadConfig} (router : RouterPrefix) :
+    PortHooks config O inventory.plan.toPortPlan :=
+  recordHooks inventory.plan (inventory.reads router) inventory.writes
+
+/-- **A family is a provider exactly when it is occupied and is not a crossing family.** -/
+theorem mem_providerIds (id : PortId) :
+    id ∈ inventory.providerIds ↔ (inventory.use id).isSome ∧ id.straddle? = none := by
+  rcases id with _ | _ | (_ | _) | flavour <;>
+    simp [providerIds, providerOrder, PortId.straddle?]
+
+/-- **A provider is one family throughout**: its records are the family's records, and its
+increment weight is $\alpha$ times the family's `RamPost` gather. -/
+theorem provider_eq (router : RouterPrefix) (slot : Fin inventory.providerCount) (data : O.Data) :
+    (inventory.provider router slot data).records =
+        inventory.records (inventory.providerId slot) data ∧
+      ∀ g port lane, (inventory.provider router slot data).incrementWeight g port lane =
+        router.coefficient * (router.gathers (inventory.providerId slot)).post router.point
+          g port lane :=
+  ⟨rfl, RouterPrefix.familyReads_incrementWeight router _ _⟩
+
+/-- **A provider that writes RAM writes its own records**: when the provider at `slot` is the
+writer `writer`, the writer's records are the provider's records. -/
+theorem writes_eq_provider (router : RouterPrefix) (slot : Fin inventory.providerCount)
+    (writer : Fin (writerCount inventory.plan.toPortPlan))
+    (same : inventory.writerId writer = inventory.providerId slot) (data : O.Data) :
+    inventory.writes writer data = (inventory.provider router slot data).records := by
+  rw [writes, same]
+  rfl
+
+end PortInventory
+
+/-! ## The claims and their truth -/
+
+/-- **The claims of the ported exit**: the router prefix they depend on, the memory claim and
+one increment claim per provider.
 
 How to read it: `memory` and `increments` are the fields that Rust sends after
-$c_{\mathrm{native}}$. The point is not sent. It is the native word-bit point $r_{\mathrm{bit}}$,
-read from the statement of the step before the join. It is here because the truth of the two
+$c_{\mathrm{native}}$. The router prefix is not sent. It holds the gathers and the router's
+draws, which the verifier knows when the fields arrive. It is here because the truth of the two
 claims depends on it.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:26` (`PortExit`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:27` (`PortExit`) -/
 structure PortedClaims (providers : ℕ) where
-  /-- The word-bit point $r_{\mathrm{bit}}$ at which the bridge evaluates every RAM word. -/
-  point : Fin 6 → F128
+  /-- The gathers and the router's draws $\alpha$ and $r_{\mathrm{bit}}$. -/
+  router : RouterPrefix
   /-- The memory claim $c_{\mathrm{mem}}$. -/
   memory : F128
   /-- The increment claim $c_{\Delta,P}$ of each provider, in provider order. -/
   increments : Fin providers → F128
 
-/-- **The committed tables that the ported exit's claims are about.**
+namespace PortInventory
 
-How to read it: `ram data` is the RAM word history by cycle. `reads` lists the endpoints and
-records of each virtual reader. `provider` lists those of each provider. A family can be both a
-virtual reader and a provider. Each is read from the committed data, so the tables are fixed
-before any challenge of the port exit.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with` -/
-structure PortedTables (O : OracleBundle) (readers providers : ℕ) where
-  /-- The RAM word history: the words before each cycle. -/
-  ram : O.Data → ℕ → Ports.Ram
-  /-- The endpoints and committed records of each virtual reader, in reader order. -/
-  reads : Fin readers → O.Data → FamilyReads
-  /-- The endpoints and committed records of each provider, in provider order. -/
-  provider : Fin providers → O.Data → FamilyReads
-
-namespace PortedTables
-
-variable {O : OracleBundle} {readers providers : ℕ}
+variable {O : OracleBundle}
 
 /-- **The memory claim is true**: it equals the old words that the virtual readers read at the
-point, summed over the readers.
+router's point, summed over the readers.
 
 How to read it: `virtualTarget` adds each reader's memory part. A memory part weights the word
-before each record's cycle with all of the reader's endpoint weights. `memory.read` checks this
-value as one more RAM read target, after the fold $f$.
+before each record's cycle with the reader's old-word weight. That weight is $\alpha$ times the
+two gathers at $r_{\mathrm{bit}}$, all from `claims.router`. `memory.read` checks this value as
+one more RAM read target, after the fold $f$.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:311` (`RamReadPorts::targets`) -/
-def MemoryHolds (tables : PortedTables O readers providers) (claims : PortedClaims providers)
+def MemoryHolds (inventory : PortInventory O) (claims : PortedClaims inventory.providerCount)
     (data : O.Data) : Prop :=
-  claims.memory =
-    virtualTarget (tables.ram data) claims.point (List.ofFn fun reader => tables.reads reader data)
+  claims.memory = virtualTarget (inventory.ram data) claims.router.point
+    (List.ofFn fun reader => inventory.reads claims.router reader data)
 
-/-- **Every increment claim is true**: the claim of provider $P$ equals the provider's increment
-part at the point.
+/-- **Every increment claim is true**: the claim at each provider slot equals that provider's
+increment part at the router's point.
 
-How to read it: `FamilyReads.incrementPart` weights each committed increment with the provider's
-`RamPost` endpoint weights. `reduce.ports` takes the claim as the residual of the provider's
-family. It adds $\mu'$ times the claim to the target of the write member.
+How to read it: `FamilyReads.incrementPart` weights each committed increment of the provider's
+records with $\alpha$ times its `RamPost` gather at $r_{\mathrm{bit}}$. `reduce.ports` takes
+the claim as the residual of the provider's family. It adds $\mu'$ times the claim to the
+target of the write member.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
 (`PortBatchInputs::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`) -/
-def IncrementsHold (tables : PortedTables O readers providers) (claims : PortedClaims providers)
+def IncrementsHold (inventory : PortInventory O) (claims : PortedClaims inventory.providerCount)
     (data : O.Data) : Prop :=
-  ∀ provider,
-    claims.increments provider = (tables.provider provider data).incrementPart claims.point
+  ∀ slot, claims.increments slot =
+    (inventory.provider claims.router slot data).incrementPart claims.router.point
 
-end PortedTables
+end PortInventory
 
 section Join
 
@@ -99,37 +339,39 @@ variable {O : OracleBundle} {view : BinaryView O} {drawCount : ℕ}
   {stage : CycleStage O}
   {host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec}
 
-/-- **The port exit of a host with ported providers.** Its claims are `PortedClaims`. The memory
-claim is true when it equals the readers' old words (`PortedTables.MemoryHolds`). Each increment
-claim is true when it equals its provider's increment part (`PortedTables.IncrementsHold`).
+/-- **The port exit of a host with ported providers.** Its claims are `PortedClaims`, with the
+router prefix. The memory claim is true when it equals the readers' old words
+(`PortInventory.MemoryHolds`). Each increment claim is true when it equals its provider's
+increment part (`PortInventory.IncrementsHold`).
 
-How to read it: `sent` and `reported` read the claims off the step before the join and off the
-router steps' output. `reported_after` says the step after the join reports what was sent
-before it. These three depend on the host's statements, so the caller supplies them.
+How to read it: `sent` reads the claims and the router prefix off the step before the join.
+`reported` reads them off the router steps' output. `reported_after` says the step after the
+join reports what was sent before it, the router prefix included. These depend on the host's
+statements, so the caller supplies them.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`) -/
-def BinaryHost.CycleJoin.portedExit {readers providers : ℕ} (link : host.CycleJoin stage)
-    (tables : PortedTables O readers providers) (sent : link.Pre → PortedClaims providers)
-    (reported : host.Joined → PortedClaims providers)
+def BinaryHost.CycleJoin.portedExit (link : host.CycleJoin stage) (inventory : PortInventory O)
+    (sent : link.Pre → PortedClaims inventory.providerCount)
+    (reported : host.Joined → PortedClaims inventory.providerCount)
     (reported_after : ∀ u out (data : O.Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u) : link.PortExit where
-  Claims := PortedClaims providers
+  Claims := PortedClaims inventory.providerCount
   sent := sent
   reported := reported
   reported_after := reported_after
-  MemoryHolds := tables.MemoryHolds
-  IncrementsHold := tables.IncrementsHold
+  MemoryHolds := inventory.MemoryHolds
+  IncrementsHold := inventory.IncrementsHold
 
 omit [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec] in
 /-- **The ported exit's claims are true** exactly when the memory equation and every increment
-equation hold. -/
-theorem BinaryHost.CycleJoin.portedExit_holds_iff {readers providers : ℕ}
-    (link : host.CycleJoin stage) (tables : PortedTables O readers providers)
-    (sent : link.Pre → PortedClaims providers) (reported : host.Joined → PortedClaims providers)
+equation hold, both at the claims' router prefix. -/
+theorem BinaryHost.CycleJoin.portedExit_holds_iff (link : host.CycleJoin stage)
+    (inventory : PortInventory O) (sent : link.Pre → PortedClaims inventory.providerCount)
+    (reported : host.Joined → PortedClaims inventory.providerCount)
     (reported_after : ∀ u out (data : O.Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
-    (claims : PortedClaims providers) (data : O.Data) :
-    (link.portedExit tables sent reported reported_after).Holds claims data ↔
-      tables.MemoryHolds claims data ∧ tables.IncrementsHold claims data :=
+    (claims : PortedClaims inventory.providerCount) (data : O.Data) :
+    (link.portedExit inventory sent reported reported_after).Holds claims data ↔
+      inventory.MemoryHolds claims data ∧ inventory.IncrementsHold claims data :=
   Iff.rfl
 
 end Join
