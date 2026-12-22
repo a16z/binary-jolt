@@ -175,12 +175,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Statements/Exponent.lean`](BinaryJoltQed/Spec/Statements/Exponent.lean) | The exponent schedule of an admitted plan | hand-written |
 | [`Spec/Statements/Machine.lean`](BinaryJoltQed/Spec/Statements/Machine.lean) | The public instance and the machine run | hand-written |
 | [`Piop/Bigint/Defs/Class.lean`](BinaryJoltQed/Piop/Bigint/Defs/Class.lean) | The integer classes of the ten Xbigint instructions | hand-written |
+| [`Piop/Bigint/Defs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Defs/Fused.lean) | Xbigint record claims on the fused path | hand-written |
 | [`Piop/Bigint/Defs/Records.lean`](BinaryJoltQed/Piop/Bigint/Defs/Records.lean) | The record reduction of one Xbigint class | hand-written |
 | [`Piop/Bigint/Defs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Defs/Rectangles.lean) | The rectangles of a packed record table | hand-written |
 | [`Piop/Bigint/Defs/Registration.lean`](BinaryJoltQed/Piop/Bigint/Defs/Registration.lean) | What the statement registers for Xbigint | hand-written |
 | [`Piop/Bigint/Defs/Spans.lean`](BinaryJoltQed/Piop/Bigint/Defs/Spans.lean) | Xbigint record claims on the packed rank spans | hand-written |
 | [`Piop/Bigint/Defs/Terminal.lean`](BinaryJoltQed/Piop/Bigint/Defs/Terminal.lean) | The terminal claim of an Xbigint record member | hand-written |
 | [`Piop/Bigint/Proofs/Class.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Class.lean) | The Xbigint class equations hold exactly on the correct results | hand-written |
+| [`Piop/Bigint/Proofs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Fused.lean) | The fused Xbigint record claims agree with the aligned-block ones | hand-written |
 | [`Piop/Bigint/Proofs/Records.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Records.lean) | The claims of an Xbigint record reduction hold exactly on the honest reads | hand-written |
 | [`Piop/Bigint/Proofs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Rectangles.lean) | The layout facts of the packed pointer rectangles | hand-written |
 | [`Piop/Bigint/Proofs/Registration.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Registration.lean) | The laws of the Xbigint registration | hand-written |
