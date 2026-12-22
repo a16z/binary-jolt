@@ -1514,8 +1514,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Memory.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Memory.lean) | Memory claims of the straddle records | hand-written |
 | [`Piop/Reduce/Ports/Defs/Placement.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Placement.lean) | Straddle records in the committed table | hand-written |
 | [`Piop/Reduce/Ports/Defs/Pointers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Pointers.lean) | The cycle and RAM pointers of a straddle record | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Checks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Checks.lean) | The bounds and one-hot members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Descriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Descriptor.lean) | The descriptor of a ported family and its increment summand | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Family.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Family.lean) | The ported port families and their increment residual | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Formula.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Formula.lean) | Members of a ported family as product formulas, and the draws they read | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean) | The ported family of a descriptor | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Heads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Heads.lean) | The access and write members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
 | [`Piop/Reduce/Ports/Defs/Records.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Records.lean) | Committed straddle records, public pointer reads and record columns | hand-written |
@@ -1555,6 +1559,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Terminals.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Terminals.lean) | The terminals of a ported family's members agree with their summands | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RouterProofs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RouterProofs.lean) | Routing decoded records and counting straddles | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RowDecode.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RowDecode.lean) | Decoding a row of flags and pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Statements.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Statements.lean) | Proofs of the statements about the straddle port reductions | hand-written |

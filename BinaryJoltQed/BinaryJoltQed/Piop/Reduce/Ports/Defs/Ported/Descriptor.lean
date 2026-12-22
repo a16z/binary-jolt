@@ -19,6 +19,7 @@ one product of three table extensions per term, over the lane bits then the reco
 ## Main definitions
 
 * `lanePart`, `recordPart`, `gridColumn`, `laneMask`: tables on the lane-and-record grid.
+* `CycleEndpoint`, `PortedEnd`: the cycle endpoints and what a terminal reads.
 * `PortedDescriptor`: the flavours, ports, word counts, selectors, increments and pushed weights.
 * `PortedDescriptor.incrementSummand`, `PortedDescriptor.incrementMember`: the summand that
   $\mu'$ multiplies, as a hosted member.
@@ -56,13 +57,42 @@ def laneMask (words : ℕ) (table : Vertex lanes → Vertex records → F128) :
     Vertex lanes → Vertex records → F128 :=
   fun lane record => if vertexIndex lane < words then table lane record else 0
 
+/-- **The two cycle endpoints a port member reads**: $r_4$, the RAM read endpoint, and $r_5$,
+the value-check endpoint.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:635` (`CyclePoint`) -/
+inductive CycleEndpoint where
+  /-- $r_4$, the RAM read endpoint. -/
+  | read
+  /-- $r_5$, the value-check endpoint. -/
+  | value
+  deriving DecidableEq
+
+/-- **What a terminal reads of the family's endpoint**: the field block that the first member
+sent, and the host's point. Every member of the family reads the same block.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
+(`with_port_members`) -/
+structure PortedEnd where
+  /-- The endpoint fields that the family's first member sent. -/
+  fields : List F128
+  /-- The host's point, in round order. -/
+  hostPoint : List F128
+
+/-- The endpoint as a member sees it, when the family's first member has index `first`. -/
+def PortedEnd.ofView {windowLength outputCount : ℕ} (first : ℕ)
+    (view : HostView windowLength outputCount) : PortedEnd :=
+  ⟨view.memberOutputs.getD first [], view.hostPoint⟩
+
 /-- **The descriptor of a ported family**: what Rust's member planning reads.
 
 How to read it. `flavours` counts the flavours of the family's descriptor, in flag order.
 `ports` counts the ports. `words f π` is $n_{f,\pi}$, zero for a port the flavour does not use.
 `routes f π` says the port has an output view, so its increment enters the residual. The
 selector $s_f$ is a record column. The increment $\Delta_\pi$ is the committed word form of the
-port, read at the bridge's bit point. The pushed weights depend on the statement only.
+port, read at the bridge's bit point. The pushed weights depend on the statement only. The
+remaining fields give the other columns of the four members, the values that their terminals
+read from the family's endpoint, the members' targets and their round degrees.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150` (`FamilyLowering`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:57` (`PortLowering`) -/
@@ -75,9 +105,11 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   flavours : ℕ
   /-- The number of ports. -/
   ports : ℕ
-  /-- The word count $n_{f,\pi}$ of port `π` in flavour `f`. -/
+  /-- The word count $n_{f,\pi}$ of port `π` in flavour `f`: zero for an unused port and for
+  every port of a flavour that the key's bytecode does not call. -/
   words : Fin flavours → Fin ports → ℕ
-  /-- Whether port `π` of flavour `f` has an output view. -/
+  /-- Whether port `π` of flavour `f` has an output view: false for an unused port and for
+  every port of a flavour that the key's bytecode does not call. -/
   routes : Fin flavours → Fin ports → Bool
   /-- The selector $s_f$ of flavour `f` on each record. -/
   selector : O.Data → Fin flavours → Vertex recordBits → F128
@@ -91,6 +123,88 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   selectorRead : HostView (laneBits + recordBits) 0 → Fin flavours → F128
   /-- The terminal's value of the masked increment $[\ell < n_{f,\pi}]\,\Delta_\pi$. -/
   incrementRead : HostView (laneBits + recordBits) 0 → Fin flavours → Fin ports → F128
+  /-- Whether the family is a protected writer, so draws $\mu$. -/
+  protects : Bool
+  /-- The number of mirror draws of the family's bases. -/
+  mirrorDraws : ℕ
+  /-- The number of trailing host coordinates in the family's packet point. -/
+  pointBits : ℕ
+  /-- The number of endpoint fields that the first member sends. -/
+  fieldCount : ℕ
+  /-- The honest endpoint fields at the family's point. -/
+  fieldValues : O.Data → (Fin (laneBits + recordBits) → F128) → Fin fieldCount → F128
+  /-- The fold $\gamma_{0,P}$ of the virtual read view, the access member's coefficient. -/
+  virtualFold : S → F128
+  /-- The access target $RA_P(a_{\rm ram}, r_4)$. -/
+  accessClaim : S → F128
+  /-- The written share $WA_P(a_{\rm ram}, b, r_5)$ of the write target. -/
+  writtenShare : S → F128
+  /-- The protected share $WA_P(a_{\rm ram}, b, r_4)$ of the write target. -/
+  protectedShare : S → F128
+  /-- The increment claim $c_{\Delta,P}$ that the bridge sent. -/
+  residualClaim : S → F128
+  /-- The number of digits of the cycle pointer. -/
+  cycleChunks : ℕ
+  /-- The digit read $\Phi$ of the cycle pointer at an endpoint, on each record. -/
+  cycle : O.Data → CycleEndpoint → Fin cycleChunks → Vertex recordBits → F128
+  /-- The number of products of the head $H_\pi$ of port `π`. -/
+  headTerms : Fin ports → ℕ
+  /-- The number of factors of each product of the head $H_\pi$. -/
+  headFactors : (π : Fin ports) → Fin (headTerms π) → ℕ
+  /-- One factor of one product of the head $H_\pi$, on each lane and record. -/
+  head : O.Data → (π : Fin ports) → (term : Fin (headTerms π)) → Fin (headFactors π term) →
+    Vertex laneBits → Vertex recordBits → F128
+  /-- The number of carry products of the bound on port `π` with $n_{f,\pi}$ words. -/
+  boundProducts : Fin flavours → Fin ports → ℕ
+  /-- The number of factors of each carry product. -/
+  boundFactors : (f : Fin flavours) → (π : Fin ports) → Fin (boundProducts f π) → ℕ
+  /-- One carry factor of one carry product, on each record. -/
+  carry : O.Data → (f : Fin flavours) → (π : Fin ports) → (product : Fin (boundProducts f π)) →
+    Fin (boundFactors f π product) → Vertex recordBits → F128
+  /-- The number of digits of the base pointer of port `π`. -/
+  baseChunks : Fin ports → ℕ
+  /-- Whether a digit of a base pointer needs a mirror. -/
+  baseMirrored : (π : Fin ports) → Fin (baseChunks π) → Bool
+  /-- The direct read of a base digit, on each record. -/
+  baseDirect : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
+  /-- The mirrored read of a base digit, on each record. -/
+  baseMirror : O.Data → (π : Fin ports) → Fin (baseChunks π) → Vertex recordBits → F128
+  /-- Whether the base pointer of port `π` has a padding block. -/
+  basePadded : Fin ports → Bool
+  /-- The padding read of a base pointer, on each record. -/
+  basePadding : O.Data → Fin ports → Vertex recordBits → F128
+  /-- The mirror draw that weighs a base digit. -/
+  mirrorSlot : (π : Fin ports) → Fin (baseChunks π) → Fin mirrorDraws
+  /-- The constant of the mirror certificate of the base of port `π`, from the mirror draws. -/
+  mirrorConstant : S → Fin ports → (Fin mirrorDraws → F128) → F128
+  /-- The flavours whose selector multiplies the padding of port `π`. -/
+  paddingFlavours : Fin ports → Finset (Fin flavours)
+  /-- The terminal's value of the selector $s_f$, read from the endpoint. -/
+  selectorValue : PortedEnd → Fin flavours → F128
+  /-- The terminal's value of the masked increment $[\ell < n_{f,\pi}]\,\Delta_\pi$. -/
+  wordValue : PortedEnd → Fin flavours → Fin ports → F128
+  /-- The terminal's value of a cycle digit. -/
+  cycleValue : PortedEnd → CycleEndpoint → Fin cycleChunks → F128
+  /-- The terminal's value of a head factor. -/
+  headValue : PortedEnd → (π : Fin ports) → (term : Fin (headTerms π)) →
+    Fin (headFactors π term) → F128
+  /-- The terminal's value of a carry factor. -/
+  carryValue : PortedEnd → (f : Fin flavours) → (π : Fin ports) →
+    (product : Fin (boundProducts f π)) → Fin (boundFactors f π product) → F128
+  /-- The terminal's value of a direct base digit. -/
+  directValue : PortedEnd → (π : Fin ports) → Fin (baseChunks π) → F128
+  /-- The terminal's value of a mirrored base digit. -/
+  mirrorValue : PortedEnd → (π : Fin ports) → Fin (baseChunks π) → F128
+  /-- The terminal's value of a base padding. -/
+  paddingValue : PortedEnd → Fin ports → F128
+  /-- The round degrees of the access member. -/
+  accessDegrees : Fin (laneBits + recordBits) → ℕ
+  /-- The round degrees of the write member. -/
+  writeDegrees : Fin (laneBits + recordBits) → ℕ
+  /-- The round degrees of the bounds member. -/
+  boundsDegrees : Fin recordBits → ℕ
+  /-- The round degrees of the one-hot member. -/
+  oneHotDegrees : Fin recordBits → ℕ
 
 namespace PortedDescriptor
 
