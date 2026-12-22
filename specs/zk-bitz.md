@@ -111,6 +111,19 @@ single-slot, single-equation case where that first draw is the inner batch.
 Compare the prover, stream verifier and an independent transcript replay
 against the same frozen vectors. Force each sampler limit in a component test.
 
+For each of the third and fourth residual coordinates in turn, use the
+restricted prime draw from [S7, Independent codec vectors](zk-formats.md#independent-codec-vectors).
+Force a rejection followed by success. Check the extra window, unchanged
+grind count, accepted coordinate and next draw against independent replay.
+Then reject both windows at that coordinate. Require `ChallengeExhausted`
+before the next send. Check the P6 counts on both paths.
+
+In the shared Keccak fixture, compare the first affected draw, one shared
+tick and the permutation count with [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+For a two-level opening and a joined opening, reconcile each frame with
+the encoded byte ranges and replay the next draw. Reject gaps or double
+charges in the byte totals.
+
 For the one-level witness test, require the pad reductions and their auxiliary
 root. Even the smallest case `m=0, n=7, E=1` needs 28 pads and at least
 7,056 bits, exceeding 4,096 terminal rows (computed from M1-4, E5 and the
@@ -157,7 +170,7 @@ are the committed routes in the [wire table](#clear-sends-and-their-replacements
 | Cost | Increment over the same clear route |
 |---|---|
 | Prime-field wire, estimated from M1-4 and MORPS phase one (report 08) | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. The change is `(10 - U)` field-width words and five positive grinding sites for the residual and batching. Use S7 for the encoded sizes. |
-| Trace storage, estimated from M1-4 and report 11 (unverified, P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
+| Trace storage, estimated from M1-4 with the width per report 11, unverified (P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
 | Auxiliary storage, estimated from E5 geometry | For `P` nonterminal columns across both input blocks, commit `128P + r` bits before alignment. Subtract `128P_clear` for the old columns. A previously single-level proof gains an auxiliary commitment. |
 | Binary wire and pads, estimated from reports 01 and E1 | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs one field-width word and one private binary-field cell. |
 | Verifier work, estimated from E5 and report 08 | Add four quadratic folds, two evaluations on the residual grid, one endpoint product, one batching draw, five grind checks and a linear pass over the pad coefficients. Price the extra forests, quotient leaves, bridge and joint opening separately. The quotient bases need at most one inverse-power base and `r - 1` successive squarings. |
@@ -196,9 +209,10 @@ The shared ZK crate derives the event layout and weights from the public shape.
 The ZK prover keeps clear values for arithmetic. The ZK verifier runs the same
 stage checks over recorded values under the active modulus. It passes only
 claims over `H` to the joint opening. The common pads and residual specification
-(S2) handles binary stages. The commitment specification (S3) handles private
-inputs, bit packing and the joint opening, retaining the affine combiner on
-private WHIR levels.
+(S2) handles binary stages. Use [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
+for the ordered sources in each role and [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing)
+for the bridge to the joint opening. Retain the affine combiner on private
+WHIR levels.
 
 ```text
 S7 execution instance with applicable advice and cut bindings
@@ -243,13 +257,14 @@ splits, auxiliary reductions and bridge values. Grinding nonces remain public.
 #### Commitments and draws
 
 [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
-defines the preamble, encodings, domain tags and versioned seed derivation.
-Require it to bind the statement, program or key, capacities, optional advice,
+defines the preamble and session domains. Use the event table and versioned
+seed derivation in [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+Require the preamble to bind the statement, program or key, capacities, optional advice,
 placement, role and model before the trace commitment. Preserve the relative
 order of existing events in
 `crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`.
 Require S7's fresh per-proof nonce before the first squeeze and independent
-streams per proof, chunk, field and event (report 11, unverified, P6).
+streams per proof, chunk, field and event (per report 11, unverified, P6).
 The public nonce is separate from grinding nonces.
 
 Use the configuration and reservation table in
@@ -319,14 +334,15 @@ pre-trial transcript and meter, and resume at the next nonce as in
 Retry only the four exhaustion cases above. Report `RetryExhausted` at
 the search limit or `SingleAttempt` on abort without a projection grind.
 Other positive sites fail with grinding exhaustion when no nonce passes.
-P6 must account for honest search and discarded trials (report 11,
-unverified). No other stage restarts a failed draw.
+P6 must account for honest search and discarded trials (per report 11, unverified).
+No other stage restarts a failed draw.
 
 #### Prime-field events
 
 Use [S2, Order of events](zk-pads-and-residual.md#order-of-events) for
-the cursor and [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
-for framing. A send writes and absorbs one masked vector after compression.
+the cursor and the event table in
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+for every wire and transcript action. Apply the mask once after compression.
 An absorb-only event must be publicly derivable. A skipped alias consumes
 nothing. Derive hidden input claims without absorbing their clear values.
 Each draw below follows its grind. A zero-length vector has no draw or grind.
@@ -353,24 +369,25 @@ Use at most two windows per scalar, including the first. Require S7 to
 provide `w - b >= 128` for this rule. Consume the next window on rejection
 without another nonce, then fail with `ChallengeExhausted` on a second
 rejection. This proposed exact sampler applies only after prime selection.
-Freeze both rejection paths. The two endpoint covers require exclusion
-of zero and one (report 11, unverified, P6). Here each cover depends on
-all four coordinates, so restrict all four.
+Freeze both rejection paths. Because both endpoint multipliers depend on
+all four coordinates, S5 adapts the two cover challenges in Part 2
+(per report 11, unverified) by excluding zero and one on every coordinate
+of `z` (P4 and P6).
 
 #### Integer pads
 
 For a candidate schedule let `r_max` be the maximum row exponent including
 the pad reduction and merged terminal. Set `b = 128 - r_max` and require
 `q < 2^b` (computed from source, E5). For each sent residue sample an
-independent uniform integer `p_i` in `[0, 2^(b+136))`. This width follows
-report 11, unverified, and depends on P6. Store its bits in
+independent uniform integer `p_i` in `[0, 2^(b+136))` (width per report 11, unverified,
+P4 and P6). Store its bits in
 event order, least significant first, in a disjoint private input region of
 the trace codeword. Allocate outer coefficient pairs, triples in equation
 order, inner pairs, the query value, residual pairs and the two endpoint
 pads in that order. The region has exactly `L(b+136)` bits. Address bit
 `j` of event `i` at relative bit `i(b+136)+j` across packed cell boundaries.
-S3 alone supplies the checked base, units and end alignment. Require no
-internal gaps, including between regions. Do not round the integer subtotal
+Pass this exact bit count and order to [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function).
+Use its absolute mapping and alignment. Do not round the integer subtotal
 to a cell boundary. Reject out-of-range accesses. The exponent leaves and
 the opening must authenticate the same Boolean coordinates.
 
@@ -387,11 +404,13 @@ and recovers the constant from the equality-weighted sum rule. For an inner
 round it receives the masked constant and quadratic coefficients and recovers
 the linear term from the ordinary sum rule.
 
-Size from this shape only. Require S3's smallest supported fit and public
-private-input fraction limit. Double a one-sheet trace only under its
-exceptional expansion rule. Before allocation, count these bits in addition
-to [S2, Public layout and private coordinates](zk-pads-and-residual.md#public-layout-and-private-coordinates).
-The binary subtotal cannot serve as the encoder input size.
+Size from this shape only. Import the witness counts and order from
+[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order)
+and the binary subtotal and order from
+[S2, Public layout and private coordinates](zk-pads-and-residual.md#public-layout-and-private-coordinates).
+Count integer bits separately. Apply [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
+for the trace floor, smallest supported fit, private fraction limit and
+one-sheet expansion rule before allocation.
 
 #### The prime-field residual
 
@@ -439,7 +458,7 @@ product is zero. It hides an endpoint without changing the Boolean sum.
 
 WHIR cannot directly open the prime-field pad rows or residual endpoints.
 The proposed remedy is to batch them into the exponent circuit's bit query
-(report 10, finding B4, per the security review, unverified). The following
+(finding B4 per report 10, unverified). The following
 instantiation fixes the row order and accounts for the degree of the batch.
 
 Write `x` for the logical witness bits. After binding the endpoints, form
@@ -517,7 +536,7 @@ The prover checks exact divisibility and range. In the auxiliary input put
 witness partials first, then pad partials, each in level then column order,
 least significant bit first. Append exactly `r` Boolean digits `k_j` of
 `k`. Even a quotient-only auxiliary input must have a hiding commitment
-(report 10, B4, per the security review, unverified). The verifier derives
+(finding B4 per report 10, unverified). The verifier derives
 the width and authenticates these bits. It never receives `T` or `k`.
 
 Use `g` with raw value 2 from
@@ -540,14 +559,19 @@ by `K`. Thus `f+h=D`. These are logical source identities. The ordinal of
 a partial table in the auxiliary input follows the witness-then-pad order
 above. If the preceding tables cover `p` columns, bit `j` of local column
 `c` has relative auxiliary offset `128(p+c)+j`. Quotient bit `j` has offset
-`128P+j` for `P` total partial columns. Zero-extend the auxiliary input to
-the first supported sampled row that fits. Retain the logical extent for
-all checks. Reject if S3 cannot supply a hiding schedule. For both the
-trace and auxiliary input, require S3's unsalted leaf tags to bind role,
-level, position and per-proof nonce. Require its extra seeds per lane
-and minimum private fold width (report 11, unverified, P9). Protect
-commit-time out-of-domain answers with S3's extra coordinates at each
-level (report 11, unverified, P6). No private level may open every leaf.
+`128P+j` for `P` total partial columns. Zero-extend the auxiliary input
+under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
+to the first supported sampled row that fits (small-input observations
+per report 11, unverified, P9). Retain the logical extent for all checks.
+Reject if any private level opens every leaf or lacks a hiding schedule.
+
+For trace and auxiliary inputs apply the rounded per-lane seed rule and
+fold constraints in [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
+(per report 12, unverified, P2 and P9). Require the unsalted leaf policy
+in [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
+(per report 11, unverified, P9). Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
+for authenticated leaf contents and protection of commit-time sample
+answers (per report 12, unverified, P2 and P9, and per report 11, unverified, P6).
 
 **Exponent events.** Order nonterminal levels by block (witness first),
 then increasing level within a block. Each has a left forest for its input
@@ -564,7 +588,9 @@ All binary draws below are independent full-`H` draws without rejection.
 For a standalone site of loss `l>0` use `ceil(log2 l)` grind bits and
 omit a zero-dimensional draw. Joint rounds use
 [S2, Order of events](zk-pads-and-residual.md#order-of-events).
-A send always means a padded send and absorb under S2. Record the action
+For both inherited and ZK-only sends use the event table in
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding),
+including the Keccak wrapper at shared ticks. Record the action
 for each event. Count no binary pad for a draw, public absorb or alias.
 
 1. Draw `c` column coordinates at loss `c`. **Send D common roots** at
@@ -665,9 +691,11 @@ to unaligned spans and the short quotient. Do not apply the clear
 power-of-two alignment test to these spans. Use zero weights outside
 them. Send all resulting equations with their public weights and pad
 terms to [S2, Opening contract](zk-pads-and-residual.md#opening-contract).
-S3's single finalizer draws the joint weights after the binary residual.
-It must authenticate Boolean packing and reject mismatched ranges or
-unused obligations without disclosing any individual summand.
+Use the single finalizer in [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing)
+after the binary residual and [S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
+for the combined opening. Require authenticated Boolean packing and
+rejection of mismatched ranges or unused obligations without disclosing
+any individual summand.
 
 For Xbigint consume the reads and activity correction defined in
 [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products).
@@ -773,20 +801,23 @@ prices. Never fall back to a clear row.
    `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::admissible`
    to check all sites at the fixed modulus or lower interval endpoint,
    including the reduced support. Reject a choice that exceeds a grind limit.
-4. Run S2's counting pass with this geometry, including bridge products
-   and shared events. Require S3's checked offsets and smallest supported
-   private fit. For the auxiliary input start at `ceil(log2(128P+r))`
-   and pad to the first feasible sampled capacity exponent `a`, even
-   when `a > n`. For each trial capacity permit rate exponents from one
+4. Run the counting pass in [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
+   with this geometry, including bridge products and shared events.
+   Require the checked offsets above. Apply [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
+   to each fixed candidate. Require an auxiliary bit capacity exponent
+   `a >= ceil(log2(128P+r))` even when the sampled minimum exceeds `n`.
+   For each trial capacity permit rate exponents from one
    through `clamp(27-a,4,8)`. Require actual initial auxiliary symbol bytes
    `Z <= 2^30`, including expansion. These limits follow
    `crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate` and
    `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT`
-   (computed from source, E5). Intersect them with S3's private catalogue.
-   Require S3's deterministic schedule and joint closing price, including
+   (computed from source, E5). Intersect them with the rows in
+   [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification).
+   Require S3's deterministic schedule, rank and joint closing price, including
    the trace, auxiliary input and every other source for this role.
-   Check peak memory, closing bytes, work, root spacing and grinding
-   against the registered bounds in
+   Check the bound in [S6, Root spacing](zk-continuations.md#root-spacing)
+   using only the byte rule in [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
+   Check peak memory, closing bytes, work and grinding against the registered bounds in
    [S7, Policy and certification](zk-formats.md#policy-and-certification).
    A missing bound or a private level that queries every leaf disqualifies
    the schedule. The clear standalone closing estimate cannot qualify it.
@@ -821,8 +852,10 @@ another member fixes the wire width.
 Use the capacity-based request from
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::fixed_costs`.
 
-For `J` replay S7's schedule and count each verifier permutation triggered
-by a BitZ event, including each shared tick once. Use the maximum count
+For `J` replay the event table in
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+Replay every scheduled absorb and squeeze, visiting each shared tick
+once. Count all verifier permutations triggered by BitZ events. Use the maximum count
 over legal post-selection window consumption for a single submitted
 branch. Include nonce checks at positive sites. Exclude sampler replay and S3
 commitment and opening events. Use the integral sampler estimate `U_s`
@@ -839,9 +872,21 @@ work = ceil(W/25)
 
 Meter actual replay against `cap - (work - U_s)` as in
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new`.
-Let `B` be the scheduled proof bytes for this instance from S7, counting
-each shared vector once and replacing the joint closing by S3's exact
-expected byte price. Compare rational prices without rounding. Extend
+For `B` use the sum of two disjoint byte counts. Take every frame size
+from [S7, Epoch rule and decoding order, Commitment framing](zk-formats.md#epoch-rule-and-decoding-order).
+
+- Count the S7 wire bytes outside the opening. Include each standalone
+  commitment carried by the instance once, including trace and late
+  auxiliary. Do not add a commitment already counted in the header.
+  Count each shared send once. Transcript-only absorbs add no wire bytes.
+- Add the exact rational joint closing price from
+  [S3, Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding).
+  It includes S7's ordinary and joined transition frames. Count each
+  transition once inside that price, including its predecessor overflow.
+  Never add a standalone commitment charge for a transition.
+
+Compare rational prices without rounding. Use the corresponding maximum
+closing size for admission. Extend
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` and
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::cost` as follows.
 
@@ -910,16 +955,37 @@ protocol, including adaptively chosen statements and all flat chunks.
 **Inputs to P6.** The pending overview S1 (`zk-overview.md`, P6) defines the
 public view, oracle access and query budgets, number of proofs and chunks,
 permitted retries and the combined bound for each supported horizon.
-Supply the public capacities, ordered event counts, draw supports, sampler
-and search limits, abort probabilities, simulation query cost and the
-following statistical contributions for each active BitZ instance.
-An absent instance contributes zero.
+For each active BitZ instance, S5 supplies the BitZ entry in
+[S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1).
+Pass the same entry to S1 for P6. Count it once across the two specs.
+An absent instance contributes zero. Record these inputs for accounting
+without adding proof fields or transcript events.
+
+- Give the public capacities, limb count `L` (one integer pad per sent
+  prime-field element), prime bit bound `b`, pad width `b+136` and total
+  integer bits from [Integer pads](#integer-pads). Record the planned
+  prime source and the selected modulus `q` on successful replay.
+- For [Prime selection and retries](#prime-selection-and-retries) record
+  nonce queries, candidate and base draws, rejected range draws, discarded
+  trials and exhaustion by cause. Keep the actual counts and the scheduled
+  limits. Include search and simulation costs even for rolled-back trials.
+- Supply the draw counts, window counts and supports in
+  [Prime-field events](#prime-field-events) order. For the four residual
+  coordinates `z_0, z_1, z_2, z_3` give the ordered support vector
+  `(Fq ∖ {0,1}, Fq ∖ {0,1}, Fq ∖ {0,1}, Fq ∖ {0,1})`.
+  Each coordinate costs one window on first success or two on retry,
+  including exhaustion. Charge every consumed window at S7's width and
+  count its squeeze work. A retry adds no grind. Budget up to eight
+  windows for the four coordinates within the scalar totals below.
+  On exhaustion charge only the consumed prefix for actual replay.
+- Include the auxiliary schedule, observation counts, abort probabilities,
+  simulation query cost and the statistical contributions below.
 
 For a fixed independent prime put `B = 2^(b+136)` and `h = B mod q`.
 The proposed single-pad total variation distance is
-`h(q-h)/(qB) <= q/(4B) < 2^-138` (report 10, P4,
-per the security review, unverified, with the width from report 11,
-unverified, P6). Charge at most `L 2^-138` per instance by addition.
+`h(q-h)/(qB) <= q/(4B) < 2^-138` (per report 10, unverified, P4,
+with the width per report 11, unverified, P6). Charge at most
+`L 2^-138` per instance by addition.
 P4 must justify replacing the pads
 given the commitment prefix, the transcript-selected prime and earlier
 masked messages, including the free cells and their nonzero multipliers.
@@ -930,12 +996,11 @@ The prime events consume `C = 2m + 4E + n + 4` post-selection scalars
 uniform windows, the proposed rejection rule contributes zero reduction
 bias and zero probability of a vanishing cover. Budget at most
 `C 2^-256` for window exhaustion from the two attempts per scalar.
-These estimates adapt report 11, unverified, for P6. Sum
+These proposed P6 charges adapt the account in Part 2 (per report 11, unverified). Sum
 `L_i 2^-138 + C_i 2^-256` over all active invocations `i` in the horizon.
 Account separately for the S7 fresh nonce, least-nonce search, prime
-replay, discarded branches and adaptive transcript simulation. Pass the
-auxiliary schedule and observation counts to S3 for its commitment and
-opening terms. Count shared terms once. Require S1's versioned combined
+replay, discarded branches and adaptive transcript simulation.
+Count shared terms once. Require S1's versioned combined
 bound before enabling the horizon. A simulator test cannot certify it.
 
 Adapt the integer-pad and quotient statements from the earlier ZK spec's
@@ -967,19 +1032,25 @@ of a transcript-selected prime and a binary WHIR opening.
 
 - **Adaptive hiding and soundness.** Complete P4 against the direct
   arithmetic evaluator and have reviewers check the free cells, power
-  batch and two-block reduction. S1 must supply the P6 game, budgets and
+  batch and two-block reduction. Require P4 and P6 review of all four
+  restricted coordinates, including successful retries, exhaustion and
+  the costs in the BitZ ledger. S1 must supply the P6 game, budgets and
   combined error certificate. Reject any horizon without coverage.
-- **S3 acceptance pending.** The commitment spec S3 (`zk-whir.md`,
-  pending) must publish the checked offset function, packing bridge,
-  private fraction limit, expansion exceptions, sampled auxiliary rows,
-  closing prices, resource bounds and schedule rank. Verify its P9 leaf
-  rule and P6 protection for sample answers. Keep the linked
-  route, transcript, planner and opening criteria pending until independent
-  encoders and verifiers agree on seeded bytes, offsets, challenges,
-  equal lengths at fixed draws and queries, and rejection of malformed
-  ranges and all-leaf private queries.
-- **Production pricing.** After S3 supplies those inputs and S7 publishes
-  the candidate event fixtures, regenerate the full frontier. Compare
+- **S3 records and review.** Generate the sampled rows, ranks, prices and
+  resource ceilings under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection).
+  Measure the private fractions and obtain owner approval for the limits
+  and any expansion exceptions. Require P2 and P9 review of the rounded
+  seeds and leaf observations, P3 review of packing and the joint entrance,
+  and P2 and P6 review of sample protection.
+- **Opening and transcript vectors.** Require independent encoders and
+  verifiers to agree on offsets, final alignment, ordered equations,
+  seeded bytes, challenges, fixed-query lengths and final states. Test
+  rejection of malformed ranges and all-leaf private queries. Include
+  the shared tick, both transition kinds and restricted draws above.
+  Keep the route, transcript, planner and opening acceptance criteria
+  open until these comparisons pass.
+- **Production pricing.** With the generated records and S7 event fixtures,
+  regenerate the full frontier using actual permutation counts. Compare
   independent winners, charges and first rejection reasons at the cap
   and one unit below for every E5 vector and each enabled role. Use that
   sweep to finalize the provisional cap before S7 allocates the model.
@@ -1017,7 +1088,8 @@ admission closed until the proof, costs and format bindings pass review.
   *Zero-knowledge opening of linear constraints* (report 08).
 - Design evidence from 2026-12-22 includes the ZK plan §§2, 4, 8 and 11–12, the
   owner's decisions, reports 01 (stages), 02 (commitments), 09 (engineering)
-  10 (security, unverified), 11 (hiding error, unverified), the R1 rulings
+  10 (security, unverified), 11 (hiding error, unverified),
+  12 (affine folds, unverified), the R1 and R2 rulings
   and the earlier ZK spec at `610bf53708`.
 - Experiment identifiers refer to E1 (intermediates), E2 and E2b (placement),
   E3 (event order), E4 (downstream scheme), E5 (planner), E6 (affine fold),
