@@ -15,8 +15,8 @@ pub mod backend;
 use crate::stages::link::keccak::framework::KeccakChain;
 pub use backend::{
     BoundSourcePayload, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey, FrontTicketMeta,
-    ProvingBackend, ResidentRowHandle, SourceTicket, SourceTicketBinding, TraceCommit,
-    TraceOpeningRequest, TraceRows,
+    LinearTraceRequest, ProvingBackend, ResidentRowHandle, SourceTicket, SourceTicketBinding,
+    TraceCommit, TraceOpeningRequest, TraceRows,
 };
 #[cfg(not(target_os = "zkvm"))]
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};

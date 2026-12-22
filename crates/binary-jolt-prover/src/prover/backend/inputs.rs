@@ -216,6 +216,24 @@ pub enum TraceOpeningRequest<'a, 'q, S: BitsCommitmentDriver> {
     },
 }
 
+/// A trace opening request and the linear equations its opening proves with
+/// it. A request converted from [`TraceOpeningRequest`] has none.
+pub struct LinearTraceRequest<'a, 'q, S: BitsCommitmentDriver> {
+    pub request: TraceOpeningRequest<'a, 'q, S>,
+    pub equations: LinearEquations<'q>,
+}
+
+impl<'a, 'q, S: BitsCommitmentDriver> From<TraceOpeningRequest<'a, 'q, S>>
+    for LinearTraceRequest<'a, 'q, S>
+{
+    fn from(request: TraceOpeningRequest<'a, 'q, S>) -> Self {
+        Self {
+            request,
+            equations: LinearEquations::empty(),
+        }
+    }
+}
+
 /// Trace and upstream claims for the memory read checks.
 pub struct MemoryReadInputs<'a> {
     #[cfg(not(target_os = "zkvm"))]

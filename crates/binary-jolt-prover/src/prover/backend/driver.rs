@@ -30,7 +30,7 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
         &self,
         setup: &S::ProverSetup,
         oracle: Self::Oracle,
-        request: TraceOpeningRequest<'_, '_, S>,
+        request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError>;
@@ -85,11 +85,11 @@ impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
         &self,
         setup: &S::ProverSetup,
         oracle: Self::Oracle,
-        request: TraceOpeningRequest<'_, '_, S>,
+        request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
-        S::open_trace(setup, oracle, request, transcript, wire)
+        S::open_linear_trace(setup, oracle, request, transcript, wire)
     }
 }
 
@@ -132,11 +132,11 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
         &self,
         setup: &S::ProverSetup,
         oracle: Self::Oracle,
-        request: TraceOpeningRequest<'_, '_, S>,
+        request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
-        self.open_trace_stream(setup, oracle, request, transcript, wire)
+        self.open_linear_trace_stream(setup, oracle, request, transcript, wire)
     }
 
     fn read<D: DigitWord, T: PreparedTranscript>(

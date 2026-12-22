@@ -428,7 +428,7 @@ impl super::ProverState {
             core,
             HostEngine::without_oracle(),
             oracle,
-            opening,
+            (opening, None),
             transcript,
             Some(search),
             &mut |event| spans.observe(event),

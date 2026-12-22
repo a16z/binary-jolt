@@ -2,6 +2,7 @@
 
 use super::{BitsCommitmentProver, CommitExecution, PcsDispatchError, WhirTypes};
 use crate::prover::ProverPreprocessing;
+use binary_jolt_arith::linear::LinearEquations;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::{
     backend::CommitPlan,
@@ -89,14 +90,32 @@ impl BitsCommitmentProver for WhirBits {
     }
 
     fn open_dispatched_stream<T: PreparedTranscript>(
-        (): &(),
+        setup: &(),
         state: Self::DispatchState,
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
+        Self::open_linear_dispatched_stream(
+            setup,
+            state,
+            opening,
+            LinearEquations::empty(),
+            transcript,
+            wire,
+        )
+    }
+
+    fn open_linear_dispatched_stream<T: PreparedTranscript>(
+        (): &(),
+        state: Self::DispatchState,
+        opening: &BitsOpening<'_>,
+        equations: LinearEquations<'_>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
         let WhirDispatchState::Host(state) = state;
-        open::open_stream(state, opening, transcript, wire)
+        open::open_linear_stream(state, opening, equations, transcript, wire)
             .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))
     }
 

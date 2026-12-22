@@ -14,7 +14,8 @@ pub use crate::bitz::front::{
 };
 use crate::bitz::piop::BigintRows;
 use crate::commitment::{
-    driver::BitsCommitmentDriver, BitsCommitmentProver, CommitExecution, PcsDispatchError,
+    driver::BitsCommitmentDriver, unsupported, BitsCommitmentProver, CommitExecution,
+    PcsDispatchError,
 };
 use crate::continuation::ContinuationSnapshots;
 use crate::error::BinaryJoltProverError;
@@ -46,6 +47,7 @@ use crate::state::{BinaryProofState, ProofScope};
 pub use crate::state::{Host, HostMembers, MemberGroup, PublishHosted, RestoreHosted, TakeHosted};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::linear::{LinearEquations, Unsupported};
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_kernels::memory::RamPortEvents;
@@ -671,6 +673,24 @@ pub trait ProvingBackend {
     ) -> Result<(), PcsDispatchError> {
         let state = Self::host_state::<S>(oracle).map_err(|_| PcsDispatchError::DeviceOracle)?;
         S::open_trace(setup, state, request, transcript, wire)
+    }
+
+    /// [`Self::open_trace_stream`] proving the request's equations as well.
+    /// The empty list takes that path. Otherwise the default opens a CPU
+    /// oracle and rejects a device-resident one as unsupported.
+    fn open_linear_trace_stream<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: Self::Oracle<S>,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
+        if request.equations.is_empty() {
+            return self.open_trace_stream(setup, oracle, request.request, transcript, wire);
+        }
+        let state = Self::host_state::<S>(oracle).map_err(|_| unsupported(Unsupported::Device))?;
+        S::open_linear_trace(setup, state, request, transcript, wire)
     }
 
     /// Proves batch `spartan.outer`: draws `tau` through `vectors`, then runs

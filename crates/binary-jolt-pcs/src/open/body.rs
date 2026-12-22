@@ -10,6 +10,7 @@ use crate::query::QueryReadback;
 use crate::rounds::{AffineLevel, AffineResponse, ScalarLevel};
 use affine_bridge::{FirstAffine, OverflowCarry, FUSED_AFFINE_MIN_ROWS};
 use binary_jolt_transcript::schedule::{ProducerInputs, RunRecords, ValueRange};
+use binary_jolt_verifier::commitment::linear::{CheckedEquations, EquationError, Unsupported};
 use binary_jolt_verifier::whir::{challenge::project_positions, join::EntranceProof};
 
 pub(super) struct Source<'a> {
@@ -24,6 +25,7 @@ pub(super) enum Bridge<'a> {
         rows: OpeningRows<'a>,
         point: Vec<F128>,
         samples: Vec<F128>,
+        equations: Option<Linear<'a>>,
     },
     Static(StaticBridge<'a>),
     Snapshot {
@@ -31,6 +33,47 @@ pub(super) enum Bridge<'a> {
         points: [Vec<F128>; 2],
         samples: Vec<F128>,
     },
+}
+
+/// The checked equations of a trace opening and their targets in list order.
+pub(super) struct Linear<'a> {
+    checked: CheckedEquations<'a>,
+    targets: Vec<F128>,
+}
+
+impl<'a> Linear<'a> {
+    pub(super) fn new(checked: CheckedEquations<'a>) -> Result<Self, WhirError> {
+        let mut targets = try_vec(WhirPart::Equations, checked.list().equations.len())?;
+        targets.extend(checked.targets());
+        Ok(Self { checked, targets })
+    }
+
+    /// Adds the batched weights of the one declared commitment to level 0's
+    /// dense weights.
+    fn add_to(&self, coefficients: &[F128], weight: &mut [F128]) -> Result<(), WhirError> {
+        for declared in self.checked.list().declared {
+            self.checked
+                .add_weights(declared.root, coefficients, weight)?;
+        }
+        Ok(())
+    }
+}
+
+impl Bridge<'_> {
+    /// The equation targets, bound after the bridge draws.
+    pub(super) fn targets(&self) -> &[F128] {
+        match self {
+            Self::Trace {
+                equations: Some(linear),
+                ..
+            } => &linear.targets,
+            Self::Trace {
+                equations: None, ..
+            }
+            | Self::Static(_)
+            | Self::Snapshot { .. } => &[],
+        }
+    }
 }
 
 enum Fold<'a> {
@@ -218,8 +261,17 @@ impl<'a> Body<'a> {
                 rows,
                 point,
                 samples,
+                equations,
             } => {
+                let linear = match (equations, draws.equations) {
+                    (Some(linear), Some(range)) => Some((linear, values(inputs, range)?)),
+                    (None, None) => None,
+                    (Some(_), None) | (None, Some(_)) => return Err(invalid(0).into()),
+                };
                 if let OpeningRows::Backend(rows) = rows {
+                    if linear.is_some() {
+                        return Err(unsupported(Unsupported::Device).into());
+                    }
                     let gamma = sample_gamma(inputs, &samples, draws.gamma)?;
                     if level.k != 0 {
                         body.kept = body.plan_kept(kept, engine)?;
@@ -234,9 +286,15 @@ impl<'a> Body<'a> {
                     )?;
                 } else {
                     let weights = weights(inputs, &samples, draws.gamma, mu)?;
+                    let add = |folded: &mut FoldedBridge| match &linear {
+                        Some((linear, coefficients)) => {
+                            linear.add_to(coefficients, &mut folded.weight)
+                        }
+                        None => Ok(()),
+                    };
                     if level.k == 0 {
                         let rows = rows.as_ref();
-                        let folded = zero_fold_bridge(
+                        let mut folded = zero_fold_bridge(
                             rows.try_into().map_err(|_| WhirError::Shape {
                                 part: WhirPart::Rows,
                                 expected: 2,
@@ -246,6 +304,7 @@ impl<'a> Body<'a> {
                             alpha,
                             &weights,
                         )?;
+                        add(&mut folded)?;
                         body.numeric = Some(HostNumeric::new(folded)?);
                         return Ok(body);
                     }
@@ -253,7 +312,7 @@ impl<'a> Body<'a> {
                         let _site = measure::site("bridge_tables", 0, None);
                         BridgeTables::new(&point, alpha)
                     })?;
-                    if affine && rows.as_ref().len() >= FUSED_AFFINE_MIN_ROWS {
+                    if affine && rows.as_ref().len() >= FUSED_AFFINE_MIN_ROWS && linear.is_none() {
                         let (c, k) = (level.c, level.k);
                         let expected_len =
                             LevelFold::new(&body.table, body.context.schedule(), 0, 0)?.input_len();
@@ -270,14 +329,18 @@ impl<'a> Body<'a> {
                         })?;
                         body.first_affine(first, rows, observer);
                     } else if affine {
-                        let folded = measure::run(observer, Phase::BridgeFirstPass, || {
+                        let mut folded = measure::run(observer, Phase::BridgeFirstPass, || {
                             let _site = measure::site("bridge_pass", 0, None);
                             tables.dense(rows.as_ref(), &weights)
                         })?;
+                        add(&mut folded)?;
                         body.numeric = Some(HostNumeric::new(folded)?);
                     } else {
                         if !weights.is_empty() {
                             return Err(invalid(0).into());
+                        }
+                        if linear.is_some() {
+                            return Err(unsupported(Unsupported::FoldForm).into());
                         }
                         let first = measure::run(observer, Phase::BridgeFirstPass, || {
                             let _site = measure::site("bridge_pass", 0, None);
@@ -736,6 +799,10 @@ pub(super) fn bridge_tables(
             BridgeTables::new_scaled(right, alpha_right, lambda)?,
         ))
     })
+}
+
+fn unsupported(reason: Unsupported) -> WhirError {
+    EquationError::Unsupported(reason).into()
 }
 
 pub(super) fn invalid(level: usize) -> WhirError {

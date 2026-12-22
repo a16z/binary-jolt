@@ -1,6 +1,7 @@
 //! A driver can live in a different crate from its verifier scheme.
-use super::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use crate::prover::{TraceCommit, TraceOpeningRequest};
+use super::{unsupported, BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use crate::prover::{LinearTraceRequest, TraceCommit, TraceOpeningRequest};
+use binary_jolt_arith::linear::Unsupported;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::{
@@ -56,6 +57,21 @@ pub trait BitsCommitmentDriver: Sized {
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError>;
+
+    /// [`Self::open_trace`] proving the request's equations as well. A driver
+    /// that proves no equation accepts only the empty list.
+    fn open_linear_trace<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::TraceState,
+        request: LinearTraceRequest<'_, '_, Self>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
+        if !request.equations.is_empty() {
+            return Err(unsupported(Unsupported::Scheme));
+        }
+        Self::open_trace(setup, state, request.request, transcript, wire)
+    }
 }
 
 /// Clear schemes already implement both halves of the commitment protocol.
@@ -116,9 +132,22 @@ impl<S: BitsCommitmentProver> BitsCommitmentDriver for S {
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
+        Self::open_linear_trace(setup, state, request.into(), transcript, wire)
+    }
+
+    fn open_linear_trace<T: PreparedTranscript>(
+        setup: &S::ProverSetup,
+        state: S::DispatchState,
+        LinearTraceRequest { request, equations }: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
         match request {
             TraceOpeningRequest::Public(trace) => {
-                S::open_dispatched_stream(setup, state, trace, transcript, wire)
+                S::open_linear_dispatched_stream(setup, state, trace, equations, transcript, wire)
+            }
+            TraceOpeningRequest::Committed { .. } if !equations.is_empty() => {
+                Err(unsupported(Unsupported::StaticJoin))
             }
             TraceOpeningRequest::Committed {
                 trace,

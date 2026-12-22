@@ -4,6 +4,7 @@ use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::hash_suite::HashSuite;
 use crate::points::PointsError;
+use binary_jolt_arith::linear::EquationError;
 use jolt_transcript::VerificationError;
 use thiserror::Error;
 
@@ -43,6 +44,8 @@ pub enum WhirPart {
     Overflow,
     #[error("commit samples")]
     CommitSamples,
+    #[error("linear equations")]
+    Equations,
 }
 
 /// Protocol challenge protected by a configured nonce.
@@ -147,6 +150,8 @@ pub enum WhirError {
         expected: StaticGeometry,
         actual: StaticGeometry,
     },
+    #[error("linear equations: {0}")]
+    Equations(#[from] EquationError),
 }
 
 /// Computes a product of lengths without wrapping; the empty product is one.

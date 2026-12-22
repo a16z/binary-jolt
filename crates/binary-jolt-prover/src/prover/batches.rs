@@ -950,7 +950,7 @@ fn prove_from_outer<
                 .open(
                     &preprocessing.scheme,
                     state,
-                    opening,
+                    opening.into(),
                     &mut transcript,
                     &mut wire,
                 )

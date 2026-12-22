@@ -28,6 +28,8 @@ pub(super) struct BridgeDraws {
     pub(super) alpha: u32,
     pub(super) other: Option<(u32, u32)>,
     pub(super) gamma: Option<u32>,
+    /// One batching coefficient per linear equation, drawn after the targets.
+    pub(super) equations: Option<ValueRange>,
     pub(super) nonce: Nonce,
 }
 
@@ -37,6 +39,7 @@ pub(super) enum Task {
         draws: BridgeDraws,
         prepare_static: Option<BridgeDraws>,
     },
+    Targets,
     Begin(usize, Option<(u32, Option<u32>, Nonce)>),
     Round,
     Bind(ValueRange, Nonce),
@@ -84,10 +87,15 @@ pub(super) struct FoldWindow {
 }
 
 impl Program {
-    pub(super) fn trace(schedule: &Schedule) -> Result<Self, WhirError> {
+    /// The trace opening, proving `equations` linear equations with it.
+    pub(super) fn trace(schedule: &Schedule, equations: usize) -> Result<Self, WhirError> {
         let mut program = Self::default();
         let nonce = program.bridge(schedule.parameters().bridge_grind_bits)?;
-        let draws = program.trace_draws(schedule, nonce)?;
+        let mut draws = program.trace_draws(schedule, nonce)?;
+        if equations != 0 {
+            program.message(Task::Targets, equations, Channel::Public)?;
+            draws.equations = Some(program.squeeze(equations)?);
+        }
         program.bridge_task(draws)?;
         program.walk(schedule, None)?;
         Ok(program)
@@ -113,6 +121,7 @@ impl Program {
             alpha,
             other: Some((alpha_right, lambda)),
             gamma,
+            equations: None,
             nonce,
         })?;
         program.walk(schedule, None)?;
@@ -272,6 +281,7 @@ impl Program {
             alpha: self.scalar()?,
             other: None,
             gamma: self.optional_scalar(schedule.commit_samples() != 0)?,
+            equations: None,
             nonce,
         })
     }
@@ -285,6 +295,7 @@ impl Program {
                 None
             },
             gamma: None,
+            equations: None,
             nonce,
         })
     }

@@ -15,6 +15,7 @@ use crate::{
     sample::SampleWeight,
 };
 use binary_jolt_transcript::schedule::Schedule as TranscriptSchedule;
+use binary_jolt_verifier::commitment::linear::{CheckedEquations, LinearEquations};
 use binary_jolt_verifier::{
     commitment::{BitsGeometry, BitsOpening, Face, FaceClaim, StaticOpening},
     hash_suite::HashSuite,
@@ -43,7 +44,7 @@ mod stream;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use stream::{Collect, Destination};
 
-use body::{Body, Bridge, OpeningRows, Source};
+use body::{Body, Bridge, Linear, OpeningRows, Source};
 use closing::TailExport;
 use engine::{Current, HostEngine, QueriedOracle};
 use numeric::{zero_fold_bridge, HostNumeric, LevelFold};
@@ -58,7 +59,7 @@ pub use crate::rounds::{affine_level, AffineFolds, AffineResponse};
 
 /// Builds the common host and retained-oracle opening schedule.
 pub fn open_schedule(schedule: &Schedule) -> Result<TranscriptSchedule, WhirError> {
-    Program::trace(schedule)?.schedule()
+    Program::trace(schedule, 0)?.schedule()
 }
 
 /// Consumes the commit state after the caller has bound the complete request.
@@ -67,12 +68,22 @@ pub fn open<T: PreparedTranscript>(
     opening: &BitsOpening<'_>,
     transcript: &mut T,
 ) -> Result<WhirOpeningProof, WhirError> {
+    open_linear(state, opening, LinearEquations::empty(), transcript)
+}
+
+/// [`open`] proving `equations` on the committed coefficients as well.
+pub fn open_linear<T: PreparedTranscript>(
+    state: ProverState,
+    opening: &BitsOpening<'_>,
+    equations: LinearEquations<'_>,
+    transcript: &mut T,
+) -> Result<WhirOpeningProof, WhirError> {
     let context = state.core.context.clone();
     let mut spans = Spans::default();
     open_host(
         context,
         state,
-        opening,
+        (opening, equations),
         transcript,
         &mut |event| {
             spans.observe(event);
@@ -97,12 +108,23 @@ pub fn open_stream<T: PreparedTranscript>(
     transcript: &mut T,
     out: &mut WireOutput,
 ) -> Result<(), WhirError> {
+    open_linear_stream(state, opening, LinearEquations::empty(), transcript, out)
+}
+
+/// [`open_stream`] proving `equations` on the committed coefficients as well.
+pub fn open_linear_stream<T: PreparedTranscript>(
+    state: ProverState,
+    opening: &BitsOpening<'_>,
+    equations: LinearEquations<'_>,
+    transcript: &mut T,
+    out: &mut WireOutput,
+) -> Result<(), WhirError> {
     let context = state.core.context.clone();
     let mut spans = Spans::default();
     open_host(
         context,
         state,
-        opening,
+        (opening, equations),
         transcript,
         &mut |event| spans.observe(event),
         out,
@@ -138,7 +160,7 @@ fn open_backend<O: LevelZeroOracle, T: PreparedTranscript, D: Destination>(
             core.into_trace_opening_rows(commands)?,
             HostEngine::new(commands),
             Current::BackendOracle { oracle_binding },
-            opening,
+            (opening, None),
             transcript,
             None,
             &mut |event| spans.observe(event),
@@ -206,7 +228,7 @@ pub fn open_with_schedule<T: PreparedTranscript>(
     open_host(
         OracleContext::Geometry(schedule),
         state,
-        opening,
+        (opening, LinearEquations::empty()),
         transcript,
         &mut |event| spans.observe(event),
         Collect,
@@ -216,7 +238,7 @@ pub fn open_with_schedule<T: PreparedTranscript>(
 fn open_host<T: PreparedTranscript, D: Destination>(
     context: OracleContext,
     state: ProverState,
-    opening: &BitsOpening<'_>,
+    (opening, equations): (&BitsOpening<'_>, LinearEquations<'_>),
     transcript: &mut T,
     observer: &mut impl FnMut(Event),
     destination: D,
@@ -226,13 +248,16 @@ fn open_host<T: PreparedTranscript, D: Destination>(
         codeword,
         tree,
     } = state;
+    let equations = context
+        .schedule()
+        .check_equations(equations, *tree.root())?;
     let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree)?);
     Ok(open_impl(
         context,
         core,
         HostEngine::host(),
         oracle,
-        opening,
+        (opening, equations),
         transcript,
         None,
         observer,
@@ -249,14 +274,14 @@ fn open_impl<'a, D: Destination, T: PreparedTranscript, E: StdError + Send + Syn
     core: CommitCore<impl Into<OpeningRows<'a>>>,
     engine: HostEngine<'a, E>,
     oracle: Current<'a>,
-    opening: &BitsOpening<'_>,
+    (opening, equations): (&BitsOpening<'_>, Option<CheckedEquations<'a>>),
     transcript: &mut T,
     search: Option<&mut dyn OpeningSearch<Error = E>>,
     observer: &mut impl FnMut(Event),
     destination: D,
 ) -> Result<D::Single, PcsExecutionError<E>> {
-    let source = trace_source(context, core, oracle, opening)?;
-    let program = Program::trace(source.context.schedule())?;
+    let source = trace_source(context, core, oracle, opening, equations)?;
+    let program = Program::trace(source.context.schedule(), source.bridge.targets().len())?;
     let mut sink = Sink::new(engine, observer, source);
     sink.search = search;
     destination.single(sink, &program, transcript)
@@ -267,6 +292,7 @@ fn trace_source<'a>(
     core: CommitCore<impl Into<OpeningRows<'a>>>,
     oracle: Current<'a>,
     opening: &BitsOpening<'_>,
+    equations: Option<CheckedEquations<'a>>,
 ) -> Result<Source<'a>, WhirError> {
     let point = trace_point(core.geometry, opening)?;
     let schedule = context.schedule();
@@ -286,6 +312,7 @@ fn trace_source<'a>(
             rows: core.rows.into(),
             point,
             samples: core.sample_points,
+            equations: equations.map(Linear::new).transpose()?,
         },
     })
 }
