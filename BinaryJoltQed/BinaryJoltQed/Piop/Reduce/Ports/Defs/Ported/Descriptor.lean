@@ -1,0 +1,179 @@
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Family
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Columns
+
+/-!
+# The descriptor of a ported family and its increment summand
+
+Rust plans the members of a Keccak partition or an Xbigint class once, over the family's
+lowering (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150`,
+`FamilyLowering`). The lowering lists the flavours, each with its flag index, and the ports. A
+port of a flavour has a word count $n_{f,\pi}$ and may have an output view. The planner reads a
+selector per flavour, the committed increment of each port, and the weights $\omega_{{\rm In},\pi}$
+and $\omega_{{\rm Out},\pi}$ that the bridge pushed.
+
+This file states that descriptor and builds from it the summand that $\mu'$ multiplies in the
+write member:
+$$\sum_{(f,\pi)\ \text{routed}} s_f \cdot [\ell < n_{f,\pi}]\,\Delta_\pi \cdot \omega_{{\rm Out},\pi},$$
+one product of three table extensions per term, over the lane bits then the record bits.
+
+## Main definitions
+
+* `lanePart`, `recordPart`, `gridColumn`, `laneMask`: tables on the lane-and-record grid.
+* `PortedDescriptor`: the flavours, ports, word counts, selectors, increments and pushed weights.
+* `PortedDescriptor.incrementSummand`, `PortedDescriptor.incrementMember`: the summand that
+  $\mu'$ multiplies, as a hosted member.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
+
+open Interactive Verifier.Transcript MvPolynomial
+open BinaryJoltQed.Piop.Hosted (HostedMember MemberShape HostView)
+
+variable {O : OracleBundle} {S : Type} {lanes records : ℕ}
+
+/-- The lane coordinates of a grid point: its first `lanes` bits. -/
+def lanePart (vertex : Vertex (lanes + records)) : Vertex lanes :=
+  fun i => vertex (Fin.castAdd records i)
+
+/-- The record coordinates of a grid point: its last `records` bits. -/
+def recordPart (vertex : Vertex (lanes + records)) : Vertex records :=
+  fun j => vertex (Fin.natAdd lanes j)
+
+/-- **The column of a grid table**: the multilinear extension of a table on lanes and records.
+The lane bits come first, as Rust binds the lane cube before the records.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:235` (`lane_bits`) -/
+def gridColumn (table : Vertex lanes → Vertex records → F128) :
+    MvPolynomial (Fin (lanes + records)) F128 :=
+  tableExtension fun vertex => table (lanePart vertex) (recordPart vertex)
+
+/-- **A table masked to its first `words` lanes**: lane $\ell$ reads $[\ell < n]\,W(\ell)$.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:49` (`WordForm`) -/
+def laneMask (words : ℕ) (table : Vertex lanes → Vertex records → F128) :
+    Vertex lanes → Vertex records → F128 :=
+  fun lane record => if vertexIndex lane < words then table lane record else 0
+
+/-- **The descriptor of a ported family**: what Rust's member planning reads.
+
+How to read it. `flavours` counts the flavours of the family's descriptor, in flag order.
+`ports` counts the ports. `words f π` is $n_{f,\pi}$, zero for a port the flavour does not use.
+`routes f π` says the port has an output view, so its increment enters the residual. The
+selector $s_f$ is a record column. The increment $\Delta_\pi$ is the committed word form of the
+port, read at the bridge's bit point. The pushed weights depend on the statement only.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150` (`FamilyLowering`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:57` (`PortLowering`) -/
+structure PortedDescriptor (O : OracleBundle) (S : Type) where
+  /-- The number $\nu$ of lane bits, $\max_\pi \log_2 N_\pi$. -/
+  laneBits : ℕ
+  /-- The number of record bits. -/
+  recordBits : ℕ
+  /-- The number of flavours of the descriptor. -/
+  flavours : ℕ
+  /-- The number of ports. -/
+  ports : ℕ
+  /-- The word count $n_{f,\pi}$ of port `π` in flavour `f`. -/
+  words : Fin flavours → Fin ports → ℕ
+  /-- Whether port `π` of flavour `f` has an output view. -/
+  routes : Fin flavours → Fin ports → Bool
+  /-- The selector $s_f$ of flavour `f` on each record. -/
+  selector : O.Data → Fin flavours → Vertex recordBits → F128
+  /-- The increment $\Delta_\pi$ of port `π` on each lane and record, at the bit point. -/
+  increment : O.Data → Fin ports → Vertex laneBits → Vertex recordBits → F128
+  /-- The pushed input weight $\omega_{{\rm In},\pi}$. -/
+  inWeight : S → Fin ports → Vertex laneBits → Vertex recordBits → F128
+  /-- The pushed output weight $\omega_{{\rm Out},\pi}$. -/
+  outWeight : S → Fin ports → Vertex laneBits → Vertex recordBits → F128
+  /-- The terminal's value of the selector $s_f$, read from the host's view. -/
+  selectorRead : HostView (laneBits + recordBits) 0 → Fin flavours → F128
+  /-- The terminal's value of the masked increment $[\ell < n_{f,\pi}]\,\Delta_\pi$. -/
+  incrementRead : HostView (laneBits + recordBits) 0 → Fin flavours → Fin ports → F128
+
+namespace PortedDescriptor
+
+variable (descriptor : PortedDescriptor O S)
+
+/-- The selector of flavour `f` as a grid table: the same on every lane. -/
+def selectorTable (data : O.Data) (f : Fin descriptor.flavours) :
+    Vertex descriptor.laneBits → Vertex descriptor.recordBits → F128 :=
+  fun _ record => descriptor.selector data f record
+
+/-- **One term of the increment summand**: $s_f \cdot [\ell < n_{f,\pi}]\,\Delta_\pi \cdot
+\omega_{{\rm Out},\pi}$ for a routed port, and zero otherwise.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+def incrementTerm (statement : S) (data : O.Data) (f : Fin descriptor.flavours)
+    (π : Fin descriptor.ports) : MvPolynomial (Fin (descriptor.laneBits + descriptor.recordBits)) F128 :=
+  if descriptor.routes f π then
+    gridColumn (descriptor.selectorTable data f) *
+      gridColumn (laneMask (descriptor.words f π) (descriptor.increment data π)) *
+      gridColumn (descriptor.outWeight statement π)
+  else 0
+
+/-- **The summand that $\mu'$ multiplies**: the sum of `incrementTerm` over flavours and ports,
+$\sum_{(f,\pi)} s_f\,[\ell < n_{f,\pi}]\,\Delta_\pi\,\omega_{{\rm Out},\pi}$.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+def incrementSummand (statement : S) (data : O.Data) :
+    MvPolynomial (Fin (descriptor.laneBits + descriptor.recordBits)) F128 :=
+  ∑ f, ∑ π, descriptor.incrementTerm statement data f π
+
+/-- **The shape of a member on the grid** with the given round degrees. It sends no output
+claim and never defers. -/
+def gridShape (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
+    (positive : ∀ round, 0 < degrees round) : MemberShape :=
+  ⟨descriptor.laneBits + descriptor.recordBits, degrees, positive, 0, false⟩
+
+/-- A table extension has degree at most one in every variable. -/
+theorem degreeOf_gridColumn_le (table : Vertex lanes → Vertex records → F128)
+    (round : Fin (lanes + records)) : (gridColumn table).degreeOf round ≤ 1 := by
+  rw [gridColumn, extension_eq]
+  exact MLE_degreeOf _ _
+
+/-- Each term of the increment summand has degree at most three in every variable. -/
+theorem degreeOf_incrementTerm_le (statement : S) (data : O.Data) (f : Fin descriptor.flavours)
+    (π : Fin descriptor.ports) (round : Fin (descriptor.laneBits + descriptor.recordBits)) :
+    (descriptor.incrementTerm statement data f π).degreeOf round ≤ 3 := by
+  unfold incrementTerm
+  split_ifs
+  · refine (degreeOf_mul_le _ _ _).trans ?_
+    refine (Nat.add_le_add ((degreeOf_mul_le _ _ _).trans
+      (Nat.add_le_add (degreeOf_gridColumn_le _ _) (degreeOf_gridColumn_le _ _)))
+      (degreeOf_gridColumn_le _ _)).trans ?_
+    norm_num
+  · simp [degreeOf_zero]
+
+/-- The increment summand has degree at most three in every variable. -/
+theorem degreeOf_incrementSummand_le (statement : S) (data : O.Data)
+    (round : Fin (descriptor.laneBits + descriptor.recordBits)) :
+    (descriptor.incrementSummand statement data).degreeOf round ≤ 3 :=
+  (degreeOf_sum_le _ _ _).trans <| Finset.sup_le fun f _ =>
+    (degreeOf_sum_le _ _ _).trans <| Finset.sup_le fun π _ =>
+      descriptor.degreeOf_incrementTerm_le statement data f π round
+
+/-- **The increment summand as a hosted member**, for a write member whose round degrees are
+all at least three. Its terminal multiplies the selector and masked increment that it reads
+from the host's view by the output weight, which the verifier evaluates itself.
+
+Read `degrees` as the round degrees of the write member. The premise `cubic` is needed since
+each term is a product of three multilinear columns.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+def incrementMember (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
+    (cubic : ∀ round, 3 ≤ degrees round) (statement : S) :
+    HostedMember O (descriptor.gridShape degrees fun round => by have := cubic round; omega) where
+  summand := descriptor.incrementSummand statement
+  degreeOf_summand_le data round :=
+    (descriptor.degreeOf_incrementSummand_le statement data round).trans (cubic round)
+  outputs _ _ := Fin.elim0
+  expectedFinalClaim view := ∑ f, ∑ π, if descriptor.routes f π then
+    descriptor.selectorRead view f * descriptor.incrementRead view f π *
+      eval view.windowPoint (gridColumn (descriptor.outWeight statement π))
+    else 0
+
+end PortedDescriptor
+
+end BinaryJoltQed.Piop.Reduce.Ports.Ported

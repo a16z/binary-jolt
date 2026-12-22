@@ -1514,6 +1514,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Memory.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Memory.lean) | Memory claims of the straddle records | hand-written |
 | [`Piop/Reduce/Ports/Defs/Placement.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Placement.lean) | Straddle records in the committed table | hand-written |
 | [`Piop/Reduce/Ports/Defs/Pointers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Pointers.lean) | The cycle and RAM pointers of a straddle record | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Descriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Descriptor.lean) | The descriptor of a ported family and its increment summand | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Family.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Family.lean) | The ported port families and their increment residual | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
@@ -1551,6 +1552,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Parameters.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Parameters.lean) | The parameter draw | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Plan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Plan.lean) | Coverage of the shared endpoint plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/PortTensor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/PortTensor.lean) | The linear part of a port endpoint | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RouterProofs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RouterProofs.lean) | Routing decoded records and counting straddles | hand-written |
