@@ -12,10 +12,15 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 # The reserved sparse block
 
 The reserved reader draws the sparse coefficients after the exponent split. The draw tests the
-sparse relations of the packed records: if they fail, the sparse claims fail except with the
+sparse relations of the packed records. If they fail, the sparse claims fail except with the
 prologue loss. The joint outer batch then tests the member sums. The continuation after the
-outer report fixes the member outputs and the sign-extension claims. So an accepted run has
-true sparse claims. The packed record checks then give the sparse relations of every reading.
+outer report fixes the member outputs and the sign-extension claims. So the reader rejects
+false sparse claims, unless a bad challenge occurs. Each conditional error is at most its
+reserved row.
+
+The packed record checks give the sparse relations of every reading that reads the packed
+bits. One-hot chunks, one-hot pointer digits and class membership make its record bits equal
+the packed bits.
 
 ## Main results
 

@@ -5,10 +5,14 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Block
 # The reserved arithmetic block
 
 The reserved reader runs the BitZ front first. The front tests the integer equations of the
-packed records: if they fail, the output claims of the front fail except with the front's node
-prices. The sparse draw, the joint outer batch and the reports after it then reject false
-output claims. So an accepted run has packed records that satisfy the integer equations. These
-give the integer equations of every reading.
+packed records. If they fail, the output claims of the front fail, unless a bad challenge
+occurs. The sparse draw, the joint outer batch and the reports after it then reject false
+output claims, with the same exception. Each conditional error is at most its reserved row.
+So the reader rejects packed records that break the integer equations, unless a bad challenge
+occurs.
+
+A reading satisfies these equations when it reads the packed bits. One-hot chunks, one-hot
+pointer digits and class membership make its record bits equal the packed bits.
 
 ## Main results
 

@@ -91,11 +91,13 @@ private theorem round_nodes (stage : Stage) (field : Ledger.Epoch1.Field) (n d :
     List.append_nil, Event.nodes, Window.nodes, degrees]
   rw [zipIdx_values _ _ field.price (fun _ _ => rfl), List.map_replicate]
 
-/-- A point on one relation loses its dimension. -/
+/-- A point of dimension `n` on one relation has loss factor `n`, which gives error $n/q$ over a
+field of size $q$. -/
 private theorem point_loss {n : ℕ} (pos : n ≠ 0) : phaseLoss (group (.point n) 0) = n := by
   simp [group, GroupKind.len, pos, phaseLoss, relationBit, GroupKind.loss]
 
-/-- Linear coefficients on one relation lose one bit. -/
+/-- A nonempty linear group on one relation has loss factor one, which gives error $1/q$ over a
+field of size $q$. -/
 private theorem linear_loss {n : ℕ} (pos : n ≠ 0) : phaseLoss (group (.linear n) 0) = 1 := by
   simp [group, GroupKind.len, pos, phaseLoss, relationBit, GroupKind.loss]
 

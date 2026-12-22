@@ -3,12 +3,12 @@ import BinaryJoltQed.Piop.Composition.Proofs.Position.Path
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.PathBudget
 
 /-!
-# Spelled phase prices bound the node prices
+# Ledger rows bound the ideal challenge errors
 
 A script spells a list of phases when its charged challenges carry their identifiers in order.
-If each challenge costs the ideal price of its phase, and the identifiers are distinct, then the
-challenge at position `j` costs the ideal price of phase `j`. A node list whose `j`-th price is
-at least that price then bounds every challenge error.
+Suppose each challenge costs the ideal price of its phase, and the identifiers are distinct.
+Then the challenge at position `j` costs the ideal price of phase `j`. A node list whose `j`-th
+price is at least that price then bounds every challenge error.
 
 ## Main results
 

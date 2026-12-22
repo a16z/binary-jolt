@@ -8,9 +8,11 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.AppendPrice
 # The reserved price of the sparse draw
 
 After the front, the reserved ledger lists the sparse draw when the prologue has coordinates.
-Its price is the loss of the prologue groups. Each comparison block puts three groups on one
-relation, with loss `m + 7`. Each sign extension puts two groups on one relation, with loss
-`m + 6`. Every group costs at least one. So the ledger loss bounds the loss of the prologue.
+Its price is the loss of the prologue groups. Let `m` be the log capacity. Each comparison block
+puts at most three groups on one relation, with loss `m + 7`. Each sign extension puts at most
+two groups on one relation, with loss `m + 6`. At `m = 0` the point of width `m` has no
+coordinates. The ledger then omits its group, which would add nothing to the loss. Every listed
+group costs at least one. So the ledger loss bounds the loss of the prologue.
 
 ## Main results
 

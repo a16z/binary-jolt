@@ -228,7 +228,8 @@ private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none) (
 
 /-- **The reserved reader tests the zero lane residuals.** Take sheets with one-hot chunk
 columns. At the public defaults, the reserved reader rejects sheets whose indexed outer witness
-has a nonzero lane residual.
+has a nonzero lane residual. A bad challenge is the only exception. Each conditional error is
+at most its row of `reservedRate on`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem outer_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)

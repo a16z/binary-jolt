@@ -112,27 +112,27 @@ variable (on)
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream
 -- hosts the sparse members with the native zero claim in one batch after the sparse draw.
-/-- **The joint outer batch tests the lane residuals.** Take a shape with an M reservation. Use
-the zero record pointer and the zero crossing route. Given one-hot chunks, the reserved reader
-rejects sheets with a nonzero lane residual.
+/-- **The joint outer batch tests the lane residuals.** Take a shape with an M reservation. Use the
+zero record pointer and the zero crossing route. Given one-hot chunks, the reserved reader rejects
+sheets with a nonzero lane residual, unless a bad challenge occurs.
 
-Read the statement as `OuterBlock` at every instance and sheet datum. Its price is
-`reservedRate on`. The premise of one-hot chunks comes from `reductionBlock`. The later batches
-need it to reject a false sparse member output.
+Read the statement as `OuterBlock` at every instance and sheet datum. Each conditional error is at
+most its row of `reservedRate on`. The premise of one-hot chunks comes from `reductionBlock`. The
+suffix after the outer report needs it to read the trace correctly.
 
-`OuterBlock.outer_checked` proves the certificate. The joint batch
-`CoverageJoin.joint` is `Hosted.hostProtocol` on `routedPart` of `jointWitness`, with the
-sparse members. `PackedInput.Input` and `FrontPacking.Selected` identify `jointWitness` on the
-packed data with `IndexedOuter.witness`. `Hosted.host_round_by_round_sound` replaces the
-zero-member host step of `OuterLaneRecovery.checked_run`.
+The proof is `OuterBlock.outer_checked`, and its core is `OuterHost.joint_checked`. The batch first
+draws an equality point. A nonzero lane residual makes the multilinear extension of the residuals
+nonzero at that point, except with the error of that draw. Since the native input claim is zero, its
+claim error is then nonzero. The input claims of the members are the claims of the sparse batch. So
+the vector of input claim errors is nonzero, and it is fixed before the host draws its weights.
+Uniform weights cancel a fixed nonzero vector with probability at most $1/|F|$.
+`Hosted.host_round_by_round_sound` charges each scheduled sumcheck round its degree over $|F|$.
 
-The members have independent weights. A false member output can cancel a false native value.
-For uniform weights this has probability at most one over the field size. Otherwise some
-output of the batch is false. The continuation must then reject every false
-output: the native slot input and the sparse reports. It must also recover the pending
-auxiliary partials. That continuation is `ReboundCoverage.afterReport`. Its slot input uses the
-placed routing `CoveredCycles.routing`. The evaluation equations are `SparseReport.run_eval`,
-`PackedInput.mapped_eval` and `CommonSchedule.spec_eq`.
+After the rounds, the final check passes only if some reported output is false. The bound on
+cancellation does not cover the outputs, because they can depend on the weights. The suffix after
+the report checks them instead, by `PostReport.afterReport_checked`. Its slot input fixes the three
+native values, by `OuterReports.native_values`. Coverage, the advice tensors and the last opening
+fix the member outputs, by `OuterReports.member_outputs`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem outerBlock : ∀ i d, OuterBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d chunks => OuterBlock.outer_checked on _ _ i d chunks
@@ -174,18 +174,19 @@ theorem bytecodeBlock :
 -- joins the M sources and reads with the crossing families in one cycle batch.
 /-- **The reserved slot and cycle batches test the crossing records.** Take a shape with an M
 reservation. At the public defaults, the reserved reader rejects sheets whose crossing records
-break a key link, a value identity or the coverage identity. The integer clause and the earlier
-groups are premises.
+break a key link, a value identity or the coverage identity. A bad challenge is the only
+exception. The integer clause and the earlier groups are premises.
 
-Read the statement as `SlotCycleBlock` at every instance and sheet datum.
+Read the statement as `SlotCycleBlock` at every instance and sheet datum. The proof uses only
+the zero lane residuals and the one-hot chunks among the premises.
 
-The slot gathers of this wire are the M gathers, then the crossing gathers
-(`CoverageJoin.registered_eval`). The cycle batch is `IntegerHost.joinedCore` with the M sources
-and reads. The reserved reader evaluates the same way at every crossing route
-(`CoverageJoin.Joined.agree`). `SlotAssembly.slot_cycle_checked` proves the certificate. The M
-advice check of `IntegerHost.reserved_path` uses
-`BridgeView.otherCountTable`, which is zero. That check therefore leaves the crossing coverage
-identity unchanged. -/
+The proof is `SlotAssembly.slot_cycle_checked`, which splits on crossing capacity. With crossing
+capacity, the reader tests the key links, by `SlotKeys.keys_checked`. It also tests the value
+reads, by `SlotValues.values_checked`. Together these give the group, by `sheets_of_values`.
+Without crossing capacity, the decoded load and store tables have no rows in use. The lane
+residuals and one-hot chunks then clear every crossing bit, by `clear_of_lanes`. So the group
+holds without any test.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem slotCycleBlock :
     ∀ i d, SlotCycleBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d _ lanes chunks _ => SlotAssembly.slot_cycle_checked i d on _ _ lanes chunks
@@ -194,14 +195,20 @@ theorem slotCycleBlock :
 -- runs the memory read and value batches after record preparation.
 /-- **The reserved memory batches test the outputs, protected words and base words.** Take a
 shape with an M reservation. At the public defaults, the reserved reader rejects sheets with
-wrong outputs, a changed protected word or a base word out of range. The integer clause, the
-earlier groups and the lane rows are premises.
+wrong outputs, a changed protected word or a base word out of range. A bad challenge is the
+only exception. The integer clause, the earlier groups and the lane rows are premises.
 
-Read the statement as `MemoryBlock` at every instance and sheet datum.
+Read the statement as `MemoryBlock` at every instance and sheet datum. The proof uses the
+one-hot chunks, the lane rows and the slot and cycle group among the premises.
 
-The memory read of this wire uses the port plan of the unreserved wire
-(`Epoch1.readPlan (portGeometry i.frame)`), after record preparation.
-`MemoryReport.memory_checked` proves the certificate. -/
+The proof is `MemoryReport.memory_checked`. After the sparse report, the reader tests one memory
+polynomial of the datum. This polynomial is zero exactly when the base residuals vanish
+initially. If a base point fails, the polynomial is one and the memory batches reject. On a
+datum with the original cells, the trace and the decoded tables are those of the sheets. The
+sheet obligations then separate the reads from the store increments. The base residuals then
+give `MemoryHolds`, by `MemoryReport.report_memory`. Finally `selected_carries` passes this test
+through the selected prefix.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem memoryBlock : ∀ i d, MemoryBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d _ _ chunks _ slots lanes =>
     MemoryReport.memory_checked on _ _ i d chunks lanes slots
