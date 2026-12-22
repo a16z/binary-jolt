@@ -27,11 +27,7 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 |---|---|---|---|
 | [One size law for every registration row](general-admission-rows.md) | `proposed` | Registration catalogue, record law, soundness certificate and continuation profiles | — |
 | [Zero-knowledge formats and admission in epoch 1](zk-formats.md) | `proposed` | ZK proof and parameter identifiers, admission, sessions, BitZ planning and clear proof compatibility | — |
-||||||| parent of 80aaa58433a (docs(specs): propose zk-pads-and-residual)
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |
-||||||| parent of 0c9b84eef9f (docs(specs): propose zk-hidden-shape)
 | [Hidden execution shape in zero-knowledge proofs](zk-hidden-shape.md) | `proposed` | Public capacities, private activity, neutral records, halt and advice checks, and pad sizing for a single execution | — |
-||||||| parent of db8ab8c0484 (docs(specs): propose zk-bitz)
 | [Zero knowledge for BitZ integer arithmetic](zk-bitz.md) | `proposed` | Integer pads, residual zero-check, committed quotient, exponent circuit and capacity-based admission | — |
-||||||| parent of 23c9b3dfb92 (docs(specs): propose zk-continuations)
 | [Private continuations and a zero-knowledge recursion root](zk-continuations.md) | `proposed` | Flat ZK hand-offs, certified profiles and a later ZK root over private non-ZK children | — |
