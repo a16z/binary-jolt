@@ -1620,6 +1620,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.NativeTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.OpenedResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PlacedCapacity
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerHonest
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PrecedingTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree

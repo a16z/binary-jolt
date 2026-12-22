@@ -1617,6 +1617,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean) | The terms of a port batch with two ported families agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean) | Crossing tables read from the placed sheets leave the ranks past capacity unused | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean) | The pointer products of a ported family read the honest values | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean) | What the pointer products of a ported family read on honest pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PrecedingTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PrecedingTerms.lean) | The record members before the port families agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean) | The terminals of a ported family agree, from honest reads | hand-written |
