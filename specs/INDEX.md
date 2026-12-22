@@ -33,3 +33,5 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | [Hidden execution shape in zero-knowledge proofs](zk-hidden-shape.md) | `proposed` | Public capacities, private activity, neutral records, halt and advice checks, and pad sizing for a single execution | — |
 ||||||| parent of db8ab8c0484 (docs(specs): propose zk-bitz)
 | [Zero knowledge for BitZ integer arithmetic](zk-bitz.md) | `proposed` | Integer pads, residual zero-check, committed quotient, exponent circuit and capacity-based admission | — |
+||||||| parent of 23c9b3dfb92 (docs(specs): propose zk-continuations)
+| [Private continuations and a zero-knowledge recursion root](zk-continuations.md) | `proposed` | Flat ZK hand-offs, certified profiles and a later ZK root over private non-ZK children | — |
