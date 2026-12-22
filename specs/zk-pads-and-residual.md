@@ -93,8 +93,13 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
   Keccak fixture. Match every write, absorb, nonce, challenge and final transcript
   state across prover and verifier. Compare clear folds at those same draws.
   Exercise a prefix exit, aliases, scheduled zeros and a shared tick. Match
-  S7's first affected Keccak draw, shared tick and permutation count. For each
-  opening source, compare the next squeeze against independent S3 and S7 replay,
+  S7's first affected Keccak draw, shared tick and permutation count. For
+  each cut fixture (one segment and multiple segments), compare the inherited
+  frames and draws at its admitted depth with an independent replay.
+  Pin the binary residual endpoint's expanded event
+  ordinal, vector width, lane order and next scheduled draw. Check the
+  isolated endpoint fixture in Order of events. For each opening source,
+  compare the next squeeze against independent S3 and S7 replay,
   including a case with padding checks. Require the same comparisons against
   device receipts before enabling CUDA. Freeze the two
   event sequences in Order of events separately. Force redraws and exhaustion,
@@ -351,7 +356,11 @@ have different event IDs.
    and transcript absorption. Apply the event table in
    [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
    to each action. Preserve the clear Keccak wrapper's framing for inherited
-   events and use S7's assigned framing for ZK-only sends. A vector in this
+   events, including both cut fixture depths in
+   [S6, Boundary PC and register choices](zk-continuations.md#boundary-pc-and-register-choices).
+   Use the admitted depth for the adapter checks in **Hash reads** under
+   [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order).
+   Use S7's assigned framing for ZK-only sends. A vector in this
    tape can require several absorbs. Never draw from one representation
    and serialize another.
 4. After binding the vector, perform the scheduled grind and draw. The verifier
@@ -458,10 +467,20 @@ but its challenge bytes need not match. Include a case with a zero high
 coefficient and check that the wire contains its offset. Freeze each tape's
 own challenge vector. The extra test absorb changes subsequent draws.
 
+**Binary residual endpoint fixture.** Start a fresh duplex with the synthetic
+ID from the Keccak probe in [S7, Independent codec vectors](zk-formats.md#independent-codec-vectors).
+At expanded event ordinal zero, encode one ZK-only vector of width three
+with `(a,b,c) = (F(1),F(2),F(3))`. The next field in squeeze order must be
+`41828d350d56f2f782d2d5ce34bc042e`, computed with the independent
+[Python duplex](../crates/binary-jolt-verifier/tests/vectors/generate_session_vectors.py).
+Splitting the vector into singleton events must fail this comparison.
+This probe adds no draw to the production transcript.
+
 #### Challenges and grinding
 
 [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
-defines the preamble. Use the seed streams and event encodings in
+defines the preamble. Use [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
+for randomness. Encode stage events under
 [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
 Require independent randomness for binary sends, intermediates, mask
 coefficients, each cover and the target pad. Bind the fresh proof nonce
@@ -482,7 +501,7 @@ admitted execution, including each flat chunk.
    Finish all stage sends before binding the intermediate block.
 3. Bind that block, draw the affine coefficient and product-row point, bind
    the mask sum, draw the mask multiplier, then alternate residual messages
-   and challenges. Bind all endpoint fields before submitting the opening list.
+   and challenges. Bind the endpoint vector before submitting the opening list.
 
 The following draw and grind rules cover binary stages and the binary
 residual only. For opening events use the Opening contract below.
@@ -512,7 +531,7 @@ once. For the new S2 events put a difficulty entry before `ρ`, before a
 nonempty `τ` vector, before `ε` and before each residual round draw, after
 binding the corresponding inputs. No other S2 event adds a site. Each
 admitted schedule supplies the difficulty at every site. Apply
-[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
 at each site. At positive difficulty require the prover, simulator and every
 accelerator to return the same least passing nonce or abort on exhaustion.
 The verifier checks the bound and predicate before the guarded draw.
@@ -765,8 +784,11 @@ U(X)   = Σ_{e=0}^{d−1} P_e(X) Σ_{i=0}^k σ_{i,e} ∏_{j=i+1}^k X_j
    transcript draws subject to the limit in Challenges and grinding.
    Each cover multiplier must be nonzero (per report 10, unverified).
    Draw the remaining coordinates over `F`.
-4. Bind the endpoint fields `a = A'(α)`, `b = B'(α)`, `c = C(α) + π_C`, in that
-   order. Let `v` be the last running claim and `q = ε W(α)`. In addition to
+4. The prover sends the binary residual endpoint as one event of width three.
+   Both parties bind the vector `(a,b,c)` in that order, with `a = A'(α)`,
+   `b = B'(α)` and `c = C(α) + π_C`. Use the ZK-only send rule in
+   [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+   Let `v` be the last running claim and `q = ε W(α)`. In addition to
    the mask sum, require the opening to prove
 
 ```text
@@ -822,14 +844,10 @@ equations distinct IDs by their position in the suffix below.
    Reject duplicates, omissions, extra terms, invalid ranges and wrong
    modes. Only the completed opening can yield acceptance.
 
-For every source follow the opening event order in
-[S3, Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding),
-including [Checked equations and packing](zk-whir.md#checked-equations-and-packing),
-[Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
-and [Affine opening at a private level](zk-whir.md#affine-opening-at-a-private-level).
+For every source follow [S3, Opening event order](zk-whir.md#opening-event-order).
 Both parties must replay every scheduled squeeze, grind and transition,
 including verifier-derived padding draws. Use the site encodings in
-[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+[S7, Opening sites](zk-formats.md#opening-sites)
 throughout, including for query positions.
 
 The resulting joint equation has the form
@@ -873,10 +891,11 @@ They do not discharge it.
 
 #### Inputs to the adaptive hiding bound
 
-S1 (ZK overview, pending) defines the adaptive game and P6. It must specify
-the public view, oracle and proof budgets, supported chunk horizons, allowed
-aborts and session retry policy. Supply the following inputs for each
-admitted shape and role to its versioned combined bound.
+[S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
+defines the adaptive game and P6. Use its public view, oracle and proof
+budgets, chunk horizons, abort rules and session retry policy. The combined
+calculation and approvals remain pending. For each admitted shape and role,
+supply the following inputs to the versioned bound.
 
 - P1 must justify a **zero conditional statistical contribution** for the
   binary sends and residual on successful sampling, assuming independent
