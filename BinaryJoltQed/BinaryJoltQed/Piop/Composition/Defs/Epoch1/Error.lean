@@ -5,9 +5,11 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RowBlocks
 /-!
 # The error expressions of the epoch-1 PIOP
 
-The Rust verifier sets the grinding of a statement from an ordered table of challenge
-errors, the ledger. This module defines the ledger of a shape, the error of each challenge
-of `binaryJoltReduction s` and the total error that bounds every path.
+This module defines the ledger of a shape, an ordered table of challenge errors. It also
+defines the error of each challenge of `binaryJoltReduction s` and the total error that
+bounds every path. The Rust verifier sets the grinding bits of each squeeze phase from a
+separate loss rule in `crates/binary-jolt-verifier/src/grinding/phase.rs`. No theorem in
+this development relates that rule to the ledger.
 
 ## Main definitions
 
@@ -118,7 +120,9 @@ def binaryJoltNodeError (s : Shape) :
 
 -- CHECK: crates/binary-jolt-verifier/src/grinding/phase.rs::loss
 /-- **The total error of the ledger of a shape.** This is the sum of the errors of all
-ledger nodes of `ReplayShape.ofShape s`. The verifier sets the grinding from this table.
+ledger nodes of `ReplayShape.ofShape s`. `BinaryJoltPathErrorLe` bounds the challenge errors
+of every path by this total. The Rust verifier sets the grinding bits of each squeeze phase
+from a separate loss rule. No theorem relates that rule to this total.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def binaryJoltError (s : Shape) : ℝ≥0∞ :=
   (Ledger.Epoch1.ReplayShape.ofShape s).ledgerError

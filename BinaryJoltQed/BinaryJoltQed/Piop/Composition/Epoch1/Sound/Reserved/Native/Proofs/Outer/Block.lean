@@ -160,7 +160,7 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
     SparseReport.joint_data setup sparse e _
   simp only []
   rw [held]
-  exact PostReport.afterReport_checked k a π route conf w chunks e original result.2 x _
+  exact PostReport.afterReport_checked k a π route conf e result.2 x _
 
 set_option maxHeartbeats 1200000 in
 /-- **The selected run tests the lane residuals.** Let the lane residuals of the joint witness,

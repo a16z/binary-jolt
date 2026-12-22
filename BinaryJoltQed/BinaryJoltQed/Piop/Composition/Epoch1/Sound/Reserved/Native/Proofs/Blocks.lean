@@ -120,7 +120,7 @@ Read the statement as `OuterBlock` at every instance and sheet datum. Its price 
 `reservedRate on`. The premise of one-hot chunks comes from `reductionBlock`. The later batches
 need it to reject a false sparse member output.
 
-The proof should follow `Obligations.outerBlock_of_continuation`. The joint batch
+`OuterBlock.outer_checked` proves the certificate. The joint batch
 `CoverageJoin.joint` is `Hosted.hostProtocol` on `routedPart` of `jointWitness`, with the
 sparse members. `PackedInput.Input` and `FrontPacking.Selected` identify `jointWitness` on the
 packed data with `IndexedOuter.witness`. `Hosted.host_round_by_round_sound` replaces the
@@ -182,10 +182,8 @@ Read the statement as `SlotCycleBlock` at every instance and sheet datum.
 The slot gathers of this wire are the M gathers, then the crossing gathers
 (`CoverageJoin.registered_eval`). The cycle batch is `IntegerHost.joinedCore` with the M sources
 and reads. The reserved reader evaluates the same way at every crossing route
-(`CoverageJoin.Joined.agree`). The proof may therefore use the route read from the sheets, as
-the blocks of `CrossingObligations` do. It should split on `CrossingObligations.crossing_cases`
-and `CrossingObligations.noCrossingCapacity_of_not`. In each case it should reuse the trees of
-those blocks for the crossing part. The M advice check of `IntegerHost.reserved_path` uses
+(`CoverageJoin.Joined.agree`). `SlotAssembly.slot_cycle_checked` proves the certificate. The M
+advice check of `IntegerHost.reserved_path` uses
 `BridgeView.otherCountTable`, which is zero. That check therefore leaves the crossing coverage
 identity unchanged. -/
 theorem slotCycleBlock :
@@ -202,11 +200,8 @@ earlier groups and the lane rows are premises.
 Read the statement as `MemoryBlock` at every instance and sheet datum.
 
 The memory read of this wire uses the port plan of the unreserved wire
-(`Epoch1.readPlan (portGeometry i.frame)`), after record preparation. The proof should reuse
-the memory trees of `CrossingObligations.memoryBlock_of_idle`, `memoryBlock_of_liveLoads`,
-`memoryBlock_of_liveStores` and `memoryBlock_of_liveBoth`, and of
-`NativeObligations.nativeMemoryBlock` at zero capacity. With loads in use and no store table,
-the separation fact `ProjectedRead.ZeroOverlap` is needed again. -/
+(`Epoch1.readPlan (portGeometry i.frame)`), after record preparation.
+`MemoryReport.memory_checked` proves the certificate. -/
 theorem memoryBlock : ∀ i d, MemoryBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d _ _ chunks _ slots lanes =>
     MemoryReport.memory_checked on _ _ i d chunks lanes slots

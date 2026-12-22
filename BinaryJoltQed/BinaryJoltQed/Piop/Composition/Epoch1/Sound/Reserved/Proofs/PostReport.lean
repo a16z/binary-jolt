@@ -57,12 +57,11 @@ def Facts (split : (stage).Split)
 
 /-- One certificate on the suffix after the joint outer report proves `Facts`.
 
-It needs one-hot chunk columns on the sheets that the arithmetic reader retains.
-The price is the reserved budget from the first position after the outer report. -/
+The certificate holds at every datum. The price is the reserved budget from the first position
+after the outer report. -/
 theorem afterReport_checked (a : Auxiliary) (π : ℕ → ℕ) (route : UnreservedVerifier.Route)
     (conf : (setup).bridge.bytecode.configuration = (setup).placed.frame.registration.configuration)
-    (w : s.Sheets) (chunks : Obligations.ChunksHold i w) (d : (reader).bundle.Data)
-    (original : (reader).queries.original.f d = k.read w) (split : (stage).Split)
+    (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
       (Prologue.ofSparse (reader).queries split x).batch.shapes) :

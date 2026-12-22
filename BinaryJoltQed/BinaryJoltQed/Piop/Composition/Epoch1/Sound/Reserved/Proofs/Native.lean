@@ -30,8 +30,9 @@ Read `NativeBlock` as a round-by-round soundness tree for every instance and she
 initial test says that the integer clause implies the whole relation. Its node errors are
 `reservedRate on`. A bad challenge has at most that probability.
 
-The certificate is the reserved analogue of `CrossingObligations.localIdentities`. Its proof
-should follow the six blocks of `Obligations.localIdentities_of_blocks` on the reserved wire.
+The certificate is the reserved analogue of `CrossingObligations.localIdentities`.
+`ReservedNative.nativeBlock_of_blocks` assembles it from five reserved blocks, as
+`Obligations.localIdentities_of_blocks` does.
 The integer clause supplies the M records that the slot prefix and the cycle join read
 through the M provider. The fit `PathBound.reserved_fits` gives each charged challenge its row.
 The premise `on` selects the reserved branch, where the reader is defined. -/

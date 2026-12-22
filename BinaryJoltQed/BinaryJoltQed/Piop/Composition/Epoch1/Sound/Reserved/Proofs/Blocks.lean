@@ -7,13 +7,12 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.ReaderJoin
 /-!
 # The integer certificates of the reserved reader
 
-Each theorem here states one obligation of `Sound/Reserved/Obligations.lean` for the public
-verifier. The proofs are not yet written. Each theorem is listed in `owed-proofs.txt`.
+Each theorem here proves one obligation of `Sound/Reserved/Obligations.lean` for the public
+verifier. Each docstring names the certificate that proves it.
 
 The certificates hold at the public defaults: the zero record pointer and the zero crossing
-route of `PublicVerifier.defaultRun`. Each docstring names the earlier soundness theorems that
-its proof should reuse. Every certificate prices its challenges at `reservedRate`. The fit
-`PathBound.reserved_fits` gives each charged challenge its row.
+route of `PublicVerifier.defaultRun`. Every certificate prices its challenges at
+`reservedRate`.
 
 ## Main results
 
@@ -52,14 +51,8 @@ pointers. One-hot pointer digits select one cycle per record. One-hot chunks sel
 position and one bytecode row per cycle. Class membership fixes the class of the fetched row.
 `ReservedNative.reductionBlock`, `pointer_block` and `membership_block` supply the premises.
 
-The proof should start from one front theorem: `Integer.single_front_round_by_round_sound`,
-`Integer.ideal_single_front_round_by_round_sound`, `Integer.idealStage_round_by_round_sound`
-or the fixed multilevel front of `Configured.PrimePrice.multiple_fixed`. The later batches
-carry the false claims of the front to a rejecting check.
-
-The premise `primeCount` bounds the probability of a bad prime. These theorems price the front
-at the epoch-5 ledger rows. The proof needs new pricing lemmas against `reservedRate`.
-The fit `PathBound.reserved_fits` gives each challenge its row.
+`FrontBlock.arithmetic_checked` proves the certificate. The premise `primeCount` bounds the
+probability of a bad sampled prime.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_block (primeCount : Integer.PublishedPrimeCountBound) :
     ArithmeticBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
@@ -77,9 +70,8 @@ pointers. One-hot pointer digits select one cycle per record. One-hot chunks sel
 position and one bytecode row per cycle. Class membership fixes the class of the fetched row.
 `ReservedNative.reductionBlock`, `pointer_block` and `membership_block` supply the premises.
 
-The proof should reuse `Integer.Records.sparsePrologue_roundByRoundSound` for the prologue
-draws. It should reuse `Integer.integerHost_round_by_round_sound` for the hosted sumcheck of
-the members. The final openings reject a false member value.
+`SparseBlock.sparse_checked` proves the certificate. The sparse draw tests the relations at
+the reported datum. The joint batch tests the member sums.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
 theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
@@ -87,10 +79,9 @@ theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute 
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare
 -- checks the pointer certificate together with the record claim in one shared draw.
-/-- **Record preparation tests the pointer digits.** The proof should reuse
-`Ledger.shared_records_round_by_round_sound` for the shared draw of record preparation. Its
-premise `AffineMirrorResidual` must hold for the reader's certificate. A certified pointer then
-has one-hot digits. -/
+/-- **Record preparation tests the pointer digits.** The reader rejects unless every reading
+that agrees with it has one-hot pointer digits. `pointer_parity_checked` proves this together
+with the parity coverage. -/
 theorem pointer_block : PointerBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
   exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
@@ -98,10 +89,10 @@ theorem pointer_block : PointerBlock on (fun _ => 0) UnreservedVerifier.zeroRout
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles
 -- checks the M count against the other counts and the Advice flag at the cycle point.
-/-- **The advice coverage check tests the parity of the records.** An accepted run passes the
-coverage identity at the cycle point, by `IntegerHost.reserved_path`. The record claim of
-`Ledger.shared_records_round_by_round_sound` relates the M count to the pointer digits. A false
-parity then gives a nonzero difference of degree one in the cycle point. -/
+/-- **The advice coverage check tests the parity of the records.** The reader rejects unless
+every reading that agrees with it passes the parity coverage. `pointer_parity_checked` proves
+this together with the pointer digits. The test reads only the original sheet cells, which every
+agreeing reading shares. -/
 theorem parity_block : ParityBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
   exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
@@ -114,10 +105,9 @@ unless class membership holds on every reading that agrees with it.
 
 Class membership asks that the virtual Advice bit is one and the virtual immediate is the class
 code. The later batches read the trace correctly only when the chunks are one-hot.
-`ReservedNative.reductionBlock` supplies that premise. The proof should reuse
-`Integer.Bridge.coverageSum_round_by_round_sound` for registration. It reduces membership to
-the summed gather residual. A false gather value then reaches the cycle reduction of
-`Integer.sharedCycle_round_by_round_sound` and the final openings.
+`ReservedNative.reductionBlock` supplies that premise. `membership_checked` proves the
+certificate. The suffix after the sparse report tests membership on the reported data. The result
+then holds on every agreeing reading.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
 theorem membership_block : MembershipBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d

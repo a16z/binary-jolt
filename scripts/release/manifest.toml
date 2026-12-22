@@ -68,6 +68,9 @@ commands = [
   # Every `sorry` in the Lean development sits in a proof that owed-proofs.txt lists (comment
   # lines are ignored).
   "test \"$(grep -rnw --include='*.lean' sorry BinaryJoltQed | grep -cv -E ':[0-9]+:[[:space:]]*--')\" -eq \"$(python3 -B BinaryJoltQed/scripts/owed_proofs.py list | grep -cv 'not found')\"",
+  # A release has no owed proofs: owed-proofs.txt lists no declaration. With the check above,
+  # this leaves no `sorry` in the Lean development.
+  "test \"$(grep -cv -E '^(#|[[:space:]]*$)' BinaryJoltQed/owed-proofs.txt)\" -eq 0",
 ]
 
 # Each rule is a regular expression applied line by line to every shipped text file. A hit

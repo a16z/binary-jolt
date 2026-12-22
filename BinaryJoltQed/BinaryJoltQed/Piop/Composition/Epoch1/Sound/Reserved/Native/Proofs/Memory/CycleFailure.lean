@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.BadCycle
 
 The unreserved wire rejects a failed raw cycle indicator in its cycle batch. The proof there
 uses only the cycle source of its plan. This module states the same rejection for any cycle
-source, so the reserved wire can use it with its integer source.
+source. The reserved wire uses it with its integer source.
 
 A failing indicator of an occupied family fixes one nonzero polynomial before the link draw. The
 cycle batch restricts it to the link draws and the cycle point. The suffix after the batch must
@@ -14,8 +14,8 @@ then test the late equations of the memory return.
 
 ## Main results
 
-* `checked_cycle_failure`: the checked cycle batch rejects a failed indicator, unless the
-  returned late equations hold.
+* `checked_cycle_failure`: after a failed indicator, the checked cycle batch rejects or returns
+  late equations that fail, except with its round error.
 * `bad_cycle_run`: the cycle batch and the crossing weights do the same.
 -/
 

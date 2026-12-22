@@ -45,10 +45,10 @@ local notation "replay" => CrossingRegistration.AdmittedShape.replay
 variable {s' : Spec.Epoch1.Shape} {B : OracleBundle} {v : BridgeView B}
     {p : Placement (committedTable v)} {front : IntegerLayout p}
 
-/-- **The cycle batch carries a slot polynomial, or rejects a bad pointer.** If a cycle pointer
-is invalid, the batch rejects unless its continuation tests the late equations. Otherwise the
-batch restricts the polynomial from the slot point to the cycle point. The continuation then
-tests the restriction.
+/-- **The cycle batch restricts a slot polynomial or rejects.** On an invalid pointer, the
+batch rejects or returns failing late equations. The continuation tests the late equations and
+rejects. On valid pointers, the batch restricts the polynomial from the slot point to the cycle
+point. The continuation then tests the restriction.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem cycle_step (m : MJoin v) (source : IntegerSource m p)
     (c : PointerCertificateView v) (access : FrontAccess front)

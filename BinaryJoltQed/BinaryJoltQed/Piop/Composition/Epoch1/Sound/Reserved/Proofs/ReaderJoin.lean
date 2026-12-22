@@ -169,8 +169,8 @@ private theorem membership_selected (w : s.Sheets) (chunks : Obligations.ChunksH
   intro x output tail sparse joint
   erw [report_nodes_cut k aux]
   let _ : Choreo.HasUniformChallenges (ReboundCoverage.moves setup).spec := ⟨tail.uniform⟩
-  have facts := PostReport.afterReport_checked k aux π route conf w chunks result.2.2 original
-    result.2.1.2 x output
+  have facts := PostReport.afterReport_checked k aux π route conf result.2.2 result.2.1.2 x
+    output
   refine (checked_and (reported k aux route result.2.2 result.2.1.2 x output)
     fun _ => facts).weaken (fun held => read _ original held.1.1 held.1.2
       (membership_of_registered _ result.2.2 held.2.2.1.2)) (fun _ _ h => h)
