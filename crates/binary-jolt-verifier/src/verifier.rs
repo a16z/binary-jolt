@@ -17,7 +17,7 @@ mod reduce;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};
 #[cfg(any(test, feature = "test-utils"))]
-pub use entry::{replay_bytes, replay_chunk_bytes};
+pub use entry::{replay_bytes, replay_bytes_in, replay_chunk_bytes};
 pub use entry::{
     verify, ByteAdmission, Bytes, Chunk, ChunkReceipt, PinnedChunkBytes, ProofSource,
     RequiredSingle, Role, Single, Staged, VerifiedChunk, VerifyRequest,
@@ -28,6 +28,7 @@ use crate::node_row_profile::{RowPhase, Span};
 use crate::{
     advice::CheckedAdvisedExecution,
     commitment::BitsCommitmentScheme,
+    domain::StageDomain,
     error::BinaryJoltVerifierError,
     proof::{ExecutionStream, Header},
     statement::CheckedInputs,
@@ -38,6 +39,8 @@ use crate::{
 pub(crate) use commitments::fixture_trace_commitment;
 #[cfg(not(target_os = "zkvm"))]
 pub use commitments::record_stream_prime;
+use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 pub use sheet_fold::SheetFold;
 
 #[cfg(test)]
@@ -54,20 +57,36 @@ pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
     common: Option<&CheckedAdvisedExecution>,
     scratch: &mut MerkleScratch,
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
-    verify_body(checked, header.execution_stream(), common, scratch)
+    verify_stream_in(checked, header, common, scratch, &mut ClearDomain)
 }
 
-fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript>(
+/// [`verify_stream`] with `slots` reading the sent elements of `router.slots`.
+pub(crate) fn verify_stream_in<
+    S: BitsCommitmentScheme,
+    T: SessionTranscript,
+    D: StageDomain<Value = F128>,
+>(
+    checked: &CheckedInputs<'_, S>,
+    header: &Header<'_>,
+    common: Option<&CheckedAdvisedExecution>,
+    scratch: &mut MerkleScratch,
+    slots: &mut D,
+) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
+    verify_body(checked, header.execution_stream(), common, scratch, slots)
+}
+
+fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Value = F128>>(
     checked: &CheckedInputs<'_, S>,
     body: ExecutionStream<'_, '_>,
     common: Option<&CheckedAdvisedExecution>,
     scratch: &mut MerkleScratch,
+    slots: &mut D,
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
     #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
     let _phase = Span::enter(RowPhase::SumcheckGkr);
     let geometry = checked.keccak_link_geometry()?;
     let advice = body.advice;
-    let mut router = commitments::stream::read_body::<S, T>(checked, body, common, &geometry)?;
+    let mut router = commitments::stream::read_body(checked, body, common, &geometry, slots)?;
     record!(stage("router.cycles"));
     let cycles = router.read_cycles(checked);
     record!(sync(&router.channel.transcript));

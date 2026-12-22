@@ -6,8 +6,9 @@
 // `HostedRecorder` and publishes their outcomes. With no member queued the
 // recorder forwards every call and the transcript is the upstream driver's.
 use crate::recorder::StreamRecorder;
+use binary_jolt_transcript::event::Sends;
 use hosted::{HostedProver, HostedRecorder};
-use jolt_field::JoltField;
+use jolt_field::{JoltField, F128};
 use jolt_kernels::{KernelContext, WitnessPlane};
 use jolt_prover::ProverError;
 use jolt_sumcheck::{RecordedSumcheck, RoundScheduler, SumcheckRecorder};
@@ -96,19 +97,19 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         clippy::too_many_arguments,
         reason = "ordered stage inputs and diagnostic policy"
     )]
-    fn prove_stream<'a, T>(
+    fn prove_stream<'a, T, E: Sends<F128>>(
         &self,
         kernels: &mut KernelContext<'_, F, B, Self::Plane, S>,
         scheduler: &mut dyn RoundScheduler<F>,
         inputs: &Self::InputClaims,
         input_points: &Self::InputPoints,
         challenges: &Self::Challenges,
-        recorder: StreamRecorder<'a>,
+        recorder: StreamRecorder<'a, E>,
         transcript: &mut T,
         self_checks: bool,
     ) -> Result<(Self::OutputClaims, Self::OutputPoints), ProverError<F>>
     where
-        StreamRecorder<'a>: SumcheckRecorder<F>,
+        StreamRecorder<'a, E>: SumcheckRecorder<F>,
         T: FieldTranscript<F> + ProverTranscript,
     {
         let proved = self.prove_with_recorder(

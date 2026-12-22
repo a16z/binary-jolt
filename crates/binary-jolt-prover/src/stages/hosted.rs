@@ -15,7 +15,7 @@
 
 use crate::recorder::StreamRecorder;
 use binary_jolt_kernels::link::{PendingFolds, SharedFolds};
-use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
+use binary_jolt_transcript::{event::Sends, sumcheck::BINARY_ROUND_ENCODING};
 use binary_jolt_verifier::stages::hosted::{boolean_rounds, HostSchedule, PrefixExit};
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
@@ -207,17 +207,21 @@ impl Hosted {
     }
 }
 
-enum HostedMessage {
-    Input(usize, F128),
-    Exit(F128),
+/// A hosted element on its way to the transcript. `Input` and `Exit` carry
+/// the vector to transform in place; `Alias` reuses an earlier claim.
+enum HostedMessage<'a> {
+    Input(usize, &'a mut F128),
+    Alias(usize),
+    Exit(&'a mut [F128]),
 }
 
-impl<'a> HostedRecorder<StreamRecorder<'a>> {
-    pub fn stream(recorder: StreamRecorder<'a>, members: Vec<Box<dyn HostedProver>>) -> Self {
+impl<'a, E: Sends<F128>> HostedRecorder<StreamRecorder<'a, E>> {
+    pub fn stream(recorder: StreamRecorder<'a, E>, members: Vec<Box<dyn HostedProver>>) -> Self {
         let mut hosted = Self::new(recorder, members);
         hosted.on_message = |recorder, message| match message {
-            HostedMessage::Input(index, value) => recorder.send_input(index, value),
-            HostedMessage::Exit(value) => recorder.send_exit(value),
+            HostedMessage::Input(index, value) => recorder.hosted_input(index, value),
+            HostedMessage::Alias(index) => recorder.alias_input(index),
+            HostedMessage::Exit(fields) => recorder.send_exit(fields),
         };
         hosted
     }
@@ -228,7 +232,7 @@ impl<'a> HostedRecorder<StreamRecorder<'a>> {
 /// [`Self::finish_hosted`] in place of `finish`.
 pub struct HostedRecorder<R> {
     inner: R,
-    on_message: fn(&mut R, HostedMessage),
+    on_message: fn(&mut R, HostedMessage<'_>),
     hosted: Vec<Hosted>,
     /// The [`SerialGroups`] of `hosted`, fixed for the batch.
     serial: Option<SerialGroups>,
@@ -526,16 +530,14 @@ impl<R: SumcheckRecorder<F128>> SumcheckRecorder<F128> for HostedRecorder<R> {
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
         self.inner.absorb_input_claims(claims, transcript);
         // Prefix members use the previously bound source endpoints.
-        if !self.prefix {
-            for (i, hosted) in self.hosted.iter().enumerate() {
-                if hosted.member.absorbs_input() {
-                    let claim = hosted.member.input_claim();
-                    (self.on_message)(
-                        &mut self.inner,
-                        HostedMessage::Input(claims.len() + i, claim),
-                    );
-                    transcript.append(&claim);
-                }
+        for (i, hosted) in self.hosted.iter().enumerate() {
+            let index = claims.len() + i;
+            if !self.prefix && hosted.member.absorbs_input() {
+                let mut claim = hosted.member.input_claim();
+                (self.on_message)(&mut self.inner, HostedMessage::Input(index, &mut claim));
+                transcript.append(&claim);
+            } else {
+                (self.on_message)(&mut self.inner, HostedMessage::Alias(index));
             }
         }
     }
@@ -573,11 +575,11 @@ impl<R: SumcheckRecorder<F128>> SumcheckRecorder<F128> for HostedRecorder<R> {
         }
         let challenge = self.record(native.coefficients(), encoding, transcript)?;
         if self.exit == Some(self.round) {
-            // `c_native`, absorbed before the next round.
+            // `c_native` and the weighted shares, one vector absorbed before
+            // the next round. The recorder keeps the clear values.
             let exit_claim = native.evaluate(challenge);
-            (self.on_message)(&mut self.inner, HostedMessage::Exit(exit_claim));
-            transcript.append(&exit_claim);
             self.exit_claim = Some(exit_claim);
+            let mut sent = vec![exit_claim];
             #[cfg(not(target_os = "zkvm"))]
             {
                 let shares = (self.hosted.iter())
@@ -585,10 +587,11 @@ impl<R: SumcheckRecorder<F128>> SumcheckRecorder<F128> for HostedRecorder<R> {
                     .collect::<Result<Vec<_>, _>>()?;
                 let weights = (self.hosted.iter()).map(|hosted| hosted.coefficient * hosted.scale);
                 self.exit_fields = exit_fields(weights.zip(&shares));
-                for field in &self.exit_fields {
-                    (self.on_message)(&mut self.inner, HostedMessage::Exit(*field));
-                    transcript.append(field);
-                }
+                sent.extend_from_slice(&self.exit_fields);
+            }
+            (self.on_message)(&mut self.inner, HostedMessage::Exit(&mut sent));
+            for field in &sent {
+                transcript.append(field);
             }
         }
         Ok(challenge)

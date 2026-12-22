@@ -4,6 +4,7 @@ use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
 use crate::stages::append_output_values;
+use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
 use jolt_protocol_traits::{claims::SumcheckChallenges, expr::Source};
 use jolt_transcript::{ClaimDomain, ClearDomain, Transcript};
@@ -95,6 +96,10 @@ pub trait StageDomain: ClaimDomain<F128> {
         sum.pairs.push((x, y));
         Ok(())
     }
+
+    /// Names the sent vector that the next private reads decode. A domain
+    /// that undoes per-element transformations keys them by this identity.
+    fn receive(&mut self, _event: &EventId<'_>) {}
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_reduction(&self, _value: &Self::Value, _point: &[F128]) {}

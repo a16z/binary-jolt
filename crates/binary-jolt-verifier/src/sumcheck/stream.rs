@@ -9,6 +9,7 @@ use crate::{
     proof::stream::{Channel, Source},
     stages::{append_output_values, hosted::PrefixExit},
 };
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
 
@@ -93,9 +94,22 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
             .ok_or(ProofDecodeError::ProofShape)?;
         self.reduce_window(stage, &mut state, head.iter().copied(), domain)?;
 
+        let providers = providers.into();
+        let shares = if providers.memory {
+            providers.increments.saturating_add(1)
+        } else {
+            0
+        };
+        domain.receive(&EventId {
+            stage,
+            message: Message::Exit,
+            member: 0,
+            occurrence: 0,
+            encoding: Encoding::Claims,
+            width: shares.saturating_add(1),
+        });
         let exit = self.private_scalar(domain)?;
         let residual = domain.add(&state.claim, &exit);
-        let providers = providers.into();
         let port_exit = if !providers.memory {
             PortExit {
                 memory: None,
@@ -172,6 +186,14 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
                 .transcript
                 .challenge()
                 .map_err(|source| error(source.into()))?;
+            domain.receive(&EventId {
+                stage,
+                message: Message::Round,
+                member: 0,
+                occurrence: state.point.len(),
+                encoding: Encoding::ScheduledRound,
+                width,
+            });
             let sent = domain.coefficients(coefficients)?;
             state.claim = round::evaluate(
                 domain,

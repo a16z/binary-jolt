@@ -25,8 +25,9 @@ use crate::{
     },
     statement::CheckedInputs,
 };
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::F128;
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
 
 /// A single exit shared by M, Bigint and Keccak. Cycle gathers use the residual.
@@ -66,12 +67,19 @@ impl SlotOutput<F128> {
 
 /// Gathers are ordered M, Bigint, Keccak. The admitted port plan gives the
 /// number of increments, which can differ from the number of gathers.
-pub fn verify_stream<'a, B: BitsCommitmentScheme, S: Source<'a>, T: FieldTranscript<F128>>(
+pub fn verify_stream<
+    'a,
+    B: BitsCommitmentScheme,
+    S: Source<'a>,
+    T: FieldTranscript<F128>,
+    D: StageDomain<Value = F128>,
+>(
     checked: &CheckedInputs<'_, B>,
     channel: &mut Channel<'a, S, T>,
     spartan_outer: &SpartanOuterBatchOutput,
     gathers: &[SourceGather],
     providers: usize,
+    domain: &mut D,
 ) -> Result<(Output, Option<Prefix>), BinaryJoltVerifierError> {
     verify_stream_in(
         checked,
@@ -80,7 +88,7 @@ pub fn verify_stream<'a, B: BitsCommitmentScheme, S: Source<'a>, T: FieldTranscr
         &spartan_outer.points,
         gathers,
         providers,
-        &mut ClearDomain,
+        domain,
     )
     .map(SlotOutput::into_clear)
 }
@@ -181,6 +189,14 @@ fn verify_inputs<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     batch.validate_output_claims(&encoded)?;
     batch.validate_aliases(&encoded)?;
     record!(openings(&encoded, &points));
+    domain.receive(&EventId {
+        stage: STAGE,
+        message: Message::Output,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Claims,
+        width: wire.len(),
+    });
     let claims = RouterShortOutputClaims::from(domain.private_array(wire)?);
     let term = member.output_in(
         domain,
@@ -232,7 +248,7 @@ mod tests {
     use binary_jolt_arith::{Configuration, Layout, LANE_ROW_VARIABLES};
     use binary_jolt_transcript::sumcheck::append_scheduled_round;
     use jolt_sumcheck::grind_round;
-    use jolt_transcript::Transcript;
+    use jolt_transcript::{ClearDomain, Transcript};
     use jolt_verifier::stages::relations::ConcreteSumcheck;
     use std::sync::Arc;
 
