@@ -14,14 +14,18 @@ order (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`):
 4. one Xbigint record member per class;
 5. the port members, family by family.
 
-So the earlier claims of a port batch are the members of items 1 to 4. Each of them reads only
-its own outputs at its terminal. Such a claim agrees in any batch, whatever the other members
-send (`claimTermAgrees_of_own`). So `PrecedingTermsAgree` follows from one law per earlier claim
-(`precedingTermsAgree_of_own`).
+So the earlier claims of a port batch are the members of items 1 to 4. The record members of
+items 2 to 4 read only their own outputs at their terminals. Such a claim agrees in any batch,
+whatever the other members send (`claimTermAgrees_of_own`). When every earlier claim is such a
+record member, `PrecedingTermsAgree` follows from one law per claim (`precedingTermsAgree_of_own`).
+
+The early Keccak link members of item 1 do not have this law. Four of the five members of a
+partition send no outputs. Their terminals read the flag values that the partition's
+`GroupFlags` member sends. So they agree only when that block is honest. In the bytecode host
+it is, and `precedingTermsAgree_of_early` in `Proofs/Ported/Link/Early.lean` covers that case.
 
 This file proves the law for the integer, binary and Xbigint record members. The Xbigint law
-needs the degree bound of its summand, which the library does not prove. The Lean library has
-no hosted member for the early Keccak link members, so their law is not stated here.
+needs the degree bound of its summand, which the library does not prove.
 
 ## Main definitions
 
