@@ -1519,7 +1519,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/Family.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Family.lean) | The ported port families and their increment residual | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Formula.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Formula.lean) | Members of a ported family as product formulas, and the draws they read | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/FromDescriptor.lean) | The ported family of a descriptor | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Geometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Geometry.lean) | A ported descriptor from its lowering and its pointer geometry | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Heads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Heads.lean) | The access and write members of a ported family | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Keccak.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Keccak.lean) | The descriptor of a Keccak partition | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
 | [`Piop/Reduce/Ports/Defs/Records.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Records.lean) | Committed straddle records, public pointer reads and record columns | hand-written |
@@ -1558,6 +1560,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/PortTensor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/PortTensor.lean) | The linear part of a port endpoint | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean) | The members of a descriptor's family read the draws with low degree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak.lean) | The Keccak descriptor follows the Keccak records | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Terminals.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Terminals.lean) | The terminals of a ported family's members agree with their summands | hand-written |
