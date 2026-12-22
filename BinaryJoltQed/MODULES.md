@@ -560,6 +560,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Proofs/Halt.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Halt.lean) | The halt test on a stored bytecode row | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/HaltInversion.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/HaltInversion.lean) | Only the selected halt of the full instruction set lowers to a halt row | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean) | No input or advice word lies above the RAM start | hand-written |
+| [`Piop/Composition/Full/Program/Proofs/ImageCertified.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageCertified.lean) | The image stage's premises and the image batch's security | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/LoweredCodec.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/LoweredCodec.lean) | The lowered rows of the full instruction set pass the codec checks | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/RowsEncoded.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/RowsEncoded.lean) | The rows of a committed `fullSet` table are encoded rows | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Run.lean) | What the relation's run of a committed program reads | hand-written |

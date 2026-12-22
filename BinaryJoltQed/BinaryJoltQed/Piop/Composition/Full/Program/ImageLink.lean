@@ -81,7 +81,7 @@ def committedImageShape (key : ValidMetadata cfg) (logKRam : ℕ)
 /-- **The image face of a committed table, read by the image batch.** Cell $(r, \ell)$ is bit
 $\ell$ of row $r$ of the image face, as the field element 0 or 1. The oracle data is the
 committed table itself.
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
 def committedImageView (key : ValidMetadata cfg) (logKRam : ℕ)
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) :
     ImageView (programSlot (StaticShape.ofKey key)).bundle (committedImageShape key logKRam fits)
@@ -124,7 +124,7 @@ of `table`, and let `imageWord` have the image facts of `table`. Then the true c
 $(a, r)$ is $\tilde M(a, r)$, for $M$ the RAM that holds `imageWord`.
 
 The right side is the image term that `memory.value` needs: the extension of the image words.
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
 theorem ReadsCommittedImage.imageClaimValue_eq {O : OracleBundle}
     {view : ImageView O (committedImageShape key logKRam fits)} {data : O.Data}
     (reads : ReadsCommittedImage key table imageWord)
@@ -173,7 +173,7 @@ $v = \tilde M(a, r)$, for $M$ the RAM that holds the source's image words.
 
 So a false input of `committedImageReduction_round_by_round_sound` is a scalar that differs from
 the source's image evaluation.
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
 theorem EncodesSource.mem_imageClaimLanguage_iff {I : InstructionSet} {source : CommittedSource I}
     (enc : EncodesSource key table source)
     (input : ImagePoint (committedImageShape key logKRam fits) × F128) :

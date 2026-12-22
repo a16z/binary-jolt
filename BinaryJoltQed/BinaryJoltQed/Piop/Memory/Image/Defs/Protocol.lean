@@ -75,7 +75,7 @@ Cell `cells data row lane` is bit `lane % 64` of word `lane / 64` of row `row`.
 
 How to read the Lean: `O` is the bundle of oracles attached to the batch. The view says how the
 image table sits in its data. A later stage instantiates it with the program bundle.
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
 structure ImageView (O : OracleBundle) (shape : ImageShape) where
   /-- The image table: one field element per row and lane. -/
   cells : O.Data → Fin (2 ^ shape.rowBits) → Fin 256 → F128
@@ -93,7 +93,7 @@ structure ImagePoint (shape : ImageShape) where
 claimed column values there, and the column point of the static opening.
 
 How to read the Lean: the fields mirror the Rust `Output` of the batch.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:31` (`Output`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:30` (`Output`) -/
 structure ImageOutput (shape : ImageShape) where
   /-- The RAM address point $a$. -/
   addressPoint : Fin shape.logKRam → F128
@@ -171,7 +171,7 @@ $$\mathrm{ShiftEq}(a, \mathrm{start}, u) \cdot \sum_{\ell} \mathrm{eq}(u_{0..2},
 How to read the Lean: `rename (Fin.castAdd _)` puts a polynomial in the two word variables,
 `rename (Fin.natAdd 2)` one in the row variables. Every variable has degree at most two
 (`imageSummand_degreeOf_le`).
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
 def imageSummand {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape)
     (point : ImagePoint shape) (data : O.Data) : MvPolynomial (Fin (2 + shape.rowBits)) F128 :=
   shiftPolynomial shape point.addressPoint *
@@ -338,7 +338,7 @@ $(a, r)$.
 
 Its soundness is that of `imageReduction`: the claim is the prover's, so a later stage relies on
 the output field `claim`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:123` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
 def imageBatch {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Choreo.OracleScript (ImagePoint shape) O (ImageOutput shape) O
       (imageBatchProtocolSpec shape) Unit Unit :=

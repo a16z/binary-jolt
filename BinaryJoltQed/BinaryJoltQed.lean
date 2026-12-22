@@ -567,6 +567,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Encodes
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Halt
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.HaltInversion
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageAboveIo
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageCertified
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LoweredCodec
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run

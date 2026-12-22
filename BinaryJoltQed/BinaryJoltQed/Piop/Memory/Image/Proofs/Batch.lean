@@ -172,7 +172,7 @@ carried claim:
 
 So a later batch may replace the true image value by the returned claim, at the cost of
 `imageBatchError`. The side condition `deferralCount [] ≤ 1` holds, since there is no member.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:123` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
 theorem imageBatch_secure (view : ImageView O shape)
     (carried : ImagePoint shape → F128 → O.Data → Prop) :
     Secure (deferralCount ([] : List MemberShape) ≤ 1) (imageBatch view)
