@@ -37,8 +37,15 @@ passes to the static opening. No theorem here proves it.
 
 A forged output has true partials and a false claim. Given `ImageStageVerified`, the premise holds
 exactly when no accepting run ends in a forged output (`imageClaimChecked_iff`). So the premise
-would have to read `Accepts → (h.output, table) ∉ imageForgedOutput view`. The protocol bounds
-the probability of that event over the challenge draw. It does not exclude it.
+would have to read `Accepts → (h.output, table) ∉ imageForgedOutput view`.
+
+The protocol does not give this implication. It bounds the probability of the bad event over the
+challenge draw. The bad event is acceptance together with a false scalar and true partials. The
+protocol does not exclude that event.
+
+`imageClaimChecked_iff` is about one fixed hand-off `h` and one fixed proposition `Accepts`. It
+does not say that `h` is the hand-off of the executed stages. A scheduled theorem still has to
+identify that hand-off with the run of the image batch and the stages around it.
 
 On the completeness side, an honest run meets both premises for every `Accepts`
 (`ImageHandoff.premises_of_honest`, `committedImageBatch_complete`).
@@ -228,8 +235,8 @@ theorem imageCarriedHonest_true {O : OracleBundle} {shape : ImageShape} {view : 
   have columns :
       output.1.columns = Memory.Image.imageColumnValues view output.2 output.1.rowPoint :=
     honest.2.2
-  exact ⟨honest.1, fun slice =>
-    congrArg (fun values => Memory.Image.columnPartial values output.1.columnPoint slice) columns⟩
+  exact ⟨honest.1,
+    congrArg (fun values => Memory.Fold.columnPartials values (output.1.columnPoint 7)) columns⟩
 
 /-- **An honest hand-off meets both premises.** Let the hand-off's output on `table` be an honest
 output of the image batch: true claim, true column values. Then `ImageStageVerified` and
