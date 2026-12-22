@@ -5,7 +5,7 @@
 | Author(s) | Codex |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | |
+| PR | Pending |
 
 ## Summary
 
@@ -40,7 +40,7 @@ over `H`. WHIR, the commitment scheme, opens only binary-field claims.
 | Property | Enforcement |
 |---|---|
 | The public statement, configuration, capacities and chunk profile determine every dimension. Live counts, active slots, record contents, pads, sums and the quotient stay hidden. | Admission derives the layout and schedule before reading stage bytes. The shape test compares empty, sparse and full executions. |
-| Every send has one pad in its own field. The prover writes and absorbs the same masked vector once. | A typed event cursor checks stage, member, occurrence, field, encoding and width. It rejects missing, duplicate, misordered and unused slots. The transcript test checks shared rounds. |
+| Each binary stage send takes one binary pad. Each prime-field send uses one reduced integer pad, scaled at the two endpoints. The prover writes and absorbs the same masked vector once. | A typed event cursor checks stage, member, occurrence, field, encoding, width and action. It rejects missing, duplicate, misordered and unused slots. The transcript test checks shared rounds. |
 | Every integer pad is fixed before prime selection. Every partial and quotient bit is fixed before the exponent challenges. | Separate trace and auxiliary commitment states enforce this order. The decoder rejects missing roots, unexpected roots and noncanonical residues. |
 | The prime-field reduction authenticates the same bits as the binary opening. | The verifier derives all bit weights and source offsets. It rejects a failed residual, exponent, parity, bridge or opening check with a typed error. No prover-supplied plan or unchecked conversion between fields is valid. |
 | Every admitted terminal has one column and satisfies the integer bound below. | The planner checks dimensions, work and prime bounds with checked arithmetic. The verifier rejects unsupported models, overflow and infeasible schedules before allocation. |
@@ -63,21 +63,24 @@ states the proof obligation P4 and does not discharge it.
 
 ### Acceptance Criteria
 
-- [ ] The route test proves and verifies each route below on CPU, including the
-  full configuration, a fixed-prime word operation, a sampled prime, a mixed
-  integer workload with shared Keccak rounds and a flat multi-chunk execution.
+- [ ] At M7, the CPU route test proves and verifies single proofs on all
+  three routes below, including a word operation with a fixed prime,
+  a sampled prime, shared Keccak rounds and the one-level witness example.
+  Until M9, admission rejects flat chunks as disabled roles. At M9 the test
+  verifies a flat package under [S6, Certified continuation profiles](zk-continuations.md#certified-continuation-profiles)
+  with a distinct BitZ trace and auxiliary commitment per active chunk.
 - [ ] The shape and transcript tests reproduce the clear counts below for the
   same fixtures, reconcile every ZK byte and pad, and find no raw terminal sum.
   A positive capacity with no live records still runs BitZ.
 - [ ] The algebra test checks the recorded equations against the clear verifier
   and an independent integer calculation through every reduction level. Both
   sides derive identical public weights, challenge order and opening sources.
-- [ ] The planner test reproduces the E5 minima under E5 pricing, regenerates
-  the ZK frontier and checks each decision against a constrained search with
-  full ZK pricing. Each rejection identifies a failed bound.
-- [ ] The rejection tests below fail at the intended check. Release admission
-  rejects a row without a reviewed P4 bound and a complete hiding and soundness
-  account for its maximum chunk count.
+- [ ] The planner test reproduces E5 with its historical pricing. Separately,
+  the ZK generator and an independent enumerator agree on the full winning
+  tuple, charge vector and all rejections at the cap and one unit below.
+- [ ] Each negative fixture returns the failure specified below. Removing
+  or invalidating P4 evidence omits the release cell and admission refuses it.
+  Finalization rejects an unconsumed residual or opening obligation.
 - [ ] The paired benchmark reports the costs below and reconciles the byte
   totals with the encoded proofs. The compatibility fixtures pass with every
   intentional change recorded by the formats specification (S7).
@@ -97,15 +100,50 @@ Run the relevant crates with `cargo nextest run --locked --cargo-quiet`.
 | Shape and transcript (d) | Freeze both codecs, root order, challenge prefixes, event offsets, nonces and source spans. Compare equal capacities with no live records, one per reserved class and full occupancy. Include absent BitZ, zero outer rounds, a single witness level and shared ticks. |
 | Algebra (c) | On small exhaustive inputs, compare the residue histogram, affine replay, residual sum, batched bit query, exact partials and quotient with direct arithmetic. Exercise zero and maximal quotient, nonzero high pad bits and both parities. |
 | Planner (c) | Check the vectors below at the minimum and one unit below it. Compare regenerated tables with checked-in tables and direct search. Record trace expansion, auxiliary capacity and charges separately. |
-| Rejection (e) | Mutate a pad bit, terminal coordinate, residual coefficient, mirror, partial bit, quotient low or high bit and root order separately. Exercise an invalid parity with a matching group exponent in a component test. Reject a residue at least `q`, a raw partial, a missing single-level auxiliary root, cross-mode replay, wrong budget and an uncertified row. |
+| Rejection (e) | Check each failure below separately, including the first failed phase. |
 | Backend agreement (d) | When CUDA supports ZK, compare seeded CPU and device events, bytes and challenges, including shared ticks. Reject unsupported device geometries explicitly. |
 
-ZK changes proof bytes and requires new descriptor, key-binding and proof fixtures.
-New kinds and parameter sets are additive in epoch 1. S7 binds the model identity
-and lists any small changes to existing encodings for integration or simpler code.
-Regenerate affected goldens, registration digests and generated tables together.
-M2-0 supplies the clear compatibility baseline. CPU coverage comes first. CUDA
-must pad before the device absorbs a message.
+The transcript fixture (d) includes the S7 advised mixed-route instance, the
+empty placement and each legal nonempty reservation case. Freeze the inputs,
+nonce, selected prime, consumed draws, post-selection state and first actual
+integer challenge for fixed, sampled and retried prime runs. Include a
+single-slot, single-equation case where that first draw is the inner batch.
+Compare the prover, stream verifier and an independent transcript replay
+against the same frozen vectors. Force each sampler limit in a component test.
+
+For the one-level witness test, require the pad reductions and their auxiliary
+root. Even the smallest case `m=0, n=7, E=1` needs 28 pads and at least
+7,056 bits, exceeding 4,096 terminal rows (computed from M1-4, E5 and the
+width below). Only synthetic algebra fixtures use a quotient-only auxiliary
+input or a zero-round first exponent layer. Neither fixture enables a row.
+
+Use fixed draws and change one input at a time in the following tests.
+Use component tests for relation failures so an earlier transcript mismatch
+cannot hide the check. Error names below describe the required typed failures.
+
+| Mutation (e) | Expected failure |
+|---|---|
+| Residue at least `q`, missing auxiliary commitment, extra raw sum appended to a bounded section | Decoder rejects noncanonical residue, truncated commitment or trailing bytes respectively. |
+| Swap trace and auxiliary roots across sessions, or change a committed pad bit with the opening fixed | Commitment replay rejects the wrong role or sample. For a changed bit the joint opening rejects the authentication path. |
+| Change a residual coefficient with the batch inputs fixed, or alter a mirror read | Prime residual output equation or S4 mirror equation fails in the decoded comparison. |
+| Change a terminal coordinate or high quotient bit with a nonidentity base | Terminal product equation fails. |
+| Flip the low quotient bit, or give the parity component integers differing by the group order | Parity equation fails, including when the group exponents agree. |
+| Omit a split, change the aggregate target, or leave a pending equation | Split count, split sum or finalizer reports an unfinished obligation respectively. |
+| Replay a clear proof as ZK, change the budget or use a disabled chunk role | S7 admission rejects the mode, model or role before the body. |
+
+For the release generator test (e), delete P4 evidence, then independently
+change its model, schedule, statement version or bound. Each run must omit
+the affected cell. Check missing coverage through
+[S7, Policy and certification](zk-formats.md#policy-and-certification).
+Human review approves evidence. The generator checks that approval against
+the exact inputs, including the P6 bound for the supported horizon.
+
+ZK changes proof bytes and needs descriptor, key-binding and proof fixtures.
+[S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
+alone assigns identifiers. Allocation does not enable a schedule. Follow
+[S7, Compatibility](zk-formats.md#compatibility) for clear vectors and
+generated artifacts. M2-0 supplies the baseline. CUDA must pad before
+device absorption and pass the backend test before enablement.
 
 ### Performance
 
@@ -118,17 +156,17 @@ are the committed routes in the [wire table](#clear-sends-and-their-replacements
 
 | Cost | Increment over the same clear route |
 |---|---|
-| Prime-field wire, estimated from M1-4 and MORPS phase one (report 08) | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. At 16 bytes each the change is `16(10 - U)` bytes. Add five positive grinding sites at 8 bytes each for the residual and batching. |
-| Trace storage, estimated from M1-4 and the integer-pad rule | Reserve `L(b + 128)` private bits, or `ceil(L(b + 128)/128)` packed cells before alignment. At `b = 116`, the B, C and scaled C26 examples need 58, 79 and 231 cells respectively. No BitZ means zero. Count binary pads separately. |
+| Prime-field wire, estimated from M1-4 and MORPS phase one (report 08) | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. The change is `(10 - U)` field-width words and five positive grinding sites for the residual and batching. Use S7 for the encoded sizes. |
+| Trace storage, estimated from M1-4 and report 11 (unverified, P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
 | Auxiliary storage, estimated from E5 geometry | For `P` nonterminal columns across both input blocks, commit `128P + r` bits before alignment. Subtract `128P_clear` for the old columns. A previously single-level proof gains an auxiliary commitment. |
-| Binary wire and pads, estimated from reports 01 and E1 | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs 16 bytes and one private binary-field cell. |
+| Binary wire and pads, estimated from reports 01 and E1 | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs one field-width word and one private binary-field cell. |
 | Verifier work, estimated from E5 and report 08 | Add four quadratic folds, two evaluations on the residual grid, one endpoint product, one batching draw, five grind checks and a linear pass over the pad coefficients. Price the extra forests, quotient leaves, bridge and joint opening separately. The quotient bases need at most one inverse-power base and `r - 1` successive squarings. |
 
 **Example estimate for one MUL without Keccak.** Use the clear M vector at
 `log_N = 8` from E5 and the M1-4 counting rule. The clear planner selects
 16 rows and 16 columns. For a ZK accounting example, keep the 256 witness
 bits until the terminal and choose pad row exponents 9, 9 and 8. The 30
-pads of 247 bits occupy 58 packed cells. The virtual pad rectangle has
+pads of 255 bits occupy 60 packed cells. The virtual pad rectangle has
 32 by 256 bits. Its reductions produce 16, 4 and 2 columns, leaving 256
 bits to merge with the witness. This gives `r = r_max = 9`, hence `b = 119`,
 and 2,825 auxiliary bits before alignment.
@@ -163,7 +201,7 @@ inputs, bit packing and the joint opening, retaining the affine combiner on
 private WHIR levels.
 
 ```text
-program and advice bindings
+S7 execution instance with applicable advice and cut bindings
   -> trace root (witness, integer pads, binary pads and masks)
   -> prime -> outer -> inner -> residual -> batching challenge
   -> auxiliary root (partial bits and quotient bits)
@@ -204,56 +242,137 @@ splits, auxiliary reductions and bridge values. Grinding nonces remain public.
 
 #### Commitments and draws
 
-The following order applies independently in each flat chunk. Use fresh,
-domain-separated randomness per proof, chunk, field and event. With no reserved
-integer class omit the entire BitZ sequence, including the auxiliary root.
-Otherwise run it even when every slot is inactive. M and Xbigint share one
-prime, one integer query and one exponent circuit.
+[S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+defines the preamble, encodings, domain tags and versioned seed derivation.
+Require it to bind the statement, program or key, capacities, optional advice,
+placement, role and model before the trace commitment. Preserve the relative
+order of existing events in
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`.
+Require S7's fresh per-proof nonce before the first squeeze and independent
+streams per proof, chunk, field and event (report 11, unverified, P6).
+The public nonce is separate from grinding nonces.
 
-1. Bind the admitted statement, model, public capacities and program binding,
-   then the advice binding if present, as in
-   `crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`.
-   Before the trace commitment, derive the entire pad layout including the
-   residual and binary stages. Bind the trace root and complete its commit-time
-   draws and answers. This root commits the witness and all integer pads.
-2. Select the planned prime. For a fixed prime consume no sampler draws.
-   Otherwise verify the projection nonce when required and replay the bounded
-   prime sampler from this transcript. Reject exhaustion. Bind the prime
-   before the first integer challenge. Neither route sends the modulus.
-   Keep the rules in
-   `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`.
-3. Draw the outer point and equation weights, run `piop.outer`, bind its
-   triples, draw the inner batching weights, run `piop.inner` and bind the
-   padded `u`. Run the prime-field residual immediately. Bind both endpoints
-   before drawing the batching challenge `theta`.
-4. Compute the combined query, its partials and quotient. Bind the private
-   auxiliary root and finish its commitment session before drawing any
-   exponent column, slot or layer challenge. Keep this root even for one
-   witness level. The clear ordering to extend is
+Use the configuration and reservation table in
+[S7, BitZ execution model](zk-formats.md#bitz-execution-model) for the model,
+placement digest, arithmetic presence and transcript tag, including the
+empty placement. Bind the applicable model even with empty reservations.
+Only the arithmetic is absent then. Skip its draws, sends and auxiliary
+root. With any reserved integer class run the full sequence even when all
+slots are inactive. M and Xbigint share a prime, query and exponent circuit.
+
+Apply the following dependencies to each enabled execution role.
+
+1. In flat proofs bind the advice identity and applicable cut identities
+   under [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
+   before the chunk's first challenge. Commit both boundary copies before
+   either side's boundary draws. Commit the witness and all pads in the
+   trace and complete its sample answers before selecting the prime.
+2. Select the prime as specified below. Run the integer query and the
+   prime-field residual. Bind both endpoints before drawing `theta`.
+3. Compute the combined query, its partials and quotient. Finish the private
+   auxiliary commitment and its sample answers after `theta` and before
+   any exponent draw. Extend
    `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`.
-5. Run the padded exponent circuit, bridge and remaining binary stages.
-   After the common binary residual, open the trace and auxiliary claims
-   together with the other scheduled sources in S3. No pad-only root or
-   independent clear auxiliary opening is permitted.
+4. Run the binary stages, including the local boundary requests when
+   present. Complete the binary residual before S3's joint opening.
+   Open genesis advice only where S6 requires it. A chunk opens its
+   trace and auxiliary input once. Seal it after finalization. A cut
+   certificate uses its own codeword and never reopens the chunk's pads.
 
-At each draw bind the scheduled messages first, verify any required nonce,
-then squeeze. Filter aliases and compress before padding. Use the same vector
-for the transcript and proof. Derive hidden input claims symbolically and
-never absorb their clear values. Report 09 and experiment E3 identify the
-separate writes and shared rounds that this order covers.
+#### Prime selection and retries
+
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`
+plans the source. Follow
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::replay` and
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::bind_prime` for replay.
+Derivation alone binds the modulus. Neither party sends or absorbs `q`.
+A fixed source returns the planned prime without a nonce or sampler draw.
+For every source the next integer draw starts at the successful transcript
+state. Draw the record coordinates first if `m > 0`, otherwise the guard
+weights if `E > 1`. With neither, send the triples before the inner draw.
+Use the same rule after a retry. Discarded trials contribute no events
+to this state.
+
+For a sampled source, check the projection nonce when its difficulty is
+positive. Draw uniform odd candidates in the planned half-open interval.
+Skip candidates with a prime factor at most 257 (computed from source,
+report 01). Draw independent uniform bases in `[2,candidate-2]`
+until failure or all tests pass. Use the first passing candidate.
+Keep the caps from source (report 01),
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::MAX_PRIME_CANDIDATES`
+and `crates/binary-jolt-integer/src/sample.rs::sample_below`.
+Each trial permits 4,096 candidates, 70 strong tests per surviving candidate,
+19,788 raw draws including rejections and 256 attempts per range draw.
+Reject a submitted branch on `CandidatesExhausted`, `RawDrawsExhausted`,
+`Draw(Exhausted)` or `WorkBudgetExceeded`. Propagate transcript failures.
+
+At every positive difficulty `g`, CPU and accelerators search from zero
+in increasing order below the exclusive bound in
+`crates/binary-jolt-keccak/src/nonce.rs::GrindBits::nonce_bound`.
+Select the least passing nonce, independently of thread completion order.
+The verifier checks only the submitted branch. At zero difficulty use no
+nonce. On projection only, discard an aborted sampler trial, restore the
+pre-trial transcript and meter, and resume at the next nonce as in
+`crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_with_search`.
+Retry only the four exhaustion cases above. Report `RetryExhausted` at
+the search limit or `SingleAttempt` on abort without a projection grind.
+Other positive sites fail with grinding exhaustion when no nonce passes.
+P6 must account for honest search and discarded trials (report 11,
+unverified). No other stage restarts a failed draw.
+
+#### Prime-field events
+
+Use [S2, Order of events](zk-pads-and-residual.md#order-of-events) for
+the cursor and [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+for framing. A send writes and absorbs one masked vector after compression.
+An absorb-only event must be publicly derivable. A skipped alias consumes
+nothing. Derive hidden input claims without absorbing their clear values.
+Each draw below follows its grind. A zero-length vector has no draw or grind.
+
+| Phase in order | Send before draw | Draw in coordinate order | Loss per draw site |
+|---|---|---|---|
+| Outer initialization | None | `m` record coordinates then `E-1` guard weights | `m + [E>1]` |
+| Each outer round | Cofactor pair | One scalar | 2 |
+| Inner initialization | `E` triples in equation order | `3E` independent weights in triple order | 1 |
+| Each inner round | Quadratic pair | One scalar | 2 |
+| After the inner rounds | Padded `u` | None | None |
+| Each of four residual rounds | Quadratic pair | One scalar outside zero and one | 2 |
+| Batch | Both residual endpoints | One `theta` | 4 |
+
+The first four losses follow
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::sites`
+and the order follows
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` (report 01).
+For ZK, sample uniformly on `Fq` except where restricted. For support
+size `S`, request a uniform integer window of size `2^w` from S7's
+prime challenge codec. Reject values at least `floor(2^w/S) S`. Reduce
+the accepted integer modulo `S`, adding two for the restricted support.
+Use at most two windows per scalar, including the first. Require S7 to
+provide `w - b >= 128` for this rule. Consume the next window on rejection
+without another nonce, then fail with `ChallengeExhausted` on a second
+rejection. This proposed exact sampler applies only after prime selection.
+Freeze both rejection paths. The two endpoint covers require exclusion
+of zero and one (report 11, unverified, P6). Here each cover depends on
+all four coordinates, so restrict all four.
 
 #### Integer pads
 
 For a candidate schedule let `r_max` be the maximum row exponent including
 the pad reduction and merged terminal. Set `b = 128 - r_max` and require
 `q < 2^b` (computed from source, E5). For each sent residue sample an
-independent uniform integer `p_i` in `[0, 2^(b+128))`. Store its bits in
+independent uniform integer `p_i` in `[0, 2^(b+136))`. This width follows
+report 11, unverified, and depends on P6. Store its bits in
 event order, least significant first, in a disjoint private input region of
 the trace codeword. Allocate outer coefficient pairs, triples in equation
 order, inner pairs, the query value, residual pairs and the two endpoint
-pads in that order. Pack consecutive bits across pad boundaries. Only the
-final alignment tail is public zero. The verifier must authenticate the same
-Boolean coordinates in the exponent leaves and the trace opening.
+pads in that order. The region has exactly `L(b+136)` bits. Address bit
+`j` of event `i` at relative bit `i(b+136)+j` across packed cell boundaries.
+S3 alone supplies the checked base, units and end alignment. Require no
+internal gaps, including between regions. Do not round the integer subtotal
+to a cell boundary. Reject out-of-range accesses. The exponent leaves and
+the opening must authenticate the same Boolean coordinates.
 
 After selecting `q`, use `P_i = sum_j (2^j mod q) p_{i,j}` in `Fq`.
 Normally send `v_hat_i = v_i + P_i` modulo `q` and record
@@ -268,10 +387,11 @@ and recovers the constant from the equality-weighted sum rule. For an inner
 round it receives the masked constant and quadratic coefficients and recovers
 the linear term from the ordinary sum rule.
 
-Size the region for this shape only. Keep it small relative to the main
-trace. Use the one-sheet encoder whenever it fits. Only S3's exceptional
-overflow rule may double a one-sheet trace. The planner must count this
-region alongside binary pads, masks, seeds and alignment before admission.
+Size from this shape only. Require S3's smallest supported fit and public
+private-input fraction limit. Double a one-sheet trace only under its
+exceptional expansion rule. Before allocation, count these bits in addition
+to [S2, Public layout and private coordinates](zk-pads-and-residual.md#public-layout-and-private-coordinates).
+The binary subtotal cannot serve as the encoder input size.
 
 #### The prime-field residual
 
@@ -364,7 +484,7 @@ No block subtotal goes on the wire.
 - Keep the witness block in the book's order. In the pad block use the pad
   index as the low axis and bit position as the high axis. Round each axis
   up to a power of two with virtual zeros. Map `(i,j)` to trace bit
-  `i(b+128) + j` relative to the pad region. Virtual entries have no opening.
+  `i(b+136) + j` relative to the pad region. Virtual entries have no opening.
   Keep the entire pad index in the first row dimension. The remaining row
   axes can take low bits of `j`. For `j = h 2^t + l` with `t` low bits,
   row and column weights are `lambda_i 2^l` and `2^(h 2^t)` modulo `q`.
@@ -400,7 +520,9 @@ least significant bit first. Append exactly `r` Boolean digits `k_j` of
 (report 10, B4, per the security review, unverified). The verifier derives
 the width and authenticates these bits. It never receives `T` or `k`.
 
-Let `g` generate the multiplicative group of `H`, of order `M = 2^128 - 1`.
+Use `g` with raw value 2 from
+`crates/binary-jolt-verifier/src/bitz/generator.rs::GENERATOR`. Its order
+in the multiplicative group of `H` is `M = 2^128 - 1`.
 Use the following terminal product and parity checks from the committed-quotient
 construction in the earlier ZK specification. The sums in the parity line
 are in the binary subfield.
@@ -411,61 +533,191 @@ prod_i (1 + (g^lift(a_i) + 1) y_i)
 sum_i (lift(a_i) mod 2) y_i + k_0 = lift(u_*) mod 2
 ```
 
-In circuit order, take the witness reductions, the pad reductions and then
-the merged terminal. For each nonterminal level place the input product
-tree before the tree for the committed partial bits. Repeat shorter column
-axes over unused high coordinates. Use identity leaves for unused slots.
-Place one leaf per quotient bit after the terminal rows in increasing bit
-order. Pad the product tree with ones to a
-power of four and rederive the shared layer dimensions. The extra leaves
-change the circuit size, not the number of summands in `T`. Replace the
-clear target and parity paths in
-`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::PublicInput::check_target`
-and `crates/binary-jolt-verifier/src/bitz/exponent/claims.rs::level_parity`.
+Let `D` count nonterminal levels across both blocks. Identify original
+witness bits by `X0`, original integer-pad bits by `P0`, successive
+partial tables by `X1,...,Xf` and `P1,...,Ph`, and the terminal quotient
+by `K`. Thus `f+h=D`. These are logical source identities. The ordinal of
+a partial table in the auxiliary input follows the witness-then-pad order
+above. If the preceding tables cover `p` columns, bit `j` of local column
+`c` has relative auxiliary offset `128(p+c)+j`. Quotient bit `j` has offset
+`128P+j` for `P` total partial columns. Zero-extend the auxiliary input to
+the first supported sampled row that fits. Retain the logical extent for
+all checks. Reject if S3 cannot supply a hiding schedule. For both the
+trace and auxiliary input, require S3's unsalted leaf tags to bind role,
+level, position and per-proof nonce. Require its extra seeds per lane
+and minimum private fold width (report 11, unverified, P9). Protect
+commit-time out-of-domain answers with S3's extra coordinates at each
+level (report 11, unverified, P6). No private level may open every leaf.
 
-The prover uses the Goldwasser–Kalai–Rothblum (GKR) protocol to reduce all
-product trees together. Send one padded common root evaluation for each
-nonterminal equality. Derive the terminal root publicly. Bind the roots
-before drawing the slot point. Pad the compressed round coefficients and
-four children per layer, including a layer with no rounds. Record the
-child product even then. On shared Keccak ticks pad each joint coefficient
-once after compression. The arity and zero-round case follow from source
-(report 01), `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry`
-and `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::verify`.
+**Exponent events.** Order nonterminal levels by block (witness first),
+then increasing level within a block. Each has a left forest for its input
+products and a right forest for its committed partials. The merged terminal
+has one left forest with the `r` quotient leaves after its `R` rows. The
+quotient changes the tree size without changing the bound on `T`.
+For `F=2D+1` forests use `v=ceil(log2 F)` slot variables. Use the maximum
+column exponent `c` (zero for the terminal) and the least even row exponent
+`d` covering every forest, including the `R+r` terminal leaves. Repeat
+narrower forests across high column coordinates and use identity leaves
+for unused rows and slots.
 
-Combine leaf and parity claims with fresh binary challenges after binding
-the leaf values. Bind padded splits before the bridge challenges. Send
-virtual witness claims through the record bridge, pad-bit claims to the
-private trace region and partial and quotient claims to the auxiliary
-region. For each hidden evaluation open the public-weight equation
-`evaluation + binary pad = sent value` jointly across its sources. Include
-the binary residual's final claims. Enforce Boolean packing on every bit
-source. No `Fq` scalar is reinterpreted as an `H` scalar.
+All binary draws below are independent full-`H` draws without rejection.
+For a standalone site of loss `l>0` use `ceil(log2 l)` grind bits and
+omit a zero-dimensional draw. Joint rounds use
+[S2, Order of events](zk-pads-and-residual.md#order-of-events).
+A send always means a padded send and absorb under S2. Record the action
+for each event. Count no binary pad for a draw, public absorb or alias.
 
-For Xbigint the clear verifier uses a direct pointer digit to weight a
-second read at the complementary point, called its mirror. At the
-`memory.bytecode` exit, send the padded direct digits, then the required
-padded mirrors in digit order, then the padded read for inactive records.
-Drop the old combined read. Open each
-read with its own public weights. Record every digit times mirror product
-in S2. This removes the hidden digit from the later opening weights in
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::PointerCertificate::bigint_claims_with`
-(E1). Use S4's capacity-based weights and neutral records.
+1. Draw `c` column coordinates at loss `c`. **Send D common roots** at
+   that point, one per nonterminal equality. Reuse each decoded root
+   for both slots. Treat the duplicate slot and the terminal root derived
+   from `u_*` as skips with no absorption. Draw `v` slot
+   coordinates at loss `v` and interpolate the slots in forest order.
+2. Run the Goldwasser–Kalai–Rothblum (GKR) reduction top down. At layer
+   `j` starting at zero, run `c+v+2j` rounds. Each solo round sends four
+   cofactor coefficients and draws one coordinate at loss four. Count
+   shared Keccak coefficients once in the joint event. Always send four
+   children in child index order, record their product and draw two
+   selector coordinates at loss two. This includes a zero-round layer.
+   Insert the selectors immediately after the column coordinates and
+   before the previous row and slot coordinates of the bound point, as in
+   `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::child_point`.
+   Use `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry`
+   and `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::verify`
+   for the layer and child rules (computed from source, report 01).
+3. Send `F` leaf evaluations in forest order. Use the final GKR point
+   in column, row, slot order. For a forest with fewer axes use the
+   low prefixes. When comparing with the aggregate, start from one
+   and add each `(leaf + 1)` times its slot indicator and the indicator
+   that unused high row bits are zero, as in
+   `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::leaf_claim`.
+4. Form the equations below, draw one vector of `3D+2` independent
+   coefficients in equation order, with no nonce, and combine both
+   sides before splitting. This extends
+   `crates/binary-jolt-verifier/src/bitz/exponent/claims.rs::planned_claim_tables`
+   and `crates/binary-jolt-verifier/src/bitz/leaves.rs::draw_combination`.
+
+| Level | Equations in order | Ordered input identities per equation |
+|---|---|---|
+| Nonterminal, from table `I` to `J` | Left leaf, right leaf, parity | `[I]`, `[J]`, `[I,J]` |
+| Terminal | Left leaf, parity | `[Xf,Ph,K]` for each, using the original table for an unreduced block |
+
+For each leaf equation use target `leaf + 1` and weight
+`eq(row,i) eq(column,j) (base_i + 1)` on input bit `(i,j)`.
+The bases are the row powers of `g`, the powers `g^(2^i)` on a right
+forest and the displayed inverse powers on the quotient leaves. Evaluate
+nonterminal parity at the **final** column point. Weight each input by
+its row coefficient's low bit and each output column's low bit by one,
+both times the column indicator. The target is zero. Use the displayed
+terminal parity equation on the merged column. Enforce the resulting
+binary claims on the actual bits, never on a cast of an `Fq` scalar.
+
+**Splits.** Traverse tables by first appearance in the ordered equation
+list. Expand `X0` by the first occurrence of each catalogue source in
+`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs::original_sizes`
+using S4 capacities, including shared layouts. Each other table is one
+piece. Preserve the distinction between `K` and a record quotient.
+Merge repeated source terms, keep zero-weight pieces, and move known
+constants to the target. Extend
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::CompiledLeaves::bind`.
+For zero pieces check a zero target. For one derive its value. Neither
+case sends a split. For more than one, send **all** piece values as a
+single vector in first-appearance order. Record that their sum equals
+the adjusted target. Bind before the sparse prologue. Route `P0` to
+the private trace region, `X0` to the record bridge and all partial
+tables and `K` to the hosted auxiliary reduction.
+
+**Hosted sends.** Preserve the sequence in
+`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`.
+Run the sparse prologue of
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`
+with capacity geometry. Absorb the S7 prologue tag without sending a
+value. The loss for the single prologue site is the maximum of one,
+each comparison's record exponent plus seven and
+each sign extension's exponent plus six. At loss one the tag remains
+and there is no nonce. In M block order, draw the
+comparison record point, six bit coordinates and two weights when
+present, then one coefficient per decoder piece, then the sign extension
+record point and six bit coordinates when present. Next draw one gamma
+per auxiliary piece in split order, without an additional grind.
+
+Host both reductions in `spartan.outer`. Count the host coefficients
+once in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).
+After the native outputs and before the other product endpoints, send
+the following vectors once, even when all records are inactive.
+
+- For each sparse member in prologue order send the comparison values
+  `L(b), R(b), R(k), D0, D1, K, z` and the additional sign for signed
+  division, or the decoder values `Wbar(t), D0, D1`. Sign extension has
+  no separate endpoint. These local names and widths come from
+  `crates/binary-jolt-verifier/src/bitz/sparse.rs::EndpointValues`.
+- For the auxiliary member send 128 binary-field partials in increasing
+  low-column index order (computed from report 01 and M1-4). Retain all
+  of them when the auxiliary input is small. These are packed opening
+  claims, distinct from the removed integer sums.
+
+Use the gamma-weighted sum of auxiliary pieces as the degree-two member's
+input. At the host point `t` evaluate each logical span with relative base
+`o` and weights `w_i` as `sum_i w_i eq(t,o+i)`. Mix with the same gammas
+and multiply by the folded partials from
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::bits_at`.
+This extends `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`
+to unaligned spans and the short quotient. Do not apply the clear
+power-of-two alignment test to these spans. Use zero weights outside
+them. Send all resulting equations with their public weights and pad
+terms to [S2, Opening contract](zk-pads-and-residual.md#opening-contract).
+S3's single finalizer draws the joint weights after the binary residual.
+It must authenticate Boolean packing and reject mismatched ranges or
+unused obligations without disclosing any individual summand.
+
+For Xbigint consume the reads and activity correction defined in
+[S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products).
+Keep the public tail `1 - P_B(u)` outside capacity `B` separate from
+inactivity inside the reservation. Use S4's direct digits, required
+mirrors in digit order and padding read in the shared S2 fixture.
+Check that no hidden digit enters a public opening weight, including
+the zero-round case (E1).
+
+**Worked MUL vector.** For the geometry in Performance, `X0` goes
+directly to the terminal. `P1,P2,P3,K` start at auxiliary bit offsets
+`0,2048,2560,2816`. The following counts are computed from that
+geometry and the event rules above. Use this fixed chain in a component
+fixture independently of which chain wins admission.
+
+```text
+column draw[4] -> send roots[P1,P2,P3] -> slot draw[3]
+layers with 7,9,11,13,15 rounds, four children and two selectors each
+send leaves[P0-left,P1-right,P1-left,P2-right,P2-left,P3-right,terminal]
+combine[11] = (left,right,parity) for each pad level, then terminal left,parity
+send splits[9] = P0,P1,P2,P3,Mul.Rs1Value,Mul.Rs2Value,Mul.RdOut,Advice(Mul),K
+no sparse endpoints -> gamma[P1,P2,P3,K] -> hosted auxiliary partials[128]
+```
+
+For a scripted standalone draw stream returning consecutive raw field
+values starting at one, use column values 1 through 4 and slot values
+5 through 7. The layers consume 55 round draws and 10 child selectors.
+The combination uses values 73 through 83 and the gammas use 84 through
+87. These are computed test inputs. The production transcript derives
+the challenges under S7.
 
 #### Planner and admission
 
-Set the ZK Xbigint work budget to **160,000** binary-field multiplication
-equivalents, the estimate discussed in E5. Retain **262,144** for ZK RV64IM
-(computed from source, E5). The owner fixed a minimum of **136,682** for
-Xbigint. This draft reserves the difference for ZK work because that minimum
-leaves no room on Near. The proposed cap does not establish full coverage.
+Use one provisional ZK Xbigint cap of **160,000** binary-field product
+equivalents (estimate, E5 and ruling X04). Retain **262,144** for ZK RV64IM
+without Xbigint (computed from source, E5). Apply the configuration's cap
+even if only M classes have reservations. Freeze the provisional value
+only after the full pricing run below. Require one matching label and
+parameter set for that model in
+[S7, BitZ execution model](zk-formats.md#bitz-execution-model).
 
-E5 measured planner decisions with one terminal column over the clear
-arithmetic geometry. All 85 RV64IM vectors and 132 of 136 Xbigint vectors
-fit. The latter comprise 57 of 57 M-only reservations, 51 of 51 Xbigint-only
-and 24 of 28 mixed vectors. Empty, sparse and full bindings agreed.
-E5 computed the following minima from source and the sweep, including an
-estimated sampler charge but excluding ZK costs and joint placement.
+**Offline replay only.** E5 measured planner selections for a one-column
+terminal on clear arithmetic geometry. E5 computed all the following counts
+from those selections and source, with an estimated sampler charge. All
+85 RV64IM vectors and 132 of 136 Xbigint vectors fit the old budgets. The
+latter comprise 57 of 57 M-only reservations, 51 of 51 Xbigint-only and
+24 of 28 mixed vectors. Empty, sparse and full bindings agreed. Filtering
+the existing frontier gave only 62 feasible cases out of 221. The minima
+below exclude ZK costs and joint placement. Replay each minimum and reject
+one unit below it in an offline selector with the E5 charges.
 
 | Mixed vector | log_N | Minimum work | Excess over 131,072 |
 |---|---:|---:|---:|
@@ -487,36 +739,149 @@ covering the total reserved records. These numbers are fixture inputs.
 - **Tiles** assigns 1,023 to the first eleven M classes and 511 elsewhere,
   with secp256k1 MulMod set to `2^24 - 2^15 - 1`.
 
-For each registration and public capacity vector the verifier must perform
-the following checks.
+**ZK candidate generation.** For each registration, role and capacity
+vector, check the record law first. Derive the complete request, including
+logical spans, sparse checks and defect bound, from the reserved classes.
+With no reservations use the empty case in Commitments and draws. Otherwise
+enumerate tuples `(r_max, X, Y, r, source, closing)`. Here `X,Y` list the
+nonterminal row exponents of the witness and pad blocks respectively.
+Use checked integer arithmetic throughout. Reject overflow and missing
+prices. Never fall back to a clear row.
 
-1. Apply the existing record law and derive the full request, including spans,
-   bit pieces and sparse checks. Choose the transcript domain from capacities.
-   Never key it on live M activity. A ceiling on `log_N` cannot price the
-   different spans at equal sizes.
-2. Enumerate legal row maxima, derive pad widths and price both block chains
-   and the merged column for each candidate. Keep only consistent maxima
-   and a terminal column exponent of zero **before** final pruning. Generate
-   a separate frontier. Filtering the clear table yielded only 62 feasible
-   cases out of 221 (E5, measured). Derive auxiliary limits and rates from
-   the full ZK geometry, including small rows where pad storage exceeds the
-   logical witness size. Keep the source row exponent limit of 12 (E5).
-3. Extend `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`.
-   Charge the front end, residual, batching, all forests and parity checks,
-   transcript permutations, sampler replay and late checks. Check auxiliary
-   symbol and closing limits, private opening feasibility, grinding bounds
-   and joint placement separately. Compare scaled work to the scaled cap
-   before rounding. Use the existing score order on feasible candidates,
-   breaking remaining ties lexicographically by witness then pad row chains.
-   Reject if none fits. During verification meter actual prime replay from
-   the budget remaining after fixed charges, as in
-   `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new`.
-4. Give the ZK execution model its own identity. Bind the terminal rule,
-   geometry, work weights, budget and frontier version through S7. Include
-   the model and full public request in schedule and continuation cache keys.
-   Reject mismatches. The clear model in
-   `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::check_execution_model`
-   rejects changed budgets. Keep its frontier and cache entries separate.
+1. Try every `r_max` from one through
+   `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::r_log_cap_for`
+   at `n`. Do not truncate at `n`. Recompute `b` and the pad rectangle.
+   Start with exponents `n` and `ceil(log2 L) + ceil(log2(b+136))`.
+2. At exponent `t` either stop or choose an integer
+   `8 <= s <= min(r_max,t-1)`, append it to that block's list and continue
+   at `t-s+7`. The first pad split must also have `s >= ceil(log2 L)`.
+   This extends `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level::continuation`.
+   If the two stops are `t_X,t_Y`, set
+   `r = ceil(log2(2^t_X + 2^t_Y))`. Keep exactly one terminal column
+   and require `max(X concatenated with Y and [r]) = r_max`.
+   Apply these constraints before pruning. A generated frontier must
+   reproduce exhaustive selection including ties.
+3. Use the fixed-prime test, interval order and projection price of
+   `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`.
+   Extend its site list with the residual and power batch. For each site
+   use the loss and support above. Sum `2^g` per site, retaining the
+   source's unit charge for empty outer initialization. Evaluate at the
+   fixed prime or take the exact arithmetic mean over **all integers**
+   in the candidate interval. Add `2^g` for positive projection difficulty.
+   Call this total `G`. For sampled sources minimize `G`, keeping the first
+   interval on ties. Extend
+   `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::admissible`
+   to check all sites at the fixed modulus or lower interval endpoint,
+   including the reduced support. Reject a choice that exceeds a grind limit.
+4. Run S2's counting pass with this geometry, including bridge products
+   and shared events. Require S3's checked offsets and smallest supported
+   private fit. For the auxiliary input start at `ceil(log2(128P+r))`
+   and pad to the first feasible sampled capacity exponent `a`, even
+   when `a > n`. For each trial capacity permit rate exponents from one
+   through `clamp(27-a,4,8)`. Require actual initial auxiliary symbol bytes
+   `Z <= 2^30`, including expansion. These limits follow
+   `crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate` and
+   `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT`
+   (computed from source, E5). Intersect them with S3's private catalogue.
+   Require S3's deterministic schedule and joint closing price, including
+   the trace, auxiliary input and every other source for this role.
+   Check peak memory, closing bytes, work, root spacing and grinding
+   against the registered bounds in
+   [S7, Policy and certification](zk-formats.md#policy-and-certification).
+   A missing bound or a private level that queries every leaf disqualifies
+   the schedule. The clear standalone closing estimate cannot qualify it.
+
+**Scaled work.** The following proposed charges are model estimates.
+Use the weights from E5 and the level and batch counts from
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::counts` and
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::batch_counts`.
+Accumulate binary products `H_p`, prime products `Q_p`, exponentiations
+`A_p` and transcript permutations `J`. Count a shared operation once.
+For each nonterminal split put `N = 2^s`. Set `u = N` at the first
+split of **each** block and `u = N/128` thereafter.
+
+| Contribution | Add to H_p | Add to Q_p | Add to A_p |
+|---|---:|---:|---:|
+| Each split, including its right forest and parity | `3N + 3*128 + 3 + 2(N-u)` | `u` | `u + [first in block]` |
+| Merged column, including target, quotient base and squarings | `3(R+r) + 2 + (r-1)` | `R` | `R+2` |
+| GKR for both blocks | `5 sum_j(c+v+2j) + 6(d/2)` | 0 | 0 |
+| Integer front end | 0 | request's `fq_multiplications` | 0 |
+| Residual folds, indicator tree, weighted triples, two endpoints and public product | 0 | `2*4 + 15 + E + 2(E+1) + 1` | 0 |
+| Affine batch, including constants | 0 | `5(L+1)` | 0 |
+| Splits, sparse checks and auxiliary host | `S + T_l + T_e + (D+1) + 2a + 128` | 0 | 0 |
+
+Sum layers over `0 <= j < d/2`. Here `S` counts split values actually
+sent, `T_l` is the late coefficient count from
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::elements`
+(zero without a late batch), and `T_e` counts sparse endpoints.
+Charge one gamma product per auxiliary piece and two products per
+active auxiliary host round, one round per variable of the padded
+bit table. Price shared rounds at their BitZ member degree even when
+another member fixes the wire width.
+Use the capacity-based request from
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::fixed_costs`.
+
+For `J` replay S7's schedule and count each verifier permutation triggered
+by a BitZ event, including each shared tick once. Use the maximum count
+over legal post-selection window consumption for a single submitted
+branch. Include nonce checks at positive sites. Exclude sampler replay and S3
+commitment and opening events. Use the integral sampler estimate `U_s`
+from `crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge`,
+zero for a fixed prime. Charge S2's common binary residual and S3's
+commitments and closing separately against the whole-proof limits.
+Include those bytes once in the score.
+
+```text
+W = 25 H_p + 41 Q_p + 375 A_p + 765 J + 25 U_s
+require W <= 25 cap
+work = ceil(W/25)
+```
+
+Meter actual replay against `cap - (work - U_s)` as in
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new`.
+Let `B` be the scheduled proof bytes for this instance from S7, counting
+each shared vector once and replacing the joint closing by S3's exact
+expected byte price. Compare rational prices without rounding. Extend
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` and
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::cost` as follows.
+
+```text
+score = B                                                for Xbigint
+      = B + floor(work/64) + 512(D+1) + floor(Z/65536)   otherwise
+key = (score, B, work, G, Z, D+1, len(X), X, len(Y), Y, r, r_max,
+       source ordinal, S3 schedule rank)
+```
+
+Select the lexicographically least key, comparing row lists from the
+first split. Use ordinal zero for fixed and one-based interval order
+for sampled sources. Require S3 to supply a unique rank for its closing
+choice. Reject if no tuple qualifies. Bind the terminal rule, pricing,
+budget and frontier version to the ZK execution model. Key schedule
+and continuation caches by the entire request, role, model and catalogue.
+Reject mismatches and keep the clear frontier separate, as required by
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::check_execution_model`.
+
+**Independent selector vectors (c).** Use the worked MUL geometry under the
+Xbigint model with only M reserved. Restrict this component test to two
+pad chains and no witness splits. Stub the external prices with test
+inputs `a=17`, `J=100`, front-end charge 100 prime products and equal
+legal symbol costs. Give the first chain one fewer scheduled byte than
+the second. Both have `r=r_max=9`. The table gives computed expectations
+from the formulas above before adding the synthetic sampler estimate.
+
+| Y | P | c | H_p | Q_p | A_p | W without sampler |
+|---|---:|---:|---:|---:|---:|---:|
+| 9,9,8 | 22 | 4 | 8,578 | 1,314 | 1,033 | 732,199 |
+| 8,9,9 | 42 | 5 | 9,111 | 1,060 | 779 | 639,860 |
+
+- Inject `U_s=130712` for both. The first wins at the provisional cap.
+  One unit below, only the second fits.
+- Inject `U_s=134405` instead. Only the second fits at the cap. One unit
+  below, reject both for work. With identical score prefixes through
+  `len(Y)` in a comparator test, the second wins by row order.
+- Remove the closing price from the winning singleton. Reject it for
+  missing coverage before scoring. Run the full sweep with real prices
+  and no injected inputs before publishing any frontier.
 
 #### P4 theorem required for release
 
@@ -533,21 +898,45 @@ protocol, including adaptively chosen statements and all flat chunks.
   the same committed bits. In particular, for `Delta = T - k q - lift(u_*)`
   establish both congruences modulo `M` and modulo two, the strict bound
   `abs(Delta) < R q < 2^128 < 2M` and exact integer equality. Include the
-  one-level case, Boolean range of `k` and all pad terms in the row bound.
+  single-level witness with mandatory pad partials, the Boolean range of
+  `k` and all pad terms in the row bound. Check the synthetic quotient-only
+  and zero-round cases separately.
 - **Hiding.** A simulator given only the public statement and shape must
   reproduce the joint non-interactive view within the allocated error.
   Include the trace and auxiliary roots, prime selection and retries,
   residual endpoints, nonces, shared ticks and openings. The sum of all
   component errors for the proof must be at most `2^-128`.
 
-For a fixed independent prime, write `B = 2^(b+128)` and `h = B mod q`.
-The proposed single-pad distance is `h(q-h)/(qB) <= q/(4B)` (report 10,
-P4, per the security review, unverified). The looser estimate
-`L q/B < L 2^-128` per chunk gives only `N L 2^-128` for `N` chunks
-of equal shape by addition. This upper bound exceeds the whole-proof target.
-P4 must justify conditioning on the commitment transcript and
-compose the actual bound over all pads and chunks. A successful simulator
-test alone cannot certify a row.
+**Inputs to P6.** The pending overview S1 (`zk-overview.md`, P6) defines the
+public view, oracle access and query budgets, number of proofs and chunks,
+permitted retries and the combined bound for each supported horizon.
+Supply the public capacities, ordered event counts, draw supports, sampler
+and search limits, abort probabilities, simulation query cost and the
+following statistical contributions for each active BitZ instance.
+An absent instance contributes zero.
+
+For a fixed independent prime put `B = 2^(b+136)` and `h = B mod q`.
+The proposed single-pad total variation distance is
+`h(q-h)/(qB) <= q/(4B) < 2^-138` (report 10, P4,
+per the security review, unverified, with the width from report 11,
+unverified, P6). Charge at most `L 2^-138` per instance by addition.
+P4 must justify replacing the pads
+given the commitment prefix, the transcript-selected prime and earlier
+masked messages, including the free cells and their nonzero multipliers.
+A fixed independent prime alone does not establish this step.
+
+The prime events consume `C = 2m + 4E + n + 4` post-selection scalars
+(computed from the event table). Conditional on successful independent
+uniform windows, the proposed rejection rule contributes zero reduction
+bias and zero probability of a vanishing cover. Budget at most
+`C 2^-256` for window exhaustion from the two attempts per scalar.
+These estimates adapt report 11, unverified, for P6. Sum
+`L_i 2^-138 + C_i 2^-256` over all active invocations `i` in the horizon.
+Account separately for the S7 fresh nonce, least-nonce search, prime
+replay, discarded branches and adaptive transcript simulation. Pass the
+auxiliary schedule and observation counts to S3 for its commitment and
+opening terms. Count shared terms once. Require S1's versioned combined
+bound before enabling the horizon. A simulator test cannot certify it.
 
 Adapt the integer-pad and quotient statements from the earlier ZK spec's
 BitZ section, the book's *Integer query* and *Parity CRT* arguments,
@@ -576,23 +965,27 @@ of a transcript-selected prime and a binary WHIR opening.
 
 ### Open points
 
-- **Whole-proof hiding.** Obtain a reviewed adaptive bound for the chosen
-  pad width, free cells, rejection draws and openings at the largest admitted
-  chunk count. If the bound exceeds the allocation, quantify the extra
-  randomness and work needed and revise the construction before certification.
-- **Reduction and pricing.** Validate the proposed free-cell residual and
-  two-block reduction against a direct evaluator and complete P4 review.
-  Generate and independently replay the priced frontier, including auxiliary
-  closing, shared ticks and the extra product-tree depth. Rerun E5 with full
-  ZK costs to determine coverage under the proposed budget.
-- **Placement and encoding.** S3 must supply the authenticated bit packing,
-  small auxiliary hiding schedules, numeric space limits and exceptional
-  sheet expansion rule. S7 must assign the model and transcript identifiers,
-  bound the rejection sampler and publish the byte fixtures. Cross-check
-  the resulting layouts and challenge traces on the route matrix.
-- **Measured costs.** Reconcile the final binary pad and intermediate counts
-  with S2, then run the paired benchmarks. Report separate charges for the
-  added auxiliary root, the joint opening and the actual verifier work.
+- **Adaptive hiding and soundness.** Complete P4 against the direct
+  arithmetic evaluator and have reviewers check the free cells, power
+  batch and two-block reduction. S1 must supply the P6 game, budgets and
+  combined error certificate. Reject any horizon without coverage.
+- **S3 acceptance pending.** The commitment spec S3 (`zk-whir.md`,
+  pending) must publish the checked offset function, packing bridge,
+  private fraction limit, expansion exceptions, sampled auxiliary rows,
+  closing prices, resource bounds and schedule rank. Verify its P9 leaf
+  rule and P6 protection for sample answers. Keep the linked
+  route, transcript, planner and opening criteria pending until independent
+  encoders and verifiers agree on seeded bytes, offsets, challenges,
+  equal lengths at fixed draws and queries, and rejection of malformed
+  ranges and all-leaf private queries.
+- **Production pricing.** After S3 supplies those inputs and S7 publishes
+  the candidate event fixtures, regenerate the full frontier. Compare
+  independent winners, charges and first rejection reasons at the cap
+  and one unit below for every E5 vector and each enabled role. Use that
+  sweep to finalize the provisional cap before S7 allocates the model.
+- **Measured costs.** Reconcile the counts with S2's event inventory
+  and run the paired benchmarks. Report the auxiliary commitment, joint
+  opening and measured verifier work separately.
 
 ## Documentation
 
@@ -624,7 +1017,8 @@ admission closed until the proof, costs and format bindings pass review.
   *Zero-knowledge opening of linear constraints* (report 08).
 - Design evidence from 2026-12-22 includes the ZK plan §§2, 4, 8 and 11–12, the
   owner's decisions, reports 01 (stages), 02 (commitments), 09 (engineering)
-  and 10 (security), and the earlier ZK spec at `610bf53708`.
+  10 (security, unverified), 11 (hiding error, unverified), the R1 rulings
+  and the earlier ZK spec at `610bf53708`.
 - Experiment identifiers refer to E1 (intermediates), E2 and E2b (placement),
   E3 (event order), E4 (downstream scheme), E5 (planner), E6 (affine fold),
   M1-4 (wire census) and M2-0 (clear baseline).
