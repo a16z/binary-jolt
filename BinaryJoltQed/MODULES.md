@@ -1594,6 +1594,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean) | One path per head: Rust's count of the scoped degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak.lean) | The Keccak descriptor follows the Keccak records | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/CornerTable.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/CornerTable.lean) | The Keccak descriptor reads the committed table of its corner | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/Flags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/Flags.lean) | The flags of a Keccak row from the link's checks | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean) | Idle rows of a Keccak table add nothing to the increment check | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/Residual.lean) | The port reduction checks the increment residual of a Keccak corner | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |

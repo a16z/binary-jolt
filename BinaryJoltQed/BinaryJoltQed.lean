@@ -1600,6 +1600,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.HeadPaths
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.CornerTable
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Flags
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.IdleRows
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
