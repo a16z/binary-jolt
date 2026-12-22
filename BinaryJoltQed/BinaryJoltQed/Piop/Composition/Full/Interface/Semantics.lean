@@ -28,7 +28,8 @@ open Schedule (Addon)
 * `Identities s i d` is what the add-on's checks establish about the committed data `d`.
 * `identities_of_disabled` says that a disabled add-on demands nothing.
 * `replay` is the add-on's main obligation. Suppose its flag is on. Then the core identities
-  and its identities make its steps valid on the run that the data encodes.
+  and its identities make its steps valid on the run that the data encodes. Validity is read at
+  the semantic instance of the statement `i` and the data `d`.
 
 The add-on cannot shrink what it owns: `AddonStepValid` reads ownership from `stepOwner`. The
 meaning reads only the host's objects, not its verifier.
@@ -43,7 +44,7 @@ structure ExtensionSemantics (H : HostObjects) where
   /-- **Replay.** With the flag on, the core identities and the add-on's identities make the
   add-on's steps valid on the decoded run. -/
   replay : ∀ s, addon.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
-    Identities s i d → AddonStepValid H.sup addon i (H.decodeRun s i d)
+    Identities s i d → AddonStepValid H.sup addon (H.semantic s i d) (H.decodeRun s i d)
 
 namespace ExtensionSemantics
 

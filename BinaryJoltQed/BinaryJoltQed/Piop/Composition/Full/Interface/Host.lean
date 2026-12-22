@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
@@ -21,11 +22,22 @@ part of the development supplies it. The laws tie the fields together: the verif
 depend on the prover's route, the ledger prices every challenge, an honest transcript always
 continues, and the core turns valid add-on steps into the full relation.
 
+## The public statement and the semantic instance
+
+The verifier reads the public statement, `PublicStatement s`, which holds no committed table. A
+committed key's table is the input oracle's data, and the committed data of the host contains it
+(`HostObjects.inputData`). The relation reads the instance that the two make,
+`semanticInstance`. So a field that only the verifier reads takes the statement. A field about
+the relation takes the statement with the committed data, or the pair `FullInput s` of the
+statement and the input oracle's data, and reads the semantic instance.
+
 ## Main definitions
 
 * `HostPosition`: the places of the verifier where add-ons read host values.
 * `ExchangePosition`: the places where add-ons run exchanges of their own.
+* `FullInput`: the public statement with the input oracle's data, the input of the relation.
 * `HostObjects`: the objects of the whole verifier that add-on slots read.
+* `HostObjects.semantic`: the semantic instance of a statement and committed data.
 * `Host`: those objects with the verifier, its ledger and its honest run.
 * `Host.error`: the error of each challenge of the verifier, read from the ledger.
 * `Host.Block`: a soundness block of the verifier after the commitments.
@@ -36,7 +48,9 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction
-open Spec.Full.Epoch1 (Shape Supplement HaltingRun)
+open BinaryJoltQed.Bytecode (Configuration)
+open Spec.Full.Epoch1 (Shape RecordTyping)
+open BinaryJoltQed.Full (fullSet)
 open Schedule (Addon)
 open Verifier.Transcript (F128)
 open Integer.Bridge (wordBits)
@@ -71,12 +85,18 @@ inductive ExchangePosition
   | beforeBytecode
   deriving DecidableEq, Repr
 
+/-- **The input of the full relation at shape `s`.** It is the public statement with the input
+oracle's data, which holds a committed key's table. The relation `FullRelation` reads this pair
+through `semanticInstance`. The verifier sees only the statement and oracle access to the data.
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
+abbrev FullInput (s : Shape) : Type := PublicStatement s × (programBundle s).Data
+
 /-- **The objects of the whole verifier that every add-on reads.** The full relation, the
 commitment phase and the core packages supply them. Add-on slots read only these fields.
 
 Read the fields in three groups.
-* The relation: the supplement `sup`, the oracles `Bundle`, the honest commitment `commit` and
-  the prover's `Route`.
+* The relation: the record typing `typing`, the oracles `Bundle` with the input oracle's data
+  `inputData` inside them, the honest commitment `commit` and the prover's `Route`.
 * The values threaded through the verifier: `Transcript`, `start` and `Draws`.
 * What the core certifies and reads: `CoreIdentities`, `decodeRun`, `table` and the typed values
   that add-ons hand to the host.
@@ -85,44 +105,63 @@ The verifier itself is not here. A host built from a schedule of stages reads th
 so the slots must not read the verifier. `Host` adds the verifier fields.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 structure HostObjects where
-  /-- The record typing and committed tables of the full relation. The full relation supplies
-  it. -/
-  sup : Supplement
-  /-- The committed oracles of a shape. The commitment phase supplies them. -/
+  /-- The record typing of the full relation. The full relation supplies it. Its committed tables
+  are the committed bit tables, `Program.committedSupplement typing`. -/
+  typing : (configuration : Configuration) → RecordTyping (fullSet configuration)
+  /-- The committed oracles of a shape, the input oracle among them. The commitment phase
+  supplies them. -/
   Bundle : Shape → OracleBundle
-  /-- The honest commitment of an instance and witness. The commitment phase supplies it. -/
-  commit : (s : Shape) → FullInstance sup s → Spec.Full.Epoch1.Witness s → (Bundle s).Data
+  /-- The input oracle's data inside the committed data. With the statement it gives the
+  semantic instance. -/
+  inputData : (s : Shape) → (Bundle s).Data → (programBundle s).Data
+  /-- The honest commitment of a relation input and witness. The commitment phase supplies it. -/
+  commit : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → (Bundle s).Data
+  /-- **The honest commitment keeps the input oracle.** Its input oracle data is that of the
+  relation input. The prover cannot swap the committed table. -/
+  commit_inputData : ∀ s x w, inputData s (commit s x w) = x.2
   /-- The prover's choices that the verifier does not see, such as hints. The spine supplies
   them. -/
   Route : Shape → Type
   /-- The route that the soundness statements fix. -/
   defaultRoute : (s : Shape) → Route s
   /-- The route of the honest prover. -/
-  honestRoute : (s : Shape) → FullInstance sup s → Spec.Full.Epoch1.Witness s → Route s
+  honestRoute : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → Route s
   /-- The public transcript so far. The host's later draws are functions of it. The spine
   supplies it. -/
   Transcript : Shape → Type
   /-- The transcript after the commitments. -/
-  start : (s : Shape) → FullInstance sup s → Transcript s
+  start : (s : Shape) → PublicStatement s → Transcript s
   /-- The challenges and prover values that the host exposes to add-ons at a position. Examples
   are the front's outputs and the outer point. The spine supplies them. -/
   Draws : Shape → HostPosition → Type
   /-- The identities that the core of the verifier certifies. The core package supplies them. -/
-  CoreIdentities : (s : Shape) → FullInstance sup s → (Bundle s).Data → Prop
+  CoreIdentities : (s : Shape) → PublicStatement s → (Bundle s).Data → Prop
   /-- The program and run that the committed data encodes. The core package supplies it. -/
-  decodeRun : (s : Shape) → FullInstance sup s → (Bundle s).Data → RunView s
-  /-- **The core closes the relation.** When the core identities hold and every enabled add-on's
-  steps are valid on the decoded run, the instance has a witness. The core package proves it. -/
+  decodeRun : (s : Shape) → PublicStatement s → (Bundle s).Data → RunView s
+  /-- The witness that the committed data encodes: the step count and the advice bytes. The
+  extractor returns it. The core package supplies it. -/
+  decodeWitness : (s : Shape) → PublicStatement s → (Bundle s).Data → Spec.Full.Epoch1.Witness s
+  /-- The decoded run has the decoded step count. -/
+  decodeRun_length : ∀ s i d, (decodeRun s i d).length = (decodeWitness s i d).1
+  /-- **The core closes the relation with the decoded witness.** Take a statement `i` and
+  committed data `d`. Suppose the core identities hold and every enabled add-on's steps are valid
+  on the decoded run. Then the decoded witness is a halting run of the semantic instance, at the
+  typing `typing`. So it witnesses `FullRelation` at `i` and the input oracle's data in `d`.
+  Naming the witness ties extraction to the decoded length and advice. The core package proves
+  it. -/
   extracts : ∀ s i d, CoreIdentities s i d →
-    (∀ a : Addon, a.enabled s.configuration = true → AddonStepValid sup a i (decodeRun s i d)) →
-    ∃ w, HaltingRun sup i w
+    (∀ a : Addon, a.enabled s.configuration = true →
+      AddonStepValid (Program.committedSupplement typing) a
+        (semanticInstance i (inputData s d)) (decodeRun s i d)) →
+    Program.CommittedHaltingRun typing (semanticInstance i (inputData s d)) (decodeWitness s i d)
   /-- The admitted descriptor of an instance, for the table view. The admission package supplies
   it. -/
-  admitted : (s : Shape) → FullInstance sup s → Verifier.Admitted
+  admitted : (s : Shape) → PublicStatement s → Verifier.Admitted
   /-- The descriptor's trace exponent is the shape's. -/
   admitted_logT : ∀ s i, (admitted s i).logT = s.core.logT
   /-- The committed table that `reduce.cycles` reads. The commitment phase supplies it. -/
-  table : (s : Shape) → (i : FullInstance sup s) → Reduce.Cycles.TableView (admitted s i) (Bundle s)
+  table : (s : Shape) → (i : PublicStatement s) →
+    Reduce.Cycles.TableView (admitted s i) (Bundle s)
   /-- The lane pair and slot multipliers that the add-on closing the gather draws. -/
   ClosingDraw : Shape → Type
   /-- A post-cycle value that the host reads from an add-on, such as a product count, a column
@@ -138,11 +177,11 @@ structure HostObjects where
   coverage package supplies it.
   `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
   (`check_port_advice_coverage`) -/
-  coverageTerm : (s : Shape) → FullInstance sup s → (Bundle s).Data → Addon →
+  coverageTerm : (s : Shape) → PublicStatement s → (Bundle s).Data → Addon →
     (Fin s.core.logT → F128) → F128
   /-- The honest commitment holds an add-on's records in the placement the shape declares. The
   placement package supplies it. -/
-  EncodesRecords : (s : Shape) → FullInstance sup s → Spec.Full.Epoch1.Witness s → Addon → Prop
+  EncodesRecords : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → Addon → Prop
 
 /-- **The objects and the verifier of the whole verifier.** The full verifier supplies one value
 of this structure.
@@ -158,7 +197,7 @@ structure Host extends HostObjects where
   /-- Every challenge of the wire is a uniform draw. -/
   wireUniform : ∀ s, Choreo.HasUniformChallenges (wire s)
   /-- The verifier after the commitments, on route `r`. The spine supplies it. -/
-  remaining : (s : Shape) → Route s → FullInstance sup s →
+  remaining : (s : Shape) → Route s → PublicStatement s →
     Choreo .oracle (.base (Bundle s)) .empty Unit Unit Unit (wire s)
   /-- **The route changes no public step.** Every route gives the same challenges, checks and
   outputs. Only the prover's messages differ. -/
@@ -172,13 +211,14 @@ structure Host extends HostObjects where
   slotEvents : Shape → ExchangePosition → List Ledger.Full.Event
   /-- The reserved rows sit inside the ledger. -/
   slotEvents_infix : ∀ s p, slotEvents s p <:+: schedule s
-  /-- **One honest step of the host.** From transcript `t` at position `p`, the honest run can
-  expose `v` and continue with transcript `t'`. -/
-  HonestView : (s : Shape) → FullInstance sup s → Spec.Full.Epoch1.Witness s →
+  /-- **One honest step of the host.** On the relation input `x` and witness `w`, from transcript
+  `t` at position `p`, the honest run can expose `v` and continue with transcript `t'`. -/
+  HonestView : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s →
     (p : HostPosition) → Transcript s → Draws s p → Transcript s → Prop
-  /-- **An honest transcript always continues.** On a true statement every transcript has an
-  honest next view. -/
-  honestView_exists : ∀ s i w, HaltingRun sup i w → ∀ p t, ∃ v t', HonestView s i w p t v t'
+  /-- **An honest transcript always continues.** When `w` witnesses the relation at `x`, every
+  transcript has an honest next view. -/
+  honestView_exists : ∀ s x w, Program.CommittedHaltingRun typing (semanticInstance x.1 x.2) w →
+    ∀ p t, ∃ v t', HonestView s x w p t v t'
 
 attribute [instance] Host.wireUniform
 
@@ -186,8 +226,25 @@ namespace HostObjects
 
 variable (H : HostObjects)
 
-/-- The public input of a shape. -/
-abbrev Instance (s : Shape) : Type := FullInstance H.sup s
+/-- The supplement of the relation: the host's typing at the committed bit tables. -/
+abbrev sup : Spec.Full.Epoch1.Supplement := Program.committedSupplement H.typing
+
+/-- The input of the verifier at a shape: the public statement. -/
+abbrev Instance (_H : HostObjects) (s : Shape) : Type := PublicStatement s
+
+/-- The input of the relation at a shape: the statement and the input oracle's data. -/
+abbrev Input (_H : HostObjects) (s : Shape) : Type := FullInput s
+
+/-- **The semantic instance of a statement and committed data.** It puts the input oracle's data
+of `d` into the statement `i`. Add-on step validity and the relation read this instance. -/
+abbrev semantic (s : Shape) (i : PublicStatement s) (d : (H.Bundle s).Data) :
+    FullInstance H.sup s :=
+  semanticInstance i (H.inputData s d)
+
+/-- **The relation of the host.** The witness `w` is a halting run of the semantic instance of
+`x`, at the host's typing. This is `FullRelation H.typing s x w`. -/
+abbrev Holds (s : Shape) (x : FullInput s) (w : Spec.Full.Epoch1.Witness s) : Prop :=
+  Program.CommittedHaltingRun H.typing (semanticInstance x.1 x.2) w
 
 /-- The witness of a shape. -/
 abbrev Witness (_H : HostObjects) (s : Shape) : Type := Spec.Full.Epoch1.Witness s
@@ -209,10 +266,10 @@ abbrev Block (s : Shape) : Type :=
 
 /-- **An honest transcript never stops.** No true statement has a transcript without an honest
 next view. An empty `HonestView` would make every honest obligation vacuous. -/
-theorem not_forall_not_honestView {s : Shape} {i : H.Instance s} {w : H.Witness s}
-    (hw : HaltingRun H.sup i w) (p : HostPosition) (t : H.Transcript s) :
-    ¬ ∀ v t', ¬ H.HonestView s i w p t v t' := fun h =>
-  let ⟨v, t', hv⟩ := H.honestView_exists s i w hw p t
+theorem not_forall_not_honestView {s : Shape} {x : H.Input s} {w : H.Witness s}
+    (hw : H.Holds s x w) (p : HostPosition) (t : H.Transcript s) :
+    ¬ ∀ v t', ¬ H.HonestView s x w p t v t' := fun h =>
+  let ⟨v, t', hv⟩ := H.honestView_exists s x w hw p t
   h v t' hv
 
 end Host

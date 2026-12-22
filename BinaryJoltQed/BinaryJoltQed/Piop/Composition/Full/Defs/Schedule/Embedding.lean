@@ -179,7 +179,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Host
 
 open Schedule
 open Spec.Full.Epoch1 (Shape shapeOf)
-open BinaryJoltQed.Full (BaseConfiguration)
+open BinaryJoltQed.Full (BaseConfiguration fullSet)
 open BinaryJoltQed.Piop.Composition.Epoch1
 open BinaryJoltQed.Piop.Composition.Epoch1.Commitment (Bundle)
 
@@ -207,11 +207,11 @@ theorem scheduled_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier
     (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core) (hσ : σ = Unit)
     (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
-      fun i => (r, ofEpoch1Map (H.sup.oracle core.configuration) admitted i))
+      fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (plainHost core π ρ)) :
     HEq (fun i => (H.scheduled σ facts batches ext priced routeFree).remaining
         (shapeOf core placement plan) r
-        (ofEpoch1Map (H.sup.oracle core.configuration) admitted i))
+        (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
   fullRemaining_routed_ofEpoch1 base _ admitted _ π ρ hB hσ r _ pull _
 
@@ -223,11 +223,11 @@ theorem scheduled_remaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : Unreser
     (hB : H.Bundle (shapeOf core placement plan) = Bundle core)
     (hσ : σ = Unreserved.OuterResult core) (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
-      fun i => (r, ofEpoch1Map (H.sup.oracle core.configuration) admitted i))
+      fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (Unreserved.host off ρ)) :
     HEq (fun i => (H.scheduled σ facts batches ext priced routeFree).remaining
         (shapeOf core placement plan) r
-        (ofEpoch1Map (H.sup.oracle core.configuration) admitted i))
+        (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
   fullRemaining_routed_ofEpoch1_unreserved base _ admitted _ π ρ off hB hσ r _ pull _
 

@@ -268,7 +268,8 @@ is a run of the relation, with the extracted witness:
   instance's window, and at each state the decoded program lists the source's instruction.
 
 Read `decodeRun` as `HostObjects.decodeRun s` of the full verifier, with `committedBundle s` as
-the host's committed oracles. Add-ons read the decoded run. This premise makes it the run of the
+the host's committed oracles. The host's field takes the statement and reads `decodeRun` at
+`HostObjects.semantic`. Add-ons read the decoded run. This premise makes it the run of the
 extracted witness, so their claims about it are claims about the relation's run. A length alone
 would not do: other states or other fetched words keep the length. -/
 def DecodeRunAgrees {typing : ∀ configuration, RecordTyping (fullSet configuration)} {s : Shape}

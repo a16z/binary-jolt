@@ -79,11 +79,12 @@ Each host view is indexed by the transcript that the earlier exchanges produced.
 point and the terminal values of its tensor claim come from the same execution.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
-    (i : H.Instance s) (w : H.Witness s) : Prop :=
+    (x : H.Input s) (w : H.Witness s) : Prop :=
+  let i := x.1
   let c := ext.contents
-  let d := H.commit s i w
-  let r := H.honestRoute s i w
-  let V := H.HonestView s i w
+  let d := H.commit s x w
+  let r := H.honestRoute s x w
+  let V := H.HonestView s x w
   ext.semantics.Identities s i d ∧
   ∀ v₀ t₀, V .beforeOuter (H.start s i) v₀ t₀ →
   (c.beforeOuter s i t₀ v₀).Completes d r fun early =>
@@ -144,13 +145,13 @@ structure ExtensionProof (H : Host) (ext : ExtensionSlots H.toHostObjects) (supp
     ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
       fun i d => premise s i d → ext.semantics.Identities s i d
   /-- An honest witness passes the add-on's part of one honest run. -/
-  honest : ∀ s, SupportedShape support s → ∀ i w, Spec.Full.Epoch1.HaltingRun H.sup i w →
-    HonestAddonPasses H ext s i w
+  honest : ∀ s, SupportedShape support s → ∀ x w, H.Holds s x w →
+    HonestAddonPasses H ext s x w
   /-- The ledger prices the add-on's exchanges and holds its rows. -/
   prices : ∀ s, SupportedShape support s → AddonPricesMatch H ext.contents s
   /-- The honest commitment holds the add-on's records. -/
-  encodes : ∀ s, SupportedShape support s → ∀ i w, Spec.Full.Epoch1.HaltingRun H.sup i w →
-    H.EncodesRecords s i w ext.semantics.addon
+  encodes : ∀ s, SupportedShape support s → ∀ x w, H.Holds s x w →
+    H.EncodesRecords s x w ext.semantics.addon
   /-- **Source agreement.** With true native openings, every provider's source values are its
   source tables at the common points. Rust leaves this to each provider.
   `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/

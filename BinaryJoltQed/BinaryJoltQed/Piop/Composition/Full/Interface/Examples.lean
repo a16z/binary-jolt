@@ -33,7 +33,7 @@ This file shows the interface on two small cases.
 * `chain_of_premisesFollow`: the add-ons' blocks extend a chain of core blocks.
 * `certify_all`: one certificate covers the core claims and every add-on's identities.
 * `extracts_of_identities`: the core identities and the identities of a list that covers every
-  enabled add-on give a witness.
+  enabled add-on make the decoded witness a witness of the relation.
 -/
 
 noncomputable section
@@ -58,7 +58,8 @@ replay from identities that its checks can test. -/
 def directSemantics (a : Addon) : ExtensionSemantics H where
   addon := a
   Identities s i d :=
-    a.enabled s.configuration = true → AddonStepValid H.sup a i (H.decodeRun s i d)
+    a.enabled s.configuration = true →
+      AddonStepValid H.sup a (H.semantic s i d) (H.decodeRun s i d)
   identities_of_disabled _ _ _ off on := absurd (off.symm.trans on) Bool.false_ne_true
   replay _ on _ _ _ h := h on
 
@@ -125,9 +126,9 @@ theorem emptyContents_prices (s : Shape) : AddonPricesMatch H (emptyContents H.t
 
 /-- **The add-on that adds nothing passes on an honest run** when its identities hold on the
 honest commitment. Every exchange is empty and every list is empty. -/
-theorem honestAddonPasses_emptySlots (a : Addon) (s : Shape) (i : H.Instance s)
-    (w : H.Witness s) (h : (directSemantics H.toHostObjects a).Identities s i (H.commit s i w)) :
-    HonestAddonPasses H (emptySlots H.toHostObjects a) s i w := by
+theorem honestAddonPasses_emptySlots (a : Addon) (s : Shape) (x : H.Input s)
+    (w : H.Witness s) (h : (directSemantics H.toHostObjects a).Identities s x.1 (H.commit s x w)) :
+    HonestAddonPasses H (emptySlots H.toHostObjects a) s x w := by
   refine ⟨h, ?_⟩
   -- Rewriting `s.core.logT` to `s.logT` would change the type of the providers, so `simp` could
   -- no longer empty their list.
@@ -207,13 +208,15 @@ theorem combinedAdviceCount_of_disabled (exts : List (ExtensionSlots H))
   exact (e.disabled_empty s (off e he)).adviceCount i d r
 
 /-- **The add-ons close the relation.** Take a list of add-ons that covers every add-on enabled at
-`s`. When the core identities and every listed add-on's identities hold, the instance has a
-witness. Each add-on's replay gives its steps, and the host's `extracts` law does the rest. -/
+`s`. When the core identities and every listed add-on's identities hold on the statement `i`
+and the data `d`, the decoded witness witnesses the relation. Its input is `i` with the input
+oracle's data of `d`. Each add-on's replay gives its steps, and the host's `extracts` law does
+the rest. -/
 theorem extracts_of_identities (l : List (ExtensionSlots H)) (i : H.Instance s)
     (d : (H.Bundle s).Data)
     (covers : ∀ a : Addon, a.enabled s.configuration = true → ∃ e ∈ l, e.semantics.addon = a)
     (core : H.CoreIdentities s i d) (ids : ∀ e ∈ l, e.semantics.Identities s i d) :
-    ∃ w, HaltingRun H.sup i w :=
+    H.Holds s (i, H.inputData s d) (H.decodeWitness s i d) :=
   H.extracts s i d core fun a on => by
     obtain ⟨e, he, rfl⟩ := covers a on
     exact e.semantics.replay s on i d core (ids e he)
