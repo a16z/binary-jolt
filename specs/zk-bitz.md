@@ -176,7 +176,7 @@ are the committed routes in the [wire table](#clear-sends-and-their-replacements
 | Cost | Increment over the same clear route |
 |---|---|
 | Prime-field wire, estimated from M1-4 and MORPS phase one ([report 08](../zk-experiments/notes/08-morps-zk-layer.md)) | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. The change is `(10 - U)` field-width words and five positive grinding sites for the residual and batching. Use S7 for the encoded sizes. |
-| Trace storage, estimated from M1-4 with the width per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified (P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
+| Trace storage, estimated from M1-4 with the width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified (P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
 | Auxiliary storage, estimated from [E5](../zk-experiments/notes/E5-bitz-planner.md) geometry | For `P` nonterminal columns across both input blocks, commit `128P + r` bits before alignment. Subtract `128P_clear` for the old columns. A previously single-level proof gains an auxiliary commitment. |
 | Binary wire and pads, estimated from reports 01 and [E1](../zk-experiments/notes/E1-intermediates.md) | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs one field-width word and one private binary-field cell. |
 | Verifier work, estimated from E5 and report 08 | Add four quadratic folds, two evaluations on the residual grid, one endpoint product, one batching draw, five grind checks and a linear pass over the pad coefficients. Price the extra forests, quotient leaves, bridge and joint opening separately. The quotient bases need at most one inverse-power base and `r - 1` successive squarings. |
@@ -272,7 +272,7 @@ placement, role and model before the trace commitment. Preserve the relative
 order of existing events in
 `crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`.
 Require S7's fresh per-proof nonce before the first squeeze and independent
-streams per proof, chunk, field and event (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P6).
+streams per proof, chunk, field and event (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6).
 The public nonce is separate from grinding nonces.
 
 Use the configuration and reservation table in
@@ -339,7 +339,7 @@ pre-trial transcript and meter, and resume at the next nonce as in
 Retry only the four exhaustion cases above. Report `RetryExhausted` at
 the search limit or `SingleAttempt` on abort without a projection grind.
 Other positive sites fail with grinding exhaustion when no nonce passes.
-P6 must account for honest search and discarded trials (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+P6 must account for honest search and discarded trials (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
 No other stage restarts a failed draw.
 
 #### Prime-field events
@@ -376,7 +376,7 @@ without another nonce, then fail with `ChallengeExhausted` on a second
 rejection. This proposed exact sampler applies only after prime selection.
 Freeze both rejection paths. Because both endpoint multipliers depend on
 all four coordinates, S5 adapts the two cover challenges in Part 2
-(per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified) by excluding zero and one on every coordinate
+(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified) by excluding zero and one on every coordinate
 of `z` (P4 and P6).
 
 #### Integer pads
@@ -384,7 +384,7 @@ of `z` (P4 and P6).
 For a candidate schedule let `r_max` be the maximum row exponent including
 the pad reduction and merged terminal. Set `b = 128 - r_max` and require
 `q < 2^b` (computed from source, [E5](../zk-experiments/notes/E5-bitz-planner.md)). For each sent residue sample an
-independent uniform integer `p_i` in `[0, 2^(b+136))` (width per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified,
+independent uniform integer `p_i` in `[0, 2^(b+136))` (width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified,
 P4 and P6). Number residues by event, then by lane within each event.
 Store each pad in that order, least significant bit first, in a disjoint
 private input region of the trace codeword. Allocate outer coefficient
@@ -466,7 +466,7 @@ product is zero. It hides an endpoint without changing the Boolean sum.
 
 WHIR cannot directly open the prime-field pad rows or residual endpoints.
 The proposed remedy is to batch them into the exponent circuit's bit query
-(finding B4 per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified). The following
+(finding B4 per [report 10](../zk-experiments/notes/10-security-review.md), unverified). The following
 instantiation fixes the row order and accounts for the degree of the batch.
 
 Write `x` for the logical witness bits. After binding the endpoints, form
@@ -544,7 +544,7 @@ The prover checks exact divisibility and range. In the auxiliary input put
 witness partials first, then pad partials, each in level then column order,
 least significant bit first. Append exactly `r` Boolean digits `k_j` of
 `k`. Even a quotient-only auxiliary input must have a hiding commitment
-(finding B4 per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified). The verifier derives
+(finding B4 per [report 10](../zk-experiments/notes/10-security-review.md), unverified). The verifier derives
 the width and authenticates these bits. It never receives `T` or `k`.
 
 Use `g` with raw value 2 from
@@ -570,12 +570,12 @@ above. If the preceding tables cover `p` columns, bit `j` of local column
 `128P+j` for `P` total partial columns. Zero-extend the auxiliary input
 under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
 to the first supported sampled row that fits (small-input observations
-per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P9). Retain the logical extent for all checks.
+per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9). Retain the logical extent for all checks.
 Reject if any private level opens every leaf or lacks a hiding schedule.
 
 For trace and auxiliary inputs apply the rounded per-lane seed rule and
 fold constraints in [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
-(per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified, P2 and P9). Require the unsalted leaf policy
+(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9). Require the unsalted leaf policy
 in [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
 (per report 11, unverified, P9). Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for authenticated leaf contents and protection of commit-time sample
@@ -992,8 +992,8 @@ without adding proof fields or transcript events.
 
 For a fixed independent prime put `B = 2^(b+136)` and `h = B mod q`.
 The proposed single-pad total variation distance is
-`h(q-h)/(qB) <= q/(4B) < 2^-138` (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, P4,
-with the width per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P6). Charge at most
+`h(q-h)/(qB) <= q/(4B) < 2^-138` (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, P4,
+with the width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6). Charge at most
 `L 2^-138` per instance by addition.
 P4 must justify replacing the pads
 given the commitment prefix, the transcript-selected prime and earlier
@@ -1098,8 +1098,8 @@ admission closed until the proof, costs and format bindings pass review.
 - For the project owner's decisions of 2026-12-22, see S1's
   [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution).
   Other sources include [reports 01](../zk-experiments/notes/01-bj-piop-surface.md) (stages), [02](../zk-experiments/notes/02-bj-pcs-surface.md) (commitments), [09](../zk-experiments/notes/09-plan-eng-review.md) (engineering),
-  [10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md) (security, unverified), [11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) (hiding error, unverified),
-  [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) (affine folds, unverified), the rulings on [R1](../zk-experiments/R2-spec-review.md#r1-follow-up) and [R2](../zk-experiments/R3-spec-review.md#r2-findings-and-remaining-r1-findings)
+  [10](../zk-experiments/notes/10-security-review.md) (security, unverified), [11](../zk-experiments/notes/11-hiding-error.md) (hiding error, unverified),
+  [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine folds, unverified), the rulings on [R1](../zk-experiments/R2-spec-review.md#r1-follow-up) and [R2](../zk-experiments/R3-spec-review.md#r2-findings-and-remaining-r1-findings)
   and the earlier ZK draft at `610bf53708`.
 - Experiment identifiers refer to [E1](../zk-experiments/notes/E1-intermediates.md) (intermediates), [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) (placement),
   [E3](../zk-experiments/notes/E3-event-order.md) (event order), [E4](../zk-experiments/notes/E4-downstream-scheme.md) (downstream scheme), [E5](../zk-experiments/notes/E5-bitz-planner.md) (planner), [E6](../zk-experiments/notes/E6-fold-rule.md) (affine fold),

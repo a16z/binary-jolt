@@ -1,6 +1,6 @@
 # E7. Zero-knowledge WHIR parameters and opening size
 
-> Planner check of the parameters in [report 12](12-%6E%65%6F%6E-affine-fold-hiding.md). 2026-12-22. Binary Jolt at `0fa4e94c402`.
+> Planner check of the parameters in [report 12](12-affine-fold-hiding.md). 2026-12-22. Binary Jolt at `0fa4e94c402`.
 > The experiment used additional code at `a9cfae49091`, separate from this branch.
 > Working note. Not reviewed.
 > The arguments and formulas here are unverified. They are design input, not established results.

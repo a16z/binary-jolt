@@ -208,7 +208,7 @@ used only `Q+1` seeds at the first level. It omitted the later degree changes.
 These planner prices include a variable nonce model. The execution stream
 uses fixed-width nonces and inferred counts (E2b, computed from source).
 
-**Ordinary layout, per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified.** E7 reproduced the table
+**Ordinary layout, per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified.** E7 reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads respectively, or 4,830 full-profile pads.
@@ -292,7 +292,7 @@ public shape + candidate geometry
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
 from source ([reports 02](../zk-experiments/notes/02-bj-pcs-surface.md), E4 and [E6](../zk-experiments/notes/E6-fold-rule.md)). The affine construction and budget
-formulas are **per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified**. They adapt ZOOK §§6, 9 and 11
+formulas are **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified**. They adapt ZOOK §§6, 9 and 11
 to Binary Jolt's affine fold. ZOOK §12 supplies the separate residual
 pattern used by S2. The joint entrance and repeated-use extension below
 require additional arguments.
@@ -357,7 +357,7 @@ extent before converting.
 - Import the exact bit count `J_bits` and relative bit map from
   [S5, Integer pads](zk-bitz.md#integer-pads). Without arithmetic the
   count is zero and the map is empty. Use the widened storage
-  (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P6) without rounding individual pads.
+  (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6) without rounding individual pads.
 - For the cut certificate substitute the send count and relative pad
   indices from [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
   for `G` and its map. Use `C=W=I=R=J_bits=0`. The physical main block
@@ -426,7 +426,7 @@ computed that `D+k<n` fails at level zero for exponents 12–15 and fits
 at every level for 16–28 at each of 829, 4,830 and 8,192 carried fields.
 E7 computed a minimum margin of 1,372 positions at 16. Recheck each
 actual layout. This includes the small inputs that would otherwise open
-every leaf (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P9).
+every leaf (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9).
 
 For other private sources try the smallest supported main capacity that holds
 the logical data. Lift small private inputs to the first sampled capacity.
@@ -502,7 +502,7 @@ Publish the ratios, rejected shapes and least fitting schedules by role.
 #### Lane geometry and encoding
 
 Use the following geometry, including the rounded per-lane seed count
-`r`, at each single-use private root (per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified, P2
+`r`, at each single-use private root (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2
 and P9). For a reused boundary apply the overrides in
 [Flat continuations and a later root](#flat-continuations-and-a-later-root).
 Omit the level index `i` in local formulas.
@@ -583,12 +583,12 @@ exactly `D` more independent uniform fields `m_star[0:D]` in coefficient
 order, outside the `l p` ordinary mask fields. This includes a one-level
 commitment. Append `g(x') = P_(m_star)(x')` to every leaf of that tree.
 The masked final vector `m*` below consumes no further randomness
-(per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified, P2 and P9).
+(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9).
 
 Hash the tuple under the component's admitted suite with the tag from
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
 Require the original identity, nonce, role, level and position on replay.
-Use no salts (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P9). Separate leaf inputs from
+Use no salts (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
 authenticates the entire tuple.
 
@@ -874,7 +874,7 @@ including any dense scan. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
-loss is at most `2/q_F` before grinding (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified).
+loss is at most `2/q_F` before grinding (per [report 10](../zk-experiments/notes/10-security-review.md), unverified).
 Check it for adversarial bridge cells, including `b_b ≠ r_b²`, and
 charge the joint draw separately.
 
@@ -915,7 +915,7 @@ were made in another order.
    below. Neither has a prefix or set word. Use
    [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
    for their distinct frames. Bind fields in the following order
-   (ordinary transition per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified, P2).
+   (ordinary transition per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2).
    - **Ordinary.** Bind the next private root, then the predecessor's
      `h_0,…,h_(k−1)`.
    - **Joined.** Bind the single joined root, then one complete
@@ -951,7 +951,7 @@ Use the same position order for the next entry's powers of `λ`.
 #### Affine opening at a private level
 
 The following single-source rules, including all mask weights and
-challenge restrictions, are **per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified** (P2). Start
+challenge restrictions, are **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified** (P2). Start
 with the packing equation, represented by a public target `σ` and a
 weight vector `w` in coefficient order. Extend the input weights by zero
 on new randomness. Maintain `σ = ⟨w,m⟩`. For a later level start with
@@ -1076,7 +1076,7 @@ only quotient bits.
 
 #### Affine base case and closing
 
-At the last private level use the following rule **per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md),
+At the last private level use the following rule **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md),
 unverified** (P2). Let `m_f,w_f,σ_f` be the folded vector, weight and
 target. Bind the last overflow and two scalars
 `μ_star = ⟨m_star,w_f⟩` and `e_star = ⟨N_D(m_star),w_f⟩`.
@@ -1238,7 +1238,7 @@ bounds mutual correlated agreement (MCA), the recovery of agreeing parent
 polynomials from an agreeing affine combination, with one coordinate of
 agreement loss. The normalized combination is `f+(α+βX)g` with uniform
 coefficients and parent degree bounds `d_p` and `d_p−1`. This covers the
-set and degree choices in [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md). It does not establish hiding or the
+set and degree choices in [report 12](../zk-experiments/notes/12-affine-fold-hiding.md). It does not establish hiding or the
 conditioned base-case bound.
 
 Use `ρ=d_p/n`, `0<η<1−sqrt(ρ)`, `A=ceil((sqrt(ρ)+η)n)`.
@@ -1428,14 +1428,14 @@ permutation work only.
 
 Require the bounded least-nonce search in
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
-on every backend (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, P6). The verifier checks
+on every backend (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6). The verifier checks
 the bound and predicate without repeating losing trials. Account for
 exhaustion under S1. No random starting offset or timing-dependent
 winner is allowed.
 
 #### Proof obligations and inputs to S1
 
-One outside model reviewer produced [reports 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), [11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) and [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md). Require independent
+One outside model reviewer produced [reports 10](../zk-experiments/notes/10-security-review.md), [11](../zk-experiments/notes/11-hiding-error.md) and [12](../zk-experiments/notes/12-affine-fold-hiding.md). Require independent
 review of each lemma below.
 Use the book's classical adaptive adversary, fixed program and trusted
 preprocessing, ideal duplex permutation `ψ` with inverse access and
@@ -1579,14 +1579,14 @@ and check the owner's adaptive `2^-128` target in the book's model.
 - **Unshifted encoding or unpadded samples.** High basis factors vanish
   on part of the clear domain. The shift protects the queried positions.
   The invertible matrix covers every full-field sample pair, including
-  duplicates. Neither change replaces the other (per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified).
-- **Leaf salts.** The [R1 ruling](../zk-experiments/R2-spec-review.md#adopted-claims-from-reports-11-and-12) chose unsalted tagged leaves. [Report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) estimated
+  duplicates. Neither change replaces the other (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified).
+- **Leaf salts.** The [R1 ruling](../zk-experiments/R2-spec-review.md#adopted-claims-from-reports-11-and-12) chose unsalted tagged leaves. [Report 11](../zk-experiments/notes/11-hiding-error.md) estimated
   15.9–24.3 KiB for 32-byte salts across the full configuration at 22
   (per report 11, unverified). Require P9 before admission.
 
 ### Open points
 
-- **P2 and P9 review.** [Report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) ends `proved-with-changes`, per report
+- **P2 and P9 review.** [Report 12](../zk-experiments/notes/12-affine-fold-hiding.md) ends `proved-with-changes`, per report
   12, unverified. Its reported machine checks cover block isolation on
   concrete layouts over a prime field and rank and base simulation over
   `GF(2^8)`. They do not establish the production-field lemmas. Require
@@ -1679,5 +1679,5 @@ experimental and release policies distinct through M8.
   [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) price placement, [E4](../zk-experiments/notes/E4-downstream-scheme.md) checks the driver, [E6](../zk-experiments/notes/E6-fold-rule.md) checks the fold,
   [M1-4](../zk-experiments/notes/M1-4-wire-census.md) counts sends and [M2-0](../zk-experiments/notes/M2-0-baseline.md) records compatibility. [E7](../zk-experiments/notes/E7-zk-recert.md) checks the
   private layout, phase parameters, domain fit and expected stream bytes.
-  [Reports 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md) (security review), [11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) (hiding error) and [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) (affine opening)
+  [Reports 10](../zk-experiments/notes/10-security-review.md) (security review), [11](../zk-experiments/notes/11-hiding-error.md) (hiding error) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine opening)
   are unverified inputs to the proof obligations.

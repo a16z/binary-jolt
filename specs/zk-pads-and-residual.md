@@ -193,7 +193,7 @@ recording time, weight construction time and bytes by section. Use unchanged
 paired runs of `binary-jolt-bench-prod` to set the clear-path noise tolerance.
 
 The [residual zero-check](#one-residual-zero-check) takes an estimated 8–9 rounds. The residual estimate is about
-0.6 KiB and 35 private cells (decision 4, per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified).
+0.6 KiB and 35 private cells (decision 4, per [report 10](../zk-experiments/notes/10-security-review.md), unverified).
 Count pairs after lowering before using that estimate. Use the exact cost
 formula below for allocation. Report pad and mask cells as a fraction of
 the main trace and flag every change in the number of sheets.
@@ -277,10 +277,10 @@ admitted exceptions may double a one-sheet trace.
 
 Require [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 to hide commit-time out-of-domain answers with private coordinates
-(P2, per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified). Require unsalted private leaves (D13)
+(P2, per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Require unsalted private leaves (D13)
 whose tags bind the role, level, position and proof nonce. Require sampled
 schedules even for small private inputs. The leaf policy and small-input
-observations require review under P6 and P9 (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified). Apply
+observations require review under P6 and P9 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified). Apply
 [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
 at admission. Reject any private level that opens every leaf.
 
@@ -484,7 +484,7 @@ for randomness. Encode stage events under
 [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
 Require independent randomness for binary sends, intermediates, mask
 coefficients, each cover and the target pad. Bind the fresh proof nonce
-before the first squeeze (P6, per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified). Enforce the
+before the first squeeze (P6, per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified). Enforce the
 bound in [S6, Root spacing](zk-continuations.md#root-spacing) using
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
 for the actual transcript. Apply the following dependencies in each
@@ -742,7 +742,7 @@ original order. For each pair allocate one position in four tables.
 
 For `n` pairs set `k = ceil(log2(max(4,n)))` and zero-fill all tables to
 `2^k`, including the empty case. Use least-significant-bit first throughout.
-The minimum supplies distinct cover coordinates (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified). Use the same letters for the
+The minimum supplies distinct cover coordinates (per [report 10](../zk-experiments/notes/10-security-review.md), unverified). Use the same letters for the
 multilinear extensions.
 The claimed Boolean sum of `W (A B − C)` is zero. On the cube it is exactly
 `Σ_i w_i (Σ_j L_ij R_ij − O_i)`. In particular there is no independent weight
@@ -900,7 +900,7 @@ supply the following inputs to the versioned bound.
 - P1 must justify a **zero conditional statistical contribution** for the
   binary sends and residual on successful sampling, assuming independent
   uniform pads, the stated cover restrictions and a simulated hiding
-  opening. This is the target in §1.3, rows 1–2 (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+  opening. This is the target in §1.3, rows 1–2 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
   Include the full joint distribution of the repeated Keccak observations,
   intermediate block and endpoint equations. Charge any deviation from
   ideal randomness separately in P6.
@@ -933,7 +933,7 @@ supply the following inputs to the versioned bound.
   weight to the whole equality.
 - **A second sum-check as in MORPS.** MORPS pads the system rounds and reduces
   the endpoint claims over columns in another sum-check. The estimate for
-  this option is about 1 KiB (decision 4, per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified).
+  this option is about 1 KiB (decision 4, per [report 10](../zk-experiments/notes/10-security-review.md), unverified).
   The general linear functional in S3 lets the verifier compute the endpoint
   weights directly and use one sum-check with covers.
 - **Commit the pads separately.** [E2](../zk-experiments/notes/E2-join-price.md) computed the expected costs from the
@@ -973,8 +973,8 @@ supply the following inputs to the versioned bound.
 - **Proofs and combined budget (X14).** Review P1 against the actual
   row layout, mask polynomial and simulated opening. Require independent
   review of [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1),
-  including P2 and P9 for the rounded seeds and sample masks (per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified)
-  and the unsalted leaf policy and small-input cases (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+  including P2 and P9 for the rounded seeds and sample masks (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified)
+  and the unsalted leaf policy and small-input cases (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
   S1 must establish P6 at every enabled horizon with the inputs above.
   Keep release admission closed pending review.
 - **Cost limits.** Measure unchanged paired runs for the clear tolerance and
@@ -1043,8 +1043,8 @@ in [Soundness proofs](../docs/book/src/security/proofs.md).
 - For the project owner's decisions of 2026-12-22, see S1's
   [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution). [Reports 01](../zk-experiments/notes/01-bj-piop-surface.md) and [02](../zk-experiments/notes/02-bj-pcs-surface.md) cover
   the stage and commitment interfaces, [05](../zk-experiments/notes/05-jolt-zk-infra.md) the Jolt front end, [08](../zk-experiments/notes/08-morps-zk-layer.md) MORPS,
-  [09](../zk-experiments/notes/09-plan-eng-review.md) engineering, [10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md) the security review, [11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) the hiding-error account and
-  [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) affine-fold hiding. Reports 10, 11 and 12 are unverified.
+  [09](../zk-experiments/notes/09-plan-eng-review.md) engineering, [10](../zk-experiments/notes/10-security-review.md) the security review, [11](../zk-experiments/notes/11-hiding-error.md) the hiding-error account and
+  [12](../zk-experiments/notes/12-affine-fold-hiding.md) affine-fold hiding. Reports 10, 11 and 12 are unverified.
   [E1](../zk-experiments/notes/E1-intermediates.md) traces intermediates, [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) price placement, [E3](../zk-experiments/notes/E3-event-order.md) measures event
   order, [E4](../zk-experiments/notes/E4-downstream-scheme.md) tests the driver, [E5](../zk-experiments/notes/E5-bitz-planner.md) checks BitZ schedules and [E6](../zk-experiments/notes/E6-fold-rule.md) prices folding.
   [M1-4](../zk-experiments/notes/M1-4-wire-census.md) is the wire census and [M2-0](../zk-experiments/notes/M2-0-baseline.md) the clear compatibility baseline.

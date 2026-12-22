@@ -390,7 +390,7 @@ Use W and F from [Sessions and transcript domains](#sessions-and-transcript-doma
 In these tables a dash means no bytes. Each table maps events to bytes.
 Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for sample presence, count `s`, order, support and retries (P2 and P6,
-per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified). Use
+per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Use
 [Opening sites](#opening-sites) for squeeze windows and grinds. Apply root
 spacing on each absorb. All frame widths below follow from these codecs.
 They exclude a separate identity nonce, transcript fill and scheduled grinds.
@@ -546,7 +546,7 @@ bounds. Deterministic injective framing introduces no independent sampling error
 Account for seed expansion, nonce collisions and pre-squeeze prediction, hash and
 duplex queries, grinding, retries and composition in P6. Supply the leaf term
 from P9. Do not assign these terms zero or infer the combined bound from a single
-session. These inputs remain provisional (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+session. These inputs remain provisional (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
 Require the reviewed
 whole-proof hiding bound from Intent and a separate soundness check.
 
@@ -619,11 +619,11 @@ approved measured exceptions.
 
 Reject a private level that opens every leaf. Check every size, including
 joins, small advice and auxiliary inputs and later boundary and certificate
-commitments (P6 and P9, per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified). Enforce the minimum
+commitments (P6 and P9, per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified). Enforce the minimum
 fold width and rounded per-lane seed allocation from
 [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
 and its dedicated sample coordinates at every private level (P2 and P9,
-per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified). Reject a short allocation even if the overall
+per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Reject a short allocation even if the overall
 codeword has spare space.
 
 Refresh the source hashes tracked by
@@ -914,7 +914,7 @@ One fresh additive pad per sent stage field and one residual zero-check apply
 to **binary** stage sends only. For prime sends import
 [S5, Integer pads](zk-bitz.md#integer-pads) and
 [The prime-field residual](zk-bitz.md#the-prime-field-residual), including
-the widened integer pads (P6, per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified), modular reduction
+the widened integer pads (P6, per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified), modular reduction
 and the scaled endpoints. Never add a second offset. Use
 [S5, Prime-field events](zk-bitz.md#prime-field-events) for all
 post-selection retry limits and supports. A window is 40 squeezed bytes as a
@@ -987,7 +987,7 @@ a nonce. Derived weights and powers consume no windows.
 For a rejected candidate consume the entire prescribed window group without
 another grind or intervening absorb. Abort at S3's limit. This covers sample
 matrices, restricted entry coefficients and base pairs (P2 and P6,
-per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified). Keep S3's point draws on a matrix retry.
+per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Keep S3's point draws on a matrix retry.
 
 **Positions.** Clear and ZK routes use the same rule. For Q sampled positions,
 `crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions` checks
@@ -1072,7 +1072,7 @@ or to the implicit `t_0`. Reject a request for bridge slot 128.
 
 Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for the base mask extent, including on a one-level tree (P2 and P9,
-per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified). For tree role r, index i, side s, object j, last
+per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). For tree role r, index i, side s, object j, last
 level h and commitment c, use `W(r,i,s,j,0,h,c,t)` with `base-mask`
 for coefficient t. The extra mask lane is separate from every ordinary
 lane's mask and seed rows.
@@ -1094,7 +1094,7 @@ the zero-based S6 equality send ordinal as event and all other indices zero.
 The execution, commitment and certificate nonces start their instances before
 any squeeze. No nonce is a seed. Replaying a supplied seed is
 a test operation only. P6 must justify this derivation and the fresh nonce rule
-(per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
 
 **Grinding.** Keep the clear least-nonce rule (P6, per report 11, unverified).
 A zero difficulty has no bytes or check squeeze. For positive g, CPU and every
@@ -1154,7 +1154,7 @@ of each J in that expression. Check the trusted directory index,
 extent and variant. For the state hash, use
 `Keccak-256(Tag(state) || E || W(i) || salt || W(pc,x0,...,x31))` under either
 suite. Price the same fresh secret 32-byte salt in both adjacent proofs first
-(B6, per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified). S6 must measure this
+(B6, per [report 10](../zk-experiments/notes/10-security-review.md), unverified). S6 must measure this
 candidate before selection. This is a state commitment salt,
 independent of the unsalted leaf construction. The salt and state stay private.
 
@@ -1246,8 +1246,8 @@ where inapplicable. Position counts from zero in encoded order.
 Concatenate the F encodings of the tuple in
 [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 without a count, including the reconstructed component in the final hash
-(per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified, P2 and P9). Use no leaf salts (decision D13).
-The leaf policy depends on P9 (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9). Use no leaf salts (decision D13).
+The leaf policy depends on P9 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
 
 #### Independent codec vectors
 
@@ -1557,7 +1557,7 @@ together can conceal drift.
   under [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
   remain pending. Require the review
   records under Policy and certification before release. The provisional inputs
-  depend on P6 and P9 (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+  depend on P6 and P9 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
 - **Timing tolerance.** Run the paired unchanged-code benchmark on a quiet host
   and record its variation before setting a regression threshold.
 
@@ -1598,6 +1598,6 @@ encodings. Retain exact byte layouts and test vectors in code and rustdoc.
 - See [S1, Components](zk-overview.md#components) for the project owner's format, folding, hiding, BitZ and continuation
   decisions of 2026-12-22. [E4](../zk-experiments/notes/E4-downstream-scheme.md) covers catalogue isolation and session encoding, [E5](../zk-experiments/notes/E5-bitz-planner.md) the
   one-column planner sweep, [E6](../zk-experiments/notes/E6-fold-rule.md) the affine fold, and [M2-0](../zk-experiments/notes/M2-0-baseline.md) the clear compatibility baseline.
-- The R1 and R2 rulings assign [shared interfaces](zk-overview.md#shared-interfaces) across these specs. [Reports 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md)
-  (hiding error) and [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) (affine folding) supply unverified inputs to P2,
+- The R1 and R2 rulings assign [shared interfaces](zk-overview.md#shared-interfaces) across these specs. [Reports 11](../zk-experiments/notes/11-hiding-error.md)
+  (hiding error) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine folding) supply unverified inputs to P2,
   P6 and P9.

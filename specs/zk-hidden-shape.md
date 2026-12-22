@@ -342,7 +342,7 @@ The existing trace and family hosts check the following links over the entire re
   including the binary contributions removed before the last equality.
 
 S4 requires injectivity in addition to the book's parity check. Active duplicates could cancel in the
-binary coverage sum (S8, **per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified**). A prefix constraint alone
+binary coverage sum (S8, **per [report 10](../zk-experiments/notes/10-security-review.md), unverified**). A prefix constraint alone
 leaves the pointer order unrestricted.
 
 #### Neutral records
@@ -730,7 +730,7 @@ and the preimage in [S7, Reserved package and last-node formats](zk-formats.md#r
 Let `m` be the number of permutation calls for that padded preimage, `s` the number of round
 segments at the admitted depth and `L_state` the bit length of a Keccak permutation state.
 For each side reserve the following `U` bits in the trace. Use S6's candidate state salt
-for pricing (**per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified**, P7). It is separate from the leaf policy.
+for pricing (**per [report 10](../zk-experiments/notes/10-security-review.md), unverified**, P7). It is separate from the leaf policy.
 
 - Store the secret salt and the canonical PC and register bits in the order and widths of
   those sections. Use their combined bit length as the first part of `U`.
@@ -795,7 +795,7 @@ for their ordered subtotal in field cells. Require one action for each send in
 [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-and-binary-opening),
 including all common root evaluations, sparse endpoints and the hosted auxiliary reduction.
 Count joint rounds once. Take integer storage in bits from [S5, Integer pads](zk-bitz.md#integer-pads)
-(pad width **per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified**, P4 and P6).
+(pad width **per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified**, P4 and P6).
 The 31 to 111 prime-field sends [M1-4](../zk-experiments/notes/M1-4-wire-census.md) computed from source for full clear profiles do not enter
 the binary subtotal.
 
@@ -824,7 +824,7 @@ transcript spacing. No private summand gets a separate clear opening.
   to the auxiliary input. Reject exhaustive private levels, including joins. The small-input
   observations are **per report 11, unverified** (P6 and P9).
 - Require the rounded lane seed allocation in [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
-  at every private level (**per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified**, P2 and P9). For repeated boundary uses
+  at every private level (**per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified**, P2 and P9). For repeated boundary uses
   apply [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
   Keep the two-use allowance provisional until joint review. Apply the unsalted leaf policy
   of [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
@@ -884,11 +884,11 @@ leak table, deterministic derivation of the shape, event counts by field, draw s
 commitment and opening observations, query and byte bounds, and public failure conditions
 for each admitted profile. The P6 calculation and approvals remain pending for each supported
 horizon. The bound must cover the **published proof**.
-Require independent review of the starting account (**per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified**).
+Require independent review of the starting account (**per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified**).
 
 #### Continuation boundary
 
-S6 covers these recursive root disclosures (N2, **per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified**).
+S6 covers these recursive root disclosures (N2, **per [report 10](../zk-experiments/notes/10-security-review.md), unverified**).
 
 - The group context exposes `genesis_log_T`, `genesis_log_ram` and `chunk_count`.
 - `IntervalReceipt` exposes `start` and `end`, including the final count.
@@ -925,8 +925,8 @@ S6 covers these recursive root disclosures (N2, **per [report 10](../zk-experime
   numeric policy ceilings and any measured sheet exceptions. The exception list starts empty.
 - **Proof review.** Review P5 against the guest, capacity and role checks. Require
   [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1)
-  for packing, samples and the P2 and P9 review of rounded seeds (**per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified**)
-  and unopened leaves (**per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified**). Review both boundary uses jointly
+  for packing, samples and the P2 and P9 review of rounded seeds (**per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified**)
+  and unopened leaves (**per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified**). Review both boundary uses jointly
   with S6's P7, including the digest links. Require S1's reviewed P6 account at every supported
   horizon before release, including S5's prime draw supports, retries and exhaustion.
 
@@ -960,9 +960,9 @@ sections. Recompute ZK bounds separately. Keep unsupported shapes out of release
   give the counting and consumption interfaces.
 - [S1, Components](zk-overview.md#components) records the protocol choices of 2026-12-22.
   Investigation [reports 01](../zk-experiments/notes/01-bj-piop-surface.md) and [02](../zk-experiments/notes/02-bj-pcs-surface.md) inventory the stages and commitments, [05](../zk-experiments/notes/05-jolt-zk-infra.md) and [08](../zk-experiments/notes/08-morps-zk-layer.md) describe Jolt and
-  MORPS, [09](../zk-experiments/notes/09-plan-eng-review.md) covers engineering constraints and [10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md) lists unverified security findings. [E1](../zk-experiments/notes/E1-intermediates.md) covers terminal
+  MORPS, [09](../zk-experiments/notes/09-plan-eng-review.md) covers engineering constraints and [10](../zk-experiments/notes/10-security-review.md) lists unverified security findings. [E1](../zk-experiments/notes/E1-intermediates.md) covers terminal
   arithmetic, [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) mask placement, [E3](../zk-experiments/notes/E3-event-order.md) event order, [E4](../zk-experiments/notes/E4-downstream-scheme.md) admission, [E5](../zk-experiments/notes/E5-bitz-planner.md) BitZ planning and [E6](../zk-experiments/notes/E6-fold-rule.md) affine
   folding. [M1-4](../zk-experiments/notes/M1-4-wire-census.md) is the wire census and [M2-0](../zk-experiments/notes/M2-0-baseline.md) is the clear compatibility baseline.
 - The R1 rulings set the [P6 and P9 requirements](zk-overview.md#proof-obligations) from
-  the initial account (**per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified**). R2 rulings assign the rounded seed rule
-  to [S3](zk-whir.md#sizing-and-schedule-selection) (**per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified**).
+  the initial account (**per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified**). R2 rulings assign the rounded seed rule
+  to [S3](zk-whir.md#sizing-and-schedule-selection) (**per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified**).

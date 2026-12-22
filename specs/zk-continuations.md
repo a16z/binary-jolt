@@ -158,7 +158,7 @@ the next seal. Vary the RAM exponent and include the smallest admitted boundary 
 Report the additional encoding and opening work of the candidate below separately.
 
 The estimated ZK overhead for flat continuations is **20 to 35 KiB per chunk**
-(per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, decision 6). This estimate does not price the
+(per [report 10](../zk-experiments/notes/10-security-review.md), unverified, decision 6). This estimate does not price the
 specific equality check below. [Report 07](../zk-experiments/notes/07-consult-end-state.md) **estimates 35 to
 60 percent more proving work** from node rows for recursion over flat proving.
 Measure elapsed time separately. Neither estimate sets a pass threshold. For Part B measure the full tree, including root
@@ -248,7 +248,7 @@ in every chunk, including those without arithmetic.
 
 **Hiding requirements.** Apply the following rules to every private session.
 
-- **P6, randomness (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).** Use
+- **P6, randomness (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).** Use
   [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
   for fresh nonces, independent streams, least-nonce grinding and exhaustion.
   Bind each proof or commitment nonce before its session's first squeeze.
@@ -263,7 +263,7 @@ in every chunk, including those without arithmetic.
   [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions).
   For a boundary copy use the original identity on both openings. The
   secret salt on a PC/register digest has a separate purpose.
-- **P2 and P9, private levels (per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified).** Import the
+- **P2 and P9, private levels (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified).** Import the
   rounded per-lane seed counts and fold limits from
   [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding).
   Require the affine combiner, dedicated masks for commit-time samples
@@ -436,7 +436,7 @@ one opening. A new session that folds the same commitment counts again. The sche
 that uses a middle chunk's pads in its own proof and both certificates has three
 openings of those pads and two of each shared boundary commitment. These uses exceed
 the single-opening hypothesis of the ZOOK hiding argument, and unspaced roots can
-exceed the duplex limit (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, B6).
+exceed the duplex limit (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6).
 Counting more query seeds alone does not establish joint hiding.
 
 The verifier needs a link between the **unmasked** values. For example, proving
@@ -576,7 +576,7 @@ Bind both first-level masks in the original commitment. Preserve its identity
 and count its root and commit-time samples as one correlated view.
 
 Use S3's two-use seed allowance for pricing only. The single-use rule
-(per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified) does not establish joint hiding. P2, P7 and P9
+(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified) does not establish joint hiding. P2, P7 and P9
 must justify the seed and mask allowances given both folds, all observed
 rows, samples, packing claims, affine overflow and coincident queries.
 Reject a third use or a schedule without that evidence.
@@ -612,7 +612,7 @@ variant until the planner covers that work.
 For this variant, sample a fresh secret salt per cut and use the same salt on
 the two sides. Price the Keccak digest and salt candidate in
 [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats)
-first (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, B6). Require the dedicated domain, run
+first (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6). Require the dedicated domain, run
 binding, cut index, secret salt and canonical state in the hash input.
 Bind the same digest in both chunk transcripts. The verifier checks that
 both neighbours use the cut's digest before body verification.
@@ -653,7 +653,7 @@ straddle blocks. The current certificate assumes this limit and uses
 $c_r=3/2$, hence the Merkle coefficient $3/2^{257}$. These values are computed
 from `crates/binary-jolt-planner/src/compose.rs::kappa_avg` and the book's
 [hash term](../docs/book/src/07-soundness.md). Without spacing, the additional
-roots can exceed the limit (per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, B6).
+roots can exceed the limit (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6).
 
 Use [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
 for the exact transcript fill, byte accounting and phase resets. Check
@@ -748,7 +748,7 @@ For each supported horizon use the P6 game in
 Supply the versioned public view, the count of each role, the maximum
 number of proof invocations and retries under S1's limits, and the following
 contributions as functions of the oracle budgets. The estimates for repeated invocations
-(per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified, §1.4) cannot establish a certified horizon.
+(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, §1.4) cannot establish a certified horizon.
 
 - For Part A include the first and last chunk, every middle chunk and all
   $N-1$ certificates. Supply the statistical terms of the stage, BitZ,
@@ -895,7 +895,7 @@ emit success. This keeps the original receipt relation private even when the
 outer statement omits its fields.
 
 **Public fields to remove.** The current root exposes the following fields
-(per [report 10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md), unverified, P8). The cited encoders and return types show
+(per [report 10](../zk-experiments/notes/10-security-review.md), unverified, P8). The cited encoders and return types show
 where the current implementation exposes each value.
 
 | Current path | Replacement at the last node |
@@ -1003,8 +1003,8 @@ only the last proof leaves the prover.
   hidden packing targets, checked offsets and the smallest sampled geometry.
   Under [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1),
   require independent P2 and P9 review of the rounded per-lane seed count
-  (per [report 12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md), unverified) and P9 review of the unsalted leaf policy
-  (per [report 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md), unverified).
+  (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified) and P9 review of the unsalted leaf policy
+  (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
   For each two-use schedule require a joint P2, P7 and P9 review of the
   exact seed and mask allowances, overflow and unopened-leaf bound given
   both views, including overlapping queries. A future shared encoding
@@ -1064,8 +1064,8 @@ in the same protocol and security chapters.
   hiding argument. P7 requires a separate result for reused boundary data.
 - For the project owner's decisions of 2026-12-22, see S1's
   [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution). [Report 01](../zk-experiments/notes/01-bj-piop-surface.md) covers the stages, [02](../zk-experiments/notes/02-bj-pcs-surface.md) the commitment and recursion
-  interfaces, [07](../zk-experiments/notes/07-consult-end-state.md) the two continuation modes, [09](../zk-experiments/notes/09-plan-eng-review.md) the engineering review and [10](../zk-experiments/notes/10-%6E%65%6F%6E-security-review.md)
-  the unverified security review. [Reports 11](../zk-experiments/notes/11-%6E%65%6F%6E-hiding-error.md) and [12](../zk-experiments/notes/12-%6E%65%6F%6E-affine-fold-hiding.md) cover hiding error and
+  interfaces, [07](../zk-experiments/notes/07-consult-end-state.md) the two continuation modes, [09](../zk-experiments/notes/09-plan-eng-review.md) the engineering review and [10](../zk-experiments/notes/10-security-review.md)
+  the unverified security review. [Reports 11](../zk-experiments/notes/11-hiding-error.md) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) cover hiding error and
   affine folding respectively. Both are unverified. The [M1-4](../zk-experiments/notes/M1-4-wire-census.md) wire census
   covers single-proof sizing. [M2-0](../zk-experiments/notes/M2-0-baseline.md) records compatibility fixtures for
   clear proofs, including continuation roles.

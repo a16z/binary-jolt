@@ -39,7 +39,7 @@ I checked all **66** local citations. I reproduced the proposed set-128 SHAKE128
 
 I checked all **17** local citations. S2 contains fewer than 25. I also checked its six pinned source ranges and the surrounding [E3](notes/E3-event-order.md) paths in `recorder.rs::StreamRecorder::send_exit`, `StreamRecorder::finish`, `bitz/bridge/slots/stream.rs::verify_inputs` and `verifier/lanes.rs::RouterSession::cycle_batch`. That gives 27 source checks, including the four supporting symbols outside the draft. None of the 17 local citations needs a symbol correction.
 
-All six measured and ten projected binary counts match [M1-4](notes/M1-4-wire-census.md). [E1](notes/E1-intermediates.md)'s split and intermediate counts give 8 + 19 = 27 versus 8 + 39 = 47 added sends. E3 measured 101 offsets and 959 binary and 11 prime-field challenge values. [E2](notes/E2-join-price.md)'s unsalted prices are 27,671 standalone and 56,573 extra bytes for a forced join. [E2b](notes/E2b-mask-placement.md) covers only the first degree change. The proposed degree-four formula gives 39–43 cells and 576–640 bytes at 8–9 rounds before grinding. [Report 10](notes/10-%6E%65%6F%6E-security-review.md)'s roughly 35 cells and 0.6 KiB are estimates for the earlier design.
+All six measured and ten projected binary counts match [M1-4](notes/M1-4-wire-census.md). [E1](notes/E1-intermediates.md)'s split and intermediate counts give 8 + 19 = 27 versus 8 + 39 = 47 added sends. E3 measured 101 offsets and 959 binary and 11 prime-field challenge values. [E2](notes/E2-join-price.md)'s unsalted prices are 27,671 standalone and 56,573 extra bytes for a forced join. [E2b](notes/E2b-mask-placement.md) covers only the first degree change. The proposed degree-four formula gives 39–43 cells and 576–640 bytes at 8–9 rounds before grinding. [Report 10](notes/10-security-review.md)'s roughly 35 cells and 0.6 KiB are estimates for the earlier design.
 
 | ID | Section | Severity | Finding | Concrete fix |
 |---|---|---|---|---|
@@ -76,7 +76,7 @@ I checked all **25** local citations. The measured and projected Q and U columns
 
 ## S6 · Continuations
 
-I checked **63** local citations, **61** distinct pairs. The 256 columns, two-field 32-byte seal, 33 words or 264 bytes, 32-byte digest and 64-byte pair agree with source. The clear references of three root ends per 128-byte block, the stated coefficients, horizon `2^20`, 127.133 bits, recursion range 2–256 and loss `2N−1` match the cited material. [Report 10](notes/10-%6E%65%6F%6E-security-review.md) gives the 20–35 KiB estimate and the candidate two-opening and salt parameters. None is a measured cost for S6's two-copy design.
+I checked **63** local citations, **61** distinct pairs. The 256 columns, two-field 32-byte seal, 33 words or 264 bytes, 32-byte digest and 64-byte pair agree with source. The clear references of three root ends per 128-byte block, the stated coefficients, horizon `2^20`, 127.133 bits, recursion range 2–256 and loss `2N−1` match the cited material. [Report 10](notes/10-security-review.md) gives the 20–35 KiB estimate and the candidate two-opening and salt parameters. None is a measured cost for S6's two-copy design.
 
 | ID | Section | Severity | Finding | Concrete fix |
 |---|---|---|---|---|
