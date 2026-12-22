@@ -5,7 +5,7 @@
 | Author(s)   | Codex (draft for Quang Dao)    |
 | Created     | 2026-12-22                     |
 | Status | proposed |
-| PR          |                                |
+| PR          | Pending                        |
 
 ## Summary
 
@@ -25,8 +25,8 @@ Prove one complete execution across private cuts under the same public input and
 contract as a single ZK proof.
 
 The **execution statement** binds the program or its trusted key, the admitted registration
-row, the device layout, public inputs and outputs, panic flag and any caller-specified halt
-condition. A **run profile** fixes the capacities that the prover declares for the whole
+row, the device layout, public inputs and outputs, panic flag and the public halt and
+advice policies defined under Part A. A **run profile** fixes the capacities that the prover declares for the whole
 run. A **certified continuation profile** tells the verifier which declarations and chunk
 limits the planner has checked. A **cut certificate** proves that one chunk resumes
 from the state at the end of its predecessor.
@@ -42,7 +42,7 @@ from the state at the end of its predecessor.
 | Release admission covers the whole run. | The verifier returns a typed admission error for a missing profile, an uncovered dimension or a cap violation. A flat profile never authorizes a recursive proof. |
 
 The existing tests listed under Testing Strategy pin the clear protocol. The ZK tests
-below extend those checks to hidden endpoints and new proof kinds.
+below extend those checks to hidden endpoints and new roles.
 
 ### Non-Goals
 
@@ -60,29 +60,53 @@ obligations without claiming that the proposed constructions meet them.
   cuts, a saturated record class, a store across a word boundary and a register-pair
   write immediately before a cut. On a program without the nonterminal padding row
   (PAD), reject short nonterminal chunks and accept terminal halt padding. Test both
-  panic and success at a full terminal chunk.
-- [ ] **Disclosure.** For witnesses with the same statement and declaration, vary the
-  cuts, occupied record slots, RAM extent, advice length and allowed exit. Compare
-  decoded public inputs, capacities, event kinds, field counts and byte bounds by role.
-  Check that only public data and transcript randomness determine variable path lengths.
-  Replaying a test seed reproduces the bytes. Fresh seeds change the hiding commitments.
+  panic and success at a full terminal chunk. A halt at entry must take the
+  single route. A halt exactly at a proposed cut must end that chunk. Reject an
+  empty last chunk and a nonterminal chunk that reaches a halt.
+- [ ] **Disclosure.** Hold the execution statement and run declaration fixed.
+  Vary the cut positions, record occupancy, RAM extent, advice length and, under
+  an unrestricted halt policy, the exit. Compare the deterministic fields by
+  role, including indices, capacities, event types, field counts and byte bounds.
+  Compare the equality pattern of repeated identities within each run. Exclude
+  fresh nonces, commitments, digests derived from them, masked messages, draws,
+  paths and seals from byte equality across runs. With the same witness and
+  seed, replay the complete bytes. With distinct test seeds, check that fresh
+  identities differ.
+- [ ] **Length replay.** For each tree, reconstruct the query positions from
+  the recorded draws. Sort and deduplicate them. Derive the leaf count and
+  missing sibling count independently at each depth and compare the serialized
+  lengths with the profile's widths and bound. Cross-check against
+  `crates/binary-jolt-verifier/src/whir/merkle.rs::sibling_count`.
+  Include repeated positions.
+  At fixed draws and queries require identical lengths for either witness.
 - [ ] **Authentication.** Reject a missing, duplicated or reordered chunk or certificate,
   a substituted request or seal, unequal boundary state, an invalid padding transition,
   a changed advice identity, a false halt and an altered output. Reject trailing bytes,
   cross-mode proofs and inconsistent declarations. Check that an incomplete prefix
-  never yields success.
-- [ ] **Accounting.** Replay every admitted role and certificate schedule. Check the
-  opening counts, root spacing and bounds below. Regenerate the profiles and run
-  `cargo run --locked --release -p binary-jolt-planner --features test-utils --bin grinding_policy -- --continuation-check`.
-  Require a matching ledger and negative admission tests just outside each bound.
-- [ ] **Release gate.** Check that each enabled ZK profile has reviewed P7 evidence,
-  a passing soundness calculation and a whole-run hiding bound at the declared horizon.
-  Withhold each prerequisite in turn in a generator fixture and require no release entry.
-- [ ] **Later root.** Under experimental admission, verify a root over ordinary children
-  and a root with an intermediate level. Vary child sizes, count and tree under the same
-  bound. Compare the public interfaces and root shapes. Reject invalid children,
-  incomplete coverage, wrong keys, overflow and noncanonical padding. Require release
-  rejection until the recursive certificate and P8 are approved.
+  never yields success. In both modes reject a changed halt policy, a wrong
+  exact PC, a prior advice pin, missing required advice and an unknown predicate.
+- [ ] **Accounting.** Replay all enabled roles and both cut variants. Check the
+  opening and pad counts, the spacing vector and both admission errors below.
+  After extending the planner as specified under Certified continuation profiles,
+  run `cargo run --locked --release -p binary-jolt-planner --features test-utils --bin grinding_policy -- --continuation-check`.
+  Require byte equality for the separate clear and ZK ledgers and projections.
+  Alter only the ZK ledger and require failure.
+- [ ] **Release gate.** Delete a review record, change its covered schedule or
+  horizon, substitute a different proof revision and exceed each security bound
+  in separate fixtures. Require the generator to withhold the affected profile
+  and the checker to reject a stale release entry. Human reviewers assess the
+  proofs. The checker validates the record against the generated profile.
+- [ ] **Later root.** Reject the reserved role in version 1. Once the experimental
+  role is enabled, verify a direct group and a tree with an intermediate level.
+  At fixed outer inputs and bound vary child sizes, count and tree. Compare the
+  deterministic root fields and success output and repeat the length replay.
+  Reject mixed child types, invalid fan-in, gaps, invalid children, wrong keys,
+  a noncanonical length or unused slot, overflow and a changed result. Reject
+  release even with a valid flat profile or a P8 review record alone.
+
+Opening, shape, length and certificate checks that depend on S3 remain pending
+until independent encoders and verifiers agree on seeded bytes, draws and
+rejections. A mock opening cannot satisfy these criteria.
 
 ### Testing Strategy
 
@@ -106,9 +130,9 @@ Prefix each new test with `// keep: (x) <reason>` using the indicated class.
 | Class | New tests |
 |---|---|
 | (a) Public contract | Flat and root round trips, comparison with uninterrupted execution, public results and capacity overflow at the prover API. |
-| (c) Independent invariant | Enumerate short padding columns against the last active row. Compare boundary evaluations with direct word-by-word replay. Compare paired shapes, count pad uses and root ends, and recompute the planner's endpoint bounds independently. |
-| (d) Wire compatibility | Freeze seeded chunk, cut and root bytes, the absorbed events through each seal, the first certificate draw, key and registration digests. Compare batch and streamed proofs. |
-| (e) Rejection | Exercise each negative case above. Commit inconsistent endpoints before generating otherwise valid local proofs. Change the PC, a register and a high RAM word separately. For the hash variant, substitute a valid hash of unrelated state. Test profile omission and both policy switches. |
+| (c) Independent invariant | Enumerate short padding columns against the last active row. Compare boundary evaluations with direct word-by-word replay. Compare paired shapes, query lengths and single-segment versus multi-segment GKR obligations. Count pad uses and root ends. Recompute the planner's endpoint bounds independently. |
+| (d) Wire compatibility | Freeze seeded chunk, cut and root bytes, the absorbed events through each seal, the first certificate draw, the crossing of a rate block, key and registration digests. Compare batch and streamed proofs. |
+| (e) Rejection | Exercise each negative case above. Commit inconsistent endpoints before generating otherwise valid local proofs. Change the PC, a register and a high RAM word separately. For the hash variant, substitute a valid hash of unrelated state. Test stale review records, profile omission, segment mismatches and both policy switches. |
 
 ZK adds proof bytes, key and descriptor fixtures and transcript domains inside epoch 1
 (owner decision D4). The formats spec (S7) must list any small edits to existing encodings
@@ -128,8 +152,8 @@ Report the additional encoding and opening work of the candidate below separatel
 Report 10, decision 6, **estimates 20 to 35 KiB of ZK overhead per chunk** for flat
 continuations (per the security review, unverified). This estimate does not price the
 specific equality check below. The plan, §2.6, drawing on report 07, **estimates 35 to
-60 percent more prover time** for recursion over flat proving. Neither estimate is a
-measurement or a pass threshold. For Part B measure the full tree, including root
+60 percent more proving work** from node rows for recursion over flat proving.
+Measure elapsed time separately. Neither estimate sets a pass threshold. For Part B measure the full tree, including root
 padding, against the same base execution. Report published bytes and verification time
 at fixed public capacity separately from total prover work.
 
@@ -137,12 +161,20 @@ at fixed public capacity separately from total prover work.
 
 ### Architecture
 
-The prover builds a private witness. The ZK verifier admits the public declaration,
-reconstructs the checks and accepts only a complete execution. Keep separate proof
-kinds, parameter sets and transcript domains for flat chunks, certificates and the
-later root wherever their relations differ. Bind the kind, backend, set, program mode,
-role and registration together. Reject a mismatch before reading a proof body.
-S7 assigns the encodings. No child verifier needs to parse a ZK chunk for Part B.
+[S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership) is the
+sole registry for proof and key bytes, identifiers, sets, tags and domains.
+Use its one ZK execution kind. Derive the role from the admitted descriptor
+and check it against the execution and package position. Require distinct
+session domains for Single, First, Middle, Last, the last node and the cut
+certificate. A cut certificate cannot stand in for an execution proof.
+
+Require [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
+to frame a flat package with a common declaration, indexed chunk and cut
+directories and bounded, exactly consumed bodies. Reject missing, overlapping,
+out-of-order or extra entries and mismatched registrations before decoding
+bodies. [S7, Admission matrix](zk-formats.md#admission-matrix) keeps all Later
+cells disabled in version 1, including under experimental policy. Allocation
+alone enables no schedule. The designs below describe subsequent enablement.
 
 ```text
 A   genesis -> First -> cut -> Middle -> cut -> Last -> public output
@@ -161,37 +193,108 @@ and limits are computed from the cited source.
 
 #### Common ZK interface
 
-Use adaptive non-interactive zero knowledge with hiding error at most $2^{-128}$
-for the published proof in the book's independent permutation and random-function
-model. Include the adversary's oracle view and grinding from a fresh random start.
-Keep this target separate from the average-case soundness level.
+Require adaptive non-interactive zero knowledge with hiding error at most
+$2^{-128}$ for the published proof. S1 (pending, **Combined hiding statement**,
+P6) defines the adaptive game, oracle and proof budgets, permitted retries and
+aborts, and composition across invocations. The book's independent permutation
+and random-function model applies. The average-case soundness calculation is
+separate.
 
-The prover commits independent uniform one-time pads and masks as private input
-coordinates of the trace codeword before the first stage challenge. For each stage
-field element $v$, it sends and absorbs $y=v+p$ before drawing the next challenge.
-The prover computes on $v$. The verifier represents $v$ by $y-p$ and batches
-affine checks. A residual is the difference between the two sides of a required
-equation. The prover gives one zero-check proof for the product residuals of
-the stage system (S2). The verifier checks that proof and includes its final
-claims in the opening. Send each challenge-dependent intermediate product with a fresh pad.
-Reserve their positions from the public schedule. A reused claim refers to its
-original slot. A new send requires a new pad.
+**Stages and openings.** Use [S2, Order of events](zk-pads-and-residual.md#order-of-events)
+and [One residual zero-check](zk-pads-and-residual.md#one-residual-zero-check)
+for binary-field stage sends only. Each such send uses a fresh additive pad.
+Each chunk has one binary residual proof for its product equations. Include its
+boundary and BitZ binary sends once. Keep pads and masks in the trace codeword.
+[S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products)
+determines the capacity-based weights.
 
-The hiding WHIR opening (S3) proves the resulting linear constraints jointly across
-the relevant commitments. Keep the affine combiner on private levels and hide its
-extra coefficients and sample answers. Never select a private level that queries
-every leaf. Derive placement and inactive records from capacities (S4). For BitZ,
-the integer proof, use the one-column terminal and the separate ZK planner budget
-of at least 136,682 work units (D17, computed from source and the planner sweep in
-E5). Check the whole vector of capacities. Do not assume every vector fits.
+Use [S5, Integer pads](zk-bitz.md#integer-pads),
+[The prime-field residual](zk-bitz.md#the-prime-field-residual) and
+[From prime-field checks to the exponent circuit](zk-bitz.md#from-prime-field-checks-to-the-exponent-circuit)
+for BitZ. Reduce the widened integer pads modulo the prime. The separate prime
+residual already scales its endpoint pads. Never add another offset. Authenticate
+the reduction through bits. Keep the one-column terminal and import the raised
+budget and feasibility test from [S5, Planner and admission](zk-bitz.md#planner-and-admission).
+
+**Dependencies in each chunk.** Use [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+for the preamble and all byte order. Require these dependencies in addition to
+[S5, Commitments and draws](zk-bitz.md#commitments-and-draws).
+
+- Complete the genesis advice commitment before binding its identity in any
+  chunk. Bind all applicable cuts and the shared identity before the chunk's
+  first challenge. Finish the trace commitment, including all pad coordinates
+  and commit-time answers, before prime selection.
+- When arithmetic is present, finish the prime residual and its batching draw
+  before committing the auxiliary input. Finish that commitment before any
+  exponent challenge.
+- Finish all boundary checks before the binary residual, including in chunks
+  without arithmetic.
+- After the binary residual, submit the ordered equations from
+  [S2, Opening contract](zk-pads-and-residual.md#opening-contract) and all
+  applicable sources to S3's single finalizer. Require it to draw joint weights
+  once after all targets are bound. Open advice only at genesis. Finish all
+  openings and grinding before deriving the seal.
+
+**Hiding requirements.** The R1 rulings adopt the following rules from
+report 11 (unverified). They require proofs P6 and P9. S7 assigns the fresh
+proof nonce width and encoding, S5 the widened integer pad width and S3
+the per-level seed, fold and sample-mask counts.
+
+- **P6, randomness.** Require S7's fresh per-proof nonce before the first
+  squeeze of each chunk, certificate and last-node proof. Keep the same
+  commitment nonce when replaying a boundary identity. At every grinding
+  site the CPU and every accelerator must return the least valid nonce in
+  the range of `crates/binary-jolt-keccak/src/nonce.rs::GrindBits::nonce_bound`.
+  Reject exhaustion. Test identical winning nonces across backends. Apply
+  [S2, One residual zero-check](zk-pads-and-residual.md#one-residual-zero-check)
+  and [S5, The prime-field residual](zk-bitz.md#the-prime-field-residual)
+  with rejection of zero and one for each cover draw. Include S5's widened pads and sampler failures in P6.
+- **P9, private trees.** Require S3 (pending, **Hiding at every level**) to use
+  unsalted leaves tagged by proof nonce, role, level and position, the affine
+  combiner, its spare seeds beyond the opened positions in each lane and its
+  minimum fold width at every private level. Require P9 to cover the joint observations at reused boundaries.
+  The secret salt on a PC/register digest has a separate purpose.
+- **P6 and P9, schedules.** Require S3 to pad commit-time out-of-domain answers
+  with dedicated extra coordinates at each level and hide the overflow and
+  terminal coefficients. No private tree may open every leaf. Under S7's
+  admission rule, use S4 and S5 padding for small traces, advice and auxiliary
+  inputs. Require S3 to extend to the first feasible sampled geometry for
+  small boundary and certificate inputs too. Reject if none fits. S3 alone
+  assigns offsets and alignment after counting each candidate geometry.
 
 #### Part A. Flat private continuations
 
 Let $N$ be the chunk count, $T=2^{\mathrm{log\_T}}$ the padded cycles per chunk
 and $a$ the RAM exponent in words. Number chunks from zero. Cut $i$ separates
 chunks $i-1$ and $i$. A flat package contains $N$ chunk proofs and $N-1$ cut
-certificates. A single chunk uses the single-proof route. Otherwise only the first
-chunk initializes memory and only the last checks the output.
+certificates. A single chunk uses [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice),
+including the case of a halt at entry with no real instructions. In a multi-chunk
+run only the first chunk initializes memory and only the last checks the output.
+Every chunk must contain at least one real instruction. The assembler ends the
+run in the chunk whose last real successor is the halt, even at a planned cut.
+Cancel that cut. The verifier rejects an empty last chunk.
+
+**Public predicates for both modes.** Require [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+to encode the following closed choices in the execution statement. The verifier
+derives them from the caller, compares them with the admitted statement and
+rejects any unsupported request before body verification.
+
+- The halt policy is either the program's panic-selected halt alone or that
+  halt at an exact public PC. Only the exact case carries a guest address.
+  Reject a missing, surplus or invalid address. In the exact case Part A
+  additionally constrains the terminal private PC bits to that public word.
+  Part B checks the same equality on the authenticated completion port inside
+  the last node. The caller thereby discloses the required address. Neither
+  mode returns a witness-selected PC.
+- The first profile requires nonempty private advice under the declared
+  capacity. The public predicate carries no prior advice identity. Reject
+  a caller-supplied pin, including a prior hiding commitment, in both modes.
+  The verifier has no equality proof between that commitment and a fresh one.
+  Part A checks genesis and common identity as below. Part B checks the
+  ordinary children's common advice binding inside the guest.
+
+Bind both policies in every flat run and in the last node's public input.
+Changing either policy changes the statement even if the witness meets both.
 
 **Disclosure contract.** Beyond the execution statement the verifier learns exactly
 $N$, `log_T`, $a$ and one uniform run profile. The profile fixes the configuration,
@@ -215,22 +318,23 @@ single chunk to fit its witness.
 Today `crates/binary-jolt-prover/src/continuation/advice.rs::with_untrusted_advice_with_backend`
 commits the advice and seeds genesis RAM. The constructor for
 `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion` derives the opening
-domain from the actual length. Derive it from capacity instead. On a required-advice
-row prove that the private length is positive and at most the capacity and that
-the unused suffix is zero. Replace the clear metadata in the header, commitment
-session and common execution digest. Never hash a clear length or an unblinded
-low-entropy value into a public identifier. If a caller pins advice, check the
-caller's hiding binding. Do not silently drop a required equality.
+domain from the actual length. Use S4's capacity-based advice relation for
+the genesis opening, including the private prefix, unused bytes and any
+guest-visible length. Bind capacity and the fresh identity throughout the
+run. Never hash a clear length into a public identifier.
 
 **Current hand-off.** In
 `crates/binary-jolt-prover/src/continuation.rs::ChunkAssembler`, the prover replays a
 complete instruction through all its writes, selects the outgoing extent from sparse
 RAM, commits it and builds the next statement.
 `crates/binary-jolt-verifier/src/continuation.rs::Continuation` carries the
-role-specific endpoints. The checks in
-`crates/binary-jolt-verifier/src/continuation.rs::check_boundaries` and
-`crates/binary-jolt-verifier/src/continuation.rs::check_final_state` cover entry,
-text membership, cut length, padding and register shape.
+role-specific endpoints.
+`crates/binary-jolt-verifier/src/continuation.rs::Continuation::check_shape` checks
+register vector lengths and the incoming index.
+`crates/binary-jolt-verifier/src/continuation.rs::check_boundaries` checks entry,
+text membership, cut length and snapshot dimensions.
+`crates/binary-jolt-verifier/src/continuation.rs::check_final_state` checks the
+nonterminal endpoint and zero values in `x0` and unused register slots.
 `crates/binary-jolt-verifier/src/join/census.rs::DirectoryCensus` compares shared
 data and `crates/binary-jolt-verifier/src/join/census.rs::check_boundary` compares
 PCs, registers and snapshot identities and checks both RAM bounds.
@@ -253,8 +357,8 @@ A request is provisional until the cut passes.
 
 **Private cut relation.** Replace the public correction in
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::with_cut`
-with a committed Boolean column $b_j$ (`is_pad`), set on the padding suffix.
-Require $b_0=0$ and
+with S4's committed Boolean padding column $b_j$, using PAD on nonterminal
+suffixes and S4's stall relation on the terminal suffix. For $N>1$ require $b_0=0$ and
 $b_j(1-b_{j+1})=0$ before the last row. Define the last-active-row indicator by
 
 $$
@@ -262,14 +366,13 @@ e_j=(1-b_j)b_{j+1}\quad (j<T-1),\qquad e_{T-1}=1-b_{T-1}.
 $$
 
 Use $e_j$ as the cut selector (`cut_edge`). Constrain the shifted column to
-the next row of the same commitment. Do not wrap
-at the end. Enforce the following rules inside the proof.
+the next row of the same commitment. Do not wrap at the end. Enforce the following rules inside the proof.
 
-- Active rows execute real instructions. The first fetch equals the trusted entry
-  or the committed incoming PC. For consecutive active rows the next fetch equals
+- Active rows execute non-halt instructions. The first fetch equals the trusted entry
+  or the authenticated incoming PC. For consecutive active rows the next fetch equals
   the current instruction's successor. On the unique row with $e_j=1$, bind the
-  successor to the outgoing text PC for a nonterminal chunk. Do this even at full
-  length. Never allow an interior halt to continue as text.
+  successor to a non-halt outgoing text PC for a nonterminal chunk, even at
+  full length.
 - For a short nonterminal chunk require the program's PAD row, a self-loop with
   no effects, throughout the suffix. Without PAD every nonterminal chunk must
   be full. The nonterminal padded endpoint is PAD's PC for a short cut and the
@@ -325,47 +428,97 @@ out of these reusable objects. The certificate has its own small proof instance.
 Its private input coordinates contain its pads and masks, independent of both traces.
 They cannot occupy a slice of an already opened trace codeword.
 
-1. **Fix the cut.** At assembly, commit independently to the outgoing and incoming
-   copies of the same logical bits before either adjacent proof draws its boundary
-   challenges. Include all words, including zero words above the live extent. Bind
-   both identities in order and the PC/register digest if present. Domain-separate
-   by protocol, registration and program binding, run declaration, cut, side and
-   object type. Bind each chunk's role, index, applicable cuts and shared advice
-   identity before its first stage draw. Use fresh coins for each run.
-   Separate randomness by object, side, session and purpose, except for the
-   common secret input to the two hash checks described below.
-2. **Prove each side locally.** For every request retain the address-derived row
-   point. Send padded columns in the current order before drawing the column point.
-   Derive the RAM evaluation from the symbolic unmasked columns. Use the ZK
-   bit-packing check to connect those bits to the WHIR field encoding. In the same
-   joint opening as the chunk trace, prove each required linear equation
-   $\langle w,B_i^s\rangle+p=y$ for side $s$, or its batched equivalent.
-   Here $w$ selects the claimed logical evaluation, $p$ is the pad of that send
-   and $y$ is the absorbed field. Include the PC and register evaluations for
-   the WHIR variant. Bind all local claims before batching. No clear evaluation
-   or pad index chosen by the prover enters the directory.
-3. **Seal the chunks.** After the terminal checks, derive each seal as in the
-   clear protocol. Squeeze two fields for a 32-byte seal (computed from
-   `crates/binary-jolt-verifier/src/continuation.rs::seal`, report 07).
-   Export the ordered identities, request points and masked
-   messages from verified transcripts. Release the chunk trace and its pads.
-   Keep each side's boundary opening state until the cut passes. Never accept
-   a second, prover-supplied copy of a verified request.
-4. **Check equality.** Start a fresh certificate transcript. Bind the common
-   execution and key digest, cut index, extent, both boundary identities, both
-   verified requests and both seals, predecessor first within each pair. Commit
-   the certificate's fresh region before its first challenge. For each table
-   draw a fresh multilinear evaluation point $z$ over its logical bit coordinates.
-   Prove
-   $\widetilde B_i^-(z)-\widetilde B_i^+(z)=0$
-   by a joint hidden linear opening against both commitments. The tilde denotes
-   the multilinear extension of the logical table in the book's bit order.
-   Apply each table's packing check. Compare data coordinates only, excluding
-   encoding randomness. If the prover sends individual evaluations, mask them
-   with distinct certificate pads and enforce their unmasked difference in the
-   same proof. Do not reveal the common value. Charge the polynomial identity
-   error for every comparison. Bind all claims before combining tables.
-5. **Finish the package.** Follow
+**Logical tables.** Index coordinates least significant first. For word index
+$u$ and bit $b$, the logical bit index is $64u+b$. The first six coordinates
+select a bit, the next two select a word within a row and the remaining
+coordinates select the row. RAM has $2^a$ words, hence $a+6$ bit coordinates
+and $a-2$ row coordinates (computed from
+`crates/binary-jolt-verifier/src/snapshot.rs::SnapshotIdentity::geometry_of`
+and `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotRequest::ram_value`,
+report 02). In the WHIR variant, word zero of the state table holds the PC
+and words 1 through 32 hold `x0` through `x31`. Constrain words 33 through 63
+to zero. This gives 12 bit coordinates and four row coordinates by the same
+rule. Include these logical zeros in equality. Exclude all extra physical
+padding, masks, seeds and packing randomness. Constrain physical padding by S3.
+
+**Session requirements for S7.** The following lists define ordered logical
+dependencies for [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains).
+S7 assigns all field encodings, delimiters, nonce positions and domain labels.
+The **run binding** covers the common execution statement, both public policies,
+$N$, the uniform declaration including the horizon, and the genesis advice
+identity. It excludes cut values, proofs and seals. The descriptor selects
+exactly one variant. The hash variant requires a state digest and forbids a
+state table. The WHIR variant requires the state table and forbids the digest.
+
+1. **Boundary commitment sessions.** Compute the state digest first when
+   required. For each cut create independent commitments in outgoing then
+   incoming order, RAM before state within each side. Before each commitment's
+   first draw, bind registration, program key digest, run binding, cut index,
+   RAM extent, variant, state digest when required, side, object (RAM or
+   state), logical dimensions and that object's root. Finish S3's masked
+   samples to form the identity. An identity includes the original commitment
+   nonce, parameters, root and masked answers needed for replay. The ordered
+   pair of side identities exists only after these sessions finish. Bind
+   that pair, extent, variant and any state digest in **both** adjacent chunks
+   before either draws a challenge. For a middle chunk bind its incoming
+   cut before its outgoing cut. Bind the chunk index and role as well.
+2. **Local requests.** Process input before output. For a RAM address point
+   $x$, take the row point $x[2:a]$ (upper endpoint excluded). At that
+   point send the 256 padded column evaluations in increasing column order
+   $64(u\bmod 4)+b$ before drawing the eight column coordinates. The widths
+   follow from the logical tables. Compute the RAM value from the symbolic
+   unmasked columns at the read's word and bit coordinates. Authenticate the
+   columns with S3's packing check in the chunk opening. For WHIR state,
+   authenticate the PC bits and register evaluations used by the local
+   relation against the same side's state commitment. For the digest, apply
+   the hash check below. Include every local pad term in its own chunk's
+   equations. No prover-supplied pad indices enter the request.
+3. **Verified exports.** Derive the seal after the last chunk check and all
+   grinding. Export exactly one RAM request per present side. Its projection
+   is the chunk index, side, row point, **last** column coordinate and the
+   entire padded column vector in send order. The cut record already identifies
+   the corresponding commitment. Use the point projection of
+   `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotRequest::bind`.
+   The other column coordinates and local PC/register checks remain bound
+   by the chunk seal. Derive the requests and seals from verified transcripts.
+   Never accept another copy from the prover.
+   `crates/binary-jolt-prover/src/continuation/certificate.rs::worker_authorization_digest`
+   uses the full point and a local generation counter. Neither its preimage
+   nor its digest enters the proof transcript. Adapt that local consistency
+   check to the ordered pair. Retain boundary opening state, then release
+   the chunk trace and pads.
+4. **Cut certificate session.** Bind registration, program key digest, run
+   binding, cut index, extent, variant, optional state digest, outgoing then
+   incoming identities (RAM before state), predecessor then successor requests,
+   predecessor then successor seals and finally the independent certificate
+   commitment. Prepare that last identity, including its samples, in a
+   separate S3 commitment session before starting the equality transcript.
+   Bind all required opening-mask commitments before the corresponding draws.
+   The first draw in the certificate equality session is the first bit
+   coordinate of the RAM point. Draw the entire RAM point, then the state
+   point only for WHIR, in the coordinate order above. Use fresh independent
+   binary-field coordinates for each table. No point depends on a sent equality
+   evaluation.
+5. **Equality messages.** For each table in that same order send the outgoing
+   masked evaluation then the incoming masked evaluation. Each consumes one
+   fresh binary pad in the certificate's **own codeword**, in send order.
+   Thus the hash variant needs two evaluation pads and WHIR needs four,
+   computed from the table count. S3 adds its own packing and opening cells.
+   The profile permits no omitted evaluations or alternative direct equality
+   encoding. For point $z$, logical tables $B^-,B^+$ and sent values $y^-,y^+$,
+   submit these equations in order to the certificate finalizer.
+
+   $$
+   \widetilde B^-(z)+p^-=y^-,\qquad
+   \widetilde B^+(z)+p^+=y^+,\qquad
+   p^{-} - p^{+}=y^{-} - y^{+}.
+   $$
+
+   The tilde denotes multilinear extension. These equations are linear.
+   They add no product residual. Bind all sends and targets before S3 batches
+   the equations with the packing checks into one joint opening. Charge the
+   polynomial identity error for each table. Neither chunk's pads occur here.
+6. **Package verification.** Follow
    `crates/binary-jolt-verifier/src/join/bytes.rs::verify_package`.
    First check $N$ against the horizon, require exactly $N-1$ certificates and
    check the whole directory, including identical ordered cut identifiers
@@ -382,12 +535,11 @@ all observed rows, out-of-domain samples, affine-combiner overflow, packing clai
 and coincident queries across both sessions. Do not resample a commitment's
 identity between openings.
 
-As a candidate for pricing, report 10 B6 suggests doubling the first-level
-observation budget before adding a spare seed, folding at least two variables
-there and using 32-byte leaf salts (estimated design parameters,
-per the security review, unverified). The planner must use the proved joint bound, including any
-additional seeds and sample masks. The proposal sets no general leaf salt policy.
-The two-opening lemma must cover RAM with either PC/register choice.
+Require S3 to support exactly these two uses of each boundary copy. A
+single-opening argument for an unsalted tree does not cover the second view.
+P7 and P9 must justify the joint seed budget, including the observations from
+both folds, for RAM in either variant and for the WHIR state table. Reject a
+third use or a schedule without that evidence.
 
 #### Boundary PC and register choices
 
@@ -416,18 +568,22 @@ variant until the planner covers that work.
 
 For this variant, sample a fresh secret salt per cut and use the same salt on
 the two sides. Price a 256-bit salt first (report 10 B6 proposal,
-per the security review, unverified). Frame the domain tag, common execution
-binding, cut index, salt and canonical state in that order. Exclude the cut
-digest itself from the common binding. Use the digest in both
+per the security review, unverified). Require S7 to frame a dedicated domain,
+the run binding, cut index, secret salt and canonical state. Use the digest in both
 chunk transcripts. The verifier compares the digests before body verification.
 Inside each proof, link the actual endpoint bits to the sponge input. Constrain
 the encoding, padding, block absorption and chaining between permutations.
 Prove the permutations with the Goldwasser–Kalai–Rothblum (GKR) protocol for
 Keccak and link the final lanes to the public digest. The reduction in
 `crates/binary-jolt-keccak-gkr/src/verify.rs::verify` returns obligations for
-inputs, intermediate states and output. Discharge them against the committed
-bits under the padded stage checks. A digest of an independently supplied copy
-does not establish the endpoint relation.
+inputs and output on every schedule.
+`crates/binary-jolt-keccak-gkr/src/verify.rs::VerificationClaim::verify_tail`
+also returns a middle-state claim only when the permutation has more than
+one segment. Charge the middle sum-check, sends, pads and opening terms only
+in that case. Discharge all returned claims against committed bits. Test a
+single segment with no middle messages and multiple segments with the middle
+claim present. Reject a surplus or missing middle claim and a valid hash of
+unrelated state.
 
 #### Root spacing
 
@@ -439,14 +595,32 @@ from `crates/binary-jolt-planner/src/compose.rs::kappa_avg` and the book's
 [hash term](../docs/book/src/07-soundness.md). The predicted excess for ZK
 is from report 10 B6 (per the security review, unverified).
 
-Make the spacing deterministic. Within each absorb phase, track root end offsets
-including domain and instance bytes. Before appending another root, insert
-canonical zero fill until its last byte is at least one rate width after the
-third preceding root end, if present. Derive the fill from the public event
-layout on both sides. Never let the prover choose it or add a challenge to
-obtain alignment. Reset offsets at a new phase. Include the extra blocks in
-the planner's hash work and maximum phase length. Check all commitment, chunk,
-certificate, join and root sessions, including advice, auxiliary and static roots.
+Require S7 to apply this rule to the actual encoded transcript. Start each
+session at offset zero. Count the session identifier and encoded instance,
+including framing, alignment and nonce bytes. The ASCII domain preimage
+does not enter the duplex. A nonempty squeeze, including a challenge draw,
+ends the absorb phase and clears the offset and root history for the next
+absorb, as in `crates/binary-jolt-transcript/src/lane.rs::LaneKeccak`.
+An empty call, separate absorb call or full rate block does not reset the
+phase. Count every occurrence of a root, even if its value repeats.
+
+Use zero-based byte offsets. Let $e$ be the next root's final byte without
+fill, $h$ the third most recent root end after prior fill and $R$ the rate.
+Immediately before the root absorb exactly $\max(0,h+R-e)$ zero bytes,
+or none if $h$ does not exist. Record the resulting end offset. Both sides
+derive this transcript-only fill. Accept no prover-supplied padding. Include
+the extra blocks in verifier work and phase lengths for every session,
+including advice, static, auxiliary, boundary, certificate and join roots.
+
+Freeze this synthetic spacing vector (test inputs and offsets computed from
+the rule at the current digest width). Use the byte sequence 0 through 111
+as a synthetic session identifier and instance together. Append four adjacent
+32-byte roots, each filled with its ordinal from 1 through 4. The first straddles
+a block boundary. The first three end at 143, 175 and 207. The fourth would
+end at 239. Insert 32 zeros before it, giving end 271. Squeeze one field,
+then append the first root again. It ends at 31. Compare the absorbed
+bytes, offsets and both field draws (one after each phase) with an
+independent S7 encoder.
 
 Replay actual alignment and every sliding rate-width window with
 `crates/binary-jolt-verifier/src/test_utils/merkle_roots.rs::PhaseRoots`.
@@ -461,8 +635,11 @@ Extend `crates/binary-jolt-planner/src/grinding_report/family_levels/reader/cert
 and the profile selection in
 `crates/binary-jolt-verifier/src/admission/descriptor/continuation/profile.rs::ContinuationProfile`.
 Generate a distinct ZK catalogue and a reproducible ledger. Do not reuse clear
-coverage. Start with the committed, advised continuation route with Zicclsm in
+coverage. The first certified ZK continuation profile permits only committed
+programs with required advice and Zicclsm, the route in
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::classify_route`.
+Keep public-program and unadvised cells closed until S7 specifies their
+program digest and role constraints and independent fixtures cover them.
 For every candidate the planner must do the following.
 
 - Key the entry by backend and ZK set, program mode, configuration, hash suite,
@@ -482,22 +659,76 @@ For every candidate the planner must do the following.
   the whole package. Check smaller counts too unless monotonicity is established.
 - Emit only entries meeting both targets. Generate verifier lookup data,
   the certificate cells, machine-readable ledger and corresponding Lean tables.
-  Regenerate with `grinding_policy --continuation-write` and compare with
-  `--continuation-check`. Require clean regeneration on unchanged input.
+  Extend `crates/binary-jolt-planner/src/grinding_report/family_levels/reader/certificate/continuation.rs::continuation_file`.
+  Today `--continuation-write` and `--continuation-check` cover clear data.
+  Make each also generate or compare a distinct ZK ledger and verifier
+  projection. Keep the clear inputs and outputs unchanged. Fail comparison
+  on a missing file, changed entry, stale digest or unexpected release row.
 
-The current flat reference is a horizon of $2^{20}$ chunks and 127.133 bits of
+**Review records.** Follow [S7, Policy and certification](zk-formats.md#policy-and-certification).
+Index each release candidate by the digest of its canonical profile inputs,
+including the descriptor domain, algorithm and schedule versions, variant,
+capacities, horizon, replay inventory, P6 game version and computed bounds.
+Exclude review metadata from that digest. Require an approved record for
+each applicable proof, including P6, P7 and P9, with the exact profile digest,
+proof revision digest, reviewer and decision date. Compare against the
+reviewed artifacts and the trusted approval list, never proof-supplied data.
+Withhold entries for missing, conflicting, stale or unapproved records.
+A recursive candidate requires its own profile, P8 and recursive soundness
+review. A matching review record alone never enables a reserved cell.
+
+The current clear flat reference is a horizon of $2^{20}$ chunks and 127.133 bits of
 average-case soundness with per-phase error at most $2^{-128}$ after grinding
 (computed from the clear planner and [book](../docs/book/src/07-soundness.md),
 report 07). Target that level for ZK. No current profile establishes it for ZK.
 Use `crates/binary-jolt-verifier/src/admission/descriptor/admission.rs::admit`
 as the only admission path. Require one matching profile for the entire declared
-horizon and every chunk and cut. Reject an uncovered release request with
-`ContinuationUncertified` or the applicable typed dimension error. A capped
-experimental opt-in supplies no certified level.
+horizon and every chunk and cut. Test both failure paths after the role
+becomes eligible.
+
+- Use a descriptor that passes basic route and catalogue checks but has no
+  continuation coverage. Require `AdmissionError::ContinuationNotCertified`
+  from `crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row`.
+- With an admitted descriptor, select a request outside its continuation
+  profile while keeping the descriptor valid. Require
+  `BinaryJoltVerifierError::ContinuationUncertified` from
+  `crates/binary-jolt-verifier/src/preprocessing.rs::VerifierPreprocessing::check_continuation_edge`
+  through `crates/binary-jolt-verifier/src/preprocessing.rs::check_continuation_profile`.
+  Test the horizon, each snapshot side and family limits independently.
+
+A capped experimental opt-in supplies no certified level.
+
+#### Inputs to the combined hiding statement
+
+For each supported horizon supply S1's pending P6 account with the versioned
+public view, the count of each role, the maximum proof invocations and retries
+used under S1's limits, and the following contributions as functions of the
+oracle budgets. Report 11 §1.4 suggests how errors can grow across invocations.
+Nobody has verified that account. Do not infer a certified horizon from it.
+
+- For Part A include the first and last chunk, every middle chunk and all
+  $N-1$ certificates. Supply the statistical terms of the stage, BitZ,
+  packing and opening simulators, including rejection or abort events.
+  Count genesis advice once. Give a joint term for each boundary copy
+  conditioned on both views, plus any state-digest hiding error. Do not
+  treat the two uses as independent or count a shared term twice.
+- Include nonce collisions, guessing and programming of roots and leaves,
+  the full sequence of grinding queries, simulator work and permutation
+  errors across all sessions. Include the adversary's prior proofs and oracle
+  transcript under S1's adaptive rules. Record any observable failure or
+  retry in that view. Supply bounds at every admitted count or justify using
+  the horizon as the maximum.
+- For Part B charge the single public root with its padded advice, trace,
+  commitments, proof lengths and oracle view. Account for any observable
+  effects of private child generation. Require P8 to justify which terms can
+  be omitted. Never apply the sealed soundness maximum to hiding errors.
+
+Require the versioned combined bound to meet the hiding target before release.
+No local budget or restart policy overrides S1.
 
 #### P7. Proof owed for flat private continuations
 
-For every admitted declaration and adaptively chosen true execution statement,
+For every admitted multi-chunk declaration and adaptively chosen true execution statement,
 give a simulator with only that statement and the Part A disclosure. It must
 simulate the joint view of all chunks, commitments, advice bindings, requests,
 seals, certificates, lengths, grinding and oracle responses within the whole-run
@@ -534,19 +765,70 @@ Intermediate nodes use ordinary proofs. The last node takes the child proofs
 and their statements as private advice. Only this node uses the full single-proof
 ZK prover. A small tree can end with a node that verifies chunks directly.
 
-**Outer contract.** The application pins the base program key, the verifier
-program keys and admitted descriptors. It supplies the execution statement and a
-public chunk bound $B$. The root profile follows from these public inputs.
-The verifier checks the root proof against the pinned last-node key and requires
-a fixed success output bound to that statement. A successful node may verify a
-guest whose public panic flag is set. The node must itself finish successfully.
-The only extra information about partitioning is $B$. Do not publish a hash of
-a private receipt, child proof, advice identity or actual tree.
+**Outer contract.** Require [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
+and [Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
+to serialize the following types canonically. S7 assigns the tags, field
+order, length encodings and bytes. The verifier reconstructs the public
+values from trusted inputs. Reject any different or trailing value.
 
-**Guest checks.** Inside the last node, parse a private count $N$ within the
-allowed range up to $B$. Rebuild the complete child context using the pinned
-keys, public execution and private dimensions. Require the child's public
-statement to match this context. Verify each actual proof before using its
+- **Public input.** Bind the last-node role, admitted root profile, base and
+  ordinary node key digests and their registration digests, execution statement
+  including Part A's public predicates, public bound $B$ and the profile's
+  fixed root advice capacity. The base statement binds the guest layout,
+  input, output and panic. Bind the last-node program through its own trusted
+  verification key and registration in the outer verifier. The guest need
+  not contain its own key. Do not accept a key selected by the witness.
+- **Public output.** Require the single success value
+  `crates/binary-jolt-verifier/src/join/union/output.rs::NODE_SUCCESS` in S7's
+  fixed result encoding, with no phase, length, receipt or other payload.
+  The node itself must complete without panic. The verified base program
+  may have panicked as declared. The verifier checks both input and output
+  in that same proof and returns only success or a typed failure.
+- **Disclosure.** Only $B$ conveys partition information. Derive the root
+  profile from the public inputs. Publish no hash of a private receipt,
+  child proof, advice identity or actual tree.
+
+**Private frame.** For the first experimental root require $2\le N\le B$
+and bound $B$ by the minimum of the application's cap, the child admission
+horizon, the root profile limit and the current recursive prover limit
+given below. Set the children's declared horizon to $B$. Reject a single
+chunk on this route. Use a fixed-capacity private envelope with these logical
+fields. Apply the ordinary child codec to the active list only. The private
+context and list lengths exclude the wrapper's zero fill.
+
+| Field | Relation checked by the guest |
+|---|---|
+| Actual count and context | The count is $N$. A length-delimited canonical child context contains the private genesis dimensions and advised execution binding. Reconstruct it under the public keys, child registration, statement and horizon. Require byte equality. |
+| Active child list | One length-delimited ordinary node advice list. Its checked count determines the active prefix. Every active item has the same discriminant, either `Base` or `Recursive`. No unknown or mixed list is valid. |
+| Child item | Use the ordinary directory length and separately bounded request and verifier-advice lengths. Include the base descriptor exactly in the first base item. A base request authenticates one chunk and includes its incoming certificate exactly when its index is positive. A recursive item contains one ordinary node frame with its key, statement, proof and authenticated output receipt. |
+| Unused capacity | Each length counts only its encoded payload under the selected codec. Enforce canonical internal alignment and consume each bounded slice exactly. Omit inactive directory entries. Fill every unused byte of the fixed envelope with zero. Reject overflow, overlapping slices, nonzero fill and an extra framed item even if empty. |
+
+Use the ordinary list checks in
+`crates/binary-jolt-keccak/rv-census/aggregator.rs::read_children` and
+`crates/binary-jolt-keccak/rv-census/aggregator.rs::verify_framed` on the
+active payload with its **private** length. Keep that length out of the
+public frame. Authenticate the base key and ordinary node key against the
+public pins. Admit every supplied descriptor against its pin. Check the
+recursive frame's group or upper kind against its authenticated receipt as
+in `crates/binary-jolt-keccak/rv-census/recursion_union.rs::Child`.
+
+**Allowed groupings.** Compute the following limits from
+`crates/binary-jolt-verifier/src/join/union.rs::NodeChildren::new`,
+`crates/binary-jolt-verifier/src/join/union.rs::MAX_CHUNK_CHILDREN` and
+`crates/binary-jolt-verifier/src/join/union.rs::MAX_NODE_CHILDREN` (current
+node geometry, report 02). A base group contains 1 through 12 consecutive
+chunks. A direct last-node group must contain exactly $N$ chunks, hence at
+least two. A recursive join has 2 through 4 ordinary node children. Each
+child covers a nonempty interval. Their ordered concatenation covers the
+parent interval. Require these rules throughout the tree, subject to the
+fixed resource bounds. The actual child count is the number of frames,
+which can differ from $N$ for a join.
+
+**Guest checks.** Require the private count to match the child context
+and every child statement to match that context. Preserve the ordinary
+children's halt policy in their internal context. Enforce any additional
+exact-PC predicate on the authenticated result in the last node.
+Verify each actual proof before using its
 receipt. In a group, verify each internal certificate and the incoming certificate
 if the group starts after genesis. In a join, require equal contexts, nonempty
 adjacent intervals and identical interior ports, including the predecessor
@@ -566,9 +848,9 @@ where the current implementation exposes each value.
 | Current path | Replacement at the last node |
 |---|---|
 | `crates/binary-jolt-recursion/src/recursion_root.rs::RootVerification` takes raw chunk context and request. `crates/binary-jolt-recursion/src/recursion_root.rs::with_group_context_on` builds the group. `crates/binary-jolt-verifier/src/join/group/context.rs::canonical_base` includes genesis trace and RAM exponents, actual count and horizon. | Replace the raw inputs with the outer contract. Keep actual dimensions and count in private advice. Check them against the pinned child policy and use them to reconstruct the internal context. Derive public bounds from $B$ and the registered profile. |
-| `crates/binary-jolt-verifier/src/join/group/receipt.rs::IntervalReceipt` contains context, kind, `start` and `end`. `crates/binary-jolt-verifier/src/join/union/output.rs::encode_output` emits the receipt and its length. At the root, `end` is the exact count. | Check the interval $[0,N)$ privately. Replace the entire receipt frame with the fixed success output. Do not check $[0,B)$ unless the actual count equals the bound. |
-| `crates/binary-jolt-verifier/src/join/group/receipt.rs::Port` includes `Completion { final_pc }`. `crates/binary-jolt-recursion/src/recursion_root.rs::finish` returns the PC, interval and count. | Check the authenticated completion port and any caller-specified halt restriction inside the guest. Expose only successful verification. Hide the node's own exit through the single-proof ZK relation. |
-| `crates/binary-jolt-verifier/src/join/group/context.rs::canonical_context` frames `crates/binary-jolt-verifier/src/advice/execution.rs::CheckedAdvisedExecution`. The encoded `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceIdentity` includes the commitment and the exact byte length from `crates/binary-jolt-verifier/src/advice/mod.rs::metadata`. | Keep the entire base advice identity private. Check its region, length, commitment, common binding and any required caller binding inside the guest. Public policy fixes only the capacity. |
+| `crates/binary-jolt-verifier/src/join/group/receipt.rs::IntervalReceipt` contains context, kind, `start` and `end`. `crates/binary-jolt-verifier/src/join/union/output.rs::encode_output` emits the receipt and its length. At the root, `end` is the exact count. | Check the interval $[0,N)$ privately. Replace the entire receipt frame with the fixed success output. Require coverage through the actual count, even when it is below the bound. |
+| `crates/binary-jolt-verifier/src/join/group/receipt.rs::Port` includes `Completion { final_pc }`. `crates/binary-jolt-recursion/src/recursion_root.rs::finish` returns the PC, interval and count. | Check the authenticated completion port and Part A's halt policy inside the guest. Expose only successful verification. Hide the node's own exit through the single-proof ZK relation. |
+| `crates/binary-jolt-verifier/src/join/group/context.rs::canonical_context` frames `crates/binary-jolt-verifier/src/advice/execution.rs::CheckedAdvisedExecution`. The encoded `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceIdentity` includes the commitment and the exact byte length from `crates/binary-jolt-verifier/src/advice/mod.rs::metadata`. | Keep the entire base advice identity private. Check its region, nonempty length, commitment and common binding inside the guest. Reject prior advice pins at the outer interface. |
 
 A second length concerns the **node's** advice.
 `crates/binary-jolt-recursion/src/tree.rs::node_input` writes the serialized byte
@@ -632,7 +914,8 @@ For every adaptively chosen true outer statement and bound, give a simulator
 for the entire public root view using only that statement, the trusted public
 parameters and $B$, with hiding error at most $2^{-128}$ (D16). Cover varying
 child proofs, private contexts, actual counts, shapes and advice lengths under
-the same public bounds. Include the serialized output and oracle view. No step
+the same public bounds. Use S1's P6 game and budgets. Include the serialized
+output and oracle view. No step
 may require a simulator for a published non-ZK child. Separately show that
 acceptance implies a complete execution under the stated recursive knowledge
 assumption and its loss, with no unauthenticated receipt or inactive slot used
@@ -655,27 +938,32 @@ only the last proof leaves the prover.
 
 ### Open points
 
-- **Boundary representation.** The two-encoding candidate makes equality explicit.
-  Settle whether one shared encoding can preserve the sealed certificate check
-  without reopening pads or using a third boundary opening. Require an ordered
-  transcript, a list of all linear claims by commitment and a reviewed P7
-  argument for the chosen construction. Benchmark both if both qualify.
-- **Joint hiding and cost.** Derive the two-opening observation and entropy
-  bounds, private seed placement, leaf salts and smallest legal private schedule.
-  Size the certificate region by replay. Price both PC/register variants on the
-  same rows, including the cost of enabling Keccak and additional RAM encodings.
-  Select the variant and secret salt length only after the hiding and binding
-  calculations and paired measurements.
-- **Release domain.** Settle the exact horizon, supported rows and work limits by
-  generating the P7 ledger with the single-proof hiding budget, equality errors
-  and all additional commitment sessions. Require review of the whole-run bound.
-  Set performance thresholds from measured paired runs. S7's byte allocation
-  and fixture diff settle the exact encodings.
-- **Recursive release.** Generate worst-case child envelopes and root capacities
-  from the admitted child catalogue. Test the largest legal frames on the actual
-  guest. A reviewed recursive soundness argument, P8 and a passing certificate
-  must determine which bounds can ship. Broader program or advice modes require
-  guest support and their own admission and coverage tests.
+- **Reserved formats.** S7 must freeze the package framing, predicate and
+  result encodings, session domains, nonce placement, ordered cut bindings
+  and root wrapper, including private length fields and discriminants.
+  Require independent byte and first-draw vectors for each flat variant
+  before enabling it. Check both root branches before enabling the root.
+  The current single-snapshot reservation cannot represent a two-copy cut.
+- **S3 opening and sizing.** Require independent encoder and verifier vectors
+  for the dedicated certificate codeword, both uses of each boundary copy,
+  hidden packing targets, checked offsets and the smallest sampled geometry.
+  P7 and P9 must justify the joint observations and unsalted leaf bound.
+  A future shared encoding would require a separate schedule and proof.
+- **Joint cost.** Measure both PC/register variants on the same rows, including
+  both RAM encodings, Keccak segment choices and the certificate's own
+  commitment. Select the variant and secret **state-digest** salt length
+  only after the hiding and binding calculations and paired measurements.
+  Set performance thresholds from those runs.
+- **Release domain.** S1 must fix the adaptive budgets, retries and aborts.
+  Generate the ZK ledger with the versioned P6 bound, equality errors and
+  every extra commitment session. Review the result at each candidate
+  horizon to determine the covered rows and work limits. Public-program
+  and unadvised cells need their own digest, role rules and fixtures.
+- **Recursive release.** Generate the private frame limits and padded root
+  profile by measuring the largest admitted child envelopes on the actual
+  guest. Freeze the supported bounds and S7 fixtures together. Keep the
+  root experimental until a separate review of the recursive soundness
+  argument, P8 and a passing recursive certificate authorizes release.
 
 ## Documentation
 
@@ -715,6 +1003,7 @@ in the same protocol and security chapters.
 - Design inputs are the ZK plan §§2, 4, 8 and 11–12 and the owner's decisions of
   2026-12-22. Report 01 covers the stages, 02 the commitment and recursion
   interfaces, 07 the two continuation modes, 09 the engineering review and 10
-  the unverified security review. E5 covers the BitZ work budget. The M1-4 wire
+  the unverified security review. Report 11 is an unverified hiding-error
+  account. The R1 rulings specify the changes required for P6 and P9. The M1-4 wire
   census covers single-proof sizing. M2-0 records compatibility fixtures for
   clear proofs, including continuation roles.
