@@ -22,14 +22,8 @@ open Interactive Interaction Hosted Integer Integer.Bridge Verifier Verifier.Tra
 open CrossingRegistration.IntegerHost
 open Router.Slots (Checked Errors)
 open Ledger (nodeError)
-open private OuterLaneRecovery.laneTable OuterLaneRecovery.lanes_zero
-  OuterLaneRecovery.lane_sum from BinaryJoltQed.Piop.Composition.Proofs.Reduction.LaneRecovery
-open private OuterSupport.terms from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private Composition.Configured.host_last from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
-open private ReservedNative.OuterHost.checked_of_eval from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Host
 
 variable {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
   (setup : FrontSetup front queries) (sparse : Prologue B) (d : B.Data)
@@ -60,7 +54,7 @@ theorem sums_checked (terms : ∀ tau, MemberTermsAgree (native tau) hosted)
       ((∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta
         (jointWitness setup.placed d) row cycle = 0) ∧
         ∀ j, sparse.batch.claims j = cubeSum ((hosted j).summand d)) post err := by
-  let table := OuterLaneRecovery.laneTable (jointWitness setup.placed d)
+  let table := OuterLaneRecovery.laneResidualTable (jointWitness setup.placed d)
   refine Checked.draw (fun tau => Protocol.EvalContext.mleAt tau table = 0 ∧
     ∀ j, sparse.batch.claims j = cubeSum ((hosted j).summand d)) ?_ ?_
   · intro bad
@@ -68,7 +62,7 @@ theorem sums_checked (terms : ∀ tau, MemberTermsAgree (native tau) hosted)
     by_cases sums : ∀ j, sparse.batch.claims j = cubeSum ((hosted j).summand d)
     · simp only [sums, implies_true, and_true]
       exact Memory.Read.prob_mle_zero table
-        (fun h => bad ⟨OuterLaneRecovery.lanes_zero (jointWitness setup.placed d) h, sums⟩)
+        (fun h => bad ⟨OuterLaneRecovery.laneResidual_zero_of_table (jointWitness setup.placed d) h, sums⟩)
     · simp [sums]
   intro tau
   rw [child tau]
@@ -76,16 +70,16 @@ theorem sums_checked (terms : ∀ tau, MemberTermsAgree (native tau) hosted)
     simp only [deferredMember]
     simpa using fun j => (sparse.represents.1 j).1
   have sound := host_round_by_round_sound (native tau) hosted
-    ⟨OuterSupport.terms (B := B) (jointWitness setup.placed) tau, terms tau⟩
+    ⟨OuterSupport.routed_terms_agree (B := B) (jointWitness setup.placed) tau, terms tau⟩
   rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
   let claims := Fin.append ![0] sparse.batch.claims
-  refine ReservedNative.OuterHost.checked_of_eval d (fun tr =>
+  refine Checked.of_eval (fun tr =>
     Composition.Configured.PhysicalSparse.host_eval_eq (native tau) hosted hosted
       (fun _ => rfl) claims d tr) ?_
   refine Checked.of_sound (s := hostProtocol (native tau) hosted) (a := claims) (d := d) sound
     ?_ ?_
   · intro input
-    refine ⟨(OuterLaneRecovery.lane_sum (B := B) (jointWitness setup.placed) tau d).symm.trans
+    refine ⟨(OuterLaneRecovery.cubeSum_routed_eq_mle (B := B) (jointWitness setup.placed) tau d).symm.trans
       ((input.1 0).symm.trans (Fin.append_left (![0] : Fin 1 → F128) sparse.batch.claims 0)),
       fun j => ?_⟩
     exact (Fin.append_right (![0] : Fin 1 → F128) sparse.batch.claims j).symm.trans (input.2 j)

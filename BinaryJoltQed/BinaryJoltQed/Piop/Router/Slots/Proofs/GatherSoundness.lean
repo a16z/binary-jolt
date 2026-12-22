@@ -148,6 +148,14 @@ theorem Checked.weaken {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Dat
   obtain ⟨tree⟩ := cert
   exact ⟨tree.weaken (mt start) fun _ h => ⟨h.1, finish _ _ h.2⟩⟩
 
+/-- Two scripts that give the same checks and output on every transcript have the same
+certificates. -/
+theorem Checked.of_eval {s s' : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
+    (same : ∀ tr, s.eval d tr = s'.eval d tr) {state : Prop} {post : A → M.Data → Prop}
+    {err : Errors p} (cert : Checked s d state post err) : Checked s' d state post err := by
+  unfold Checked at cert ⊢
+  simpa only [same] using cert
+
 /-- **A tracking certificate is a checked certificate.** A checked leaf asks for the verifier's
 checks and the output assertion. A tracking leaf asks for the assertion alone. That is weaker,
 hence the same tree serves both. -/

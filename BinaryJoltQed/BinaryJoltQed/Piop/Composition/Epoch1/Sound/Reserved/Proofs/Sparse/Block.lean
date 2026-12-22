@@ -46,12 +46,6 @@ open Spec.Epoch1 (Instance)
 open Obligations (ChunksHold)
 open private CoverageJoin.host_configuration from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private ReservedExtraction.Prefix.counted_cut ReservedExtraction.Prefix.sparse_count from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
-open private ReservedNative.OuterBlock.aligned_carry from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
-open private Configured.SparseSound.member_sums from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -110,7 +104,7 @@ private theorem joint_sums {w : s.Sheets} {e : (reader).bundle.Data}
       (fun tau z facts => ⟨ReservedNative.OuterReports.native_values setup result.2 x tau z
         e facts.1,
         SparseEndpoints.hosted_outputs result.2 x z bits original facts⟩) err root child).weaken
-      (fun held => ⟨extra.1, Configured.SparseSound.member_sums sparse.represents
+      (fun held => ⟨extra.1, Configured.SparseSound.member_claims_hold sparse.represents
         ((reader).queries.extend e) held.2, extra.2⟩) (fun _ _ h => h)
   · refine Checked.impossible fun t facts => extra ?_
     erw [SparseReport.joint_data setup sparse e t] at facts
@@ -152,7 +146,7 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
     (SparseReport.afterDraw setup conf π route k.seed pinned result.2) e _
     (fun y _ => held ∧ ((stage).sparseShape result.2).SparseClaimsHold input sources
       (drawsOf ((stage).sparseShape result.2).drawCount y)) _
-    (ReservedExtraction.Prefix.counted_cut (ReservedExtraction.Prefix.sparse_count _) _) ?_ ?_
+    (ReservedExtraction.Prefix.cut_of_count (ReservedExtraction.Prefix.count_sparseDraw _) _) ?_ ?_
   · refine SparseDraw.draw_checked (congrArg SparseShape.drawCount shape) same result.1 _
       (((DrawProof.Test.fixed held).and (DrawProof.relations _ input sources
         (configured_routing (stage) result.2).1.valid)).congr
@@ -175,7 +169,7 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
   let sparse := Prologue.ofSparse (reader).queries result.2 x
   obtain ⟨ns, prices, ledger⟩ := ReservedNative.OuterPrice.joint_ledger k a
   erw [ledger]
-  refine ReservedNative.OuterBlock.aligned_carry
+  refine ReservedNative.OuterBlock.aligned_joint_bind_checked
     (prologue_windows pinned (reader).queries result.2 x) (CoverageJoin.joint setup sparse)
     (ReboundCoverage.moves setup)
     (ReboundCoverage.afterReport setup conf π route k.seed result.2 x)

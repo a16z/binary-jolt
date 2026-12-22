@@ -29,10 +29,6 @@ open Router.Slots (Errors)
 open PathBudget (atNode)
 open BytecodeRows (hostRows)
 open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
-open private ReservedExtraction.JoinRows.projection from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
-open private ReservedExtraction.OuterCount.blocks ReservedExtraction.OuterCount.auxiliary from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.OuterCount
 open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
 open private PublicRows.point PublicRows.linear PublicRows.exit_rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
@@ -145,12 +141,12 @@ theorem joint_ledger :
   have f2 : r.f2Groups = group (.point (6 + s.logT)) 0 := by
     rw [ReplayShape.f2Groups, show r.products = [] from rfl]
     exact List.append_nil _
-  have sizes := ReservedExtraction.OuterCount.blocks k a
+  have sizes := ReservedExtraction.OuterCount.front_matches_sparse_plan k a
   have members : r.outerMembers =
       (sparseWindows plan.shape).map (fun m => List.ofFn m.degrees) := by
     rw [ReplayShape.outerMembers, front, show r.products = [] from rfl, List.map_nil,
       List.append_nil, Option.map_some, Option.getD_some, FrontShape.outerMembers, sizes.1,
-      show f.plan = k.a.plan from rfl, ReservedExtraction.OuterCount.auxiliary k.uses,
+      show f.plan = k.a.plan from rfl, ReservedExtraction.OuterCount.auxiliary_variables_eq k.uses,
       Configured.sparse_window_degrees]
     rfl
   have degrees := hosted_degrees_eq (outerShape s.logT) (sparseWindows plan.shape) 3
@@ -181,7 +177,7 @@ theorem joint_ledger :
     rfl
   obtain ⟨tail, whole⟩ : ∃ tail, reservedNodes s =
       r.frontEvents.flatMap Event.nodes ++ (r.outerEvents.flatMap Event.nodes ++ tail) :=
-    ⟨_, (ReservedExtraction.JoinRows.projection i a).trans (by simp only [List.append_assoc]; rfl)⟩
+    ⟨_, (ReservedExtraction.JoinRows.reservedNodes_eq_events i a).trans (by simp only [List.append_assoc]; rfl)⟩
   have outer : r.outerEvents.flatMap Event.nodes = f.sparseEvents.flatMap Event.nodes ++
       (⟨.draw .f2 0, .binary (6 + s.logT)⟩ :: ⟨.draw (.batching .outer) 0, .binary 1⟩ ::
         rounds) := by

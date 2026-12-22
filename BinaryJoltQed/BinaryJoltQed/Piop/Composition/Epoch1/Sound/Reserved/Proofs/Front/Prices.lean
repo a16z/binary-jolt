@@ -24,8 +24,6 @@ open scoped ENNReal
 open Ledger Ledger.Epoch1
 open CrossingRegistration CrossingRegistration.IntegerHost
 open CrossingRegistration.AdmittedShape (Auxiliary frontOf)
-open private ReservedExtraction.JoinRows.projection from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
 
 section Lists
 
@@ -226,7 +224,7 @@ theorem front_cover (j : ℕ)
   let a : Auxiliary := ⟨⟨0, 0⟩, 0, []⟩
   let front := (AdmittedShape.replay i a).frontEvents.flatMap Event.nodes
   obtain ⟨tail, whole⟩ : ∃ tail, reservedNodes s = front ++ tail :=
-    ⟨_, (ReservedExtraction.JoinRows.projection i a).trans (by simp only [List.append_assoc]; rfl)⟩
+    ⟨_, (ReservedExtraction.JoinRows.reservedNodes_eq_events i a).trans (by simp only [List.append_assoc]; rfl)⟩
   have prices := front_prices k a
   have lengths := congrArg List.length prices
   rw [List.length_map, List.length_map] at lengths

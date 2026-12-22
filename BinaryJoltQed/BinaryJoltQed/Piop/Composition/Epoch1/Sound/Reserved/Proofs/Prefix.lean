@@ -68,16 +68,20 @@ theorem cut_at_spelled_phase {names : PhaseMap p} {ids : List PhaseId}
         rw [width, ite_eq_left single, Nat.zero_add, pos]
       · exact fun e f => cost (fun z => e ⟨.inr ⟨⟨⟩, z.val⟩, z.property⟩) f
 
-/-- Without singleton draws the ordinary count gives the same cut. -/
-private theorem counted_cut {n : ℕ} (h : Count p n) (q : OracleProtocolSpec) :
+/-- A counted prefix cuts the appended schedule. Let the prefix `p` take `n` positions in
+the ordinary count, which skips singleton draws. Then every challenge node of `p` followed by
+`q` lies in `p`, or lies in `q` shifted by `n` positions. The premise `h` is that count. -/
+theorem cut_of_count {n : ℕ} (h : Count p n) (q : OracleProtocolSpec) :
     PathBudget.Cut p q n := by
   let name : PhaseId := ⟨.bitzArithmetic, 0, .draw 0⟩
   have names := h.spells (fun _ => some name) (fun _ => name) (fun _ _ => rfl)
   simpa only [List.length_map, List.length_range] using cut_at_spelled_phase names q
 
-/-- The continuation looks up precisely the rows left after the prefix.
-This equality also covers a suffix whose draws outnumber the remaining rows. -/
-private theorem drop_price {n : ℕ} (cut : PathBudget.Cut p q n)
+/-- The continuation reads the rows left after the prefix. Cut a schedule after `n`
+positions. The ledger prices of the appended schedule then combine the prefix prices from `ns`
+with the continuation prices from `ns.drop n`. The equality also covers a continuation whose
+draws outnumber the remaining rows. The premise `cut` locates every node in one of the parts. -/
+theorem atNode_append_eq {n : ℕ} (cut : PathBudget.Cut p q n)
     (u : Choreo.UniformChallenges p) (v : Choreo.UniformChallenges q)
     (w : Choreo.UniformChallenges (p.append fun _ => q)) (ns : List Ledger.Epoch1.Node) :
     atNode w ns = errors (atNode u ns) (atNode v (ns.drop n)) := by
@@ -106,20 +110,22 @@ theorem carry_evaluated {X : Type} (a b : Moves) (first : Script B C X a.spec)
     ⟨HostProofs.staticTree fun _ accepted => accepted.2⟩
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform (ns.drop n)) start (fun tr _ => later tr)
-  erw [drop_price cut a.uniform b.uniform (a.followedBy b).uniform ns]
+  erw [atNode_append_eq cut a.uniform b.uniform (a.followedBy b).uniform ns]
   exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert
 
-/-- The sparse vector is absent at width zero. A nonempty vector has one price. -/
-private theorem sparse_count (n : ℕ) :
+/-- The sparse draw counts at most one position. The sparse vector draw is absent at width
+zero. A nonempty vector is one draw with one price. -/
+theorem count_sparseDraw (n : ℕ) :
     Count (sparseDrawProtocolSpec n) (if n = 0 then 0 else 1) := by
   cases n with
   | zero => exact .done
   | succ n => exact .challenge .done
 
-/-- The outer point and batching draw are followed by the tail-aligned rounds. -/
-private theorem outer_count (t : ℕ) (shapes : List MemberShape) :
+/-- The joint outer batch counts its draws and its rounds. The outer point and the batching
+draw take two positions. The tail-aligned rounds of the host follow them. -/
+theorem count_outerMoves (t : ℕ) (shapes : List MemberShape) :
     Count (CoverageJoin.outerMoves t shapes).spec (2 + hostRounds (outerShape t) shapes) := by
   rw [show 2 = 1 + 1 by rfl, Nat.add_assoc]
   exact countVector (Nat.add_pos_left (by decide : 0 < 6) _)
@@ -154,7 +160,7 @@ theorem report_preserves_data (result : front.stage.Stage × front.stage.Split)
   refine carry_evaluated (Moves.batch (sparseDrawProtocolSpec plan.shape.drawCount))
     (SparseReport.reportMoves setup plan) (CoverageJoin.align same draw)
     (SparseReport.afterDraw setup configuration pointer route seed pinned result.2)
-    d state ns (counted_cut (sparse_count _) _) ?_
+    d state ns (cut_of_count (count_sparseDraw _) _) ?_
   intro tr r
   have kept : r.2.2 = d := by
     have eq := CoverageJoin.align_eval same draw d tr
@@ -170,7 +176,7 @@ theorem report_preserves_data (result : front.stage.Stage × front.stage.Split)
   refine carry_evaluated (CoverageJoin.outerMoves setup.bridge.logT (sparseWindows plan.shape))
     (ReboundCoverage.moves setup) (CoverageJoin.align windows batch)
     (ReboundCoverage.afterReport setup configuration pointer route seed result.2 x)
-    d state _ (counted_cut (outer_count _ _) _) ?_
+    d state _ (cut_of_count (count_outerMoves _ _) _) ?_
   intro t y
   have held : y.2.2 = d := by
     have eq := CoverageJoin.align_eval windows batch d t

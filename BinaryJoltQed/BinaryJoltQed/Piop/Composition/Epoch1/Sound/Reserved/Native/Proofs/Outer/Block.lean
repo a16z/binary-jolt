@@ -17,6 +17,7 @@ the sheets, the joint witness is the indexed outer witness of the sheets.
 
 ## Main results
 
+* `aligned_joint_bind_checked`: a checked joint batch and continuation give a checked run.
 * `joint_report`: the run after the exponent split tests the lane residuals.
 * `outer_checked`: the reserved reader tests `LaneResidualZero`.
 -/
@@ -38,9 +39,6 @@ open Obligations (ChunksHold LaneResidualZero)
 open OuterPrice (jointRows)
 open private CoverageJoin.host_configuration from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private ReservedExtraction.Prefix.counted_cut ReservedExtraction.Prefix.sparse_count
-  ReservedExtraction.Prefix.outer_count ReservedExtraction.Prefix.drop_price from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
 open private CrossingRegistration.uniform_tree from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private PublicVerifier.reindex from
@@ -52,9 +50,14 @@ section Carry
 
 variable {B : OracleBundle}
 
-/-- Run a checked joint batch, aligned to the public windows, before a checked continuation.
-The continuation's state is the assertion that the batch passes on. -/
-private theorem aligned_carry {X : Type} {t : ℕ} {shapes shapes' : List MemberShape}
+/-- **A checked joint batch and a checked continuation give a checked run.** The joint outer
+batch runs on member shapes that equal the public windows. A checked continuation follows it.
+The whole run is then checked at the ledger prices of the batch and the continuation. Read the
+Lean as follows. `same` aligns the member shapes `shapes` with the public windows `shapes'`.
+`prices` says that the nodes `ns` carry the prices of the joint rows. `start` asks for a batch
+certificate at the equality draw price and the host price. `rest` asks for a continuation
+certificate at the nodes `later`, starting from the batch assertion `mid`. -/
+theorem aligned_joint_bind_checked {X : Type} {t : ℕ} {shapes shapes' : List MemberShape}
     (same : shapes = shapes') (first : Script B B X (CoverageJoin.outerMoves t shapes).spec)
     (b : Moves) (next : X → Script B .empty Unit b.spec) (d : B.Data) (state : Prop)
     (mid : X → B.Data → Prop) (ns later : List Node)
@@ -89,8 +92,8 @@ private theorem aligned_carry {X : Type} {t : ℕ} {shapes shapes' : List Member
     (fun tr _ => by
       rw [List.drop_left' size]
       exact rest tr)
-  erw [ReservedExtraction.Prefix.drop_price (ReservedExtraction.Prefix.counted_cut
-    (ReservedExtraction.Prefix.outer_count t shapes) b.spec) a.uniform b.uniform
+  erw [ReservedExtraction.Prefix.atNode_append_eq (ReservedExtraction.Prefix.cut_of_count
+    (ReservedExtraction.Prefix.count_outerMoves t shapes) b.spec) a.uniform b.uniform
     (a.followedBy b).uniform (ns ++ later)]
   exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
@@ -132,7 +135,7 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   refine Prefix.carry_evaluated (Moves.batch (sparseDrawProtocolSpec plan.shape.drawCount))
     (SparseReport.reportMoves setup plan) (CoverageJoin.align same draw)
     (SparseReport.afterDraw setup conf π route k.seed pinned result.2) e _ _
-    (ReservedExtraction.Prefix.counted_cut (ReservedExtraction.Prefix.sparse_count _) _) ?_
+    (ReservedExtraction.Prefix.cut_of_count (ReservedExtraction.Prefix.count_sparseDraw _) _) ?_
   intro tr y
   have kept : y.2.2 = e := by
     have eq := CoverageJoin.align_eval same draw e tr
@@ -145,7 +148,7 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   let sparse := Prologue.ofSparse (reader).queries result.2 x
   obtain ⟨ns, prices, ledger⟩ := OuterPrice.joint_ledger k a
   erw [ledger]
-  refine aligned_carry (prologue_windows pinned (reader).queries result.2 x)
+  refine aligned_joint_bind_checked (prologue_windows pinned (reader).queries result.2 x)
     (CoverageJoin.joint setup sparse) (ReboundCoverage.moves setup)
     (ReboundCoverage.afterReport setup conf π route k.seed result.2 x) e _
     (fun z f => PostReport.Facts k result.2 x z f) ns _ prices ?_ ?_

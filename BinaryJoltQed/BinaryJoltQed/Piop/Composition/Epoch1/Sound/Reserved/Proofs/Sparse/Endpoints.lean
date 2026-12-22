@@ -40,12 +40,8 @@ open private MachineProofs.source_eq from BinaryJoltQed.Piop.Integer.Bridge.Proo
 open private adviceSupport adviceEvaluation from BinaryJoltQed.Piop.Integer.Proofs.Physical
 open private ReservedCompleteness.LocalAdvice.reads_advice from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Advice
-open private ReservedNative.OuterReports.pending_holds from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Reports
 open private Configured.PhysicalSparse.last from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Sparse.Host
-open private Configured.SparseSound.primitive from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 
 section Generic
 
@@ -182,7 +178,7 @@ value at the packed bits. The committed front carries no other claim.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem remaining_holds (facts : PostReport.Facts k split x output e) (earlier : (stage).Stage) :
     (stage).remaining split earlier ((reader).queries.extend e) :=
-  Configured.SparseSound.primitive (stage) split _
+  Configured.SparseSound.remaining_of_values (stage) split _
     (report_parts split x output bits original facts).1 earlier trivial
 
 include bits original in
@@ -201,7 +197,7 @@ theorem hosted_outputs (facts : PostReport.Facts k split x output e) :
     (sparse).draws (sparse).batch (sparse).represents
     (Configured.PhysicalSparse.columns (setup).bridge physical e)
     (s := outerShape (setup).bridge.logT) output
-    ⟨?_, ReservedNative.OuterReports.pending_holds (setup) split x output e facts.2.2.2⟩
+    ⟨?_, ReservedNative.OuterReports.pending_opening_holds (setup) split x output e facts.2.2.2⟩
     j inside
   refine Configured.PhysicalSparse.endpoints (setup).bridge physical e reb.order facts.2.1
     ?_ (Configured.PhysicalSparse.unrouted (stage) split (sparse).draws (sparse).batch output)

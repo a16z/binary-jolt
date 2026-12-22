@@ -28,8 +28,6 @@ open Integer.Records CrossingRegistration CrossingRegistration.IntegerHost
 open Router.Slots (Checked Errors)
 open PathBudget (atNode)
 open private PathBudget.Cut from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
-open private ReservedExtraction.Prefix.drop_price from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
 open private CrossingRegistration.uniform_tree from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
@@ -109,7 +107,7 @@ theorem bind_checked {X : Type} (a b : Moves) (first : Script B C X a.spec)
   let ub : Choreo.HasUniformChallenges b.spec := ⟨b.uniform⟩
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform (ns.drop n)) start (fun tr _ => later tr)
-  erw [ReservedExtraction.Prefix.drop_price cut a.uniform b.uniform (a.followedBy b).uniform ns]
+  erw [ReservedExtraction.Prefix.atNode_append_eq cut a.uniform b.uniform (a.followedBy b).uniform ns]
   exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert

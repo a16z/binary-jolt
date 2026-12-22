@@ -29,7 +29,7 @@ open BinaryDraws (price)
 open private eval_vertex from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Host
 open private Composition.Configured.host_last from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
-open private OuterSupport.cubic OuterSupport.terms OuterSupport.projected from
+open private OuterSupport.cubic OuterSupport.projected from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private IndexedOuter.batch IndexedOuter.reindex from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IndexedOuter
@@ -42,12 +42,16 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 
 variable {s : Shape} {t : ℕ} {B : OracleBundle}
 
-private def laneTable (w : Fin 448 → Fin (2 ^ t) → F128) : Fin (2 ^ (6 + t)) → F128 :=
+/-- The lane residuals of a witness as one table on the cube with `6 + t` variables. The low
+six coordinates select the lane row and the high `t` coordinates select the cycle. -/
+def laneResidualTable (w : Fin 448 → Fin (2 ^ t) → F128) : Fin (2 ^ (6 + t)) → F128 :=
   Protocol.SpartanOuter.rowCycleCube (logT := t)
     (Tables.laneResidual Encoding.theta w) ∘ finFunctionFinEquiv.symm
 
-private theorem lanes_zero (w : Fin 448 → Fin (2 ^ t) → F128)
-    (h : ∀ k, laneTable w k = 0) :
+/-- A zero lane table means zero lane residuals. If the table `laneResidualTable w` vanishes
+at every vertex, every lane residual of the witness `w` is zero. -/
+theorem laneResidual_zero_of_table (w : Fin 448 → Fin (2 ^ t) → F128)
+    (h : ∀ k, laneResidualTable w k = 0) :
     ∀ i j, Tables.laneResidual Encoding.theta w i j = 0 := by
   intro i j
   let x := (finFunctionFinEquiv.symm i : Fin 6 → Fin 2)
@@ -55,14 +59,17 @@ private theorem lanes_zero (w : Fin 448 → Fin (2 ^ t) → F128)
   have eq := h (finFunctionFinEquiv (Fin.append x y))
   have lo : BooleanTable.low (Fin.append x y) = x := funext fun k => Fin.append_left _ _ _
   have hi : BooleanTable.high (Fin.append x y) = y := funext fun k => Fin.append_right _ _ _
-  simpa only [laneTable, Function.comp_apply, Equiv.symm_apply_apply,
+  simpa only [laneResidualTable, Function.comp_apply, Equiv.symm_apply_apply,
     Protocol.SpartanOuter.rowCycleCube, lo, hi, BooleanTable.index, x, y,
     Equiv.apply_symm_apply] using eq
 
-private theorem lane_sum (table : B.Data → Fin 448 → Fin (2 ^ t) → F128)
+/-- The native claim of the routed part is a lane evaluation. The sum of the routed native
+summand over the cube is the multilinear extension of the lane table at the equality point
+`tau`. This holds for every table of witnesses `table` and every datum `d`. -/
+theorem cubeSum_routed_eq_mle (table : B.Data → Fin 448 → Fin (2 ^ t) → F128)
     (tau : Fin (6 + t) → F128) (d : B.Data) :
     cubeSum ((routedPart (bundle := B) table tau).summand 0 d) =
-      EvalContext.mleAt tau (laneTable (table d)) := by
+      EvalContext.mleAt tau (laneResidualTable (table d)) := by
   change cubeSum (Integer.Bridge.boundedPolynomial 3
     (routedResidual (bundle := B) table tau d)) = _
   rw [OuterSupport.cubic (B := B) table tau d, cubeSum, EvalContext.mleAt,
@@ -75,7 +82,7 @@ private theorem lane_sum (table : B.Data → Fin 448 → Fin (2 ^ t) → F128)
         Protocol.SpartanOuter.rowCycleCube (logT := t) factor vertex := by
     exact (eval_vertex vertex ((Protocol.SpartanOuter.rowCycleCube (logT := t) factor) ∘
       finFunctionFinEquiv.symm)).trans (by rw [Function.comp_apply, Equiv.symm_apply_apply])
-  simp only [routedResidual, map_mul, map_add, value, laneTable, Function.comp_apply,
+  simp only [routedResidual, map_mul, map_add, value, laneResidualTable, Function.comp_apply,
     Equiv.symm_apply_apply]
   exact congrArg (· * _) (eval_vertex vertex (fun idx => Protocol.eq tau (Protocol.bits idx)))
 
@@ -138,19 +145,19 @@ private theorem batch_checked (s : Shape) (time : s.logT = t)
   change Checked (IndexedOuter.batch native) d _
     (fun y _ => post (slotInput (domain := ⟨s.logT⟩) (shapes := []) y)) _
   unfold IndexedOuter.batch
-  refine Checked.draw (fun tau => EvalContext.mleAt tau (laneTable (table d)) = 0) ?_ ?_
+  refine Checked.draw (fun tau => EvalContext.mleAt tau (laneResidualTable (table d)) = 0) ?_ ?_
   · intro bad
     rw [(outer_prices s).1]
-    exact Memory.Read.prob_mle_zero (laneTable (table d)) (fun h => bad (lanes_zero (table d) h))
+    exact Memory.Read.prob_mle_zero (laneResidualTable (table d)) (fun h => bad (laneResidual_zero_of_table (table d) h))
   intro tau
   rw [(outer_prices s).2 tau]
   have sound := host_round_by_round_sound (native tau) (shapes := []) noMembers
-    ⟨OuterSupport.terms (B := B) table tau, fun j => j.elim0⟩
+    ⟨OuterSupport.routed_terms_agree (B := B) table tau, fun j => j.elim0⟩
   rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
   refine Checked.of_sound (s := hostProtocol (native tau) (shapes := []) noMembers)
     (a := ![0]) (d := d) sound ?_ ?_
   · intro input
-    exact (lane_sum (B := B) table tau d).symm.trans (input.1 0).symm
+    exact (cubeSum_routed_eq_mle (B := B) table tau d).symm.trans (input.1 0).symm
   intro tr valid
   refine ⟨?_, fun j => j.elim0, ?_⟩
   · rw [Reduce.Cycles.host_data]

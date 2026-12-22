@@ -102,8 +102,11 @@ private theorem reduction (r : ReplayShape) (time : 0 < r.logT) :
 
 variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
 
-/-- All sites except those of the reduction retain their order and prices. -/
-private theorem projection :
+/-- The reserved ledger lists the replay events in order. The reserved nodes of a shape
+are the nodes of the replay events, block by block. Every site except the reduction keeps its
+order and prices. The reduction block appears as the native row, the batching row and its
+rounds. The statement holds for every instance `i` and every auxiliary geometry `a`. -/
+theorem reservedNodes_eq_events :
     let r := replay i a
     reservedNodes s = r.frontEvents.flatMap Event.nodes ++ r.outerEvents.flatMap Event.nodes ++
       r.slotEvents.flatMap Event.nodes ++ r.cycleEvents.flatMap Event.nodes ++
@@ -279,7 +282,7 @@ theorem reserved_rows_after_slots {B : OracleBundle} (v : BridgeView B) (c : Poi
     unfold host
     rw [record_window v c (Integer.Bridge.readPlan v) endpoints]
     exact bytecode i a w occupied
-  rw [projection i a, cycle_tail i a w occupied, MemoryBudget.image_empty,
+  rw [reservedNodes_eq_events i a, cycle_tail i a w occupied, MemoryBudget.image_empty,
     ← rows_nodes (replay i a).bytecodeEvents, address, ← rows_nodes (replay i a).openingEvents,
     opening i a w occupied]
   simp only [r, view, rest, rows_nodes, List.flatMap_append, List.flatMap_nil,

@@ -38,9 +38,6 @@ open private Integer.front_sound_of_large from BinaryJoltQed.Piop.Integer.Proofs
 open private Ledger.Indexed.nodup Ledger.Indexed.append Ledger.indexed_batch
   Ledger.indexed_exponent from
   BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private ReservedExtraction.FrontCount.fixed ReservedExtraction.FrontCount.sampled
-  ReservedExtraction.FrontCount.exponent from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.FrontCount
 open private CrossingRegistration.uniform_tree from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private CrossingRegistration.IntegerHost.SparseReport.reader from
@@ -173,7 +170,7 @@ private theorem single_fixed (d : (st).bundle.Data) (one : k.a.levels.nontermina
     (h : k.a.plan.prime = .fixed) : ReaderTests k d (reader) := by
   simp only [SparseReport.selected, dite_eq_left one, h]
   exact script_checked k _ _ (single_front_round_by_round_sound (st) one _ (lifts k h))
-    ((ReservedExtraction.FrontCount.fixed k h).append (ReservedExtraction.FrontCount.exponent k))
+    ((ReservedExtraction.FrontCount.fixed_prime_spells k h).append (ReservedExtraction.FrontCount.exponent_phase_spells k))
     (priced_single k (Configured.PrimePrice.fixed (recovered k) h)) d (single_finish k one)
 
 /-- One level with a sampled prime tests the integer equations at the reserved prices. The
@@ -184,7 +181,7 @@ private theorem single_sampled (primeCount : PublishedPrimeCountBound) (d : (st)
   simp only [SparseReport.selected, dite_eq_left one, h]
   exact script_checked k _ _
     (Configured.PrimePrice.published_single primeCount (st) one k.a.plan.rank c)
-    ((ReservedExtraction.FrontCount.sampled k h).append (ReservedExtraction.FrontCount.exponent k))
+    ((ReservedExtraction.FrontCount.sampled_prime_spells k h).append (ReservedExtraction.FrontCount.exponent_phase_spells k))
     (priced_single k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d
     (single_finish k one)
 
@@ -193,8 +190,8 @@ private theorem multiple_fixed (d : (st).bundle.Data) (many : ¬k.a.levels.nonte
     (h : k.a.plan.prime = .fixed) : ReaderTests k d (reader) := by
   simp only [SparseReport.selected, dite_eq_right many, h]
   exact script_checked k _ _ (Integer.front_sound_of_large (st) _ (lifts k h))
-    ((ReservedExtraction.FrontCount.fixed k h).append
-      ((payload_spells k).append (ReservedExtraction.FrontCount.exponent k)))
+    ((ReservedExtraction.FrontCount.fixed_prime_spells k h).append
+      ((payload_spells k).append (ReservedExtraction.FrontCount.exponent_phase_spells k)))
     (priced_multiple k (Configured.PrimePrice.fixed (recovered k) h)) d (multiple_finish k many)
 
 /-- Several levels with a sampled prime test the integer equations at the reserved prices. The
@@ -205,8 +202,8 @@ private theorem multiple_sampled (primeCount : PublishedPrimeCountBound) (d : (s
   simp only [SparseReport.selected, dite_eq_right many, h]
   exact script_checked k _ _
     (Configured.PrimePrice.published_multiple primeCount (st) k.a.plan.rank c)
-    ((ReservedExtraction.FrontCount.sampled k h).append
-      ((payload_spells k).append (ReservedExtraction.FrontCount.exponent k)))
+    ((ReservedExtraction.FrontCount.sampled_prime_spells k h).append
+      ((payload_spells k).append (ReservedExtraction.FrontCount.exponent_phase_spells k)))
     (priced_multiple k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d
     (multiple_finish k many)
 

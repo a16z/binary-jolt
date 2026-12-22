@@ -17,6 +17,7 @@ columns, as in the configured proof.
 
 * `native_values`: the slot input fixes the native values of the joint batch.
 * `member_outputs`: coverage, the advice tensors and the last opening fix the member outputs.
+* `pending_opening_holds`: the last opening gives the pending auxiliary partials.
 -/
 
 noncomputable section
@@ -72,8 +73,13 @@ theorem native_values (tau : Fin (6 + t) → F128)
   · exact congrArg (fun v => v.2.1) input
   · exact congrArg (fun v => v.2.2) input
 
-/-- The last opening of a multilevel front gives the pending auxiliary partials. -/
-private theorem pending_holds (output : HostOutput (outerShape t) (sparse).batch.shapes)
+/-- **The last opening gives the pending auxiliary partials.** Take an output of the joint
+outer batch after the sparse draw. If the front has a pending opening at that output, the
+opening holds on the extended datum. Read the Lean as follows. `opening` is the last opening
+report of the rebound front access. The conclusion is that every pending opening of the stage
+holds on the payload of the extended queries. A front without nonterminal levels has no
+pending opening, and the claim is then vacuous. -/
+theorem pending_opening_holds (output : HostOutput (outerShape t) (sparse).batch.shapes)
     (d : B.Data) (opening : (setup.rebind split x output).access.opening.Holds d) :
     ∀ pending, front.stage.pendingOpening (nativeShape := outerShape t) split
       (sparse).batch output = some pending → pending.Holds ((sparse).queries.extend d).2 := by
@@ -119,7 +125,7 @@ theorem member_outputs (d : B.Data) :
     (Configured.PhysicalSparse.columns setup.bridge physical d) B
   refine ⟨ms, same, terms, ?_⟩
   intro output reb v covered advice opening
-  refine reported output d ?_ (pending_holds setup split x output d opening)
+  refine reported output d ?_ (pending_opening_holds setup split x output d opening)
   refine Configured.PhysicalSparse.endpoints setup.bridge physical d reb.order covered ?_
     (Configured.PhysicalSparse.unrouted front.stage split (sparse).draws (sparse).batch
       output)

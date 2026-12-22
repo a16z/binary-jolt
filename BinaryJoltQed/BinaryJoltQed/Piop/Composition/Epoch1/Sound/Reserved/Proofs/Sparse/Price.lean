@@ -31,10 +31,6 @@ open Interactive Interaction Hosted Integer Integer.Records Ledger Ledger.Epoch1
 open CrossingRegistration CrossingRegistration.IntegerHost
 open CrossingRegistration.AdmittedShape (Auxiliary frontOf)
 open PathBudget (atNode)
-open private ReservedExtraction.OuterCount.blocks ReservedExtraction.OuterCount.capacities from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.OuterCount
-open private ReservedExtraction.JoinRows.projection from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
 
 section Loss
 
@@ -250,7 +246,7 @@ private theorem front_blocks :
       c.opcode = b.opcode ∧ c.logCapacity = b.logCapacity := by
   have reserved : (frontOf s a k.a.plan).layout.capacities =
       fun op => s.integerCapacity op.index :=
-    ReservedExtraction.OuterCount.capacities k.a.plan _
+    ReservedExtraction.OuterCount.toMLayout_capacities k.a.plan _
   have bound : (k.u.sparse k.a.levels).layout.capacities =
       fun op => s.integerCapacity op.index := k.capacities
   intro b mem
@@ -273,7 +269,7 @@ theorem sparse_ledger :
     erw [ReplayShape.front, ReservedExtraction.FrontCount.selected_bridge_table k a]
   obtain ⟨tail, whole⟩ : ∃ tail, reservedNodes s =
       r.frontEvents.flatMap Event.nodes ++ (r.outerEvents.flatMap Event.nodes ++ tail) :=
-    ⟨_, (ReservedExtraction.JoinRows.projection i a).trans (by simp only [List.append_assoc]; rfl)⟩
+    ⟨_, (ReservedExtraction.JoinRows.reservedNodes_eq_events i a).trans (by simp only [List.append_assoc]; rfl)⟩
   obtain ⟨more, outer⟩ : ∃ more, r.outerEvents = f.sparseEvents ++ more := by
     rw [ReplayShape.outerEvents, front, Option.map_some, Option.getD_some]
     simp only [List.append_assoc]
@@ -292,7 +288,7 @@ theorem sparse_price (rest : List Node) :
         atNode u ((frontOf s a k.a.plan).sparseEvents.flatMap Event.nodes ++ rest) c := by
   intro plan
   let f := frontOf s a k.a.plan
-  have zero := (ReservedExtraction.OuterCount.blocks k a).2
+  have zero := (ReservedExtraction.OuterCount.front_matches_sparse_plan k a).2
   have loss : plan.shape.prologueLoss ≤ phaseLoss f.prologueGroups :=
     prologue_le f plan.shape (front_blocks k a)
   revert zero

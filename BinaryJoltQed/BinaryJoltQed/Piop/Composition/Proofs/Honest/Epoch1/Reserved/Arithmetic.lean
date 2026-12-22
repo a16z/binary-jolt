@@ -19,7 +19,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness
 
 open Interactive Interaction OracleComp Hosted Integer Integer.Bridge Verifier.Transcript
 open CrossingRegistration.IntegerHost
-open private OuterSupport.terms OuterSupport.zero_sum from
+open private OuterSupport.zero_sum from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private CrossingRegistration.draw_child from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ForwardResponses
@@ -59,7 +59,7 @@ private theorem joint_passes {B : OracleBundle} {front : CommittedFront}
   have agree := integerMember_terms_agree native batch.members
     (.outer shape input sources p.draws batch (configured_routing p.stage p.split).1.valid rep)
   have perfect := Reduce.Cycles.perfect_of_complete (host_complete native batch.members
-    ⟨OuterSupport.terms (B := B) (jointWitness setup.placed) tau, agree.1⟩
+    ⟨OuterSupport.routed_terms_agree (B := B) (jointWitness setup.placed) tau, agree.1⟩
     (agree.2.le.trans (Nat.zero_le _)))
   have accepted := (perfect (targets, data) () inputs result supported).1
   have kept : result.2.1.1.2 = data := by
