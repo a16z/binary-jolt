@@ -1093,7 +1093,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/PhysicalStatements.lean`](BinaryJoltQed/Piop/Integer/PhysicalStatements.lean) | The original-root claims left by the M reductions | hand-written |
 | [`Piop/Integer/PlacementStatements.lean`](BinaryJoltQed/Piop/Integer/PlacementStatements.lean) | The integer argument on a placed honest witness | hand-written |
 | [`Piop/Integer/Proofs/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Integer/Proofs/AdmittedPlacement.lean) | Packing the integer bridge after admission | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Forms.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Forms.lean) | The Xbigint classes read their forms on decoded bits | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
+| [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Residual.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Residual.lean) | The residual bound of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured.lean) | Proofs of the configured integer statements | hand-written |
@@ -1189,6 +1192,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Records/Proofs/DrawTests.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/DrawTests.lean) | Combining polynomial checks on a single uniform vector | hand-written |
 | [`Piop/Integer/Records/Proofs/Fetch.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Fetch.lean) | The two bytecode reads of integer membership | hand-written |
 | [`Piop/Integer/Records/Proofs/FormEval.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/FormEval.lean) | Evaluating linear forms | hand-written |
+| [`Piop/Integer/Records/Proofs/FormExpansion.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/FormExpansion.lean) | Linear forms on decoded bits, for any view offsets and widths | hand-written |
 | [`Piop/Integer/Records/Proofs/Layout.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Layout.lean) | Proofs of the M-layout statements | hand-written |
 | [`Piop/Integer/Records/Proofs/Layout/Bounds.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Layout/Bounds.lean) | Residual bounds for arbitrary view values | hand-written |
 | [`Piop/Integer/Records/Proofs/Layout/Cube.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Layout/Cube.lean) | Factoring cube weights over aligned intervals | hand-written |

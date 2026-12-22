@@ -1096,7 +1096,10 @@ import BinaryJoltQed.Piop.Integer.PhaseStatements
 import BinaryJoltQed.Piop.Integer.PhysicalStatements
 import BinaryJoltQed.Piop.Integer.PlacementStatements
 import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
 import BinaryJoltQed.Piop.Integer.Proofs.Catalogue
 import BinaryJoltQed.Piop.Integer.Proofs.Composition
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Encoding
@@ -1192,6 +1195,7 @@ import BinaryJoltQed.Piop.Integer.Records.Proofs.Committed
 import BinaryJoltQed.Piop.Integer.Records.Proofs.DrawTests
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Fetch
 import BinaryJoltQed.Piop.Integer.Records.Proofs.FormEval
+import BinaryJoltQed.Piop.Integer.Records.Proofs.FormExpansion
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Bounds
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Cube
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Forms
