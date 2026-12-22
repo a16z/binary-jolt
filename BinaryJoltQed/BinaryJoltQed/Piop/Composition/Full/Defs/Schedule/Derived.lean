@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Defs.Epoch1.Error
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 
@@ -22,11 +23,11 @@ today's selected plan `Spec.Epoch1.Shape.bitzPlan` of the M capacities.
 
 ## The ledger shape
 
-`Shape.ledgerShape` keeps today's ledger shape of `s.core` as its base. It reads the add-ons'
-presence from the shape. The ledger marks some of its inputs as stand-ins for objects that other
-layers define: the Keccak partitions, the Xbigint classes, the advice opening and the Xbigint
-front. No Lean layer derives them from the shape yet. `LedgerInputs` carries them, and the shape
-decides which of them the ledger uses.
+`Shape.ledgerShape` takes its base from the shape alone (`Shape.ledgerBase`). It reads the
+add-ons' presence from the shape. The ledger marks some of its inputs as stand-ins for objects
+that other layers define: the Keccak partitions, the Xbigint classes, the advice opening and the
+Xbigint front. No Lean layer derives them from the shape yet. `LedgerInputs` carries them, and the
+shape decides which of them the ledger uses.
 
 ## Main definitions
 
@@ -42,7 +43,7 @@ noncomputable section
 namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Piop.Composition.Full.Schedule (DerivedFacts familyOccupied)
-open Piop.Ledger.Full (FullShape KeccakPartition KeccakShape BigintRecords)
+open Piop.Ledger.Full (FullShape KeccakPartition KeccakShape BigintRecords ArithmeticFront)
 open Piop.Ledger.Epoch1 (ReplayShape FrontShape WhirDraw)
 
 /-! ### The front -/
@@ -143,13 +144,13 @@ def Shape.derivedFacts (s : Shape) : DerivedFacts where
 /-- **The ledger's stand-in inputs.** The ledger takes these from layers that do not yet derive
 them from the shape. The shape decides which of them the ledger uses.
 
-* `arithmetic`: the BitZ front under Xbigint, in the M version's form.
+* `arithmetic`: the plan of the BitZ front under Xbigint, in the M version's form.
 * `short`, `sponge`: the two Keccak partitions.
 * `keccakClaims`: the Keccak family group's claims in the cycle reduction.
 * `bigint`: the occupied Xbigint classes and their counts.
 * `adviceOpening`: the draws of the advice WHIR opening, from the WHIR schedule. -/
 structure LedgerInputs where
-  /-- The BitZ front under Xbigint. -/
+  /-- The plan, sampler run and auxiliary opening of the BitZ front under Xbigint. -/
   arithmetic : FrontShape
   /-- The short Keccak partition. -/
   short : KeccakPartition
@@ -162,13 +163,31 @@ structure LedgerInputs where
   /-- The draws of the advice opening. -/
   adviceOpening : List WhirDraw
 
-/-- **The Xbigint front of the ledger**, present when Xbigint is on with a joint plan. It stands
-for the arithmetic front of the joint plan. Its form is the M version's front shape, which does
-not price the Xbigint front correctly. A later package replaces this definition.
+/-- **Whether the header lists an Xbigint class of one operation.** An even flavour index is a
+`MULMOD` class and an odd one an `INVMOD` class. Admission gives every listed class a positive
+capacity, so a listed class is a present class of the front.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:165` (`FamilyDescriptor::with_bigint_counts`) -/
-def Shape.arithmeticFront (s : Shape) (inputs : LedgerInputs) : Option FrontShape :=
-  if s.derivedFacts.xbigintArithmetic then some inputs.arithmetic else none
+Read `s.bigintOperation invmod`: `false` asks for `MULMOD`, `true` for `INVMOD`.
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:223` (`present_classes`) -/
+def Shape.bigintOperation (s : Shape) (invmod : Bool) : Bool :=
+  s.records.any fun entry =>
+    match entry.type with
+    | .bigint flavour => decide (flavour.val % 2 = if invmod then 1 else 0)
+    | _ => false
+
+/-- **The Xbigint front of the ledger**, present when Xbigint is on with a joint plan. The shape
+gives the M capacities and whether some `MULMOD` or `INVMOD` class is present. The stand-in input
+gives the plan, the sampler run and the auxiliary opening. Its plan has the M version's form,
+since Lean has no map from the joint plan to it yet.
+
+`crates/binary-jolt-verifier/src/statement/bigint.rs:165` (`FamilyDescriptor::with_bigint_counts`),
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
+def Shape.arithmeticFront (s : Shape) (inputs : LedgerInputs) : Option ArithmeticFront :=
+  if s.derivedFacts.xbigintArithmetic then
+    some ⟨{ inputs.arithmetic with capacities := s.core.integerCapacity },
+      s.bigintOperation false, s.bigintOperation true⟩
+  else none
 
 /-- **A Keccak partition, when the header lists its record type.** The short partition has
 record type ID 1 and the sponge partition ID 2.
@@ -179,7 +198,7 @@ def Shape.keccakPartition (s : Shape) (sponge : Bool) (partition : KeccakPartiti
 
 /-- **The ledger shape of a shape.**
 
-* `base` is today's ledger shape of `s.core`.
+* `base` is the base computed from the shape, `Shape.ledgerBase`.
 * `xkeccak` and `xbigint` are read from the configuration.
 * `arithmetic` is the Xbigint front, `Shape.arithmeticFront`.
 * `keccak` is present when Keccak is occupied, with each listed partition.
@@ -188,7 +207,7 @@ def Shape.keccakPartition (s : Shape) (sponge : Bool) (partition : KeccakPartiti
 
 Read `s.ledgerShape inputs`. The inputs supply the stand-in dimensions. -/
 def Shape.ledgerShape (s : Shape) (inputs : LedgerInputs) : FullShape where
-  base := ReplayShape.ofShape s.core
+  base := s.ledgerBase
   xkeccak := s.configuration.xkeccak
   xbigint := s.configuration.xbigint
   arithmetic := s.arithmeticFront inputs

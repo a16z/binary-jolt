@@ -1,3 +1,5 @@
+import BinaryJoltQed.Piop.Ledger.Defs.Full.Arithmetic
+import BinaryJoltQed.Piop.Ledger.Defs.Full.BinaryRecords
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
 
 /-!
@@ -10,8 +12,9 @@ verifier order.
 
 The schedule extends the one in `Piop/Ledger/Defs/Epoch1/Schedule.lean`. That schedule covers M,
 Zicclsm, the binary products and committed programs. This one adds the Keccak GKR, the Xbigint
-records and the advice reduction. With Keccak, Xbigint and advice off, the two schedules agree
-(`FullShape.schedule_eq_of_plain`).
+records and the advice reduction. It counts a binary product's record draw and outputs for its
+stored pointer (`Piop/Ledger/Defs/Full/BinaryRecords.lean`). With Keccak, Xbigint, advice and the
+binary products off, the two schedules agree (`FullShape.schedule_eq_of_plain`).
 
 The add-ons change the epoch-1 sections in place. Keccak and Xbigint port families join the link,
 RAM protection and port parameter phases. Their gathers join the slot stage. The bytecode batch
@@ -33,8 +36,8 @@ Some inputs stand in for objects that other layers define, as `BridgePlan` does 
 
 ## Main statements
 
-* `FullShape.schedule_eq_of_plain`: without Keccak, Xbigint and advice, the full schedule is the
-  epoch-1 schedule.
+* `FullShape.schedule_eq_of_plain`: without Keccak, Xbigint, advice and binary products, the
+  full schedule is the epoch-1 schedule.
 * `FullShape.ledgerError_eq_of_plain`, `FullShape.nonces_eq_of_plain`: the ledger and the nonces
   agree too.
 -/
@@ -96,7 +99,8 @@ structure AdviceShape where
 
 /-- **The configuration and public dimensions of one execution.** `base` gives everything that
 the epoch-1 schedule covers. `arithmetic` is the BitZ front under Xbigint, which covers the M and
-Xbigint classes together; without Xbigint the front is the one of `base`. -/
+Xbigint classes together and reads its dimensions from the Xbigint version
+(`Piop/Ledger/Defs/Full/Arithmetic.lean`); without Xbigint the front is the one of `base`. -/
 structure FullShape where
   /-- The M, product, crossing and program part. -/
   base : ReplayShape
@@ -106,7 +110,7 @@ structure FullShape where
   xbigint : Bool
   /-- The BitZ front under Xbigint, when some arithmetic class is occupied.
   `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
-  arithmetic : Option FrontShape
+  arithmetic : Option ArithmeticFront
   /-- The occupied Keccak partitions. Occupation requires Xkeccak. -/
   keccak : Option KeccakShape
   /-- The occupied Xbigint classes. Occupation requires Xbigint. -/
@@ -168,7 +172,8 @@ variable (full : FullShape)
 
 /-- The BitZ front: the arithmetic front under Xbigint, else the M front.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def front : Option FrontShape := if full.xbigint then full.arithmetic else full.base.front
+def front : Option FrontShape :=
+  if full.xbigint then full.arithmetic.map (·.front) else full.base.front
 
 /-- The occupied Keccak partitions. -/
 def keccakPartitions : List (Partition × KeccakPartition) :=
@@ -282,12 +287,12 @@ def reductionMembers : List (List ℕ) :=
 
 /-- The epoch-1 family groups of the cycle reduction with GF, of kind 1. -/
 def gfGroups : List (Epoch1.FamilyGroup × ℕ × ℕ) :=
-  full.base.gf.toList.map fun dims => (.gf, full.base.productOutputs .gf dims, 0)
+  full.base.gf.toList.map fun dims => (.gf, dims.storedOutputs .gf, 0)
 
 /-- The epoch-1 family groups with M (kind 3) and CL (kind 4). -/
 def integerCarrylessGroups : List (Epoch1.FamilyGroup × ℕ × ℕ) :=
   (if full.base.reserved.isSome then [(.integer, full.base.families.integer, 0)] else []) ++
-    full.base.cl.toList.map fun dims => (.cl, full.base.productOutputs .cl dims, 0)
+    full.base.cl.toList.map fun dims => (.cl, dims.storedOutputs .cl, 0)
 
 /-- The epoch-1 family group of the crossings, kind 9. -/
 def straddleGroups : List (Epoch1.FamilyGroup × ℕ × ℕ) :=
@@ -308,21 +313,26 @@ namespace FullShape
 
 variable (full : FullShape)
 
-/-- A front in verifier order, with the Keccak GKR in shared ticks when the forest has a layer. -/
-def chainedFront (front : FrontShape) : List Event :=
+/-- A front in verifier order, with the Keccak GKR in shared ticks when the forest has a layer.
+`opening` lists the front's events before the exponent forest. It defaults to the M front's; the
+front under Xbigint passes its own (`ArithmeticFront.openingEvents`). -/
+def chainedFront (front : FrontShape)
+    (opening : List Epoch1.Event :=
+      front.primeEvents ++ front.arithmeticEvents ++ front.auxiliaryCommitEvents) :
+    List Event :=
   match full.keccak with
   | some shape =>
-    if 0 < forestLayers front then
-      lift (front.primeEvents ++ front.arithmeticEvents ++ front.auxiliaryCommitEvents) ++
-        sharedExponentEvents front shape
-    else lift front.events
-  | none => lift front.events
+    if 0 < forestLayers front then lift opening ++ sharedExponentEvents front shape
+    else lift (opening ++ front.exponentEvents)
+  | none => lift (opening ++ front.exponentEvents)
 
 /-- **The front**: under Xbigint the arithmetic front, if any, with no empty-table check; else the
 M front of the epoch-1 schedule.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def frontEvents : List Event :=
-  if full.xbigint then (full.arithmetic.map full.chainedFront).getD []
+  if full.xbigint then
+    (full.arithmetic.map fun arithmetic =>
+      full.chainedFront arithmetic.front arithmetic.openingEvents).getD []
   else
     match full.base.m with
     | .absent => []
@@ -427,7 +437,7 @@ def bytecodeEvents : List Event :=
       Epoch1.plainLinear (.challenges .bytecode) full.bytecodeChallenges) ++
     (full.keccak.map KeccakShape.recordEvents).getD [] ++
     lift (full.base.products.flatMap (fun (product, dims) =>
-        Epoch1.draw (.binaryRecords product) (.phase 1) [full.base.recordGroups product dims]) ++
+        Epoch1.draw (.binaryRecords product) (.phase 1) [dims.storedRecordGroups product]) ++
       Epoch1.draw .ports (.phase 1) [full.portGroups] ++
       Epoch1.draw (.batching .bytecode)
         (if full.ports.isEmpty && full.base.crossings.isEmpty then .plain else .phase 1)
@@ -496,8 +506,11 @@ def nonces : List Epoch1.Nonce := full.schedule.flatMap Event.nonces
 
 /-! ### Reduction to the epoch-1 schedule -/
 
-/-- **Keccak, Xbigint and advice are off.** The configuration enables neither add-on. No Keccak
-partition, Xbigint class or advice is present. -/
+/-- **Keccak, Xbigint and advice are off, and no binary product is present.** The configuration
+enables neither Keccak nor Xbigint. No Keccak partition, Xbigint class or advice is present.
+
+Why the binary products are absent: the full ledger counts their mirrors for a stored pointer,
+and the epoch-1 schedule uses the affine counts. The two agree only without a product. -/
 structure Plain : Prop where
   /-- Xkeccak is off. -/
   xkeccak : full.xkeccak = false
@@ -509,6 +522,10 @@ structure Plain : Prop where
   bigint : full.bigint = none
   /-- No advice is bound. -/
   advice : full.advice = none
+  /-- No Xgf128 product is present. -/
+  gf : full.base.gf = none
+  /-- No Zbc product is present. -/
+  cl : full.base.cl = none
 
 variable {full}
 
@@ -538,7 +555,8 @@ theorem closure_of_plain (plain : full.Plain) :
 theorem frontEvents_of_plain (plain : full.Plain) :
     full.frontEvents = lift full.base.frontEvents := by
   cases h : full.base.m <;>
-    simp [frontEvents, chainedFront, ReplayShape.frontEvents, plain.xbigint, plain.keccak, h, lift]
+    simp [frontEvents, chainedFront, ReplayShape.frontEvents, FrontShape.events, plain.xbigint,
+      plain.keccak, h, lift]
 
 /-- Without Keccak and Xbigint the outer batch is the epoch-1 one. -/
 theorem outerEvents_of_plain (plain : full.Plain) :
@@ -571,7 +589,7 @@ theorem bytecodeEvents_of_plain (plain : full.Plain) :
   simp [bytecodeEvents, ReplayShape.bytecodeEvents, bytecodeChallenges,
     ReplayShape.bytecodeChallenges, bytecodeMembers, ReplayShape.bytecodeMembers, portGroups,
     keccakPartitions, bigintClasses, ports_of_plain plain, plain.keccak, plain.bigint,
-    plain.xkeccak, plain.xbigint]
+    plain.xkeccak, plain.xbigint, ReplayShape.products, plain.gf, plain.cl]
 
 /-- Without Keccak and Xbigint the cycle reduction is the epoch-1 one. -/
 theorem reductionEvents_of_plain (plain : full.Plain) :
@@ -581,7 +599,7 @@ theorem reductionEvents_of_plain (plain : full.Plain) :
       ReplayShape.reduceChallenges, familyEvents, ReplayShape.familyGroups, reductionMembers,
       gammaEvents, gfGroups, integerCarrylessGroups, straddleGroups, ReplayShape.exit,
       familyReduction_of_plain plain, closure_of_plain plain, ports_of_plain plain, plain.keccak,
-      plain.bigint, family]
+      plain.bigint, plain.gf, plain.cl, family]
 
 /-- Without Keccak, Xbigint and advice the openings are the epoch-1 ones. -/
 theorem openingEvents_of_plain (plain : full.Plain) :
@@ -590,8 +608,8 @@ theorem openingEvents_of_plain (plain : full.Plain) :
   simp [openingEvents, ReplayShape.openingEvents, grows_of_plain plain, front_of_plain plain,
     plain.advice]
 
-/-- **The full schedule extends the epoch-1 schedule**: without Keccak, Xbigint and advice, the
-full schedule is the epoch-1 schedule of `base`, entry by entry. -/
+/-- **The full schedule extends the epoch-1 schedule**: without Keccak, Xbigint, advice and
+binary products, the full schedule is the epoch-1 schedule of `base`, entry by entry. -/
 theorem schedule_eq_of_plain (plain : full.Plain) : full.schedule = lift full.base.schedule := by
   simp only [schedule, ReplayShape.schedule, frontEvents_of_plain plain, outerEvents_of_plain plain,
     slotEvents_of_plain plain, cycleEvents_of_plain plain, readEvents_of_plain plain,
@@ -602,9 +620,11 @@ theorem schedule_eq_of_plain (plain : full.Plain) : full.schedule = lift full.ba
 def ofBase (base : ReplayShape) : FullShape :=
   ⟨base, false, false, none, none, none, none⟩
 
-/-- The shape around an epoch-1 shape has Keccak, Xbigint and advice off. -/
-theorem plain_ofBase (base : ReplayShape) : (ofBase base).Plain :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+/-- The shape around an epoch-1 shape without binary products has Keccak, Xbigint and advice
+off. -/
+theorem plain_ofBase (base : ReplayShape) (gf : base.gf = none) (cl : base.cl = none) :
+    (ofBase base).Plain :=
+  ⟨rfl, rfl, rfl, rfl, rfl, gf, cl⟩
 
 /-- **The full ledger extends the epoch-1 ledger**: without Keccak, Xbigint and advice, both have
 the same nodes and the same total error. -/

@@ -11,8 +11,13 @@ This file finds the two nodes of each product in the full ledger and reads off t
 * The gather phase of each product has a node priced at $m + 1$, closing or not
   (`binaryGather_mem_nodes`). It covers the membership point's $m/q$ and the gather
   coefficients' $1/q$.
-* The record phase of each product has a node priced at least $m + 1$
-  (`binaryRecords_mem_nodes`). It covers the record draw's $(m + 1)/q$.
+* The record phase of each product is one draw of the bytecode batch
+  (`binaryRecords_mem_bytecodeEvents`). Its groups use the stored pointer's counts: $k$ record
+  coefficients, the $m$ record coordinates and $2d$ mirror draws for $d$ digits. Its length is
+  the record reduction's (`Binary.records_drawCount_gf`, `Binary.records_drawCount_cl`).
+* That draw has a node priced at least $m + 1$ (`binaryRecords_mem_nodes`). It covers the
+  record draw's $(m + 1)/q$. With at least one digit the price is exactly $m + 2$
+  (`storedRecordGroups_phaseLoss`).
 
 The mirror certificate's error $2 \log T / q$ (`certificateError`) is a bad event over the
 cycle point $r_3$. The cycle join draws $r_3$ in its rounds, and the full ledger prices each round
@@ -97,9 +102,53 @@ theorem binaryGather_mem_nodes (full : FullShape) {product : Ledger.Epoch1.Produ
     exact List.mem_flatMap_of_mem hMem hDraw
   simp only [FullShape.schedule, List.mem_append, hSlot, true_or, or_true]
 
+/-- **A product's record phase with at least one digit costs $m + 2$**: 1 for its record
+coefficients and $2d$ mirror draws, which share relation 0 with the record point, plus the
+point's $m$. -/
+theorem storedRecordGroups_phaseLoss (product : Ledger.Epoch1.Product)
+    {dims : Ledger.Epoch1.ProductShape} (hDigits : 0 < dims.digits) :
+    phaseLoss (dims.storedRecordGroups product) = dims.recordBits + 2 := by
+  have hCoefficients : 0 < product.recordCoefficients := by cases product <;> decide
+  obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_lt hCoefficients
+  obtain ⟨e, he⟩ := Nat.exists_eq_add_of_lt hDigits
+  cases hr : dims.recordBits with
+  | zero =>
+    simp [Ledger.Epoch1.ProductShape.storedRecordGroups, Ledger.Epoch1.ProductShape.storedMirrors,
+      phaseLoss, group, GroupKind.len, GroupKind.loss, Ledger.relationBit, hk, he, hr]
+  | succ n =>
+    simp [Ledger.Epoch1.ProductShape.storedRecordGroups, Ledger.Epoch1.ProductShape.storedMirrors,
+      phaseLoss, group, GroupKind.len, GroupKind.loss, Ledger.relationBit, hk, he, hr]
+    omega
+
+/-- **Each binary product's record phase is one draw of the full bytecode batch**, with the
+stored pointer's record groups. Read `(product, dims) ∈ full.base.products` as: the
+configuration enables this product, with record dimension `dims.recordBits` and `dims.digits`
+pointer digits.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
+-/
+theorem binaryRecords_mem_bytecodeEvents (full : FullShape) {product : Ledger.Epoch1.Product}
+    {dims : Ledger.Epoch1.ProductShape} (hMem : (product, dims) ∈ full.base.products) :
+    Ledger.Full.Event.base (.squeeze ⟨.binaryRecords product, .binary, .phase 1,
+      [dims.storedRecordGroups product], []⟩) ∈ full.bytecodeEvents := by
+  have hCoefficients : 0 < product.recordCoefficients := by cases product <;> decide
+  have hHead : Ledger.Epoch1.coordinates (dims.storedRecordGroups product) ≠ 0 := by
+    obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_lt hCoefficients
+    simp [Ledger.Epoch1.ProductShape.storedRecordGroups, Ledger.Epoch1.coordinates, group,
+      GroupKind.len, hk]
+  have hDraw := mem_draw (site := .binaryRecords product) (guard := .phase 1) (rest := []) hHead
+  unfold FullShape.bytecodeEvents
+  apply List.mem_append_right
+  apply List.mem_map_of_mem
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  exact List.mem_flatMap_of_mem hMem hDraw
+
 /-- **Each binary product's record phase is a node of the full ledger priced at least $m + 1$.**
 The record draw's Lean bound is $(m + 1)/q$ (`RecordReduction.reduce_round_by_round_sound`).
-With mirror draws the ledger charges $m + 2$.
+With at least one digit the ledger charges $m + 2$ (`storedRecordGroups_phaseLoss`).
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
 -/
 theorem binaryRecords_mem_nodes (full : FullShape) {product : Ledger.Epoch1.Product}
@@ -107,27 +156,16 @@ theorem binaryRecords_mem_nodes (full : FullShape) {product : Ledger.Epoch1.Prod
     ∃ loss, dims.recordBits + 1 ≤ loss ∧
       Node.ofBase ⟨.draw (.binaryRecords product) 0, .binary loss⟩ ∈ full.nodes := by
   have hCoefficients : 0 < product.recordCoefficients := by cases product <;> decide
-  have hHead : Ledger.Epoch1.coordinates (full.base.recordGroups product dims) ≠ 0 := by
+  have hHead : Ledger.Epoch1.coordinates (dims.storedRecordGroups product) ≠ 0 := by
     obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_lt hCoefficients
-    simp [Ledger.Epoch1.ReplayShape.recordGroups, Ledger.Epoch1.coordinates, group,
+    simp [Ledger.Epoch1.ProductShape.storedRecordGroups, Ledger.Epoch1.coordinates, group,
       GroupKind.len, hk]
-  refine ⟨phaseLoss (full.base.recordGroups product dims),
+  refine ⟨phaseLoss (dims.storedRecordGroups product),
     binaryRecords_le_phaseLoss _ _ _ hCoefficients, ?_⟩
-  have hDraw := mem_draw (site := .binaryRecords product) (guard := .phase 1) (rest := []) hHead
   have hNode := squeeze_head_node (site := .binaryRecords product) (guard := .phase 1) rfl
     (rest := []) hHead
   refine List.mem_flatMap.mpr ⟨_, ?_, hNode⟩
-  have hBytecode : Ledger.Full.Event.base (.squeeze ⟨.binaryRecords product, .binary, .phase 1,
-      [full.base.recordGroups product dims], []⟩) ∈ full.bytecodeEvents := by
-    unfold FullShape.bytecodeEvents
-    apply List.mem_append_right
-    apply List.mem_map_of_mem
-    apply List.mem_append_left
-    apply List.mem_append_left
-    apply List.mem_append_left
-    apply List.mem_append_left
-    apply List.mem_append_left
-    exact List.mem_flatMap_of_mem hMem hDraw
+  have hBytecode := binaryRecords_mem_bytecodeEvents full hMem
   simp only [FullShape.schedule, List.mem_append, hBytecode, true_or, or_true]
 
 end BinaryJoltQed.Piop.Binary

@@ -218,6 +218,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
 import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims
+import BinaryJoltQed.Piop.Binary.Proofs.RecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.RecordMember
 import BinaryJoltQed.Piop.Binary.Proofs.RecordReads
 import BinaryJoltQed.Piop.Binary.Proofs.Records
@@ -520,6 +521,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Parity
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Pullback
@@ -564,6 +566,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
@@ -974,6 +977,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Integer.ConfiguredStatements
 import BinaryJoltQed.Piop.Integer.CycleStatements
 import BinaryJoltQed.Piop.Integer.Defs.Carriers
+import BinaryJoltQed.Piop.Integer.Defs.Catalogue
 import BinaryJoltQed.Piop.Integer.Defs.Composition
 import BinaryJoltQed.Piop.Integer.Defs.Configured
 import BinaryJoltQed.Piop.Integer.Defs.Cycle
@@ -999,6 +1003,7 @@ import BinaryJoltQed.Piop.Integer.Defs.SharedCycle
 import BinaryJoltQed.Piop.Integer.Defs.Single
 import BinaryJoltQed.Piop.Integer.Defs.Stage
 import BinaryJoltQed.Piop.Integer.Defs.StageReplay
+import BinaryJoltQed.Piop.Integer.Defs.Version
 import BinaryJoltQed.Piop.Integer.EndpointStatements
 import BinaryJoltQed.Piop.Integer.ExecutionStatements
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Advice
@@ -1057,6 +1062,7 @@ import BinaryJoltQed.Piop.Integer.PhaseStatements
 import BinaryJoltQed.Piop.Integer.PhysicalStatements
 import BinaryJoltQed.Piop.Integer.PlacementStatements
 import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
+import BinaryJoltQed.Piop.Integer.Proofs.Catalogue
 import BinaryJoltQed.Piop.Integer.Proofs.Composition
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Encoding
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Trace
@@ -1122,6 +1128,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Stage
 import BinaryJoltQed.Piop.Integer.Proofs.StrongTest
 import BinaryJoltQed.Piop.Integer.Proofs.Tape
 import BinaryJoltQed.Piop.Integer.Proofs.TestWork
+import BinaryJoltQed.Piop.Integer.Proofs.Version
 import BinaryJoltQed.Piop.Integer.Proofs.Weights
 import BinaryJoltQed.Piop.Integer.Proofs.WorkRange
 import BinaryJoltQed.Piop.Integer.Records.Defs.Admission
@@ -1283,6 +1290,8 @@ import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Events
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Front
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Prices
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Schedule
+import BinaryJoltQed.Piop.Ledger.Defs.Full.Arithmetic
+import BinaryJoltQed.Piop.Ledger.Defs.Full.BinaryRecords
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Schedule
 import BinaryJoltQed.Piop.Ledger.Defs.Ports
@@ -1297,6 +1306,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Opening
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Prices
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Router
 import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Schedule
+import BinaryJoltQed.Piop.Ledger.Proofs.Full.Arithmetic
 import BinaryJoltQed.Piop.Ledger.Proofs.Ports
 import BinaryJoltQed.Piop.Ledger.Proofs.Records
 import BinaryJoltQed.Piop.Ledger.Proofs.Statements

@@ -206,6 +206,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |
 | [`Piop/Binary/Proofs/Product.lean`](BinaryJoltQed/Piop/Binary/Proofs/Product.lean) | The product zero-check: degree, terminal and sum | hand-written |
 | [`Piop/Binary/Proofs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReadClaims.lean) | The tensor claim of a pointer read holds exactly when the reported value is the logical read | hand-written |
+| [`Piop/Binary/Proofs/RecordCounts.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordCounts.lean) | The full ledger's binary record counts match the record reduction | hand-written |
 | [`Piop/Binary/Proofs/RecordMember.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordMember.lean) | The binary record member: reads, degree, terminal and cube sum | hand-written |
 | [`Piop/Binary/Proofs/RecordReads.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordReads.lean) | The record reduction's packed claims are the verifier's tensor claims | hand-written |
 | [`Piop/Binary/Proofs/Records.lean`](BinaryJoltQed/Piop/Binary/Proofs/Records.lean) | Completeness and soundness of the binary record reduction | hand-written |
@@ -508,6 +509,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Host.lean) | The schedule as the verifier of a host | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Ledger.lean) | The stage table against the full ledger | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/LedgerBase.lean) | The base of the full ledger shape, from the shape alone | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Order.lean) | The stages of the full verifier, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Parity.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Parity.lean) | The full verifier on plain shapes is today's verifier | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Pullback.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Pullback.lean) | Stages read along a map of instances | hand-written |
@@ -552,6 +554,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |
 | [`Piop/Composition/Full/Proofs/WitnessExtraction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/WitnessExtraction.lean) | Extracting the witness of the full relation from the witness message | hand-written |
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
@@ -962,6 +965,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/ConfiguredStatements.lean`](BinaryJoltQed/Piop/Integer/ConfiguredStatements.lean) | The configured integer argument and the machine | hand-written |
 | [`Piop/Integer/CycleStatements.lean`](BinaryJoltQed/Piop/Integer/CycleStatements.lean) | The cycle gather between the slot prefix and record preparation | hand-written |
 | [`Piop/Integer/Defs/Carriers.lean`](BinaryJoltQed/Piop/Integer/Defs/Carriers.lean) | Fixed-width carriers of residues modulo the sampled prime | hand-written |
+| [`Piop/Integer/Defs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Defs/Catalogue.lean) | The class catalogue of the integer argument | hand-written |
 | [`Piop/Integer/Defs/Composition.lean`](BinaryJoltQed/Piop/Integer/Defs/Composition.lean) | The prime-field prefix inside the verifier’s stages | hand-written |
 | [`Piop/Integer/Defs/Configured.lean`](BinaryJoltQed/Piop/Integer/Defs/Configured.lean) | The M equations on a configured witness | hand-written |
 | [`Piop/Integer/Defs/Cycle.lean`](BinaryJoltQed/Piop/Integer/Defs/Cycle.lean) | The cycle gather with the router's native values | hand-written |
@@ -987,6 +991,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Single.lean`](BinaryJoltQed/Piop/Integer/Defs/Single.lean) | The one-level front without an auxiliary oracle | hand-written |
 | [`Piop/Integer/Defs/Stage.lean`](BinaryJoltQed/Piop/Integer/Defs/Stage.lean) | The integer front on the configured witness | hand-written |
 | [`Piop/Integer/Defs/StageReplay.lean`](BinaryJoltQed/Piop/Integer/Defs/StageReplay.lean) | Replay of the arithmetic front through the pending claims | hand-written |
+| [`Piop/Integer/Defs/Version.lean`](BinaryJoltQed/Piop/Integer/Defs/Version.lean) | The two versions of the integer argument | hand-written |
 | [`Piop/Integer/EndpointStatements.lean`](BinaryJoltQed/Piop/Integer/EndpointStatements.lean) | The claims registered after the outer Sum-check | hand-written |
 | [`Piop/Integer/ExecutionStatements.lean`](BinaryJoltQed/Piop/Integer/ExecutionStatements.lean) | Refinement from the executable proof | hand-written |
 | [`Piop/Integer/Exponent/Defs/Advice.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Advice.lean) | Advice reads on the configured table | hand-written |
@@ -1045,6 +1050,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/PhysicalStatements.lean`](BinaryJoltQed/Piop/Integer/PhysicalStatements.lean) | The original-root claims left by the M reductions | hand-written |
 | [`Piop/Integer/PlacementStatements.lean`](BinaryJoltQed/Piop/Integer/PlacementStatements.lean) | The integer argument on a placed honest witness | hand-written |
 | [`Piop/Integer/Proofs/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Integer/Proofs/AdmittedPlacement.lean) | Packing the integer bridge after admission | hand-written |
+| [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured.lean) | Proofs of the configured integer statements | hand-written |
 | [`Piop/Integer/Proofs/Configured/Encoding.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured/Encoding.lean) | The configured M encoder | hand-written |
@@ -1110,6 +1116,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/StrongTest.lean`](BinaryJoltQed/Piop/Integer/Proofs/StrongTest.lean) | The strong-liar bound after trial division | hand-written |
 | [`Piop/Integer/Proofs/Tape.lean`](BinaryJoltQed/Piop/Integer/Proofs/Tape.lean) | Uniform draws after a fixed prefix | hand-written |
 | [`Piop/Integer/Proofs/TestWork.lean`](BinaryJoltQed/Piop/Integer/Proofs/TestWork.lean) | Work spent testing a single candidate | hand-written |
+| [`Piop/Integer/Proofs/Version.lean`](BinaryJoltQed/Piop/Integer/Proofs/Version.lean) | The two versions of the integer argument at work | hand-written |
 | [`Piop/Integer/Proofs/Weights.lean`](BinaryJoltQed/Piop/Integer/Proofs/Weights.lean) | The mean cost of a candidate | hand-written |
 | [`Piop/Integer/Proofs/WorkRange.lean`](BinaryJoltQed/Piop/Integer/Proofs/WorkRange.lean) | Bounding work failure across a rejection draw | hand-written |
 | [`Piop/Integer/Records/Defs/Admission.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Admission.lean) | The M records in the admitted placement | hand-written |
@@ -1272,6 +1279,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Defs/Epoch1/Front.lean`](BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Front.lean) | The BitZ front of a reserved M table | hand-written |
 | [`Piop/Ledger/Defs/Epoch1/Prices.lean`](BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Prices.lean) | Prices and coordinate counts of the epoch-1 schedule | hand-written |
 | [`Piop/Ledger/Defs/Epoch1/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Schedule.lean) | The epoch-1 replay schedule | hand-written |
+| [`Piop/Ledger/Defs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Arithmetic.lean) | The BitZ front under Xbigint | hand-written |
+| [`Piop/Ledger/Defs/Full/BinaryRecords.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/BinaryRecords.lean) | The binary record counts of the full ledger | hand-written |
 | [`Piop/Ledger/Defs/Full/Events.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Events.lean) | Events of the full epoch-1 transcript | hand-written |
 | [`Piop/Ledger/Defs/Full/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Schedule.lean) | The full epoch-1 replay schedule | hand-written |
 | [`Piop/Ledger/Defs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Defs/Ports.lean) | The lane degree of the hosted port members | hand-written |
@@ -1285,6 +1294,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Proofs/Epoch1/Prices.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Prices.lean) | Prices of the epoch-1 sites after the router | hand-written |
 | [`Piop/Ledger/Proofs/Epoch1/Router.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Router.lean) | Prices of the epoch-1 outer and router sites | hand-written |
 | [`Piop/Ledger/Proofs/Epoch1/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Epoch1/Schedule.lean) | Structure of the epoch-1 schedule | hand-written |
+| [`Piop/Ledger/Proofs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/Arithmetic.lean) | The BitZ front under Xbigint: sizes and the M case | hand-written |
 | [`Piop/Ledger/Proofs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Ports.lean) | Proofs of agreement of the port rounds with the ledger | hand-written |
 | [`Piop/Ledger/Proofs/Records.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Records.lean) | Proofs for the shared challenge of record preparation | hand-written |
 | [`Piop/Ledger/Proofs/Statements.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Statements.lean) | Proofs of the statements about the soundness ledger | hand-written |
