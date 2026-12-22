@@ -1,8 +1,8 @@
 # Fourth engineering review of the seven ZK specs
 
-**Ready for the owner to read as one design.** The seven drafts follow the R3 rulings. Both transcript blockers and all four major findings are resolved. I found no new blocker or major. One abbreviated checklist could be clearer.
+**Ready for the owner to read as one design.** The seven drafts follow the rulings on [R3](R3-spec-review.md). Both transcript blockers and all four major findings are resolved. I found no new blocker or major. One abbreviated checklist could be clearer.
 
-**M2-0 can start.** No unresolved spec choice blocks the first verifier slice. Before M2-1, S1 *Execution* and S7 *Compatibility* require the frozen baseline and separate proving and verification tolerances from unchanged paired runs. This branch still lacks `compatibility.rs` and `compatibility.golden` in `crates/binary-jolt-prover/tests/proof_golden/`. The M2-0 report says it did not measure timing. The event and seed rules are now consistent for M2-2 and M2-3.
+**[M2-0](notes/M2-0-baseline.md) can start.** No unresolved spec choice blocks the first verifier slice. Before M2-1, S1 *Execution* and S7 *Compatibility* require the frozen baseline and separate proving and verification tolerances from unchanged paired runs. This branch still lacks `compatibility.rs` and `compatibility.golden` in `crates/binary-jolt-prover/tests/proof_golden/`. The M2-0 report says it did not measure timing. The event and seed rules are now consistent for M2-2 and M2-3.
 
 ## R3 follow-up
 
@@ -17,8 +17,8 @@
 | N01 | resolved | S2–S7 link their P6 inputs to S1 *Combined hiding statement*. S1 *Shared interfaces* and the component references now distinguish S3 *Opening event order*, S7 *Opening sites* and S7 *Seed streams and grinding*. |
 | N02 | resolved | S1 *Public and private values*, *Non-Goals*, *Proof assembly* and the P6 opening row agree with S4 *Leak table*, S6 Parts A and B and S3 *Opening event order*. They distinguish visible messages from private inputs, caller-pinned PCs from witness choices, child advice from outer advice, and binding from later checking. The exhaustive-query ban applies to private trees. |
 | N03 | resolved | S1 *Invariants*, *Shared interfaces*, *Admission and compatibility* and P6 use the component rules. S5 *Integer pads* supplies `J_bits` to S3 *Public layout*. S1 and S3 use S5's local B for the pad range and import the restricted supports. |
-| N04 | resolved | S1 *Performance* matches report 11's historical estimates of 5.8–11.0 KiB for the core and 5.8–11.1 KiB including the optional nonce with unsalted leaves. |
-| N05 | resolved | S1 *Acceptance Criteria* checks the next draw only on continuation and forbids another squeeze on terminal exhaustion. *Proof obligations* and *Execution* give the plan's reviewer order and separate S7 release approvals. |
+| N04 | resolved | S1 *Performance* matches [report 11](notes/11-%6E%65%6F%6E-hiding-error.md)'s historical estimates of 5.8–11.0 KiB for the core and 5.8–11.1 KiB including the optional nonce with unsalted leaves. |
+| N05 | resolved | S1 *Acceptance Criteria* checks the next draw only on continuation and forbids another squeeze on terminal exhaustion. *Proof obligations* and *Execution* give the [reviewer order](../specs/zk-overview.md#proof-obligations) and separate S7 release approvals. |
 | N06 | resolved | S6 *Boundary PC and register choices* tests depth 12 with two segments and depth 24 with one. S4 *Hash reads* identifies the statement, schedule, cache and observation changes. S2 *Order of events* retains S7's inherited frames at both depths. |
 
 ## Earlier findings
@@ -41,6 +41,6 @@ I reproduced S7's two send probes at event numbers 1 and 4, all three isolated s
 
 ## Open points
 
-The merged list in R3 stands. S5, S6 and S7 now cite the written P6 game and leave its calculation and approvals pending. That work was already on the list.
+The [merged list in R3](R3-spec-review.md#remaining-open-points) stands. S5, S6 and S7 now cite the written P6 game and leave its calculation and approvals pending. That work was already on the list.
 
 VERDICT: ready
