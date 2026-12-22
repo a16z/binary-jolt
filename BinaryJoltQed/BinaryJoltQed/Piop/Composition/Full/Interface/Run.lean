@@ -21,12 +21,15 @@ It cannot shrink them, so a run with an invalid step of the add-on breaks the ob
 * `Member.addon?`, `RecordType.addon`: the add-on of a member set and of a record type.
 * `stepOwner`: the add-on that answers for a step, or `none` for the core.
 * `AddonStepValid`: every step of an add-on retires and stays in the window, and every record
-  type of the add-on fits the header.
+  type of the add-on fits the header's usable records.
 
 ## Main results
 
 * `stepOwner_of_member`: a step of an extension member belongs to that member's add-on.
 * `AddonStepValid.retires`: an owned step retires under `fullSet`.
+* `AddonStepValid.census_of_censusFits`: the relation's census bound gives every add-on's.
+* `oneKeccakPerPartition_bound`: one Keccak call per partition of capacity one fits, though the
+  partition declares no live count.
 -/
 
 noncomputable section
@@ -35,7 +38,7 @@ open Sail Sail.ConcurrencyInterfaceV1 LeanRV64D LeanRV64D.Functions
 
 namespace BinaryJoltQed.Piop.Composition.Full
 
-open Spec.Full.Epoch1 (Shape Supplement censusCount)
+open Spec.Full.Epoch1 (Shape Supplement censusCount recordBound CensusFits oneKeccakPerPartition)
 open BinaryJoltQed.Full (Member fullSet)
 open Schedule (Addon)
 open Protocol (ProtectedWord)
@@ -97,10 +100,13 @@ def stepOwner {s : Shape} (typing : Spec.Full.Epoch1.RecordTyping (fullSet s.con
 
 * Each step whose listed instruction the add-on owns retires under `fullSet`. Its data accesses
   stay inside the RAM window, and it keeps every protected word.
-* Each record type of the add-on has at least as many live records as the run has steps of it.
+* Each record type of the add-on has at least as many usable records as the run has steps of
+  it. The usable records are those of `recordBound`, the bound of the full relation. A type with
+  a count may use its live count. A Keccak partition has no count and may use its capacity.
 
 The ownership comes from `stepOwner` and `RecordType.addon`, which the add-on does not choose.
-`crates/binary-jolt-arith/src/family/dyadic_tiles.rs:49` (`DyadicTiledTable::from_counts`) -/
+`crates/binary-jolt-arith/src/family/dyadic_tiles.rs:49` (`DyadicTiledTable::from_counts`),
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537` (`Routing::partition`) -/
 def AddonStepValid (sup : Supplement) (a : Addon) {s : Shape} (i : FullInstance sup s)
     (run : RunView s) : Prop :=
   (∀ (m : Fin run.length) instr, stepInstr run.code (run.states m.castSucc) = some instr →
@@ -113,7 +119,7 @@ def AddonStepValid (sup : Supplement) (a : Addon) {s : Shape} (i : FullInstance 
           (ProtectedWord i.frame.protectedWords) (run.states m.castSucc) (run.states m.succ)) ∧
   ∀ type, RecordType.addon type = a →
     censusCount (sup.typing s.configuration) run.code run.states type ≤
-      (s.headerAt i.frame.finalPc).records.liveCount type
+      recordBound (s.headerAt i.frame.finalPc).records type
 
 /-- **A step of an extension member belongs to that member's add-on**, whatever the typing. -/
 theorem stepOwner_of_member {s : Shape}
@@ -131,5 +137,24 @@ theorem AddonStepValid.retires {sup : Supplement} {a : Addon} {s : Shape}
     BinaryJoltQed.Full.InstructionSet.Retires (fullSet s.configuration) (run.states m.castSucc)
       (run.states m.succ) :=
   (h.1 m instr listed owned).1
+
+/-- **The relation's census bound gives the add-on's.** A run that fits the header's record
+tables, as the full relation asks, meets the census clause of every add-on. The two use the same
+bound, `recordBound`. -/
+theorem AddonStepValid.census_of_censusFits {sup : Supplement} {s : Shape}
+    {i : FullInstance sup s} {run : RunView s}
+    (fits : CensusFits (s.headerAt i.frame.finalPc) (sup.typing s.configuration) run.code
+      run.states) (a : Addon) (type : Full.Epoch1.RecordType) (_ : RecordType.addon type = a) :
+    censusCount (sup.typing s.configuration) run.code run.states type ≤
+      recordBound (s.headerAt i.frame.finalPc).records type :=
+  fits.census type
+
+/-- **One Keccak call per partition of capacity one fits.** The partition declares no live
+count, so a bound by the live count would allow no call. The record bound is the capacity, one.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537` (`Routing::partition`) -/
+theorem oneKeccakPerPartition_bound (sponge : Bool) :
+    recordBound oneKeccakPerPartition (.keccak sponge) = 1 ∧
+      oneKeccakPerPartition.liveCount (.keccak sponge) = 0 := by
+  cases sponge <;> decide
 
 end BinaryJoltQed.Piop.Composition.Full

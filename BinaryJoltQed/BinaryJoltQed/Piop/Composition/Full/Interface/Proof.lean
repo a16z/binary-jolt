@@ -28,7 +28,7 @@ An add-on proves five things against the host.
 
 ## Main results
 
-* `AddonPricesMatch.isEmpty_of_nil`: an exchange without ledger rows has no challenge.
+* `AddonPricesMatch.deterministic_of_nil`: an exchange without ledger rows draws nothing.
 * `ExtensionProof.sound_of_checked`: a `Checked` certificate of the verifier gives the soundness
   field.
 -/
@@ -106,15 +106,17 @@ def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Sha
 the add-on's rows price each challenge of its exchange by position. The rows sit inside the
 rows that the host reserves for add-ons at that position.
 
-An active exchange cannot pass with no rows (`AddonPricesMatch.isEmpty_of_nil`).
+An active exchange cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 def AddonPricesMatch (H : Host) (c : SlotContents H.toHostObjects) (s : Shape) : Prop :=
   ∀ p, PricedBy (c.events s p) (c.spec s p) ∧ c.events s p <:+: H.slotEvents s p
 
-/-- **An exchange without ledger rows has no challenge.** -/
-theorem AddonPricesMatch.isEmpty_of_nil {H : Host} {c : SlotContents H.toHostObjects}
+/-- **An exchange without ledger rows draws nothing.** Each of its challenges has a single
+possible value. -/
+theorem AddonPricesMatch.deterministic_of_nil {H : Host} {c : SlotContents H.toHostObjects}
     {s : Shape} (h : AddonPricesMatch H c s) (p : ExchangePosition) (nil : c.events s p = []) :
-    IsEmpty (ChallengeNode oracleRoles (c.spec s p)) :=
+    ∀ n : ChallengeNode oracleRoles (c.spec s p),
+      Subsingleton ((challengeSpec oracleRoles (c.spec s p)).Range n) :=
   (pricedBy_nil_iff _).1 (nil ▸ (h p).1)
 
 /-- **The identities below an add-on.** These are the core identities and the identities of the

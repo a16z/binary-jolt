@@ -557,12 +557,15 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
+import BinaryJoltQed.Piop.Composition.Full.Interface.Decomposition
 import BinaryJoltQed.Piop.Composition.Full.Interface.Examples
 import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
+import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
+import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
