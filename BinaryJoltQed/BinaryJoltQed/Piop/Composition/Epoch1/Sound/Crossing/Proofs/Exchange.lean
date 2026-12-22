@@ -169,15 +169,6 @@ private theorem track_check {A : Type} {q : OracleProtocolSpec} [Choreo.HasUnifo
     (cert : Tracks script data state post err) :
     Tracks (Choreo.check name flag script) data state post err := cert
 
-/-- **A tracking certificate is a checked certificate.** The tracked output assertion becomes
-the accepting assertion. -/
-theorem checked_of_tracks {A : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
-    {script : Script B B A q} {data : B.Data} {state : Prop}
-    {post : A → B.Data → Prop} {err : Errors q}
-    (cert : Tracks script data state post err) :
-    Checked script data state post err :=
-  ⟨(Classical.choice cert).weaken id fun _ h => h.2⟩
-
 set_option maxHeartbeats 1200000 in
 /-- **The slot prefix restricts a polynomial at its slot point.** Take a polynomial of degree at
 most two in each slot variable. The six word-bit rounds and the native rounds of the prefix
@@ -226,14 +217,14 @@ include aux in
 /-- **A grouped slot batch restricts a polynomial at its slot point.** The batch of a decoded
 reply draws the lane pair, then runs the slot prefix.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
-theorem grouped_slot_tracks {m : ℕ} (u : Decoded p f) (same : p.frame = i.frame)
+theorem grouped_slot_checked {m : ℕ} (u : Decoded p f) (same : p.frame = i.frame)
     (data : B.Data) (poly : MvPolynomial (Fin 17 ⊕ Fin m) F128)
     (deg : ∀ j, poly.degreeOf (.inl j) ≤ 2) :
     Checked u.grouped data (poly = 0)
       (fun y _ => restrictSlots poly y.2.claims.slotPoint = 0)
       (FinalGather.charges f (exitOf p)) := by
   obtain ⟨_, _, _, prices, _⟩ := FinalGather.prices i aux same u.history
-  apply checked_of_tracks
+  apply Checked.of_tracks
   unfold Decoded.grouped
   apply Router.Slots.track_challenge
   intro z
@@ -299,7 +290,7 @@ private theorem exchange_poly (cap : HasCrossingCapacity i)
   let _ : Choreo.HasUniformChallenges (localTail i).spec := ⟨(localTail i).uniform⟩
   intro c next k h x m sent ok
   let u := decodedReply (placement i) (reader i).program c h x m sent ok
-  have first := grouped_slot_tracks aux i u rfl D.2 q (fun j => deg (.inl j))
+  have first := grouped_slot_checked aux i u rfl D.2 q (fun j => deg (.inl j))
   refine retained_reply_checked u D.2 next (CompressedBudget.cycleRate i aux) first ?_
   intro z v
   let xs := u.selections (triple z)

@@ -14,7 +14,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured.Shared
 open Interactive Interaction Protocol Reduce.Ports Reduce.Cycles Memory Verifier.Transcript
 open Hosted Integer Integer.Bridge Ledger Openings
 open private projected_read_point from BinaryJoltQed.Piop.Composition.Proofs.Honest.Memory
-open private carry_fixed from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Tail
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {B : OracleBundle} {a : Verifier.Admitted}
   {v : TableView a B} {g : PortGeometry} {n : Bytecode.NativeConfiguration a}
@@ -64,7 +63,7 @@ theorem at_router :
   refine Batches.proves_step (M := fun _ => P) (.direct fun _ ok => ok.2) ?_
   intro tr
   have stable := (Read.configured_certificate (readConfig n) B b d (fun _ => True)
-    (memoryPlan g) (readHooks n p) (r.readInput n) (carry_fixed True)).stable tr
+    (memoryPlan g) (readHooks n p) (r.readInput n) (Read.CarriesThroughRounds.const True)).stable tr
   have point := projected_read_point (bundle := B) (readConfig n) b d (memoryPlan g)
     (readHooks n p) (readSource n r) tr
   dsimp only

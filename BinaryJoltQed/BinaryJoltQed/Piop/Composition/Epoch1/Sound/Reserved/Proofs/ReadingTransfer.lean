@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Reading
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
+import BinaryJoltQed.Piop.Integer.Records.Proofs.PrologueTests
 import BinaryJoltQed.Piop.Integer.Records.Proofs.SourceOrder
 import BinaryJoltQed.Piop.Integer.Records.Proofs.VerifiedDigits
 
@@ -28,9 +29,8 @@ open Interactive Interaction Verifier.Transcript
 open Integer Integer.Bridge Integer.Records Protocol Protocol.Tables
 open CrossingRegistration CrossingRegistration.IntegerHost
 open Obligations (ChunksHold)
-open private rank_none rank_record from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
-open private MachineProofs.native_record MachineProofs.native_record_eq
-  MachineProofs.packed_native from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
+open private MachineProofs.packed_native from
+  BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 
 section Packing
 
@@ -51,61 +51,17 @@ certificate selects the cycle of each live record. The words and flags there are
 packed decoder. The advice words agree by assumption.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::new` -/
 theorem reading_record (op : MOpcode) (i : ℕ) (live : i < plan.layout.counts op) :
-    w.live data op i = (packedPlan packing).recordsOf (read data) op i := by
-  let p := packing.placement
-  let sheets := read data
-  have reads := p.checked_reads read view same data admitted.2.2.2.2.2.2.1 hot positions selected
-  have localBound : i < p.counts op := live.trans_eq (packing.live op).symm
-  let rank := Fin.ofNat (2 ^ view.logRecords) (p.recordRanks op i).1
-  have active : (p.recordRanks op i).1 < view.live := by
-    rw [reads.2.1, ← not_le, ← rank_none, rank_record p op i localBound]
-    simp
-  have rankValue : rank.val = (p.recordRanks op i).1 :=
-    Nat.mod_eq_of_lt (active.trans_le view.live_le)
-  have lookup : view.registration.placement.recordAt rank = some (op, i) := by
-    unfold Bridge.RecordPlacement.recordAt
-    rw [view.registration.placement.admitted.2.2.2, same.counts, rankValue]
-    exact rank_record p op i localBound
-  let cycle := p.pointer sheets op i
-  let t := Fin.cast (congrArg (2 ^ ·) same.traceLength.symm) cycle
-  have points : PointsTo view data rank t := by
-    intro j
-    have indicator := (reads.2.2.2 op i localBound).2 j
-    refine indicator.trans ?_
-    change boolField (decide (cycle.val = j.val)) = _
-    simp only [boolField, decide_eq_true_eq, Fin.ext_iff, t, Fin.val_cast]
-    simp only [eq_comm (a := cycle.val)]
-  have native := MachineProofs.native_record w lookup (rankValue.trans_lt active) points
-    positions selected member
-  rw [advice op i live] at native
-  have moved := MachineProofs.native_record_eq same.traceLength same.widths
-    (same.trace data) same.publicRows t cycle rfl (p.advice sheets op i)
-  exact native.trans (moved.trans (MachineProofs.packed_native packing sheets op i live).symm)
+    w.live data op i = (packedPlan packing).recordsOf (read data) op i :=
+  MachineProofs.live_record_of_reading same admitted w data hot positions selected member advice
+    op i live
 
 /-- **A reading with the packed advice words has the packed logical vector.** Live records
 agree by `reading_record`. Padding and guard bits are public.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem reading_vector :
-    plan.layout.logicalVector (w.live data) = (packedPlan packing).witnessBits (read data) := by
-  let records := (packedPlan packing).recordsOf (read data)
-  have equal : recordAt plan.layout.counts (w.live data) =
-      recordAt plan.layout.counts records := by
-    funext op i
-    unfold recordAt
-    split
-    · exact reading_record same admitted w data hot positions selected member advice op i ‹_›
-    · rfl
-  have slots (slot bit : ℕ) : plan.layout.slotBit (w.live data) slot bit =
-      plan.layout.slotBit records slot bit := by
-    unfold MLayout.slotBit
-    split
-    · rfl
-    · rw [equal]
-  change plan.layout.logicalVector (w.live data) = plan.layout.logicalVector records
-  unfold MLayout.logicalVector
-  funext position
-  apply Bool.eq_iff_iff.mpr
-  simp only [decide_eq_true_eq, slots]
+    plan.layout.logicalVector (w.live data) = (packedPlan packing).witnessBits (read data) :=
+  MachineProofs.logical_vector_of_reading same admitted w data hot positions selected member
+    advice
 
 /-- **The integer equations move from the packed bits to the reading.** The reading has the
 packed layout and reads the packed logical vector.
@@ -122,8 +78,8 @@ theorem reading_arithmetic (layout : w.layout = plan.layout)
   rw [vector]
   exact equations
 
-/-- **The record checks move from the packed records to the reading.** Both shapes have the
-class blocks of the layout. Both sources read the same live records of each block, and the
+/-- **The record checks move from the packed records to the reading.** Both shapes have
+the class blocks of the layout. Both sources read the same live records of each block, and the
 padding records are public.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
 theorem reading_checks {packed reading : SparseShape}
@@ -152,31 +108,6 @@ theorem reading_checks {packed reading : SparseShape}
   exact checks index block other slot bound
 
 end Packing
-
-/-- **Record checks give the sparse relations.** Take a shape whose decoder pieces each have
-a class block with a decoder. The claimed values can be the honest projections, and the
-auxiliary values can be zero sums.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
-theorem relations_of_checks {shape : SparseShape}
-    (owners : ∀ d ∈ shape.decoderPieces,
-      SparseShape.hasDecoder d.opcode ∧ ∃ b ∈ shape.blocks, b.opcode = d.opcode)
-    {sources : SparseSources shape} (checks : shape.RecordChecksHold sources) :
-    ∃ input : PrologueInput shape, shape.SparseRelationsHold input sources := by
-  have found : ∀ j : Fin shape.decoderPieces.length, ∃ (index : ℕ) (block : Records.Block),
-      shape.blocks[index]? = some block ∧ block.opcode = shape.decoderPieces[j].opcode ∧
-        SparseShape.hasDecoder block.opcode := by
-    intro j
-    obtain ⟨decoder, b, mem, op⟩ := owners _ (List.getElem_mem _)
-    obtain ⟨index, get⟩ := List.mem_iff_getElem?.mp mem
-    exact ⟨index, b, get, op, op ▸ decoder⟩
-  choose index block get op decoder using found
-  let base : PrologueInput shape := ⟨fun _ => 0, fun _ => 0, fun _ _ _ => 0, fun _ _ => 0⟩
-  let values := fun j => decoderProjection (block j).opcode (block j).logCapacity
-    (sources.records (index j)) (base.piece j)
-  refine ⟨⟨values, fun _ => 0, fun _ _ _ => 0, fun _ _ => 0⟩, checks,
-    fun j => ⟨index j, block j, get j, op j, decoder j, rfl⟩, ?_⟩
-  intro _ _ _
-  simp
 
 /-- The one-hot chunks of a sheet move along equal trace lengths and widths. -/
 private theorem chunks_reindex {a : Verifier.Admitted} {t : ℕ}
@@ -255,7 +186,7 @@ theorem sparse_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on π
         ∃ b ∈ r.1.witness.sparse.blocks, b.opcode = d.opcode := by
     rw [r.2.2.2.1]
     exact fun _ piece => LeafProof.decoder_owner k.sparse piece
-  exact relations_of_checks owners (reading_checks k.host.commitment (k.u.admitted k.v)
+  exact SparseShape.relations_of_checks owners (reading_checks k.host.commitment (k.u.admitted k.v)
     r.1.witness r.1.data pointers positions selected member advice blocks
     (r.1.witness.blocks.trans (congrArg MLayout.classBlocks r.2.2.1)) table
     (by rw [r.2.1]; exact checks) _ rfl)

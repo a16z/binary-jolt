@@ -142,17 +142,6 @@ variable {f : PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
     (d : f.Sheets)
 
-/-- **A fixed assertion rides along a round carry.** If `P` carries through the read rounds,
-so does `P` together with any fixed proposition `Q`. -/
-theorem carries_and_fixed {P : List F128 → Prop} (h : Read.CarriesThroughRounds P) (Q : Prop) :
-    Read.CarriesThroughRounds (fun xs => P xs ∧ Q) := by
-  constructor
-  · exact fun xs ok r => ⟨h.keep xs ok.1 r, ok.2⟩
-  · intro xs bad
-    by_cases fixed : Q
-    · simpa only [fixed, and_true] using h.bound xs (fun hp => bad ⟨hp, fixed⟩)
-    · simp [fixed]
-
 variable (p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
 
 set_option maxHeartbeats 1200000 in
@@ -207,7 +196,7 @@ private theorem memory_checks
     Configured.MirrorCarry (s.trace d) x t (List.ofFn (Fin.append r.aRam r.r₄)) ∧ fixed
   have first := EpochReadChecked.checked_restriction (readConfig s.native) (Original.bundle f)
     s.trace (readPlan g) hooks reads.toInput target d
-    (carries_and_fixed (Configured.mirror_carry (s.trace d) x t) fixed)
+    ((Configured.mirror_carry (s.trace d) x t).and (.const fixed))
   refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun u _ => atRead u) (err := readCost)

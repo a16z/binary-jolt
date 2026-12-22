@@ -61,43 +61,9 @@ theorem router_suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
       (RouterFacts m source y d []) (fun _ _ => True)
       (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
         ((rows r.readEvents).map Prod.snd ++ ((rows r.valueEvents).map Prod.snd ++
-          (host.map Prod.snd ++ rest))))) := by
-  intro r view host rest
-  have rd : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
-      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
-      (rows r.readEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.read_draws i a
-  have rp : BinaryDraws.price (s := Memory.Read.configuredProtocolSpec
-      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
-      (rows r.readEvents) = Memory.Read.configuredRoundError
-        (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT := by
-    rw [frame, admitted]
-    have price := MemoryBudget.read_price i a []
-    rw [List.append_nil] at price
-    exact price
-  have val : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
-      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
-      (rows r.valueEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.value_draws i a
-  have width : 17 + Memory.Bytecode.addedDraws v.bytecode (bytecodeOccupancy p.frame) =
-      BytecodeRows.width i := by
-    rw [BytecodeRows.width, Memory.Bytecode.addedDraws, Memory.Bytecode.addedDraws,
-      fit.configuration, frame, (reader i).config]
-    rfl
-  have time : v.admitted.logT = r.logT :=
-    (congrArg Admitted.logT admitted).trans (TailShape.readerDimensions i).1
-  have deg : degree v.admitted = r.reduceDegree :=
-    congrArg Verifier.Stages.Reduce.Cycles.degreeFor
-      ((congrArg Admitted.widths admitted).trans (TailShape.readerDimensions i).2.2.1)
-  have shape : addressShape v.admitted = BytecodeRows.native i :=
-    congrArg addressShape admitted
-  have cert := memory_suffix_router_facts m source y c front access d _ _ rd rp val
-    (wire := wire) h
-  dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
-  exact cert
+          (host.map Prod.snd ++ rest))))) :=
+  suffix_rows_at_reader i a front fit frame admitted m source y c access d h _
+    fun rs vs rd rp val => memory_suffix_router_facts m source y c front access d rs vs rd rp val h
 
 /-- **The cycle batch carries a slot polynomial to the router facts.** The batch restricts the
 polynomial from the slot point of the statement to the cycle point. If the router facts make the

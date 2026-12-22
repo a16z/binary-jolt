@@ -49,6 +49,87 @@ theorem column_opening_window :
   rfl
 
 include frame admitted fit in
+/-- **A memory suffix certificate moves to the reader's rows.** Take any assertion `S`. A
+memory suffix certificate for `S` at the committed table's rows also holds at the rows of the
+reader's replay. The transport holds even when
+rebinding changes the source values and the reported endpoint claims.
+
+The premise `cert` gives the certificate for any read and value draw rows with the read price.
+The premises `frame`, `admitted` and `fit` identify the table's dimensions, bytecode width and
+opening window with the reader's. -/
+theorem suffix_rows_at_reader (m : MJoin v) (source : IntegerSource m p)
+    (y : CycleResult m.toJoinHost source.checked.links p) (c : PointerCertificateView v)
+    (access : FrontAccess front) (d : B.Data)
+    {wire : OracleProtocolSpec} [u : Choreo.HasUniformChallenges wire]
+    (h : (withInteger m source c front access y).Follows wire) (S : Prop)
+    (cert : ∀ rs vs, MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
+        (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT) rs →
+      BinaryDraws.price (s := Memory.Read.configuredProtocolSpec
+        (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT) rs =
+        Memory.Read.configuredRoundError (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+          v.admitted.logKRam v.admitted.logT →
+      BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
+        (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs →
+      let g := Geometry.ofPlaced p.frame
+      let view := committedTable v
+      let width := 17 + Memory.Bytecode.addedDraws v.bytecode (bytecodeOccupancy p.frame)
+      let host := BytecodeRows.front width :: (BytecodeRows.lateRows g ++
+        BytecodeRows.hostRows (addressShape v.admitted) (recordShape v c :: crossingShapes g))
+      let last := RowBlocks.nativeRow :: RowBlocks.batchRow ::
+        (PublicRows.roundNodes .reduction v.admitted.logT (degree v.admitted) ++
+          (OpeningRows.window view view.grows).map Prod.snd)
+      Checked ((withInteger m source c front access y).run wire h) d S (fun _ _ => True)
+        (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
+          (rs.map Prod.snd ++ (vs.map Prod.snd ++ (host.map Prod.snd ++ last)))))) :
+    let r := replay i a
+    let view := ReductionRows.view i
+    let host := BytecodeRows.front (BytecodeRows.width i) ::
+      (BytecodeRows.lateRows (BytecodeRows.geo i) ++ BytecodeRows.hostRows (BytecodeRows.native i)
+        (recordShape v c :: crossingShapes (BytecodeRows.geo i)))
+    let rest := RowBlocks.nativeRow :: RowBlocks.batchRow ::
+      (PublicRows.roundNodes .reduction r.logT r.reduceDegree ++
+        (OpeningRows.window view view.grows).map Prod.snd)
+    Checked ((withInteger m source c front access y).run wire h) d S (fun _ _ => True)
+      (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
+        ((rows r.readEvents).map Prod.snd ++ ((rows r.valueEvents).map Prod.snd ++
+          (host.map Prod.snd ++ rest))))) := by
+  intro r view host rest
+  have rd : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
+      (rows r.readEvents) := by
+    rw [frame, admitted]
+    exact MemoryBudget.read_draws i a
+  have rp : BinaryDraws.price (s := Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
+      (rows r.readEvents) = Memory.Read.configuredRoundError
+        (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT := by
+    rw [frame, admitted]
+    have price := MemoryBudget.read_price i a []
+    rw [List.append_nil] at price
+    exact price
+  have val : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
+      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
+      (rows r.valueEvents) := by
+    rw [frame, admitted]
+    exact MemoryBudget.value_draws i a
+  have width : 17 + Memory.Bytecode.addedDraws v.bytecode (bytecodeOccupancy p.frame) =
+      BytecodeRows.width i := by
+    rw [BytecodeRows.width, Memory.Bytecode.addedDraws, Memory.Bytecode.addedDraws,
+      fit.configuration, frame, (reader i).config]
+    rfl
+  have time : v.admitted.logT = r.logT :=
+    (congrArg Admitted.logT admitted).trans (TailShape.readerDimensions i).1
+  have deg : degree v.admitted = r.reduceDegree :=
+    congrArg Verifier.Stages.Reduce.Cycles.degreeFor
+      ((congrArg Admitted.widths admitted).trans (TailShape.readerDimensions i).2.2.1)
+  have shape : addressShape v.admitted = BytecodeRows.native i :=
+    congrArg addressShape admitted
+  have moved := cert _ _ rd rp val
+  dsimp only at moved
+  rw [width, shape, time, deg, column_opening_window i frame, frame] at moved
+  exact moved
+
+include frame admitted fit in
 /-- The projected memory rows match the registered host even when rebinding changes
 the source values and the reported endpoint claims. -/
 private theorem suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
@@ -68,34 +149,9 @@ private theorem suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
       (m.residualsAt c y.after.output d ∧ AdviceOpening front access d) (fun _ _ => True)
       (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
         ((rows r.readEvents).map Prod.snd ++ ((rows r.valueEvents).map Prod.snd ++
-          (host.map Prod.snd ++ rest))))) := by
-  intro r view host rest
-  have rd : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
-      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
-      (rows r.readEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.read_draws i a
-  have val : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
-      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
-      (rows r.valueEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.value_draws i a
-  have width : 17 + Memory.Bytecode.addedDraws v.bytecode (bytecodeOccupancy p.frame) =
-      BytecodeRows.width i := by
-    rw [BytecodeRows.width, Memory.Bytecode.addedDraws, Memory.Bytecode.addedDraws,
-      fit.configuration, frame, (reader i).config]
-    rfl
-  have time : v.admitted.logT = r.logT :=
-    (congrArg Admitted.logT admitted).trans (TailShape.readerDimensions i).1
-  have deg : degree v.admitted = r.reduceDegree :=
-    congrArg Verifier.Stages.Reduce.Cycles.degreeFor
-      ((congrArg Admitted.widths admitted).trans (TailShape.readerDimensions i).2.2.1)
-  have shape : addressShape v.admitted = BytecodeRows.native i :=
-    congrArg addressShape admitted
-  have cert := memory_suffix_checked m source y c front access d _ _ rd val (wire := wire) h
-  dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
-  exact cert
+          (host.map Prod.snd ++ rest))))) :=
+  suffix_rows_at_reader i a front fit frame admitted m source y c access d h _
+    fun rs vs rd _ val => memory_suffix_checked m source y c front access d rs vs rd val h
 
 /-- Attach the cycle polynomial test to the evaluated suffix, with the crossing
 weights charged before the first draw in that suffix. -/

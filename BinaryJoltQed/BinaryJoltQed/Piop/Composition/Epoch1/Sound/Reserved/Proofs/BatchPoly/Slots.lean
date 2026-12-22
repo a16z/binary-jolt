@@ -63,7 +63,7 @@ theorem configured_slot_checked (frame : Spec.Epoch1.PlacedHeader)
       data (poly = 0) (fun y _ => restrictSlots poly (inputOf a frame gs y).slotPoint = 0)
       (configuredRoundError (families frame).exitShape gs) := by
   obtain ⟨g, rest, rfl⟩ := List.exists_cons_of_ne_nil ne
-  exact CrossingObligations.checked_of_tracks
+  exact Checked.of_tracks
     (configured_slot_tracks frame routing g rest input poly deg data)
 
 /-- **The bare slot price is the configured slot price.** With M present and a nonempty gather
@@ -111,7 +111,7 @@ theorem poly_through_exchange (aux : AdmittedShape.Auxiliary) (i : Spec.Epoch1.I
     refine CrossingObligations.closing_reply_checked n d (poly = 0) cost stop c h _ ?_
     intro x msg sent ok
     let u := decodedReply p n c h x msg sent ok
-    have first := CrossingObligations.grouped_slot_tracks aux i u frame d poly deg
+    have first := CrossingObligations.grouped_slot_checked aux i u frame d poly deg
     refine CrossingObligations.retained_reply_checked u d (resume p n c occ k) cost first ?_
     intro z v
     let xs := u.selections (triple z)

@@ -22,6 +22,24 @@ structure CarriesThroughRounds (M : List F128 → Prop) : Prop where
   keep : ∀ l, M l → ∀ r, M (l ++ [r])
   bound : ∀ l, ¬ M l → {r | M (l ++ [r])}.ncard ≤ 3
 
+/-- **Two carried conditions carry together.** If `P` and `Q` each carry through the rounds,
+then `P ∧ Q` does too. When `P` holds, the challenges that make the conjunction true make `Q`
+true. Hence the bound of `Q` applies. Otherwise the bound of `P` applies. -/
+theorem CarriesThroughRounds.and {P Q : List F128 → Prop} (p : CarriesThroughRounds P)
+    (q : CarriesThroughRounds Q) : CarriesThroughRounds (fun l => P l ∧ Q l) := by
+  refine ⟨fun l h t => ⟨p.keep l h.1 t, q.keep l h.2 t⟩, ?_⟩
+  intro l bad
+  by_cases h : P l
+  · exact (Set.ncard_le_ncard (s := {r | P (l ++ [r]) ∧ Q (l ++ [r])})
+      (t := {r | Q (l ++ [r])}) (fun _ hx => hx.2)).trans (q.bound _ fun k => bad ⟨h,k⟩)
+  exact (Set.ncard_le_ncard (s := {r | P (l ++ [r]) ∧ Q (l ++ [r])})
+    (t := {r | P (l ++ [r])}) (fun _ hx => hx.1)).trans (p.bound _ h)
+
+/-- **A fixed proposition carries through the rounds.** It ignores the challenges. Hence a false
+proposition stays false, and no challenge is exceptional. -/
+theorem CarriesThroughRounds.const (P : Prop) : CarriesThroughRounds (fun _ => P) :=
+  ⟨fun _ h _ => h, fun _ h => by simp [h]⟩
+
 /-- Convert the count of exceptional challenges to the codec's error convention. -/
 private theorem cubic_bound (p : F128 → Prop) (h : {x | p x}.ncard ≤ 3) :
     Pr{let x ← $ᵗ F128}[p x] ≤ (((3 : ℕ) : ℝ≥0) / Fintype.card F128 : ℝ≥0) := by

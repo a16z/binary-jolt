@@ -155,8 +155,8 @@ theorem memory_batches_router_facts {q wire : OracleProtocolSpec}
       (s.checked.slotPoint y ∘ Router.Slots.bitSlot) = 0
   have first := EpochReadChecked.checked_restriction (readConfig v.bytecode) B
     s.checked.trace (Epoch1.readPlan g) hooks reads.toInput target d
-    (NativeObligations.carries_and_fixed (Configured.mirror_carry (s.checked.trace d)
-      (s.checked.slotPoint y) (m.toJoinHost.cyclePoint y.after.output)) fixed)
+    ((Configured.mirror_carry (s.checked.trace d) (s.checked.slotPoint y)
+      (m.toJoinHost.cyclePoint y.after.output)).and (.const fixed))
   refine checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3) rest follows h d
     _ (vs.map Prod.snd ++ ns)
     (fun w => (rdraws.prepend um.uniform w _).2.trans (by rw [rprice]; rfl))
