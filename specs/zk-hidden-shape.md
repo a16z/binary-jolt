@@ -71,6 +71,10 @@ continuations come first. Later, recursion uses ZK at the last step over non-ZK 
       preamble. Exercise each legal reservation case in S7's model table, including empty placement.
       Reconcile every byte, alignment gap, nonce, absorption, alias and pad slot with the counting
       replay. Include shared rounds, prefix exits and S5's complete binary opening inventory.
+- [ ] **(d)** Pin each shape exit's vector width, expanded event ordinal, lane order, label
+      count and next draw in a continuing transcript. Include a multi-lane exit, a singleton
+      record and a public lookup with no private exit. Check that splitting a vector changes
+      the transcript and that an empty exit contributes no label or event.
 - [ ] **(c)** For each class compare the constrained records with direct execution and the neutral
       vectors below. Include absent, singleton, partial, full, non-power-of-two, cross-tile and padded
       domains and both Keccak partitions. Freeze all draws as above. Include a live cycle-zero call
@@ -92,6 +96,9 @@ continuations come first. Later, recursion uses ZK at the last step over non-ZK 
       cycle, a missing call, wrong instruction or offset, an inactive nonzero pointer, a changed dummy
       value or increment, and a changed mirror or padding read. Exercise the relation with recomputed
       commitments as well as byte tampering.
+- [ ] **(e)** Verify the M5-9 fixture only through the experimental test entry. Reject a missing
+      or substituted envelope PC and any attempt to supply it in admitted proof bytes. Reject
+      the test envelope on production entry and a release row without the M6-7 private halt.
 - [ ] **(e)** In each program mode reject an unhalted prefix, an unrelated valid halt, a wrong panic
       bit, a bad text index, a state change after halt or a return to execution after a stall. Accept a
       single proof at entry halt and at the cycle bound. Check S6's package fixtures for entry halt
@@ -103,6 +110,11 @@ continuations come first. Later, recursion uses ZK at the last step over non-ZK 
       eight and nine. Accept both under the raw convention. Under the framed convention accept only
       eight. Changing the payload count to one must reverse the framed result. Reject a convention
       mismatch, truncated frame and overflowing count.
+- [ ] **(e)** In isolated later-root fixtures accept valid Base and Recursive wrappers at full
+      capacity. Include a recursive list whose frame count differs from the base chunk count.
+      Reject a cleared prefix bit even in zero fill, an invalid internal length, nonzero fill
+      and replay under the framed-byte convention. Reject convention 3 on any other guest.
+      Require production admission to reject the disabled root profile.
 - [ ] **(d)** Exercise logical `log_T` values 11, 12, 15 and 16 (R2 boundary fixtures) and both
       sides of the small advice and auxiliary thresholds. Match physical capacities to S3,
       Sizing and schedule selection. Compare independent seeded encoders and verifiers on bytes,
@@ -118,6 +130,9 @@ continuations come first. Later, recursion uses ZK at the last step over non-ZK 
       `d ≠ p` on Last, swapped Middle sides, a nonzero unused register, a substituted PC or
       hash input and a second genesis opening. Exercise single and multiple Keccak segments.
       Reject an extra or missing middle read.
+- [ ] **(d)** Replay both cut-fixture depths from S6 at the same instance count. Match the
+      inherited wrapper frames, observed depth, message and nonce counts and first following
+      draw on each path. Reject a mismatched depth or replay schedule from the other fixture.
 - [ ] **(d)** Replay S5's restricted prime draws with rejection at the third and fourth
       residual coordinates. Match retries, exhaustion and the next event to S5's fixtures.
 
@@ -449,6 +464,15 @@ intermediates. Match every read to direct evaluation and check the same weights 
 
 #### Private halt and advice
 
+**Release gate.** No admitted ZK proof carries a public `final_pc`. Under
+[S7, Policy and certification](zk-formats.md#policy-and-certification), the first integrated
+proof (M5-9) runs only under the experimental policy. Its test verifier receives the final PC
+in a test-only envelope outside the proof bytes. Both sides bind that value to the transcript
+at the private endpoint vector's site before the `memory.bytecode` batch draws. The verifier
+checks the successor and halt against that PC. This disclosure is a leak of the experimental
+route alone. Production entry rejects the envelope. Require the private halt below (M6-7)
+before admitting any release ZK row.
+
 **Halt.** For Single and Last let `f` be the final PC bits and `h` the private bytecode index
 bits. Keep the entry and every successor equation. Replace the public `FinalPc` term in
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
@@ -518,10 +542,19 @@ Never infer the convention from the advice or from guest instructions.
   `z_7 = 1` and a count at most `A − 8`. A zero payload is valid. Reject unknown versions or a
   guest that requires a length without a matching admitted convention. Keep this route disabled
   until the crossed-convention fixture passes for the same registration and key.
+- **Convention 3, later root only.** Use the advised Single shape for the last recursion guest.
+  Keep its admission cells disabled. The entire wrapper occupies `A` bytes, including zero
+  fill. Require `z_i = 1` for every `0 ≤ i < A`. The first word counts base chunks and
+  never determines a byte boundary. Use [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats)
+  for the wrapper codec. The guest checks the count and branch under
+  [S6, Part B. ZK at the last recursion step](zk-continuations.md#part-b-zk-at-the-last-recursion-step).
+  It bounds the private context, list and item lengths, consumes each slice exactly, checks
+  canonical alignment and requires every padding byte and every unused wrapper byte to be
+  zero. Neither branch changes the outer prefix, host schedule or opening weights.
 
-For the framed check put `z_A = 0`. Enforce the following linear equation directly across the
-trace and advice commitments. `pack` places bit `l` in binary field basis position `l`. The prover
-never sends the frame separately.
+The following linear equation applies only to version 1 framed bytes. Enforce it across
+the trace and advice commitments with `z_A = 0`. `pack` places bit `l` in binary field basis
+position `l`. The prover never sends the frame separately.
 
 ```text
 pack(first advice word) = Σ_{i=7}^{A−1} (z_i − z_(i+1)) pack(i+1−8).
@@ -611,15 +644,21 @@ lookup, cycles, records, advice and boundary hash checks in table order before S
 block. Defer openings to S3. Each new host runs alone. Vector lanes run low to high. Omit only
 the entries that the public role, variant or capacities exclude.
 
-| Host and window | Individual degree | Ordered terminal reads and opening sources |
-|---|---|---|
-| Registers, before `memory.value` | No rounds | Boundary reads above |
-| Endpoint, before `memory.bytecode` | No rounds | Incoming PC bits if present, `f,h` from the trace, then `e(r_3)` if outgoing |
-| Endpoint lookup, `n` rounds | 2 | The role's static `H` at the final point. In public mode derive it locally. Reuse `h,f`. |
-| Cycles, `t` rounds | `max(3,n+1)` | In role column order read each current column followed by its shift for `p,d` only. Then read `x` from trace bytecode indicators and the packed trace increment. Reuse `h`. |
-| Records, one host per positive `B_c` in ID order, `ceil(log₂ B_c)` rounds | 3 | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
-| Advice, only for advised genesis, `log₂ A` rounds | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
-| Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | Hash reads below. The linear links add no rounds. |
+Each host with private exit lanes sends **one vector** in the listed lane order. Its width
+counts binary field elements. An empty exit has no send, label or event ordinal. Use
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) for framing.
+Write `[condition]` for its public indicator. For a record class let `F_c` count its Keccak
+flag lanes (zero for other families) and `G_c` its packed payload groups below.
+
+| Host and window | Individual degree | Exit width | Ordered terminal reads and opening sources |
+|---|---|---|---|
+| Registers, before `memory.value` | No rounds | Number of present sides | Boundary reads above |
+| Endpoint, before `memory.bytecode` | No rounds | `64 [input] + 64 + n + [output]` | Incoming PC bits if present, `f,h` from the trace, then `e(r_3)` if outgoing |
+| Endpoint lookup, `n` rounds | 2 | `[committed program]` | The role's static `H` at the final point. In public mode derive it locally. Reuse `h,f`. |
+| Cycles, `t` rounds | `max(3,n+1)` | `2 [p present] + 2 [d present] + [e present] + n + 1` | In role column order read each current column followed by its shift for `p,d` only. Then read `x` from trace bytecode indicators and the packed trace increment. Reuse `h`. |
+| Records, one host per positive `B_c` in ID order, `ceil(log₂ B_c)` rounds | 3 | `2 + F_c + 3t + G_c` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
+| Advice, only for advised genesis, `log₂ A` rounds | 3 | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
+| Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | 0 additional exit lanes | Hash reads below. The linear links add no rounds. |
 
 Apply these rules to produce the same events in the counter, prover and verifier.
 
@@ -637,13 +676,14 @@ Apply these rules to produce the same events in the counter, prover and verifier
    `u` against zero. Use independent full binary field draws without rejection for these
    hosts and the endpoint lookup, including round challenges. Use
    [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
-   for encoding and grinding. The hash batch uses the Keccak draw rules below.
+   for draw sites and [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
+   for the nonce search. The hash batch uses the Keccak draw rules below.
 3. For the lookup, cycles, records and advice bind the low variable first. Use S2's
    compressed Boolean round without factoring out equality,
    with the table degree as fixed width. Draw the round challenge after absorbing that round.
-   At exit send each listed private lane once under its own binary pad. Public evaluations and
-   explicit reuses need no send or separate absorption. A singleton record host still draws its
-   equation coefficients and sends its entire exit. An absent class consumes no events.
+   Pad each private lane independently and send the whole exit as one event. Exclude public
+   evaluations and explicit reuses. A singleton record host still draws its equation
+   coefficients and sends its full vector. An absent class consumes no events.
 4. Bind every private lane to its named source through S3's joint opening in host and lane order.
    For a terminal point `r`, weight row `i` by `eq(r,i)`. A superscript `⁺` reads row `i+1`
    with that same weight. Never wrap. Substitute zero past the logical end except `p_T = d_T = 1` for present columns.
@@ -677,10 +717,13 @@ The following lists fix the equation and source order. A bit check on `v` means 
   group at each segment or change of enable. Never split a group at a dyadic tile boundary.
   Use the class activity for unconditional groups and the port enable for optional groups. Zero-fill the high bits of the last group. The family host checks virtual
   operands and permutation outputs. They add no stored group.
-- **Advice.** Check the bit `z`, `z⁺(1−z)=0`, `eq(u,0)(1−z)=0` and `(1−z) byte=0`.
-  In framed mode append `eq(u,7)(1−z)=0`. Use byte offset `i` in the committed little-endian
-  advice words. Append the framed linear equation after the terminal equations, with no draw
-  or send. Physical padding outside `A` never participates.
+- **Advice.** For every convention check the bit `z`, `z⁺(1−z)=0`, `eq(u,0)(1−z)=0`
+  and `(1−z) byte=0` in order. Use byte offset `i` in the committed little-endian advice
+  words. Raw bytes require no further equation. For framed bytes, version 1, append
+  `eq(u,7)(1−z)=0` and register the first-word equation after the terminal equations
+  without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
+  equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
+  with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
 
 **Hash reads.** In the hash variant use [S6, Boundary PC and register choices](zk-continuations.md#boundary-pc-and-register-choices)
 and the preimage in [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats).
@@ -703,9 +746,26 @@ public constants or the salt and state bits above. For later segments read the p
 segment output. Fill unused instances with the public permutation of a zero input, including
 its actual intermediate states. Set unused lane and segment slots to zero.
 
+For each cut fixture use the depth admitted by
+[S6, Boundary PC and register choices](zk-continuations.md#boundary-pc-and-register-choices).
+In the ZK adapter replace the clear wrapper's fixed-depth checks at these sites.
+
+- `crates/binary-jolt-keccak/src/wrapper.rs::PermutationStatement::new` checks the admitted
+  depth and the full instance point length.
+- `crates/binary-jolt-keccak/src/wrapper.rs::gkr_schedule_with_ticks` and
+  `crates/binary-jolt-keccak/src/schedule.rs::EventSchedule::new` validate that same depth
+  for proving and replay. Keep the tick check. Include depth in the cache key of
+  `crates/binary-jolt-keccak/src/schedule.rs::EventSchedule::shared`.
+- `crates/binary-jolt-keccak/src/wrapper.rs::Adapter::observe` checks the native depth
+  observation against the admitted shape. Derive message counts and nonce sites from that
+  shape. Preserve the inherited frames at both depths under
+  [S2, Order of events](zk-pads-and-residual.md#order-of-events). Leave clear admission unchanged.
+
 Run one standalone batch for each side even if the guest makes no Keccak calls. Draw a fresh
 full-field instance point low coordinate first, one coordinate per instance index bit.
-Send the packed output words in lane order, weighting instance `i` by `eq(point,i)`. Use [S2, Order of events](zk-pads-and-residual.md#order-of-events) and
+Send the packed output words as one vector in lane order, weighting instance `i` by `eq(point,i)`.
+Its width is the lane count of `crates/binary-jolt-keccak-gkr/src/lib.rs::OutputClaim`.
+Use [S2, Order of events](zk-pads-and-residual.md#order-of-events) and
 [Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding) for Keccak, with the
 unshared phases of `crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases` and the
 round forms of `crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_schedule_with_ticks`
@@ -750,7 +810,7 @@ masks as private trace-codeword inputs before the first stage challenge.
 Pass the ordered equations from [S2, Opening contract](zk-pads-and-residual.md#opening-contract)
 to [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing) for one joint
 opening. Require zero extension, including unused advice words. Use S3's
-[Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding) for opening events and
+[Opening event order](zk-whir.md#opening-event-order) for opening events and
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves) for
 transcript spacing. No private summand gets a separate clear opening.
 
@@ -770,7 +830,7 @@ transcript spacing. No private summand gets a separate clear opening.
   of [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
   (**per report 11, unverified**, P9). Require its sample protection (**per report 11, unverified**
   and **per report 12, unverified**, P2 and P6).
-- Use [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+- Use [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
   for proof randomness and least-nonce grinding, including accelerators. Apply the binary
   cover restrictions in [S2, One residual zero-check](zk-pads-and-residual.md#one-residual-zero-check).
   For every prime residual coordinate import the support, retries and exhaustion rule from
@@ -819,11 +879,11 @@ simulator. This is the statement to prove. Equal lengths in tests alone cannot e
 
 S4 owes zero additional hiding error for deterministic shape choices conditional on the same public
 inputs and draws. It permits no witness-dependent retry, fallback or abort on a fitting execution.
-Supply the pending S1 overview (`zk-overview.md`, P6) with the leak table, deterministic derivation
-of the shape, event counts by field, draw supports, commitment and opening observations, query and
-byte bounds, and any public failure conditions for each admitted profile. S1 must specify the adaptive
-oracle game, query and proof budgets, allowed retries and aborts, and a versioned combined bound
-for each supported horizon. It must include the components' errors for the **published proof**.
+Supply [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement) with the
+leak table, deterministic derivation of the shape, event counts by field, draw supports,
+commitment and opening observations, query and byte bounds, and public failure conditions
+for each admitted profile. The P6 calculation and approvals remain pending for each supported
+horizon. The bound must cover the **published proof**.
 Require independent review of the starting account (**per report 11, unverified**).
 
 #### Continuation boundary
