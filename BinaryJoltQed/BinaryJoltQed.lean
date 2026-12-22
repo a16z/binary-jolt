@@ -1685,6 +1685,7 @@ import BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Gathers
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Interpolation
 import BinaryJoltQed.Piop.Router.Slots.Proofs.KeepsData
+import BinaryJoltQed.Piop.Router.Slots.Proofs.KeepsOutput
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Refinement
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Relation
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Residuals

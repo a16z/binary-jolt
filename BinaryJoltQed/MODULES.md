@@ -1682,6 +1682,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Router/Slots/Proofs/Gathers.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/Gathers.lean) | Proofs about the configured router slots batch | hand-written |
 | [`Piop/Router/Slots/Proofs/Interpolation.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/Interpolation.lean) | Interpolation of the configured route weights and folds | hand-written |
 | [`Piop/Router/Slots/Proofs/KeepsData.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/KeepsData.lean) | Composing certificates through a step that keeps the oracle data | hand-written |
+| [`Piop/Router/Slots/Proofs/KeepsOutput.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/KeepsOutput.lean) | Composing certificates and returning both outputs | hand-written |
 | [`Piop/Router/Slots/Proofs/Refinement.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/Refinement.lean) | Proofs that the executable verifier refines the router slots batch | hand-written |
 | [`Piop/Router/Slots/Proofs/Relation.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/Relation.lean) | Proofs of the identity, the meaning of the languages and the record of the router slots batch | hand-written |
 | [`Piop/Router/Slots/Proofs/Residuals.lean`](BinaryJoltQed/Piop/Router/Slots/Proofs/Residuals.lean) | Proofs about the residuals carried through the router slots batch | hand-written |
