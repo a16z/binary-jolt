@@ -1256,6 +1256,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/Batch.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Batch.lean) | One false Keccak RAM endpoint passes the batch with probability at most `1/q` | hand-written |
 | [`Piop/Keccak/Link/Proofs/BatchOrder.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BatchOrder.lean) | Why the Keccak RAM endpoints are fixed before their coefficients | hand-written |
 | [`Piop/Keccak/Link/Proofs/BoundaryAffine.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BoundaryAffine.lean) | A GKR boundary opening is affine in its segment selector | hand-written |
+| [`Piop/Keccak/Link/Proofs/CheckpointOpenings.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CheckpointOpenings.lean) | The checkpoint side of a split from the corner checkpoint openings | hand-written |
 | [`Piop/Keccak/Link/Proofs/Endpoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Endpoints.lean) | The Keccak RAM endpoint lemmas over the checked endpoints | hand-written |
 | [`Piop/Keccak/Link/Proofs/ExtensionFactor.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/ExtensionFactor.lean) | Rust's zero-extension factor never fails on a Keccak shape | hand-written |
 | [`Piop/Keccak/Link/Proofs/FlaggedIncrements.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/FlaggedIncrements.lean) | The Keccak gathers feed the port sums without the inactive-zero premise | hand-written |
@@ -1263,6 +1264,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/HonestGathers.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/HonestGathers.lean) | The Keccak RAM gathers read only what the sources name | hand-written |
 | [`Piop/Keccak/Link/Proofs/LaneRegroup.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/LaneRegroup.lean) | The endpoint lane weights, weight by weight | hand-written |
 | [`Piop/Keccak/Link/Proofs/MergedWeights.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/MergedWeights.lean) | Rust's merged gather weights give the same residual | hand-written |
+| [`Piop/Keccak/Link/Proofs/NativeRun.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeRun.lean) | A native tail from an accepting GKR run, and the input opening's point | hand-written |
 | [`Piop/Keccak/Link/Proofs/NativeTail.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeTail.lean) | The checked openings of a successful native tail | hand-written |
 | [`Piop/Keccak/Link/Proofs/OutputPoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/OutputPoints.lean) | Rust's output points are the points of `outputPointOf` | hand-written |
 | [`Piop/Keccak/Link/Proofs/PortBridge.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PortBridge.lean) | The Keccak RAM gathers and the port check | hand-written |
@@ -1271,6 +1273,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/Sources.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Sources.lean) | The honest Keccak RAM sources name the port words | hand-written |
 | [`Piop/Keccak/Link/Proofs/Split.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Split.lean) | What the boundary split check gives the RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitCheckpoint.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitCheckpoint.lean) | The checkpoint side of the boundary split | hand-written |
+| [`Piop/Keccak/Link/Proofs/SplitSelector.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitSelector.lean) | The two selector events of the split check | hand-written |
 | [`Piop/Keccak/Link/Proofs/TermLimit.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TermLimit.lean) | The Keccak RAM gathers stay within Rust's term limit | hand-written |
 | [`Piop/Keccak/Link/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Ram.lean) | The two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Records.lean) | The early Keccak record phase | hand-written |

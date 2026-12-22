@@ -1263,6 +1263,7 @@ import BinaryJoltQed.Piop.Keccak.Link.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Batch
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BatchOrder
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BoundaryAffine
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.CheckpointOpenings
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Endpoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.ExtensionFactor
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.FlaggedIncrements
@@ -1270,6 +1271,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.GathersFeedPorts
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.HonestGathers
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.LaneRegroup
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.MergedWeights
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeTail
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
@@ -1278,6 +1280,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.Records
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Sources
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Split
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitCheckpoint
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitSelector
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.TermLimit
 import BinaryJoltQed.Piop.Keccak.Link.Ram
 import BinaryJoltQed.Piop.Keccak.Link.Records

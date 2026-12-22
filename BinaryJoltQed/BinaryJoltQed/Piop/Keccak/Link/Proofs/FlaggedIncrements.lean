@@ -5,9 +5,21 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.GathersFeedPorts
 
 `gathersFeedPorts` assumes `InactiveZero`: a live record without a flavour has zero increments.
 No verifier check forces this. A prover may commit a live record with both flags clear and any
-increment. But the verifier never reads such an increment. Every port member that reads the
-increment column multiplies it by a flavour flag. So the increment the verifier checks is the
-masked one: the committed increment where a flavour is active, and zero elsewhere.
+increment.
+
+Two readings of the increment differ on such a record. A commitment opening of the increment
+column returns the raw committed value. A port member's Boolean summand instead multiplies the
+increment by a flavour flag. So the port sums read the masked increment: the committed increment
+where a flavour is active, and zero elsewhere. This module is about the port sums, so it uses
+the masked increment. It says nothing about the raw openings.
+
+Lean's `flavour?` gives no flavour to a record with both flags set. Rust's two flag selectors
+would both read such a record. The masked identity alone does not rule this case out. The
+`GroupFlags` port member does: it forces the product of the two flags to zero on every record,
+up to that member's soundness error. Only with that result do the Lean records match the
+verified flags.
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204`,
+`KeccakPortShape::members` (`RecordRelation::GroupFlags`)
 
 This module masks the increments of the inactive records. The masked records satisfy
 `InactiveZero` and have the same committed port records. So the gathers paired with the masked
