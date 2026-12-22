@@ -34,8 +34,9 @@ the folded vectors of several sources into one new private level. The
 Use the binary field `F = GF(2^128)`, of size `q_F`. Reserve `q` for the
 BitZ prime. The owner requires adaptive non-interactive zero knowledge with
 hiding error at most `2^-128` in the [book's model](../docs/book/src/07-soundness.md),
-and the existing 128-bit soundness target. The pending overview (S1) defines
-the combined game and budgets. Neither property follows from a successful
+and the existing 128-bit soundness target.
+[S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
+defines the game and budgets. Neither property follows from a successful
 round trip.
 
 ### Invariants
@@ -92,8 +93,10 @@ in version 1.
 - [ ] **(c, d, e) Static.** Compare independently encoded cells, leaf
   order and dense weights for unequal faces in both directions, an
   empty image and a present image without a request. Replay one key at
-  two horizons. Require identical key bytes, width and root. Exercise
-  both query modes and reject a mismatched width or omitted required face.
+  two horizons using fixture rows with different query modes. Require
+  identical key bytes, static identifier, geometry, entrance and root. Check the
+  query count against each row. Reject a changed entrance width, padding
+  or lane order, a wrong mode or count, or an omitted required face.
 - [ ] **(c) Algebra.** Compare the shifted transform with direct evaluation,
   the projection with polynomial multiplication, and all folded weights,
   overflow corrections, reconstructed leaves and closing targets with
@@ -223,8 +226,9 @@ The fixed estimate counts one mask claim per level, three base-case
 scalars, `E_last` extra final fields and one positive grinding site
 (per report 12, unverified). Changes to paths and other grinding
 sites are separate.
-Price the proof nonce and the additional packing transcript once per
-instance under [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
+Price the proof nonce once per instance under
+[S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
+and the packing transcript once under [S7, Opening sites](zk-formats.md#opening-sites).
 Tags and salts add zero transmitted bytes.
 
 **Work and storage.** For a level with `l` lanes, `n` positions and `D`
@@ -350,8 +354,9 @@ extent before converting.
   subtotal. Add `128 i` to `stage.start` for subtotal cell `i`. Include
   every hosted S5 binary send once. Store pads here, never products that
   depend on later challenges.
-- [S5, Integer pads](zk-bitz.md#integer-pads) supplies `J_bits` and the
-  relative bit map, empty without arithmetic. Use the widened storage
+- Import the exact bit count `J_bits` and relative bit map from
+  [S5, Integer pads](zk-bitz.md#integer-pads). Without arithmetic the
+  count is zero and the map is empty. Use the widened storage
   (per report 11, unverified, P6) without rounding individual pads.
 - For the cut certificate substitute the send count and relative pad
   indices from [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
@@ -589,12 +594,10 @@ authenticates the entire tuple.
 
 Require fresh proof and independent commitment nonces before their first
 squeezes (per report 11, unverified, P6). A reused boundary retains its
-original nonce. Static keys contain no proof randomness. Require disjoint
-streams under [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
-for each range, including the base mask and the second boundary mask.
-For these S3 ranges use the expanded event ordinal of the commitment
-that creates them. The leaf's commitment ordinal counts commitments
-in that session and does not index the expanded event tape.
+original nonce. Static keys contain no proof randomness. Use
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
+for all send and tree randomness. Require disjoint streams for each
+range, including the base mask and the second boundary mask.
 
 **Private samples (per report 12, unverified, P2).** At every private
 root, including advice, trace, auxiliary and joins, bind the root before
@@ -700,12 +703,15 @@ column bit selector below. For a linear combination inject each
 logical weight at its mapped cell and bit, zero elsewhere. Use S3's
 packing reduction even for a single requested face.
 
-The opening planner searches static sampled counts `0<Q<n` and
-exhaustive mode, subject to certification and the size ranking above.
+The key fixes the static commitment identifier, geometry, entrance
+(width, padding and lane order) and root. These must match at every
+execution size and horizon. The planner selects the static query mode
+and sampled count with the rest of the opening schedule. Both may
+differ between rows. Search sampled counts `0<Q<n` and exhaustive
+mode subject to certification and the size ranking above.
 For exhaustive mode use `Q=n`, visit every position once in order
 without a position grind or squeeze, and charge all leaves and no
-siblings. Only this trusted source permits that mode. Record the mode
-in the selected opening row. It cannot alter the committed tree.
+siblings. Only this trusted source permits that mode.
 
 **Arithmetic input.** Import presence and dependencies from
 [S5, Commitments and draws](zk-bitz.md#commitments-and-draws).
@@ -879,7 +885,7 @@ A **site** runs its one scheduled grind immediately before its draw
 group. A zero difficulty has no grinding action. Draw fresh independent
 uniform field elements in the order written unless a restriction or
 position rule applies. Complete retries within the draw, without
-another grind. Use [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+another grind. Use [S7, Opening sites](zk-formats.md#opening-sites)
 for every event's encoding, label, window, nonce and absorb. No other
 grind or draw occurs. Use the source order above even when commitments
 were made in another order.
@@ -933,7 +939,8 @@ were made in another order.
 
 **Position procedure.** For each sampled tree use one site for one
 call to `crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions`
-with that tree's `Q`. Use S7's query-word exception to field windows.
+with that tree's `Q`. Apply the position rule in
+[S7, Opening sites](zk-formats.md#opening-sites).
 Project each word onto its low `d` bits, sort and deduplicate only
 after the full draw. For exhaustive static use the enumeration above.
 Read the distinct leaves in ascending order and verify the canonical
@@ -1137,8 +1144,9 @@ points and answers. Before computing the original boundary root, create
 two independent first-level masks of `l p` fields each at that commitment
 event. Its total is `l(2p+r)+2` fresh fields for both uses together.
 The adjacent chunk consumes the first. The cut certificate consumes the
-second. Index each range by lane `u` and row `0≤j<p` under S7's disjoint
-streams. Neither opening creates a replacement mask or new seed block
+second. Use the disjoint mask streams in
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding).
+Neither opening creates a replacement mask or new seed block
 for this identity. For a candidate nonfinal entrance use the ordinary
 `M,p` and put the second block at `M₂=up(M+p,2p)` in each lane.
 Set `B=up(M₂+p,pow2ceil(r+k))`. Use the entry weight with the selected
@@ -1202,10 +1210,13 @@ fold form, sample count, `Q`, agreement thresholds, list bounds, interpolation
 witnesses, all grinding bits and retry caps. Include closing rounds, permissible
 predecessors and successors, source maps, byte ceilings, expected bytes,
 work, memory and the error ledger. Store actual dimensions for each rate.
-Unassigned or incomplete records fail admission. A static key fixes
-the entrance geometry across all compatible statements. In the numeric
-tie rule compare the static query mode immediately before its query
-count, sampled before exhaustive.
+Unassigned or incomplete records fail admission. Require the component
+map in [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
+to return the fixed fields in [BitZ and source selection](#bitz-and-source-selection)
+at key creation and the static query mode and count from the selected
+opening row. Reject a mismatch with either source. In the numeric tie
+rule compare the static query mode immediately before its query count,
+sampled before exhaustive.
 
 **Search and replay.** Enumerate candidate widths and domain sizes.
 For ordinary transitions enforce `c_next+k_next=c`, `d_next<d` and
@@ -1394,7 +1405,7 @@ or the tighter checked multiproof ceiling. After draws require the
 exact length for the actual distinct positions.
 
 Use [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
-and [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding)
+and [S7, Opening sites](zk-formats.md#opening-sites)
 for all frame and site prices. Charge one ordinary or joined transition
 per switch, including its root, all predecessor overflow fields and the
 answers exactly once. Outside these frames sum the packing messages,
@@ -1415,10 +1426,12 @@ to the actual absorbed stream, including repeated identities and
 transitions. Reject a spacing violation. Include fill in replay and
 permutation work only.
 
-Require S7's bounded least-nonce search on every backend
-(per report 11, unverified, P6). The verifier checks the bound and
-predicate without repeating losing trials. Account for exhaustion under S1. No random
-starting offset or timing-dependent winner is allowed.
+Require the bounded least-nonce search in
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
+on every backend (per report 11, unverified, P6). The verifier checks
+the bound and predicate without repeating losing trials. Account for
+exhaustion under S1. No random starting offset or timing-dependent
+winner is allowed.
 
 #### Proof obligations and inputs to S1
 
@@ -1520,16 +1533,17 @@ after proving it. For two uses repeat the conditional statement with
 **both** complete views, the union of query sets and the same identity.
 P7 must supply the resulting entropy and simulation error to S1.
 
-**P6 inputs.** Supply the following ledger to the pending S1 overview
-for each proof, role and package. These proposed accounting terms are
-**per report 11, unverified**. S1 fixes the adaptive game, proof and
-query budgets, retry policy and combined bound. Do not spend the full
-hiding allowance independently at each layer.
+**P6 inputs.** For each proof, role and package supply the following
+ledger to [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement).
+The combined calculation and release approvals remain pending. These
+proposed accounting terms are **per report 11, unverified**. Use S1's
+adaptive game, proof and query budgets and retry policy. Do not spend
+the full hiding allowance independently at each layer.
 
 | Contribution | Input to the combined statement |
 |---|---|
-| Interactive stages, covers, packing, samples, folds and close | Zero conditional on P1–P5 and the supports in [S2, Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding) and [S5, Prime-field events](zk-bitz.md#prime-field-events). Require S5's exclusion of zero and one on all four prime residual coordinates. Count every rejection and exhaustion. |
-| BitZ | Import the limb count, `L` (prime sends), widths including `b`, modulus `q`, prime draws, supports and retry costs from [S5, Integer pads](zk-bitz.md#integer-pads) and [S5, P4 theorem required for release](zk-bitz.md#p4-theorem-required-for-release). Include S5's pad reduction, challenge bias and sampler terms once across the horizon. |
+| Interactive stages, covers, packing, samples, folds and close | Zero conditional on P1–P5 and the supports in [S2, Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding) and [S5, Prime-field events](zk-bitz.md#prime-field-events). Use S5's ordered support vector for the prime residual. Count every rejection and exhaustion. |
+| BitZ | Import the ledger from [S5, P4 theorem required for release, Inputs to P6](zk-bitz.md#p4-theorem-required-for-release), including the limb count `L`, widths and bit count `J_bits`, S5's pad range size `B`, modulus `q`, prime draws, supports and retry costs. Count pad reduction, challenge bias and sampler terms once across the horizon. |
 | Unopened leaves | Per-tree `n,k,Q`, role, tag, nonce, use count and the P9 bound. Reconcile repeated identity and nonce events across proofs. |
 | Least-nonce search | The simulator performs the honest search, preserving the inspected predicate bits and programming only the remaining challenge output and hidden state at success. Target zero distributional difference. Charge actual search work and identical abort behavior. |
 | Duplex programming | Supply the first-squeeze entropy `κ_root` for each session, programmed squeeze count `N_prog`, total simulator work `v_sim` and forward plus inverse query count `t_ψ`. Include repeated or public pre-states separately. |
@@ -1544,7 +1558,8 @@ t_ψ 2^−κ_root + 2 t_ψ N_prog / 2^576
 Justify first-squeeze entropy under the actual nonce, instance and root
 order, including a root that straddles rate blocks. Never count the
 same nonce as fresh twice. Charge labelled randomness expansion under
-S7's seed model. S1 must combine all terms, including aborted attempts,
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding).
+S1 must combine all terms, including aborted attempts,
 and check the owner's adaptive `2^-128` target in the book's model.
 
 ### Alternatives Considered
