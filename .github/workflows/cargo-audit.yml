@@ -34,7 +34,7 @@ on:
     - cron: "27 6 * * *"
   workflow_dispatch:
   pull_request:
-    branches-ignore: [feat/binary-jolt]
+    branches: [main]
     paths:
       - ".github/workflows/cargo-audit.yml"
 

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches-ignore: [feat/binary-jolt, 'epoch/**']
+    branches-ignore: [main]
   workflow_dispatch:
   schedule:
     - cron: "17 7 * * *"
@@ -22,7 +22,7 @@ env:
 
 concurrency:
   group: binary-jolt-cuda-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  # Branch pushes keep their run so every merge to feat gets a complete result.
+  # Branch pushes keep their run so every merge to main gets a complete result.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -261,7 +261,7 @@ jobs:
         with:
           cache: false
       # Test-profile builds of the prover and CUDA crates restore the dependency cache that the
-      # fast proof suites save on feat/binary-jolt pushes (rust-binary-jolt-pr.yml).
+      # fast proof suites save on main pushes (rust-binary-jolt-pr.yml).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: v0-rust-ubuntu24
@@ -302,7 +302,7 @@ jobs:
           if-no-files-found: error
 
   # PRs that change binary-jolt-cuda rebuild the cuda, trace and prover test
-  # binaries from a feat cache; that takes 20-30 minutes on hosted runners.
+  # binaries from the main cache; that takes 20-30 minutes on hosted runners.
   prover-contract-build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
