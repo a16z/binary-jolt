@@ -59,7 +59,7 @@ it refuses a statement that none of its plans admits ([CUDA backend](../implemen
   ([Recursion and signature aggregation](recursion.md)).
 - **CPU prover work.** A lane evaluator that computes only the outer sum-check's inputs, a cheaper
   Keccak port reduction and witness encoding, and Keccak tables that are not a power of two. In one
-  run, 44% of the Keccak records for 1,300 leanXMSS signatures were padding.
+  run, 37% of the Keccak records for 1,300 leanXMSS signatures were padding.
 
 ## Formal verification
 
