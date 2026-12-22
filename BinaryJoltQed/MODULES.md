@@ -202,6 +202,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
 | [`Piop/Binary/Proofs/PortExitIncrements.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitIncrements.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
 | [`Piop/Binary/Proofs/PortExitMemory.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitMemory.lean) | The memory read batch checks the port exit's memory claim | hand-written |
+| [`Piop/Binary/Proofs/PortExitResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExitResidual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |
 | [`Piop/Binary/Proofs/Product.lean`](BinaryJoltQed/Piop/Binary/Proofs/Product.lean) | The product zero-check: degree, terminal and sum | hand-written |
 | [`Piop/Binary/Proofs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReadClaims.lean) | The tensor claim of a pointer read holds exactly when the reported value is the logical read | hand-written |
@@ -1494,6 +1495,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Memory.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Memory.lean) | Memory claims of the straddle records | hand-written |
 | [`Piop/Reduce/Ports/Defs/Placement.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Placement.lean) | Straddle records in the committed table | hand-written |
 | [`Piop/Reduce/Ports/Defs/Pointers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Pointers.lean) | The cycle and RAM pointers of a straddle record | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Family.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Family.lean) | The ported port families and their increment residual | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
 | [`Piop/Reduce/Ports/Defs/Records.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Records.lean) | Committed straddle records, public pointer reads and record columns | hand-written |
@@ -1530,6 +1532,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Parameters.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Parameters.lean) | The parameter draw | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Plan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Plan.lean) | Coverage of the shared endpoint plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/PortTensor.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/PortTensor.lean) | The linear part of a port endpoint | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RouterProofs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RouterProofs.lean) | Routing decoded records and counting straddles | hand-written |
 | [`Piop/Reduce/Ports/Proofs/RowDecode.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/RowDecode.lean) | Decoding a row of flags and pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Statements.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Statements.lean) | Proofs of the statements about the straddle port reductions | hand-written |

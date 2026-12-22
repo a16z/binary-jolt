@@ -214,6 +214,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
 import BinaryJoltQed.Piop.Binary.Proofs.PortExitIncrements
 import BinaryJoltQed.Piop.Binary.Proofs.PortExitMemory
+import BinaryJoltQed.Piop.Binary.Proofs.PortExitResidual
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
 import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims
@@ -1506,6 +1507,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Members
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Memory
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Placement
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Pointers
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Family
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Protocol
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Records
@@ -1542,6 +1544,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.MirrorDigits
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Parameters
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Plan
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.PortTensor
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RouterProofs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.RowDecode
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Statements
