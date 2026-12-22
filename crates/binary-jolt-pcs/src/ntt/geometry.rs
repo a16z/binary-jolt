@@ -37,15 +37,8 @@ impl<F: OpeningField> EncoderGeometry<F> {
                 actual: 0,
             });
         }
-        for size in [lanes, code_positions] {
-            if !size.is_power_of_two() {
-                return Err(WhirError::Shape {
-                    part: WhirPart::Leaves,
-                    expected: size.checked_next_power_of_two().unwrap_or(usize::MAX),
-                    actual: size,
-                });
-            }
-        }
+        Self::check_power_of_two(lanes)?;
+        Self::check_power_of_two(code_positions)?;
         let d = code_positions.ilog2() as usize;
         let limit = MAX_DOMAIN_VARIABLES.min(F::BINARY_BITS);
         if d > limit {
@@ -68,8 +61,8 @@ impl<F: OpeningField> EncoderGeometry<F> {
                 actual: transform_span,
             });
         }
-        // The codeword bounds every input, padded coset and lane slice.
-        let _bytes = checked_product(WhirPart::Leaves, &[code_positions, lanes, size_of::<F>()])?;
+        let _message_len = checked_product(WhirPart::FinalValues, &[logical_positions, lanes])?;
+        let _code_len = checked_product(WhirPart::Leaves, &[code_positions, lanes])?;
         Ok(Self {
             logical_positions,
             extra_positions,
@@ -80,9 +73,22 @@ impl<F: OpeningField> EncoderGeometry<F> {
         })
     }
 
+    fn check_power_of_two(size: usize) -> Result<(), WhirError> {
+        if !size.is_power_of_two() {
+            return Err(WhirError::Shape {
+                part: WhirPart::Leaves,
+                expected: size.checked_next_power_of_two().unwrap_or(usize::MAX),
+                actual: size,
+            });
+        }
+        Ok(())
+    }
+
     pub(crate) fn clear(c: usize, d: usize, lanes: usize) -> Result<Self, WhirError> {
+        // The clear constructor reports invalid lanes before a shift overflow on 32-bit hosts.
+        Self::check_power_of_two(lanes)?;
         Self::new(
-            power(WhirPart::FinalValues, c)?,
+            power(WhirPart::Leaves, c)?,
             0,
             lanes,
             F::zero(),

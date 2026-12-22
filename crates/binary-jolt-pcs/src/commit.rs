@@ -23,7 +23,7 @@ use binary_jolt_verifier::{
     hash_suite::HashSuite,
     whir::{
         code::DomainTable,
-        error::{WhirError, WhirPart},
+        error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         merkle::Digest,
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
@@ -185,6 +185,7 @@ pub enum CommitMessage<'a> {
 }
 
 /// Commits one host oracle, without transcript operations or opening state.
+/// Packed input requires an even total number of logical field elements across all lanes.
 /// `extras` follows the logical prefix in the same position-major order and
 /// includes any caller-defined gaps. Only the transform tail is implicit.
 /// The ordinary leaf hash accepts up to 512 bytes (32 lanes) per position.
@@ -196,6 +197,7 @@ pub fn commit_with_extras(
     message: CommitMessage<'_>,
     extras: &[F128],
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    let _bytes = checked_product(WhirPart::Leaves, &[geometry.code_len(), size_of::<F128>()])?;
     let table = DomainTable::new(geometry.transform_log(), geometry.code_log())?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
     encode_on_host(&encoder, message, extras, &mut |_| {})

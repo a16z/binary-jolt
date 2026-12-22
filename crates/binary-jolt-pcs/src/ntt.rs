@@ -1019,11 +1019,18 @@ impl<'a> Encoder<'a, F128> {
     }
 
     fn check_packed_prefix(&self, rows: &[[u64; 4]]) -> Result<(), WhirError> {
-        let words = checked_product(WhirPart::Rows, &[self.message_len(), 2])?;
-        if words % 4 != 0 || rows.len() != words / 4 {
+        let elements = self.message_len();
+        if !elements.is_multiple_of(2) {
+            return Err(WhirError::Shape {
+                part: WhirPart::FinalValues,
+                expected: elements,
+                actual: checked_product(WhirPart::FinalValues, &[rows.len(), 2])?,
+            });
+        }
+        if rows.len() != elements / 2 {
             return Err(WhirError::Shape {
                 part: WhirPart::Rows,
-                expected: words / 4,
+                expected: elements / 2,
                 actual: rows.len(),
             });
         }

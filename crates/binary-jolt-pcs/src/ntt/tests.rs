@@ -634,8 +634,18 @@ fn bad_transform_dimensions_are_typed_errors() {
     }
     assert!(matches!(
         Encoder::new(&table, 2, 3, 1usize << (usize::BITS - 1)),
-        Err(WhirError::LengthOverflow { .. })
+        Err(WhirError::LengthOverflow {
+            part: WhirPart::FinalValues
+        })
     ));
+    #[cfg(target_pointer_width = "64")]
+    {
+        let domain = DomainTable::<F128>::new(0, 32).unwrap();
+        assert_eq!(
+            Encoder::new(&domain, 0, 32, 1 << 28).unwrap().code_len(),
+            1 << 60
+        );
+    }
     let extended = EncoderGeometry::new(2, 1, 2, F128::zero(), 8).unwrap();
     let encoder = Encoder::for_geometry(&table, extended, HashSuite::default()).unwrap();
     assert!(encoder.encode_rows(&[[0; 4]; 2]).is_err());

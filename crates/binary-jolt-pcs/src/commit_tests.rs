@@ -168,6 +168,16 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
     }
     let geometry = shape(4, 1, 8)?;
     let values = [F128::zero(); 10];
+    let odd = EncoderGeometry::new(3, 1, 1, F128::zero(), 8)?;
+    let packed = CommitMessage::Packed(&[[0; 4]]);
+    assert!(matches!(
+        commit_with_extras(odd, HashSuite::default(), packed, &values[..1]),
+        Err(WhirError::Shape {
+            part: WhirPart::FinalValues,
+            expected: 3,
+            actual: 2
+        })
+    ));
     for (len, extra) in [(7, 2), (10, 0), (8, 1), (8, 3)] {
         assert!(matches!(
             commit_with_extras(
