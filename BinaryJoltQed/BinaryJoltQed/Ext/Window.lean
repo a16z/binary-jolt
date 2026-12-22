@@ -14,8 +14,13 @@ It starts at a multiple of 8 and ends at or below `2^64`. A memory call may only
 inside the window. Rust's tracer refuses any other call.
 
 A memory call reads and writes RAM directly. It does not run the PMP, PMA and MMIO checks of an
-ordinary load or store. The only checks are those of this file: each port base is a multiple of
-8, and each port lies inside the window.
+ordinary load or store. The window predicate of this file asks two things: each port base is a
+multiple of 8, and each port lies inside the window.
+
+Rust's tracer checks more. Each port word must be observable, and each word of an output port
+must also be writable. These checks keep a call off protected words such as the stack canary.
+This file does not model them.
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300` (`InstructionTable::check_port`)
 
 This file holds what the two memory-call instruction sets share.
 

@@ -20,6 +20,12 @@ stream run alone charges at most `depth` times `keccakLayerBound`.
 * `chainLayer_ghash_errors`: the bound on each challenge of a Keccak chain layer.
 * `keccakStream_alone_pathError_le`: the total along an execution of the stream run alone.
 * `keccakStream_terms_le`: the total of the Keccak terms over the stream's layers.
+
+The degrees and challenge sets are `challenge_policy` in
+`crates/binary-jolt-keccak/src/schedule.rs:67`. The product point's degree `46` is at line 70.
+Its challenge set `PRODUCT_CHALLENGE_SET`, the `2 ^ 128 - 2 ^ 64` elements, is at line 10. The
+other draws use `FULL_CHALLENGE_SET` at line 9. A layer alone is
+`VerificationClaim::verify_layer` in `crates/binary-jolt-keccak-gkr/src/verify.rs:344`.
 -/
 
 noncomputable section
@@ -170,7 +176,8 @@ variable (hcorrect : params.rmfe.Correct)
 /-- **The total along an execution of the Keccak stream run alone** is at most `depth` times
 `layerError`. Each of the `depth` layers charges its product point once, `layerRounds` rounds
 and `β` once.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:212` (`verify_isolated_forest`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`VerificationClaim::verify_layer`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:100` (`verify_reduction_stream`) -/
 theorem keccakStream_alone_pathError_le
     (path : Path (chainsSpec (X := Unit) none (some (keccakStream params hcorrect (shape := shape))))) :
     ∑ node ∈ challengeNodesOn oracleRoles

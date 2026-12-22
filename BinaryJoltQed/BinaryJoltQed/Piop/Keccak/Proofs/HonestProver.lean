@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Keccak.Proofs.Chain
 
 /-!
@@ -9,15 +8,19 @@ The honest prover of the whole reduction has three parts.
 * The chain: before layer `k`, the prover runs the verifier on its own earlier messages. This
   gives the claim before layer `k` (`honestChainClaim`). It then answers with
   `honestLayerProver` for that claim and the states before layer `k`.
-* The tail: a prover that `tail_complete` provides (`honestTailProver`).
+* The tail: `honestTailProver` from the chain's last claim. Its rounds run `productProver`,
+  which needs no interpolation because each tail summand is a sum of products of two affine
+  factors.
 
-The head and the chain are explicit terms. The tail still picks its prover by choice, because
-the tail's degree-two rounds have no explicit prover yet.
+All three parts are explicit terms. The tail passes under the hypotheses of
+`honestTailProver_complete`: the field has characteristic two and the last claim holds on the
+segment starts. With more than one segment, the word tail must also be defined and the committed
+scalar must equal `middleValue`. `honestReductionProver_complete` supplies all of them.
 
 ## Main definitions
 
 * `honestChainClaim`, `honestChainProver`: the claims and the provers of the chain.
-* `honestCommitted`, `honestTailProver`, `honestReductionProver`: the whole prover.
+* `honestCommitted`, `honestReductionProver`: the whole prover.
 
 ## Main statements
 
@@ -28,9 +31,6 @@ the tail's degree-two rounds have no explicit prover yet.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
-
-open private chainPrefix chainPrefix_succ chainPrefix_depth head_iff committed_eq_middle
-  tail_output expectedLanes from BinaryJoltQed.Piop.Keccak.Proofs.Chain
 
 variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape}
 
@@ -117,23 +117,6 @@ def honestCommitted (output : OutputClaim shape F) (start : States)
     (head : HeadChallenges shape F) : Fin shape.middleCount → F :=
   fun _ => middleValue params output start head
 
-/-- The tail prover that sends zero everywhere. It only makes the type of tail provers
-nonempty. -/
-def zeroTailProver (shape : Shape) (F : Type) [Field F] : TailProver shape F :=
-  ⟨0, 0, 0, 0, 0⟩
-
-/-- **The honest prover of the tail.** It is a prover whose messages make `verifyTail` accept
-with true boundary openings, for every choice of challenges. `tail_complete` gives one when the
-last claim is true. Otherwise the choice is arbitrary.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
-noncomputable def honestTailProver (output : OutputClaim shape F)
-    (head : HeadChallenges shape F) (committed : F) (claim : Claim shape F) (start : States) :
-    TailProver shape F :=
-  @Classical.epsilon _ ⟨zeroTailProver shape F⟩ fun prover =>
-    ∀ challenges, ∃ claims,
-      verifyTail params output head committed claim (prover.messages challenges) challenges =
-        some claims ∧ claims.BoundaryHolds start
-
 /-- **The honest prover of the whole reduction.** It commits `honestCommitted`. The chain runs
 `honestChainProver` from the first claim. The tail runs `honestTailProver` from the chain's last
 claim. `start` is the table of segment starts.
@@ -145,7 +128,6 @@ noncomputable def honestReductionProver (output : OutputClaim shape F) (start : 
     (firstClaim params output (committedScalar shape (honestCommitted params output start head))
       head) start
   tail head layers := honestTailProver params output head
-    (committedScalar shape (honestCommitted params output start head))
     (honestChainClaim params
       (firstClaim params output (committedScalar shape (honestCommitted params output start head))
         head) start layers shape.depth) start
@@ -165,23 +147,23 @@ theorem honestReductionProver_complete [CharP F 2] (hcorrect : params.rmfe.Corre
   obtain ⟨head, r, t⟩ := challenges
   have hmiddle : committedScalar shape (honestCommitted params output start head) =
       middleValue params output start head :=
-    committed_eq_middle _ _ _ _ _ (fun h => by simp [committedScalar, honestCommitted, h])
+    committedScalar_eq_middleValue _ _ _ _ _ (fun h => by simp [committedScalar, honestCommitted, h])
   have hfirst : (firstClaim params output
       (committedScalar shape (honestCommitted params output start head)) head).Holds
         (levelStates shape start 0) := by
-    rw [hmiddle, head_iff]
+    rw [hmiddle, firstClaim_middleValue_iff]
     refine Finset.sum_congr rfl fun m _ => congrArg (_ * ·) (Finset.sum_congr rfl fun lane _ => ?_)
     unfold expectedLanes
     split
     · rw [hholds.1.1 m.val ‹_› lane]
     · rw [show m.val = shape.segments - 1 by omega, hholds.1.2 lane]
   obtain ⟨hchain, hlast⟩ := honestChainProver_complete params hcorrect _ start hfirst r
-  obtain ⟨claims, hv, hb⟩ := Classical.epsilon_spec (tail_complete params (fun _ => htail)
-    output head _ _ start hlast (fun _ => hmiddle)) t
+  obtain ⟨claims, hv, hb⟩ := honestTailProver_complete params (fun _ => htail) output head _ _
+    start hlast (fun _ => hmiddle) t
   refine ⟨claims, ?_, hb, ?_⟩
   · simpa only [verifyReduction, ReductionProver.messages, honestReductionProver,
-      honestTailProver, hchain] using hv
-  · rw [tail_output _ _ _ _ _ _ _ hv]
+      hchain] using hv
+  · rw [verifyTail_output _ _ _ _ _ _ _ hv]
     exact output_opening_complete params htail output outputs hholds.2 head.2
 
 end BinaryJoltQed.Piop.Keccak

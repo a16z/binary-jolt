@@ -5,8 +5,11 @@ import Mathlib.Algebra.BigOperators.Intervals
 # The packed product of a Keccak GKR layer
 
 At the start of a layer the prover sends the product coefficients, one vector of field elements.
-The verifier uses it twice. Its projection must match the claim (the product check). Its value
-at the product point `s` starts the pack sum-check.
+The verifier uses it twice. The product check adds the ι term to its projection. It requires
+`projection + iotaTerm step claim * ∑ i, claim.mu i = claim.value`. The ι term weights the
+round constant of each segment by the segment point. The vector's value at the product point `s`
+starts the pack sum-check.
+`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`)
 
 The pieces fit as follows.
 * `packedProduct` is the honest vector, an explicit term. It packs the two products of each χ

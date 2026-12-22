@@ -29,8 +29,10 @@ This file sums these charges in three steps.
 
 The shared tick is `Tick::verify` in
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`. It draws `alpha_b` and `alpha_k` at
-lines 365 and 366, then runs the rounds of `Tick::shared_degrees`
-(`crates/binary-jolt-verifier/src/chains.rs:134`).
+lines 366 and 367, then runs the rounds of `Tick::shared_degrees`
+(`crates/binary-jolt-verifier/src/chains.rs:134`). The two chains end together, as
+`Chains::ticks` at `crates/binary-jolt-verifier/src/chains.rs:64` aligns them. The Keccak
+degrees are `challenge_policy` in `crates/binary-jolt-keccak/src/schedule.rs:67`.
 -/
 
 noncomputable section
@@ -78,7 +80,7 @@ theorem scheduledRounds_pathError_le {rounds : ℕ} (bound D : ℕ) (schedule : 
 Suppose also that every batched round has degree at most `D`. Then the tick charges at most
 `openU + openV + 1 / |F| + tickRounds * D / |F| + closeU + closeV`. The term `1 / |F|` is the
 draw of the two coefficients. The reports draw nothing.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:365` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
 theorem tick_pathError_le (u : Layer O X) (v : Layer O Y) {openU openV closeU closeV : ℝ≥0∞}
     {D : ℕ}
     (hopenU : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -159,7 +161,13 @@ The tick then costs:
 * `opening + closing` for the partner layer;
 * `46 / (2 ^ 128 - 2 ^ 64)` for the Keccak product point;
 * `1 / 2 ^ 128` for the two coefficients and `2 / 2 ^ 128` for `β`;
-* `max D 3 / 2 ^ 128` for each of the `max R layerRounds` batched rounds. -/
+* `max D 3 / 2 ^ 128` for each of the `max R layerRounds` batched rounds.
+
+This is a uniform upper bound. It charges every batched round the largest degree. Rust and the
+ledger charge each round its own degree: `ARITY + 1` while the partner layer runs, then `3`
+(`Tick::shared_degrees`, `sharedDegrees`). So this bound can charge the partner's degree after
+the partner's rounds end. Compare single rounds with `sharedDegrees`, not with this bound.
+`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 def pairedTickBound (shape : Shape) (opening closing : ℝ≥0∞) (R D : ℕ) : ℝ≥0∞ :=
   opening + ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞) +
     ((1 + max R shape.layerRounds * max D 3 + 2 : ℕ) : ℝ≥0∞) / ((2 ^ 128 : ℕ) : ℝ≥0∞) + closing
@@ -226,7 +234,7 @@ parameters.** The partner stream `first` has layers whose costs are bounded:
 Then along every execution the chain's errors sum to at most `pairedChainBound`. Each shared tick
 charges the larger of the two layers' degrees in each round, and `1 / 2 ^ 128` for the two
 coefficients.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:363` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
 theorem keccakPaired_pathError_le (hparams : params = ghashParams)
     (first : LayerStream (keccakTables shape F128) X) {alone opening closing : ℝ≥0∞} {R D : ℕ}

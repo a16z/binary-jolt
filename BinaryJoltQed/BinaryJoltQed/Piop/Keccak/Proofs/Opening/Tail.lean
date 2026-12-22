@@ -45,8 +45,9 @@ private def runPhase {n : ℕ} (p : Fin n → (Fin n → F) → Fin 2 → F)
     (v : F) (r : Fin n → F) : F :=
   foldRounds (fun k x => quadRound (p k (prefixOf r k.val)) (r k) x) v
 
-/-- Transport the middle slot challenges when the middle check is present. -/
-private def middleSlotPoint (h : 1 < shape.segments) (m : Fin shape.middleRoundCount → F) :
+/-- **The middle slot point.** With more than one segment there are `slotLog` middle rounds.
+This reads the middle challenges as a slot point. -/
+def slotOfMiddle (h : 1 < shape.segments) (m : Fin shape.middleRoundCount → F) :
     Fin shape.slotLog → F :=
   fun i => m ⟨i.val, by simp [Shape.middleRoundCount, h]⟩
 
@@ -56,8 +57,8 @@ private def middleOK (params : Params F) (output : OutputClaim shape F)
     (m : Fin shape.middleRoundCount → F) : Prop :=
   ∀ h : 1 < shape.segments,
     p.middleWord m ⟨0, by simp [Shape.middleCount, h]⟩ =
-        middleTable params output start (middleSlotPoint h m) ∧
-      runPhase p.middleRound v m = middleTarget params output head start (middleSlotPoint h m)
+        middleTable params output start (slotOfMiddle h m) ∧
+      runPhase p.middleRound v m = middleTarget params output head start (slotOfMiddle h m)
 
 /-- The input check as a pair of identities, independent of the middle check. -/
 private def inputOK (claim : Claim shape F) (start : States) (p : TailProver shape F)
@@ -90,7 +91,7 @@ private theorem middle_iff [DecidableEq F] (params : Params F)
     rw [guarded_result]
     simp only [TailProver.messages, Option.mem_def, Option.some.injEq, forall_eq',
       boundary_word params (htail h)]
-    unfold middleSlotPoint
+    unfold slotOfMiddle
     constructor
     · rintro ⟨he, hw⟩
       exact ⟨hw, by rw [← hw, he]⟩
@@ -131,12 +132,147 @@ most two in each variable, and its Boolean sum is the middle value. The premise
 theorem middle_quad (params : Params F) (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (start : States) (h : 1 < shape.segments) :
     let g := fun m : Fin shape.middleRoundCount → F =>
-      middleTarget params output head start (middleSlotPoint h m)
+      middleTarget params output head start (slotOfMiddle h m)
     TailQuadratic g ∧ (∑ i : Fin (2 ^ shape.middleRoundCount),
       g (bitPoint F shape.middleRoundCount i.val)) = middleValue params output start head := by
   apply retag_quad (show shape.middleRoundCount = shape.slotLog by simp [Shape.middleRoundCount, h])
     _ _ (middle_sum params output head start)
   exact (slotWeight_linear _ _ _ _ _).mul (slotEval_linear _ _)
+
+/-- Transporting an affine function to an equal number of variables keeps it affine. -/
+private theorem retag_linear {n k : ℕ} (h : n = k) {f : (Fin k → F) → F} (hf : TailLinear f) :
+    TailLinear (fun r : Fin n → F => f (fun i => r ⟨i.val, by omega⟩)) := by
+  subst n
+  exact hf
+
+/-- **The second factor of the low summand.** It weights each instance by the equality
+polynomial at the low point joined with the pack point. It weights each segment by the segment
+point and each bit by the claim's weights. The low summand `lowTarget` is `muAt` times this. -/
+def lowFactor (claim : Claim shape F) (start : States) (low : Fin 4 → F) : F :=
+  ∑ i : Fin (2 ^ shape.nLog),
+    eqAt (joinInstance (shape := shape) low (packPoint claim.point)) i.val *
+      ∑ m : Fin shape.segments, eqAt (segmentPoint claim.point) m.val *
+        ∑ j : Fin 1600, claim.weights j * bitValue (start i m j)
+
+/-- **The first factor of the input summand, for bit `z`.** It is the slot weight of bit `z`
+over all segments, times the instance weights at the low point. -/
+def inputFactor (claim : Claim shape F) (low : Fin 4 → F) (z : Fin 64)
+    (s : Fin shape.slotLog → F) : F :=
+  slotWeight shape (segmentPoint claim.point) (fun l => claim.weights (position l z)) 0
+    shape.segments s * muAt claim.mu low
+
+/-- **The honest prover of the tail.** Each phase runs `productProver` on its summand, written
+as a sum of products of two affine factors.
+* The middle slot rounds, for more than one segment: the slot weight of the segments `1` to
+  `segments - 1` times the middle table (`middleTarget`).
+* The low rounds: the instance weights `muAt` times `lowFactor` (`lowTarget`).
+* The input slot rounds: over the bits `z`, `inputFactor` times bit slice `z` (`inputTarget`).
+
+The middle word is the middle table at the middle slot point. The slices are the bit slices of
+the boundary table at the input point. With one segment the middle messages are absent, and the
+prover sends zero there.
+`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+def honestTailProver (params : Params F) (output : OutputClaim shape F)
+    (head : HeadChallenges shape F) (claim : Claim shape F) (start : States) :
+    TailProver shape F where
+  middleRound := if h : 1 < shape.segments then
+      productProver shape.middleRoundCount (ι := Unit)
+        (fun _ m => slotWeight shape head.1 (fun l => eqAt head.2 l.val) 1 (shape.segments - 1)
+          (slotOfMiddle h m))
+        (fun _ m => middleTable params output start (slotOfMiddle h m))
+    else 0
+  middleWord m _ := if h : 1 < shape.segments then
+      middleTable params output start (slotOfMiddle h m) else 0
+  lowRound _ := productProver 4 (ι := Unit) (fun _ => muAt claim.mu)
+    (fun _ => lowFactor claim start)
+  slotRound _ low := productProver shape.slotLog (inputFactor claim low)
+    (fun z s => boundarySlice shape start (joinInstance low (packPoint claim.point)) s z)
+  slices _ low := boundarySlice shape start (joinInstance low (packPoint claim.point))
+
+/-- `productProver_complete` for one product. -/
+private theorem productProver_single [CharP F 2] {n : ℕ} {A B : (Fin n → F) → F}
+    (hA : TailLinear A) (hB : TailLinear B) {v : F}
+    (hv : v = ∑ b : Fin (2 ^ n), A (bitPoint F n b.val) * B (bitPoint F n b.val))
+    (r : Fin n → F) :
+    runPhase (productProver n (fun (_ : Unit) => A) (fun _ => B)) v r = A r * B r := by
+  have h := productProver_complete (ι := Unit) (A := fun _ => A) (B := fun _ => B)
+    (fun _ => hA) (fun _ => hB) (v := v) (by simpa only [Fintype.sum_unique] using hv) r
+  unfold runPhase
+  simpa only [Fintype.sum_unique] using h
+
+/-- The honest low rounds end at the low summand. -/
+private theorem honest_low [CharP F 2] (claim : Claim shape F) (start : States)
+    (hclaim : claim.Holds (levelStates shape start shape.depth)) (low : Fin 4 → F) :
+    runPhase (productProver 4 (fun (_ : Unit) => muAt claim.mu) (fun _ => lowFactor claim start))
+      claim.value low = lowTarget claim start low := by
+  have hmu : TailLinear (muAt claim.mu) := by
+    unfold muAt
+    exact TailLinear.sum fun i => (TailLinear.eqAt _ _).mul_const _
+  have hfactor : TailLinear (lowFactor claim start) := by
+    unfold lowFactor
+    simp only [eqAt_joinInstance]
+    exact TailLinear.sum fun i => ((TailLinear.eqAt _ _).mul_const _).mul_const _
+  exact productProver_single hmu hfactor ((low_sum claim start).mp hclaim) low
+
+/-- The input summand is the sum over bits of `inputFactor` times the bit slice. -/
+private theorem inputTarget_products (claim : Claim shape F) (start : States) (low : Fin 4 → F)
+    (s : Fin shape.slotLog → F) :
+    inputTarget claim start low s = ∑ z : Fin 64, inputFactor claim low z s *
+      boundarySlice shape start (joinInstance low (packPoint claim.point)) s z := by
+  unfold inputTarget inputFactor
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun z _ => by ring
+
+/-- The honest input slot rounds end at the input summand. -/
+private theorem honest_input [CharP F 2] (claim : Claim shape F) (start : States)
+    (low : Fin 4 → F) (s : Fin shape.slotLog → F) :
+    runPhase (productProver shape.slotLog (inputFactor claim low)
+        (fun z s => boundarySlice shape start (joinInstance low (packPoint claim.point)) s z))
+      (lowTarget claim start low) s = inputTarget claim start low s := by
+  rw [inputTarget_products]
+  refine productProver_complete (fun z => (slotWeight_linear _ _ _ _ _).mul_const _)
+    (fun z => slotEval_linear _ _) ?_ s
+  rw [← input_sum claim start low]
+  exact Finset.sum_congr rfl fun i _ => inputTarget_products _ _ _ _
+
+/-- The honest middle rounds end at the middle summand. -/
+private theorem honest_middle [CharP F 2] (params : Params F) (output : OutputClaim shape F)
+    (head : HeadChallenges shape F) (claim : Claim shape F) (start : States) {committed : F}
+    (h : 1 < shape.segments) (hmiddle : committed = middleValue params output start head)
+    (m : Fin shape.middleRoundCount → F) :
+    runPhase (honestTailProver params output head claim start).middleRound committed m =
+      middleTarget params output head start (slotOfMiddle h m) := by
+  have hn : shape.middleRoundCount = shape.slotLog := by simp [Shape.middleRoundCount, h]
+  simp only [honestTailProver, dite_eq_left h]
+  exact productProver_single (retag_linear hn (slotWeight_linear _ _ _ _ _))
+    (retag_linear hn (slotEval_linear _ _))
+    (hmiddle.trans (middle_quad params output head start h).2.symm) m
+
+/-- **The honest tail prover passes.** Against every challenge, `honestTailProver` makes the
+tail accept with true boundary openings. The last claim must hold on the segment starts. For
+more than one segment, the committed scalar must equal `middleValue` and the word tail must be
+defined. The field has characteristic two, as in `TailQuadratic.complete`.
+`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+theorem honestTailProver_complete [DecidableEq F] [CharP F 2] (params : Params F)
+    (htail : 1 < shape.segments → params.WordTailDefined) (output : OutputClaim shape F)
+    (head : HeadChallenges shape F) (committed : F) (claim : Claim shape F) (start : States)
+    (hclaim : claim.Holds (levelStates shape start shape.depth))
+    (hmiddle : 1 < shape.segments → committed = middleValue params output start head)
+    (challenges : TailChallenges shape F) :
+    ∃ claims, verifyTail params output head committed claim
+        ((honestTailProver params output head claim start).messages challenges) challenges =
+          some claims ∧
+      claims.BoundaryHolds start := by
+  obtain ⟨m, low, s, r⟩ := challenges
+  rw [tail_iff params htail]
+  refine ⟨fun h => ⟨by simp [honestTailProver, h],
+    honest_middle params output head claim start h (hmiddle h) m⟩, ?_, rfl⟩
+  change _ = runPhase (productProver shape.slotLog (inputFactor claim low)
+      (fun z s => boundarySlice shape start (joinInstance low (packPoint claim.point)) s z))
+    (runPhase (productProver 4 (fun (_ : Unit) => muAt claim.mu)
+      (fun _ => lowFactor claim start)) claim.value low) s
+  rw [honest_low claim start hclaim, honest_input, inputTarget_eq]
+  rfl
 
 /-- An honest prover makes the tail accept against every challenge with true boundary openings.
 The last claim must hold on the segment starts. For more than one segment, the committed scalar
@@ -152,33 +288,9 @@ theorem tail_complete [DecidableEq F] [CharP F 2] (params : Params F)
       ∀ challenges : TailChallenges shape F,
         ∃ claims, verifyTail params output head committed claim (prover.messages challenges)
             challenges = some claims ∧
-          claims.BoundaryHolds start := by
-  obtain ⟨pl, hl⟩ := (low_quad claim start).complete ((low_sum claim start).mp hclaim)
-  choose ps hs using fun low =>
-    (input_quad claim start low).complete (input_sum claim start low).symm
-  have mid : ∃ pm : Fin shape.middleRoundCount → (Fin shape.middleRoundCount → F) → Fin 2 → F,
-      ∀ m : Fin shape.middleRoundCount → F, ∀ h : 1 < shape.segments,
-        runPhase pm committed m = middleTarget params output head start (middleSlotPoint h m) := by
-    by_cases h : 1 < shape.segments
-    · obtain ⟨hq, hv⟩ := middle_quad params output head start h
-      obtain ⟨pm, hp⟩ := hq.complete ((hmiddle h).trans hv.symm)
-      exact ⟨pm, fun m _ => hp m⟩
-    · exact ⟨0, fun _ hh => (h hh).elim⟩
-  obtain ⟨pm, hm⟩ := mid
-  let p : TailProver shape F := {
-    middleRound := pm
-    middleWord := fun m _ => if h : 1 < shape.segments then
-      middleTable params output start (middleSlotPoint h m) else 0
-    lowRound := fun _ => pl
-    slotRound := fun _ => ps
-    slices := fun _ low => boundarySlice shape start (joinInstance low (packPoint claim.point)) }
-  refine ⟨p, ?_⟩
-  rintro ⟨m, low, s, r⟩
-  rw [tail_iff params htail]
-  refine ⟨fun h => ⟨by simp [p, h], hm m h⟩, ?_, rfl⟩
-  change _ = runPhase (ps low) (runPhase pl claim.value low) s
-  unfold runPhase
-  rw [hl, hs, inputTarget_eq]
+          claims.BoundaryHolds start :=
+  ⟨honestTailProver params output head claim start,
+    honestTailProver_complete params htail output head committed claim start hclaim hmiddle⟩
 
 /-- Suppose the last claim fails on the segment starts, or there is more than one segment and the
 committed scalar is not `middleValue`. Then against uniform challenges any adaptive prover gets

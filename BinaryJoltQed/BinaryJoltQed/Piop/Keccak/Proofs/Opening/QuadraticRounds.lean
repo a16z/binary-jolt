@@ -223,6 +223,120 @@ theorem TailQuadratic.complete [CharP F 2] (hf : TailQuadratic f) {v : F}
     rw [← Fin.cons_self_tail r, tailFold_cons, hq]
     exact hp _ _
 
+/-! ### An explicit prover for sums of products of two affine factors -/
+
+/-- **An affine function is fixed by its values at `0` and `1`.** In the first coordinate, the
+value at `x` is the value at `0` plus `x` times the step from `0` to `1`. -/
+theorem TailLinear.cons_eq {f : (Fin (n + 1) → F) → F} (hf : TailLinear f) (x : F)
+    (y : Fin n → F) :
+    f (Fin.cons x y) = f (Fin.cons 0 y) + x * (f (Fin.cons 1 y) - f (Fin.cons 0 y)) := by
+  obtain ⟨a, b, h⟩ := hf (Fin.cons 0 y) 0
+  have h' (t : F) : f (Fin.cons t y) = a + b * t := by
+    simpa [Fin.update_cons_zero] using h t
+  rw [h' x, h' 0, h' 1]
+  ring
+
+/-- **Binding the first coordinate keeps a function affine.** Fixing the first coordinate at `x`
+leaves a function of the others that is affine in each of them. -/
+theorem TailLinear.bindFirst {f : (Fin (n + 1) → F) → F} (hf : TailLinear f) (x : F) :
+    TailLinear (fun r : Fin n → F => f (Fin.cons x r)) := by
+  intro r i
+  obtain ⟨a, b, h⟩ := hf (Fin.cons x r) i.succ
+  exact ⟨a, b, fun t => by simp only [Fin.cons_update, h]⟩
+
+section Products
+
+variable {ι : Type} [Fintype ι]
+
+/-- **The first round polynomial of a sum of products, at `x`.** It sums `A j * B j` over the
+factor index `j` and over the Boolean values of the coordinates after the first. The first
+coordinate is `x`. -/
+def productRoundSum (A B : ι → (Fin (n + 1) → F) → F) (x : F) : F :=
+  ∑ b : Fin (2 ^ n), ∑ j,
+    A j (Fin.cons x (bitPoint F n b.val)) * B j (Fin.cons x (bitPoint F n b.val))
+
+/-- **The `x ^ 2` coefficient of the first round polynomial of a sum of products.** Each factor
+is affine in the first coordinate. So `A j * B j` has `x ^ 2` coefficient `ΔA * ΔB`, the product
+of the two steps from `0` to `1`. No interpolation is needed. -/
+def productSquareCoeff (A B : ι → (Fin (n + 1) → F) → F) : F :=
+  ∑ b : Fin (2 ^ n), ∑ j,
+    (A j (Fin.cons 1 (bitPoint F n b.val)) - A j (Fin.cons 0 (bitPoint F n b.val))) *
+      (B j (Fin.cons 1 (bitPoint F n b.val)) - B j (Fin.cons 0 (bitPoint F n b.val)))
+
+/-- **The honest prover of degree-two rounds for the summand `∑ j, A j r * B j r`.** Round `k`
+reads the challenges before `k`. Its message is the round polynomial's coefficients of `1` and
+`x ^ 2`: the value at `0`, then the sum of `ΔA * ΔB` (`productSquareCoeff`).
+
+Read the Lean as a recursion on the number of rounds. Round `0` sends the first round's message.
+The later rounds are the prover for the summand with its first coordinate bound to the first
+challenge. `productProver_complete` needs each factor affine in each variable.
+`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+def productProver :
+    (n : ℕ) → (A B : ι → (Fin n → F) → F) → Fin n → (Fin n → F) → Fin 2 → F
+  | 0, _, _ => fun k => k.elim0
+  | n + 1, A, B => Fin.cons (fun _ => ![productRoundSum A B 0, productSquareCoeff A B])
+      fun k r => productProver n (fun j s => A j (Fin.cons (r 0) s))
+        (fun j s => B j (Fin.cons (r 0) s)) k (Fin.tail r)
+
+/-- The first round polynomial of a sum of products is a quadratic whose `x ^ 2` coefficient
+is `productSquareCoeff`. -/
+private theorem productRoundSum_eq {A B : ι → (Fin (n + 1) → F) → F}
+    (hA : ∀ j, TailLinear (A j)) (hB : ∀ j, TailLinear (B j)) :
+    ∃ c, ∀ x, productRoundSum A B x =
+      productRoundSum A B 0 + c * x + productSquareCoeff A B * x ^ 2 := by
+  let A0 (j : ι) (b : Fin (2 ^ n)) := A j (Fin.cons 0 (bitPoint F n b.val))
+  let B0 (j : ι) (b : Fin (2 ^ n)) := B j (Fin.cons 0 (bitPoint F n b.val))
+  let dA (j : ι) (b : Fin (2 ^ n)) := A j (Fin.cons 1 (bitPoint F n b.val)) - A0 j b
+  let dB (j : ι) (b : Fin (2 ^ n)) := B j (Fin.cons 1 (bitPoint F n b.val)) - B0 j b
+  refine ⟨∑ b : Fin (2 ^ n), ∑ j, (A0 j b * dB j b + dA j b * B0 j b), fun x => ?_⟩
+  have eA (j : ι) (b : Fin (2 ^ n)) : A j (Fin.cons x (bitPoint F n b.val)) =
+      A0 j b + x * dA j b := (hA j).cons_eq x _
+  have eB (j : ι) (b : Fin (2 ^ n)) : B j (Fin.cons x (bitPoint F n b.val)) =
+      B0 j b + x * dB j b := (hB j).cons_eq x _
+  unfold productRoundSum productSquareCoeff
+  simp only [eA, eB, Finset.sum_mul, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun j _ => ?_
+  simp only [A0, B0, dA, dB]
+  ring
+
+/-- **Completeness of the explicit prover.** Let the summand be `∑ j, A j r * B j r`, with every
+factor affine in each variable, and let `v` be its true Boolean sum. Then `productProver` passes
+the final check against every challenge vector `r`. It is an explicit witness for
+`TailQuadratic.complete`. The field has characteristic two, because the verifier recovers the
+coefficient of `x` from the claim.
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:144`, `sumcheck` -/
+theorem productProver_complete [CharP F 2] {A B : ι → (Fin n → F) → F}
+    (hA : ∀ j, TailLinear (A j)) (hB : ∀ j, TailLinear (B j)) {v : F}
+    (hv : v = ∑ b : Fin (2 ^ n), ∑ j, A j (bitPoint F n b.val) * B j (bitPoint F n b.val))
+    (r : Fin n → F) :
+    foldRounds (fun k x => quadRound (productProver n A B k (prefixOf r k.val)) (r k) x) v =
+      ∑ j, A j r * B j r := by
+  change tailFold (productProver n A B) v r = _
+  induction n generalizing v with
+  | zero =>
+    simpa [tailFold, foldRounds, Subsingleton.elim (bitPoint F 0 0) r] using hv
+  | succ n ih =>
+    obtain ⟨c, hc⟩ := productRoundSum_eq hA hB
+    have h1 : productRoundSum A B 1 = productRoundSum A B 0 + c + productSquareCoeff A B := by
+      rw [hc 1]
+      ring
+    have hv' : v = productRoundSum A B 0 +
+        (productRoundSum A B 0 + c + productSquareCoeff A B) :=
+      calc v = productRoundSum A B 0 + productRoundSum A B 1 :=
+            hv.trans (tailRoundSum_split fun r => ∑ j, A j r * B j r)
+        _ = _ := by rw [h1]
+    have hstep (x : F) : quadRound ![productRoundSum A B 0, productSquareCoeff A B] x v =
+        productRoundSum A B x := by
+      rw [hv', quadRound_eq, hc x]
+    have hrest (x : F) : tailRest (productProver (n + 1) A B) x =
+        productProver n (fun j s => A j (Fin.cons x s)) (fun j s => B j (Fin.cons x s)) := by
+      funext k s
+      simp [tailRest, productProver]
+    rw [← Fin.cons_self_tail r, tailFold_cons, hrest]
+    exact ih (fun j => (hA j).bindFirst _) (fun j => (hB j).bindFirst _) (hstep _) _
+
+end Products
+
 open Polynomial in
 /-- **A tail round from a wrong value.** Let `v` differ from the true sum
 `a + (a + b + c)` of the quadratic `a + b * x + c * x ^ 2` at zero and one. Then the verifier's
