@@ -1550,6 +1550,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Bigint
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Checks
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Descriptor
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.EndpointPlan
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.EndpointReads
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Family
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Formula
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.FromDescriptor
@@ -1604,6 +1605,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.CrossingBatch
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.CrossingTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.DescriptorLawful
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.EndpointReaders
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.HeadPaths
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.CornerTable

@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Layouts
 
 /-!
 # The endpoint plan of a ported family, as Rust groups it
@@ -141,7 +141,7 @@ $[g < \mathrm{live}]$, a table over the records. The verifier evaluates it at th
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:297` (in `grouped`) -/
 inductive SelectorSource (recordBits : ℕ) where
   /-- The selector is the committed flag of this flavour, sent as a field. -/
-  | flag (f : ℕ)
+  | flag
   /-- The selector is a public table over the records. -/
   | tile (table : Vertex recordBits → F128)
 
@@ -157,26 +157,21 @@ structure ChunkShape where
   addresses : List Bool
   /-- Whether the digit needs a mirror, so it has direct and mirrored reads. -/
   mirrored : Bool
-  /-- Whether the digit's direct read is a head entry, so it adds no direct key. -/
-  directIsHead : Bool
+  /-- The carries (incoming, outgoing) of the head entry that is the digit's direct read, if one
+  is. Such a digit adds no direct key: its direct read takes the head entry's field. -/
+  directHead : Option (Bool × Bool)
 
 /-- **The shape of a family's endpoint plan**: what `PortFamily::grouped` iterates over.
 
-How to read it. `forms` counts the word forms. `flags` lists the flavours whose flag the
-endpoint carries: none for a tiled family. `chunks π` lists the reads of each base digit.
-`cycleChunks` counts the cycle digits and `places` lists the cycle endpoints read. `padded π`
-says whether the padding blocks of port `π` are non-empty.
+How to read it. `chunks π` lists the reads of each base digit. `places` lists the cycle
+endpoints read. `padded π` says whether the padding blocks of port `π` are non-empty. The word
+forms, the flags and the cycle digits are not part of the shape: the family's lowering and
+layouts give them, and `candidates` takes them as arguments.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
 structure EndpointShape (ports : ℕ) where
-  /-- The number of distinct word forms. -/
-  forms : ℕ
-  /-- The flavours whose flag is sent, in flag order. -/
-  flags : List ℕ
   /-- The reads of each digit of each base. -/
   chunks : Fin ports → List ChunkShape
-  /-- The number of cycle digits. -/
-  cycleChunks : ℕ
   /-- The cycle endpoints the family reads, in Rust's order. -/
   places : List CyclePlace
   /-- Whether port `π` has non-empty padding blocks. -/
@@ -197,7 +192,7 @@ def ChunkShape.keys (chunk : ChunkShape) (π u : ℕ) : List EndpointKey :=
     chunk.carries.map (fun c => .carry π u c.1 c.2) ++
     chunk.addresses.map (fun δ => .address π u δ) ++
     (if chunk.mirrored then
-      (if chunk.directIsHead then [] else [.direct π u]) ++ [.mirror π u]
+      (if chunk.directHead.isSome then [] else [.direct π u]) ++ [.mirror π u]
     else [])
 
 namespace EndpointShape
@@ -208,15 +203,19 @@ variable {ports : ℕ} (shape : EndpointShape ports)
 then each base digit's reads, then the cycle digits by endpoint, then the padding reads of the
 padded ports.
 
+How to read it. `forms` counts the distinct word forms, `flags` lists the flavours whose flag
+is sent, and `cycleChunks` counts the cycle digits.
+
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
-def candidates : List (EndpointKey × Option (PointerOf × ℕ)) :=
-  (List.range shape.forms).map (fun w => (.word w, none)) ++
-    shape.flags.map (fun f => (.flag f, none)) ++
+def candidates (forms : ℕ) (flags : List ℕ) (cycleChunks : ℕ) :
+    List (EndpointKey × Option (PointerOf × ℕ)) :=
+  (List.range forms).map (fun w => (.word w, none)) ++
+    flags.map (fun f => (.flag f, none)) ++
     (List.finRange ports).flatMap (fun π =>
       ((shape.chunks π).zipIdx).flatMap fun (chunk, u) =>
         (chunk.keys π u).map fun key => (key, some (.base π, u))) ++
     shape.places.flatMap (fun place =>
-      (List.range shape.cycleChunks).map fun u => (.cycle place u, some (.cycle, u))) ++
+      (List.range cycleChunks).map fun u => (.cycle place u, some (.cycle, u))) ++
     ((List.finRange ports).filter shape.padded).map (fun π => (.padding π, none))
 
 end EndpointShape
@@ -234,19 +233,26 @@ structure EndpointGroup where
   /-- The later keys that share the field, in order. -/
   aliases : List EndpointKey
 
-/-- Add one key to the groups: skip it when its linear part is constant, append it to the group
-of its digit and alias class when there is one, and open a new field otherwise. -/
+/-- Add one key to the groups. A word form, a flag or a padding read always opens a field. A
+digit read is skipped when its linear part is constant, joins the group of its digit and alias
+class when there is one, and opens a new field otherwise.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:210` (`EndpointPlan::add`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:220` (`add_linear`) -/
 def addCandidate (constantRead : EndpointKey → Bool) (aliasClass : EndpointKey → Option ℕ)
     (groups : List EndpointGroup) (candidate : EndpointKey × Option (PointerOf × ℕ)) :
     List EndpointGroup :=
   let (key, digit) := candidate
-  if constantRead key then groups else
-  match digit, aliasClass key with
-  | some d, some c =>
-    match groups.findIdx? (fun g => g.digit == some d && g.classIndex == some c) with
-    | some i => groups.modify i fun g => { g with aliases := g.aliases ++ [key] }
-    | none => groups ++ [⟨key, some d, some c, []⟩]
-  | _, _ => groups ++ [⟨key, digit, none, []⟩]
+  match digit with
+  | none => groups ++ [⟨key, none, none, []⟩]
+  | some d =>
+    if constantRead key then groups else
+    match aliasClass key with
+    | some c =>
+      match groups.findIdx? (fun g => g.digit == some d && g.classIndex == some c) with
+      | some i => groups.modify i fun g => { g with aliases := g.aliases ++ [key] }
+      | none => groups ++ [⟨key, some d, some c, []⟩]
+    | none => groups ++ [⟨key, some d, none, []⟩]
 
 /-- **The sent fields of a family**, as Rust groups them: one field per group, first use first.
 
@@ -278,17 +284,18 @@ def readerValue (groups : List EndpointGroup) (constant : EndpointKey → F128)
 /-- **The alias law of an endpoint plan.** Keys in one group have the same linear part, and a
 key the plan skips has the zero linear part, on every committed record.
 
-How to read it. `linear key data g` is the linear part of read `key` on record `g`. This is the
-meaning of Rust's symbolic tests `Linear::support` and `Linear::alias_index`.
+How to read it. `linear key` is the linear part of read `key`, as a function of everything it
+depends on: the committed data, the draws, the lane and the record. This is the meaning of
+Rust's symbolic tests `Linear::support` and `Linear::alias_index`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
-def AliasesShareLinearParts {O : OracleBundle} {recordBits : ℕ}
+def AliasesShareLinearParts {α : Type} [Zero α]
     (constantRead : EndpointKey → Bool) (aliasClass : EndpointKey → Option ℕ)
-    (candidates : List (EndpointKey × Option (PointerOf × ℕ)))
-    (linear : EndpointKey → O.Data → Vertex recordBits → F128) : Prop :=
-  (∀ c ∈ candidates, constantRead c.1 = true → ∀ data g, linear c.1 data g = 0) ∧
+    (candidates : List (EndpointKey × Option (PointerOf × ℕ))) (linear : EndpointKey → α) :
+    Prop :=
+  (∀ c ∈ candidates, c.2.isSome → constantRead c.1 = true → linear c.1 = 0) ∧
     ∀ group ∈ groupCandidates constantRead aliasClass candidates, ∀ key ∈ group.aliases,
-      ∀ data g, linear key data g = linear group.first data g
+      linear key = linear group.first
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

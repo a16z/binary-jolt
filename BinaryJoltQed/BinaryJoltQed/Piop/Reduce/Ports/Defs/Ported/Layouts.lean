@@ -91,6 +91,10 @@ structure PortedPoints where
   address : ℕ → F128
   /-- The cycle point at each endpoint: $r_4$ and $r_5$. -/
   cycle : CycleEndpoint → ℕ → F128
+  /-- The cycle point $r_3$ of an Xbigint class link. -/
+  link : ℕ → F128
+  /-- The word-bit point $b$ of six coordinates, at which the byte address is lifted. -/
+  bit : Fin 6 → F128
 
 /-! ## One digit -/
 

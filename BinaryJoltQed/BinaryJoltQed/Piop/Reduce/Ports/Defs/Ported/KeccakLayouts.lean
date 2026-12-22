@@ -64,20 +64,20 @@ def keccakRecords {recordBits : ℕ} (sponge : Bool) (records : O.Data → List 
 layouts and records.
 
 How to read it. The arguments shared with `keccakDescriptor` mean the same here. `points` holds
-$a_{\rm ram}$, $r_4$ and $r_5$. `order`, `pointBits`, `claims` and `degrees` are the inputs that
-`ofLayouts` does not derive.
+$a_{\rm ram}$, $r_4$, $r_5$ and the word-bit point. `plan`, `pointBits`, `claims` and `degrees`
+are the inputs that `ofLayouts` does not derive.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`) -/
 def keccakGeometry (sponge : Bool) (called : Fin 2 → Bool) (capacity logT : ℕ)
     (widths : Protocol.Layout.ChunkWidths) (protects : Bool)
     (records : O.Data → List KeccakPortRecord) (p : Fin 6 → F128) (points : PortedPoints)
-    (order : List PortedField) (pointBits : ℕ) (claims : PortedClaims S)
+    (plan : PortedPlan (keccakRecordBits capacity) 2 (keccakPortCount sponge)) (pointBits : ℕ) (claims : PortedClaims S)
     (degrees : PortedDegrees (keccakLaneBits sponge called) (keccakRecordBits capacity)) :
     PortedGeometry O S (keccakLaneBits sponge called) (keccakRecordBits capacity) 2
       (keccakPortCount sponge) :=
   PortedGeometry.ofLayouts (keccakLayouts sponge called logT widths protects) points
     (keccakRecords sponge records) (keccakWords sponge called)
     (fun data => keccakSelector (records data)) (fun data => keccakIncrement sponge p (records data))
-    order pointBits claims degrees
+    plan pointBits claims degrees
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported
