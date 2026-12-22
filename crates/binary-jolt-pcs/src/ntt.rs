@@ -19,15 +19,18 @@ use binary_jolt_verifier::whir::code::DomainTable;
 use binary_jolt_verifier::whir::error::{checked_product, try_vec, WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::{pack, OpeningElement, OpeningField};
 use binary_jolt_verifier::whir::merkle::Digest;
+use binary_jolt_verifier::whir::sample::sample_coordinates;
 use jolt_field::{Zero, F128};
 use rayon::prelude::*;
 use std::any::TypeId;
 use std::ops::Range;
 
 mod fused;
+mod geometry;
 mod repeated;
 mod tree;
 pub(crate) use fused::FUSED_LAYERS;
+pub use geometry::EncoderGeometry;
 
 const APPLE_ARM64: bool = cfg!(all(
     feature = "arch",
@@ -58,12 +61,8 @@ impl<F: OpeningField> CodeSymbol for F {}
 pub struct Encoder<'a, F: OpeningField = OpeningElement> {
     table: &'a DomainTable<F>,
     suite: HashSuite,
-    c: usize,
-    lanes: usize,
-    message_positions: usize,
-    code_positions: usize,
-    message_len: usize,
-    code_len: usize,
+    geometry: EncoderGeometry<F>,
+    shifts: Vec<F>,
 }
 impl<'a, F: OpeningField> Encoder<'a, F> {
     /// Accepts power-of-two lane counts and a subdomain covered by `table`.
@@ -74,32 +73,27 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         lanes: usize,
     ) -> Result<Self, WhirError> {
         table.validate_dimensions(c, d)?;
-        if !lanes.is_power_of_two() {
-            return Err(WhirError::Shape {
-                part: WhirPart::Leaves,
-                expected: lanes.checked_next_power_of_two().unwrap_or(usize::MAX),
-                actual: lanes,
-            });
-        }
-        let power = |exponent: usize| {
-            1usize
-                .checked_shl(exponent as u32)
-                .ok_or(WhirError::LengthOverflow {
-                    part: WhirPart::Leaves,
-                })
-        };
-        let message_positions = power(c)?;
-        let code_positions = power(d)?;
         Ok(Self {
             table,
             suite: HashSuite::default(),
-            c,
-            lanes,
-            message_positions,
-            code_positions,
-            message_len: checked_product(WhirPart::FinalValues, &[message_positions, lanes])?,
-            code_len: checked_product(WhirPart::Leaves, &[code_positions, lanes])?,
+            geometry: EncoderGeometry::clear(c, d, lanes)?,
+            shifts: Vec::new(),
         })
+    }
+
+    // Only absolute twiddles include the offset. Differences between runs
+    // and siblings remain linear combinations of the original basis.
+    fn twiddle(&self, layer: usize, position: u32) -> F {
+        let value = self.table.w_hat(layer, position);
+        if self.shifts.is_empty() {
+            value
+        } else {
+            value + self.shifts[layer]
+        }
+    }
+
+    fn transform_len(&self) -> usize {
+        self.geometry.transform_span() * self.geometry.lanes()
     }
 
     /// The same encoder, hashing its leaves under `suite`.
@@ -112,34 +106,34 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         self.suite
     }
 
-    /// `c`: the message has `2^c` positions per lane.
+    /// `c`: the clear message has `2^c` positions per lane.
     pub fn message_log(&self) -> usize {
-        self.c
+        self.geometry.logical_positions().ilog2() as usize
     }
 
     /// `d`: the codeword has `2^d` positions per lane.
     pub fn code_log(&self) -> usize {
-        self.code_positions.ilog2() as usize
+        self.geometry.code_log()
     }
 
     /// Field elements per position, in ascending lane order.
     pub fn lanes(&self) -> usize {
-        self.lanes
+        self.geometry.lanes()
     }
 
-    /// Field elements in the position-major message, including every lane.
+    /// Field elements in the logical message, including every lane.
     pub fn message_len(&self) -> usize {
-        self.message_len
+        self.geometry.logical_positions() * self.geometry.lanes()
     }
 
     /// Field elements in the position-major codeword, including every lane.
     pub fn code_len(&self) -> usize {
-        self.code_len
+        self.geometry.code_len()
     }
 
     /// Positions in the codeword, each containing [`Self::lanes`] elements.
     pub fn code_positions(&self) -> usize {
-        self.code_positions
+        self.geometry.code_positions()
     }
 
     /// Encodes native-field levels in ascending lane order.
@@ -162,7 +156,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         leaves: &mut SliceWriter<'_, Digest>,
         out: Vec<F>,
     ) -> Result<Vec<F>, WhirError> {
-        if out.capacity() < self.code_len {
+        if out.capacity() < self.code_len() {
             drop(out);
             return self.encode_extension_with_leaves(message, leaves);
         }
@@ -179,19 +173,20 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         leaves: Option<&mut SliceWriter<'_, Digest>>,
         out: Option<Vec<F>>,
     ) -> Result<Vec<F>, WhirError> {
-        if message.len() != self.message_len {
+        if message.len() != self.transform_len() {
             return Err(WhirError::Shape {
                 part: WhirPart::FinalValues,
-                expected: self.message_len,
+                expected: self.transform_len(),
                 actual: message.len(),
             });
         }
-        Self::validate_leaves(self.lanes, self.code_positions, leaves.as_deref())?;
-        if self.code_len > F::SERIAL_ELEMENTS {
-            let local_layers = self.local_layers_for(self.lanes, self.c);
-            let passes: Vec<Range<usize>> = Self::fused_passes(local_layers..self.c).collect();
+        Self::validate_leaves(self.lanes(), self.code_positions(), leaves.as_deref())?;
+        if self.code_len() > F::SERIAL_ELEMENTS {
+            let local_layers = self.local_layers_for(self.lanes(), self.geometry.transform_log());
+            let passes: Vec<Range<usize>> =
+                Self::fused_passes(local_layers..self.geometry.transform_log()).collect();
             if let Some((first, rest)) = passes.split_first() {
-                let num_cosets = self.code_positions / self.message_positions;
+                let num_cosets = self.geometry.cosets();
                 if num_cosets <= 4 {
                     let top = tracing::info_span!("ntt.top_layers").entered();
                     let mut out = self.fused_first_pass_from_slice(
@@ -204,7 +199,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     drop(top);
                     self.finish_split_forward(
                         &mut out,
-                        self.lanes,
+                        self.lanes(),
                         rest.iter().cloned(),
                         local_layers,
                         leaves,
@@ -214,7 +209,12 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             }
         }
         let mut out = self.replicate_slice(out, message)?;
-        self.forward(&mut out, self.lanes, self.c, leaves)?;
+        self.forward(
+            &mut out,
+            self.lanes(),
+            self.geometry.transform_log(),
+            leaves,
+        )?;
         Ok(out)
     }
 
@@ -222,9 +222,10 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         let bytes_per_position = lanes * std::mem::size_of::<F>();
         let cache_positions = ((1 << 20) / bytes_per_position).max(1);
         let cache_log = cache_positions.ilog2() as usize;
-        let parallel_log = (self.code_positions / rayon::current_num_threads().next_power_of_two())
-            .max(1)
-            .ilog2() as usize;
+        let parallel_log = (self.code_positions()
+            / rayon::current_num_threads().next_power_of_two())
+        .max(1)
+        .ilog2() as usize;
         let local = remaining.min(cache_log).min(parallel_log);
         // Keep both the cache window and the top passes radix-4 aligned
         // when moving one layer up costs no extra pass over the codeword.
@@ -238,20 +239,25 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         }
     }
 
+    fn check_leaf_width(lanes: usize) -> Result<(), WhirError> {
+        let leaf_bytes = checked_product(WhirPart::Leaves, &[lanes, F::NUM_BYTES])?;
+        if leaf_bytes > 512 {
+            return Err(WhirError::Shape {
+                part: WhirPart::Leaves,
+                expected: 512,
+                actual: leaf_bytes,
+            });
+        }
+        Ok(())
+    }
+
     fn validate_leaves(
         lanes: usize,
         code_positions: usize,
         leaves: Option<&SliceWriter<'_, Digest>>,
     ) -> Result<(), WhirError> {
         if let Some(leaves) = leaves {
-            let leaf_bytes = checked_product(WhirPart::Leaves, &[lanes, F::NUM_BYTES])?;
-            if leaf_bytes > 512 {
-                return Err(WhirError::Shape {
-                    part: WhirPart::Leaves,
-                    expected: 512,
-                    actual: leaf_bytes,
-                });
-            }
+            Self::check_leaf_width(lanes)?;
             if leaves.len() != code_positions {
                 return Err(WhirError::Shape {
                     part: WhirPart::Digests,
@@ -267,24 +273,24 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
     /// using contiguous slice copies along each coset.
     fn replicate_slice(&self, out: Option<Vec<F>>, message: &[F]) -> Result<Vec<F>, WhirError> {
         let _gather = tracing::info_span!("ntt.gather").entered();
-        let message_len = self.message_len;
-        if self.code_len <= F::SERIAL_ELEMENTS {
+        let message_len = self.transform_len();
+        if self.code_len() <= F::SERIAL_ELEMENTS {
             let mut out = match out {
-                Some(mut buf) if buf.capacity() >= self.code_len => {
+                Some(mut buf) if buf.capacity() >= self.code_len() => {
                     buf.clear();
                     buf
                 }
-                _ => try_vec(WhirPart::Leaves, self.code_len)?,
+                _ => try_vec(WhirPart::Leaves, self.code_len())?,
             };
-            for _ in 0..self.code_len / message_len {
+            for _ in 0..self.geometry.cosets() {
                 out.extend_from_slice(message);
             }
             return Ok(out);
         }
-        let chunk = self.lanes.max(4096).min(message_len);
+        let chunk = self.lanes().max(4096).min(message_len);
         par_init_chunks_exact_reuse(
             WhirPart::Leaves,
-            self.code_len,
+            self.code_len(),
             out,
             chunk,
             1,
@@ -297,7 +303,6 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
 
     /// Fills `out`, or a fresh buffer, with every coset's copy of the message,
     /// whose element at `index` is `read(index)`.
-    #[cfg(test)]
     fn replicate(
         &self,
         out: Option<Vec<F>>,
@@ -308,19 +313,19 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         let fresh = out.is_none();
         let mut out = match out {
             Some(out) => out,
-            None => try_vec(WhirPart::Leaves, self.code_len)?,
+            None => try_vec(WhirPart::Leaves, self.code_len())?,
         };
         #[cfg(all(feature = "arch", target_os = "linux", target_arch = "x86_64"))]
         if fresh {
             crate::arch::prefault_capacity(&mut out);
         }
-        let mask = self.message_len - 1;
-        if self.code_len <= F::SERIAL_ELEMENTS {
+        let mask = self.transform_len() - 1;
+        if self.code_len() <= F::SERIAL_ELEMENTS {
             out.clear();
-            out.extend((0..self.code_len).map(|index| read(index & mask)));
+            out.extend((0..self.code_len()).map(|index| read(index & mask)));
         } else {
-            let grain = self.lanes.max(512);
-            (0..self.code_len)
+            let grain = self.lanes().max(512);
+            (0..self.code_len())
                 .into_par_iter()
                 .with_min_len(grain)
                 .map(|index| read(index & mask))
@@ -336,7 +341,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         remaining: usize,
         leaves: Option<&mut SliceWriter<'_, Digest>>,
     ) -> Result<(), WhirError> {
-        Self::validate_leaves(lanes, self.code_positions, leaves.as_deref())?;
+        Self::validate_leaves(lanes, self.code_positions(), leaves.as_deref())?;
         if data.len() <= F::SERIAL_ELEMENTS {
             let window_positions = 1usize << remaining;
             let low_delta = self.table.w_hat(0, 2);
@@ -518,7 +523,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             let bits = if runs > 1 { runs.ilog2() as usize } else { 0 };
             if runs > 1 && runs.is_power_of_two() && bits <= 24 && (base & (4 * runs - 1)) == 0 {
                 #[cfg(feature = "arch")]
-                if let Some(data) = Self::as_f128_mut(data) {
+                if let Some(data) = Self::as_f128_mut(data).filter(|_| self.shifts.is_empty()) {
                     // Ŵ₀(x) = x in the polynomial basis. Only Ŵ₁ needs
                     // precomputed XOR deltas for consecutive radix-4 groups.
                     let prepared = |x| {
@@ -545,8 +550,8 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     step0[k] = self.table.w_hat(0, mask);
                     step1[k] = self.table.w_hat(1, mask);
                 }
-                let mut t1 = self.table.w_hat(1, base as u32);
-                let mut t0 = self.table.w_hat(0, base as u32);
+                let mut t1 = self.twiddle(1, base as u32);
+                let mut t0 = self.twiddle(0, base as u32);
                 for (run, block) in data.chunks_mut(4 * lanes).enumerate() {
                     if run > 0 {
                         let k = run.trailing_zeros() as usize;
@@ -564,8 +569,8 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             } else {
                 for (run, block) in data.chunks_mut(4 * lanes).enumerate() {
                     let group_base = (base + run * 4) as u32;
-                    let t1 = self.table.w_hat(1, group_base);
-                    let t0 = self.table.w_hat(0, group_base);
+                    let t1 = self.twiddle(1, group_base);
+                    let t0 = self.twiddle(0, group_base);
                     let (top, bot) = block.split_at_mut(2 * lanes);
                     Self::butterfly(top, bot, t1);
                     let (a, b) = top.split_at_mut(lanes);
@@ -598,7 +603,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     let mask = ((1u32 << (k + 1)) - 1) << (l + 1);
                     *slot = self.table.w_hat(l, mask);
                 }
-                let mut twiddle = self.table.w_hat(l, base as u32);
+                let mut twiddle = self.twiddle(l, base as u32);
                 for (run, block) in data.chunks_mut(run_positions * lanes).enumerate() {
                     if run > 0 {
                         twiddle += steps[run.trailing_zeros() as usize];
@@ -608,7 +613,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                 }
             } else {
                 for (run, block) in data.chunks_mut(run_positions * lanes).enumerate() {
-                    let twiddle = self.table.w_hat(l, (base + run * run_positions) as u32);
+                    let twiddle = self.twiddle(l, (base + run * run_positions) as u32);
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     Self::butterfly(top, bot, twiddle);
                 }
@@ -671,21 +676,21 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
     /// only the coefficient output and sums the coset blocks. Zero runs are
     /// skipped. The caller scatters query weights into this single buffer.
     pub fn transpose(&self, data: &mut [F]) -> Result<Vec<F>, WhirError> {
-        if self.lanes != 1 {
+        if self.lanes() != 1 {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
                 expected: 1,
-                actual: self.lanes,
+                actual: self.lanes(),
             });
         }
-        if data.len() != self.code_positions {
+        if data.len() != self.code_positions() {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
-                expected: self.code_positions,
+                expected: self.code_positions(),
                 actual: data.len(),
             });
         }
-        let local_layers = self.c.min(12);
+        let local_layers = self.geometry.transform_log().min(12);
         let window_positions = 1usize << local_layers;
         data.par_chunks_mut(window_positions)
             .enumerate()
@@ -701,7 +706,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     }
                 }
             });
-        for l in local_layers..self.c {
+        for l in local_layers..self.geometry.transform_log() {
             let run_positions = 1usize << (l + 1);
             data.par_chunks_mut(run_positions)
                 .enumerate()
@@ -709,7 +714,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     if block.iter().all(Zero::is_zero) {
                         return;
                     }
-                    let twiddle = self.table.w_hat(l, (run * run_positions) as u32);
+                    let twiddle = self.twiddle(l, (run * run_positions) as u32);
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     top.par_chunks_mut(4096)
                         .zip(bot.par_chunks_mut(4096))
@@ -718,13 +723,14 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                         });
                 });
         }
-        let mut out = try_vec(WhirPart::FinalValues, self.message_positions)?;
-        let grain = (4096 / (self.code_positions / self.message_positions)).max(1);
-        (0..self.message_positions)
+        let coefficients = self.geometry.coefficient_positions();
+        let mut out = try_vec(WhirPart::FinalValues, coefficients)?;
+        let grain = (4096 / self.geometry.cosets()).max(1);
+        (0..coefficients)
             .into_par_iter()
             .with_min_len(grain)
             .map(|w| {
-                data.chunks_exact(self.message_positions)
+                data.chunks_exact(self.geometry.transform_span())
                     .map(|block| block[w])
                     .sum()
             })
@@ -740,21 +746,21 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         mut data: Vec<F>,
         positions: &[usize],
     ) -> Result<Vec<F>, WhirError> {
-        if self.lanes != 1 {
+        if self.lanes() != 1 {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
                 expected: 1,
-                actual: self.lanes,
+                actual: self.lanes(),
             });
         }
-        if data.len() != self.code_positions {
+        if data.len() != self.code_positions() {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
-                expected: self.code_positions,
+                expected: self.code_positions(),
                 actual: data.len(),
             });
         }
-        let local_layers = self.c.min(12);
+        let local_layers = self.geometry.transform_log().min(12);
         let window_positions = 1usize << local_layers;
         data.par_chunks_mut(window_positions)
             .enumerate()
@@ -775,7 +781,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     let half = 1usize << l;
                     for &run in &active {
                         let off = run * run_positions;
-                        let twiddle = self.table.w_hat(l, (win_start + off) as u32);
+                        let twiddle = self.twiddle(l, (win_start + off) as u32);
                         let (top, bot) = slice[off..off + run_positions].split_at_mut(half);
                         Self::transpose_butterfly(top, bot, twiddle);
                     }
@@ -785,11 +791,11 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     active.dedup();
                 }
             });
-        if local_layers < self.c {
+        if local_layers < self.geometry.transform_log() {
             let mut active: Vec<usize> =
                 positions.iter().map(|&p| p >> (local_layers + 1)).collect();
             active.dedup();
-            for l in local_layers..self.c {
+            for l in local_layers..self.geometry.transform_log() {
                 let run_positions = 1usize << (l + 1);
                 data.par_chunks_mut(run_positions)
                     .enumerate()
@@ -797,7 +803,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                         if active.binary_search(&run).is_err() {
                             return;
                         }
-                        let twiddle = self.table.w_hat(l, (run * run_positions) as u32);
+                        let twiddle = self.twiddle(l, (run * run_positions) as u32);
                         let (top, bot) = block.split_at_mut(block.len() / 2);
                         top.par_chunks_mut(4096)
                             .zip(bot.par_chunks_mut(4096))
@@ -811,10 +817,10 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                 active.dedup();
             }
         }
-        let m = self.message_positions;
-        if self.code_positions > m {
+        let m = self.geometry.transform_span();
+        if self.code_positions() > m {
             let (head, rest) = data.split_at_mut(m);
-            let grain = (4096 / (self.code_positions / m)).max(1);
+            let grain = (4096 / self.geometry.cosets()).max(1);
             head.par_iter_mut()
                 .enumerate()
                 .with_min_len(grain)
@@ -825,8 +831,8 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     }
                     *dst = sum;
                 });
-            data.truncate(m);
         }
+        data.truncate(self.geometry.coefficient_positions());
         Ok(data)
     }
 
@@ -834,19 +840,39 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         if block.iter().all(Zero::is_zero) {
             return;
         }
-        let twiddle = self.table.w_hat(l, base as u32);
+        let twiddle = self.twiddle(l, base as u32);
         let (top, bot) = block.split_at_mut(block.len() / 2);
         Self::transpose_butterfly(top, bot, twiddle);
     }
 }
 
-impl Encoder<'_, F128> {
+impl<'a> Encoder<'a, F128> {
+    pub(crate) fn for_geometry(
+        table: &'a DomainTable,
+        geometry: EncoderGeometry,
+        suite: HashSuite,
+    ) -> Result<Self, WhirError> {
+        let layers = geometry.transform_log();
+        table.validate_dimensions(layers, geometry.code_log())?;
+        let mut shifts = Vec::new();
+        if !geometry.domain_offset().is_zero() {
+            shifts.resize(layers, F128::zero());
+            sample_coordinates(geometry.domain_offset(), &mut shifts);
+        }
+        Ok(Self {
+            table,
+            suite,
+            geometry,
+            shifts,
+        })
+    }
+
     /// For each transform layer `l < c`, the constants `b_{l,i} = Ŵ_l(2^(l+1+i))`
     /// for `i < d-l-1`. A run whose first position is `r·2^(l+1)` uses the sum
     /// of `b_{l,i}` over the set bits `i` of `r`, which is `Ŵ_l(r·2^(l+1))`.
     pub fn layer_bases(&self) -> Result<Vec<Vec<F128>>, WhirError> {
-        let mut bases = try_vec(WhirPart::Levels, self.c)?;
-        for layer in 0..self.c {
+        let mut bases = try_vec(WhirPart::Levels, self.geometry.transform_log())?;
+        for layer in 0..self.geometry.transform_log() {
             let width = self.code_log() - layer - 1;
             let mut basis = try_vec(WhirPart::Levels, width)?;
             for bit in 0..width {
@@ -880,20 +906,21 @@ impl Encoder<'_, F128> {
         leaves: Option<&mut SliceWriter<'_, Digest>>,
     ) -> Result<Vec<F128>, WhirError> {
         self.check_packed_rows(rows)?;
-        Self::validate_leaves(self.lanes, self.code_positions, leaves.as_deref())?;
-        if self.code_len > F128::SERIAL_ELEMENTS {
-            let local_layers = self.local_layers_for(self.lanes, self.c);
-            let passes: Vec<Range<usize>> = Self::fused_passes(local_layers..self.c).collect();
+        Self::validate_leaves(self.lanes(), self.code_positions(), leaves.as_deref())?;
+        if self.code_len() > F128::SERIAL_ELEMENTS {
+            let local_layers = self.local_layers_for(self.lanes(), self.geometry.transform_log());
+            let passes: Vec<Range<usize>> =
+                Self::fused_passes(local_layers..self.geometry.transform_log()).collect();
             if let Some((first, rest)) = passes.split_first() {
-                if (self.lanes << first.start).is_multiple_of(2) {
-                    let num_cosets = self.code_positions / self.message_positions;
+                if (self.lanes() << first.start).is_multiple_of(2) {
+                    let num_cosets = self.geometry.cosets();
                     let top = tracing::info_span!("ntt.top_layers").entered();
                     let mut out =
                         self.fused_first_pass_from_rows(rows, None, 0, num_cosets, first.clone())?;
                     drop(top);
                     self.finish_split_forward(
                         &mut out,
-                        self.lanes,
+                        self.lanes(),
                         rest.iter().cloned(),
                         local_layers,
                         leaves,
@@ -903,15 +930,20 @@ impl Encoder<'_, F128> {
             }
         }
         let mut out = self.replicate_rows(rows)?;
-        self.forward(&mut out, self.lanes, self.c, leaves)?;
+        self.forward(
+            &mut out,
+            self.lanes(),
+            self.geometry.transform_log(),
+            leaves,
+        )?;
         Ok(out)
     }
 
     fn replicate_rows(&self, rows: &[[u64; 4]]) -> Result<Vec<F128>, WhirError> {
         let _gather = tracing::info_span!("ntt.gather").entered();
-        if self.code_len <= F128::SERIAL_ELEMENTS {
-            let mut out = try_vec(WhirPart::Leaves, self.code_len)?;
-            for _ in 0..self.code_len / self.message_len {
+        if self.code_len() <= F128::SERIAL_ELEMENTS {
+            let mut out = try_vec(WhirPart::Leaves, self.code_len())?;
+            for _ in 0..self.geometry.cosets() {
                 for row in rows {
                     out.push(pack(row[0], row[1]));
                     out.push(pack(row[2], row[3]));
@@ -919,11 +951,11 @@ impl Encoder<'_, F128> {
             }
             return Ok(out);
         }
-        let message_len = self.message_len;
-        let chunk = self.lanes.max(4096).min(message_len);
+        let message_len = self.transform_len();
+        let chunk = self.lanes().max(4096).min(message_len);
         par_init_chunks_exact_reuse(
             WhirPart::Leaves,
-            self.code_len,
+            self.code_len(),
             None,
             chunk,
             1,
@@ -951,27 +983,43 @@ impl Encoder<'_, F128> {
         scratch: Option<Vec<F128>>,
     ) -> Result<Vec<F128>, WhirError> {
         self.check_packed_rows(rows)?;
-        if lanes > self.lanes || start > self.lanes - lanes {
+        if lanes > self.lanes() || start > self.lanes() - lanes {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
-                expected: self.lanes,
+                expected: self.lanes(),
                 actual: start.saturating_add(lanes),
             });
         }
-        let group = Self::new(self.table, self.c, self.code_log(), lanes)?;
+        let group = Self::new(
+            self.table,
+            self.geometry.transform_log(),
+            self.code_log(),
+            lanes,
+        )?;
         let lane_bits = lanes.ilog2();
         let lane_mask = lanes - 1;
         let mut out = group.replicate(scratch, |index| {
             let position = index >> lane_bits;
             let lane = start + (index & lane_mask);
-            Self::packed_symbol(rows, position * self.lanes + lane)
+            Self::packed_symbol(rows, position * self.lanes() + lane)
         })?;
-        group.forward(&mut out, lanes, self.c, None)?;
+        group.forward(&mut out, lanes, self.geometry.transform_log(), None)?;
         Ok(out)
     }
 
     pub(crate) fn check_packed_rows(&self, rows: &[[u64; 4]]) -> Result<(), WhirError> {
-        let words = checked_product(WhirPart::Rows, &[self.message_len, 2])?;
+        if self.message_len() != self.transform_len() {
+            return Err(WhirError::Shape {
+                part: WhirPart::FinalValues,
+                expected: self.transform_len(),
+                actual: self.message_len(),
+            });
+        }
+        self.check_packed_prefix(rows)
+    }
+
+    fn check_packed_prefix(&self, rows: &[[u64; 4]]) -> Result<(), WhirError> {
+        let words = checked_product(WhirPart::Rows, &[self.message_len(), 2])?;
         if words % 4 != 0 || rows.len() != words / 4 {
             return Err(WhirError::Shape {
                 part: WhirPart::Rows,

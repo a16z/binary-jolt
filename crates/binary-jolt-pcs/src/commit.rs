@@ -9,7 +9,7 @@ use crate::backend::{
 use crate::measure::{self, Event, Phase, Spans};
 use crate::{
     merkle::{MerkleBuilder, MerkleTree},
-    ntt::Encoder,
+    ntt::{Encoder, EncoderGeometry},
     sample::row_answers,
 };
 use binary_jolt_transcript::schedule::{
@@ -22,6 +22,7 @@ use binary_jolt_verifier::{
     commitment::{BitsGeometry, StaticGeometry},
     hash_suite::HashSuite,
     whir::{
+        code::DomainTable,
         error::{WhirError, WhirPart},
         join_schedule::Selection,
         merkle::Digest,
@@ -68,13 +69,9 @@ const STREAMING_COMMIT_MIN_CODEWORD_BYTES: usize = 16 << 20;
 const PRUNED_SKIP_LAYERS: usize = 4;
 
 fn should_stream_commit(plan: &CommitPlan) -> bool {
-    let Ok(positions) = power(WhirPart::Leaves, plan.code_log()) else {
-        return false;
-    };
-    positions
-        .checked_mul(plan.lanes())
-        .and_then(|elems| elems.checked_mul(std::mem::size_of::<F128>()))
-        .is_some_and(|bytes| bytes >= STREAMING_COMMIT_MIN_CODEWORD_BYTES)
+    plan.encoding().is_ok_and(|geometry| {
+        geometry.code_len() >= STREAMING_COMMIT_MIN_CODEWORD_BYTES / size_of::<F128>()
+    })
 }
 
 pub(crate) fn pruned_skip_layers(encoder: &Encoder<'_, F128>) -> usize {
@@ -177,6 +174,31 @@ impl StaticProverState {
     pub fn rows(&self) -> &[[u64; 4]] {
         &self.shared.core.rows
     }
+}
+
+/// Logical coefficients in position-major order, with lane varying fastest.
+#[derive(Clone, Copy)]
+pub enum CommitMessage<'a> {
+    /// Each row supplies two consecutive coefficients, low word first.
+    Packed(&'a [[u64; 4]]),
+    Native(&'a [F128]),
+}
+
+/// Commits one host oracle, without transcript operations or opening state.
+/// `extras` follows the logical prefix in the same position-major order and
+/// includes any caller-defined gaps. Only the transform tail is implicit.
+/// The ordinary leaf hash accepts up to 512 bytes (32 lanes) per position.
+/// Use [`CommitPlan::encoding`] and the plan's suite with empty extras to
+/// reproduce a clear commitment.
+pub fn commit_with_extras(
+    geometry: EncoderGeometry,
+    suite: HashSuite,
+    message: CommitMessage<'_>,
+    extras: &[F128],
+) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    let table = DomainTable::new(geometry.transform_log(), geometry.code_log())?;
+    let encoder = Encoder::for_geometry(&table, geometry, suite)?;
+    encode_on_host(&encoder, message, extras, &mut |_| {})
 }
 
 /// The transcript must bind the geometry before this call.
@@ -408,7 +430,8 @@ pub fn commit_static_with_suite<T: FieldTranscript<F128>>(
                 let tree = encode_tree_only_on_host(&encoder, rows, skip, &mut |_| {})?;
                 Ok((*tree.root(), (None, tree)))
             } else {
-                let (codeword, tree) = encode_on_host(&encoder, rows, &mut |_| {})?;
+                let (codeword, tree) =
+                    encode_on_host(&encoder, CommitMessage::Packed(rows), &[], &mut |_| {})?;
                 Ok((*tree.root(), (Some(codeword), tree)))
             }
         },
@@ -567,7 +590,8 @@ impl<O: FnMut(Event)> CommitCommands for HostBackend<'_, O> {
     ) -> Result<HostOracle, PcsExecutionError<Infallible>> {
         let (codeword, tree) = encode_on_host(
             &request.encoder()?,
-            request.rows()?,
+            CommitMessage::Packed(request.rows()?),
+            &[],
             &mut *self.observer.borrow_mut(),
         )?;
         Ok(HostOracle::new(codeword, tree.into_nodes()))
@@ -576,13 +600,12 @@ impl<O: FnMut(Event)> CommitCommands for HostBackend<'_, O> {
 
 fn encode_on_host(
     encoder: &Encoder<'_, F128>,
-    rows: &[[u64; 4]],
+    message: CommitMessage<'_>,
+    extras: &[F128],
     observer: &mut impl FnMut(Event),
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
     let (codeword, builder) = measure::run(observer, Phase::LevelZeroEncode, || {
-        let mut builder = MerkleBuilder::new(encoder.code_positions())?;
-        let codeword = encoder.encode_rows_with_tree(rows, &mut builder)?;
-        Ok::<_, WhirError>((codeword, builder))
+        encoder.encode_with_tree(message, extras)
     })?;
     let tree = measure::run(observer, Phase::LevelZeroTree, || {
         builder.finish(encoder.hash_suite())
