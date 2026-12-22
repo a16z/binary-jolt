@@ -1,21 +1,25 @@
 import BinaryJoltQed.Piop.Keccak.Defs.Opening
 import BinaryJoltQed.Piop.Keccak.Link.Split
+import BinaryJoltQed.Spec.Full.Defs.Header
+import BinaryJoltQed.Spec.Full.Proofs.Registration
 
 /-!
 # The Keccak RAM endpoints from the partition geometry and the GKR claims
 
 `ramEndpointsAt` takes the record tables, the GKR points and the partition shape as separate
 arguments. They need not match: a corner of local exponent 0 could get a table of two records.
-Rust derives each table's record exponent from the partition's capacity. This module builds the
-endpoints that way. The tables come from the occupied partitions, with each corner's exponent as
-the record exponent. The points come from the openings of one successful GKR tail, run on the
-native statement of the same output messages. The targets come from the split values that pass
-Rust's boundary split check (`Split.lean`).
+Rust reads each partition's capacity from its record entry in the header. The table spans that
+capacity, padding included, and its record exponent is derived from it. A Keccak entry carries no
+live count, so the gathers read no shorter prefix. This module builds the endpoints that way. The
+tables come from the occupied partitions and their header capacities. The points come from the
+openings of one successful GKR tail, run on the native statement of the same output messages. The
+targets come from the split values that pass Rust's boundary split check (`Split.lean`).
 
 ## Main definitions
 
-* `CornerRecords`: the admitted capacities and records of each occupied partition.
-* `CornerRecords.tables`: the record tables, with the partitions' exponents.
+* `cornerType`, `cornerCapacity`: the header record type and admitted capacity of a corner.
+* `CornerRecords`: the records of each occupied partition, over the header's capacities.
+* `CornerRecords.tables`: the record tables, each as long as its corner's capacity.
 * `NativeTail`: a successful GKR tail on the native statement.
 * `checkedOpenings`: the RAM openings at the GKR claims and the checked split.
 * `checkedEndpoints`: the RAM endpoints from the geometry and the native tail.
@@ -23,8 +27,9 @@ Rust's boundary split check (`Split.lean`).
 ## Main statements
 
 * `CornerRecords.capacity_le`: a capacity fits the cube of its exponent.
-* `CornerRecords.tables_logRecords`, `CornerRecords.tables_pointer`,
-  `CornerRecords.tables_live_le`: the tables fit the corners and point at the records' cycles.
+* `CornerRecords.tables_logRecords`, `CornerRecords.tables_live`, `CornerRecords.tables_pointer`,
+  `CornerRecords.tables_live_le`: the tables fit the corners, span their capacities and point at
+  the records' cycles.
 * `checkedEndpoints_eq`: the checked endpoints are `ramEndpoints` at the claims' points.
 -/
 
@@ -35,62 +40,91 @@ namespace BinaryJoltQed.Piop.Keccak.Link
 open Ledger.Full (KeccakShape)
 open Verifier.Transcript (F128)
 open VirtualOperands (RecordTable)
+open BinaryJoltQed.Full.Epoch1 (RecordEntries RecordType)
 
-/-- **The admitted records of each occupied partition.** Corner `c` has an admitted capacity
-`capacity c` and `live c` records read by the gathers, each a Keccak port record.
+/-- **The header record type of corner `c`**: the Keccak type of the corner's partition.
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:12`, `RecordType` -/
+def cornerType (keccak : KeccakShape) (c : Fin keccak.partitions.length) : RecordType :=
+  .keccak (cornerPartition keccak c == .sponge)
 
-How to read it: Rust derives the local exponent from the capacity. It is the bit width of
-`capacity - 1`, which is `Nat.size`. The table spans the whole capacity, padding included.
+/-- **The admitted capacity of corner `c`**: the capacity of its partition's record entry in the
+header `entries`. It is zero when the header has no such entry.
 
-Why each premise: `capacity_pos` holds because Rust rejects an empty partition.
-`cornerLog_eq` is Rust's exponent rule. `live_le` holds because the prover pads its calls to the
-capacity and rejects more calls than that.
+Rust reads the same number from the header. It becomes the port shape's capacity, then the
+partition geometry's capacity, which fixes the table length and the record exponent.
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:83`,
+`RetainedInput::capacity`;
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:16`, `build_keccak`;
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:93`, `LinkGeometry::routing` -/
+def cornerCapacity (keccak : KeccakShape) (entries : RecordEntries)
+    (c : Fin keccak.partitions.length) : ℕ :=
+  entries.capacityOf (cornerType keccak c)
+
+/-- **The records of each occupied partition, over the header's capacities.** Corner `c` reads
+`records c n` at each rank `n` below its admitted capacity `cornerCapacity keccak entries c`.
+
+How to read it: the records are the prover's records in cycle order, padded with the dead record
+up to the capacity. Every rank below the capacity is read. A Keccak entry has no live count, so
+there is no shorter prefix. The capacity comes from the header, not from the exponent: capacities
+three and four share exponent two.
+
+Why each premise: `capacity_pos` holds because the header admits only positive capacities, so
+each occupied partition has an entry. `cornerLog_eq` is Rust's exponent rule, the bit width of
+`capacity - 1`, which is `clog2`.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:537`, `Routing::partition`;
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`,
-`KeccakPortShape::records` -/
-structure CornerRecords (keccak : KeccakShape) where
-  /-- The admitted record capacity of each corner. -/
-  capacity : Fin keccak.partitions.length → ℕ
-  /-- Every occupied partition has room for a record. -/
-  capacity_pos : ∀ c, 0 < capacity c
+`KeccakPortShape::records`;
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:103`, `RecordType::has_count` -/
+structure CornerRecords (keccak : KeccakShape) (entries : RecordEntries) where
+  /-- Every occupied partition has a record entry of positive capacity. -/
+  capacity_pos : ∀ c, 0 < cornerCapacity keccak entries c
   /-- Each corner's local exponent is the bit width of its capacity minus one. -/
-  cornerLog_eq : ∀ c, cornerLog keccak c = (capacity c - 1).size
-  /-- The record count of each corner that the gathers read. -/
-  live : Fin keccak.partitions.length → ℕ
-  /-- The records of each corner. -/
+  cornerLog_eq : ∀ c,
+    cornerLog keccak c = BinaryJoltQed.Full.clog2 (cornerCapacity keccak entries c)
+  /-- The records of each corner, by rank. -/
   records : Fin keccak.partitions.length → ℕ → Ports.KeccakPortRecord
-  /-- Each corner's records fit its capacity. -/
-  live_le : ∀ c, live c ≤ capacity c
+
+section Tables
+
+variable {keccak : KeccakShape} {entries : RecordEntries}
 
 /-- **A capacity fits its exponent's cube**: `capacity ≤ 2 ^ cornerLog`. -/
-theorem CornerRecords.capacity_le {keccak : KeccakShape} (g : CornerRecords keccak)
-    (c : Fin keccak.partitions.length) : g.capacity c ≤ 2 ^ cornerLog keccak c := by
+theorem CornerRecords.capacity_le (g : CornerRecords keccak entries)
+    (c : Fin keccak.partitions.length) :
+    cornerCapacity keccak entries c ≤ 2 ^ cornerLog keccak c := by
   rw [g.cornerLog_eq c]
-  have := Nat.lt_size_self (g.capacity c - 1)
-  have := g.capacity_pos c
-  omega
+  exact BinaryJoltQed.Full.le_two_pow_clog2 _
 
 /-- **The record tables of the corners.** Corner `c`'s table has the partition's local exponent
-as its record exponent, its live count, and each record's own cycle as its pointer.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:501`, `Routing::new` -/
-def CornerRecords.tables {keccak : KeccakShape} (g : CornerRecords keccak)
-    (c : Fin keccak.partitions.length) : RecordTable :=
-  ⟨cornerLog keccak c, g.live c, fun n => (g.records c n).cycle⟩
+as its record exponent, the admitted capacity as its length, and each record's own cycle as its
+pointer. Rust's table length is the partition geometry's `capacity`.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:501`, `Routing::new`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537`, `Routing::partition` -/
+def CornerRecords.tables (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length) :
+    RecordTable :=
+  ⟨cornerLog keccak c, cornerCapacity keccak entries c, fun n => (g.records c n).cycle⟩
 
 /-- Corner `c`'s table has the corner's exponent. -/
-theorem CornerRecords.tables_logRecords {keccak : KeccakShape} (g : CornerRecords keccak)
+theorem CornerRecords.tables_logRecords (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) : (g.tables c).logRecords = cornerLog keccak c :=
   rfl
 
+/-- Corner `c`'s table spans the corner's admitted capacity. -/
+theorem CornerRecords.tables_live (g : CornerRecords keccak entries)
+    (c : Fin keccak.partitions.length) : (g.tables c).live = cornerCapacity keccak entries c :=
+  rfl
+
 /-- Each pointer of corner `c`'s table is the cycle of that record. -/
-theorem CornerRecords.tables_pointer {keccak : KeccakShape} (g : CornerRecords keccak)
+theorem CornerRecords.tables_pointer (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (n : ℕ) : (g.tables c).pointer n = (g.records c n).cycle :=
   rfl
 
-/-- **Corner `c`'s live records fit its table**, from `live ≤ capacity ≤ 2 ^ cornerLog`. -/
-theorem CornerRecords.tables_live_le {keccak : KeccakShape} (g : CornerRecords keccak)
+/-- **Corner `c`'s records fit its table**, from `capacity ≤ 2 ^ cornerLog`. -/
+theorem CornerRecords.tables_live_le (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) : (g.tables c).live ≤ 2 ^ (g.tables c).logRecords :=
-  (g.live_le c).trans (g.capacity_le c)
+  g.capacity_le c
+
+end Tables
 
 /-- **The RAM openings at the GKR claims.** The middle and input points come from the claims'
 boundary openings, the output points from the output opening. The targets and the short flags
@@ -143,7 +177,8 @@ and the short flags come from the split values that passed Rust's check.
 A checked split exists only with a middle opening, as in Rust: depth 12 always has two segments.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:362`, `Routing::finish` -/
 def checkedEndpoints (keccak : KeccakShape) {params : Piop.Keccak.Params F128}
-    (records : CornerRecords keccak) (run : NativeTail keccak params)
+    {entries : RecordEntries} (records : CornerRecords keccak entries)
+    (run : NativeTail keccak params)
     (split : CheckedSplit keccak run.claims) : List Endpoint :=
   ramEndpoints keccak records.tables run.low run.outputs (checkedOpenings keccak run.claims split)
 
@@ -151,7 +186,8 @@ def checkedEndpoints (keccak : KeccakShape) {params : Piop.Keccak.Params F128}
 openings. So every statement about `ramEndpoints` holds for them, with tables that fit the
 partitions. -/
 theorem checkedEndpoints_eq (keccak : KeccakShape) {params : Piop.Keccak.Params F128}
-    (records : CornerRecords keccak) (run : NativeTail keccak params)
+    {entries : RecordEntries} (records : CornerRecords keccak entries)
+    (run : NativeTail keccak params)
     (split : CheckedSplit keccak run.claims) :
     checkedEndpoints keccak records run split =
       ramEndpoints keccak records.tables run.low run.outputs

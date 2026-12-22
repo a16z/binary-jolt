@@ -11,7 +11,8 @@ sponge partition, has no access at the missing port, and the honest source holds
 
 ## Main definitions
 
-* `LaneOf`: a port and lane of a partition that every flavour of the partition reads in full.
+* `LaneOf`: a lane below the written port's width, which each flavour that has the port reads.
+  A flavour without the port, as `KECCAKF` without the message port, contributes zero there.
 * `WeightShaped`: a weight sits on one corner's table at the offset of such a lane.
 
 ## Main statements
