@@ -1330,6 +1330,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Memory/Bytecode/Proofs/Refinement.lean`](BinaryJoltQed/Piop/Memory/Bytecode/Proofs/Refinement.lean) | Proofs of agreement between the executable bytecode stage and the protocol | hand-written |
 | [`Piop/Memory/Bytecode/Proofs/Soundness.lean`](BinaryJoltQed/Piop/Memory/Bytecode/Proofs/Soundness.lean) | Proofs of completeness and soundness of the bytecode read-address batch | hand-written |
 | [`Piop/Memory/Bytecode/Statements.lean`](BinaryJoltQed/Piop/Memory/Bytecode/Statements.lean) | Statements about the bytecode read-address batch | hand-written |
+| [`Piop/Memory/Fold/Defs.lean`](BinaryJoltQed/Piop/Memory/Fold/Defs.lean) | The fold of 256 column values into 128 partials | hand-written |
+| [`Piop/Memory/Fold/Proofs.lean`](BinaryJoltQed/Piop/Memory/Fold/Proofs.lean) | The soundness bound of the column fold | hand-written |
 | [`Piop/Memory/Image/Defs/Admitted.lean`](BinaryJoltQed/Piop/Memory/Image/Defs/Admitted.lean) | Admitted shapes of the image batch | hand-written |
 | [`Piop/Memory/Image/Defs/Protocol.lean`](BinaryJoltQed/Piop/Memory/Image/Defs/Protocol.lean) | The image batch as a protocol | hand-written |
 | [`Piop/Memory/Image/Proofs/Batch.lean`](BinaryJoltQed/Piop/Memory/Image/Proofs/Batch.lean) | The image batch and the claim it returns | hand-written |
@@ -1393,6 +1395,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Memory/Value/Defs/Bridge.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Bridge.lean) | The executable verifier's data as protocol data | hand-written |
 | [`Piop/Memory/Value/Defs/Epoch1.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Epoch1.lean) | The epoch-1 port writes of the value evaluation | hand-written |
 | [`Piop/Memory/Value/Defs/Genesis.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Genesis.lean) | The genesis term of the value evaluation | hand-written |
+| [`Piop/Memory/Value/Defs/GenesisRecord.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/GenesisRecord.lean) | The value evaluation with a general genesis term | hand-written |
 | [`Piop/Memory/Value/Defs/Languages.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Languages.lean) | Input and output languages of the value evaluation | hand-written |
 | [`Piop/Memory/Value/Defs/Pair.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Pair.lean) | The value evaluation with register pair writes | hand-written |
 | [`Piop/Memory/Value/Defs/Protocol.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Protocol.lean) | The value evaluation as a protocol | hand-written |
@@ -1401,6 +1404,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Memory/Value/Defs/Summand.lean`](BinaryJoltQed/Piop/Memory/Value/Defs/Summand.lean) | The summands of the value evaluation | hand-written |
 | [`Piop/Memory/Value/Proofs/Epoch1.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Epoch1.lean) | The epoch-1 value tables from committed records | hand-written |
 | [`Piop/Memory/Value/Proofs/Genesis.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Genesis.lean) | The genesis term is the evaluation of the starting RAM | hand-written |
+| [`Piop/Memory/Value/Proofs/GenesisRecord.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/GenesisRecord.lean) | Security of the value evaluation with a general genesis term | hand-written |
 | [`Piop/Memory/Value/Proofs/Pair.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Pair.lean) | Proofs of completeness and soundness of the value evaluation with pair writes | hand-written |
 | [`Piop/Memory/Value/Proofs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/ProtocolSpec.lean) | Proof of the error bound of the value evaluation | hand-written |
 | [`Piop/Memory/Value/Proofs/Record.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Record.lean) | Proofs about the value evaluation on interface records | hand-written |

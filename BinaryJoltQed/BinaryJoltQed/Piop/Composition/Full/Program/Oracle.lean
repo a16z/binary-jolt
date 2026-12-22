@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Field
+import BinaryJoltQed.Piop.Memory.Fold.Defs
 import BinaryJoltQed.Piop.ScaleClaim
 import BinaryJoltQed.Spec.Full.Epoch1.ProgramIndex
 
@@ -21,7 +22,7 @@ coordinate and compares them with the partials of the claims.
 ## Main definitions
 
 * `Face`, `StaticShape`, `CommittedTable`: the two faces and the table's bits.
-* `columnValue`, `columnPartial`: a column at a row point and the partial of two columns.
+* `columnValue`: a column at a row point. The 128 partials are `Memory.Fold.columnPartials`.
 * `ColumnQuery`, `programSlot`: the oracle interface of the table.
 * `ColumnClaim`, `columnQuery`, `columnClaimLanguage`: the column query and its input claims.
 -/
@@ -82,20 +83,6 @@ def columnValue {shape : StaticShape} (table : CommittedTable shape) (face : Fac
     (rowPoint : Fin (shape.rowBits face) → F128) (column : Fin 256) : F128 :=
   EvalContext.mleAt rowPoint fun k => Protocol.Tables.ofBool (table face k column)
 
-/-- Column `b` of the low half of the 256 columns. -/
-def lowColumn (b : Fin 128) : Fin 256 := ⟨b.val, by omega⟩
-
-/-- Column `b + 128`, of the high half of the 256 columns. -/
-def highColumn (b : Fin 128) : Fin 256 := ⟨b.val + 128, by omega⟩
-
-/-- **The partial of index `b`.** It combines columns $b$ and $b + 128$ of `columns` at the last
-column coordinate $\rho_7$, called `last`: $v_b + \rho_7 (v_b + v_{b+128})$. In characteristic two
-this is $(1 - \rho_7) v_b + \rho_7 v_{b+128}$, the extension in the top column bit. The opening of
-the static table proves these 128 values.
-`crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims` -/
-def columnPartial (columns : Fin 256 → F128) (last : F128) (b : Fin 128) : F128 :=
-  columns (lowColumn b) + last * (columns (lowColumn b) + columns (highColumn b))
-
 /-! ### The oracle -/
 
 /-- A query to the committed table: a face, a row point of that face, the last column coordinate
@@ -122,7 +109,8 @@ def programSlot (shape : StaticShape) : Choreo.OracleSlot where
     { Query := ColumnQuery shape
       spec := ColumnQuery shape →ₒ F128
       answer table query :=
-        columnPartial (columnValue table query.face query.rowPoint) query.last query.index }
+        Memory.Fold.columnPartials (columnValue table query.face query.rowPoint) query.last
+          query.index }
 
 /-! ### The column query -/
 
@@ -160,7 +148,7 @@ def columnQuery (shape : StaticShape) (face : Face) :
     verifier queries answers b : F128 := table ⟨face, claim.rowPoint, columnPoint 7, b⟩
       for b < 128
     verifier checks "column partials" :
-      ∀ b, answers b = columnPartial claim.columns (columnPoint 7) b
+      ∀ b, answers b = Memory.Fold.columnPartials claim.columns (columnPoint 7) b
     output (), oracles table
 
 /-- **The true column claims.** Each claimed column value equals the column of the table at the

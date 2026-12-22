@@ -2,6 +2,7 @@ import BinaryJoltQed.Exec.Committed
 import BinaryJoltQed.Piop.Field
 import BinaryJoltQed.Piop.Memory.Advice.Defs.Admitted
 import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Host.Composition
+import BinaryJoltQed.Piop.Memory.Fold.Proofs
 import BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 
 /-!
@@ -159,7 +160,7 @@ private def reportColumns (statement : InputStatement config R) (e : F128) :
       c = terminalValue config statement.aRam statement.p (wordPoint u) values
     verifier sends challenge columnPoint : Fin 8 → F128
     output ⟨statement, e, columnPoint, rowPart (wordPoint u),
-      partialsOf values (columnPoint 7)⟩, oracles table
+      Fold.columnPartials values (columnPoint 7)⟩, oracles table
 
 /-- Everything after the evaluation message: the Sum-check rounds from the claim $e$, then the
 last stage. -/
@@ -188,71 +189,6 @@ private theorem sumcheck_data (aRam : Fin config.logKRam → F128) (p : Fin 6 �
   rw [Summand.eval_sumcheckWith, Summand.eval_sumcheck_data]
   exact fixOracles_data config aRam p _ d
 
-/-! ## The column draw -/
-
-/-- A fixed coordinate of a uniform vector is uniform. -/
-private theorem marginal {n : ℕ} (j : Fin n) (event : F128 → Prop) :
-    Pr{let point ← $ᵗ (Fin n → F128)}[event (point j)] = Pr{let b ← $ᵗ F128}[event b] := by
-  let swap : ((Fin n → F128) × F128) ≃ (F128 × (Fin n → F128)) :=
-    { toFun := fun x => (x.1 j, fun k => if k = j then x.2 else x.1 k)
-      invFun := fun y => ((fun k => if k = j then y.1 else y.2 k), y.2 j)
-      left_inv := by
-        intro x
-        refine Prod.ext (funext fun k => ?_) ?_
-        · by_cases h : k = j <;> simp [h]
-        · simp
-      right_inv := by
-        intro y
-        refine Prod.ext ?_ (funext fun k => ?_)
-        · simp
-        · by_cases h : k = j <;> simp [h] }
-  rw [← SampleableType.prEvent_uniformSample_fst (β := F128)
-    (fun x : Fin n → F128 => event (x j))]
-  exact (SampleableType.prEvent_uniformSample_equiv swap (fun x => event x.1)).trans
-    (SampleableType.prEvent_uniformSample_fst event)
-
-/-- Different column values give the same partials for at most one last column coordinate.
-Partial $i$ differs by $a + h(a + b)$, where $a$ and $b$ are the differences of values $i$ and
-$128 + i$. If $a + b \neq 0$ it vanishes only at $h = -a/(a + b)$. Otherwise $a = b$, and both
-are nonzero at an index where the values differ. -/
-private theorem partials_root (values truth : Fin 256 → F128) (hne : values ≠ truth) :
-    ∃ root : F128, ∀ h, partialsOf values h = partialsOf truth h → h = root := by
-  obtain ⟨c, hc⟩ := Function.ne_iff.mp hne
-  obtain ⟨i, hi⟩ : ∃ i : Fin 128, values (Fin.castAdd 128 i) ≠ truth (Fin.castAdd 128 i) ∨
-      values (Fin.natAdd 128 i) ≠ truth (Fin.natAdd 128 i) :=
-    Fin.addCases (motive := fun c : Fin (128 + 128) => values c ≠ truth c →
-        ∃ i : Fin 128, values (Fin.castAdd 128 i) ≠ truth (Fin.castAdd 128 i) ∨
-          values (Fin.natAdd 128 i) ≠ truth (Fin.natAdd 128 i))
-      (fun i h => ⟨i, .inl h⟩) (fun i h => ⟨i, .inr h⟩) c hc
-  set a := values (Fin.castAdd 128 i) - truth (Fin.castAdd 128 i) with ha
-  set b := values (Fin.natAdd 128 i) - truth (Fin.natAdd 128 i) with hb
-  have hdiff : ∀ h, partialsOf values h i - partialsOf truth h i = a + h * (a + b) := by
-    intro h
-    simp only [partialsOf, ha, hb]
-    ring
-  by_cases hab : a + b = 0
-  · refine ⟨0, fun h heq => ?_⟩
-    have hzero := hdiff h
-    rw [heq, sub_self, hab, mul_zero, add_zero] at hzero
-    have hbzero : b = 0 := by linear_combination hab + hzero
-    exact (hi.elim (fun hv => hv (sub_eq_zero.mp hzero.symm)) fun hv =>
-      hv (sub_eq_zero.mp hbzero)).elim
-  · refine ⟨-a / (a + b), fun h heq => ?_⟩
-    have hzero := hdiff h
-    rw [heq, sub_self] at hzero
-    rw [eq_div_iff hab]
-    linear_combination -1 * hzero
-
-/-- A uniform column point makes different column values fold to the same partials with
-probability at most $1/q$. -/
-private theorem partials_agree_le (values truth : Fin 256 → F128) (hne : values ≠ truth) :
-    Pr{let point ← $ᵗ (Fin 8 → F128)}[partialsOf values (point 7) = partialsOf truth (point 7)]
-      ≤ (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  rw [marginal 7 (fun h => partialsOf values h = partialsOf truth h)]
-  obtain ⟨root, hroot⟩ := partials_root values truth hne
-  exact (prEvent_mono _ _ (fun t => t = root) fun t ht => hroot t ht).trans
-    (SampleableType.prEvent_uniformSample_eq_singleton root).le
-
 /-! ## Soundness of the stages -/
 
 /-- **The last stage is sound.** From a false last Sum-check claim, the output holds with
@@ -278,7 +214,8 @@ private theorem report_sound (statement : InputStatement config R) (e : F128)
   let terminal := terminalValue config statement.aRam statement.p (wordPoint u)
   refine RBRSoundnessTree.toRbrSoundnessUsing _ _ _ _ _ fun _ hFalse =>
     .messageKeep fun values => .oracleChallenge (fun point : Fin 8 → F128 =>
-      c = terminal values ∧ partialsOf values (point 7) = partialsOf truth (point 7))
+      c = terminal values ∧
+        Fold.columnPartials values (point 7) = Fold.columnPartials truth (point 7))
       (fun _ => ?_) fun point => .done fun hNot hAccept => hNot
         ⟨of_decide_eq_true (hAccept.1 ⟨"advice terminal", _⟩ (List.mem_cons_self ..)),
           hAccept.2.2⟩
@@ -286,7 +223,8 @@ private theorem report_sound (statement : InputStatement config R) (e : F128)
     hFalse ⟨(adviceSummand_terminal_iff config _ _ c u d).mpr h, hcarried⟩
   by_cases hTerminal : c = terminal values
   · have hne : values ≠ truth := fun h => hWrong (h ▸ hTerminal)
-    exact (prEvent_mono _ _ _ fun _ h => h.2).trans (partials_agree_le values truth hne)
+    exact (prEvent_mono _ _ _ fun _ h => h.2).trans
+      (Fold.columnPartials_agree_le values truth hne)
   · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => hTerminal h.1).trans_le bot_le
 
 /-- **The stages after the evaluation are sound.** If the record does not hold with $e$, or $e$

@@ -67,6 +67,7 @@ private theorem pair_input_iff :
     (input, witness) ∈ pairInputLanguage config high ↔
       pairRegisterError config high input witness = 0 ∧ ramError config input witness = 0 := by
   simp only [pairInputLanguage, Set.mem_ofPred_eq, PairRegisterIdentity, RamValueIdentity,
+    RamValueIdentityWith, RamFinalIdentityWith,
     RamFinalIdentity, pairRegisterError, funext_iff, Fin.forall_fin_two, ramError,
     Matrix.cons_val_zero, Matrix.cons_val_one, Pi.zero_apply, sub_eq_zero]
   exact and_congr eq_comm (and_congr eq_comm eq_comm)

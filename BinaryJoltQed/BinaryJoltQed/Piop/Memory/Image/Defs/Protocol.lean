@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Hosted.Defs.Protocol
+import BinaryJoltQed.Piop.Memory.Fold.Defs
 import BinaryJoltQed.Protocol.Tables.Succinct
 
 /-!
@@ -359,21 +360,15 @@ def imageHonestOutput {O : OracleBundle} {shape : ImageShape} (view : ImageView 
     Set (ImageOutput shape × O.Data) :=
   {output | output.1.columns = imageColumnValues view output.2 output.1.rowPoint}
 
-/-- **Partial claim `slice`** of the static opening: $C_b + \rho_7 (C_b + C_{b+128})$ for
-$b < 128$, with $\rho_7$ the last coordinate of the column point.
-`crates/binary-jolt-verifier/src/whir/bridge.rs:12` (`slice_claims`) -/
-def columnPartial (columns : Fin 256 → F128) (columnPoint : Fin 8 → F128) (slice : Fin 128) :
-    F128 :=
-  columns ⟨slice.val, by omega⟩ +
-    columnPoint 7 * (columns ⟨slice.val, by omega⟩ + columns ⟨slice.val + 128, by omega⟩)
-
 /-- **The checked output claims**: the 128 partial claims of the reported column values equal
-those of the true column values. The static opening proves exactly these.
+those of the true column values. The fold uses the last coordinate $\rho_7$ of the column point
+(`Fold.columnPartials`). The static opening proves exactly these partials.
 `crates/binary-jolt-verifier/src/whir/bridge.rs:12` (`slice_claims`) -/
 def imagePartialOutput {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Set (ImageOutput shape × O.Data) :=
-  {output | ∀ slice, columnPartial output.1.columns output.1.columnPoint slice =
-    columnPartial (imageColumnValues view output.2 output.1.rowPoint) output.1.columnPoint slice}
+  {output | Fold.columnPartials output.1.columns (output.1.columnPoint 7) =
+    Fold.columnPartials (imageColumnValues view output.2 output.1.rowPoint)
+      (output.1.columnPoint 7)}
 
 /-- **The round-by-round soundness error of each challenge**, for $q = |\mathbb{F}_{2^{128}}|$:
 * the error of the host batch (`Hosted.hostRbrError`): $1/q$ for the batching coefficient and

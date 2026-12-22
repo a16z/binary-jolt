@@ -74,7 +74,7 @@ This is `Advice.truePartials` read on a table of bits.
 `crates/binary-jolt-verifier/src/advice/reduction.rs:218` (`finish`) -/
 def adviceAnswer (advice : AdviceShape) (table : AdviceBits advice) (query : AdviceQuery advice) :
     F128 :=
-  Memory.Advice.partialsOf
+  Memory.Fold.columnPartials
     (fun column => EvalContext.mleAt query.rowPoint fun row => ofBool (table row column))
     query.last query.index
 

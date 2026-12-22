@@ -1,5 +1,6 @@
 import ArkLib.ProofSystem.Spartan.SecondSumcheck
 import BinaryJoltQed.Piop.Memory.Bytecode.Defs.ProtocolSpec
+import BinaryJoltQed.Piop.Memory.Fold.Defs
 import BinaryJoltQed.Protocol.Catalogue.Semantics
 
 /-!
@@ -31,8 +32,8 @@ substitution sound.
 * `fullMask`, `tailMask`, `wordLift`, `adviceEvalAt`: the tables of the summand and the true
   advice evaluation.
 * `adviceSummand`: the summand $g$ as an ArkLib Sum-check summand of degree two.
-* `laneSum`, `terminalValue`, `columnAt`, `partialsOf`: the verifier's terminal value, the true
-  column values and the folded partials.
+* `laneSum`, `terminalValue`, `columnAt`: the verifier's terminal value and the true column
+  values. The fold into partials is `Fold.columnPartials`, shared with the image batch.
 * `adviceProtocolSpec`, `adviceRoundError`: the messages and challenges, and the error of each
   challenge. `adviceProtocolSpecParts` is the same specification in the form that splits, and
   `adviceUniformChallenges` draws every challenge uniformly.
@@ -300,13 +301,6 @@ def columnAt (data : config.Oracle.Data) (row : Fin config.region.logRows → F1
     F128 :=
   mleAt row fun k => config.table data k c
 
-/-- **The 128 partials** of 256 column values $v$ at the last column coordinate $h$: partial $i$ is
-$v_i + h (v_i + v_{128+i})$, the extension in the top column bit. Over
-$\mathbb{F}_{2^{128}}$ this is $(1 + h) v_i + h v_{128+i}$.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
-def partialsOf (values : Fin 256 → F128) (h : F128) : Fin 128 → F128 :=
-  fun i => values (Fin.castAdd 128 i) + h * (values (Fin.castAdd 128 i) + values (Fin.natAdd 128 i))
-
 /-! ## Messages, challenges and errors -/
 
 /-- The prover's first message, the advice evaluation $e$: one field element. -/
@@ -409,7 +403,7 @@ structure OutputStatement (R : Type) where
 3. The prover sends the 256 column values $v$ at the row part of $u$ (`columnAt`).
 4. The verifier checks $c$ = `terminalValue` at $u$ and $v$.
 5. The verifier draws the column point and folds $v$ into 128 partials with its last coordinate
-   (`partialsOf`).
+   (`Fold.columnPartials`).
 
 The output is the input, $e$, the column point, the row point and the partials, with the
 committed data unchanged.
@@ -429,7 +423,7 @@ def «protocol» (R : Type) :
       c = terminalValue config statement.aRam statement.p (wordPoint u) values
     verifier sends challenge columnPoint : Fin 8 → F128
     output ⟨statement, evaluation, columnPoint, rowPart (wordPoint u),
-      partialsOf values (columnPoint 7)⟩, oracles table
+      Fold.columnPartials values (columnPoint 7)⟩, oracles table
 
 /-! ## The languages -/
 
@@ -442,10 +436,10 @@ def inputLanguage {R : Type} (carried : R → F128 → config.Oracle.Data → Pr
   {input | carried input.1.record (adviceEvalAt config input.1.aRam input.1.p input.2) input.2}
 
 /-- **The true partials** of the committed table at the row point and the last column
-coordinate $h$: `partialsOf` of the true column values (`columnAt`). -/
+coordinate $h$: `Fold.columnPartials` of the true column values (`columnAt`). -/
 def truePartials (data : config.Oracle.Data) (row : Fin config.region.logRows → F128) (h : F128) :
     Fin 128 → F128 :=
-  partialsOf (columnAt config data row) h
+  Fold.columnPartials (columnAt config data row) h
 
 /-- **The claims after the batch.** The record holds when read with the prover's evaluation
 $e$, and the partials are the true partials of the committed table at the row point and the

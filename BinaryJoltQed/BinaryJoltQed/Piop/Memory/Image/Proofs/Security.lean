@@ -1,7 +1,6 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Hosted.Proofs.Statements
+import BinaryJoltQed.Piop.Memory.Fold.Proofs
 import BinaryJoltQed.Piop.Memory.Image.Defs.Protocol
-import BinaryJoltQed.Piop.Openings.Proofs.Security
 
 /-!
 # Security of the image batch
@@ -9,7 +8,8 @@ import BinaryJoltQed.Piop.Openings.Proofs.Security
 The image reduction is the host batch of one native claim followed by the column draw. The host
 batch is complete and sound by `Hosted.hostSecure`, once the terminal term is the summand at
 every point (`imageTermsAgree`). The column draw is complete, and sound with error $1/q$: a false
-column value changes one partial claim affinely in the last column coordinate $\rho_7$.
+column value changes one partial claim affinely in the last column coordinate $\rho_7$
+(`Fold.columnPartials_agree_le`).
 
 ## Main statements
 
@@ -28,8 +28,6 @@ namespace BinaryJoltQed.Piop.Memory.Image
 open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor MvPolynomial Hosted
 open BinaryJoltQed.Verifier.Transcript
-
-open private affine_bound from BinaryJoltQed.Piop.Openings.Proofs.Security
 
 variable {O : OracleBundle} {shape : ImageShape}
 
@@ -51,42 +49,6 @@ theorem imageTermsAgree (view : ImageView O shape) (point : ImagePoint shape) :
   rfl
 
 /-! ### The column draw -/
-
-/-- **One coordinate of a uniform point hides a false affine relation.** For a uniform column
-point $\rho$, the equation $a + \rho_7 x = b + \rho_7 y$ holds with probability at most $1/q$,
-unless $a = b$ and $x = y$. -/
-theorem columnPoint_bound (a b x y : F128) (hne : ¬ (a = b ∧ x = y)) :
-    Pr{let ρ ← $ᵗ (Fin 8 → F128)}[a + ρ 7 * x = b + ρ 7 * y] ≤
-      (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  refine (prEvent_mono _ _ _ fun ρ h => ?_).trans
-    (affine_bound a b (Pi.single 7 x) (Pi.single 7 y) ?_)
-  · simpa [Pi.single_apply] using h
-  · rintro ⟨hab, hxy⟩
-    exact hne ⟨hab, by simpa using congrFun hxy 7⟩
-
-/-- **False column values fail some partial claim.** If the reported columns `columns` differ
-from the true columns `truth`, all 128 partial claims agree with probability at most $1/q$ over
-the column point. -/
-theorem columnPartial_bound (columns truth : Fin 256 → F128) (hne : columns ≠ truth) :
-    Pr{let ρ ← $ᵗ (Fin 8 → F128)}[∀ slice, columnPartial columns ρ slice =
-      columnPartial truth ρ slice] ≤ (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  obtain ⟨lane, hLane⟩ := Function.ne_iff.mp hne
-  have hLow : lane.val % 128 < 256 := by omega
-  have hHigh : lane.val % 128 + 128 < 256 := by omega
-  refine (prEvent_mono _ _ _ fun ρ h => h ⟨lane.val % 128, by omega⟩).trans
-    (columnPoint_bound (columns ⟨lane.val % 128, hLow⟩) (truth ⟨lane.val % 128, hLow⟩)
-      (columns ⟨lane.val % 128, hLow⟩ + columns ⟨lane.val % 128 + 128, hHigh⟩)
-      (truth ⟨lane.val % 128, hLow⟩ + truth ⟨lane.val % 128 + 128, hHigh⟩) ?_)
-  rintro ⟨hSame, hSum⟩
-  apply hLane
-  by_cases hBelow : lane.val < 128
-  · have hEq : lane = ⟨lane.val % 128, hLow⟩ := Fin.ext (Nat.mod_eq_of_lt hBelow).symm
-    rw [hEq]
-    exact hSame
-  · have hEq : lane = ⟨lane.val % 128 + 128, hHigh⟩ := Fin.ext (by simp only; omega)
-    rw [hEq]
-    rw [hSame] at hSum
-    exact add_left_cancel hSum
 
 /-- **The column draw is complete.** From a true host output (true column values and no
 residual), the column draw accepts, and its output reports the true column values. -/
@@ -116,16 +78,18 @@ theorem columnStep_sound (view : ImageView O shape) (input : ImagePoint shape ×
       ⟨Choreo.uniformDraw columnProtocolSpec⟩ fun _ => (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨host, data⟩ hfalse => ?_
   let good (columnPoint : Fin 8 → F128) : Prop :=
-    host.2.2.2.2.isNone = true ∧ ∀ slice, columnPartial host.2.2.1 columnPoint slice =
-      columnPartial (imageColumnValues view data (rowPoint (tailPoint (2 + shape.rowBits) host.1)))
-        columnPoint slice
+    host.2.2.2.2.isNone = true ∧ Fold.columnPartials host.2.2.1 (columnPoint 7) =
+      Fold.columnPartials
+        (imageColumnValues view data (rowPoint (tailPoint (2 + shape.rowBits) host.1)))
+        (columnPoint 7)
   refine .oracleChallenge good (fun _ => ?_) fun ρ => .done fun hbad hacc => hbad ?_
   · change Pr{let ρ ← $ᵗ (Fin 8 → F128)}[good ρ] ≤ (Fintype.card F128 : ℝ≥0∞)⁻¹
     by_cases hNone : host.2.2.2.2.isNone = true
     · have hColumns : host.2.2.1 ≠
           imageColumnValues view data (rowPoint (tailPoint (2 + shape.rowBits) host.1)) :=
         fun hEq => hfalse ⟨hEq, fun member => member.elim0, Option.isNone_iff_eq_none.mp hNone⟩
-      exact (prEvent_mono _ _ _ fun _ hρ => hρ.2).trans (columnPartial_bound _ _ hColumns)
+      exact (prEvent_mono _ _ _ fun _ hρ => hρ.2).trans
+        (Fold.columnPartials_agree_le _ _ hColumns)
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ hρ => hNone hρ.1).trans_le bot_le
   · rw [Choreo.oracleVerifier_validAcceptance_iff] at hacc
     exact ⟨of_decide_eq_true (hacc.1 _ (.head _)), hacc.2⟩

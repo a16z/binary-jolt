@@ -1342,6 +1342,8 @@ import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.ProtocolSpec
 import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Refinement
 import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Soundness
 import BinaryJoltQed.Piop.Memory.Bytecode.Statements
+import BinaryJoltQed.Piop.Memory.Fold.Defs
+import BinaryJoltQed.Piop.Memory.Fold.Proofs
 import BinaryJoltQed.Piop.Memory.Image.Defs.Admitted
 import BinaryJoltQed.Piop.Memory.Image.Defs.Protocol
 import BinaryJoltQed.Piop.Memory.Image.Proofs.Batch
@@ -1405,6 +1407,7 @@ import BinaryJoltQed.Piop.Memory.Read.Statements
 import BinaryJoltQed.Piop.Memory.Value.Defs.Bridge
 import BinaryJoltQed.Piop.Memory.Value.Defs.Epoch1
 import BinaryJoltQed.Piop.Memory.Value.Defs.Genesis
+import BinaryJoltQed.Piop.Memory.Value.Defs.GenesisRecord
 import BinaryJoltQed.Piop.Memory.Value.Defs.Languages
 import BinaryJoltQed.Piop.Memory.Value.Defs.Pair
 import BinaryJoltQed.Piop.Memory.Value.Defs.Protocol
@@ -1413,6 +1416,7 @@ import BinaryJoltQed.Piop.Memory.Value.Defs.Records
 import BinaryJoltQed.Piop.Memory.Value.Defs.Summand
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Epoch1
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Genesis
+import BinaryJoltQed.Piop.Memory.Value.Proofs.GenesisRecord
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Pair
 import BinaryJoltQed.Piop.Memory.Value.Proofs.ProtocolSpec
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Record
