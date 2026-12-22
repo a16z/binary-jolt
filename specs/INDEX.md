@@ -31,3 +31,5 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |
 ||||||| parent of 0c9b84eef9f (docs(specs): propose zk-hidden-shape)
 | [Hidden execution shape in zero-knowledge proofs](zk-hidden-shape.md) | `proposed` | Public capacities, private activity, neutral records, halt and advice checks, and pad sizing for a single execution | — |
+||||||| parent of db8ab8c0484 (docs(specs): propose zk-bitz)
+| [Zero knowledge for BitZ integer arithmetic](zk-bitz.md) | `proposed` | Integer pads, residual zero-check, committed quotient, exponent circuit and capacity-based admission | — |
