@@ -969,6 +969,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Statements.lean) | Statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/ConfiguredStatements.lean`](BinaryJoltQed/Piop/Integer/ConfiguredStatements.lean) | The configured integer argument and the machine | hand-written |
 | [`Piop/Integer/CycleStatements.lean`](BinaryJoltQed/Piop/Integer/CycleStatements.lean) | The cycle gather between the slot prefix and record preparation | hand-written |
+| [`Piop/Integer/Defs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Defs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes | hand-written |
 | [`Piop/Integer/Defs/Carriers.lean`](BinaryJoltQed/Piop/Integer/Defs/Carriers.lean) | Fixed-width carriers of residues modulo the sampled prime | hand-written |
 | [`Piop/Integer/Defs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Defs/Catalogue.lean) | The class catalogue of the integer argument | hand-written |
 | [`Piop/Integer/Defs/Composition.lean`](BinaryJoltQed/Piop/Integer/Defs/Composition.lean) | The prime-field prefix inside the verifier’s stages | hand-written |
@@ -1055,6 +1056,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/PhysicalStatements.lean`](BinaryJoltQed/Piop/Integer/PhysicalStatements.lean) | The original-root claims left by the M reductions | hand-written |
 | [`Piop/Integer/PlacementStatements.lean`](BinaryJoltQed/Piop/Integer/PlacementStatements.lean) | The integer argument on a placed honest witness | hand-written |
 | [`Piop/Integer/Proofs/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Integer/Proofs/AdmittedPlacement.lean) | Packing the integer bridge after admission | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured.lean) | Proofs of the configured integer statements | hand-written |
