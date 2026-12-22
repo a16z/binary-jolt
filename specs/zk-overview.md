@@ -70,13 +70,14 @@ underlying value. The table includes values that the verifier derives locally.
 |---|---|---|---|
 | Program and statement | Program or trusted key, digests, static commitment, instruction and image geometry, entry, device layout and limits, input and output including lengths and padding, panic | Advice and execution witness beyond the public result | [S4, Leak table](zk-hidden-shape.md#leak-table) |
 | Registration and route | Epoch, backend, proof and key kinds, role, suite, set and schedule identifiers, configuration, program mode, scope, registration, resource limits and placement rule | No secret choice of route | [S7, Admission matrix](zk-formats.md#admission-matrix) |
-| Execution | Declared trace exponent `log_T`, RAM and family exponents, placement digest and padded size. Version 1 pads the encoder to at least `log_T = 16` without increasing the logical execution bound | Real cycle count, stall boundary, final program counter (PC), trace, registers, RAM, accesses and highest address used | [S4, Leak table](zk-hidden-shape.md#leak-table) and [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) |
+| Execution | Declared trace exponent `log_T`, RAM and family exponents, placement digest and padded size. S3's encoder floor leaves the logical execution bound unchanged | Real cycle count, stall boundary, witness-selected final program counter (PC), trace, registers, RAM, accesses and highest address used | [S4, Leak table](zk-hidden-shape.md#leak-table) and [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) |
+| Experimental M5-9 only | The test-only envelope exposes the final PC outside the proof bytes until M6-7. | The private halt guarantee applies only after M6-7. | [S7, Policy and certification](zk-formats.md#policy-and-certification) and [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice) |
 | Families | Reserved and absent classes, per-class capacities, totals, Keccak Short and Sponge capacities and batch geometry | Live counts, activity, operations within a class, partition and tile occupancy, crossing counts, coverage and gather evaluations | [S4, Activity and coverage](zk-hidden-shape.md#activity-and-coverage) |
 | Advice | Presence, convention, location, capacity, packed extent, declared horizon, fresh commitment and execution binding | Bytes, actual length, partial word and last used position | [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice) and [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains) |
 | Stages and integer arithmetic | Plans and dimensions, arithmetic presence, prime, auxiliary geometry, masked sends and public targets | Coefficients, evaluations, intermediate products, partial sums, quotient, pads and masks | [S2, Send inventory](zk-pads-and-residual.md#send-inventory) and [S5, Clear sends and their replacements](zk-bitz.md#clear-sends-and-their-replacements) |
-| Commitments and transcript | Roots, masked samples, proof nonce, challenges, grinding sites and nonces, opening messages, query positions, encoded leaves, paths, byte bounds and actual proof length | Secret seed, raw samples, individual contributions to the opening, unmasked folds, overflow and final coefficients | [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions) and [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) |
+| Commitments and transcript | Roots, masked samples, proof nonce, challenges, grinding sites and nonces, opening messages including transmitted overflow coefficients, the final masked vector and closing fields, query positions, encoded leaves, paths, byte bounds and actual proof length | Secret seed, raw samples, individual contributions to the opening and the underlying private data masked by the folds, overflow and closing messages | [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions) and [S7, Opening sites](zk-formats.md#opening-sites) |
 | Flat package | Chunk count, indices and roles, uniform profile and horizon, snapshot extent, state variant, randomized identities, verifier-derived seals, certificates and any caller-required exact halt PC | Cut positions, local utilization, boundary PCs and registers, snapshots, highest nonzero address and any witness-selected halt PC | [S6, Part A. Flat private continuations](zk-continuations.md#part-a-flat-private-continuations) |
-| Later recursive root | Outer statement and predicates, trusted keys and registrations, root profile, fixed advice capacity, public chunk bound and success | Actual count and tree, child geometry, proofs, receipts, advice identity and private state | [S6, Part B. ZK at the last recursion step](zk-continuations.md#part-b-zk-at-the-last-recursion-step) |
+| Later recursive root | Outer statement and predicates including any caller-required exact halt PC, trusted keys and registrations, root profile, fixed advice capacity, public chunk bound and success | Actual count and tree, child geometry, proofs, receipts, child advice identity and private state | [S6, Part B. ZK at the last recursion step](zk-continuations.md#part-b-zk-at-the-last-recursion-step) |
 
 ### Invariants
 
@@ -86,13 +87,13 @@ underlying value. The table includes values that the verifier derives locally.
 | Fix the plan before inspecting private activity. Removing valid, inactive records and padding must recover the claimed execution. | S4's checked shape and activity, halt and advice relations. Compare equal-shape witnesses and reject invalid padding with the S4 fixtures. |
 | The prover binds exactly the masked values that it writes. Both parties use the same challenges and account for every equation once. | S2's event cursor, S5's field-specific checks and S3's checked finalizer reject missing, duplicated or pending work. Replay E3’s slot exit and the challenge shared by BitZ and Keccak. |
 | Keep private coordinates in the trace encoding. Permit a doubled one-sheet trace only for an explicitly approved rare exception. | S3 checks fit and the private fraction for each candidate. The exception list starts empty. The encoder floor is separate from sheet count. |
-| Every private level folds at least three variables and samples fewer positions than the leaf count. Tag private leaves without salts. | S3 checks each source, transition and join, including repeated uses. S7 binds the identity. Reject exhaustive or underseeded schedules. |
+| Every private level must meet S3's minimum fold width and sample fewer positions than the leaf count. Tag private leaves without salts. | Apply [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding) to each private source, transition and join, including repeated uses. Reject exhaustive or underseeded private levels. [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves) defines the identity binding. |
 | A clear proof retains its meaning and encoding. The verifier never retries another grammar. | S7's typed route checks, existing wire fixtures and the M2-0 compatibility baseline. |
 
 ### Non-Goals
 
 This proposal does not hide facts implied by public data, program identity, prover
-timing, memory access patterns or local failures before a valid request. Protocol
+timing, host memory access patterns or local failures before a valid request. Protocol
 aborts on valid requests are in scope. It makes no claim against quantum adversaries
 or for the deployed shared permutation beyond the book's idealization. It neither
 converts existing proofs to ZK nor certifies recursive soundness.
@@ -104,7 +105,7 @@ converts existing proofs to ZK nor certifies recursive soundness.
 - [ ] **Admission.** Enumerate [S7, Admission matrix](zk-formats.md#admission-matrix) over every legal configuration mask and both suites. Verify each enabled combination through its intended entry. Cross kind, role, policy, set, key, advice convention and program mode individually and assert the specified first error.
 - [ ] **Execution.** Run the public and committed single-proof matrix, including advised committed guests, every family, mixed BitZ and Keccak, successful exits and panics. Compare results with clear execution. Reject a wrong output, halt, advice suffix, missing call or duplicate record.
 - [ ] **Shape.** Vary activity, advice length and halt time within one declaration. Compare plans, work bounds and event inventories, then compare lengths and weights at fixed public draws and query positions. Exercise the cutoff cases in [S3, Acceptance Criteria](zk-whir.md#acceptance-criteria) and reject every unsupported private level.
-- [ ] **Replay.** Compare independent encoder, prover and verifier tapes through the final state at fixed randomness. Force each rejection, rollback and exhaustion path. Check the first subsequent draw, search winner, work counters and typed outcome. Tamper with each class of masked send, residual, opening and boundary relation.
+- [ ] **Replay.** Compare independent encoder, prover and verifier tapes through the final state at fixed randomness. Force each rejection, rollback and exhaustion path. Check the work counters, typed outcome and any search winner. Check the next draw only if replay continues. On terminal exhaustion, assert the typed failure, the exact prefix consumed and the absence of another squeeze. Tamper with each class of masked send, residual, opening and boundary relation.
 - [ ] **Certification.** Regenerate S7's release projection and independently replay the [P6 account](#combined-hiding-statement) for every admitted horizon. In separate tests, remove a term, substitute an outdated approval, exceed a budget or omit an intermediate count. Each case must withhold the affected cell. Compare generated tables with the checked-in versions.
 - [ ] **Compatibility and cost.** Run the dependency and guest checks below, compare the frozen clear artifacts, and reconcile complete serialized sizes and paired measurements against [Performance](#performance).
 - [ ] **Later releases.** Before enabling each later role, run S6's package or root matrix, including crossed seals, mismatched boundaries and private child tampering. Before enabling a device route, require fixed-seed byte and challenge parity on hardware and passing mock dispatch tests.
@@ -143,7 +144,7 @@ measurement establishes any of them.
 
 | Quantity | Evidence relative to clear | Measurement required |
 |---|---|---|
-| Whole proof | M1-4 **measured** 183,928 bytes for the full advised clear route at exponent 12. At 22 it **computed from source** 3,523 binary stage sends with one slot per active class and 4,381 with one slot per 64 cycles per active class. The earlier full-route core estimate at 22 is **+5.8–11.1 KiB**, per report 11, unverified. It predates the revised opening and omits full BitZ pricing. | At M5-9 and M8-5 reconcile every section to the actual serialized proof, including paths, framing and all auxiliary sources. Compare the complete totals. |
+| Whole proof | M1-4 **measured** 183,928 bytes for the full advised clear route at exponent 12. At 22 it **computed from source** 3,523 binary stage sends with one slot per active class and 4,381 with one slot per 64 cycles per active class. At 22 the historical estimates for the `2^-128` comparison are **+5.8–11.0 KiB** for the core and **+5.8–11.1 KiB** total with unsalted leaves and the optional transcript nonce, per report 11, unverified. Both predate the revised opening and omit full BitZ pricing. | At M5-9 and M8-5 reconcile every section to the actual serialized proof, including paths, framing and all auxiliary sources. Compare the complete totals. |
 | Trace opening at 22 | E6 **computed from source** 672 bytes of affine data already in clear. E2b **estimated** +796 bytes for the first degree change alone. E7 **estimated** 265,079 clear versus 268,753 ZK bytes on the execution stream, a 3,674-byte increase. That includes 1,896 fixed bytes **computed from source by E7** for the construction per report 12, unverified. | Measure the integrated M5 opening separately. E7's estimate exceeds its 3 KiB allowance by 602 bytes **computed from E7**. Do not add these overlapping estimates. |
 | Prover time | **Estimated** below 1% extra transform work and below 2% extra Merkle time in the earlier model, per report 11, unverified. Neither predicts the total with recording, joins and grinding. | Time encoding, hashing, recording, residuals, BitZ, opening and total proving. Compare paired elapsed times at M8-5. |
 | Prover memory | S3, Performance, **computed from source and E7 dimensions** 376,832 extra lane-input bytes across levels and 534,272 bytes for a retained final mask and encoding in the ordinary example at 22. These are storage amounts with different lifetimes. | Measure peak resident memory, scratch and retained trees, then device peaks at M10. Enforce registered ceilings. Plan §5 gives no percentage memory cap. |
@@ -229,7 +230,8 @@ the distinction between a standalone commitment and a transition inside an openi
 
 1. **Commit.** Both parties derive the schedule from the admitted shape. The prover
    uses fresh randomness, binds any advice and commits the trace with its private
-   coordinates. The verifier checks the public bindings and masked sample answers.
+   coordinates. The verifier checks the public bindings and binds the masked
+   sample answers into the transcript for checking during the opening.
 2. **Prove the stages.** The prover computes on clear values at challenges derived
    from masked messages. The verifier records the corresponding equations. Where
    BitZ applies, [S5, Commitments and draws](zk-bitz.md#commitments-and-draws)
@@ -239,10 +241,13 @@ the distinction between a standalone commitment and a transition inside an openi
    gives the verifier an ordered list of linear obligations. For example, a masked
    read `s` of a committed table `T` with weight `w` and pad `p` requires
    `⟨w,T⟩ + p = s`. Opening the read separately would disclose the value.
-4. **Open and finish.** [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing)
-   binds the targets and batches both sides once. The prover supplies the packing
-   proof, affine opening and authenticated queries. The verifier checks the masked
-   close, all obligations and exact stream consumption before accepting or sealing
+4. **Open and finish.** Follow [S3, Opening event order](zk-whir.md#opening-event-order)
+   and use [S7, Opening sites](zk-formats.md#opening-sites) for the encodings.
+   The verifier binds the targets and batches both sides once as specified in
+   [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing).
+   The prover supplies the packing proof, affine opening and authenticated queries.
+   The verifier checks the masked close, all obligations and exact stream
+   consumption before accepting or sealing
    a result for [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate).
 
 #### Shared interfaces
@@ -252,14 +257,16 @@ Use the following division of responsibility when changing a shared rule.
 | Interface | Deciding spec and section | Inputs or users |
 |---|---|---|
 | Registration, role, advice scope, backend, set and model binding | S7, Admission matrix and [BitZ execution model](zk-formats.md#bitz-execution-model) | S5 selects the arithmetic model and cap. S6 defines the later roles. |
-| All bytes, domains, tags, framing, preamble and randomness streams | S7, Sessions and transcript domains, Events, randomness and grinding, and [Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves) | S2–S6 supply semantic events. Preserve Keccak label and field frames. S6 supplies the spacing bound. |
+| Bytes, domains, tags, framing and preamble | S7, [Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains), [Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) and [Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves) | S2–S6 supply semantic events. Preserve Keccak label and field frames. S6 supplies the spacing bound. |
+| Randomness streams and nonce search | [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding) | S2–S6 supply the events and private ranges. S5 specifies the projection retry exception. |
 | Binary send actions, intermediate products, residual and stage challenges | S2, [Order of events](zk-pads-and-residual.md#order-of-events) and [Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding) | Include S4's hosts and S5's binary events once, including shared draws and aliases. |
 | Shape columns, weights, halt, cuts within a chunk and advice | S4, [Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) and Private halt and advice | S6 specifies the relation between chunks. S7 binds the convention. |
 | Prime draws, retries, residual, quotient, one-column search and work cap | S5, [Prime selection and retries](zk-bitz.md#prime-selection-and-retries), [Prime-field events](zk-bitz.md#prime-field-events) and [Planner and admission](zk-bitz.md#planner-and-admission) | S3 returns opening prices and ranks. S7 binds the selected model even on empty placements. |
-| Absolute private coordinates, alignment and schedule selection | S3, [Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function) and Sizing and schedule selection | S2, S4 and S5 supply relative inventories in their own units per candidate. S6 supplies role and reuse. |
-| Joint finalization, packing, seed requirements, transitions and opening order | S3, Checked equations and packing, [Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding) and [Affine opening at a private level](zk-whir.md#affine-opening-at-a-private-level) | S2 or S6 supplies unbatched equations. S7 encodes each site and assigns distinct random streams only to independent cells. |
+| Absolute private coordinates, alignment and schedule selection | S3, [Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function) and [Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) | S2 and S4 supply relative inventories per candidate. [S5, Integer pads](zk-bitz.md#integer-pads) supplies the exact number of bits `J_bits` for integer pads. S6 supplies role and reuse. |
+| Joint finalization, packing and seed counts | S3, [Checked equations and packing](zk-whir.md#checked-equations-and-packing) and [Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding) | S2 or S6 supplies unbatched equations. S7 assigns distinct random streams only to independent cells. |
+| Opening order and encodings | [S3, Opening event order](zk-whir.md#opening-event-order) defines the order. [S7, Opening sites](zk-formats.md#opening-sites) defines the encodings. | The prover, verifier and planner replay the same opening. |
 | Cut relation, state variants, session bindings and last-node contract | S6, Opening schedule and cut certificate, [Root spacing](zk-continuations.md#root-spacing) and Part B | S7, [Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats), specifies the package. |
-| Schedule certificates and release decisions | S3, [Catalogue and certification](zk-whir.md#catalogue-and-certification), and S7, [Policy and certification](zk-formats.md#policy-and-certification), respectively | S6 supplies continuation profiles. S7 consumes S1's combined result. |
+| Schedule certificates and release decisions | S3, [Catalogue and certification](zk-whir.md#catalogue-and-certification), and S7, [Policy and certification](zk-formats.md#policy-and-certification), respectively | S6 supplies continuation profiles. S7 requires S1's combined calculation and the applicable approvals. Both remain pending. |
 | Adaptive game, query and invocation budgets, abort policy and P6 | S1, [Combined hiding statement](#combined-hiding-statement) | S2–S6 supply conditional views and errors. S7 supplies the complete transcript and randomness rules. |
 
 #### Crates and dependencies
@@ -303,8 +310,8 @@ on the verifier side. Enable `masking-prover` only for proving.
 
 #### Admission and compatibility
 
-The owner permits additive kinds and sets inside epoch 1. Use backend 3 and proof
-kind 8 under [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership).
+The owner permits additive kinds and sets inside epoch 1. Use the ZK backend and
+proof kind assigned in [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership).
 Keep the ZK catalogue separate. E4 measured generator and verifier failures when
 extending the clear catalogue even though the old committed selections stayed fixed.
 Pass explicit candidate lists to searches and project checked ZK records into the
@@ -367,11 +374,15 @@ set the adversary's query budget.
    `Adv(Q)` is the largest absolute difference in its probability of outputting
    one between the two worlds over adversaries with at most `Q` queries.
 
-**Budgets.** A horizon is a limit on the experiment, distinct from the size of
-a single transcript. S7's profile digest must bind the game version, metric, query
-range, maximum number `P` of proving invocations including aborts, allowed roles,
-per-run chunk limit, aggregate chunk and session limits, retry limits, and worst-case
-honest and simulation work. Use one query history for the whole horizon. The
+**Budgets.** The profile's certified chunk limit is the largest number of chunks
+that its certificate covers. An instance may declare a smaller horizon but must
+never exceed that limit. [S7, Policy and certification](zk-formats.md#policy-and-certification)
+defines the horizon word and its encoding for each profile.
+
+The P6 record specifies the game version, metric, query range, maximum number
+`P` of proving invocations including aborts, allowed roles, per-run chunk limit,
+aggregate chunk and session limits, retry limits and worst-case honest and
+simulation work. Use one query history for the whole horizon. The
 certificate must cover every legal choice up to these limits, including adaptive
 mixtures if permitted. A proof for the largest count suffices only with a reviewed
 monotonicity argument.
@@ -402,13 +413,13 @@ the event or starting another grind. Follow [S2, Challenges and grinding](zk-pad
 for binary covers and Keccak, [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 and [Affine base case and closing](zk-whir.md#affine-base-case-and-closing) for opening
 draws, and [S5, Prime-field events](zk-bitz.md#prime-field-events) for prime scalars.
-The binary residual excludes zero and one on its covered coordinates. S5 applies
-the exclusion to **all four** prime residual coordinates because both endpoint
-covers depend on all four (R2 J07).
+The binary residual excludes zero and one on its covered coordinates. For the
+prime residual, import the four restricted challenge supports and their retry costs from
+*Inputs to P6* in [S5, P4 theorem required for release](zk-bitz.md#p4-theorem-required-for-release).
 
-At positive difficulty, the honest prover, simulator and every accelerator
-search from zero for the least passing nonce within S7's limit. At zero
-difficulty they skip the search. The verifier checks the submitted branch. Only
+The honest prover, simulator and every accelerator follow the least-nonce search
+in [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding).
+The verifier checks the submitted branch. Only
 [S5, Prime selection and retries](zk-bitz.md#prime-selection-and-retries) permits
 rolling back a failed projection trial. Restore its transcript and meter only
 for the listed exhaustions, then try the next eligible nonce. Never erase the
@@ -445,14 +456,14 @@ source never counts as zero.
 | Binary sends and residual, [S2, Inputs to the adaptive hiding bound](zk-pads-and-residual.md#inputs-to-the-adaptive-hiding-bound) | Stat | Target zero on successful sampling with independent pads. Include intermediate products, repeated Keccak observations, mask polynomial, covers, padded target and all public equations together. P1, per report 11, unverified, §1.3 rows 1–2. |
 | Shape, [S4, Proof obligation P5](zk-hidden-shape.md#proof-obligation-p5) | Stat | Target zero additional distance for deterministic declarations, weights, work and lengths at equal public inputs and draws. P5, per report 10, unverified, §2.4. Random paths and commitments belong to S3. No source establishes the full role-specific relation. |
 | Packing, [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing) | Stat | Target zero for the hidden target and both packed halves per report 11, unverified, §1.3 row 3. P3 must cover correlated native terms and the derived square. No source gives that joint result. |
-| Interactive opening, [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1) | Stat | Target zero for queried symbols, affine messages, overflow, carried values and masked close per report 12, unverified, §2. Include early out-of-domain answers with an invertible mask matrix even for repeated points, and the restricted final pair and bundled mask on a one-level tree. Reject exhaustive schedules. No source covers the complete adaptive join with a reused static key. |
-| Integer pads, [S5, P4 theorem required for release](zk-bitz.md#p4-theorem-required-for-release) | Stat | For prime `q < 2^b`, pad range size `D` from [S5, Integer pads](zk-bitz.md#integer-pads) and `h = D mod q`, the proposed distance for `L` pads is at most `L h(q−h)/(qD)` for an independent fixed prime, per report 11, unverified, §1.3 row 8. Charge every active invocation. No source proves this substitution conditional on the actual prefix, chosen prime, prior sends and scaled endpoints. |
+| Interactive opening, [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1) | Stat | Target zero for queried symbols, affine messages, overflow, carried values and masked close per report 12, unverified, §2. Include early out-of-domain answers with an invertible mask matrix even for repeated points, and the restricted final pair and bundled mask on a one-level tree. Reject exhaustive queries on private trees. [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection) permits them on the public static source. No source covers the complete adaptive join with a reused static key. |
+| Integer pads, [S5, P4 theorem required for release](zk-bitz.md#p4-theorem-required-for-release) | Stat | For prime `q < 2^b`, S5's local pad range size `B` and `h = B mod q`, the proposed distance for `L` pads is at most `L h(q−h)/(qB)` for an independent fixed prime, per report 11, unverified, §1.3 row 8. Charge every active invocation. No source proves this substitution conditional on the actual prefix, chosen prime, prior sends and scaled endpoints. |
 | Prime residual, quotient and post-selection draws, S5, Prime-field events and P4 theorem required for release | Stat | Target zero extra distance on successful exact sampling, including the public quotient width. Use S5's post-selection scalar count and charge its window exhaustion allowance once per active instance, including late cover rejections. S5 adapts the cover and sampler analysis per report 11, unverified, §1.3 rows 9–10. No source proves the full four-coordinate adaptation or the joint exponent reduction. |
 | Other sampling and aborts, S2, S3, S5 and S7 | Stat and Compiled | Charge the binary cover exhaustion allowance in S2, Inputs to the adaptive hiding bound. Include Keccak product-point draws, rejected matrices, nonzero mask draws, final pairs, prime candidates and bases, raw and work limits, projection rollback and all observable errors. The public prime sampler has proposed zero extra loss per report 11, unverified, §1.3 row 10. No source bounds the complete capped and retried process. Record abort probabilities and justify any cancellation between worlds. |
 | Flat and last-node views, S6, Inputs to the combined hiding statement | Stat and Oracle | P7 must supply the incremental joint loss of both uses of each boundary copy, equality requests, seals and any salted state digest. P8 must account for child generation and private framing. No source gives these bounds. Include ordinary components for each role only once. Charge leaf guessing below. The state salt is distinct from leaf randomness. |
-| Labelled seed expansion, S7, Events, randomness and grinding | Compiled | Account for replacing the actual secret-seed expansion by independent coins across all labels, sessions and invocations, including seed reuse or prediction. Preserve intentional shared values. Check that the derived packing square consumes no independent randomness and that the last mask and second boundary mask receive distinct streams. No source gives a reduction for S7's SHAKE256 derivation in the book's model. |
-| Proof nonces and repeated identities, S7, Sessions and transcript domains | Compiled and Oracle | Use the fresh 16-byte proof nonce before the first squeeze and in private tags. Retain a reused identity's nonce. Account for collisions, prediction and repeated pre-states across sessions and proofs. The proposed entropy gain is per report 11, unverified, §1.3 row 12. No source bounds this joint event. Count a first-state prediction already included in duplex programming only there. |
-| Grinding, S7, Events, randomness and grinding, with S5's projection exception | Oracle | Target zero extra distinguishing loss for the distribution of honest search outcomes per report 11, unverified, §1.3 row 11. Preserve all tested predicate bits and failures. At success program only the remaining challenge output and hidden state consistently. Count every losing, discarded and exhausted trial in work. No source supplies a horizon-wide exhaustion analysis with projection retries. |
+| Labelled seed expansion, [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding) | Compiled | Account for replacing the actual secret-seed expansion by independent coins across all labels, sessions and invocations, including seed reuse or prediction. Preserve intentional shared values. Check that the derived packing square consumes no independent randomness and that the last mask and second boundary mask receive distinct streams. No source gives a reduction for S7's SHAKE256 derivation in the book's model. |
+| Proof nonces and repeated identities, [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding) and [Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains) | Compiled and Oracle | Use the fresh proof nonce before the first squeeze and in private tags. Retain a reused identity's nonce. Account for collisions, prediction and repeated pre-states across sessions and proofs. The proposed entropy gain is per report 11, unverified, §1.3 row 12. No source bounds this joint event. Count a first-state prediction already included in duplex programming only there. |
+| Grinding, [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding), with S5's projection exception | Oracle | Target zero extra distinguishing loss for the distribution of honest search outcomes per report 11, unverified, §1.3 row 11. Preserve all tested predicate bits and failures. At success program only the remaining challenge output and hidden state consistently. Count every losing, discarded and exhausted trial in work. No source supplies a horizon-wide exhaustion analysis with projection retries. |
 | Duplex programming, S7 sessions and S3 replay | Oracle | The single-proof candidate is `t_ψ 2^(-κ_root) + 2 t_ψ N_prog / 2^576 + (t_ψ + v_sim)² (2^-576 + 2^-1600)` per report 11, unverified, §1.3 row 12. Establish conditional first-squeeze entropy `κ_root`, programmed squeeze count `N_prog` and total simulated permutation calls `v_sim`. Include forward and inverse consistency, roots crossing rate blocks, internal capacity hits and bijection collisions. No source extends this to all actual first squeezes, public pre-states and repeated sessions. |
 | Unopened leaves, S3, Proof obligations and inputs to S1, and S6 for reuse | Oracle | For a single use the candidate is `t_S Σ_i n_i 2^(-κ_i)` with `κ_i = 128(2^(k_i) − k_i − 1)`, leaf count `n_i` and folded variables `k_i` at level `i`, per report 12, unverified, §2.1. Include pre-proof and subsequent queries, all private sources and joins, the full final mask view and consistent internal hashes. No source covers the two-use or adaptive multi-proof case. |
 
@@ -471,17 +482,21 @@ each repeated binding. Record the maximum work and loss for each allowed
 declaration, including failed attempts. Identify shared events once. Explain any
 omitted loss and any dependence between terms. Evaluate the reviewed expression
 over the entire query and invocation domain. The maximum completion error in a
-sealed soundness calculation cannot replace the hiding calculation. Include the
-game, inputs, expression and results in S7's profile digest. Bind the reviewed
-proof revision to that digest in the approval record. Withhold release when an
-input is missing or a supported case exceeds the target.
+sealed soundness calculation cannot replace the hiding calculation. Record the
+inputs, expression and results with the P6 budgets. Under
+[S7, Policy and certification](zk-formats.md#policy-and-certification), the
+approval record binds the query, invocation and session limits through the
+digest of the P6 record and ties the reviewed proof revision to the profile.
+Withhold release when an input is missing or a supported case exceeds the target.
 
 #### Proof obligations
 
 **P1–P9 are all unverified.** The table distinguishes proposed arguments from
 experiments. Reports 10, 11 and 12 came from the same outside model. The checks
-below are reported checks, not independent proof reviews. S7 requires approval
-of the exact proof revision and profile by a named trusted reviewer.
+below do not establish the proofs. Under plan §8 D2 and M1-8, Neon xhigh reviews
+the proofs first and Quang reviews them next. Release separately requires a named
+trusted reviewer's approval of the exact proof revision and profile under
+[S7, Policy and certification](zk-formats.md#policy-and-certification).
 
 | Obligation and deciding section | Statement to establish | Argument and machine evidence |
 |---|---|---|
@@ -579,17 +594,24 @@ including legal combinations. Coverage of a configuration never implies admissio
 of every capacity vector. Flat private continuations are the first multi-chunk
 release. Recursion and device proving have separate gates.
 
+At M5-9 the first integrated public RV64I proof runs only under the experimental
+policy. The verifier receives the public final PC through a test-only envelope
+outside the proof bytes and binds it into the transcript where the private halt
+check will later occur. The admitted grammar never includes this field. Release
+requires the private halt at M6-7 under [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice)
+and [S7, Policy and certification](zk-formats.md#policy-and-certification).
+
 | Plan milestone | Specs | Exit evidence |
 |---|---|---|
 | M0 · Development baseline | S1, S7 | Verify the source sync against the approved exceptions, CI coverage and protected development branch. |
-| M1 · Design | S1–S7 | Review the proposed specs, decisions, wire census, experiments and obligation registry. Resolve shared interfaces before code relies on them. |
-| M2 · Shared code | S2, S3, S7 | Import the M2-0 test and frozen table before shared edits. Establish unchanged timing tolerances. Pass clear compatibility, downstream driver, dependency and guest checks. |
+| M1 · Design | S1–S7 | Review the proposed specs, decisions, wire census, experiments and obligation registry. Record the M1-8 proof review sequence, Neon xhigh first and Quang next. Resolve shared interfaces before code relies on them. M2-0 may run in parallel. |
+| M2 · Shared code | S2, S3, S7 | Before M2-1, import the M2-0 test and frozen table and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver, dependency and guest checks. |
 | M3 · Recorded stages | S2, S3, S4, S7 | Exercise public RV64I through an experimental row and test-only opening. Compare revealed test rows with clear checks and count every send. |
 | M4 · Residual | S2, S3 | Match clear verdicts with the binary residual and deferred equations. Run simulator fixtures without a production clear check. |
-| M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9. Report remaining shape leaks. |
+| M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9 and test the experimental envelope and final PC binding. Report remaining shape leaks. |
 | M6 · Shape and families | S2–S4, S7 | Pass equal-shape tests, hidden halt, advice, committed program, Keccak and every non-BitZ family. |
 | M7 · Integer arithmetic | S2–S5, S7 | Verify all-family single proofs including mixed integer routes, reprice the frontier and benchmark real programs. |
-| M8 · Single release | S1–S5, S7 | Approve P1–P3, P5, P6 and P9, plus P4 for integer routes. Require generated certificates, passing cost and drift checks, updated book and independent final review. |
+| M8 · Single release | S1–S5, S7 | Approve P1–P3, P5, P6 and P9, plus P4 for integer routes. Require S7's approval records, generated certificates, passing cost and drift checks, updated book and independent final review. |
 | M9 · Private continuations | S1–S7 | Start with committed, advised Zicclsm runs. Require P7, joint P9 and updated P6, certified profiles and package tests. Later, gate the last node on the approved guest, both child branches, P8, recursive soundness and a separate profile. |
 | M10 · CUDA | S1–S5, S7 and S6 for chunks | After M8, require mock rejection and fixed-seed CPU/device agreement on bytes, roots, draws and least nonces on real hardware. Device continuations require M9 and a further integration test. |
 
