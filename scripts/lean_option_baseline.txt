@@ -4,7 +4,7 @@
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Front.lean
 1 5 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/AttachedReturns.lean
-1 5 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/BadCycle.lean
+1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/BadCycle.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/CheckedOuter.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/EnclosingInteger.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/FinishTransport.lean
@@ -13,9 +13,7 @@
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/NilSlotReturn.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OccupiedWeights.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterCycles.lean
-1 3 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PhysicalReplay.lean
 1 4 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PointerFinish.lean
-1 7 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PortTransport.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PreparedReads.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/ProviderTransport.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/RegisteredCharges.lean
