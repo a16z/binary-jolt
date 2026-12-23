@@ -223,9 +223,9 @@ clear stage kernels -> scheduled sends + pads -> wire and transcript
 
 | Crate | Responsibility |
 |---|---|
-| `binary-jolt-zk-common` | Define the layout over plain shape inputs, event indices, row types, checked linear equations and the seed interface specified by S7. Depend on arithmetic, transcript and the upstream field and masking interfaces. |
-| `binary-jolt-zk-verifier` | Run the counting and recording domains through the existing verifier, cache layouts by public shape, verify the residual, construct opening weights and finalize with the ZK WHIR scheme. Depend on common and the existing verifier. |
-| `binary-jolt-zk-prover` | Provide a local driver for that scheme, sample the private cells, pad scheduled sends, evaluate intermediates, prove the residual and call the commitment and opening code. Depend on both ZK libraries, the existing prover and `binary-jolt-pcs`. Enable upstream `masking-prover` only here. |
+| `binary-jolt-zk-common` | Define the layout over plain shape inputs, event indices, row types and the codes of the seed interface specified by S7. Depend on arithmetic, transcript and the upstream field and masking interfaces. The checked linear equations are in `binary-jolt-arith` and the send contract is in `binary-jolt-transcript` (S1, "Crates and dependencies"). |
+| `binary-jolt-zk-verifier` | Run the counting and recording domains through the existing verifier, cache layouts by public shape, verify the residual, construct opening weights and finalize with the ZK WHIR scheme. Own the tag framing of S7. Depend on common and the existing verifier. |
+| `binary-jolt-zk-prover` | Provide a local driver for that scheme, sample the private cells, pad scheduled sends, evaluate intermediates, prove the residual and call the commitment and opening code. Own the seed and its labelled streams. Depend on both ZK libraries, the existing prover, `binary-jolt-pcs`, the existing verifier and `jolt-field`. Enable upstream `masking-prover` only here. |
 
 Apply the verifier lints to both verifier-side crates. Keep them free of
 dependencies on the prover, `binary-jolt-pcs` and CUDA.

@@ -276,9 +276,20 @@ switch verifiers. The table lists allowed direct project dependencies for each n
 
 | Crate | Responsibility | Dependencies |
 |---|---|---|
-| `binary-jolt-zk-common` | Plain shape inputs, layout, event and row types, linear equations, catalogue, domains, labelled seed interface and error inputs | `binary-jolt-arith`, `binary-jolt-transcript`, `jolt-zk`, `jolt-field` |
-| `binary-jolt-zk-verifier` | Counting and recording, layout cache, residual verifier, `ZkWhir`, checked ZK verification entry | `binary-jolt-zk-common`, `binary-jolt-verifier` |
-| `binary-jolt-zk-prover` | Local driver, seeded proving entry, padding recorder, witnesses, residual prover, commitments and openings | `binary-jolt-zk-common`, `binary-jolt-zk-verifier`, `binary-jolt-prover`, `binary-jolt-pcs` |
+| `binary-jolt-zk-common` | Plain shape inputs, layout, event numbering and row types, catalogue, domains, the session, side, object and stream codes of the seed interface, and error inputs | `binary-jolt-arith`, `binary-jolt-transcript`, `jolt-zk`, `jolt-field` |
+| `binary-jolt-zk-verifier` | Counting and recording, layout cache, residual verifier, `ZkWhir`, checked ZK verification entry, and the tag framing `Tag(x)` of S7 | `binary-jolt-zk-common`, `binary-jolt-verifier` |
+| `binary-jolt-zk-prover` | Local driver, seed and its labelled streams, seeded proving entry, padding recorder, witnesses, residual prover, commitments and openings | `binary-jolt-zk-common`, `binary-jolt-zk-verifier`, `binary-jolt-prover`, `binary-jolt-pcs`, `binary-jolt-verifier`, `jolt-field` |
+
+Two groups of types that the clear crates' own traits name live in existing crates,
+because no existing crate may depend on a ZK crate. The checked linear equations
+(`crates/binary-jolt-arith/src/linear.rs::LinearEquations`, `CheckedEquations`) are in
+`binary-jolt-arith`, since the verifier's commitment trait carries them in its opening
+request. The send contract (`crates/binary-jolt-transcript/src/event.rs::Sends`,
+`EventId`) is in `binary-jolt-transcript`, since the clear prover's recorder calls it
+for every sent element. The ZK prover depends directly on `binary-jolt-verifier` and
+`jolt-field`, as the clear prover does: its signatures name the verifier's digest, proof
+and statement types and the binary field. `Tag(x)` has one owner on the verifier side,
+which the ZK prover calls, because the ZK verifier cannot depend on the ZK prover.
 
 No existing crate may depend on a ZK crate, including for tests or builds. Keep
 comparative benchmarks, generators and integration tests downstream. Apply the
