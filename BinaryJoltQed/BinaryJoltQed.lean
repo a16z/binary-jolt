@@ -1881,13 +1881,17 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedLink
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CornerLink
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleReads
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.DeferredValues
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.DigitClasses
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Early
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.HeadClasses
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.HostInputs
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.KeccakWidths
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutAddress
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutCycle
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Opening
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PaddingSum
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedLists
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.ReadPlan
