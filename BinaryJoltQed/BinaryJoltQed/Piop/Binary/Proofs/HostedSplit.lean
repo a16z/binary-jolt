@@ -219,7 +219,8 @@ end Placed
 
 section Tiled
 
-variable {O : OracleBundle} {outerSpec joinSpec bytecodeSpec : OracleProtocolSpec}
+variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool}
+  {outerSpec joinSpec bytecodeSpec : OracleProtocolSpec}
   [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec]
   [Choreo.HasUniformChallenges bytecodeSpec]
 
@@ -229,7 +230,7 @@ bytecode batch's output language is the hosted one (`hosted`). The other output 
 hosted ones beside the record member's reads.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
 theorem checked_tiledZbcSegment_of_hosted
-    (base : BinaryView O) (family : PlacedBinaryFamily O base.logT false)
+    (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
@@ -285,7 +286,7 @@ bytecode batch's output language is the hosted one (`hosted`). The other output 
 hosted ones beside the record member's reads.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
 theorem checked_tiledGfSegment_of_hosted
-    (base : BinaryView O) (family : PlacedBinaryFamily O base.logT true)
+    (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]

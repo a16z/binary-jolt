@@ -69,12 +69,11 @@ theorem hostAccepts_iff (G : Host) (s : Shape) (i : G.Instance s) (data : (G.Bun
 
 section Scheduled
 
-variable (H : Host) (σ : Type) (facts : Shape → DerivedFacts)
-  (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) σ)
-  (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) σ)
+variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
+  (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+  (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
-  (routeFree : ∀ s r i, (fullRemaining (facts s) s (batches s) (ext s) (r, i)).toPublic =
-    (fullRemaining (facts s) s (batches s) (ext s) (H.defaultRoute s, i)).toPublic)
+  (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
 
 /-- **The scheduled verifier accepts.** The host `Host.scheduled` keeps the objects of `H`. Its
 verifier is the full schedule. It accepts the instance `i`, the committed data `data` and the
@@ -85,17 +84,17 @@ wire `fullWire`, so `tr` is a transcript of it.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def ScheduledAccepts (s : Shape) (i : H.Instance s) (data : (H.Bundle s).Data)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) : Prop :=
-  HostAccepts (H.scheduled σ facts batches ext priced routeFree) s i data tr
+  HostAccepts (H.scheduled σ facts batches ext priced hostFree extFree) s i data tr
 
 /-- **The scheduled verifier accepts exactly when every check of the schedule holds.** The
 checks are those of `fullRemaining` at the default route, on the data and the transcript.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 theorem scheduledAccepts_iff (s : Shape) (i : H.Instance s) (data : (H.Bundle s).Data)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) :
-    ScheduledAccepts H σ facts batches ext priced routeFree s i data tr ↔
+    ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr ↔
       ((fullRemaining (facts s) s (batches s) (ext s) (H.defaultRoute s, i)).eval data tr).1.all
         Choreo.VerifierCheck.holds :=
-  hostAccepts_iff (H.scheduled σ facts batches ext priced routeFree) s i data tr
+  hostAccepts_iff (H.scheduled σ facts batches ext priced hostFree extFree) s i data tr
 
 /-! ### The full relation from the scheduled verifier's acceptance -/
 
@@ -131,10 +130,10 @@ theorem fullRelation_of_scheduledSourcePremises
     (premises : SourcePremises (typing s.configuration) x.1.frame.panic
       (s.headerAt x.1.frame.finalPc) x.1.frame (adviceBytesOf s.adviceRegion message.2)
       (decodeRun (semanticInstance x.1 x.2) (x.2, message))
-      (ScheduledAccepts H σ facts batches ext priced routeFree s (instanceOf x)
+      (ScheduledAccepts H σ facts batches ext priced hostFree extFree s (instanceOf x)
         (dataOf x message) tr)
       handoffOf s.index (semanticInstance x.1 x.2).program)
-    (accepts : ScheduledAccepts H σ facts batches ext priced routeFree s (instanceOf x)
+    (accepts : ScheduledAccepts H σ facts batches ext priced hostFree extFree s (instanceOf x)
       (dataOf x message) tr) :
     FullRelation typing s x (extractWith steps x message) := by
   have runs := (premises.sourcesFollowed accepts).programRuns
@@ -163,7 +162,8 @@ def BaseFamilyReplayedOnScheduledAccept {s : Shape} (frame : Frame) (run : RunVi
     (handoff : ImageHandoff key (Protocol.Tables.logKRam frame.widths) fits) : Prop :=
   BaseConfiguration s.configuration →
     FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key _ fits table
-      (ScheduledAccepts H σ facts batches ext priced routeFree s i data tr) handoff.valueInput
+      (ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr)
+      handoff.valueInput
 
 end Scheduled
 
