@@ -707,6 +707,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigint
+import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigintRun
 import BinaryJoltQed.Piop.Composition.Full.Interface.TranscriptSplit
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
@@ -1453,6 +1454,7 @@ import BinaryJoltQed.Piop.Integer.Records.Proofs.Leaf.Tensors
 import BinaryJoltQed.Piop.Integer.Records.Proofs.LinearTests
 import BinaryJoltQed.Piop.Integer.Records.Proofs.NativeProgram
 import BinaryJoltQed.Piop.Integer.Records.Proofs.NativeTransfer
+import BinaryJoltQed.Piop.Integer.Records.Proofs.PointerDigits
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Prepared.Leaves
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Prepared.Order
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Prepared.Registration

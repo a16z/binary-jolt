@@ -422,7 +422,7 @@ section Widths
 open Integer Integer.Records Spec
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private tileRecords rank_lookup records_length opcode_mem from
+open private tileRecords rank_lookup records_length from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 open private filtered_range_index from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
@@ -447,7 +447,7 @@ theorem tiles_eq :
   have allocation := admitted.2.2.2.2.2.2.1
   have time := admitted.2.2.2.1
   have capacity : p.capacity op ≤ (MOpcode.all.map p.capacity).sum :=
-    List.le_sum_of_mem (List.mem_map.mpr ⟨_, opcode_mem _, rfl⟩)
+    List.le_sum_of_mem (List.mem_map.mpr ⟨_, MOpcode.mem_all _, rfl⟩)
   exact lt_of_le_of_lt ((allocation.1 op).trans (capacity.trans allocation.2.1))
     (Nat.pow_lt_pow_right (by decide) (by omega))
 
@@ -490,13 +490,13 @@ theorem LivePlan.width_le (op : MOpcode) (index : ℕ)
     lt_of_le_of_lt (Nat.zero_le _) (active.trans_le (capacityBound inst op.index))
   change (if p.wideCount = (MOpcode.all.map p.capacity).sum then 64 else 32) ≤ _
   by_cases same : p.wideCount = (MOpcode.all.map p.capacity).sum
-  · rw [if_pos same]
+  · rw [ite_eq_left same]
     rcases op with o | o
     · simp [MOpcode.width]
     · exfalso
       simp only [RecordPlacement.wideCount] at same
       cases o <;> simp [MOpcode.all, MOpcode.width, List.filter] at same <;> omega
-  · rw [if_neg same]
+  · rw [ite_eq_right same]
     rcases op with o | o <;> simp [MOpcode.width]
 
 /-- Filtering the rank numbers by the lookup keeps the indices of exactly the wide rows. -/

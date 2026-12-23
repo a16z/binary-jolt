@@ -733,6 +733,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
 | [`Piop/Composition/Full/Interface/TracedBigint.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigint.lean) | The tracer's Xbigint outputs in an honest run | hand-written |
+| [`Piop/Composition/Full/Interface/TracedBigintRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigintRun.lean) | The Xbigint records of a run, read from its trace | hand-written |
 | [`Piop/Composition/Full/Interface/TranscriptSplit.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TranscriptSplit.lean) | Splitting a transcript of the scheduled verifier at its stages | hand-written |
 | [`Piop/Composition/Full/Interface/ViewProjection.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewProjection.lean) | The stage reading and honest views of the run-view host | hand-written |
 | [`Piop/Composition/Full/Interface/ViewReading.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewReading.lean) | On an honest run, the run-view host's honest view is the run's reading | hand-written |
@@ -1479,6 +1480,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Records/Proofs/LinearTests.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/LinearTests.lean) | Linear batches on disjoint intervals of the draw vector | hand-written |
 | [`Piop/Integer/Records/Proofs/NativeProgram.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/NativeProgram.lean) | The public program of the integer bridge | hand-written |
 | [`Piop/Integer/Records/Proofs/NativeTransfer.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/NativeTransfer.lean) | Native claims on the decoded sparse oracle | hand-written |
+| [`Piop/Integer/Records/Proofs/PointerDigits.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/PointerDigits.lean) | Pointer digits and the opcode catalog | hand-written |
 | [`Piop/Integer/Records/Proofs/Prepared/Leaves.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Prepared/Leaves.lean) | The prepared sources of the original leaves | hand-written |
 | [`Piop/Integer/Records/Proofs/Prepared/Order.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Prepared/Order.lean) | The read plan before the integer challenges | hand-written |
 | [`Piop/Integer/Records/Proofs/Prepared/Registration.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Prepared/Registration.lean) | Registering the sparse front on the prepared bridge | hand-written |

@@ -25,7 +25,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Integer.Bridge.MachineProofs
 
 open Interactive Interaction OracleComp Verifier.Transcript Records Protocol Protocol.Tables
-open private rank_none rank_record opcode_mem from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open private rank_none rank_record from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 open private position_hot from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Admission
 open private column_bit from BinaryJoltQed.Piop.Integer.Records.Proofs.NativeTransfer
 open private live_eq words recordBit_eq position_eq advice_iff from
@@ -153,7 +153,7 @@ private theorem packed_record (sheets : packing.placement.Witness) (op : MOpcode
           simp [packedRecord, equal]
         simp [none, Ne.symm equal]
   change ((MOpcode.all.flatMap entries).filter (fun r => decide (r.op = op)))[i]? = _
-  rw [filter _ (by decide), ite_eq_left (opcode_mem op)]
+  rw [filter _ (by decide), ite_eq_left (MOpcode.mem_all op)]
   simp [entries, live]
 
 /-- Reading a narrow advice word clears the high bits before either decoder uses it. -/

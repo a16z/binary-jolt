@@ -23,7 +23,6 @@ namespace BinaryJoltQed.Piop.Integer.Records.RecordPlacement
 
 open Interactive
 open Protocol.Layout (indicators)
-open private balanced_sum from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 
 variable (p : RecordPlacement) {bundle : OracleBundle} (read : bundle.Data → p.Witness)
 
@@ -75,7 +74,7 @@ private def pointerLayout (admitted : p.Admitted) (positive : 0 < p.ranks) :
   width_pos := fun i => ((chunks p admitted positive).2.2.1 _ (List.get_mem _ i)).1
   covers := by
     rw [← List.sum_ofFn, List.ofFn_get]
-    exact balanced_sum _ _ (chunks p admitted positive).1
+    exact Protocol.Layout.balancedWidths_sum _ _ (chunks p admitted positive).1
   records_le := by
     have bound := Nat.clog_le_of_le_pow admitted.2.2.2.2.2.2.1.2.1
     unfold ranks
