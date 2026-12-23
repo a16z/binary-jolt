@@ -9,8 +9,8 @@ This file shows the interface on three small cases.
 * **The add-on that adds nothing.** Its identities are its own step obligation, and it fills
   no slot. Its replay and disabled obligations are immediate, and the ledger prices its empty
   exchanges. It is the simplest value of each structure.
-* **A mixed configuration.** M, Zbc, Xbigint and Xkeccak register gathers once. The two stages
-  read them in their own orders.
+* **A mixed configuration.** M, Zbc, Xbigint and Xkeccak register gathers once. Both stages
+  read them from that one list, in its order.
 * **A list of add-ons.** Their advice terms add up, and their members, gathers, providers,
   claims, port families and ledger rows are listed one add-on after another. Their soundness
   blocks extend a chain of core blocks. When each premise follows from the claims before it,
@@ -22,8 +22,8 @@ This file shows the interface on three small cases.
 * `directSemantics`, `emptyContents`, `emptySlots`: the add-on that adds nothing.
 * `ExchangeResults`: the results of one add-on's four exchanges.
 * `combinedAdviceCount` and the `combined` lists: the contributions of a list of add-ons.
-* `mixedSlotOrder`, `mixedCycleOrder`: the gather registrations of a mixed configuration in the
-  order of each stage.
+* `mixedOrder`: the gather registrations of a mixed configuration, in Rust's order.
+* `crossingsOrder`: the gather registrations of two occupied crossings, interleaved.
 * `EventsAssemble`: the add-ons' ledger rows are the rows the host reserves.
 * `ProvedExtension`: an add-on with its proofs.
 * `PremisesFollow`: each add-on's premise follows from the claims before it.
@@ -32,8 +32,11 @@ This file shows the interface on three small cases.
 
 * `emptyContents_empty`, `emptyContents_prices`, `honestAddonPasses_emptySlots`: the add-on that
   adds nothing fills nothing, is priced, and passes on an honest run when its identities hold.
-* `mixed_registeredGathers`, `mixed_registeredProviders`, `mixed_gathers_perm`: in the mixed
-  configuration each stage reads its own order, and no gather is read twice.
+* `mixed_registeredGathers`, `mixed_registeredProviders`, `mixed_freeGathers`,
+  `mixed_gathers_ordered`, `mixed_gathers_perm`: in the mixed configuration both stages read
+  one order, and no gather is read twice.
+* `crossings_registeredGathers`, `crossings_providers`: with two occupied crossings, the slot
+  list interleaves trace and RAM gathers, and one provider reads both trace gathers.
 * `combinedAdviceCount_of_disabled`: disabled add-ons add nothing to the advice sum.
 * `combinedAdviceCount_eq_coverage`: the advice sum is the sum of live-record evaluations.
 * `chain_of_premisesFollow`: the add-ons' blocks extend a chain of core blocks.
@@ -81,7 +84,7 @@ def emptyContents : SlotContents H where
   Registered _ := Unit
   beforeSlots _ _ _ t _ := .skip ((), t)
   closingDraw _ _ := none
-  registrations _ _ _ _ := []
+  registrations _ _ _ _ := .nil
   adviceCount _ _ _ _ := 0
   portIds _ := []
   Certified _ := Unit
@@ -127,19 +130,23 @@ variable (H : Host)
 /-- **The ledger prices the empty exchanges.** Each has no challenge, and no rows are needed. -/
 theorem emptyContents_prices (a : Addon) (s : Shape) :
     AddonPricesMatch H a (emptyContents H.toHostObjects) s :=
-  fun _ => ⟨pricedBy_done _, fun _ => rfl⟩
+  fun _ => ⟨pricedBy_done _, fun _ _ => rfl⟩
 
 /-- **The add-on that adds nothing passes on an honest run** when its identities hold on the
 honest commitment. Every exchange is empty and every list is empty. -/
 theorem honestAddonPasses_emptySlots (a : Addon) (s : Shape) (x : H.Input s)
     (w : H.Witness s) (h : (directSemantics H.toHostObjects a).Identities s x.1 (H.commit s x w)) :
     HonestAddonPasses H (emptySlots H.toHostObjects a) s x w := by
-  refine ⟨h, fun y => ⟨?_, ?_⟩⟩
-  · simp [AddonSlice.Accepts, emptySlots, emptyContents, StageExchange.skip_completes]
-  -- Rewriting `s.core.logT` to `s.logT` would change the type of the providers, so `simp` could
-  -- no longer empty their list.
-  · simp [AddonSlice.ClaimsHold, emptySlots, emptyContents, SlotContents.slotGathers,
-      registeredGathers, -Spec.Full.Epoch1.Shape.core_logT]
+  -- The slice's add-on is `emptySlots` only up to the equation `same`, so generalize it first.
+  have every : ∀ (e : ExtensionSlots H.toHostObjects), e = emptySlots H.toHostObjects a →
+      ∀ y : AddonSlice H e s x w, y.Accepts ∧ y.ClaimsHold := by
+    rintro e rfl y
+    -- Rewriting `s.core.logT` to `s.logT` would change the type of the providers, so `simp`
+    -- could no longer empty their list.
+    exact ⟨by simp [AddonSlice.Accepts, emptySlots, emptyContents, StageExchange.skip_completes],
+      by simp [AddonSlice.ClaimsHold, emptySlots, emptyContents, SlotContents.slotGathers,
+        registeredGathers, GatherRegistrations.nil, -Spec.Full.Epoch1.Shape.core_logT]⟩
+  exact ⟨h, fun exts _ g k same _ => every (exts k) same (g.slice k)⟩
 
 end EmptyProof
 
@@ -185,7 +192,7 @@ def combinedSlotGathers (runs : List (AddonRun H s)) (i : H.Instance s) :
   runs.flatMap fun x => x.1.contents.slotGathers s i x.2.early x.2.registered
 
 /-- The combined providers of `router.cycles`. Pass the add-ons in the order of
-`router.cycles`, which differs from that of `router.slots`. -/
+`router.slots`. Rust joins the providers in that same order. -/
 def combinedProviders (runs : List (AddonRun H s)) (i : H.Instance s) :
     List (Provider (H.Bundle s) s.core.logT) :=
   runs.flatMap fun x => x.1.contents.cycleProviders s i x.2.early x.2.registered
@@ -235,50 +242,90 @@ section Mixed
 /-! ### A mixed configuration
 
 M, Zbc, Xbigint and Xkeccak are on. M, Zbc and Xbigint each register one provider with its
-gathers. Xkeccak registers two RAM gathers that no provider reads. The two stages read the
-add-ons in different orders. `router.slots` reads M, Zbc, Xbigint, then Xkeccak.
-`router.cycles` reads M, Xbigint, then Zbc. Each gather is still read exactly once. -/
+gathers. Xkeccak registers two RAM gathers that no provider reads. Both stages read the
+add-ons in one order: M, Zbc, Xbigint, then Xkeccak. `router.slots` reads every gather in that
+order. `router.cycles` joins the three providers in the same order. Each gather is read exactly
+once. -/
 
 variable {O : OracleBundle} {logT : ℕ} (m zbc bigint : Provider O logT)
   (ram₁ ram₂ : RoutedGather O)
 
-/-- **The registrations of the mixed configuration, in the order of `router.slots`.**
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) -/
-def mixedSlotOrder : List (GatherRegistration O logT) :=
-  [.provided m, .provided zbc, .provided bigint, .free ram₁, .free ram₂]
+/-- **The registrations of the mixed configuration**, in the order Rust registers them. Both
+stages read this one value. `router.slots` reads its gathers, and `router.cycles` its providers.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) and
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:363` (`RouterSession::cycle_batch`) -/
+def mixedOrder : GatherRegistrations O logT :=
+  .provider m ++ .provider zbc ++ .provider bigint ++ .free ram₁ ++ .free ram₂
 
-/-- **The same registrations, in the order of `router.cycles`.**
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:310` (`RouterSession::cycle_batch`) -/
-def mixedCycleOrder : List (GatherRegistration O logT) :=
-  [.provided m, .provided bigint, .provided zbc, .free ram₁, .free ram₂]
-
-/-- **`router.slots` reads every gather once, in its order.** M's gathers come first, then Zbc's,
-then Xbigint's, then the two Keccak gathers. -/
+/-- **`router.slots` reads every gather once, in Rust's order.** M's gathers come first, then
+Zbc's, then Xbigint's, then the two Keccak gathers. -/
 theorem mixed_registeredGathers :
-    registeredGathers (mixedSlotOrder m zbc bigint ram₁ ram₂) =
+    registeredGathers (mixedOrder m zbc bigint ram₁ ram₂) =
       m.gathers ++ (zbc.gathers ++ (bigint.gathers ++ [ram₁, ram₂])) := by
-  simp [mixedSlotOrder, registeredGathers, GatherRegistration.slotGathers]
+  simp [mixedOrder, registeredGathers, GatherRegistrations.provider, GatherRegistrations.free,
+    Function.comp_def]
 
-/-- **`router.cycles` reads the three providers in its order.** Xkeccak adds no provider. -/
+/-- **`router.cycles` joins the three providers in Rust's order**: M, Zbc, then Xbigint.
+Xkeccak adds no provider. -/
 theorem mixed_registeredProviders :
-    registeredProviders (mixedCycleOrder m zbc bigint ram₁ ram₂) = [m, bigint, zbc] := by
-  simp [mixedCycleOrder, registeredProviders, GatherRegistration.provider?]
+    registeredProviders (mixedOrder m zbc bigint ram₁ ram₂) = [m, zbc, bigint] := by
+  simp [mixedOrder, registeredProviders, GatherRegistrations.provider, GatherRegistrations.free]
+
+/-- **The Keccak gathers are the only free gathers.** -/
+theorem mixed_freeGathers : freeGathers (mixedOrder m zbc bigint ram₁ ram₂) = [ram₁, ram₂] := by
+  simp [mixedOrder, freeGathers, GatherRegistrations.provider, GatherRegistrations.free,
+    List.filter_map, Function.comp_def]
+
+/-- **The two stages agree in order.** The gathers of `router.slots` are the providers' gathers,
+in the order `router.cycles` joins the providers, then the Keccak gathers. -/
+theorem mixed_gathers_ordered :
+    registeredGathers (mixedOrder m zbc bigint ram₁ ram₂) =
+      (registeredProviders (mixedOrder m zbc bigint ram₁ ram₂)).flatMap (·.gathers) ++
+        freeGathers (mixedOrder m zbc bigint ram₁ ram₂) := by
+  rw [mixed_registeredGathers, mixed_registeredProviders, mixed_freeGathers]
+  simp
 
 /-- **No gather of the mixed configuration is read twice.** The gathers of `router.slots` are
 the Keccak gathers and the gathers of the providers of `router.cycles`, each once. -/
 theorem mixed_gathers_perm :
-    (registeredGathers (mixedSlotOrder m zbc bigint ram₁ ram₂)).Perm
-      ([ram₁, ram₂] ++ (registeredProviders (mixedCycleOrder m zbc bigint ram₁ ram₂)).flatMap
+    (registeredGathers (mixedOrder m zbc bigint ram₁ ram₂)).Perm
+      ([ram₁, ram₂] ++ (registeredProviders (mixedOrder m zbc bigint ram₁ ram₂)).flatMap
         (·.gathers)) := by
-  rw [mixed_registeredGathers, mixed_registeredProviders]
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  have swap := ((List.perm_append_comm (l₁ := zbc.gathers) (l₂ := bigint.gathers)).append_right
-    [ram₁, ram₂]).append_left m.gathers
-  simp only [List.append_assoc] at swap
-  refine swap.trans ?_
-  simpa only [List.append_assoc] using
-    List.perm_append_comm (l₁ := m.gathers ++ (bigint.gathers ++ zbc.gathers))
-      (l₂ := [ram₁, ram₂])
+  rw [mixed_gathers_ordered, mixed_freeGathers]
+  exact List.perm_append_comm
+
+/-! ### Both crossings occupied
+
+Zicclsm has a load and a store crossing. Rust registers, per crossing, its trace gather and then
+its RAM gather. One scalar provider reads both trace gathers. So that provider's gathers are not
+adjacent in the slot list. -/
+
+variable (scalar : Provider O logT) (loadTrace loadRam storeTrace storeRam : RoutedGather O)
+
+/-- **The registrations of two occupied crossings.** The slot list is the load trace gather, the
+load RAM gather, the store trace gather, then the store RAM gather. The scalar provider reads
+the two trace gathers, as its gathers say.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218` (`read_body`) and
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:306` (`RouterSession::cycle_batch`) -/
+def crossingsOrder (traces : scalar.gathers = [loadTrace, storeTrace]) :
+    GatherRegistrations O logT where
+  slots := [⟨loadTrace, true⟩, ⟨loadRam, false⟩, ⟨storeTrace, true⟩, ⟨storeRam, false⟩]
+  providers := [scalar]
+  provided_eq := by simp [traces]
+
+/-- **`router.slots` reads the two crossings' gathers interleaved**, as Rust registers them. -/
+theorem crossings_registeredGathers (traces : scalar.gathers = [loadTrace, storeTrace]) :
+    registeredGathers (crossingsOrder scalar loadTrace loadRam storeTrace storeRam traces) =
+      [loadTrace, loadRam, storeTrace, storeRam] :=
+  rfl
+
+/-- **`router.cycles` reads the one scalar provider**, and the two RAM gathers are free. -/
+theorem crossings_providers (traces : scalar.gathers = [loadTrace, storeTrace]) :
+    registeredProviders (crossingsOrder scalar loadTrace loadRam storeTrace storeRam traces) =
+        [scalar] ∧
+      freeGathers (crossingsOrder scalar loadTrace loadRam storeTrace storeRam traces) =
+        [loadRam, storeRam] :=
+  ⟨rfl, rfl⟩
 
 end Mixed
 
@@ -287,10 +334,12 @@ section Chain
 variable {H : Host} {s : Shape}
 
 /-- **The add-ons' ledger rows are the rows the host reserves.** At each exchange position, the
-add-ons' rows, one add-on after another, are the host's reserved rows. This places each add-on's
-draws at its own positions of the ledger. -/
+rows of the add-ons whose entry runs at the anchor, one add-on after another, are the host's
+reserved rows. This places each such add-on's draws at its own positions of the ledger. The
+entries of M and Zicclsm run in host stages (`Schedule.Addon.hostedAt`), so they are left out. -/
 def EventsAssemble (exts : List (ExtensionSlots H.toHostObjects)) (s : Shape) : Prop :=
-  ∀ p, exts.flatMap (fun e => e.contents.events s p) = H.slotEvents s p
+  ∀ p, (exts.filter fun e => !e.semantics.addon.hostedAt p).flatMap
+    (fun e => e.contents.events s p) = H.slotEvents s p
 
 /-- **An add-on with its proofs**, for the shapes that `support` covers. -/
 structure ProvedExtension (H : Host) (support : SupportFlags) where

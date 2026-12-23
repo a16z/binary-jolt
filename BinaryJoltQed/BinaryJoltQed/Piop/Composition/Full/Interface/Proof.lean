@@ -1,5 +1,5 @@
-import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostedEntries
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Integer.Defs.PrimePlan
@@ -27,6 +27,7 @@ An add-on proves five things against the host.
 * `HonestAddonPasses`: the add-on's part of the honest run passes.
 * `AssembledRun`: the one honest run of all add-ons, with transcripts chained in order.
 * `Schedule.Addon.runsAt`: whether the exchange of an add-on at a position runs.
+* `Schedule.Addon.hostedAt`: whether the add-on's entry at a position runs in a host stage.
 * `AddonPricesMatch`: the ledger prices the add-on's exchanges, and idle exchanges have no rows.
 * `LowerTierIdentities`: the core identities and the identities of earlier add-ons.
 * `ExtensionProof`: the proofs of one add-on.
@@ -90,9 +91,10 @@ structure HostStep (H : Host) (s : Shape) (x : H.Input s) (w : H.Witness s)
 transcripts at which the add-on's four exchanges start, and their results. Each result is a
 possible output of the honest run of its exchange, on the honest data and route.
 
-The start transcripts are free here. In the assembled run other add-ons' exchanges run
-between the host's steps and this add-on's (`AssembledRun.slice`). An add-on proof must
-therefore hold for any start transcript.
+A slice alone does not tie its views and results to one execution: each could come from a
+different run. So `HonestAddonPasses` asks only about the slices of an assembled run
+(`AssembledRun.slice`), where every transcript chains. Other add-ons' exchanges run between the
+host's steps and this add-on's, so an add-on proof cannot fix its start transcripts.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 structure AddonSlice (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
     (x : H.Input s) (w : H.Witness s) where
@@ -159,21 +161,6 @@ def ClaimsHold (y : AddonSlice H ext s x w) : Prop :=
       (y.host .reduce).view, TensorClaimHolds t d
 
 end AddonSlice
-
-/-- **The add-on's part of one honest run passes.** Take a witness `w` for the relation input
-`x`, its committed data `d` and its honest route.
-
-* The add-on's identities hold on `d`.
-* For every slice of an honest run, each of the add-on's exchanges accepts and keeps `d`.
-* Every member, gather and tensor claim built from the slice is true.
-
-A slice fixes no start transcript, so this covers every place the assembled run can start the
-add-on's exchanges. `AssembledRun.slice` projects the one assembled run onto each add-on.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
-    (x : H.Input s) (w : H.Witness s) : Prop :=
-  ext.semantics.Identities s x.1 (H.commit s x w) ∧
-    ∀ y : AddonSlice H ext s x w, y.Accepts ∧ y.ClaimsHold
 
 /-- **The transcript threads through a list of exchanges.** Start at `t`. Each exchange of the
 list starts where the one before it ended. The last one ends at `t'`. An empty list ends where it
@@ -256,13 +243,39 @@ def slice (g : AssembledRun H ext order s x w) (k : ι) : AddonSlice H (ext k) s
   certified_reaches := g.certified_reaches k
   recorded_reaches := g.recorded_reaches k
 
+end AssembledRun
+
+/-- **The add-on's part of one honest run passes.** Take a witness `w` for the relation input
+`x`, its committed data `d` and its honest route.
+
+* The add-on's identities hold on `d`.
+* Take any assembled run of a list of add-ons `exts` that places this add-on, as `k`, at every
+  position. On its slice, each of the add-on's exchanges accepts and keeps `d`.
+* Every member, gather and tensor claim built from that slice is true.
+
+The slice comes from one assembled run, so its views and results come from one execution. The
+other add-ons and the order are arbitrary, so this covers every place the run can start the
+add-on's exchanges.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
+    (x : H.Input s) (w : H.Witness s) : Prop :=
+  ext.semantics.Identities s x.1 (H.commit s x w) ∧
+    ∀ {ι : Type} (exts : ι → ExtensionSlots H.toHostObjects) (order : ExchangePosition → List ι)
+      (g : AssembledRun H exts order s x w) (k : ι), exts k = ext → (∀ p, k ∈ order p) →
+        (g.slice k).Accepts ∧ (g.slice k).ClaimsHold
+
+namespace AssembledRun
+
+variable {H : Host} {ι : Type} {ext : ι → ExtensionSlots H.toHostObjects}
+  {order : ExchangePosition → List ι} {s : Shape} {x : H.Input s} {w : H.Witness s}
+
 /-- **Every add-on passes on the one assembled run.** Suppose each add-on's part of an honest
-run passes. Then on any assembled run, every exchange of every add-on accepts and keeps the
-data, and every claim of every add-on is true. -/
+run passes. Then on any assembled run, every exchange of an add-on placed at every position
+accepts and keeps the data, and every claim of that add-on is true. -/
 theorem passes (g : AssembledRun H ext order s x w)
-    (h : ∀ k, HonestAddonPasses H (ext k) s x w) (k : ι) :
+    (h : ∀ k, HonestAddonPasses H (ext k) s x w) (k : ι) (placed : ∀ p, k ∈ order p) :
     (g.slice k).Accepts ∧ (g.slice k).ClaimsHold :=
-  (h k).2 (g.slice k)
+  (h k).2 ext order g k rfl placed
 
 /-- **A disabled add-on keeps the transcript.** On the assembled run, each exchange of a disabled
 add-on ends at the transcript where it started. So it cannot replace what the next step reads. -/
@@ -279,6 +292,29 @@ theorem output_eq_input_of_disabled (g : AssembledRun H ext order s x w) {k : ι
 
 end AssembledRun
 
+/-- **The add-on's entry at a position runs in a host stage**, not at the position's anchor.
+M's registration and pointer certificate, and Zicclsm's crossing values and weights, are such
+entries (`Schedule.Stage.hostedEntry`, and `hostedAt_iff` below).
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`Straddles::bind`) -/
+def Schedule.Addon.hostedAt : Addon → ExchangePosition → Bool
+  | .m, .beforeSlots | .m, .afterCycles | .zicclsm, .beforeSlots | .zicclsm, .afterCycles => true
+  | _, _ => false
+
+/-- **The hosted entries are the schedule's.** An add-on's entry at a position runs in a host
+stage exactly when some stage of the schedule names that entry. -/
+theorem Schedule.Addon.hostedAt_iff (a : Addon) (p : ExchangePosition) :
+    a.hostedAt p = true ↔ ∃ st : Schedule.Stage, st.hostedEntry = some (a, p) := by
+  constructor
+  · intro h
+    cases a <;> cases p <;> simp [Schedule.Addon.hostedAt] at h <;>
+      first
+        | exact ⟨.mRegistration, rfl⟩ | exact ⟨.pointerCertificate, rfl⟩
+        | exact ⟨.crossingValues, rfl⟩ | exact ⟨.crossingWeights, rfl⟩
+  · rintro ⟨st, h⟩
+    rcases (Schedule.Stage.hostedEntry_eq_some_iff st a p).1 h with
+      ⟨-, rfl, rfl⟩ | ⟨-, rfl, rfl⟩ | ⟨-, rfl, rfl⟩ | ⟨-, rfl, rfl⟩ <;> rfl
+
 /-- **The exchange of `a` at `p` runs.** The configuration enables `a`, and some stage of the
 exchange has a part that runs (`Addon.callStage?`). `facts` are the stage table's facts about
 the statement. `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
@@ -291,13 +327,14 @@ exchange position, the rows of the add-on `a` price each challenge of its exchan
 exchange does not run at the shape, it has no rows.
 
 The second clause places the rows. With it, the rows the host reserves at a position are the
-add-ons' rows in body order (`EventsAssemble`). An active exchange cannot pass with no rows
-(`AddonPricesMatch.deterministic_of_nil`).
+add-ons' rows in body order (`EventsAssemble`). It exempts the entries that run in a host stage
+(`Schedule.Addon.hostedAt`). Those have no exchange at the anchor, but they have rows in their
+host stage. An active exchange cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 def AddonPricesMatch (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape) :
     Prop :=
   ∀ p, PricedBy (c.events s p) (c.spec s p) ∧
-    (a.runsAt s.derivedFacts s p = false → c.events s p = [])
+    (a.hostedAt p = false → a.runsAt s.derivedFacts s p = false → c.events s p = [])
 
 /-- **An exchange without ledger rows draws nothing.** Each of its challenges has a single
 possible value. -/

@@ -88,7 +88,7 @@ def gatedContents (on : Shape → Bool) (c : SlotContents H) : SlotContents H wh
     gateExchange (on s) (fun h => c.beforeSlots s i (Gate.get _ h e) t v) t
   closingDraw s r := if h : on s = true then c.closingDraw s (Gate.get _ h r) else none
   registrations s i e r :=
-    if h : on s = true then c.registrations s i (Gate.get _ h e) (Gate.get _ h r) else []
+    if h : on s = true then c.registrations s i (Gate.get _ h e) (Gate.get _ h r) else .nil
   adviceCount s i d r := if on s = true then c.adviceCount s i d r else 0
   portIds s := if on s = true then c.portIds s else []
   Certified s := Gate (on s) (c.Certified s)

@@ -221,7 +221,7 @@ def contents : SlotContents H where
   Registered s := GatherDraw (C.view s).logRecords
   beforeSlots s _ _ t v := C.gatherExchange s t v
   closingDraw _ _ := none
-  registrations s i _ g := [.provided (C.provider s i g)]
+  registrations s i _ g := .provider (C.provider s i g)
   adviceCount s _ d r := C.adviceCount s d r
   portIds _ := []
   Certified := C.Counted

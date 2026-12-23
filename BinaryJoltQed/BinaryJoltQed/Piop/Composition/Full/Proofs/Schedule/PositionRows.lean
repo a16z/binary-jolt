@@ -56,6 +56,12 @@ add-ons M and Zicclsm have no exchange.
 def Addon.exchangeOrder : List Addon :=
   [.xbigint, .xkeccak, .xgf128, .zbc]
 
+/-- **No add-on with exchanges hosts an entry in a host stage.** -/
+theorem Addon.hostedAt_of_mem_exchangeOrder {a : Addon} (mem : a ∈ Addon.exchangeOrder)
+    (p : ExchangePosition) : a.hostedAt p = false := by
+  simp only [Addon.exchangeOrder, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl <;> cases p <;> rfl
+
 /-- **An exchange with no stage at a position never runs there.** -/
 theorem Addon.runsAt_of_stagesAt_nil {facts : DerivedFacts} {s : Shape} {a : Addon}
     {p : ExchangePosition} (h : a.stagesAt p = []) : a.runsAt facts s p = false := by
@@ -137,11 +143,12 @@ def ReservedRowsAssemble (H : Host) (s : Shape)
   ∀ p, H.slotEvents s p = Addon.exchangeOrder.flatMap (events · p)
 
 /-- **An exchange that does not run has no rows.** If the configuration disables the add-on, or
-no part of the exchange runs at the shape, the exchange draws nothing.
+no part of the exchange runs at the shape, the exchange draws nothing. Entries that run in a host
+stage (`Addon.hostedAt`) are exempt: they have rows there.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def IdleExchangesEmpty (facts : DerivedFacts) (s : Shape)
     (events : Addon → ExchangePosition → List Ledger.Full.Event) : Prop :=
-  ∀ a p, a.runsAt facts s p = false → events a p = []
+  ∀ a p, a.hostedAt p = false → a.runsAt facts s p = false → events a p = []
 
 /-- **The rows the host reserves at a position are the rows of the exchanges that run there.**
 This is the premise `slot` of `LedgerLayout.schedule_eq_bodyRows`.
@@ -153,12 +160,11 @@ theorem slotEvents_eq_positionRows {H : Host} {s : Shape} {facts : DerivedFacts}
     {events : Addon → ExchangePosition → List Ledger.Full.Event}
     (assemble : ReservedRowsAssemble H s events) (idle : IdleExchangesEmpty facts s events)
     (p : ExchangePosition) : H.slotEvents s p = positionRows events facts s p := by
-  have key : (fun a => events a p) = fun a => bif a.runsAt facts s p then events a p else [] := by
-    funext a
-    cases r : a.runsAt facts s p
-    · exact idle a p r
-    · rfl
-  rw [assemble p, positionRows_eq, key]
+  rw [assemble p, positionRows_eq]
+  refine List.flatMap_congr fun a mem => ?_
+  cases r : a.runsAt facts s p
+  · exact idle a p (Addon.hostedAt_of_mem_exchangeOrder mem p) r
+  · rfl
 
 /-- **The host's ledger is the body's rows, then the closing rows**, from the two facts on the
 reserved rows. See `slotEvents_eq_positionRows` for the premises.
@@ -194,17 +200,31 @@ theorem reservedRowsAssemble_of_extensions {H : Host} {s : Shape}
   obtain ⟨h₁, h₂, h₃, h₄⟩ := order
   simp [extensionEvents, Addon.exchangeOrder, h₁, h₂, h₃, h₄]
 
+/-- **The anchor rows are the rows of all the slots**, when every slot's add-on has exchanges.
+`EventsAssemble` leaves out hosted entries, and these add-ons host none. -/
+theorem EventsAssemble.flatMap_eq {H : Host} {s : Shape}
+    {exts : List (ExtensionSlots H.toHostObjects)}
+    (order : exts.map (·.semantics.addon) = Addon.exchangeOrder) (assemble : EventsAssemble exts s)
+    (p : ExchangePosition) : exts.flatMap (fun e => e.contents.events s p) = H.slotEvents s p := by
+  rw [← assemble p, List.filter_eq_self.2]
+  intro e mem
+  have inOrder : e.semantics.addon ∈ Addon.exchangeOrder := by
+    rw [← order]
+    exact List.mem_map_of_mem mem
+  rw [Addon.hostedAt_of_mem_exchangeOrder inOrder p]
+  rfl
+
 /-- **Idle exchanges have no rows, for proved add-ons.** Take any list of proved add-ons at a
 supported shape. Among their rows, an add-on's exchange that does not run at the shape has none.
 Each add-on's `AddonPricesMatch` says this for its own rows. -/
 theorem idleExchangesEmpty_of_proved {H : Host} {support : SupportFlags} {s : Shape}
     (hs : SupportedShape support s) (l : List (ProvedExtension H support)) :
     IdleExchangesEmpty s.derivedFacts s (extensionEvents (l.map (·.slots)) s) := by
-  intro a p idle
+  intro a p hosted idle
   simp only [extensionEvents, List.flatMap_eq_nil_iff, List.mem_filter, List.mem_map,
     decide_eq_true_eq]
   rintro _ ⟨⟨q, -, rfl⟩, rfl⟩
-  exact (q.proof.prices s hs p).2 idle
+  exact (q.proof.prices s hs p).2 hosted idle
 
 /-- **The host's ledger is the body's rows, then the closing rows**, for proved add-ons. Take one
 proved add-on per add-on with exchanges, in body order: Xbigint, Xkeccak, the GF product, the CL
@@ -220,9 +240,12 @@ theorem LedgerLayout.schedule_eq_bodyRows_of_proved {H : Host} {support : Suppor
     (order : l.map (·.slots.semantics.addon) = Addon.exchangeOrder)
     (assemble : EventsAssemble (l.map (·.slots)) s) :
     H.schedule s =
-      bodyRows L.rows (extensionEvents (l.map (·.slots)) s) s.derivedFacts s ++ L.rows .finish :=
-  L.schedule_eq_bodyRows_of_assemble _ _
-    (reservedRowsAssemble_of_extensions _ (by rw [List.map_map]; exact order) assemble)
+      bodyRows L.rows (extensionEvents (l.map (·.slots)) s) s.derivedFacts s ++ L.rows .finish := by
+  have order' : (l.map (·.slots)).map (·.semantics.addon) = Addon.exchangeOrder := by
+    rw [List.map_map]
+    exact order
+  exact L.schedule_eq_bodyRows_of_assemble _ _
+    (reservedRowsAssemble_of_extensions _ order' (assemble.flatMap_eq order'))
     (idleExchangesEmpty_of_proved hs l)
 
 end BinaryJoltQed.Piop.Composition.Full

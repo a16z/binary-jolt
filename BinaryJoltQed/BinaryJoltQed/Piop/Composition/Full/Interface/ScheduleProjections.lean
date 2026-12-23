@@ -19,8 +19,9 @@ sections in one list. This file says how each table reads off that list.
   stages (`isExtension_eq_isAddon_or`). The decomposition marks those three as the host's, so
   this table is not a projection alone.
 * `Stage.exchanges` names the position of each segment's part (`exchanges_position`). Every
-  add-on segment but `keccakFinish` has an exchange (`exchanges_ne_nil`). Which add-ons run there
-  is not recorded in the decomposition.
+  add-on segment but `keccakFinish` has an exchange (`exchanges_ne_nil`). Some exchange of each
+  position may run at its anchor (`ExchangePosition.segmentStage_exchanges`). Which add-ons run
+  there is not recorded in the decomposition.
 * `Addon.stagesAt` is the stages of the list whose exchanges include the add-on at the position
   (`stagesAt_eq_filter`). Each lies at that position (`stagesAt_position`).
 
@@ -59,6 +60,11 @@ theorem isExtension_eq_isAddon_or : ∀ e ∈ hostSegments,
 theorem exchanges_position :
     ∀ e ∈ hostSegments, ∀ x ∈ e.stage.exchanges, e.part.position? = some x.2 := by
   decide
+
+/-- **Some exchange of each position may run at its anchor stage.** -/
+theorem ExchangePosition.segmentStage_exchanges (p : ExchangePosition) :
+    p ∈ p.segmentStage.exchanges.map Prod.snd := by
+  cases p <;> decide
 
 /-- **Every add-on stage but `keccakFinish` has an exchange.** `keccakFinish` makes no draw. -/
 theorem exchanges_ne_nil : ∀ e ∈ hostSegments, e.part.isAddon = true →

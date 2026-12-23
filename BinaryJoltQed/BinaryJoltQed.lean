@@ -700,7 +700,6 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.RunProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduleProjections
 import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledTransfer
 import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledView
-import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
@@ -768,6 +767,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinPricing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
@@ -2594,6 +2594,7 @@ import BinaryJoltQed.Verifier.Sumcheck
 import BinaryJoltQed.Verifier.Transcript.Duplex
 import BinaryJoltQed.Verifier.Transcript.Encode
 import BinaryJoltQed.Verifier.Transcript.Program
+import BinaryJoltQed.Verifier.Transcript.ScalarDraws
 import BinaryJoltQed.Verifier.Transcript.Session
 import BinaryJoltQed.Verifier.Types
 

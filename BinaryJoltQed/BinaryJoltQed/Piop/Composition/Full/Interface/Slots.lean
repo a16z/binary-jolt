@@ -105,14 +105,16 @@ citations below the table give the Rust place of every filled entry.
 
 Rust registers each gather once, in `router.slots`. A provider of `router.cycles` reads the
 gathers it owns from that registration. So an add-on lists its gathers once, in
-`registrations`. Each entry is a gather that no provider reads, or a provider with its gathers.
-`router.slots` reads `SlotContents.slotGathers`, and `router.cycles` reads
-`SlotContents.cycleProviders`. Both keep the add-on's registration order.
+`registrations`, each marked with whether a provider reads it, and lists its providers apart.
+A provider's gathers need not be adjacent: Zicclsm's two trace gathers sit on either side of a
+RAM gather. `router.slots` reads `SlotContents.slotGathers`, and `router.cycles` reads
+`SlotContents.cycleProviders`. Both keep Rust's order.
 
-Across add-ons the two stages use different orders. `router.slots` reads M, the binary products,
-Xbigint, Xkeccak, then Zicclsm (`stream.rs:184` to `:219`). `router.cycles` reads M, Xbigint,
-the binary products, then Zicclsm (`lanes.rs:310` to `:354`). The assembly lists the add-ons in
-each stage's order.
+Both stages read the add-ons in one order: M, the binary products, Xbigint, Xkeccak, then
+Zicclsm. `router.slots` reads their gathers in that order (`stream.rs:184` to `:219`).
+`router.cycles` reads the values of M, the products, Xbigint, then Zicclsm, and joins their
+providers in that order (`lanes.rs:278` to `:369`, `JoinedCycle::new`). Xkeccak has no
+provider. So the assembly lists the add-ons once, in this order, for both stages.
 
 The host reads M's column claim from M's `cycleExports`, after M's exchange after
 `router.cycles`. It merges that claim with the binary products' column claims, as Rust does.
@@ -122,8 +124,10 @@ so it reaches them through `portIds` only.
 
 ## Main definitions
 
-* `GatherRegistration`: one gather registration, free or with its provider.
-* `registeredGathers`, `registeredProviders`, `freeGathers`: the two stage views of one list.
+* `SlotEntry`: one gather of `router.slots`, with whether a provider reads it.
+* `GatherRegistrations`: the gathers in slot order and the providers, which read exactly the
+  provided gathers.
+* `registeredGathers`, `registeredProviders`, `freeGathers`: the two stage views.
 * `SlotContents`: the exchanges, members, registrations and claims of an add-on.
 * `EmptySlots`: an add-on fills nothing at a shape.
 * `ExtensionSlots`: the add-on's meaning, its contents, and the rule for a disabled add-on.
@@ -146,77 +150,93 @@ open Router.Cycles.Join (Provider)
 open Verifier.Transcript (F128)
 
 
-/-- **One gather registration of an add-on.** Rust registers each gather once, in
-`router.slots`. A gather either has no provider, or comes with the provider of `router.cycles`
-that reads it. Both stages read their lists off one list of registrations, so no gather is
-counted twice.
-
-* `free g` is a gather that no provider reads, such as a Keccak RAM gather.
-* `provided p` is a provider with its own gathers, such as M's coverage gathers.
+/-- **One gather in the list that `router.slots` reads.** `provided` says whether a provider of
+`router.cycles` reads the gather. A Keccak RAM gather or a crossing's RAM gather has none.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) -/
-inductive GatherRegistration (O : OracleBundle) (logT : ℕ)
-  /-- A gather that no provider reads. -/
-  | free (g : RoutedGather O)
-  /-- A provider of `router.cycles` with the gathers it reads. -/
-  | provided (p : Provider O logT)
+structure SlotEntry (O : OracleBundle) where
+  /-- The gather. -/
+  gather : RoutedGather O
+  /-- A provider of `router.cycles` reads the gather. -/
+  provided : Bool
 
-namespace GatherRegistration
+/-- **The gather registrations of an add-on.** Rust registers each gather once, in
+`router.slots`, and lists the providers of `router.cycles` apart. So the two lists are kept
+apart here too.
+
+* `slots` is the list of gathers that `router.slots` reads, in Rust's order.
+* `providers` is the list of providers that `router.cycles` joins, in Rust's order.
+* `provided_eq` says that the gathers marked as provided, in slot order, are the providers'
+  gathers, in provider order. So no gather is read twice, and none is lost.
+
+A provider's gathers need not be adjacent in `slots`. With both crossings occupied, Rust
+registers the load trace gather, the load RAM gather, the store trace gather, then the store RAM
+gather. Zicclsm's one scalar provider reads both trace gathers.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218` (`read_body`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:363` (`RouterSession::cycle_batch`) -/
+structure GatherRegistrations (O : OracleBundle) (logT : ℕ) where
+  /-- The gathers of `router.slots`, in order, each with whether a provider reads it. -/
+  slots : List (SlotEntry O)
+  /-- The providers of `router.cycles`, in order. -/
+  providers : List (Provider O logT)
+  /-- The provided gathers, in slot order, are the providers' gathers, in provider order. -/
+  provided_eq : (slots.filter (·.provided)).map (·.gather) = providers.flatMap (·.gathers)
+
+namespace GatherRegistrations
 
 variable {O : OracleBundle} {logT : ℕ}
 
-/-- The gathers that `router.slots` reads from one registration, in order. -/
-def slotGathers : GatherRegistration O logT → List (RoutedGather O)
-  | free g => [g]
-  | provided p => p.gathers
+/-- No registration. -/
+def nil : GatherRegistrations O logT := ⟨[], [], rfl⟩
 
-/-- The provider that `router.cycles` reads from one registration, if any. -/
-def provider? : GatherRegistration O logT → Option (Provider O logT)
-  | free _ => none
-  | provided p => some p
+/-- One gather that no provider reads. -/
+def free (g : RoutedGather O) : GatherRegistrations O logT := ⟨[⟨g, false⟩], [], rfl⟩
 
-/-- The gather of one registration that no provider reads, if any. -/
-def free? : GatherRegistration O logT → Option (RoutedGather O)
-  | free g => some g
-  | provided _ => none
+/-- One provider, with its gathers next to each other in slot order. -/
+def provider (p : Provider O logT) : GatherRegistrations O logT where
+  slots := p.gathers.map (⟨·, true⟩)
+  providers := [p]
+  provided_eq := by simp [List.filter_map, Function.comp_def]
 
-end GatherRegistration
+/-- The registrations of `a`, then those of `b`. -/
+def append (a b : GatherRegistrations O logT) : GatherRegistrations O logT where
+  slots := a.slots ++ b.slots
+  providers := a.providers ++ b.providers
+  provided_eq := by simp [List.filter_append, a.provided_eq, b.provided_eq]
+
+instance : Append (GatherRegistrations O logT) := ⟨append⟩
+
+@[simp] theorem slots_append (a b : GatherRegistrations O logT) :
+    (a ++ b).slots = a.slots ++ b.slots := rfl
+
+@[simp] theorem providers_append (a b : GatherRegistrations O logT) :
+    (a ++ b).providers = a.providers ++ b.providers := rfl
+
+end GatherRegistrations
 
 section Registrations
 
 variable {O : OracleBundle} {logT : ℕ}
 
-/-- **The gathers that `router.slots` reads**, in registration order. Each registration adds its
-free gather or its provider's gathers. -/
-def registeredGathers (l : List (GatherRegistration O logT)) : List (RoutedGather O) :=
-  l.flatMap GatherRegistration.slotGathers
+/-- **The gathers that `router.slots` reads**, in order. -/
+def registeredGathers (l : GatherRegistrations O logT) : List (RoutedGather O) :=
+  l.slots.map (·.gather)
 
-/-- **The providers that `router.cycles` reads**, in registration order. -/
-def registeredProviders (l : List (GatherRegistration O logT)) : List (Provider O logT) :=
-  l.filterMap GatherRegistration.provider?
+/-- **The providers that `router.cycles` reads**, in order. -/
+def registeredProviders (l : GatherRegistrations O logT) : List (Provider O logT) :=
+  l.providers
 
-/-- The gathers that no provider reads, in registration order. -/
-def freeGathers (l : List (GatherRegistration O logT)) : List (RoutedGather O) :=
-  l.filterMap GatherRegistration.free?
+/-- The gathers that no provider reads, in slot order. -/
+def freeGathers (l : GatherRegistrations O logT) : List (RoutedGather O) :=
+  (l.slots.filter fun e => !e.provided).map (·.gather)
 
 /-- **Each registered gather is read once.** The gathers of `router.slots` are the free gathers
 and the providers' gathers, each once, up to order. -/
-theorem registeredGathers_perm (l : List (GatherRegistration O logT)) :
+theorem registeredGathers_perm (l : GatherRegistrations O logT) :
     (registeredGathers l).Perm
       (freeGathers l ++ (registeredProviders l).flatMap (·.gathers)) := by
-  induction l with
-  | nil => simp [registeredGathers, freeGathers, registeredProviders]
-  | cons x l ih =>
-    cases x with
-    | free g =>
-      simp only [registeredGathers, freeGathers, registeredProviders, List.flatMap_cons,
-        List.filterMap_cons, GatherRegistration.slotGathers, GatherRegistration.free?,
-        GatherRegistration.provider?] at ih ⊢
-      exact ih.cons g
-    | provided p =>
-      simp only [registeredGathers, freeGathers, registeredProviders, List.flatMap_cons,
-        List.filterMap_cons, GatherRegistration.slotGathers, GatherRegistration.free?,
-        GatherRegistration.provider?] at ih ⊢
-      exact (ih.append_left p.gathers).trans (List.perm_append_comm_assoc _ _ _)
+  rw [registeredGathers, freeGathers, registeredProviders, ← l.provided_eq, ← List.map_append]
+  exact ((List.filter_append_perm (·.provided) l.slots).symm.trans
+    List.perm_append_comm).map _
 
 end Registrations
 
@@ -254,11 +274,10 @@ structure SlotContents (H : HostObjects) where
       (spec s .beforeSlots)
   /-- The lane pair and slot multipliers, when this add-on closes the gather. -/
   closingDraw : (s : Shape) → Registered s → Option (H.ClosingDraw s)
-  /-- The gather registrations of `router.slots`, each once, in the add-on's order. A
-  registration is a gather that no provider reads, or a provider of `router.cycles` with its
-  gathers. -/
+  /-- The gather registrations of `router.slots` and the providers of `router.cycles`, each
+  once, in Rust's order. -/
   registrations : (s : Shape) → H.Instance s → Early s → Registered s →
-    List (GatherRegistration (H.Bundle s) s.core.logT)
+    GatherRegistrations (H.Bundle s) s.core.logT
   /-- The add-on's term of the advice coverage equation at a cycle point. -/
   adviceCount : (s : Shape) → H.Instance s → (H.Bundle s).Data → (Fin s.core.logT → F128) → F128
   /-- The port families of the add-on. -/
@@ -316,7 +335,7 @@ structure EmptySlots {H : HostObjects} (c : SlotContents H) (s : Shape) : Prop w
   outerMembers : ∀ i e v, c.outerMembers s i e v = []
   beforeSlots : ∀ i e t v, (c.beforeSlots s i e t v).SkipsAt t
   closingDraw : ∀ r, c.closingDraw s r = none
-  registrations : ∀ i e r, c.registrations s i e r = []
+  registrations : ∀ i e r, c.registrations s i e r = .nil
   adviceCount : ∀ i d r, c.adviceCount s i d r = 0
   portIds : c.portIds s = []
   afterCycles : ∀ i e r t v, (c.afterCycles s i e r t v).SkipsAt t

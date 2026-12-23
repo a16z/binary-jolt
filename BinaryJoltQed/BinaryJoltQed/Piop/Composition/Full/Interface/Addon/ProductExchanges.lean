@@ -158,10 +158,14 @@ def productRegistrationRows (products : List (Ledger.Epoch1.Product × Ledger.Ep
       (productGatherParts dims.recordBits (final = some product)))
 
 /-- **The draws of the product registration.** Per product, one vector per part of its gather
-phase. Rust squeezes the phase once. The closing product's second vector and the end of its
-first are the host's slot lane pair and slot multipliers, which the slot stage reads later from
-the same squeeze.
+phase. Rust accounts the phase's groups together, but draws each coordinate with its own
+scalar call: the point by `point_scalars`, then the coefficients by `gather_lambdas`. This model
+groups the scalars of each part into one vector of uniform draws. The transcript layer must
+still show that those scalar calls give the same values as one vector draw. The closing
+product's second vector and the end of its first are the host's slot lane pair and slot
+multipliers. Rust accounts them in this phase, and the slot stage draws them right after.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
+`crates/binary-jolt-verifier/src/grinding/vector.rs:208` (`PhaseDraws::point_scalars`),
 `crates/binary-jolt-verifier/src/grinding/vector.rs:251` (`PhaseDraws::gather_lambdas`) -/
 def productRegistrationLengths
     (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape))
