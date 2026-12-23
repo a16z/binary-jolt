@@ -601,6 +601,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BinaryPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinHost
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
@@ -720,6 +721,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CrossingPlacement
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinPricing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch

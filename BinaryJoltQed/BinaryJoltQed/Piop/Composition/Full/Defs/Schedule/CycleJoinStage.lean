@@ -44,7 +44,9 @@ of type `I`, reads the committed oracles `B` and passes values of type `σ` betw
 
 * `view` through `host` fix the binary segment. `link` says its router steps are the step
   `pre`, the configured cycle join of `stage`, and the step `after`.
-* `uniform` says that the router steps draw every challenge uniformly. The schedule needs it.
+* `preUniform` and `afterUniform` say that the steps around the join draw every challenge
+  uniformly. With the join's own draws, the router steps then draw uniformly. The schedule needs
+  it, and the join's soundness reads the draws in this form.
 * `outerOf`, `sigmaOf` and `lambdasOf` read, from the instance and the earlier stages' value,
   the outer output and the gather draw $(\sigma, \lambda)$ that the router steps start from.
 * `merge v z` is the value passed on after the router steps output `z`.
@@ -71,8 +73,10 @@ structure CycleJoinStage (I : Type) (B : OracleBundle) (σ : Type) : Type 1 wher
   host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec
   /-- The router steps are the step before the join, the join and the step after it. -/
   link : host.CycleJoin stage
-  /-- The router steps draw every challenge uniformly. -/
-  uniform : Choreo.HasUniformChallenges (stage.joinSpec preSpec afterSpec)
+  /-- The step before the join draws every challenge uniformly. -/
+  [preUniform : Choreo.HasUniformChallenges preSpec]
+  /-- The step after the join draws every challenge uniformly. -/
+  [afterUniform : Choreo.HasUniformChallenges afterSpec]
   /-- The outer output that the router steps start from. -/
   outerOf : I → σ → host.Outer
   /-- The gather draw $\sigma$. -/
@@ -86,6 +90,8 @@ structure CycleJoinStage (I : Type) (B : OracleBundle) (σ : Type) : Type 1 wher
 
 variable {I : Type} {B : OracleBundle} {σ : Type}
 
+attribute [instance] CycleJoinStage.preUniform CycleJoinStage.afterUniform
+
 namespace CycleJoinStage
 
 /-- **The router steps as a step of the schedule.** At the instance `i` and the earlier value
@@ -93,14 +99,14 @@ namespace CycleJoinStage
 merges the output with `merge`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
 def toStep (d : CycleJoinStage I B σ) : Step I B σ :=
-  Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+  Step.ofScript (d.stage.joinSpec d.preSpec d.afterSpec)
     (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge
 
 /-- **The step runs the configured cycle join between its two neighbours.** At the instance `i`
 and the value `v` it runs the step before the join, the join at the statement that step gives,
 and the step after it (`BinaryHost.CycleJoin.join_eq`). -/
 theorem toStep_eq_join (d : CycleJoinStage I B σ) :
-    d.toStep = Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+    d.toStep = Step.ofScript (d.stage.joinSpec d.preSpec d.afterSpec)
       (fun i v => (d.link.pre (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)).bind fun u =>
         (d.stage.join (d.link.statement u)).bind fun out => d.link.after u out) d.merge := by
   simp only [toStep, d.link.join_eq]
@@ -147,7 +153,7 @@ for any extensions `ext`.
 theorem HostBatches.RunsCycleJoin.stageStep_eq {hb : HostBatches I B σ}
     {d : CycleJoinStage I B σ} (h : hb.RunsCycleJoin d) (ext : Extensions I B σ) :
     stageStep hb ext .routerCycles =
-      Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+      Step.ofScript (d.stage.joinSpec d.preSpec d.afterSpec)
         (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge :=
   h
 

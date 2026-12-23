@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 
 /-!
@@ -13,21 +13,23 @@ The step's port exit reads the run's port tables over the full verifier's commit
 `committedInventory`. So the port exit claims that the step certifies are `PortExitHolds`
 (`portedExit_holds_iff`).
 
-No host runs this step yet. `RunsCycleJoin` names the case where a host's `router.cycles` step
-is this step.
+A host runs this step when its `router.cycles` step is that of a `CycleJoinStage`
+(`HostBatches.RunsCycleJoin`). That stage's step is this step (`CycleJoinStage.toStep_eq`).
 
 ## Main definitions
 
 * `cycleJoinStep`: the router steps around the cycle join, as a schedule step.
 * `JoinStart`: the step's start condition, the residual equation and the outer facts.
-* `RunsCycleJoin`: a host's `router.cycles` step is the cycle-join step.
 
 ## Main results
 
 * `Step.checkedAt_ofScript`: a script that keeps the data, certified at rows that price it
   exactly, is a certified step.
+* `CycleJoinStage.toStep_eq`, `HostBatches.runsCycleJoin_iff`: a cycle join stage's step is
+  the cycle-join step, and a host runs the stage exactly when its `router.cycles` step is it.
 * `cycleJoinStep_checkedAt`: the cycle-join step is certified at its rows. If the residual
   equation or the outer facts fail, the rest sees a false join output or a false port exit.
+* `CycleJoinStage.toStep_checkedAt`: the same for the step of a cycle join stage.
 -/
 
 noncomputable section
@@ -101,15 +103,6 @@ def cycleJoinStep (yOf : I → σ → host.Outer) (sigmaOf : I → σ → Fin vi
   Step.ofScript (stage.joinSpec preSpec afterSpec)
     (fun i v => host.join (yOf i v) (sigmaOf i v) (lambdasOf i v)) merge
 
-/-- **A host's `router.cycles` step is the cycle-join step.** `portExitStage` is this stage.
-
-How to read it: `hb` is the host's choice of steps for the full schedule. No host is built
-this way yet. -/
-def RunsCycleJoin (hb : HostBatches I (committedBundle s) σ) (yOf : I → σ → host.Outer)
-    (sigmaOf : I → σ → Fin view.logRecords → F128) (lambdasOf : I → σ → Fin 5 → F128)
-    (merge : σ → host.Joined → σ) : Prop :=
-  hb.hostStep .routerCycles = cycleJoinStep yOf sigmaOf lambdasOf merge
-
 variable (host) in
 /-- **The start condition of the router steps.** Two facts at the outer result `y`, the gather
 coefficients `sigma` and the draws `lambdas`, on the committed data `d`.
@@ -177,6 +170,60 @@ theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (yOf i v) (sigmaOf i v) (lambdasOf i v)).weaken id fun z out h =>
       ⟨h.1, (portedExit_holds_iff placed pc geometry admitted hlogs mirrors inputs link sent
         reported reported_after (reported z) d).2 h.2⟩
+
+/-- **A cycle join stage's step is the cycle-join step.** It runs the stage's router steps at
+the stage's outer output and gather draw, and merges their output with the stage's `merge`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+theorem Schedule.CycleJoinStage.toStep_eq (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
+    d.toStep = cycleJoinStep d.outerOf d.sigmaOf d.lambdasOf d.merge :=
+  rfl
+
+/-- **A host runs a cycle join stage exactly when its `router.cycles` step is the cycle-join
+step** at that stage's outer output, gather draw and merge. -/
+theorem Schedule.HostBatches.runsCycleJoin_iff (hb : HostBatches I (committedBundle s) σ)
+    (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
+    hb.RunsCycleJoin d ↔
+      hb.hostStep .routerCycles = cycleJoinStep d.outerOf d.sigmaOf d.lambdasOf d.merge :=
+  Iff.rfl
+
+/-- **The step of a cycle join stage is certified at its rows.** This is
+`cycleJoinStep_checkedAt` for the stage's link, outer output, gather draw and merge. The port
+exit in `hPre` is that of `d.withPortedExit` over the run's tables.
+
+The premises are those of `cycleJoinStep_checkedAt`, read at the stage `d`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`PortExit::trace`) -/
+theorem Schedule.CycleJoinStage.toStep_checkedAt
+    (d : Schedule.CycleJoinStage I (committedBundle s) σ)
+    (sent : d.link.Pre → PortedClaims
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+    (reported : d.host.Joined → PortedClaims
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+    (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u)
+    (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
+    (contract : d.stage.native.OutputContract)
+    (linkSound : Router.Cycles.LinkPhaseSound linkError d.stage.phase d.stage.native
+      d.stage.hosted)
+    (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
+    {outerOk : d.host.Outer → Prop} (preErr : Errors d.preSpec) (afterErr : Errors d.afterSpec)
+    (hPre : d.link.PreSound
+      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+        sent reported reported_after) digits data outerOk preErr)
+    (rows : List Ledger.Full.Event)
+    (exact : ExactlyPricedBy rows (d.stage.joinSpec d.preSpec d.afterSpec))
+    (errors : d.stage.joinErrors linkError preErr afterErr =
+      ledgerError rows (d.stage.joinSpec d.preSpec d.afterSpec))
+    (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
+    d.toStep.CheckedAt rows i data
+      (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
+        (d.lambdasOf i v))
+      (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
+        PortExitHolds placed pc geometry admitted hlogs mirrors inputs
+          (reported (joined v)) data) :=
+  cycleJoinStep_checkedAt placed pc geometry admitted hlogs mirrors inputs d.link sent reported
+    reported_after linkError agree contract linkSound digits data preErr afterErr hPre rows exact
+    errors d.outerOf d.sigmaOf d.lambdasOf d.merge joined joined_merge i
 
 end Join
 
