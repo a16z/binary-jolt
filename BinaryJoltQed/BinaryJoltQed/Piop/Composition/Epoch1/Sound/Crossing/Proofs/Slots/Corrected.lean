@@ -170,7 +170,7 @@ private theorem corrected_sources (sources : plan.host.SourcesAgree)
 open PFunctor in
 /-- On a fixed transcript both configurations check the same messages.
 Only the prover's summands and the output predicate differ. -/
-private theorem corrected_eval {S : Type} {phase : Option LinkPhase}
+theorem corrected_eval {S : Type} {phase : Option LinkPhase}
     (batch : NativeConfiguration a o S phase)
     (other : LinkedStatement S phase → Fin batch.batch.count → CycleMember a o.bundle)
     (claims : Set (batch.batch.Out × o.bundle.Data))

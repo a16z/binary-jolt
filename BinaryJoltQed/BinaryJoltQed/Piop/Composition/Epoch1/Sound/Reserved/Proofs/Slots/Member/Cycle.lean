@@ -42,7 +42,7 @@ variable {a : Admitted} {o : ConfiguredOracles a}
 
 /-- The link event depends on the sampled vector. A pending target can
 be supplied after the draw. It is therefore excluded from the event. -/
-private theorem draw_input {S : Type} {phase : Option LinkPhase}
+theorem draw_input {S : Type} {phase : Option LinkPhase}
     (n : NativeConfiguration a o S phase) (loss : ℝ≥0∞)
     (terminal : (n.batch.withHosted a none).TerminalAgrees) (contract : n.OutputContract)
     (test : S → o.bundle.Data → (Fin (linkDrawCount phase) → F128) → Prop)

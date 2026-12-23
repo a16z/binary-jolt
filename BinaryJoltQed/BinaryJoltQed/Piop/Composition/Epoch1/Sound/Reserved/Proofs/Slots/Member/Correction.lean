@@ -137,6 +137,37 @@ private theorem terminal : (batch p z gs).toMemberBatch.TerminalAgrees := by
 open private Native.joined_part Native.scalar_only from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ProviderAgreement
 
+section Members
+
+variable {a : Admitted} {o : ConfiguredOracles a} (h : JoinHost a o)
+    (batch : NativeBatch a o h.Statement h.phase) (wire : batch.Opening = h.native.batch.Opening)
+
+/-- The host `h` with the native batch `batch`, which has the opening type of `h`. -/
+def withBatch : JoinHost a o :=
+  { h with native := { h.native with batch := batch }, nativeWire := wire.trans h.nativeWire }
+
+/-- The host `withBatch` with other members, openings and output claims. Its verifier
+reads none of them. -/
+def withMembers
+    (member : LinkedStatement h.Statement h.phase → Fin batch.count → CycleMember a o.bundle)
+    (opening : LinkedStatement h.Statement h.phase → (Fin a.logT → F128) → o.bundle.Data →
+      batch.Opening)
+    (claims : Set (batch.Out × o.bundle.Data)) : JoinHost a o :=
+  withBatch h { batch with member := member, openingAt := opening, outputClaims := claims } wire
+
+/-- The cycle source `src` read for `withMembers`. Its contract, configuration, families and
+layout do not read the replaced fields. -/
+def sourceWith {v : Reduce.Cycles.TableView a o.bundle} {p : Placement v}
+    (src : CycleSource (withBatch h batch wire) p)
+    (member : LinkedStatement h.Statement h.phase → Fin batch.count → CycleMember a o.bundle)
+    (opening : LinkedStatement h.Statement h.phase → (Fin a.logT → F128) → o.bundle.Data →
+      batch.Opening)
+    (claims : Set (batch.Out × o.bundle.Data)) :
+    CycleSource (withMembers h batch wire member opening claims) p :=
+  ⟨src.contract, src.native, src.configuration, src.families, src.layout⟩
+
+end Members
+
 section Host
 
 variable {p}
@@ -148,14 +179,17 @@ batch reads the RAM opening corrected by `z`. The provider registration, the key
 slot statement are unchanged. -/
 def revised (z : F128) : JoinHost b.admitted (cycleOracles b) :=
   let h := (CoveredCycles.joined front fit pointer route cov xs).toJoinHost
-  { h with native := {h.native with batch := batch p z (CoveredCycles.gathers front pointer route cov xs)} }
+  let next := batch p z (CoveredCycles.gathers front pointer route cov xs)
+  withMembers h h.native.batch rfl next.member next.openingAt next.outputClaims
 
 /-- The cycle source of the corrected host `revised`. It reuses the contract, configuration,
 families and layout of the original integer source. All layout and output equalities refer to
 the unchanged wire fields. -/
 def source (z : F128) : CycleSource (revised front fit pointer route cov xs z) p :=
-  let orig := CoveredCycles.integer front fit pointer route cov xs
-  ⟨orig.contract, b.bytecode, orig.configuration, orig.families, orig.layout⟩
+  let h := (CoveredCycles.joined front fit pointer route cov xs).toJoinHost
+  let next := batch p z (CoveredCycles.gathers front pointer route cov xs)
+  sourceWith h h.native.batch rfl (CoveredCycles.integer front fit pointer route cov xs).checked
+    next.member next.openingAt next.outputClaims
 
 /-- The checked cycle batch of the corrected host agrees with its terminal check. The providers
 ignore the changed RAM word: neither M nor the crossing scalar uses the old memory word. -/
