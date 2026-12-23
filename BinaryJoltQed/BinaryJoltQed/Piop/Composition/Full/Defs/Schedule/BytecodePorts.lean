@@ -253,8 +253,10 @@ claims. It outputs its statement, the port output and the host output.
 
 How to read it: `A.preceding_shapes st` says the earlier claims have the fixed shapes. The
 script casts the port reduction along it. The cast changes no move or check.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
+`prepare_ports_stream`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
+(`prepare_ports_stream`) -/
 def portBatchScript (native : BytecodeStatement host → NativePart O shape)
     (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128) :
     Choreo.OracleScript (BytecodeStatement host) O

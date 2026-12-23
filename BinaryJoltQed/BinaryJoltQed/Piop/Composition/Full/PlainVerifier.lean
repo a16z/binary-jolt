@@ -75,6 +75,7 @@ record pointers `π` and the crossing route `ρ` are those of `PublicVerifier.re
 def todayBatches (s : Shape) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance s.core) (committedBundle s) Unit where
   start _ := ()
+  bytecode := .plain Step.pass
   step _ := Step.pass
   closeWire := PublicVerifier.rest s.core
   closeUniform := PublicVerifier.restUniform s.core
@@ -94,7 +95,10 @@ theorem fullStep_today (ext : Extensions (Spec.Epoch1.Instance s.core) (committe
   obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
   rw [guardedStep, stageStep]
   cases h : st.isExtension
-  · exact Step.when_pass _
+  · have empty : (todayBatches s π ρ).hostStep st = Step.pass := by
+      cases st <;> rfl
+    simp only [Bool.false_eq_true, ↓reduceIte, empty]
+    exact Step.when_pass _
   · simp only [↓reduceIte]
     rw [Stage.runs_of_plain plain facts st ((Stage.isExtension_iff st).1 h)]
     rfl

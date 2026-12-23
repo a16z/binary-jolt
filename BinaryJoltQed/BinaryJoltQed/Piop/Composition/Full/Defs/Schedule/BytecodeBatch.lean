@@ -8,10 +8,11 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Members
 ## What the schedule states today
 
 The full schedule runs `memory.bytecode` as the host stage `Stage.memoryBytecode`. Its protocol
-is `HostBatches.step .memoryBytecode`, which is any `Step` the host supplies
-(`Schedule/Compose.lean`). So the scheduled batch has no output language in Lean today. The two
-hosts that exist make the stage the empty step. `Schedule/Parity.lean` and
-`Schedule/Unreserved.lean` run today's bytecode batch inside their closing script instead.
+is the host's field `HostBatches.bytecode` (`Schedule/Compose.lean`). That field is either the
+port batch (`BytecodeStage.ports`) or any plain step (`BytecodeStage.plain`). A host with the
+port batch runs it by construction (`Schedule/PortBatchStage.lean`). The epoch-1 hosts give the
+plain empty step. `Schedule/Parity.lean`, `Schedule/Unreserved.lean` and `PlainVerifier.lean`
+run today's bytecode batch inside their closing script instead.
 
 The add-ons reach the batch through the slot `SlotContents.bytecodeMembers`
 (`Interface/Slots.lean`). Each add-on gives a list of hosted claims, and a disabled add-on gives
