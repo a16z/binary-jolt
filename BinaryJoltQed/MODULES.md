@@ -216,6 +216,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Proofs/Class.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Class.lean) | The Xbigint class equations hold exactly on the correct results | hand-written |
 | [`Piop/Bigint/Proofs/ClassCode.lean`](BinaryJoltQed/Piop/Bigint/Proofs/ClassCode.lean) | The class code of a registered Xbigint class | hand-written |
 | [`Piop/Bigint/Proofs/CycleMember.lean`](BinaryJoltQed/Piop/Bigint/Proofs/CycleMember.lean) | The cycle member and the record member read the same registered weight | hand-written |
+| [`Piop/Bigint/Proofs/DecodedCertificates.lean`](BinaryJoltQed/Piop/Bigint/Proofs/DecodedCertificates.lean) | The Xbigint membership certificates for the decoded pointers | hand-written |
+| [`Piop/Bigint/Proofs/DecodedRecords.lean`](BinaryJoltQed/Piop/Bigint/Proofs/DecodedRecords.lean) | The records of an Xbigint class, with the pointer decoded from its commitment | hand-written |
 | [`Piop/Bigint/Proofs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Fused.lean) | The fused Xbigint record claims agree with the aligned-block ones | hand-written |
 | [`Piop/Bigint/Proofs/FusedChecks.lean`](BinaryJoltQed/Piop/Bigint/Proofs/FusedChecks.lean) | Rust's fused path accepts the rectangles of an admitted pointer | hand-written |
 | [`Piop/Bigint/Proofs/GatherWeight.lean`](BinaryJoltQed/Piop/Bigint/Proofs/GatherWeight.lean) | The registered gather weight is the membership weight's extension | hand-written |
@@ -226,6 +228,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Proofs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Rectangles.lean) | The layout facts of the packed pointer rectangles | hand-written |
 | [`Piop/Bigint/Proofs/RegisteredTerminal.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RegisteredTerminal.lean) | The record member's terminal with the registered gather weight | hand-written |
 | [`Piop/Bigint/Proofs/Registration.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Registration.lean) | The laws of the Xbigint registration | hand-written |
+| [`Piop/Bigint/Proofs/RegistrationSpec.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RegistrationSpec.lean) | The Xbigint registration certificates match the registration spec | hand-written |
 | [`Piop/Bigint/Proofs/Segments.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Segments.lean) | The segments of the rectangles that `RecordRects::new` builds | hand-written |
 | [`Piop/Bigint/Proofs/Spans.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Spans.lean) | The packed Xbigint record claims agree with the logical ones | hand-written |
 | [`Piop/Bigint/Proofs/Terminal.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Terminal.lean) | The terminal claim of an Xbigint record member | hand-written |
@@ -1187,6 +1190,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Configured.lean) | Proofs for the bridge on the configured trace | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Cube.lean) | Integer-indexed bridge tables and ArkLib's multilinear extensions | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CycleResidual.lean) | Carrying the pointer and parity identities through the cycle challenges | hand-written |
+| [`Piop/Integer/Bridge/Proofs/DecodedPointer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/DecodedPointer.lean) | The cycle that a one-hot pointer names | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Discrepancy.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Discrepancy.lean) | Discrepancies in the joint record and read challenge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Batch.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Batch.lean) | Hosting the members of the selected arithmetic plan | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Members.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Members.lean) | Matching the reports of a sparse block | hand-written |

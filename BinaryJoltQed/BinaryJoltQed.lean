@@ -195,6 +195,8 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Certificate
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
 import BinaryJoltQed.Piop.Bigint.Proofs.ClassCode
 import BinaryJoltQed.Piop.Bigint.Proofs.CycleMember
+import BinaryJoltQed.Piop.Bigint.Proofs.DecodedCertificates
+import BinaryJoltQed.Piop.Bigint.Proofs.DecodedRecords
 import BinaryJoltQed.Piop.Bigint.Proofs.Fused
 import BinaryJoltQed.Piop.Bigint.Proofs.FusedChecks
 import BinaryJoltQed.Piop.Bigint.Proofs.GatherWeight
@@ -205,6 +207,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Records
 import BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Proofs.RegisteredTerminal
 import BinaryJoltQed.Piop.Bigint.Proofs.Registration
+import BinaryJoltQed.Piop.Bigint.Proofs.RegistrationSpec
 import BinaryJoltQed.Piop.Bigint.Proofs.Segments
 import BinaryJoltQed.Piop.Bigint.Proofs.Spans
 import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
@@ -1166,6 +1169,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Configured
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CycleResidual
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.DecodedPointer
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Discrepancy
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Batch
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Members
