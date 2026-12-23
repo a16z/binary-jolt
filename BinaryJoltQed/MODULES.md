@@ -568,7 +568,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/HonestAssembly.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestAssembly.lean) | An honest assembled run exists | hand-written |
 | [`Piop/Composition/Full/Interface/HonestRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestRun.lean) | The honest input of completeness | hand-written |
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
+| [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
+| [`Piop/Composition/Full/Interface/PricedExchange.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PricedExchange.lean) | Exact pricing of a fixed exchange | hand-written |
 | [`Piop/Composition/Full/Interface/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Pricing.lean) | Pricing the challenges of a protocol by a ledger | hand-written |
 | [`Piop/Composition/Full/Interface/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Proof.lean) | What an add-on must prove | hand-written |
 | [`Piop/Composition/Full/Interface/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Run.lean) | Which add-on answers for which step | hand-written |
@@ -577,6 +579,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
+| [`Piop/Composition/Full/Interface/WireChain.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WireChain.lean) | The scheduled wire as a chain of fixed segments | hand-written |
+| [`Piop/Composition/Full/Interface/WirePricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WirePricing.lean) | The scheduled wire is priced by its segments' rows | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
 | [`Piop/Composition/Full/Program/CommittedImage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedImage.lean) | What a committed image gives the memory checks | hand-written |
 | [`Piop/Composition/Full/Program/CommittedOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedOracle.lean) | The committed oracle of the full relation | hand-written |

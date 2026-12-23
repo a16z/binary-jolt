@@ -568,7 +568,9 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestAssembly
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestRun
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
+import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
+import BinaryJoltQed.Piop.Composition.Full.Interface.PricedExchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
@@ -577,6 +579,8 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
+import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
+import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedImage
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedOracle
