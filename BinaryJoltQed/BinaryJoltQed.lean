@@ -1056,6 +1056,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Integer.ConfiguredStatements
 import BinaryJoltQed.Piop.Integer.CycleStatements
 import BinaryJoltQed.Piop.Integer.Defs.Bigint.Front
+import BinaryJoltQed.Piop.Integer.Defs.Bigint.Layout
 import BinaryJoltQed.Piop.Integer.Defs.Carriers
 import BinaryJoltQed.Piop.Integer.Defs.Catalogue
 import BinaryJoltQed.Piop.Integer.Defs.Composition
@@ -1147,6 +1148,9 @@ import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Apart
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Records
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector
