@@ -15,8 +15,6 @@ the meter's start. This file proves both facts.
 * `not_allowsFallback_xbigint`, `selectedLayout_xbigint`: the Xbigint version never retries
   with shared rows.
 * `front_mulmod_alone`, `Records.MLayout.frontClasses_default`: the front's dimensions in each version.
-* `PrimeSchedule.toDefault`: an Xbigint schedule is a default schedule with the same prime
-  phase inputs. Only the meter starts lower, by `initialWork_toDefault`.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -126,31 +124,5 @@ theorem Feasible.work_le_default {logBits : ℕ} {levels : ExponentSchedule logB
   feasible.2.2.2.2.2.trans BitzVersion.workBudget_xbigint_le
 
 end Planner
-
-namespace PrimeSchedule
-
-/-- **An Xbigint schedule as a default schedule.** Both versions read the same prime-phase
-inputs, and the smaller Xbigint reservation fits the default budget. -/
-def toDefault (schedule : PrimeSchedule .xbigint) : PrimeSchedule where
-  system := schedule.system
-  rank := schedule.rank
-  choice := schedule.choice
-  reservation := schedule.reservation
-  reservation_le := schedule.reservation_le.trans BitzVersion.workBudget_xbigint_le
-  entryCursor := schedule.entryCursor
-  entry_bounded := schedule.entry_bounded
-
-/-- **Only the meter's start differs.** The Xbigint meter starts 131,072 weight units lower,
-scaled by `meterScale`.
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
-theorem initialWork_toDefault (schedule : PrimeSchedule .xbigint) :
-    schedule.toDefault.initialWork =
-      schedule.initialWork + BitzVersion.xbigint.workBudget * meterScale := by
-  have bound : schedule.reservation ≤ 131072 := schedule.reservation_le
-  simp only [initialWork, toDefault, BitzVersion.workBudget, ← Nat.add_mul]
-  congr 1
-  omega
-
-end PrimeSchedule
 
 end BinaryJoltQed.Piop.Integer
