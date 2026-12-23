@@ -35,9 +35,7 @@ use jolt_sumcheck::{
     grind_round, BatchMember, BatchPrelude, DegreeSchedule, ProveRounds, SumcheckError,
     SumcheckRecorder,
 };
-use jolt_transcript::{
-    ClaimDomain, ClaimMismatch, ClearDomain, FieldTranscript, Transcript, TranscriptEvent,
-};
+use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, FieldTranscript, Transcript};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
@@ -545,7 +543,7 @@ fn offset_prefix_exit_is_written_and_bound_once() {
 }
 
 // keep: (b) a failed exit share fails the batch before the exit is written or
-// bound, so the caller drops a wire that ends at the head round
+// bound, so the wire and transcript the caller discards end at the head round
 #[test]
 fn failed_exit_share_leaves_no_exit() {
     let mut wire = Output::default();
@@ -558,12 +556,19 @@ fn failed_exit_share_leaves_no_exit() {
     let failed = recorder.absorb_round(&polynomial, 1, &mut transcript);
     assert!(matches!(failed, Err(SumcheckError::ZeroDegreeBound)));
     drop(recorder);
-    let draws = transcript
-        .events()
-        .iter()
-        .filter(|event| matches!(event, TranscriptEvent::Challenges(_)));
-    assert_eq!(draws.count(), 2);
-    assert_eq!(wire.into_bytes().len(), 2 * 16 + 8);
+    let bytes = wire.into_bytes();
+    let (fields, nonce) = bytes.split_at(2 * 16);
+    let head: Vec<_> = (fields.as_chunks::<16>().0.iter())
+        .map(|&field| F128::from_raw(u128::from_le_bytes(field)))
+        .collect();
+    let mut expected = recorded_fixture(b"failed-exit");
+    let _: F128 = expected.challenge().unwrap();
+    append_scheduled_round(&mut expected, &head);
+    let mut nonces = Vec::new();
+    grind_round::<F128, _>(head.len(), 0, &mut nonces, &mut expected).unwrap();
+    let _: F128 = expected.challenge().unwrap();
+    assert_eq!(transcript.events(), expected.events());
+    assert_eq!(nonces, [u64::from_le_bytes(nonce.try_into().unwrap())]);
 }
 
 // keep: (c) offset cycle sends on both sides of a gather, with link and

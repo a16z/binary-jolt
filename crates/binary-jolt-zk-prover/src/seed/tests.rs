@@ -150,7 +150,7 @@ fn integer_pads_discard_unused_high_bits() {
 }
 
 /// The draws of `handles_reach_their_tuples`, in order.
-const HANDLE_VECTORS: [&str; 22] = [
+const HANDLE_VECTORS: [&str; 25] = [
     "726000294f22f0d58cf9ae31114d8593",
     "a617b99fecd659567e3f989fe99e1f68",
     "6b37dcb88d0eb8d1cf3b40b7d53ef482",
@@ -171,7 +171,10 @@ const HANDLE_VECTORS: [&str; 22] = [
     "e3bc05c0610dc389369fa76999259ed6",
     "a04d496929b5e30616b419d81dc8e41e",
     "f69107a3b06fe6a0672439c12fbbf594e86c378d15716cf9e26f90f77e6b10db",
-    "3f1ce843b81fdce4f4b2ea6619bd6b45",
+    "37018919a4ea7924df9d6df63d7e0ec3",
+    "d960930ba5526328d781d57599260640",
+    "f25b496a5d4091fe8788879c0607251c",
+    "188b044a21ca6795e046ab3c29240a8c",
     "7b87561f3be4fd716436e3f55dab413c",
 ];
 
@@ -212,8 +215,11 @@ fn handles_reach_their_tuples() {
     drawn.extend(encode(&ram.boundary_mask_cut(2, 4..5).unwrap()));
     drawn.push(hex::encode(streams.state_salt(cut).bytes()));
     let mut equality = streams.session(Role::CutEquality, 3).unwrap();
-    let pad = equality.equality_send(EventOrdinal::new(1), Side::Outgoing, CutObject::State);
-    drawn.extend(encode(&[pad.unwrap()]));
+    for object in [CutObject::Ram, CutObject::State] {
+        for side in [Side::Outgoing, Side::Incoming] {
+            drawn.extend(encode(&[equality.equality_send(side, object).unwrap()]));
+        }
+    }
     let mut certificate = streams.session(Role::CutCommit, 3).unwrap();
     let bridge = certificate
         .standalone(Object::Certificate)
@@ -246,9 +252,14 @@ fn misuse_is_refused() {
             previous: 2
         })
     );
-    let sided = single.equality_send(EventOrdinal::new(3), Side::Incoming, CutObject::Ram);
+    let sided = single.equality_send(Side::Incoming, CutObject::Ram);
     assert_eq!(sided.err(), Some(StreamError::EqualityOnly));
-    for object in [Object::Ram, Object::State, Object::Join] {
+    for object in [
+        Object::Ram,
+        Object::State,
+        Object::Join,
+        Object::OpeningMask,
+    ] {
         let refused = single.standalone(object).err();
         assert_eq!(refused, Some(StreamError::StandaloneObject(object)));
     }
@@ -271,4 +282,40 @@ fn misuse_is_refused() {
     let mut equality = streams.session(Role::CutEquality, 1).unwrap();
     let bare = equality.event(EventOrdinal::new(0)).err();
     assert_eq!(bare, Some(StreamError::EqualityNeedsObject));
+    assert!(equality
+        .equality_send(Side::Outgoing, CutObject::State)
+        .is_ok());
+    for (side, object, event) in [
+        (Side::Outgoing, CutObject::State, 2),
+        (Side::Incoming, CutObject::Ram, 1),
+    ] {
+        let late = equality.equality_send(side, object).err();
+        let order = StreamError::EventOrder { event, previous: 2 };
+        assert_eq!(late, Some(order));
+    }
+}
+
+// keep: (e) a session commits only its own standalone objects, without using
+// a commitment ordinal on a refusal, and bridge cells come only from a root.
+#[test]
+fn trees_and_bridges_stay_in_their_session() {
+    let streams = streams();
+    let mut advice = streams.session(Role::AdviceCommit, 0).unwrap();
+    for object in [Object::Trace, Object::Auxiliary, Object::Certificate] {
+        let role = Role::AdviceCommit;
+        let refused = advice.standalone(object).err();
+        assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
+    }
+    let root = advice.standalone(Object::Advice).unwrap();
+    assert_eq!(root.commitment().get(), 0);
+    let mut equality = streams.session(Role::CutEquality, 1).unwrap();
+    let refused = equality.standalone(Object::Certificate).err();
+    let role = Role::CutEquality;
+    let object = Object::Certificate;
+    assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
+    let mut single = streams.session(Role::Single, 0).unwrap();
+    let trace = single.standalone(Object::Trace).unwrap();
+    assert!(trace.bridge().is_ok());
+    let later = single.transition(&trace);
+    assert_eq!(later.bridge().err(), Some(StreamError::BridgeLevel(1)));
 }

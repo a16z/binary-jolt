@@ -1,7 +1,7 @@
 //! Identity of the stage elements a prover sends, and the one transformation
 //! each sent element passes through before the transcript binds it.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
 
 /// The message of a batch that an event carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -95,7 +95,8 @@ impl<F: Clone> Sends<F> for ClearSends {
 pub enum EventError<'a> {
     /// The prover produced another event where the list holds this one.
     Missing(EventId<'a>),
-    /// The prover produced this listed event a second time.
+    /// The list names this event twice, or the prover produced it a second
+    /// time.
     Duplicate(EventId<'a>),
     /// The prover produced this listed event with another action.
     Action {
@@ -108,6 +109,14 @@ pub enum EventError<'a> {
     Unlisted(usize),
     /// The list holds this event, which the prover never produced.
     Unused(EventId<'a>),
+    /// The producer passed, or the inner sink returned, `actual` fields for a
+    /// send whose identity declares `declared`.
+    Width {
+        /// The width of the event's identity.
+        declared: usize,
+        /// The number of fields passed or returned.
+        actual: usize,
+    },
 }
 
 /// Checks each event against an ordered list of actions and identities and
@@ -122,13 +131,19 @@ pub struct Checked<'a, S> {
 }
 
 impl<'a, S> Checked<'a, S> {
-    /// Checks the events that reach `inner` against `expected`.
+    /// Checks the events that reach `inner` against `expected`. A list that
+    /// names one identity twice is itself the first mismatch.
     pub fn new(inner: S, expected: &'a [(Action, EventId<'a>)]) -> Self {
+        let mut seen = HashSet::with_capacity(expected.len());
+        let error = expected
+            .iter()
+            .find(|(_, event)| !seen.insert(event))
+            .map(|&(_, event)| EventError::Duplicate(event));
         Self {
             inner,
             expected,
             next: 0,
-            error: None,
+            error,
         }
     }
 
@@ -171,12 +186,24 @@ impl<'a, S> Checked<'a, S> {
         };
         self.error = Some(error);
     }
+
+    fn check_width(&mut self, event: &EventId<'_>, actual: usize) {
+        if self.error.is_none() && actual != event.width {
+            self.error = Some(EventError::Width {
+                declared: event.width,
+                actual,
+            });
+        }
+    }
 }
 
 impl<F: Clone, S: Sends<F>> Sends<F> for Checked<'_, S> {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F]) -> Cow<'f, [F]> {
         self.check(Action::Send, event);
-        self.inner.send(event, fields)
+        self.check_width(event, fields.len());
+        let sent = self.inner.send(event, fields);
+        self.check_width(event, sent.len());
+        sent
     }
 
     fn absorb(&mut self, event: &EventId<'_>) {
@@ -263,5 +290,45 @@ mod tests {
         let mut longer = tape.to_vec();
         longer.push(send(id(Message::Output, 4, 1)));
         assert_eq!(run(&tape, &longer), Err(EventError::Unlisted(3)));
+    }
+
+    // keep: (e) A list and a producer that repeat the same identity agree
+    // position by position, and the tape still rejects the repeat.
+    #[test]
+    fn checked_tape_rejects_matching_duplicates() {
+        let twice = [(Action::Send, INPUT), (Action::Send, INPUT)];
+        assert_eq!(run(&twice, &twice), Err(EventError::Duplicate(INPUT)));
+        let skipped = [(Action::Send, INPUT), (Action::Skip, INPUT)];
+        assert_eq!(run(&skipped, &skipped), Err(EventError::Duplicate(INPUT)));
+    }
+
+    struct First;
+
+    impl Sends<u8> for First {
+        fn send<'f>(&mut self, _: &EventId<'_>, fields: &'f [u8]) -> Cow<'f, [u8]> {
+            Cow::Borrowed(fields.get(..1).unwrap_or_default())
+        }
+    }
+
+    // keep: (e) The tape rejects a send whose producer or inner sink disagrees
+    // with the declared width.
+    #[test]
+    fn checked_tape_rejects_send_widths() {
+        let tape = [(Action::Send, INPUT)];
+        let width = |actual| {
+            Err(EventError::Width {
+                declared: 2,
+                actual,
+            })
+        };
+        let mut narrow = Checked::new(ClearSends, &tape);
+        assert_eq!(narrow.send(&INPUT, &[1_u8]).len(), 1);
+        assert_eq!(narrow.finish().map(drop), width(1));
+        let mut wide = Checked::new(ClearSends, &tape);
+        drop(wide.send(&INPUT, &[1_u8, 2, 3]));
+        assert_eq!(wide.finish().map(drop), width(3));
+        let mut truncating = Checked::new(First, &tape);
+        assert_eq!(truncating.send(&INPUT, &[1_u8, 2]).as_ref(), &[1]);
+        assert_eq!(truncating.finish().map(drop), width(1));
     }
 }

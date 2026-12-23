@@ -227,6 +227,9 @@ enum HostedNote {
 }
 
 impl<'a, E: Sends<F128>> HostedRecorder<StreamRecorder<'a, E>> {
+    /// Records into the caller's wire and, through the recorder calls, the
+    /// caller's transcript. A failed recording leaves both partly written, so
+    /// the caller must discard both.
     pub fn stream(recorder: StreamRecorder<'a, E>, members: Vec<Box<dyn HostedProver>>) -> Self {
         let mut hosted = Self::new(recorder, members);
         hosted.input_binding = StreamRecorder::hosted_binding;

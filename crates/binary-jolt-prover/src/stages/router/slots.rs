@@ -68,6 +68,8 @@ pub fn prove<
 }
 
 /// The recorder sends one native exit for all prefix members, before the tail.
+/// An error leaves `wire` and `transcript` partly written, so the caller must
+/// discard both.
 pub fn prove_stream<D: DigitWord, S: BitsCommitmentScheme, T: PreparedTranscript>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,

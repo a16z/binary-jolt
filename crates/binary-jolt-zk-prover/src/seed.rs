@@ -96,8 +96,12 @@ pub enum StreamError {
     EqualityNeedsObject,
     #[error("a standalone tree cannot commit {0:?}")]
     StandaloneObject(Object),
+    #[error("a {role:?} session does not commit a standalone {object:?} tree")]
+    StandaloneRole { role: Role, object: Object },
     #[error("only a trace or certificate tree has bridge cells")]
     NotPackingSource,
+    #[error("bridge cells belong to level zero, not level {0}")]
+    BridgeLevel(u64),
     #[error("the range {start}..{end} is reversed")]
     Range { start: u64, end: u64 },
     #[error("{len} elements cannot be allocated")]

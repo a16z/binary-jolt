@@ -211,21 +211,12 @@ pub struct OpeningRequest<'a> {
 }
 
 /// An opening request and the linear equations its opening proves with it.
-/// [`Self::clear`] is today's request. The opening does not bind the terms:
+/// An empty list is today's request. The opening does not bind the terms:
 /// the caller must derive every term, with its order, layout, start, indices,
 /// weights, point and scale, from data the transcript binds before the opening.
 pub struct LinearOpeningRequest<'a> {
     pub request: &'a OpeningRequest<'a>,
     pub equations: LinearEquations<'a>,
-}
-
-impl<'a> LinearOpeningRequest<'a> {
-    pub fn clear(request: &'a OpeningRequest<'a>) -> Self {
-        Self {
-            request,
-            equations: LinearEquations::empty(),
-        }
-    }
 }
 
 /// Rejects a non-empty list for a scheme that proves no equation.

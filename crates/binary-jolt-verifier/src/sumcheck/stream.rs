@@ -76,16 +76,50 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
         claimed_sum: F128,
         providers: impl Into<ExitShape>,
     ) -> Read<SlotReduction> {
-        self.reduce_prefix_in(stage, schedule, claimed_sum, providers, &mut ClearDomain)
+        self.reduce_prefix_with(
+            stage,
+            schedule,
+            claimed_sum,
+            providers,
+            &mut ClearDomain,
+            |_| {},
+        )
     }
 
+    /// The exit's width names its event before the exit is read, so this
+    /// takes the shape itself.
     pub fn reduce_prefix_in<D: StageDomain>(
+        &mut self,
+        stage: &str,
+        schedule: &PrefixExit,
+        claimed_sum: D::Value,
+        providers: ExitShape,
+        domain: &mut D,
+    ) -> Read<SlotReduction<D::Value>> {
+        let receive = |domain: &mut D| {
+            domain.receive(&EventId {
+                stage,
+                message: Message::Exit,
+                member: 0,
+                occurrence: 0,
+                encoding: Encoding::Claims,
+                width: providers.width(),
+            });
+        };
+        self.reduce_prefix_with(stage, schedule, claimed_sum, providers, domain, receive)
+    }
+
+    /// Converts `providers` after the native exit read, so a truncated exit
+    /// returns before the conversion runs.
+    #[inline]
+    fn reduce_prefix_with<D: StageDomain>(
         &mut self,
         stage: &str,
         schedule: &PrefixExit,
         claimed_sum: D::Value,
         providers: impl Into<ExitShape>,
         domain: &mut D,
+        receive: impl FnOnce(&mut D),
     ) -> Read<SlotReduction<D::Value>> {
         let mut state = Reduction::new(schedule.degrees().len(), claimed_sum)?;
         let (head, tail) = schedule
@@ -94,17 +128,10 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
             .ok_or(ProofDecodeError::ProofShape)?;
         self.reduce_window(stage, &mut state, head.iter().copied(), domain)?;
 
-        let providers = providers.into();
-        domain.receive(&EventId {
-            stage,
-            message: Message::Exit,
-            member: 0,
-            occurrence: 0,
-            encoding: Encoding::Claims,
-            width: providers.width(),
-        });
+        receive(domain);
         let exit = self.private_scalar(domain)?;
         let residual = domain.add(&state.claim, &exit);
+        let providers = providers.into();
         let port_exit = if !providers.memory {
             PortExit {
                 memory: None,

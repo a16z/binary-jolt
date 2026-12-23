@@ -95,17 +95,19 @@ impl<'a> Session<'a> {
         })
     }
 
-    /// The pad of the cut equality send at `event` for one side and object:
-    /// one field, `binary-send` at slot zero.
-    pub fn equality_send(
-        &mut self,
-        event: EventOrdinal,
-        side: Side,
-        object: CutObject,
-    ) -> Result<F128, StreamError> {
+    /// The pad of the cut equality send for one side and object: one field,
+    /// `binary-send` at slot zero. The sends come in S6's order, RAM before
+    /// state and outgoing before incoming, which numbers them from zero.
+    pub fn equality_send(&mut self, side: Side, object: CutObject) -> Result<F128, StreamError> {
         if self.role != Role::CutEquality {
             return Err(StreamError::EqualityOnly);
         }
+        let event = EventOrdinal(match (object, side) {
+            (CutObject::Ram, Side::Outgoing) => 0,
+            (CutObject::Ram, Side::Incoming) => 1,
+            (CutObject::State, Side::Outgoing) => 2,
+            (CutObject::State, Side::Incoming) => 3,
+        });
         self.admit(event)?;
         let words = Words {
             side: side.code(),
@@ -116,12 +118,25 @@ impl<'a> Session<'a> {
         Ok(self.streams.field(Stream::BinarySend, words))
     }
 
-    /// The first level of a new standalone tree over `object`. RAM and state
-    /// roots come from [`Streams::boundary`], and a join root from
-    /// [`Session::join`].
+    /// The first level of a new standalone tree over `object`. An execution
+    /// session commits the trace and auxiliary trees, the advice session the
+    /// advice tree and the certificate session the certificate tree. RAM and
+    /// state roots come from [`Streams::boundary`], a join root from
+    /// [`Session::join`], and no session creates an opening mask tree.
     pub fn standalone(&mut self, object: Object) -> Result<TreeLevel<'a>, StreamError> {
-        if matches!(object, Object::Ram | Object::State | Object::Join) {
-            return Err(StreamError::StandaloneObject(object));
+        let creates = match object {
+            Object::Ram | Object::State | Object::Join | Object::OpeningMask => {
+                return Err(StreamError::StandaloneObject(object));
+            }
+            Object::Trace | Object::Auxiliary => is_execution(self.role),
+            Object::Advice => self.role == Role::AdviceCommit,
+            Object::Certificate => self.role == Role::CutCommit,
+        };
+        if !creates {
+            return Err(StreamError::StandaloneRole {
+                role: self.role,
+                object,
+            });
         }
         let words = Words {
             object: object.code(),
@@ -286,12 +301,17 @@ impl<'a> TreeLevel<'a> {
         self.lane_fields(Stream::BaseMask, 0, coefficients)
     }
 
-    /// The bridge cells `t_1..t_127, r_b, b_b` of a trace or certificate tree.
-    /// Slots 0 to 127 are drawn; `b_b` is derived, never drawn.
+    /// The bridge cells `t_1..t_127, r_b, b_b` of a trace or certificate
+    /// root. Slots 0 to 127 are drawn; `b_b` is derived, never drawn. Only
+    /// [`Session::standalone`] creates such a root, in the session that
+    /// commits it.
     pub fn bridge(&self) -> Result<[F128; BRIDGE_CELLS], StreamError> {
         let packs = [Object::Trace, Object::Certificate].map(Object::code);
         if !packs.contains(&self.words.object) {
             return Err(StreamError::NotPackingSource);
+        }
+        if self.words.level != 0 {
+            return Err(StreamError::BridgeLevel(self.words.level));
         }
         let mut cells = [F128::from_raw(0); BRIDGE_CELLS];
         let (drawn, derived) = cells.split_at_mut(BRIDGE_CELLS - 1);

@@ -226,9 +226,11 @@ impl Domain {
 }
 
 impl Coefficients<'_> {
-    /// Field operations of evaluating the weights at a point of `log_len`
-    /// coordinates or of streaming them: `log_len + 1` per explicit weight,
-    /// and `(k + 1)·2^k + log_len + 1` for a tensor block of `k` coordinates.
+    /// Work units of evaluating the weights at a point of `log_len`
+    /// coordinates or of streaming them, which bound the iterations up to a
+    /// constant factor: `log_len + 1` per explicit weight, whose evaluation
+    /// scans the point, so `n` explicit weights cost O(n·log_len), and
+    /// `(k + 1)·2^k + log_len + 1` for a tensor block of `k` coordinates.
     fn cost(&self, log_len: usize) -> Option<usize> {
         let coordinates = log_len.checked_add(1)?;
         match *self {
@@ -360,11 +362,7 @@ impl<V> Clone for CheckedEquations<'_, V> {
 }
 impl<V> Copy for CheckedEquations<'_, V> {}
 
-impl<'a, V> CheckedEquations<'a, V> {
-    pub fn list(&self) -> LinearEquations<'a, V> {
-        self.list
-    }
-
+impl<V> CheckedEquations<'_, V> {
     /// Accepts a list whose declarations name at most the one commitment
     /// `root` with domain `domain`.
     pub fn single(&self, root: Root, domain: Domain) -> Result<(), EquationError> {
@@ -454,11 +452,6 @@ impl CheckedEquations<'_> {
             .zip(coefficients)
             .map(|(equation, &coefficient)| coefficient * equation.target)
             .sum())
-    }
-
-    /// The targets in list order.
-    pub fn targets(&self) -> impl ExactSizeIterator<Item = F128> + '_ {
-        self.list.equations.iter().map(|equation| equation.target)
     }
 }
 
