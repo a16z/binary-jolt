@@ -264,6 +264,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
 | [`Piop/Binary/Proofs/Gather.lean`](BinaryJoltQed/Piop/Binary/Proofs/Gather.lean) | The binary gather: provider contract, honest claims and soundness | hand-written |
+| [`Piop/Binary/Proofs/HighBoolean.lean`](BinaryJoltQed/Piop/Binary/Proofs/HighBoolean.lean) | The certified high increment holds bits | hand-written |
 | [`Piop/Binary/Proofs/HighIncrement.lean`](BinaryJoltQed/Piop/Binary/Proofs/HighIncrement.lean) | Where the high increment comes from | hand-written |
 | [`Piop/Binary/Proofs/HostSteps.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostSteps.lean) | The host's steps around the binary segment | hand-written |
 | [`Piop/Binary/Proofs/HostedSplit.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostedSplit.lean) | The hosted bytecode batch splits off the record member's reads | hand-written |
@@ -308,6 +309,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/TiledView.lean`](BinaryJoltQed/Piop/Binary/Proofs/TiledView.lean) | The view of a placed family is the view on the placement | hand-written |
 | [`Piop/Binary/Proofs/Typed.lean`](BinaryJoltQed/Piop/Binary/Proofs/Typed.lean) | The binary view on typed records | hand-written |
 | [`Piop/Binary/Proofs/WordClaim.lean`](BinaryJoltQed/Piop/Binary/Proofs/WordClaim.lean) | The word read of a stored record table is Rust's word claim | hand-written |
+| [`Piop/Binary/Proofs/WriteTerm.lean`](BinaryJoltQed/Piop/Binary/Proofs/WriteTerm.lean) | The Xgf128 write term certifies the high increment | hand-written |
 | [`Piop/Binary/Proofs/ZbcComponent.lean`](BinaryJoltQed/Piop/Binary/Proofs/ZbcComponent.lean) | The binary component for the Zbc product | hand-written |
 | [`Piop/Chains/Defs.lean`](BinaryJoltQed/Piop/Chains/Defs.lean) | End-aligned chains of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |

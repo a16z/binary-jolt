@@ -244,6 +244,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
+import BinaryJoltQed.Piop.Binary.Proofs.HighBoolean
 import BinaryJoltQed.Piop.Binary.Proofs.HighIncrement
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Binary.Proofs.HostedSplit
@@ -288,6 +289,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.TiledSegments
 import BinaryJoltQed.Piop.Binary.Proofs.TiledView
 import BinaryJoltQed.Piop.Binary.Proofs.Typed
 import BinaryJoltQed.Piop.Binary.Proofs.WordClaim
+import BinaryJoltQed.Piop.Binary.Proofs.WriteTerm
 import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
 import BinaryJoltQed.Piop.Chains.Defs.Layer
 import BinaryJoltQed.Piop.Chains.Defs.MergedTick
