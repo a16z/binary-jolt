@@ -596,6 +596,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
 | [`Piop/Composition/Full/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Headline.lean) | The top statements of the full configuration | hand-written |
+| [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | The full top statements give the epoch-1 top statements | hand-written |
+| [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/CycleRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/CycleRows.lean) | The add-on rows inside the cycle stage | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean) | Exact pricing of the Xkeccak RAM gathers and record phases | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
@@ -627,6 +629,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/ViewReading.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewReading.lean) | On an honest run, the run-view host's honest view is the run's reading | hand-written |
 | [`Piop/Composition/Full/Interface/WireChain.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WireChain.lean) | The scheduled wire as a chain of fixed segments | hand-written |
 | [`Piop/Composition/Full/Interface/WirePricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WirePricing.lean) | The scheduled wire is priced by its segments' rows | hand-written |
+| [`Piop/Composition/Full/PlainVerifier.lean`](BinaryJoltQed/Piop/Composition/Full/PlainVerifier.lean) | The parts' verifier at a plain shape is today's verifier | hand-written |
 | [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
 | [`Piop/Composition/Full/Program/CommittedImage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedImage.lean) | What a committed image gives the memory checks | hand-written |
@@ -680,6 +683,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean) | Certificates of schedule steps at ledger rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |
 | [`Piop/Composition/Full/Proofs/WitnessExtraction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/WitnessExtraction.lean) | Extracting the witness of the full relation from the witness message | hand-written |
+| [`Piop/Composition/Full/ScheduledParts.lean`](BinaryJoltQed/Piop/Composition/Full/ScheduledParts.lean) | The full protocol of the top statements is the scheduled host's protocol | hand-written |
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/BlockChain.lean) | A chain of soundness blocks certifies all its claims | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean) | The reserved certificates of epoch 1 form a block chain | hand-written |

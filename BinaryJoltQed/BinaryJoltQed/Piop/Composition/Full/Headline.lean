@@ -61,7 +61,8 @@ open Spec.Full.Epoch1 (Shape LedgerInputs)
 open Schedule (HostBatches Extensions fullWire fullRemaining)
 
 /-- **The parts of the full protocol that no module defines yet.** The top statements hold for
-the parts that later packages supply. Each field says what it must be.
+the parts that later packages supply. Each field says what it must be. The record is a scaffold
+for one value built from Rust's stages, and for arbitrary parts the statements are false.
 
 Read the fields in four groups.
 * The prover's hidden choices: `Route`, `defaultRoute` and `honestRoute`.

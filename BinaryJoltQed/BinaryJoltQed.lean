@@ -586,6 +586,8 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
 import BinaryJoltQed.Piop.Composition.Full.Headline
+import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
+import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.CycleRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
@@ -617,6 +619,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.TranscriptSplit
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
+import BinaryJoltQed.Piop.Composition.Full.PlainVerifier
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedImage
@@ -670,6 +673,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
+import BinaryJoltQed.Piop.Composition.Full.ScheduledParts
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.ReservedInstance
