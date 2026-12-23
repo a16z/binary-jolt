@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
+import BinaryJoltQed.Piop.Composition.Full.Defs.CommittedRecords
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.RunInventory
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Epoch1.Rows
@@ -36,16 +37,13 @@ commitment binds them all (`crates/binary-jolt-verifier/src/verifier/commitments
 ## What the Lean bundle names
 
 `committedBundle s` holds the program's input oracle, the trace sheets and the advice table.
-The sheets hold every committed bit, the record rectangles included. But the epoch-1 cell names
-(`Spec.Epoch1.RecordCell`) cover only the crossing cells and the M cells. So:
+The sheets hold every committed bit, the record rectangles included. So:
 
 * the crossing records are read here from the sheets (`crossingRecords`);
-* the Keccak corners take their capacities and exponents from the admitted shape. Their record
-  words are an input (`UnreadInputs.keccakRecords`). Reading them needs Keccak record cells in
-  the sheets' cell naming, the bundle that already carries their bits;
-* the Xbigint live counts come from the header (`classLive`). The class tables are an input
-  (`UnreadInputs.bigintRecords`), for the same reason: the sheets carry them, but no Lean cell
-  names them. The record phase's `Bigint.RecordReduction` reads only the class's pointer;
+* the Keccak corners take their capacities and exponents from the admitted shape, and their
+  records from the sheets (`sheetKeccakRecords`, over the cells `Full.Epoch1.KeccakPartitionCells`);
+* the Xbigint live counts come from the header (`classLive`), and the class tables from the
+  sheets (`sheetClassTable`, over the cells `Full.Epoch1.BigintClassCells`);
 * the RAM history is an input (`UnreadInputs.ram`). No committed oracle carries it, in Rust or
   in Lean. It would come from the decoded run of the memory batches;
 * `present` is a public input.
@@ -61,7 +59,7 @@ Rust runs the port exit inside the cycle batch of `router.cycles`. The prefix's
 
 * `committedSheets`, `crossingRecords`: the trace sheets and the crossing records they hold.
 * `committedCorners`, `classLive`: the Keccak corners and the Xbigint live counts.
-* `UnreadInputs`: the inputs that no Lean oracle reads yet.
+* `UnreadInputs`: the input that no Lean oracle reads yet, the RAM history.
 * `baseInventory`, `committedTables`, `committedInventory`: the port inventory of a run.
 * `portExitStage`, `PortExitHolds`: where the port exit runs, and what it must check there.
 
@@ -127,20 +125,12 @@ when the header has none. It is public.
 def classLive (s : Shape) (flavour : Fin 10) : ℕ :=
   s.records.liveCount (.bigint flavour)
 
-/-- **The inputs of the port tables that no Lean oracle reads yet.** Rust commits the first two
-in the trace sheets. Rust commits the third nowhere.
+/-- **The input of the port tables that no Lean oracle reads yet**: the RAM word history. Rust
+commits no RAM history. The memory batches certify the words that the readers read.
 
-How to read it: `keccakRecords data c n` is corner `c`'s record at rank `n`. `bigintRecords
-flavour data` is class `flavour`'s table. `ram data j` is the RAM before cycle `j`.
-
-Why they are inputs: the Lean cell names of the sheets cover only the crossing and M cells. A
-Keccak or Xbigint cell name would turn the first two into readings of `committedSheets`.
+How to read it: `ram data j` is the RAM before cycle `j`.
 `crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
-structure UnreadInputs (s : Shape) (keccak : KeccakShape) where
-  /-- The records of each Keccak corner, by rank. -/
-  keccakRecords : (committedBundle s).Data → Fin keccak.partitions.length → ℕ → KeccakPortRecord
-  /-- The table of each Xbigint class. -/
-  bigintRecords : (flavour : Fin 10) → (committedBundle s).Data → List (BigintPortRecord flavour)
+structure UnreadInputs (s : Shape) where
   /-- The RAM word history: the words before each cycle. -/
   ram : (committedBundle s).Data → ℕ → Ram
 
@@ -148,7 +138,8 @@ structure UnreadInputs (s : Shape) (keccak : KeccakShape) where
 
 variable (placed : s.core.Placed) (pc : UInt64) (geometry : Reduce.Ports.Epoch1.Geometry)
   (present : PortId → Bool) (admitted : s.IndexCompatible) {keccak : KeccakShape}
-  (hlogs : LocalLogsOf keccak s.records) (inputs : UnreadInputs s keccak)
+  (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+  (inputs : UnreadInputs s)
 
 /-- **The base inventory of a run.** It holds the RAM history, the occupied families and the
 crossing records read from the sheets. Its Keccak and Xbigint records are empty here:
@@ -162,24 +153,37 @@ def baseInventory : PortInventory (committedBundle s) where
     | .straddleStore => crossingRecords placed pc geometry .store data
     | _ => []
 
+/-- **The Keccak records of a run**, read from the committed sheets: corner `c`'s record at rank
+`n`. -/
+def committedKeccakRecords (data : (committedBundle s).Data) :
+    Fin keccak.partitions.length → ℕ → KeccakPortRecord :=
+  sheetKeccakRecords keccak (committedSheets data)
+
+/-- **The Xbigint class tables of a run**, read from the committed sheets. -/
+def committedClassTables (flavour : Fin 10) (data : (committedBundle s).Data) :
+    List (BigintPortRecord flavour) :=
+  sheetClassTable mirrors flavour (committedSheets data)
+
 /-- **The record tables of a run**: the Keccak corners' padded tables and the Xbigint class
-tables with their header live counts. -/
+tables with their header live counts, all read from the committed sheets. -/
 def committedTables : PortedTables (committedBundle s) :=
-  PortedTables.ofCorners (committedCorners admitted hlogs inputs.keccakRecords)
-    inputs.bigintRecords (classLive s)
+  PortedTables.ofCorners
+    (committedCorners admitted hlogs (committedKeccakRecords (keccak := keccak)))
+    (committedClassTables mirrors) (classLive s)
 
 /-- **The port inventory of a run**: the base inventory, with every Keccak partition and Xbigint
 class reading its records from `committedTables`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:148` (`CycleSession::port_prefix`) -/
 def committedInventory : PortInventory (committedBundle s) :=
-  PortedTables.runInventory (committedCorners admitted hlogs inputs.keccakRecords)
-    inputs.bigintRecords (classLive s) (baseInventory placed pc geometry present inputs)
+  PortedTables.runInventory
+    (committedCorners admitted hlogs (committedKeccakRecords (keccak := keccak)))
+    (committedClassTables mirrors) (classLive s) (baseInventory placed pc geometry present inputs)
 
 /-- **The inventory of a run commits the run's tables.** This is the premise `committedBy` of the
 provider laws. -/
 theorem committedBy_committedInventory :
-    (committedTables admitted hlogs inputs).CommittedBy
-      (committedInventory placed pc geometry present admitted hlogs inputs) :=
+    (committedTables admitted hlogs mirrors).CommittedBy
+      (committedInventory placed pc geometry present admitted hlogs mirrors inputs) :=
   PortedTables.committedBy_runInventory _ _ _ _
 
 /-! ## Where the port exit runs -/
@@ -202,10 +206,12 @@ How to read it: `claims` are the claims and router prefix that the prover sent b
 `data` is the committed data. -/
 def PortExitHolds
     (claims : PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs inputs).providerCount)
+      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
     (data : (committedBundle s).Data) : Prop :=
-  (committedInventory placed pc geometry present admitted hlogs inputs).MemoryHolds claims data ∧
-    (committedInventory placed pc geometry present admitted hlogs inputs).IncrementsHold claims data
+  (committedInventory placed pc geometry present admitted hlogs mirrors inputs).MemoryHolds
+      claims data ∧
+    (committedInventory placed pc geometry present admitted hlogs mirrors inputs).IncrementsHold
+      claims data
 
 section Join
 
@@ -220,17 +226,18 @@ omit [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpe
 schedule whose `router.cycles` step is a cycle join with this exit checks `PortExitHolds`. -/
 theorem portedExit_holds_iff (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs inputs).providerCount)
+      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
     (reported : host.Joined → PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs inputs).providerCount)
+      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
     (claims : PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs inputs).providerCount)
+      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
     (data : (committedBundle s).Data) :
-    (link.portedExit (committedInventory placed pc geometry present admitted hlogs inputs) sent
+    (link.portedExit
+        (committedInventory placed pc geometry present admitted hlogs mirrors inputs) sent
         reported reported_after).Holds claims data ↔
-      PortExitHolds placed pc geometry present admitted hlogs inputs claims data :=
+      PortExitHolds placed pc geometry present admitted hlogs mirrors inputs claims data :=
   Iff.rfl
 
 end Join

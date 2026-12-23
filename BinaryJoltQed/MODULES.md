@@ -97,6 +97,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Defs/Index.lean`](BinaryJoltQed/Spec/Full/Defs/Index.lean) | The index of a full statement | hand-written |
 | [`Spec/Full/Defs/Placement.lean`](BinaryJoltQed/Spec/Full/Defs/Placement.lean) | Epoch-5 placement, the joint plan and the budget | hand-written |
 | [`Spec/Full/Defs/Placement/Epoch1.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/Epoch1.lean) | Epoch-1 placement geometry | hand-written |
+| [`Spec/Full/Defs/Placement/RecordCells.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/RecordCells.lean) | The cells of the Keccak and Xbigint records | hand-written |
 | [`Spec/Full/Defs/Registration.lean`](BinaryJoltQed/Spec/Full/Defs/Registration.lean) | Epoch-5 registrations | hand-written |
 | [`Spec/Full/Defs/Registration/Epoch1.lean`](BinaryJoltQed/Spec/Full/Defs/Registration/Epoch1.lean) | Epoch-1 record classes, descriptor keys and registrations | hand-written |
 | [`Spec/Full/Epoch1/Admission.lean`](BinaryJoltQed/Spec/Full/Epoch1/Admission.lean) | Header admission of a full epoch-1 shape | hand-written |
@@ -558,6 +559,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean) | The reserved price of the sparse draw | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Separation.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Separation.lean) | Read separation on the selected store branch | hand-written |
 | [`Piop/Composition/Epoch1/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Statements.lean) | Completeness and knowledge soundness of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
+| [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/DecodedRun.lean) | The decoded run follows the program of the relation | hand-written |
 | [`Piop/Composition/Full/Defs/PortedTables.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortedTables.lean) | The port tables of a run, read from the full composition's committed data | hand-written |
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
