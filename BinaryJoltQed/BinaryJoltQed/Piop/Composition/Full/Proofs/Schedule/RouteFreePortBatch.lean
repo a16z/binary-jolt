@@ -53,7 +53,8 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 
 /-- **A `memory.bytecode` stage that runs the port batch is route-free.** Let the schedule's
 `memory.bytecode` stage run the port batch at the statement `stmtOf (r, j) v`. If that statement
-does not read the route `r`, the stage is route-free.
+does not read the route `r`, the stage is route-free. The stage is the host's `memory.bytecode`
+stage (`HostBatches.hostStep`), which the schedule runs there.
 
 Why each premise is there:
 * `runs`: the stage is the port batch (`RunsPortBatch`).
@@ -66,7 +67,7 @@ theorem runsPortBatch_routeFree {R J σ : Type} (hb : HostBatches (R × J) O σ)
     (merge : σ → PortBatchOutput A contracts ids (shape := shape) → σ)
     (runs : RunsPortBatch A contracts ids native nativeTargets hb stmtOf merge)
     (ignores : ∀ (r r' : R) (j : J) (v : σ), stmtOf (r, j) v = stmtOf (r', j) v) :
-    (hb.step .memoryBytecode).RouteFree := by
+    (hb.hostStep .memoryBytecode).RouteFree := by
   rw [runs]
   intro r r' j x q k k' h
   have same : (fun rj v => portBatchScript A contracts ids native nativeTargets (stmtOf rj v)) =

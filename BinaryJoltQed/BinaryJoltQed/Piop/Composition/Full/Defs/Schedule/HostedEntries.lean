@@ -87,8 +87,10 @@ theorem hostedEntry_stageStep {I : Type} {B : OracleBundle} {σ : Type}
     (host : HostBatches I B σ) (ext : Extensions I B σ) {st : Stage}
     {e : Addon × ExchangePosition} (h : st.hostedEntry = some e) :
     stageStep host ext st = host.step st := by
+  obtain ⟨a, p⟩ := e
   rw [stageStep, (hostedEntry_host h).1]
-  rfl
+  rcases (hostedEntry_eq_some_iff st a p).1 h with
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
 
 /-- **When the stages with hosted entries run.** M's registration runs when M is on. M's pointer
 certificate runs when the M placement reserves records. The crossing stages run when a crossing
