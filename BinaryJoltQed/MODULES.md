@@ -733,6 +733,13 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/ViewReading.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewReading.lean) | On an honest run, the run-view host's honest view is the run's reading | hand-written |
 | [`Piop/Composition/Full/Interface/WireChain.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WireChain.lean) | The scheduled wire as a chain of fixed segments | hand-written |
 | [`Piop/Composition/Full/Interface/WirePricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WirePricing.lean) | The scheduled wire is priced by its segments' rows | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Carry.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Carry.lean) | Certificates that carry a fact through a step | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Certificate.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Certificate.lean) | One certificate for the memory stream | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Ledger.lean) | The memory stream's rows in the full ledger | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Protocol.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Protocol.lean) | The memory stream as one composed protocol | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Soundness.lean) | The memory stream's certificate, proved | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Steps.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Steps.lean) | The memory stream's image and advice steps: certificates and outputs | hand-written |
+| [`Piop/Composition/Full/MemoryStream/Wiring.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Wiring.lean) | The value stage reads the image and advice batches | hand-written |
 | [`Piop/Composition/Full/PlainVerifier.lean`](BinaryJoltQed/Piop/Composition/Full/PlainVerifier.lean) | The parts' verifier at a plain shape is today's verifier | hand-written |
 | [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |

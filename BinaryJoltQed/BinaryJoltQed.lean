@@ -707,6 +707,13 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.ViewProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carry
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Certificate
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Ledger
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Protocol
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Soundness
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Steps
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Wiring
 import BinaryJoltQed.Piop.Composition.Full.PlainVerifier
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
