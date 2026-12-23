@@ -148,9 +148,6 @@ namespace IntegerHost
 open private integer_finish finishMoves integerMoves follows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 
--- TODO(budget): not reduced; profiled only together with the main theorem below.
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1400000 in
 private theorem finish_at_outputs (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSource n p)
     (front : IntegerLayout p) (access : FrontAccess front)
     (y : CycleResult m.toJoinHost i.checked.links p)
@@ -260,6 +257,11 @@ private theorem finish_at_outputs (m n : MJoin b) (i : IntegerSource m p) (j : I
 
 -- TODO(budget): the final `exact` (about 51 s) has the `HostedPointers` obstacle: the
 -- `transported_ports` facts and `after_preparation` state the cycle results in two forms.
+-- Tried: (1) `joint_at` and `memory_inputs_of_report` over cycle variables, as in
+-- `HostedPointers`; (2) a per-cycle helper over the cycle results, applied without the
+-- let names: every step but one then stays under 40k heartbeats; (3) applying
+-- `finish_at_outputs` there, with or without the goal's lets introduced, costs 130k, 83k
+-- of it in the `∃ fl fr` conjunct, although both forms print alike up to let folding.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 3200000 in
 /-- The concrete reserved-M finishes agree on corresponding checked paths.
