@@ -105,7 +105,6 @@ private abbrev memoryWire (tail : OracleProtocolSpec) :=
 
 -- Eliminate the source equality before opening the two binds. In particular,
 -- the value batch constructs the claims for the continuation from its own report.
-set_option maxHeartbeats 800000 in
 private theorem memory_steps {Z Z' : MemorySources B} (hz : Z = Z')
     (trace : B.Data → BitTable a) {u u' : Memory.Read.ReadSources (readConfig prog)}
     {w w' : Fin (memoryExitShape (portGeometry placed.frame)).fieldCount → F128}
@@ -180,7 +179,6 @@ private def openingsOf (s : CycleSource h p) (before : List (HostedClaim o.bundl
   (out.address, out.ports, out.hosted)
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem bytecode_read (s : CycleSource h p) (y : CycleResult h s.links p)
     (c : AtMemory p s.native ((Crossings.fromRouter y.after).sources s.records))
     (before : List (HostedClaim o.bundle)) (d : o.bundle.Data)
@@ -291,7 +289,6 @@ private theorem lift_joint {view : TableView a B} (placed : Placement view)
 -- Keep the cycle results as variables while the two dependent continuations
 -- are assembled. The caller specializes them to the actual checked outputs.
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1400000 in
 private theorem after_memory (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
     (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)
     (ρ σ : Straddle.Family → ℕ → ℕ)
@@ -350,8 +347,83 @@ private theorem after_memory (p : Placement v) (prog : Memory.Bytecode.NativeCon
     (nextL c ps) (nextR c' pt)
     (expose_joint s y c before (k A c ps)) (expose_joint t z c' before (k A' c' pt))
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2400000 in
+-- The per-cycle part of the port transport. The cycle results are variables
+-- here, so every comparison below sees the same local names on both sides.
+private theorem ports_after_cycles (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
+    (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)
+    (ρ σ : Straddle.Family → ℕ → ℕ)
+    (parts : CycleParts o p.frame (register e (Placed.fixed p prog ρ) xs).gathers)
+    (configuration : prog.configuration = p.frame.registration.configuration) :
+    let l := Placed.fixed p prog ρ
+    let r := Placed.fixed p prog σ
+    let moved := transportParts (oracles := o) p prog e xs ρ σ parts
+    let left := cycleHost (oracles := o) e l xs parts
+    let right := cycleHost (oracles := o) e r xs moved
+    let s : CycleSource left p := ⟨parts.contract, prog, configuration, rfl, layout e l xs⟩
+    let t : CycleSource right p := ⟨moved.contract, prog, configuration, rfl, layout e r xs⟩
+    let mc := MemoryClaims (geometry := portGeometry p.frame) prog v
+    ∀ (y : CycleResult left s.links p) (z : CycleResult right t.links p),
+      let A := (Crossings.fromRouter y.after).sources s.records
+      let A' := (Crossings.fromRouter z.after).sources t.records
+      ∀ (hz : A = A'), y.fields = z.fields → y.reads prog = z.reads prog →
+        (∀ c : mc A,
+          let c' := cast (congrArg mc hz) c
+          y.ports s.records (native := prog) c = z.ports t.records (native := prog) c' ∧
+            s.bytecode y c = t.bytecode z c') →
+        ∀ before : List (HostedClaim o.bundle),
+          (∀ c : mc A,
+            let c' := cast (congrArg mc hz) c
+            let ps := y.ports s.records (native := prog) c
+            let pt := z.ports t.records (native := prog) c'
+            ps = pt ∧ s.bytecode y c = t.bytecode z c' ∧
+            (∀ (coeff : s.AddressCoefficients) (data : o.bundle.Data)
+                (tr : OracleTranscript (portWire p before)),
+              let run := portProtocol (O := o.bundle) (shape := addressShape a)
+                (.ofPlaced p.frame) (fun d => placedRows p.frame (p.bit d))
+              (run (s.addressPart y c coeff) before
+                (fun _ => configuredInputClaim a prog (bytecodeOccupancy p.frame)
+                  (s.bytecode y c) coeff) ps).eval data tr =
+              (run (t.addressPart z c' coeff) before
+                (fun _ => configuredInputClaim a prog (bytecodeOccupancy p.frame)
+                  (t.bytecode z c') coeff) pt).eval data tr) ∧
+            ∀ (data : o.bundle.Data) (tr : OracleTranscript (jointWire p prog before)),
+              let a₁ := (s.bytecodeProtocol y c before ()).eval data tr
+              let a₂ := (t.bytecodeProtocol z c' before ()).eval data tr
+              a₁.1 = a₂.1 ∧ a₁.1.all VerifierCheck.holds = a₂.1.all VerifierCheck.holds ∧
+              a₁.2.2 = a₂.2.2 ∧ a₁.2.1.address = a₂.2.1.address ∧
+              a₁.2.1.ports = a₂.2.1.ports ∧ a₁.2.1.hosted = a₂.2.1.hosted) ∧
+          ∀ (tail : OracleProtocolSpec)
+            (k : (Z : MemorySources o.bundle) → mc Z → PortStatement p →
+              OpeningsAtHost p prog before → Batches o.bundle),
+            (∀ c out, (k A c (y.ports s.records (native := prog) c) out).Follows tail) →
+            let L := s.withMemory y fun c ports =>
+              s.withBytecode y c before fun b => k A c ports (b.address, b.ports, b.hosted)
+            let R := t.withMemory z fun c ports =>
+              t.withBytecode z c before fun b => k A' c ports (b.address, b.ports, b.hosted)
+            let wire := memoryWire p prog (FreeM.append (jointWire p prog before) fun _ => tail)
+            ∃ (fl : L.Follows wire) (fr : R.Follows wire),
+              ∀ (data : o.bundle.Data) (tr : OracleTranscript wire),
+                ((L.run wire fl).eval data tr) = ((R.run wire fr).eval data tr) := by
+  intro l r moved left right s t mc y z A A' hz fields reads inputs before
+  have joint : ∀ (c : mc A) (d' : o.bundle.Data) (tr : OracleTranscript (jointWire p prog before)),
+      let c' := cast (congrArg mc hz) c
+      projected (openingsOf s before) ((s.bytecodeProtocol y c before ()).eval d' tr) =
+      projected (openingsOf t before) ((t.bytecodeProtocol z c' before ()).eval d' tr) := by
+    intro c d' tr c'
+    exact (bytecode_read s y c before d' tr).trans
+      ((congrArg₂ (fun x ports => jointRead p prog before s.trace x ports d' tr)
+        (inputs c).2 (inputs c).1).trans (bytecode_read t z c' before d' tr).symm)
+  constructor
+  · intro c c' ps pt
+    refine ⟨(inputs c).1, (inputs c).2, ?_, ?_⟩
+    · intro coeff d' tr
+      exact congrArg₂ (fun x ports => (rawBatch p prog before s.trace x ports coeff).eval d' tr)
+        (inputs c).2 (inputs c).1
+    · intro d' tr a₁ a₂
+      exact joint_components (openingsOf s before) (openingsOf t before) a₁ a₂ (joint c d' tr)
+  · exact after_memory (o := o) p prog e xs ρ σ parts configuration y z hz before reads fields
+      (fun c => (inputs c).1) joint
+
 /-- Continue the evaluated slot and cycle path through the read, value and
 joint bytecode batches. For every transported memory report the raw port
 evaluation agrees, as do the ordered checks, acceptance, data and all three
@@ -428,34 +500,13 @@ theorem transported_ports (p : Placement v) (prog : Memory.Bytecode.NativeConfig
               ∃ (fl : L.Follows wire) (fr : R.Follows wire),
                 ∀ (data : o.bundle.Data) (tr : OracleTranscript wire),
                   ((L.run wire fl).eval data tr) = ((R.run wire fr).eval data tr) := by
-  intro l r moved left right s t spec mc
   obtain ⟨es, slots⟩ := transported_memory (o := o) p prog e xs ρ σ parts configuration
-  refine ⟨es, ?_⟩
-  intro i d ts q q'
+  refine ⟨es, fun i d ts => ?_⟩
   obtain ⟨ec, cycles⟩ := slots i d ts
-  refine ⟨ec, ?_⟩
-  intro tc u w y z A A'
+  refine ⟨ec, fun tc => ?_⟩
   obtain ⟨checks, data, checked, returned, report, fields, reads, delta, ⟨hz, inputs⟩, _⟩ :=
     cycles tc
-  refine ⟨checks, data, checked, returned, report, delta, hz, ?_⟩
-  intro before
-  have joint : ∀ (c : mc A) (d' : o.bundle.Data) (tr : OracleTranscript (jointWire p prog before)),
-      let c' := cast (congrArg mc hz) c
-      projected (openingsOf s before) ((s.bytecodeProtocol y c before ()).eval d' tr) =
-      projected (openingsOf t before) ((t.bytecodeProtocol z c' before ()).eval d' tr) := by
-    intro c d' tr c'
-    exact (bytecode_read s y c before d' tr).trans
-      ((congrArg₂ (fun x ports => jointRead p prog before s.trace x ports d' tr)
-        (inputs c).2 (inputs c).1).trans (bytecode_read t z c' before d' tr).symm)
-  constructor
-  · intro c c' ps pt
-    refine ⟨(inputs c).1, (inputs c).2, ?_, ?_⟩
-    · intro coeff d' tr
-      exact congrArg₂ (fun x ports => (rawBatch p prog before s.trace x ports coeff).eval d' tr)
-        (inputs c).2 (inputs c).1
-    · intro d' tr a₁ a₂
-      exact joint_components (openingsOf s before) (openingsOf t before) a₁ a₂ (joint c d' tr)
-  · exact after_memory (o := o) p prog e xs ρ σ parts configuration y z hz before reads fields
-      (fun c => (inputs c).1) joint
+  exact ⟨checks, data, checked, returned, report, delta, hz,
+    ports_after_cycles p prog e xs ρ σ parts configuration _ _ hz fields reads inputs⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

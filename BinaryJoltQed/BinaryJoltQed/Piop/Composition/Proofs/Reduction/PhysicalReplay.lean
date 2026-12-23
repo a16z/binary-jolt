@@ -99,7 +99,6 @@ private theorem provider_sizes (front : IntegerLayout placed) (pointer : ℕ →
     rw [List.map_cons, List.sum_cons, size, Join.Registered.scalar, scalar_outputs]
     exact congrArg ((bridge.sourceCount + (Integer.Bridge.readPlan bridge).length) + ·) crossings
 
-set_option maxHeartbeats 1600000 in
 /-- The opening type is determined before the two coverage challenges and
 the crossing responses. The datum witnesses the sparse report dimensions. -/
 private theorem common_tail (front : IntegerLayout placed) (fit : BridgeShape placed)
@@ -210,7 +209,6 @@ private theorem prefix_price {spec : OracleProtocolSpec} (phase : PhaseMap spec)
 variable {dimensions : Dims} {scheme : CommitmentScheme}
 
 set_option maxRecDepth 8000 in
-set_option maxHeartbeats 4000000 in
 /-- Run the M coverage protocol, both crossing registrations, slots, cycles and
 the integer continuation. A registration failure has no slot suffix. On the
 returned suffix the first failure fixes the charged cycle prefix. The physical
