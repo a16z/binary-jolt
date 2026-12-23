@@ -22,8 +22,10 @@ count, carries exactly the data of a record reduction.
 * `liveWithin_of_valid`: valid record entries keep every live count within its capacity.
 * `mem_registeredFlavours_of_live_pos`: a class with a live record is registered.
 * `live_le_capacity_of_mem`: a registered class's live count is at most its capacity.
-* `exists_recordReduction_of_mem`: a registered class and a pointer give a record reduction with
-  the class's capacity and live count.
+* `recordReduction_pointer`, `recordReduction_logRecords`: a registered class's reduction reads
+  the supplied pointer, and the class's registration draw is a point of its record space.
+* `registrationPointLengths_getElem`: the registration draws one point per class, of the class's
+  record exponent.
 * `registration_calls`: the registered calls are the catalogue's occupied classes.
 * `ledgerFollowsCatalogue_iff`: a ledger follows the catalogue exactly when it lists the
   registered classes.
@@ -107,23 +109,57 @@ theorem live_le_capacity_of_mem {lives : Fin 10 → ℕ} (hWithin : LiveWithin c
   rw [capacity_eq_of_mem capacities h]
   exact hWithin c.flavour
 
-/-- **A registered class, rebound to its live count, gives a record reduction.**
+section RecordReduction
 
-Read it as: for any committed pointer over the class's record exponent, some record reduction
-has the class's declared capacity, its live count and that pointer. Its record exponent is then
-the class's, so its record point is the one the registration draws.
+variable {O : OracleBundle} (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos : 0 < c.capacity)
+  (hLive : c.live lives ≤ c.capacity) {logT : ℕ} (pointer : PointerLayout O logT c.logRecords)
 
-Why the premises: the reduction needs a positive capacity and a live count within it.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:827` (`ClassShape::placed`),
+/-- **The class's reduction has the trace exponent of its pointer.** -/
+@[simp] theorem recordReduction_logT : (c.recordReduction lives hPos hLive pointer).logT = logT :=
+  rfl
+
+/-- **The class's reduction has the class's declared capacity.**
+`crates/binary-jolt-verifier/src/statement/bigint.rs:827` (`ClassShape::placed`) -/
+@[simp] theorem recordReduction_capacity :
+    (c.recordReduction lives hPos hLive pointer).capacity = c.capacity :=
+  rfl
+
+/-- **The class's reduction has the class's live count.**
 `crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
-theorem exists_recordReduction_of_mem {O : OracleBundle} {lives : Fin 10 → ℕ}
-    (hWithin : LiveWithin capacities lives) {c : RegisteredClass}
-    (h : c ∈ registration capacities) {logT : ℕ}
-    (pointer : PointerLayout O logT (Full.clog2 c.capacity)) :
-    ∃ R : RecordReduction O, R.logT = logT ∧ R.capacity = c.capacity ∧ R.live = c.live lives ∧
-      R.logRecords = c.logRecords :=
-  ⟨⟨logT, c.capacity, c.live lives, capacity_pos_of_mem capacities h,
-    live_le_capacity_of_mem capacities hWithin h, pointer⟩, rfl, rfl, rfl, rfl⟩
+@[simp] theorem recordReduction_live :
+    (c.recordReduction lives hPos hLive pointer).live = c.live lives :=
+  rfl
+
+/-- **The class's reduction reads the supplied committed pointer.** -/
+@[simp] theorem recordReduction_pointer :
+    (c.recordReduction lives hPos hLive pointer).pointer = pointer :=
+  rfl
+
+/-- **The class's reduction has the length of the class's registration point.** So the point
+that the registration draws for the class is a point of the reduction's record space.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:208` (`log_class_records`) -/
+@[simp] theorem recordReduction_logRecords :
+    (c.recordReduction lives hPos hLive pointer).logRecords = c.logRecords :=
+  rfl
+
+/-- **The registration mass of the class's reduction** is the live mass of the class's live
+count at the class's actual registration draw $\tau$.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+theorem recordReduction_registrationMass (tau : Fin c.logRecords → F128) :
+    (c.recordReduction lives hPos hLive pointer).registrationMass tau =
+      Integer.Bridge.liveMass tau (c.live lives) :=
+  rfl
+
+end RecordReduction
+
+/-- **The point lengths that the registration draws are the registered classes' record
+exponents**, class by class.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:196` (`registration_phase`) -/
+theorem registrationPointLengths_getElem (index : ℕ)
+    (h : index < (registrationPointLengths capacities).length) :
+    (registrationPointLengths capacities)[index] =
+      ((registration capacities)[index]'(by simpa [registrationPointLengths] using h)).logRecords :=
+  List.getElem_map _
 
 /-- **The registered calls are the occupied classes of the integer catalogue**, in the same
 order.

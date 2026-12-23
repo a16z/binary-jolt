@@ -32,6 +32,9 @@ Rust items and their Lean names:
 
 * `RecordReduction`: one class's capacity, live count and committed pointer.
 * `ClassDraws`: the class's draws in the record phase.
+* `RegisteredClass.recordReduction`: the record reduction of a registered class and a pointer.
+* `MembershipTensor.registration`, `RecordReduction.registrationMass`: what the registration
+  draw gives a class.
 * `RecordReduction.readTable`, `residual`, `mirrorConstant`: the affine certificate reads.
 * `RecordReduction.ReadClaimsHold`: the linear claims that the verifier forms.
 * `RecordReduction.ReadsHold`: the opened values are the honest folded reads.
@@ -217,6 +220,21 @@ abbrev outputCount : ℕ := R.digitCount + 1
 
 end RecordReduction
 
+/-- **The record reduction of a registered class**, rebound to its live count, with the given
+committed pointer.
+
+How to read it: the reduction takes the class's declared capacity, its flavour's live count and
+`pointer`. Its record exponent is the class's, so the class's registration draw is its point.
+
+Why the premises: a reduction needs a positive capacity and a live count within it. For a
+registered class `capacity_pos_of_mem` and `live_le_capacity_of_mem` supply them.
+`crates/binary-jolt-verifier/src/statement/bigint.rs:827` (`ClassShape::placed`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
+def RegisteredClass.recordReduction {O : OracleBundle} (c : RegisteredClass) (lives : Fin 10 → ℕ)
+    (hPos : 0 < c.capacity) (hLive : c.live lives ≤ c.capacity) {logT : ℕ}
+    (pointer : PointerLayout O logT c.logRecords) : RecordReduction O :=
+  ⟨logT, c.capacity, c.live lives, hPos, hLive, pointer⟩
+
 /-- **A gather weight on the class's records**: a scalar times the equality weight of a point
 over the full record space.
 
@@ -228,6 +246,25 @@ structure MembershipTensor (logRecords : ℕ) where
   scalar : F128
   /-- The point of the tensor in the record space. -/
   point : Fin logRecords → F128
+
+/-- **The registration tensor of a class**: scalar one at the point $\tau$ that the
+`BigintRegistration` phase draws for the class.
+
+How to read it: `tau` is the class's actual registration draw. Its length is the class's record
+exponent, so no transport is needed.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:349` (`RegisteredBigint::register`) -/
+def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F128) :
+    MembershipTensor logRecords :=
+  ⟨1, tau⟩
+
+/-- **The registration mass of a class**: the live mass $\sum_{i < \mathit{live}}
+\mathrm{eq}(\tau, i)$ at its registration draw $\tau$. Rust pushes it for the `Advice` source,
+and the class code times it for the `Imm` source.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+def RecordReduction.registrationMass {O : OracleBundle} (R : RecordReduction O)
+    (tau : Fin R.logRecords → F128) : F128 :=
+  Integer.Bridge.liveMass tau R.live
 
 /-- **The draws of one class in the `BigintRecord` phase**, in Rust's order.
 

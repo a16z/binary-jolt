@@ -180,6 +180,7 @@ import BinaryJoltQed.NumberTheory.PrimeIntervals
 import BinaryJoltQed.Piop.Bigint.Defs.Class
 import BinaryJoltQed.Piop.Bigint.Defs.Fused
 import BinaryJoltQed.Piop.Bigint.Defs.FusedChecks
+import BinaryJoltQed.Piop.Bigint.Defs.Masses
 import BinaryJoltQed.Piop.Bigint.Defs.Records
 import BinaryJoltQed.Piop.Bigint.Defs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Defs.Registration
@@ -190,6 +191,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Certificate
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
 import BinaryJoltQed.Piop.Bigint.Proofs.Fused
 import BinaryJoltQed.Piop.Bigint.Proofs.FusedChecks
+import BinaryJoltQed.Piop.Bigint.Proofs.Masses
 import BinaryJoltQed.Piop.Bigint.Proofs.Records
 import BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Proofs.Registration
