@@ -238,14 +238,17 @@ Either way the opening receives one claim on `Bits`.
 The format admits traces of up to \\(2^{31}\\) cycles and committed tables of up to \\(2^{32}\\) rows of
 256 bits, which is the paper's \\(t + w_C \le 40\\). The shipped rows admit traces of up to
 \\(2^{28}\\) cycles and committed tables up to the format ceiling, because the record segments of a
-full trace can double the committed sheets more than once. A static table uses one extra
+full trace can double the committed sheets more than once. A trace bound of \\(2^{31}\\) would leave
+the record segments of a full trace one doubling below the committed ceiling, where \\(2^{28}\\)
+leaves four, and the target workloads need \\(2^{28}\\). A static table uses one extra
 coordinate to select the bytecode or image face. The largest scheduled static table has
 \\(2^{29}\\) rows, which allows up to \\(2^{28}\\) bytecode rows.
 
 The M opcodes share a budget of \\(2^{27}\\) reserved records. A remainder record takes 320
-logical bits, and a full trace of them would exceed the BitZ limit of \\(2^{36}\\) bits.
-When the configuration enables Xbigint, the verifier checks the joint integer plan before
-accepting the header.
+logical bits, and a full trace of them would exceed the BitZ limit of \\(2^{36}\\) bits. The
+budget bounds the sum over all M opcodes because separate limits per opcode would still admit
+mixtures that exceed it. When the configuration enables Xbigint, the verifier checks the joint
+integer record law of [BitZ integer arithmetic](protocol/bitz.md) before accepting the header.
 
 ## Where the results are proved
 

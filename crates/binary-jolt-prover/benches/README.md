@@ -365,11 +365,15 @@ For the Keccak variant, build this bench with `test-utils,trace-timing`, add
 `--keccak` and supply the variant ELF. The flag adds xkeccak to the
 configuration, `rv64im_zicclsm` by default. Its census reports physical source instructions, source rows including
 call blocks, adapted proving rows, complete call counts in flavour order,
-exact chunk cuts, and checked output. Run census with `--chunks 256` as an upper
-bound, then use its returned `chunks` value with `--complete` for the CPU proof.
+exact chunk cuts, and checked output. The default configuration has M, so a
+Keccak stream needs `--family-protocol staged` with either `--complete` or
+`--sample-chunks` and `--chunks`. A staged census also needs `--complete
+--untrusted-advice`. Run it with `--chunks 256` as an upper bound, then use its
+returned `chunks` value with `--complete` for the CPU proof.
 The adapter retains bounded source batches and delivers each batch's complete
-records before its facts. Keccak runs use the retained family protocol on the CPU
-under an explicit scope for provisional benchmark rows.
+records before its facts. Without `--scoped-row` the stream registers the
+configuration's fixture row, or its advised continuation row with
+`--untrusted-advice`, under experimental admission.
 Keccak streaming accepts `--parallel-trace`; the parallel tracer ends each
 chunk after a whole call, so a batch never splits one.
 
@@ -388,7 +392,9 @@ a producer thread traces and builds the next one, as the streaming pipeline
 does. Window chunks are proved in isolation, without the certificate link
 between them. Each sample reports `pipelined`, and `received_s` and
 `proved_s` measured from the run's start. Build with the `nvtx` feature to
-mirror every span as an NVTX range for Nsight Systems.
+mirror every span as an NVTX range for Nsight Systems. The bench refuses window
+sampling for the default configuration under every family protocol, because
+staged sampling takes only `--sample-chunks`.
 
 Replace `--command census` with `--complete` to prove and join all 249 chunks.
 Use `--chunks 2` without either option to prove a two-chunk prefix. Jeth requires
