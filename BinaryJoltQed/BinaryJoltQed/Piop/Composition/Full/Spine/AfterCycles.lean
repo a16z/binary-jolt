@@ -82,7 +82,7 @@ high increment $I$ of `memory.value`. It keeps the pushed weights and the count.
 
 Why the high increment is an argument: it comes from `memory.value`, not from the cycles. Only
 the Xgf128 reduction reads it.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, `reg.prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, `reg.prepare`) -/
 def ProductCycleOutput.recordInput {kind : BinaryKind} (o : ProductCycleOutput kind)
     (highIncrement : F128) : RecordInput kind.sources.length where
   pushed := o.pushed

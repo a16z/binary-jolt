@@ -13,7 +13,8 @@ the configuration's table for `n` whose largest row exponent is `rMax`, in table
 Rust indexes the bucket through `START` and `INDICES`. Each Rust bucket holds exactly the chains of
 largest row exponent `rMax`, and the Lean tables list the buckets for `n` one after another, from
 `rMax = 1` to 12. So filtering the table on the largest row gives Rust's bucket, in Rust's order.
-A script checked this for every bucket of both tables against `frontier.rs`.
+A script checked this for every bucket of both tables against `schedule/frontier.rs:5` (`START`),
+`:64` (`INDICES`) and `:250` (`ROWS`).
 
 Rust fails with `ScheduleGeometry` for a bucket outside `1 ≤ n ≤ 36` and `1 ≤ rMax ≤ 12`. The model
 gives an empty bucket there. The search never asks for one: the planner fails first when
@@ -21,12 +22,12 @@ gives an empty bucket there. The search never asks for one: the planner fails fi
 
 ## The cut frontier selects as `select` does
 
-Rust's `plan` (`mod.rs:150`) runs `ScheduleRequest::select` (`schedule.rs:498`) on these buckets
-(`schedule.rs:492`). A continuation cut (`JointCut`, `joint.rs:66`) runs
-`BigintFrontier::schedule_for` (`cut.rs:182`) instead (`mod.rs:408`). It reads the same Xbigint
-buckets (`cut.rs:104`). The two pick the same schedule, so `PlannerParts` needs no separate
-Xbigint selection. The paths are under `crates/binary-jolt-verifier/src/bitz/plan/`, except
-`joint.rs` under `crates/binary-jolt-verifier/src/admission/descriptor/`.
+The paths are under `crates/binary-jolt-verifier/src/bitz/plan/` unless they name another
+directory. Rust's `plan` (`mod.rs:150`) runs `ScheduleRequest::select` (`schedule.rs:498`) on
+these buckets (`schedule.rs:492`). A continuation cut (`JointCut`,
+`admission/descriptor/joint.rs:58`) runs `BigintFrontier::schedule_for` (`schedule/cut.rs:182`)
+instead (`mod.rs:408`). It reads the same Xbigint buckets (`cut.rs:104`). The two pick the same
+schedule, so `PlannerParts` needs no separate Xbigint selection.
 
 * Both run the row caps from 1 to `r_top`. Both skip a cap whose prime is not admissible
   (`schedule.rs:527`, `cut.rs:167`).

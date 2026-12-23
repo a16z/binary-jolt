@@ -53,7 +53,7 @@ bytecode rows `rows` and the initial memory `memory` give the program and RAM ro
 
 Why the premise: `ramBound` is the read batch's own premise that five address coordinates select
 a register. The frame's field `bytecodeAgree` gives its public rows the read batch's domains.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:256` (`from_upstream`) -/
 def frameReadConfig (logT : ℕ) (frame : Frame) (rows : Verifier.BytecodeRows)
     (memory : ℕ → BitVec 64) (ramBound : 5 ≤ Protocol.Tables.logKRam frame.widths) :
     ReadConfig where

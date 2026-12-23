@@ -140,7 +140,7 @@ pointer. Another stage certifies the cycle pointer, and which one depends on the
 * A Keccak partition: the Keccak link stage builds the cycle pointer's certificate at the link
   point $r_3$ (`link/members.rs:178` to `:202`). Its `OneHot` record member reads the certified
   digits of the cycle layout, each with its mirror column. It also reads the cycle's padding
-  blocks, which enter with the record's two flag columns (`pointer.rs:407`, `mirror_terms`).
+  blocks, which enter with the record's two flag columns (`link/pointer.rs:407`, `mirror_terms`).
   It is weighted at the record point with target zero, so it binds every record row.
 * An Xbigint class: the family's cycle layout is the class's record pointer. The bigint record
   reduction certifies that pointer at $r_3$ with `PointerCertificate::bigint`, over the class's

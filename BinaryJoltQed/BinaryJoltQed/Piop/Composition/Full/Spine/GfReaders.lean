@@ -53,7 +53,7 @@ pushed weights, the count and the high increment. It is zero where the shape has
 records.
 
 Why $r_5$: the high increment is a claim at $(r_{\mathrm{bit}}, r_5)$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, `reg.prepare`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, `reg.prepare`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
 def gfJoined (s : Shape) (d : HostDraws s .bytecode) : JoinedReport s.core.logT 9 :=
   let b : BytecodeDraws s := (show AddonBytecodeDraws s from d).toBytecodeDraws

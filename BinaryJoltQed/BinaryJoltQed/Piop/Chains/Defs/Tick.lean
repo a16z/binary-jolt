@@ -69,7 +69,7 @@ def tailSelector (total n : ℕ) : MvPolynomial (Fin total) F128 :=
   ∏ j ∈ Finset.univ.filter (fun j : Fin total => n ≤ (j : ℕ)), (1 - MvPolynomial.X j)
 
 /-- **The tail scale**: the tail selector at a point, the product of $1 - r_j$ over $j \ge n$.
-`jolt-sumcheck/src/batch.rs` (`BatchPrelude::member_output_scale`) -/
+`jolt-sumcheck/src/batch.rs:227` (`BatchPrelude::member_output_scale`) -/
 def tailScale {total : ℕ} (n : ℕ) (point : Fin total → F128) : F128 :=
   ∏ j ∈ Finset.univ.filter (fun j : Fin total => n ≤ (j : ℕ)), (1 - point j)
 

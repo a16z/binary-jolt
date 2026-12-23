@@ -7,10 +7,10 @@ import Mathlib.Data.Nat.Log
 /-!
 # The score of one candidate schedule
 
-Rust's select loop scores each chain of a bucket (`schedule.rs:535-595`). This module defines that
-arithmetic. It takes four inputs that other Rust code computes:
+Rust's select loop scores each chain of a bucket (`plan/schedule.rs:535-604`). This module
+defines that arithmetic. It takes four inputs that other Rust code computes:
 
-* the chain's own counts (`TailCosts`), from `generate.rs`;
+* the chain's own counts (`TailCosts`), from `schedule/generate.rs:127` (`Suffix::price`);
 * the request's fixed counts (`RequestCosts`), from `ScheduleRequest::fixed_costs`;
 * the sampler charge of the prime choice, from `expected_charge`;
 * the expected grind of the prime choice, from `PrimeSource::choose`.

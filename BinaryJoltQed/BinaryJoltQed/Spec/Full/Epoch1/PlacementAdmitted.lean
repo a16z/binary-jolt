@@ -69,7 +69,7 @@ admits the trace exponent. Its trace mask lies within the exponents from 1 to `l
 
 Read `trace_of_instance i`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs`
+`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:411`
 (`RegistrationDescriptor::check_parameters`) -/
 theorem trace_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     1 ≤ core.logT ∧ core.logT ≤ Full.logTMax := by
@@ -237,7 +237,7 @@ capacity, so there are no class segments and no class rectangles.
 
 Read `classRects_of_instance mirrors i`.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs` (`FamilyDescriptor::place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`FamilyDescriptor::place_classes`) -/
 theorem classRects_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core) :
     (fullPlacement core).classRects.map Full.Rect.logCells =

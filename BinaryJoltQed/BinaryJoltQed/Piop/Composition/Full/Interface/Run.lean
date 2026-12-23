@@ -76,7 +76,7 @@ def Member.addon? : Member → Option Addon
   | .bigint => some .xbigint
 
 /-- The add-on of a record type: the add-on whose family holds the record.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs` (`RecordType`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:12` (`RecordType`) -/
 def RecordType.addon : Full.Epoch1.RecordType → Addon
   | .gfMultiply _ => .xgf128
   | .keccak _ => .xkeccak

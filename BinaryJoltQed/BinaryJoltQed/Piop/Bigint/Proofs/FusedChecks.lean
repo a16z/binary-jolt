@@ -329,7 +329,7 @@ takes the fused path. Then `fused_claims` returns its claims without an error.
 
 Why each premise:
 * `layout`: Rust built the pointer's rectangles with `RecordRects::new`.
-* `rectangleCount`: the count check of `RecordRects::new`, at `packed.rs:167`.
+* `rectangleCount`: the count check of `RecordRects::new`, at `pointer/packed.rs:167`.
 * `rectangleSize`: the size check of `RecordRects::new`, at `packed.rs:172`.
 * `rectangleFits`: the fit check of `RecordRects::new`, at `packed.rs:173`. Each rectangle is
   aligned and lies inside one sheet and $2^{32}$ rows. The proof does not need it.

@@ -9,8 +9,8 @@ pointer of the placement. A mismatch rejects the proof.
 
 This module states the check only where the placement has an M pointer. Without one, Rust
 rejects every plan on the M route. There it compares a plan with the absent pointer, then
-rejects any plan in the presence test that follows (`prepared.rs:368`). On the Xbigint route, every
-comparison is guarded by the M pointer.
+rejects any plan in the presence test that follows (`bitz/prepared.rs:368`). On the Xbigint
+route, every comparison is guarded by the M pointer.
 
 What the comparison reads depends on how the plan arrives.
 * A plan that the verifier computes or selects is rebound to the placement first

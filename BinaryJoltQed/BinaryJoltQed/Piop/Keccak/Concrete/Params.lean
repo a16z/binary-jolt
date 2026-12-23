@@ -34,7 +34,7 @@ open BF128Ghash Polynomial
 /-- The packing of sixteen instances that the verifier uses. An embedding has 24 coefficients.
 Entry `i` of `embed` is the embedding of unit vector `i`, as a bit mask of coefficients. Entry `k`
 of `project` is the mask of product coefficients whose parity is output bit `k`. The masks are
-the verifier's constants, an independent copy of the prover's table in `rmfe.rs`.
+the verifier's constants, an independent copy of the prover's table in `rmfe.rs:74`.
 (`crates/binary-jolt-keccak-gkr/src/verify.rs:30`, `RMFE_EMBED`;
 `crates/binary-jolt-keccak-gkr/src/verify.rs:34`, `RMFE_PROJECT`;
 `crates/binary-jolt-keccak-gkr/src/rmfe.rs:19`, `EMBED_BITS`.) -/

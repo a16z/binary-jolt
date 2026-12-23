@@ -8,8 +8,8 @@ table in `frontier`. This module holds the Xbigint table in the same format.
 
 Each word lists the row exponents of one chain in hexadecimal, first level first. The words for a
 bit exponent come grouped by largest row exponent, from 1 to 12. Within a group they follow
-Rust's order in `INDICES`. The text was generated from `frontier.rs`, from the second half of
-`START`, and checked against it word by word.
+Rust's order in `INDICES`. The text was generated from `schedule/frontier.rs:5`, from the second
+half of `START`, and checked against it word by word.
 
 ## Main definitions
 

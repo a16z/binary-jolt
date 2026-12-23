@@ -16,8 +16,8 @@ the default limit on work.
 
 CI's generated-table check does not cover `auxiliaryRows`. A reader can compare it by hand.
 Rust's records for sets 7 to 10 are the byte rows of `JOHNSON_ROWS` in
-`crates/binary-jolt-verifier/src/whir/trace_johnson.rs`, lines 210 to 345: set 7 at lines 210
-to 243, set 8 at 244 to 277, set 9 at 278 to 311 and set 10 at 312 to 345. Row `t` there is
+`crates/binary-jolt-verifier/src/whir/trace_johnson.rs:210-345`: set 7 at lines 210 to 243,
+set 8 at 244 to 277, set 9 at 278 to 311 and set 10 at 312 to 345. Row `t` there is
 row exponent `t`. An empty row `&[]` is `none` here. Rust decodes a row with
 `crates/binary-jolt-verifier/src/whir/johnson.rs:115` (`Schedule::decode`).
 

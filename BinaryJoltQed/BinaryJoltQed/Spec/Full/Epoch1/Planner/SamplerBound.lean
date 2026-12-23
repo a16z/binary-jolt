@@ -12,7 +12,8 @@ divisions. Every weight and ratio is exact.
 
 ## Main definitions
 
-* `exactSamplerCharge`: the rational charge of `sampler.rs`, with no rounding.
+* `exactSamplerCharge`: the rational charge of `plan/sampler.rs:66` (`expected_charge`), with no
+  rounding.
 * `RawWithin`: a raw value approximates a rational from below within a few raw units.
 
 ## Main results

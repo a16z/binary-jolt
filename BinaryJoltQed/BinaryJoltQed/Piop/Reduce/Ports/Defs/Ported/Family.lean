@@ -31,12 +31,12 @@ family is protected when it writes and the read section has writers
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157`, `member_target`):
 
 * `PortAccess`: $RA_P(a_{\rm ram}, r_4)$, the summand $\sum_\pi \omega_{P,\pi}\,\Phi_{r_4} H_\pi$
-  (`members.rs:122`, `PortFamily::access`).
+  (`ports/members.rs:122`, `PortFamily::access`).
 * `PortWrite`: $WA_P(a_{\rm ram}, b, r_5) + \mu\, WA_P(a_{\rm ram}, b, r_4) + \mu'\, c_{\Delta,P}$
   (`batch/members.rs:178`). Its summand is
   $\sum_\pi W_\pi((\Phi_{r_5} + \mu\Phi_{r_4}) H_\pi + \mu'\,\omega_{{\rm Out},\pi})$
-  (`members.rs:161`, `PortFamily::write`). The $\mu'$ term is the selector times the increment
-  word times the pushed `Out` weight (`members.rs:199`, in `plan_write`).
+  (`ports/members.rs:161`, `PortFamily::write`). The $\mu'$ term is the selector times the
+  increment word times the pushed `Out` weight (`ports/members.rs:199`, in `plan_write`).
 * `PortBounds` and `PortOneHot`: target zero, at the record point $\tau_P$.
 
 The batch reads $c_{\Delta,P}$ from the bridge's pushed weights
