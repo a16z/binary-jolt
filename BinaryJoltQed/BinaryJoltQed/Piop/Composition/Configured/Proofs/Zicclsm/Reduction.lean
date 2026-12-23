@@ -310,7 +310,7 @@ theorem proves_reduction (geom : FinalGeometry s v)
     exact mirrors k
   · intro c hc
     obtain ⟨i, rfl⟩ := List.mem_iff_get.mp hc
-    have width : v.traceColumns = 256 := by simp [TableView.traceColumns, geom.single]
+    have width : v.traceColumns = 256 := by simp [SizedTable.traceColumns, geom.single]
     have cycle : pointOf input.base.r₃ = claims.router.cycle := by
       funext j
       change (Vector.ofFn claims.router.cycle)[j] = _

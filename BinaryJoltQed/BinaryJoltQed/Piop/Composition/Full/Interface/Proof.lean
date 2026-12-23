@@ -68,8 +68,8 @@ def GatherHolds {O : OracleBundle} (logT : ℕ) (g : RoutedGather O) (d : O.Data
 /-- **A tensor claim is true on the data `d`.** Its value is the weighted sum of the committed
 cells, over every cycle `j` and committed column `z`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:836` (`TensorClaim`) -/
-def TensorClaimHolds {adm : Verifier.Admitted} {O : OracleBundle}
-    {view : Reduce.Cycles.TableView adm O} (t : Reduce.Cycles.TensorClaim view) (d : O.Data) :
+def TensorClaimHolds {logT : ℕ} {O : OracleBundle}
+    {view : Reduce.Cycles.SizedTable logT O} (t : Reduce.Cycles.TensorClaim view) (d : O.Data) :
     Prop :=
   t.value = ∑ j, ∑ z, t.weight j z * view.cells d j z
 

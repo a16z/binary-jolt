@@ -94,7 +94,7 @@ private theorem suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
     congrArg addressShape admitted
   have cert := memory_suffix_checked m source y c front access d _ _ rd val (wire := wire) h
   dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
+  rw [width, shape, column_opening_window i frame, time, deg, frame] at cert
   exact cert
 
 /-- Attach the cycle polynomial test to the evaluated suffix, with the crossing

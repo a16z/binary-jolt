@@ -156,14 +156,10 @@ structure HostObjects where
       AddonStepValid (Program.committedSupplement typing) a
         (semanticInstance i (inputData s d)) (decodeRun s i d)) →
     Program.CommittedHaltingRun typing (semanticInstance i (inputData s d)) (decodeWitness s i d)
-  /-- The admitted descriptor of an instance, for the table view. The admission package supplies
-  it. -/
-  admitted : (s : Shape) → PublicStatement s → Verifier.Admitted
-  /-- The descriptor's trace exponent is the shape's. -/
-  admitted_logT : ∀ s i, (admitted s i).logT = s.core.logT
-  /-- The committed table that `reduce.cycles` reads. The commitment phase supplies it. -/
-  table : (s : Shape) → (i : PublicStatement s) →
-    Reduce.Cycles.TableView (admitted s i) (Bundle s)
+  /-- The committed table that `reduce.cycles` reads, at the shape's trace length exponent. The
+  shape alone fixes it, so a committed program and a multi-sheet shape have one too. The
+  commitment phase supplies it. -/
+  table : (s : Shape) → Reduce.Cycles.SizedTable s.core.logT (Bundle s)
   /-- The lane pair and slot multipliers that the add-on closing the gather draws. -/
   ClosingDraw : Shape → Type
   /-- A post-cycle value that the host reads from an add-on, such as a product count, a column

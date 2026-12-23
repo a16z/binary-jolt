@@ -20,7 +20,7 @@ The cells are indexed by a cycle of `2 ^ s.core.logT` and a flat column of
 
 * `committedCell_eq_ite`: the cell is `if b then 1 else 0` for the committed bit `b`.
 * `committedCell_isBit`: every cell is a bit.
-* `TableView.cellsBoolean_of_committedCell`: a table whose cells are these holds bits.
+* `SizedTable.cellsBoolean_of_committedCell`: a table whose cells are these holds bits.
 -/
 
 noncomputable section
@@ -30,7 +30,7 @@ namespace BinaryJoltQed.Piop.Binary
 open Verifier.Transcript (F128)
 open Composition.Full (committedBundle)
 open Spec.Full.Epoch1 (Shape)
-open Reduce.Cycles (TableView)
+open Reduce.Cycles (SizedTable)
 
 variable (s : Shape)
 
@@ -72,15 +72,15 @@ theorem committedCell_isBit (data : (committedBundle s).Data) (cycle : Fin (2 ^ 
   · exact Or.inl rfl
 
 /-- **A table whose cells are the committed cells holds bits.** The table is over the committed
-bundle, with the shape's trace exponent and committed sheets.
+bundle at the shape's trace exponent, as the full host's table is.
 
-Why each premise is there: `hLogT` and `hSheets` match the table's sizes to the shape's.
+Why each premise is there: `hSheets` matches the table's committed sheets to the shape's.
 `hCells` says the table reads the committed cells. -/
-theorem TableView.cellsBoolean_of_committedCell {admitted : Verifier.Admitted}
-    (view : TableView admitted (committedBundle s)) (hLogT : admitted.logT = s.core.logT)
+theorem _root_.BinaryJoltQed.Piop.Reduce.Cycles.SizedTable.cellsBoolean_of_committedCell
+    (view : SizedTable s.core.logT (committedBundle s))
     (hSheets : view.logCommittedSheets = s.core.placement.logSheets)
     (hCells : ∀ data j z, view.cells data j z =
-      committedCell s data (Fin.cast (by rw [hLogT]) j) (Fin.cast (by rw [hSheets]) z))
+      committedCell s data j (Fin.cast (by rw [hSheets]) z))
     (data : (committedBundle s).Data) : view.CellsBoolean data := fun j z => by
   rw [hCells]
   exact committedCell_isBit s data _ _

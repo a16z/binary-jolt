@@ -144,7 +144,7 @@ structure CarrylessParts (H : HostObjects) where
   /-- The record member's tensor claims over the table of `reduce.cycles`. -/
   cycleClaims : (s : Shape) → (i : H.Instance s) → GatherDraw (view s).logRecords →
     (Fin ((view s).recordDrawCount (digits s) false) → F128) → H.Draws s .reduce →
-    List (Reduce.Cycles.TensorClaim (H.table s i))
+    List (Reduce.Cycles.TensorClaim (H.table s))
   /-- The ledger rows of the registration and of the record preparation. -/
   gatherEvents : Shape → List Ledger.Full.Event
   /-- The ledger rows of the record preparation. -/

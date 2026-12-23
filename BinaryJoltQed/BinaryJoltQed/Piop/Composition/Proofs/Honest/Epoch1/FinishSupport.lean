@@ -41,7 +41,7 @@ theorem list_holds (v : TableView a B) (base : StageInput a)
   refine (reduceCycles_input_claims_iff v shape cycleUpstream input d).mpr
     ⟨native.1, ?_, ?_, ?_⟩
   · intro i
-    have width : v.traceColumns = 256 := by simp [TableView.traceColumns, single]
+    have width : v.traceColumns = 256 := by simp [SizedTable.traceColumns, single]
     refine (columns (added.get i) (added.get_mem i)).trans ?_
     unfold columnAt
     refine Finset.sum_congr rfl fun j _ => congrArg (_ * ·) ?_

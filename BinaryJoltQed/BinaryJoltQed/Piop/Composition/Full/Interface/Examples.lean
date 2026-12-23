@@ -198,7 +198,7 @@ def combinedBytecodeMembers (runs : List (AddonRun H s)) (i : H.Instance s)
 
 /-- The combined tensor claims of `reduce.cycles`. -/
 def combinedCycleClaims (runs : List (AddonRun H s)) (i : H.Instance s) (v : H.Draws s .reduce) :
-    List (Reduce.Cycles.TensorClaim (H.table s i)) :=
+    List (Reduce.Cycles.TensorClaim (H.table s)) :=
   runs.flatMap fun x => x.1.contents.cycleClaims s i x.2.early x.2.registered
     x.2.certified x.2.recorded v
 

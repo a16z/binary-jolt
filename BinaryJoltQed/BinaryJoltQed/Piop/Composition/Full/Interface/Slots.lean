@@ -286,7 +286,7 @@ structure SlotContents (H : HostObjects) where
     Recorded s → H.Draws s .bytecode → List (HostedClaim (H.Bundle s))
   /-- The tensor claims of `reduce.cycles`. -/
   cycleClaims : (s : Shape) → (i : H.Instance s) → Early s → Registered s → Certified s →
-    Recorded s → H.Draws s .reduce → List (Reduce.Cycles.TensorClaim (H.table s i))
+    Recorded s → H.Draws s .reduce → List (Reduce.Cycles.TensorClaim (H.table s))
   /-- The ledger rows of the exchange at each position, in transcript order. -/
   events : Shape → ExchangePosition → List Ledger.Full.Event
 

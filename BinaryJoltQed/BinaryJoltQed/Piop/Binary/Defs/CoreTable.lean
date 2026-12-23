@@ -18,7 +18,7 @@ columns, holds the RV64I trace. This file reads the two things a binary family n
   words read the register state with the high halves of pair writes (`registerRead`,
   `reflectedRead`), which is the native state when no pair write happens. The high increment
   is the one input that sheet zero does not hold.
-* **The committed cells.** `TableView.cellTable` reads each cell as a bit at the address that
+* **The committed cells.** `SizedTable.cellTable` reads each cell as a bit at the address that
   `Full.Rect.cell` gives: an in-sheet column and a row. Row `r` is cycle `r % 2^t` of sheet
   `r / 2^t`. A placed family takes it as its `table`.
 
@@ -30,7 +30,7 @@ columns, holds the RV64I trace. This file reads the two things a binary family n
 * `TraceSources.TraceBoolean`, `TraceSources.HighBoolean`: sheet zero, and the high increments,
   hold bits.
 * `BinaryView.ofTrace`: the base view whose sources are those tables.
-* `TableView.cellAddress`, `TableView.cellTable`, `TableView.CellsBoolean`: the address of a
+* `SizedTable.cellAddress`, `SizedTable.cellTable`, `SizedTable.CellsBoolean`: the address of a
   committed cell, the committed cells as bits by address, and the premise that every cell is a
   bit.
 -/
@@ -127,7 +127,7 @@ def source (data : O.Data) (source : SourceId) : Weight F128 :=
 /-- **Sheet zero holds bits.** Every trace cell is the field element 0 or 1.
 
 Why it is a premise: `TableView` takes the cells as field elements. The epoch-1 tables read
-them from a Boolean witness, as `if cell then 1 else 0`; see `TableView.CellsBoolean`. -/
+them from a Boolean witness, as `if cell then 1 else 0`; see `SizedTable.CellsBoolean`. -/
 def TraceBoolean (data : O.Data) : Prop :=
   ∀ j y, Protocol.Tables.IsBit (sources.bits data j y)
 
@@ -163,11 +163,11 @@ def BinaryView.ofTrace {admitted : Admitted} {O : OracleBundle}
 
 end BinaryJoltQed.Piop.Binary
 
-namespace BinaryJoltQed.Piop.Reduce.Cycles.TableView
+namespace BinaryJoltQed.Piop.Reduce.Cycles.SizedTable
 
 open Interactive Verifier Verifier.Transcript
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {logT : ℕ} {O : OracleBundle} (view : SizedTable logT O)
 
 /-- A column of sheet `s` lies among the committed columns when `s` is a committed sheet. -/
 theorem sheetColumn_lt {sheet column : ℕ} (hSheet : sheet < 2 ^ view.logCommittedSheets)
@@ -178,9 +178,9 @@ theorem sheetColumn_lt {sheet column : ℕ} (hSheet : sheet < 2 ^ view.logCommit
 `z % 256` and the row `(z / 256) * 2^t + j` of committed column `z` at cycle `j`. Row `r` is
 cycle `r % 2^t` of sheet `r / 2^t`.
 `crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
-def cellAddress (z : Fin (256 * 2 ^ view.logCommittedSheets)) (j : Fin (2 ^ admitted.logT)) :
+def cellAddress (z : Fin (256 * 2 ^ view.logCommittedSheets)) (j : Fin (2 ^ logT)) :
     ℕ × ℕ :=
-  ((z : ℕ) % 256, (z : ℕ) / 256 * 2 ^ admitted.logT + j)
+  ((z : ℕ) % 256, (z : ℕ) / 256 * 2 ^ logT + j)
 
 /-- **The committed cells as bits, by address.** The address `(c, r)` is an in-sheet column and
 a row, as `Full.Rect.cell` gives them. It names cycle `r % 2^t` of committed column
@@ -193,14 +193,14 @@ row `r` to sheet `r / 2^t` and its cycle bits.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/plan.rs:308`
 (`Builder::placement`) -/
 def cellTable (data : O.Data) (cell : ℕ × ℕ) : Bool :=
-  if h : cell.2 / 2 ^ admitted.logT < 2 ^ view.logCommittedSheets ∧ cell.1 < 256 then
-    decide (view.cells data ⟨cell.2 % 2 ^ admitted.logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
-      ⟨cell.2 / 2 ^ admitted.logT * 256 + cell.1, view.sheetColumn_lt h.1 h.2⟩ = 1)
+  if h : cell.2 / 2 ^ logT < 2 ^ view.logCommittedSheets ∧ cell.1 < 256 then
+    decide (view.cells data ⟨cell.2 % 2 ^ logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+      ⟨cell.2 / 2 ^ logT * 256 + cell.1, view.sheetColumn_lt h.1 h.2⟩ = 1)
   else false
 
 /-- **Every committed cell is a bit.**
 
-Why it is a premise: `TableView` takes the cells as field elements. The committed tables of
+Why it is a premise: `SizedTable` takes the cells as field elements. The committed tables of
 the epoch-1 composition read a Boolean witness, so each cell is `if cell then 1 else 0`. See
 `Composition.traceView` in `Piop/Composition/Defs/Selection.lean` and `Original.table` in
 `Piop/Composition/Proofs/Reduction/Original.lean`.
@@ -208,4 +208,4 @@ the epoch-1 composition read a Boolean witness, so each cell is `if cell then 1 
 def CellsBoolean (data : O.Data) : Prop :=
   ∀ j z, Protocol.Tables.IsBit (view.cells data j z)
 
-end BinaryJoltQed.Piop.Reduce.Cycles.TableView
+end BinaryJoltQed.Piop.Reduce.Cycles.SizedTable

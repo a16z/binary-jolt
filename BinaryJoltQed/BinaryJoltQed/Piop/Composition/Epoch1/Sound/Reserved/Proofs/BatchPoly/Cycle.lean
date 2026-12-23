@@ -96,7 +96,7 @@ theorem router_suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
   have cert := memory_suffix_router_facts m source y c front access d _ _ rd rp val
     (wire := wire) h
   dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
+  rw [width, shape, column_opening_window i frame, time, deg, frame] at cert
   exact cert
 
 /-- **The cycle batch carries a slot polynomial to the router facts.** The batch restricts the

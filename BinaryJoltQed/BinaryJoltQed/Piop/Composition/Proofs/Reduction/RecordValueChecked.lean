@@ -300,7 +300,7 @@ theorem same_trace (binary : ∀ i j, view.cells d i j = 0 ∨ view.cells d i j 
   funext j z
   change Fin (2 ^ a.logT) at j
   have within : z.val < view.traceColumns := by
-    unfold TableView.traceColumns
+    unfold SizedTable.traceColumns
     have := Nat.two_pow_pos view.logTraceSheets
     omega
   let col := view.traceColumn ⟨z.val, within⟩

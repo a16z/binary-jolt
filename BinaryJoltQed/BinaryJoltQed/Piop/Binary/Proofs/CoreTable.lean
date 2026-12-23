@@ -14,7 +14,7 @@ bit (`Protocol/Constraints/Bitness.lean`). So the base view `BinaryView.ofTrace`
 `BinaryView.SourcesBoolean` as soon as sheet zero and the high increments hold bits.
 
 The second half ties the committed cells to the oracle. When every cell is a bit, a cell is
-`ofBool` of `TableView.cellTable` at its address. The oracle's answer of `ColumnAccess.Agrees` is
+`ofBool` of `SizedTable.cellTable` at its address. The oracle's answer of `ColumnAccess.Agrees` is
 then the multilinear extension of `cellTable`, and a placed family over `cellTable` reads the
 oracle's cell at every address in the table, on every sheet.
 
@@ -23,7 +23,7 @@ oracle's cell at every address in the table, on every sheet.
 * `TraceSources.wordTable_isBit`, `TraceSources.adviceTable_isBit`: each source table is a bit.
 * `TraceSources.sourcesBoolean`: `SourcesBoolean` of the base view of the core's trace.
 * `TraceSources.sourcesBoolean_of_cellsBoolean`: the same from Boolean committed cells.
-* `TableView.cells_eq_cellTable`: a cell that is a bit is `ofBool` of the cell table at its
+* `SizedTable.cells_eq_cellTable`: a cell that is a bit is `ofBool` of the cell table at its
   address.
 * `Openings.ColumnAccess.answer_eq_cellTable`: the oracle answers with the multilinear
   extension of the cell table.
@@ -127,7 +127,7 @@ theorem source_of_ne_advice (data : O.Data) {source : SourceId} (hNe : source �
 source that a binary product gathers holds a 64-bit word, and `ADVICE` holds a selector.
 
 Why the premises: `hTrace` says sheet zero of the core table holds bits. It holds for the
-epoch-1 committed tables, which read a Boolean witness (`TableView.CellsBoolean`,
+epoch-1 committed tables, which read a Boolean witness (`SizedTable.CellsBoolean`,
 `TraceSources.traceBoolean_of_cellsBoolean`). `hHigh` says the high increments hold bits. It is
 a fact of the GF link's Boolean table, which the development does not model.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`) -/
@@ -177,17 +177,17 @@ end TraceSources
 
 end BinaryJoltQed.Piop.Binary
 
-namespace BinaryJoltQed.Piop.Reduce.Cycles.TableView
+namespace BinaryJoltQed.Piop.Reduce.Cycles.SizedTable
 
 open Interactive Verifier Verifier.Transcript
 open Protocol.Tables (IsBit ofBool)
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {logT : ℕ} {O : OracleBundle} (view : SizedTable logT O)
 
 /-- **Cells that are written as `if b then 1 else 0` are bits.** This is how the epoch-1
 committed tables define their cells. -/
 theorem cellsBoolean_of_bool {data : O.Data}
-    (b : Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) → Bool)
+    (b : Fin (2 ^ logT) → Fin (256 * 2 ^ view.logCommittedSheets) → Bool)
     (h : ∀ j z, view.cells data j z = if b j z then 1 else 0) : view.CellsBoolean data := by
   intro j z
   rw [h]
@@ -198,21 +198,21 @@ theorem cellsBoolean_of_bool {data : O.Data}
 /-- **The cell table at an address in the table reads the cell there**: cycle `r % 2^t` of
 committed column `(r / 2^t) * 256 + c`, when that cell is a bit. -/
 theorem cellTable_eq {data : O.Data} (h : view.CellsBoolean data) {c r : ℕ}
-    (hSheet : r / 2 ^ admitted.logT < 2 ^ view.logCommittedSheets) (hColumn : c < 256) :
+    (hSheet : r / 2 ^ logT < 2 ^ view.logCommittedSheets) (hColumn : c < 256) :
     (ofBool (view.cellTable data (c, r)) : F128) =
-      view.cells data ⟨r % 2 ^ admitted.logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
-        ⟨r / 2 ^ admitted.logT * 256 + c, view.sheetColumn_lt hSheet hColumn⟩ := by
-  have hIn : r / 2 ^ admitted.logT < 2 ^ view.logCommittedSheets ∧ c < 256 := ⟨hSheet, hColumn⟩
-  rcases h ⟨r % 2 ^ admitted.logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
-      ⟨r / 2 ^ admitted.logT * 256 + c, view.sheetColumn_lt hSheet hColumn⟩ with h | h <;>
+      view.cells data ⟨r % 2 ^ logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+        ⟨r / 2 ^ logT * 256 + c, view.sheetColumn_lt hSheet hColumn⟩ := by
+  have hIn : r / 2 ^ logT < 2 ^ view.logCommittedSheets ∧ c < 256 := ⟨hSheet, hColumn⟩
+  rcases h ⟨r % 2 ^ logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+      ⟨r / 2 ^ logT * 256 + c, view.sheetColumn_lt hSheet hColumn⟩ with h | h <;>
     simp [cellTable, hIn, ofBool, h]
 
 /-- The address of committed column `z` at cycle `j` lies in sheet `z / 256` at cycle `j`. -/
 theorem cellAddress_row (z : Fin (256 * 2 ^ view.logCommittedSheets))
-    (j : Fin (2 ^ admitted.logT)) :
-    (view.cellAddress z j).2 % 2 ^ admitted.logT = j ∧
-      (view.cellAddress z j).2 / 2 ^ admitted.logT = (z : ℕ) / 256 := by
-  have hPos := Nat.two_pow_pos admitted.logT
+    (j : Fin (2 ^ logT)) :
+    (view.cellAddress z j).2 % 2 ^ logT = j ∧
+      (view.cellAddress z j).2 / 2 ^ logT = (z : ℕ) / 256 := by
+  have hPos := Nat.two_pow_pos logT
   refine ⟨?_, ?_⟩
   · simp only [cellAddress]
     rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt j.2]
@@ -221,15 +221,15 @@ theorem cellAddress_row (z : Fin (256 * 2 ^ view.logCommittedSheets))
 
 /-- **A cell that is a bit is the embedding of the cell table at its address.** -/
 theorem cells_eq_cellTable {data : O.Data} (h : view.CellsBoolean data)
-    (j : Fin (2 ^ admitted.logT)) (z : Fin (256 * 2 ^ view.logCommittedSheets)) :
+    (j : Fin (2 ^ logT)) (z : Fin (256 * 2 ^ view.logCommittedSheets)) :
     view.cells data j z = ofBool (view.cellTable data (view.cellAddress z j)) := by
   obtain ⟨hMod, hDiv⟩ := view.cellAddress_row z j
-  have hSheet : (view.cellAddress z j).2 / 2 ^ admitted.logT < 2 ^ view.logCommittedSheets := by
+  have hSheet : (view.cellAddress z j).2 / 2 ^ logT < 2 ^ view.logCommittedSheets := by
     rw [hDiv]; have := z.2; omega
   have hColumn : (view.cellAddress z j).1 < 256 := Nat.mod_lt _ (by norm_num)
   rw [show view.cellAddress z j = ((view.cellAddress z j).1, (view.cellAddress z j).2) from rfl,
     view.cellTable_eq h hSheet hColumn]
-  have hz : (view.cellAddress z j).2 / 2 ^ admitted.logT * 256 + (view.cellAddress z j).1 = z := by
+  have hz : (view.cellAddress z j).2 / 2 ^ logT * 256 + (view.cellAddress z j).1 = z := by
     rw [hDiv]
     show (z : ℕ) / 256 * 256 + (z : ℕ) % 256 = z
     omega
@@ -237,12 +237,12 @@ theorem cells_eq_cellTable {data : O.Data} (h : view.CellsBoolean data)
   · exact Fin.ext hMod.symm
   · exact Fin.ext hz.symm
 
-end BinaryJoltQed.Piop.Reduce.Cycles.TableView
+end BinaryJoltQed.Piop.Reduce.Cycles.SizedTable
 
 namespace BinaryJoltQed.Piop.Binary
 
 open Interactive Verifier Verifier.Transcript
-open Reduce.Cycles (TableView committedValuesAt)
+open Reduce.Cycles (SizedTable TableView committedValuesAt)
 open Protocol.Tables (ofBool)
 
 /-- **The oracle answers with the multilinear extension of the cell table.** Take a column
@@ -255,7 +255,7 @@ How to read it: `cellTable data (cellAddress z j)` is the bit of committed colum
 oracle opens.
 
 Why the premises: `hAgree` is the opening's law for the oracle. `hBits` says every committed
-cell is a bit, which the epoch-1 tables give by construction (`TableView.cellsBoolean_of_bool`).
+cell is a bit, which the epoch-1 tables give by construction (`SizedTable.cellsBoolean_of_bool`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:95` (`bits_at`) -/
 theorem _root_.BinaryJoltQed.Piop.Openings.ColumnAccess.answer_eq_cellTable
     {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
@@ -279,7 +279,7 @@ theorem _root_.BinaryJoltQed.Piop.Openings.ColumnAccess.answer_eq_cellTable
       (fun j => view.cells data j (Openings.committedColumn view vertex)) = _
   exact congrArg (Protocol.EvalContext.mleAt cyclePoint)
     (funext fun j =>
-      TableView.cells_eq_cellTable view hBits j (Openings.committedColumn view vertex))
+      SizedTable.cells_eq_cellTable view hBits j (Openings.committedColumn view vertex))
 
 /-- **A placed family over the cell table reads the oracle's cells.** At an address `(c, r)`
 that the placement gives the family and that lies in the table, the family's committed bit, as
@@ -298,7 +298,7 @@ theorem PlacedBinaryFamily.cell_eq_cells {admitted : Admitted} {O : OracleBundle
     (ofBool (family.cell data (c, r)) : F128) =
       view.cells data ⟨r % 2 ^ admitted.logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
         ⟨r / 2 ^ admitted.logT * 256 + c, view.sheetColumn_lt hSheet hColumn⟩ := by
-  rw [← TableView.cellTable_eq view hBits hSheet hColumn, PlacedBinaryFamily.cell]
+  rw [← SizedTable.cellTable_eq view hBits hSheet hColumn, PlacedBinaryFamily.cell]
   simp only [hNames, ↓reduceIte]
 
 end BinaryJoltQed.Piop.Binary

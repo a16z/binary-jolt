@@ -797,6 +797,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessProof
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
+import BinaryJoltQed.Piop.Composition.Full.Spine.CycleTable
 import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
 import BinaryJoltQed.Piop.Composition.Full.Spine.EndCounts
 import BinaryJoltQed.Piop.Composition.Full.Spine.EndReaders

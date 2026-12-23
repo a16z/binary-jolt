@@ -161,7 +161,7 @@ theorem MemoryClaims.complete_reduction (claims : MemoryClaims native placement)
   extract_lets added families shape input
   refine reduction_complete input opening data (cycle_claims input data canonical chunks ?_ ?_) valid
   · intro i
-    have width : view.traceColumns = 256 := by simp [TableView.traceColumns, size]
+    have width : view.traceColumns = 256 := by simp [SizedTable.traceColumns, size]
     have cycle : pointOf input.base.r₃ = claims.router.cycle := by
       funext j
       change (Vector.ofFn claims.router.cycle)[j] = _

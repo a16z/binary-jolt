@@ -823,6 +823,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessProof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessProof.lean) | The proofs of the carry-less product, as far as they exist | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessSlots.lean) | The carry-less product in the add-on slots | hand-written |
+| [`Piop/Composition/Full/Spine/CycleTable.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CycleTable.lean) | The committed table that the final cycle reduction reads, for a full shape | hand-written |
 | [`Piop/Composition/Full/Spine/Draws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Draws.lean) | The host values exposed at each position | hand-written |
 | [`Piop/Composition/Full/Spine/EndCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndCounts.lean) | How many values each `reduce.cycles` endpoint carries | hand-written |
 | [`Piop/Composition/Full/Spine/EndReaders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndReaders.lean) | The `reduce.cycles` endpoints as the inputs of the add-on stages | hand-written |

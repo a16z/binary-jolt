@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
+import BinaryJoltQed.Piop.Composition.Full.Spine.CycleTable
 
 /-!
 # The objects of the full host
@@ -18,6 +19,7 @@ The full relation and the commitment phase already fix these fields.
 * `commit` puts the input oracle's data next to `honestMessage` of the honest sheets.
 * `decodeWitness` is `extractWith`: the decoded step count and the advice bytes of the message.
 * `decodeRun` is `hostDecodeRun` of a decoder of semantic instances.
+* `table` is `fullTable s`, the committed table that the shape fixes.
 
 The protocol parts of the top statements, `FullProtocolParts`, supply the routes and the sheets.
 
@@ -53,8 +55,8 @@ Read the fields in three groups.
 * The values threaded through the verifier: `Transcript`, `start` and `Draws`.
 * What the core certifies and decodes: `CoreIdentities`, `decodeRun`, `steps`, and the two laws
   `decodeRun_length` and `extracts`.
-* The typed values that add-ons hand to the host: `admitted`, `table`, `ClosingDraw`,
-  `CycleExport`, `PortAddress`, `NativeTrue`, `coverageTerm` and `EncodesRecords`.
+* The typed values that add-ons hand to the host: `ClosingDraw`, `CycleExport`, `PortAddress`,
+  `NativeTrue`, `coverageTerm` and `EncodesRecords`.
 
 Why the laws are fields: `HostObjects` asks for them, and no module proves them yet. They are
 named after the laws of `HostObjects`.
@@ -87,14 +89,6 @@ structure HostParts where
         (hostDecodeRun (decodeRun s) i d)) →
     Program.CommittedHaltingRun fullTyping (semanticInstance i d.1)
       (extractWith (steps s) (i, d.1) d.2)
-  /-- The admitted descriptor of a statement. The admission package must supply it. -/
-  admitted : (s : Shape) → PublicStatement s → Verifier.Admitted
-  /-- **The descriptor's trace exponent is the shape's.** This is the law `admitted_logT` of
-  `HostObjects`. -/
-  admitted_logT : ∀ s i, (admitted s i).logT = s.core.logT
-  /-- The committed table that `reduce.cycles` reads. The commitment phase must supply it. -/
-  table : (s : Shape) → (i : PublicStatement s) →
-    Reduce.Cycles.TableView (admitted s i) (committedBundle s)
   /-- The lane pair and slot multipliers that the add-on closing the gather draws. -/
   ClosingDraw : Shape → Type
   /-- A post-cycle value that the host reads from an add-on. -/
@@ -121,6 +115,7 @@ the honest sheets. The parts `Q` give the fields that no module defines yet. The
 * The honest commitment is that data with the honest message of `P.sheets` and the advice
   bytes `w.2`. So it keeps the input oracle by definition.
 * The decoded witness is `extractWith`, the decoded run `hostDecodeRun`.
+* The table of `reduce.cycles` is `fullTable s`.
 
 `crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
 def fullHostObjects (P : FullProtocolParts) (Q : HostParts) : HostObjects where
@@ -140,9 +135,7 @@ def fullHostObjects (P : FullProtocolParts) (Q : HostParts) : HostObjects where
   decodeWitness s i d := extractWith (Q.steps s) (i, d.1) d.2
   decodeRun_length := Q.decodeRun_length
   extracts := Q.extracts
-  admitted := Q.admitted
-  admitted_logT := Q.admitted_logT
-  table := Q.table
+  table := fullTable
   ClosingDraw := Q.ClosingDraw
   CycleExport := Q.CycleExport
   PortAddress := Q.PortAddress
