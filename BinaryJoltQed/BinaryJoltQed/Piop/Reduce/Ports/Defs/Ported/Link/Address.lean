@@ -48,7 +48,8 @@ from the router's link. Neither is in the Lean geometry yet.
 * `LinkAddressReads`, `LinkAddressReads.products`: the reads and products of `LinkAddr`.
 * `linkAddressDegree`, `linkAddressMember`: its round degree and the member.
 * `keccakAddressLinks`, `bigintAddressLinks`: the link lists with no free member.
-* `RouterLink`, `batchLinksClasses`, `EndpointShape.CarriesLinkCycle`: what the geometry needs.
+* `RouterLink`, `batchLinksClasses`: what the geometry needs. The plan's `PortedPlan.linked`
+  is `batchLinksClasses`, and `EndpointShape.places` uses it.
 
 ## Main statements
 
@@ -487,20 +488,5 @@ active pairs nor the class's register count.
 def LinkAddressReads.FollowsLink {recordBits : ℕ} (reads : LinkAddressReads O S recordBits)
     (link : RouterLink) : Prop :=
   reads.terms.map (fun term => ((term.1 : ℕ), term.2)) = link.terms
-
-/-- **An endpoint shape carries the cycle endpoints Rust plans.** The read endpoint $r_4$ comes
-first. The value endpoint $r_5$ follows when the family writes. The link endpoint $r_3$ follows
-when the batch has a class link, the family is live-selected, and it is not a straddle family.
-
-How to read it. `linked` is `batchLinksClasses`. `writes` says the family's lowering writes.
-`tiles` says the family's selector is a live tile. `straddle` says the lowering is a straddle
-family. Without `linked`, Rust has no read at $r_3$ at all.
-
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:408` (in the endpoint plan),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:471` (in the read lookup) -/
-def EndpointShape.CarriesLinkCycle {ports : ℕ} (shape : EndpointShape ports)
-    (linked writes tiles straddle : Bool) : Prop :=
-  shape.places = [CyclePlace.read] ++ (if writes then [CyclePlace.value] else []) ++
-    (if linked && tiles && !straddle then [CyclePlace.link] else [])
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

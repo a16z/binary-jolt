@@ -21,7 +21,8 @@ with the law `AliasesShareLinearParts`. The selector is a committed flag or a pu
 * `CyclePlace`, `EndpointKey`: the cycle endpoints, and the reads an endpoint carries.
 * `DigitRead`: a read of one digit, with its linear part and its constant.
 * `SelectorSource`: a committed flag field or a public tile.
-* `ChunkShape`, `EndpointShape`, `EndpointShape.candidates`: the reads in Rust's order.
+* `ChunkShape`, `EndpointShape`, `EndpointShape.places`, `EndpointShape.candidates`: the reads
+  in Rust's order.
 * `EndpointGroup`, `groupCandidates`: the sent fields and their aliases.
 * `readerValue`: a reader's value, the sent linear part plus the read's constant.
 -/
@@ -163,17 +164,22 @@ structure ChunkShape where
 
 /-- **The shape of a family's endpoint plan**: what `PortFamily::grouped` iterates over.
 
-How to read it. `chunks π` lists the reads of each base digit. `places` lists the cycle
-endpoints read. `padded π` says whether the padding blocks of port `π` are non-empty. The word
-forms, the flags and the cycle digits are not part of the shape: the family's lowering and
-layouts give them, and `candidates` takes them as arguments.
+How to read it. `chunks π` lists the reads of each base digit. `writes` says the family's
+lowering writes, so it reads the value endpoint. `straddle` says the family is a straddle
+family, which never reads the link endpoint. `padded π` says whether the padding blocks of port
+`π` are non-empty. The word forms, the flags, the cycle endpoints read and the cycle digits are
+not part of the shape: the family's lowering, its plan and its layouts give them, and
+`candidates` takes them as arguments.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
 structure EndpointShape (ports : ℕ) where
   /-- The reads of each digit of each base. -/
   chunks : Fin ports → List ChunkShape
-  /-- The cycle endpoints the family reads, in Rust's order. -/
-  places : List CyclePlace
+  /-- Whether the family's lowering writes, so reads the value endpoint $r_5$. -/
+  writes : Bool
+  /-- Whether the family is a straddle family. -/
+  straddle : Bool
   /-- Whether port `π` has non-empty padding blocks. -/
   padded : Fin ports → Bool
 
@@ -199,22 +205,39 @@ namespace EndpointShape
 
 variable {ports : ℕ} (shape : EndpointShape ports)
 
+/-- **The cycle endpoints a family reads, in Rust's order.** The read endpoint $r_4$ comes
+first. The value endpoint $r_5$ follows when the family writes. The class link endpoint $r_3$
+follows when the batch has a class link, the family's selector is a live tile, and it is not a
+straddle family.
+
+How to read it. `linked` is the batch's flag: some router link carries a class weight. Rust
+sets it once for the whole batch. `tiled` says the family's selector is a live tile.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:408` (in
+`PortFamily::grouped`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
+(`port_schedule_with_links_cached`) -/
+def places (linked tiled : Bool) : List CyclePlace :=
+  [CyclePlace.read] ++ (if shape.writes then [CyclePlace.value] else []) ++
+    (if linked && tiled && !shape.straddle then [CyclePlace.link] else [])
+
 /-- **The candidate reads in Rust's order**, each with the digit it reads: word forms, flags,
 then each base digit's reads, then the cycle digits by endpoint, then the padding reads of the
 padded ports.
 
-How to read it. `forms` counts the distinct word forms, `flags` lists the flavours whose flag
-is sent, and `cycleChunks` counts the cycle digits.
+How to read it. `places` lists the cycle endpoints read (`EndpointShape.places`). `forms`
+counts the distinct word forms, `flags` lists the flavours whose flag is sent, and
+`cycleChunks` counts the cycle digits.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
-def candidates (forms : ℕ) (flags : List ℕ) (cycleChunks : ℕ) :
+def candidates (places : List CyclePlace) (forms : ℕ) (flags : List ℕ) (cycleChunks : ℕ) :
     List (EndpointKey × Option (PointerOf × ℕ)) :=
   (List.range forms).map (fun w => (.word w, none)) ++
     flags.map (fun f => (.flag f, none)) ++
     (List.finRange ports).flatMap (fun π =>
       ((shape.chunks π).zipIdx).flatMap fun (chunk, u) =>
         (chunk.keys π u).map fun key => (key, some (.base π, u))) ++
-    shape.places.flatMap (fun place =>
+    places.flatMap (fun place =>
       (List.range cycleChunks).map fun u => (.cycle place u, some (.cycle, u))) ++
     ((List.finRange ports).filter shape.padded).map (fun π => (.padding π, none))
 

@@ -130,10 +130,13 @@ def PortedRecords.indicator {O : OracleBundle} {recordBits ports : ℕ}
 and data, the columns are one at the pointer's digit and zero elsewhere.
 
 How to read it. This is one-hot plus digit consistency. Each digit's columns are one-hot, and
-the hot value is the digit of the record's pointer. The record check must prove it, through the
-family's one-hot member. This development does not yet state that check for a ported
-family, so the law is a premise of the honest specialization only.
+the hot value is the digit of the record's pointer. In Rust the family's `PortOneHot` member
+establishes it: it checks each base's mirror certificate against the committed digit columns,
+as the record check `RecordCheck::one_hot` states. This development does not yet state that
+check for a ported family, so the law is a premise of the honest specialization only.
 
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:276` (`PortFamily::one_hot`),
+`crates/binary-jolt-verifier/src/stages/link/record.rs:315` (`RecordCheck::one_hot`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
 def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}
     (records : PortedRecords O recordBits ports) (layouts : PortedLayouts ports)
@@ -145,9 +148,13 @@ def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}
 How to read it. `shape` lists the reads of each base digit, the cycle endpoints read and the
 padded ports. `constantRead` and `aliasClass` are Rust's symbolic support and alias tests; the
 law `AliasesShareLinearParts` says what they mean. `source f` is the selector of flavour `f`.
-`origin` is the RAM's lowest address divided by eight.
+`origin` is the RAM's lowest address divided by eight. `linked` is the batch's link flag: some
+router link carries a class weight. Rust computes it once per batch and passes it to every
+family's read plan.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
+(`port_schedule_with_links_cached`) -/
 structure PortedPlan (recordBits flavours ports : ℕ) where
   /-- The reads of each base digit, the cycle endpoints and the padded ports. -/
   shape : EndpointShape ports
@@ -159,10 +166,29 @@ structure PortedPlan (recordBits flavours ports : ℕ) where
   source : Fin flavours → SelectorSource recordBits
   /-- The RAM's word origin. -/
   origin : ℕ
+  /-- Whether the batch has a class link, so families read the link cycle $r_3$. -/
+  linked : Bool
+
+/-- Whether a selector is a public tile. -/
+def SelectorSource.isTile {recordBits : ℕ} : SelectorSource recordBits → Bool
+  | .flag => false
+  | .tile _ => true
 
 namespace PortedPlan
 
 variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavours ports)
+
+/-- **Whether the family's selector is a live tile**: every flavour's selector is a public
+tile. Rust's selector is one choice for the whole family.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:46` (`Selector`) -/
+def tiled : Bool :=
+  decide (∀ f, (plan.source f).isTile = true)
+
+/-- **The cycle endpoints the family reads**: `EndpointShape.places` at the batch's link flag
+and the family's selector. -/
+def cyclePlaces : List CyclePlace :=
+  plan.shape.places plan.linked plan.tiled
 
 /-- **The sent fields of the family**: the groups of the candidate reads, in Rust's order. The
 word forms and the sent flags come from the lowering, and the cycle digits from the layouts.
@@ -171,7 +197,8 @@ word forms and the sent flags come from the lowering, and the cycle digits from 
 def groups (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) : List EndpointGroup :=
   groupCandidates plan.constantRead plan.aliasClass
-    (plan.shape.candidates (wordForms words routes).length (sentFlags plan.source words)
+    (plan.shape.candidates plan.cyclePlaces (wordForms words routes).length
+      (sentFlags plan.source words)
       layouts.cycleWidths.length)
 
 /-- The head entry that is the direct read of digit `u` of port `π`, if the plan says one is. -/

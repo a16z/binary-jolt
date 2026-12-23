@@ -1677,6 +1677,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean) | A layout geometry's readers give the link cycle digits | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean) | The reader laws of a linked family over its layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean) | The terms of a port batch agree when each family runs its linked contract | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |

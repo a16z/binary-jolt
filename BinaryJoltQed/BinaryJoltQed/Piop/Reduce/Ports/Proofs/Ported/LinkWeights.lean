@@ -18,8 +18,9 @@ holds there for the keys `.cycle .link u` when three facts hold:
 * the plan lists those keys, which needs the plan's shape to carry the link cycle point;
 * the alias law `AliasesShareLinearParts` for the plan;
 * a key's linear part plus its constant is the digit read of the honest indicator columns.
-The last two are the same facts that the record members' law `FieldsOpenColumns` needs. This
-development proves none of the three for `ofLayouts` yet, so the law stays a premise.
+The last two are the same facts that the record members' law `FieldsOpenColumns` needs.
+`Link/LayoutCycle.lean` proves the law for `ofLayouts` from the plan's alias law
+(`classLinkReads_opensLinkCycle`).
 
 ## Main definitions
 

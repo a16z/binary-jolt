@@ -19,7 +19,8 @@ holds there for the flag, address and carry keys when three facts hold:
 * the alias law `AliasesShareLinearParts` for the plan;
 * a key's linear part plus its constant is the read of the honest indicator columns.
 These are the facts that the record members' law `FieldsOpenColumns` needs for the same keys.
-This development proves none of the three for `ofLayouts` yet, so the law stays a premise.
+`Link/LayoutAddress.lean` proves the law for `ofLayouts` from the first two
+(`LinkAddressReads.onLayouts_opensLinkAddress`).
 
 ## Main definitions
 
