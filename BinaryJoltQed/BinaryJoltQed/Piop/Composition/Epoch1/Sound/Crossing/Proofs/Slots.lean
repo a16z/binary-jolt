@@ -128,8 +128,6 @@ open private CrossingRegistration.checked_step from
 open private CrossingRegistration.cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
--- TODO(budget): not reworked; the cost is in the memory branch after `checked_step`
-set_option maxHeartbeats 2200000 in
 /-- The load-only cycle return first tests the key links with the corrected
 memory member. Neither read separation nor slot fold truth is assumed. -/
 private theorem load_match (chunks : ChunksHold i D.2)
@@ -191,6 +189,7 @@ private theorem load_match (chunks : ChunksHold i D.2)
     prices.2.2.2 first ?_) ?_ (fun _ _ yes => yes)
   · intro body run _
     have kept : run.2.2 = D.2 := CrossingRegistration.cycle_data plan.source stmt D.2 body
+    clear_value run
     have paid : price (s := (memoryTail i).spec) rows = MemoryCarry.cost plan :=
       TailBudget.memory_price i aux off route xs
     rw [kept, paid]

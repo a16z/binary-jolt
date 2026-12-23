@@ -335,8 +335,6 @@ private theorem slot_of_passed (stmt : p.host.Statement)
     (congrArg (fun v => (p.host.native.view v).slotPoint)
       (CrossingRegistration.cycle_wire p.source stmt d tr passed).1)
 
--- TODO(budget): all but the final `exact` fit 200k; explicit arguments and `▸` did not help
-set_option maxHeartbeats 1200000 in
 /-- The link coordinates have degree zero. Only the cycle coordinates remain
 after restricting the first seventeen variables to the returned slot point. -/
 private theorem staged_test (stmt : p.host.Statement)
@@ -370,10 +368,9 @@ private theorem staged_test (stmt : p.host.Statement)
     first ?_) zero (fun _ _ ok => ok)
   intro tr result passed
   have kept : result.2.2 = d := CrossingRegistration.cycle_data p.source stmt d tr
-  let u := result.2.1
-  have slot : p.source.slotPoint u = x := slot_of_passed p d stmt tr passed
+  have slot : p.source.slotPoint result.2.1 = x := slot_of_passed p d stmt tr passed
   rw [kept]
-  refine Checked.weaken (at_return p u d empty q value (MemoryCarry.follows p u))
+  refine Checked.weaken (at_return p result.2.1 d empty q value (MemoryCarry.follows p result.2.1))
     ?_ (fun _ _ ok => ok)
   intro van
   rw [slot] at van
