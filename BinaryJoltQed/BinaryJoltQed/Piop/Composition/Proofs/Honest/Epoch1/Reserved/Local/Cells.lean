@@ -123,8 +123,6 @@ private theorem group_read (blocks : List RecordSpan) (start rank index : ℕ)
     rw [← size] at limit
     exact rectangle_read u time sheets flat data r inside _ limit
 
--- The dependent cell type compares the physical and logical presentations of the same plan.
-set_option maxHeartbeats 800000 in
 include v time sheets flat in
 /-- The shared advice tensor reads the packed word, including any interleaved upper half. -/
 private theorem shared_cell (rank index : ℕ) (hr : rank < u.packing.placement.ranks)
@@ -143,8 +141,6 @@ private theorem shared_cell (rank index : ℕ) (hr : rank < u.packing.placement.
   exact group_read u v time sheets flat data p.sharedSpans 0 rank index
     (shared_sizes p (u.admitted v)) (shared_covered p hr hi) addr same
 
--- Identifying the upper spans unfolds both the placement and the arithmetic plan.
-set_option maxHeartbeats 800000 in
 include v time sheets flat in
 /-- The upper tensor reads the upper span that contains the compact slot. -/
 private theorem upper_cell (rank index : ℕ) (mixed : u.packing.placement.mixed)

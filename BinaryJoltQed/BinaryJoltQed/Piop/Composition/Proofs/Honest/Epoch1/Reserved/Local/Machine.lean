@@ -338,7 +338,6 @@ open Interactive Interaction Verifier
 open CrossingRegistration.IntegerHost
 open Commitment (LiveReads)
 
-set_option maxHeartbeats 1600000 in
 /-- An extension may change the bundle, but matching committed cells determine
 the class ranks, scan history and cycle values used by both replies. -/
 private theorem transfer_reads {B C : OracleBundle} {a a' : Admitted}

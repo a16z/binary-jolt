@@ -242,7 +242,6 @@ private theorem certificates (dec : CrossingWeight.Decode plan.source d) (f : St
   rw [ite_eq_right live] at h
   exact h.2.2 store
 
-set_option maxHeartbeats 800000 in
 /-- The same cycle report supplies the two separate weights, native counts
 and pending table targets. The read and value reports supply the RAM endpoints.
 The late vector remains arbitrary, including a zero protection coefficient.

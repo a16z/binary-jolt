@@ -111,7 +111,6 @@ private theorem exclusive {t : ℕ} {w : ChunkWidths} {pub : PublicRows (logKRam
   · simp [load, ofBool]
   · simp [idle, Protocol.Tables.wordBit, ofBool]
 
-set_option maxHeartbeats 800000 in
 /-- Replay on sheet zero, reindexed to the admitted trace and the decoded history. -/
 private theorem reader_facts (committed : Committed i d) :
     let r := reader i
@@ -269,23 +268,28 @@ private theorem writes (k : Fin (2 ^ a.logKRam)) (i : Fin 64) (j : Fin (2 ^ a.lo
   rw [writers, Constraints.Run.Epoch1.recordIncrement_eq, Constraints.Run.Epoch1.recordDelta, update]
   rfl
 
-set_option maxHeartbeats 600000 in
+/-- The read hook of the live records is the read share of the family's records. -/
+private theorem hook_share
+    (accessor : Fin (accessorCount (readPlan (portGeometry p.frame)).toPortPlan))
+    (k : Fin (2 ^ (readConfig plan.program).logKRam))
+    (j : Fin (2 ^ (readConfig plan.program).logT)) :
+    (hooksAt plan y).virtualRead accessor data k j =
+      readShare (plan.source.records (readerFamily (portGeometry p.frame) accessor) data)
+        (((Crossings.fromRouter y.after).sources plan.source.records).reads
+          (readerFamily (portGeometry p.frame) accessor) data).memoryWeight k.val j.val := by
+  simp only [hooksAt, readHooks, Memory.Read.Epoch1.recordHooks, Memory.Read.Epoch1.hooks,
+    MemorySources.reads, Crossings.sources, Memory.Read.Epoch1.crossingReads]
+
 private theorem separated
     (gate : ∀ j : Fin (2 ^ a.logT), ∀ row ∈ plan.rows data, row.2.cycle = j.val → ∀ bit,
       Protocol.Tables.store a.widths (fieldTable (plan.trace data)) plan.program.pub j *
         Protocol.Tables.incTable (fieldTable (plan.trace data)) bit j = 0) :
     PortReadsDisjoint (readConfig plan.program) (hooksAt plan y) (plan.trace data) data := by
   let g := portGeometry p.frame
-  let src := (Crossings.fromRouter y.after).sources plan.source.records
   intro draws accessor k bit j
-  rw [readTable_toPortPlan (readPlan g), mul_assoc]
+  rw [readTable_toPortPlan (readPlan g), mul_assoc, hook_share plan y data accessor k j]
   let f := readerFamily g accessor
-  change memoryFold (readPlan g) draws.2 *
-    (readShare (plan.source.records f data) (src.reads f data).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (readFieldTable (plan.trace data)) plan.program.pub j *
-      Protocol.Tables.incTable (readFieldTable (plan.trace data)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (plan.source.records f data)
-    (src.reads f data).memoryWeight k.val j.val _ ?_)
+  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated _ _ k.val j.val _ ?_)
   intro r hr time
   change r ∈ (plan.tables data f).table.live.map crossingPort at hr
   obtain ⟨row, mem, rfl⟩ := List.mem_map.mp hr
@@ -435,7 +439,6 @@ open private IdleReadInput.native_values from
 open private CrossingRegistration.Placed.entry_sample from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
-set_option maxHeartbeats 800000 in
 /-- **The honest read claims hold at the returned point.** Take any supported cycle
 return. Its register and RAM read claims equal the committed tables at $(p, r_3)$. Port
 reads see no native increment. The folded virtual reads of the crossing families equal

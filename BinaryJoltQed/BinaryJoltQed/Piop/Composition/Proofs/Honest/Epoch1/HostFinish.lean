@@ -77,7 +77,6 @@ private theorem unpack {n : ℕ} (x : Fin n → F128) : pointOf (Vector.ofFn x) 
   funext i
   simp [pointOf]
 
-set_option maxHeartbeats 1000000 in
 /-- The address returned by this host uses the earlier three cycle points.
 Both RAM openings retain the read address. The increment uses the read's
 six bit coordinates and the value cycle point.

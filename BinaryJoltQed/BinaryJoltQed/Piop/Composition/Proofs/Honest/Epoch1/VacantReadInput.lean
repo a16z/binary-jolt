@@ -382,7 +382,6 @@ variable {s : Shape} (off : s.placement.integer = none) (i : Instance s)
     (route : Straddle.Family → ℕ → ℕ) (xs : Selections i.frame)
     (out : ResumeCycles.Result off i route xs) (data : (Bundle s).Data)
 
-set_option maxHeartbeats 800000 in
 /-- The slot return supplies the honest port field. The cycle return supplies
 the linked statement and the four native cells at its actual point. This is
 the input needed in the continuation of `CycleReturns.complete_from_input`. -/
@@ -413,7 +412,6 @@ theorem of_returned (idle : ∀ f, (i.frame.census f).live = 0) (committed : Com
   exact ⟨four, access, target,
     input_of_openings plan y data.2 (reader_io i data off idle committed) access zero four⟩
 
-set_option maxHeartbeats 800000 in
 /-- Every supported cycle observation of a ready slot return retains its
 checked draws, claim and original sheets. The configured input includes
 protection and output at those sheets, before the read draws.

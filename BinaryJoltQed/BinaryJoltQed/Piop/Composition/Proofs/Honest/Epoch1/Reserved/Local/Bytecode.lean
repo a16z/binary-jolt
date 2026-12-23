@@ -49,7 +49,6 @@ private theorem present (on : Bool) (value : F128) (active : on = true) :
 variable (front : IntegerLayout p) (fit : BridgeShape p) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 2000000 in
 /-- The native opening supplies the bytecode claims, increment, and four native projections. -/
 private theorem native (d : B.Data) :
     let h := (joined front fit π ρ cov xs).toJoinHost
@@ -106,7 +105,6 @@ private theorem native (d : B.Data) :
       rw [dite_eq_left active, cells, trace]
       rfl
 
-set_option maxHeartbeats 2400000 in
 /-- The prepared record is an immediate member whose terminal is correct at every host point. -/
 private theorem record_host (m : MJoin b) (i : IntegerSource m p)
     (cert : PointerCertificateView b) (d : B.Data) :
@@ -140,7 +138,6 @@ private theorem record_host (m : MJoin b) (i : IntegerSource m p)
   exact record_terminal b cert m.weights (h.bitPoint y.after.output)
     (h.cyclePoint y.after.output) prep.pointerDraws e endpoint.windowPoint endpoint rfl same
 
-set_option maxHeartbeats 3200000 in
 /-- After checking the input, the rest of the proof uses only the returned openings. -/
 private theorem suffix (m : MJoin b) (i : IntegerSource m p)
     (cert : PointerCertificateView b) (access : FrontAccess front) (d : B.Data)
@@ -198,7 +195,6 @@ private theorem suffix (m : MJoin b) (i : IntegerSource m p)
   · exact LocalColumns.delta_of_reply s y claims out d binary xs.store (Placed.fixed p b.bytecode ρ)
       registered (fun x hx => (replies.2.1 x (Option.mem_toList.mpr (Option.mem_def.mpr hx))).1)
 
-set_option maxHeartbeats 2400000 in
 /-- The record, port and address equations give every input of the final reduction. -/
 private theorem complete (cert : PointerCertificateView b) (access : FrontAccess front)
     (stmt : Result front π ρ cov xs) (d : B.Data)

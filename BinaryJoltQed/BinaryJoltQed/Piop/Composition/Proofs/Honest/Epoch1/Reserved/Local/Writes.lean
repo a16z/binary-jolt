@@ -79,7 +79,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 800000 in
 /-- The four register and RAM cells are evaluations at the slot prefix and cycle point. -/
 private theorem values (d : B.Data) :
     let h := (joined front fit π ρ cov xs).toJoinHost
@@ -116,7 +115,6 @@ private theorem values (d : B.Data) :
   · exact congrArg (fun v => v.rdPre) same
   · exact congrArg (fun v => v.ramRead) same
 
-set_option maxHeartbeats 800000 in
 /-- The replay discharges the read checks once the crossing target and the
 absence of a native increment on crossing reads have been established. -/
 private theorem read_input (d : B.Data)

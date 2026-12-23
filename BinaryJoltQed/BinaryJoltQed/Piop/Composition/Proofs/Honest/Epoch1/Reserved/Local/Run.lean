@@ -45,7 +45,6 @@ private theorem joint_outer {B : OracleBundle} {bridge : BridgeView B}
 variable {s : Shape} (i : Instance s) (d : (Bundle s).Data)
     {π : ℕ → ℕ} (ρ : UnreservedVerifier.Route) (k : PackedInput.Input i)
 
-set_option maxHeartbeats 1600000 in
 /-- Every supported reader play reaches a registered cycle batch with the
 reported endpoints, the pending opening, and the checked slot output. -/
 private theorem supported (committed : Committed i d) (names : NamesCycles i d.2 π ρ)

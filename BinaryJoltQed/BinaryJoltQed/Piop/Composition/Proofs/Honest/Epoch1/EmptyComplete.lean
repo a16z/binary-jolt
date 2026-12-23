@@ -21,7 +21,6 @@ open UnreservedVerifier (Route zeroRoute defaultRun spec)
 
 variable {s : Shape} (off : s.placement.integer = none)
 
-set_option maxHeartbeats 800000 in
 /-- The checked opening on this cycle return supplies the native cells for
 every memory report on the same sheets and at the same point.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,

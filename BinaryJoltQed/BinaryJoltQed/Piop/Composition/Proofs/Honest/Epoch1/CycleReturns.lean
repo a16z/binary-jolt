@@ -167,7 +167,6 @@ private theorem restore (output : host.Output) (post : host.AfterBatch)
   subst output
   rfl
 
-set_option maxHeartbeats 800000 in
 private theorem run_pass (plan : Native o p) (stmt : plan.host.Statement) (d : o.bundle.Data)
     (checked : Pass (plan.host.runWith plan.source.checkedBatch stmt) d
       (CycleSupport.Fields plan.source stmt d)) :
@@ -229,7 +228,30 @@ def Ready (d : i.frame.Sheets) : Prop :=
   (ResumeCycles.statement off i route xs out, d) ∈
     configuredInputLanguage plan.host.phase plan.source.checkedBatch.toNativeConfiguration none
 
-set_option maxHeartbeats 800000 in
+/-- The counted slot return makes the pending split succeed. -/
+private theorem run_split (d : i.frame.Sheets) (ready : Ready off i route xs out d) :
+    (ResumeCycles.plan off i route xs).host.registered.splits
+      ((ResumeCycles.plan off i route xs).host.slots
+        (ResumeCycles.statement off i route xs out)) = true := by
+  have counted := CrossingRegistration.RunSlots.cast_counted
+    (domain := ⟨(reader i).admitted.logT⟩)
+    (ResumeCycles.exit_eq off i route xs).symm (ResumeCycles.gathers_eq off i route xs).symm
+    (ResumeCycles.result_eq off i route xs) out ready.1
+  exact Native.counted_split (ResumeCycles.plan off i route xs)
+    (cast (ResumeCycles.result_eq off i route xs) out) counted
+
+/-- The checked batch keeps the cycle fields on every supported run. -/
+private theorem run_checked (d : i.frame.Sheets) (ready : Ready off i route xs out d) :
+    Pass ((ResumeCycles.plan off i route xs).host.runWith
+        (ResumeCycles.plan off i route xs).source.checkedBatch
+        (ResumeCycles.statement off i route xs out)) d
+      (CycleSupport.Fields (ResumeCycles.plan off i route xs).source
+        (ResumeCycles.statement off i route xs out) d) := by
+  intro obs h
+  obtain ⟨ok, _, kept, _, fields⟩ :=
+    CycleSupport.runWith_support off i route xs out d ready.1 ready.2 obs h
+  exact ⟨ok, kept, fields⟩
+
 /-- For every crossing mask the pending split uses the counted, transported
 slot return. The full checked script keeps its own evaluated claim and sheets.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers` -/
@@ -243,18 +265,10 @@ theorem run_support (d : i.frame.Sheets) (ready : Ready off i route xs out d) :
       obs.2.1.1.2 = d ∧ (∀ c ∈ (script.eval d obs.1).1, c.holds = true) ∧
       Returned plan stmt d obs.1 obs.2.1.1.1 := by
   intro plan stmt script
-  have counted := CrossingRegistration.RunSlots.cast_counted (domain := ⟨(reader i).admitted.logT⟩)
-    (ResumeCycles.exit_eq off i route xs).symm (ResumeCycles.gathers_eq off i route xs).symm
-    (ResumeCycles.result_eq off i route xs) out ready.1
-  refine ⟨Native.counted_split plan (cast (ResumeCycles.result_eq off i route xs) out) counted, ?_⟩
-  have checked : Pass (plan.host.runWith plan.source.checkedBatch stmt) d
-      (CycleSupport.Fields plan.source stmt d) := by
-    intro obs h
-    obtain ⟨ok, _, kept, _, fields⟩ :=
-      CycleSupport.runWith_support off i route xs out d ready.1 ready.2 obs h
-    exact ⟨ok, kept, fields⟩
+  refine ⟨run_split off i route xs out d ready, ?_⟩
   intro obs h
-  obtain ⟨ok, kept, returned⟩ := run_pass plan stmt d checked obs h
+  obtain ⟨ok, kept, returned⟩ :=
+    run_pass plan stmt d (run_checked off i route xs out d ready) obs h
   exact ⟨ok, Choreo.jointRunAux_claim_eq_evalClaim script () d true obs h, kept,
     Integer.StageProof.accepted_checks script d obs h ok, returned⟩
 
@@ -312,7 +326,6 @@ def FromReports (d : i.frame.Sheets)
         result.ports.draws result.ports.point result.ports.fields
         (.original (Original.access i.frame (reader i).admitted))).CompleteAt d
 
-set_option maxHeartbeats 800000 in
 /-- For every mask the configured read input discharges both memory
 steps. The remaining reports still carry every occupied port. -/
 theorem complete_from_input (d : i.frame.Sheets) (ready : Ready off i route xs out d)

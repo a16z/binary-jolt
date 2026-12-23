@@ -312,7 +312,6 @@ private theorem word_columns :
     exact ⟨by decide, paired_column⟩
 
 include same v in
-set_option maxHeartbeats 800000 in
 /-- The packed shared reader returns the named bit, including the unused upper twins. -/
 private theorem shared_bit (rank cell : ℕ) (hr : rank < u.packing.placement.ranks)
     (hc : cell < 2 ^ u.packing.placement.wordLogStride) :

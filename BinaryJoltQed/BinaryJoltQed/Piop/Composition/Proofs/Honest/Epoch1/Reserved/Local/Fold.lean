@@ -115,7 +115,6 @@ private theorem old_words :
   obtain ⟨_, _, rfl⟩ := chosen
   rfl
 
-set_option maxHeartbeats 1600000 in
 /-- Reading the supported port field recovers the sum of the two RAM lanes
 of every occupied crossing, even if some of their live prefixes are empty. -/
 private theorem reads (d : B.Data) :

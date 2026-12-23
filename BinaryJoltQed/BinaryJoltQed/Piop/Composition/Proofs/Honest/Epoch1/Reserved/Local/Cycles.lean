@@ -121,7 +121,6 @@ private theorem honest :
   · exact CycleSupport.attach_honest host.portBatch source.links
       (fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩)
 
-set_option maxHeartbeats 1600000 in
 /-- The counted prefix gives a valid split even when neither crossing family is occupied.
 Only the checked input, terminal agreement and suffix remain. -/
 private theorem complete (cert : PointerCertificateView b) (access : FrontAccess front)

@@ -118,7 +118,60 @@ private theorem disjoint_at (n : Memory.Bytecode.NativeConfiguration a) (sheet :
   exact ⟨agree.kind.trans (congrArg some kind), base.symm.trans agree.baseWord,
     offset.symm.trans agree.offset⟩
 
-set_option maxHeartbeats 1200000 in
+/-- A live row of one family's table is one of the placed crossing rows. -/
+private theorem table_row {o : ConfiguredOracles a} {v : TableView a o.bundle} {p : Placement v}
+    (d : o.bundle.Data) (family : Straddle.Family) {row : CrossingRow}
+    (h : row ∈ (Placed.table p d family).live) : row ∈ Placed.rows p d := by
+  cases family
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
+
+/-- An occupied reader family enables the Zicclsm lines of the source configuration. -/
+private theorem source_lines {o : ConfiguredOracles a} {host : JoinHost a o}
+    {v : TableView a o.bundle} {p : Placement v} (source : CycleSource host p)
+    (scope : source.native.configuration.InScope = true) {f : Straddle.Family}
+    (mem : f ∈ occupiedFamilies (portGeometry p.frame)) :
+    source.native.configuration.ZicclsmLines := by
+  refine ⟨?_, Router.Slots.Routing.no_expansion _ scope⟩
+  rw [source.configuration]
+  exact CrossingRegistration.reservation_enabled p.frame f mem
+
+/-- Every record of a live family table lies at a cycle where the store increment vanishes. -/
+private theorem family_support {o : ConfiguredOracles a} {host : JoinHost a o}
+    {v : TableView a o.bundle} {p : Placement v} (source : CycleSource host p)
+    (d : o.bundle.Data) {prog : Rv64i.Program}
+    (program : ListsProgram source.native.configuration prog a.lowestAddress.toBitVec
+      source.native.pub) (lines : source.native.configuration.ZicclsmLines)
+    (valid : StraddleRecordsHold source.native.configuration a.widths (fieldTable (source.trace d))
+      (Placed.rows p d) source.native.pub)
+    (hot : ChunksOneHot a.widths (fieldTable (source.trace d)))
+    (lanes : ∀ j, Lane.Holds (laneWitness (Placed.rows p d) (source.trace d) a.widths
+      source.native.pub source.native.configuration a.lowestAddress.toBitVec j))
+    (f : Straddle.Family) (bit : Fin 64) (j : Fin (2 ^ a.logT)) :
+    ∀ r ∈ (Placed.table p d f).live.map (fun e => Ports.Epoch1.ofCrossing e.1 e.2),
+      r.cycle = j.val →
+      Protocol.Tables.store a.widths (readFieldTable (source.trace d)) source.native.pub j *
+        Protocol.Tables.incTable (readFieldTable (source.trace d)) bit j = 0 := by
+  intro r hr time
+  obtain ⟨row, member, rfl⟩ := List.mem_map.mp hr
+  exact disjoint_at source.native (source.trace d) (Placed.rows p d) program lines valid
+    hot j bit (lanes j) row (table_row d f member) time
+
+/-- The read hook of the reserved records is the read share of the family's records. -/
+private theorem hook_share {o : ConfiguredOracles a} {host : JoinHost a o}
+    {v : TableView a o.bundle} {p : Placement v} (source : CycleSource host p)
+    (y : CycleResult host source.links p) (d : o.bundle.Data)
+    (accessor : Fin (Memory.Read.accessorCount (readPlan (portGeometry p.frame)).toPortPlan))
+    (k : Fin (2 ^ (readConfig source.native).logKRam))
+    (j : Fin (2 ^ (readConfig source.native).logT)) :
+    (readHooks (geometry := portGeometry p.frame) source.native
+        ((Crossings.fromRouter y.after).sources source.records)).virtualRead accessor d k j =
+      readShare (source.records (readerFamily (portGeometry p.frame) accessor) d)
+        (((Crossings.fromRouter y.after).sources source.records).reads
+          (readerFamily (portGeometry p.frame) accessor) d).memoryWeight k.val j.val := by
+  simp only [readHooks, Memory.Read.Epoch1.recordHooks, Memory.Read.Epoch1.hooks,
+    MemorySources.reads, Crossings.sources, Memory.Read.Epoch1.crossingReads]
+
 /-- Every summand of a port read is supported on a live crossing cycle. -/
 private theorem separate {o : ConfiguredOracles a} {host : JoinHost a o}
     {v : TableView a o.bundle} {p : Placement v} (source : CycleSource host p)
@@ -134,32 +187,13 @@ private theorem separate {o : ConfiguredOracles a} {host : JoinHost a o}
       (readHooks (geometry := portGeometry p.frame) source.native
         ((Crossings.fromRouter y.after).sources source.records)) (source.trace d) d := by
   let g := portGeometry p.frame
-  let s := (Crossings.fromRouter y.after).sources source.records
   intro draws accessor k bit j
-  rw [readTable_toPortPlan (readPlan g), mul_assoc]
+  rw [readTable_toPortPlan (readPlan g), mul_assoc, hook_share source y d accessor k j]
   let f := readerFamily g accessor
-  have mem : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
-  have lines : source.native.configuration.ZicclsmLines := by
-    refine ⟨?_, Router.Slots.Routing.no_expansion _ scope⟩
-    rw [source.configuration]
-    exact CrossingRegistration.reservation_enabled p.frame f mem
-  change Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (readShare (source.records f d) (s.reads f d).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (readFieldTable (source.trace d)) source.native.pub j *
-      Protocol.Tables.incTable (readFieldTable (source.trace d)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (source.records f d)
-    (s.reads f d).memoryWeight k.val j.val _ ?_)
+  have lines := source_lines source scope (CrossingRegistration.reader_mem g accessor)
+  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated _ _ k.val j.val _ ?_)
   intro r hr time
   change r ∈ (Placed.table p d f).live.map (fun e => Ports.Epoch1.ofCrossing e.1 e.2) at hr
-  obtain ⟨row, member, rfl⟩ := List.mem_map.mp hr
-  refine disjoint_at source.native (source.trace d) (Placed.rows p d) program lines valid
-    hot j bit (lanes j) row ?_ time
-  change row ∈ (Placed.table p d f).live at member
-  have included (family : Straddle.Family) (h : row ∈ (Placed.table p d family).live) :
-      row ∈ Placed.rows p d := by
-    cases family
-    · exact List.mem_append_left _ h
-    · exact List.mem_append_right _ h
-  exact included f member
+  exact family_support source d program lines valid hot lanes f bit j r hr time
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalGate

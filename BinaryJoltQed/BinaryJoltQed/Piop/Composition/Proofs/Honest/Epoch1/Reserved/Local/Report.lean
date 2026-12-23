@@ -58,7 +58,6 @@ private theorem report_slots (same : jointWitness p d =
 variable {front : CommittedFront} {queries : FrontOracles B front.stage}
     (setup : FrontSetup front queries)
 
-set_option maxHeartbeats 1600000 in
 /-- Project the members back to the bundle selected by the front. The native
 and sparse outputs refer to the same host point on every supported branch. -/
 private theorem report_output (prologue : Prologue B)
@@ -110,7 +109,6 @@ private theorem report_output (prologue : Prologue B)
   rw [kept] at output
   exact output
 
-set_option maxHeartbeats 1600000 in
 /-- The returned endpoints and pending auxiliary claim hold for the actual
 split. Rebinding the registration keeps this entire front result. -/
 private theorem report_facts (earlier : front.stage.Stage) (split : front.stage.Split)

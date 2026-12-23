@@ -31,7 +31,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1600000 in
 /-- The four native values, port target and two public checks all hold at
 the actual bit and cycle points, before the read draws. -/
 private theorem input (out : Result front π ρ cov xs) (d : B.Data)
