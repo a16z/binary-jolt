@@ -25,7 +25,7 @@ partition send no outputs. Their terminals read the flag values that the partiti
 it is, and `precedingTermsAgree_of_early` in `Proofs/Ported/Link/Early.lean` covers that case.
 
 This file proves the law for the integer, binary and Xbigint record members. The Xbigint law
-needs the degree bound of its summand, which the library does not prove.
+uses the degree bound of its summand, `Bigint.RecordReduction.degreeOf_summand_le`.
 
 ## Main definitions
 
@@ -111,33 +111,21 @@ theorem binaryRecord_ownTerminalLaw (R : Binary.RecordReduction O)
   fun _ data host own =>
     R.terminal_eq data bitPoint cyclePoint writePoint draws host.windowPoint host rfl own
 
-/-- **An Xbigint record member reads only its own outputs**, when its summand meets the member's
-degree bound.
+/-- **An Xbigint record member reads only its own outputs.**
 
-Why the premise is there: `bounded` says every variable of the summand has degree at most
-`R.degree`. The member caps its summand at that degree, so without the bound the capped
-summand is zero. The library does not prove the bound yet.
+Its summand meets the member's degree bound (`Bigint.RecordReduction.member_summand`), so the
+member's degree cap never cuts it.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
 (`BigintRecordCheck::expected_final_claim`) -/
 theorem bigintRecord_ownTerminalLaw (R : Bigint.RecordReduction O) (cycle : Fin R.logT → F128)
     (draws : Bigint.ClassDraws R) (membership : List (Bigint.MembershipTensor R.logRecords))
-    (target : F128)
-    (bounded : ∀ data coordinate,
-      (R.summand cycle draws membership data).degreeOf coordinate ≤ R.degree) :
+    (target : F128) :
     OwnTerminalLaw ⟨R.shape, R.member cycle draws membership, target⟩ := by
   intro _ data host own
   have reads : R.ReadsHold data cycle draws.mirror host.windowPoint host.ownOutputs := by
     rw [own]
     exact (R.readsHold_honestValues data cycle draws.mirror host.windowPoint).1
-  have capped : (R.member cycle draws membership).summand data =
-      R.summand cycle draws membership data := by
-    change Integer.Bridge.boundedPolynomial R.degree _ = _
-    unfold Integer.Bridge.boundedPolynomial
-    exact ite_eq_left (bounded data)
-  change R.terminal cycle draws membership host.windowPoint host.ownOutputs =
-    eval host.windowPoint ((R.member cycle draws membership).summand data)
-  rw [capped]
-  exact R.terminal_eq_eval_summand data cycle draws membership host.windowPoint _ reads
+  exact R.terminal_eq_eval_memberSummand data cycle draws membership host.windowPoint _ reads
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

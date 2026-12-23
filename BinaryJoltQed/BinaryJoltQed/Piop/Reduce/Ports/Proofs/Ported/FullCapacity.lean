@@ -12,8 +12,11 @@ puts the Xgf128, Keccak and Zbc rectangles first, and Rust reads the crossings a
 
 This file restates the crossing statements of `PlacedCapacity` and `NativeTerms` with the view
 `Epoch1.fullCrossingView`. Its law `fullCrossingView_unused` holds at every oracle datum and at
-every offset, so no statement here takes a table premise. A full shape supplies the geometry,
-the placement and the offset (`Spec.Full.Epoch1.Shape.crossingView`).
+every offset, so no statement here takes a table premise. Each statement holds for the supplied
+offset `start` and the listed contracts. None of them requires the named Keccak and Xbigint
+families to occur in `ids`. A full shape supplies the geometry, the placement and the offset
+(`Spec.Full.Epoch1.Shape.crossingView`). Deriving from admission that this offset, the order of
+`ids` and the crossing kinds are Rust's is left to the concrete instantiation; this file does not.
 
 ## Main statements
 
@@ -83,7 +86,8 @@ theorem termsAgree_of_linked_full
 
 /-- **The host's premise for a linked Keccak partition, a linked Xbigint class and the crossing
 families**, read from the full placement. This is `termsAgree_of_linked_keccak_bigint` with no
-table premise.
+table premise. It holds for any offset `start`, and it does not ask the two named families to be
+listed in `ids`. It does not show that `start` is the admitted offset.
 
 Why each premise is there:
 * `keccakReaders`, `keccakNamed`: the partition's reader laws and its name.

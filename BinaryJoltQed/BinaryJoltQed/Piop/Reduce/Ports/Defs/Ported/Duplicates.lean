@@ -47,18 +47,26 @@ check sums each record's term with weight one, so two equal records add zero.
 * The Xbigint registration, `statement/bigint/ports.rs:383` (`port_family`). It fixes the class's
   geometry, live count and capacity. It reads no record.
 
-No file among `stages/link/`, `stages/reduce/ports/`, `stages/memory/read/`, `bitz/bridge/` and
-`statement/bigint/` checks that records are sorted or distinct.
+No verifier check under `stages/link/`, `stages/reduce/ports/`, `stages/memory/read/`,
+`bitz/bridge/` and `statement/bigint/` compares two committed records. One function there does
+reject unordered calls: `KeccakPortShape::records` (`stages/link/keccak_port/record.rs:134` to
+`:138`). It builds the records from the calls, and only the prover and tests call it. The
+verifier never runs it on committed records.
 
 ## The table that passes
 
 Take an honest table and add two copies of one of its records, in two unused live slots. The
 copies equal the original in every column: flags, cycle pointer, ports, base words and
 increments. Each weighted check holds for each copy, because it holds for the original. Each
-unweighted check gains the copy's term twice, which is zero. So every check listed above accepts.
-At that cycle the table now holds three records with the same flag, and `NoDuplicateCalls`
-fails. This file does not cover the Keccak permutation proof or the Xbigint arithmetic proof. A
-copy meets any relation that its original meets record by record.
+unweighted check gains the copy's term twice, which is zero. So every check listed above should
+accept. At that cycle the table now holds three records with the same flag, and
+`NoDuplicateCalls` fails. This file does not cover the Keccak permutation proof or the Xbigint
+arithmetic proof. A copy meets any relation that its original meets record by record.
+
+This paragraph is an argument, not a theorem. The two lemmas below prove only that two equal
+records cancel in a fixed sum. Two claims stay open. First, each listed check accepts the table
+with the copies whenever it accepts the honest table. Second, the honest table has two unused
+live slots; this needs the admitted capacity to exceed the number of calls.
 
 ## What the Lean models allow
 
@@ -90,8 +98,11 @@ open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord portWrite)
 How to read it: the list of (flag, cycle) pairs of the records has no repeated entry. `flag` is
 the record's flavour within its family, and `cycle` is the cycle its pointer names.
 
-Rust does not enforce this property. The module docstring lists the checks and the table that
-passes them. -/
+Rust does not enforce this property. The module docstring lists the checks and argues that a
+table with duplicates passes them.
+
+Apply it to the active records only. Every padding record is the dead record, so a padded table
+repeats one entry by design. -/
 def NoDuplicateCalls {R ι : Type} (flag : R → ι) (cycle : R → ℕ) (records : List R) :
     Prop :=
   (records.map fun record => (flag record, cycle record)).Nodup

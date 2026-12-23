@@ -5,8 +5,9 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Degrees
 # The `LinkWeights` member of an Xbigint class
 
 An Xbigint class ends with two link members: `LinkAddr`, then `LinkWeights`. This file states
-`LinkWeights` as Rust plans it, with its summand, its terminal and its round degrees. So an
-Xbigint class's link list takes only its `LinkAddr` member as a free input.
+`LinkWeights` as Rust plans it, with its summand, its terminal and its round degrees.
+`Link/Address.lean` states `LinkAddr` (`linkAddressMember`), and `bigintAddressLinks` builds the
+whole list from the two members' reads.
 
 ## What Rust does
 
@@ -38,7 +39,7 @@ $r_5$ only. So the $r_3$ digits enter here.
 * `linkWeightsDegree`: its round degree.
 * `ClassLinkReads.summand`, `ClassLinkReads.terminal`: its summand and its terminal.
 * `linkWeightsMember`: the member.
-* `bigintClassLinks`: an Xbigint class's link list, with only `LinkAddr` free.
+* `bigintClassLinks`: an Xbigint class's link list, given its `LinkAddr` member.
 
 ## Main statements
 
@@ -150,7 +151,7 @@ theorem linkDegrees_linkWeightsMember {recordBits : ℕ} (reads : ClassLinkReads
   simp [linkDegrees, linkWeightsMember, List.ofFn_const]
 
 /-- **An Xbigint class's link members**: `LinkAddr`, then the `LinkWeights` member of `reads`.
-Only `LinkAddr` is a free input.
+`bigintAddressLinks` calls it with the `LinkAddr` member of `Link/Address.lean`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111` (`link_members`) -/
 def bigintClassLinks {recordBits : ℕ} (address : LinkMember O S)

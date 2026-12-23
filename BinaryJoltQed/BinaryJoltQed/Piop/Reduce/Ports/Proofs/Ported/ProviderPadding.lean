@@ -5,8 +5,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.IdleRows
 # The providers' true increments, with Keccak rows that set no flag
 
 Rust's Keccak selector is the record's flag columns. The increment column reads every row of the
-table with no selector, and the summand multiplies it by the selector. So a row with no flag may
-hold any words: Rust checks nothing more about it than `GroupFlags` does, which forbids two flags.
+table with no selector, and the summand multiplies it by the selector. So a row with no flag adds
+nothing to the increment, whatever its words. This file uses only that fact about the increment.
+It makes no claim about the other checks that read such a row; `GroupFlags` is one, and it
+forbids two flags.
 
 `PortedTables.provider_incrementLaws` asks every row of a Keccak table to set exactly one flag
 (`oneFlag`). A committed table is padded to its admitted capacity, so its padding rows set no
