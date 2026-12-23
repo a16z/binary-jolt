@@ -33,7 +33,6 @@ enum Output {
     Overflow,
     BodyValues,
     JoinSamples,
-    Targets,
 }
 
 pub(super) struct Sink<'a, 'b, 's, E, O> {
@@ -392,7 +391,6 @@ impl<'a, 'b, E: StdError + Send + Sync + 'static, O: FnMut(Event)> Sink<'a, 'b, 
                 }
                 self.body = Some(body);
             }
-            Task::Targets => self.output = Output::Targets,
             Task::Begin(index, batch) => {
                 body_mut(&mut self.body)?.begin(
                     index,
@@ -558,11 +556,6 @@ impl<'a, 'b, E: StdError + Send + Sync + 'static, O: FnMut(Event)> Sink<'a, 'b, 
                 .join
                 .as_ref()
                 .map(|join| join.samples.as_slice())
-                .ok_or(Failure::Sink),
-            Output::Targets => self
-                .source
-                .as_ref()
-                .map(|source| source.bridge.targets())
                 .ok_or(Failure::Sink),
             Output::None => Err(Failure::Sink),
         }

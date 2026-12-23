@@ -34,7 +34,6 @@ use jolt_transcript::{FieldTranscript, Transcript};
 use std::convert::Infallible;
 use std::sync::Arc;
 
-mod linear;
 mod queries;
 
 #[derive(Clone, Copy)]

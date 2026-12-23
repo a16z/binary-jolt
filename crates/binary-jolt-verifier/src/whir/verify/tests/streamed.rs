@@ -1,6 +1,5 @@
 use super::*;
 use crate::{proof::stream::Stream, whir::verify::OpeningBody};
-use binary_jolt_arith::linear::LinearEquations;
 
 // keep: (e) Streamed openings authenticate exact hint slices and preserve the transcript.
 #[test]
@@ -36,7 +35,6 @@ fn streamed_opening_preserves_transcript_and_authenticates_hints() {
             WhirBits::opening_body(
                 &state,
                 &request,
-                LinearEquations::empty(),
                 body,
                 &mut transcript,
                 &mut MerkleScratch::default(),

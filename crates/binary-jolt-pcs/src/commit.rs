@@ -19,7 +19,10 @@ use binary_jolt_transcript::schedule::{
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_verifier::whir::merkle::{DigestLanes, Leaves};
 use binary_jolt_verifier::{
-    commitment::{BitsGeometry, StaticGeometry},
+    commitment::{
+        linear::{EquationError, LinearEquations},
+        BitsGeometry, StaticGeometry,
+    },
     hash_suite::HashSuite,
     whir::{
         code::DomainTable,
@@ -57,6 +60,14 @@ impl ProverState {
     /// Releases level-zero symbols. The opening reencodes the committed rows when it queries them.
     pub fn defer_codeword(&mut self) {
         self.codeword = None;
+    }
+
+    /// [`Schedule::clear_equations`] for this public trace commitment.
+    pub fn clear_equations(&self, equations: LinearEquations<'_>) -> Result<(), EquationError> {
+        self.core
+            .context
+            .schedule()
+            .clear_equations(equations, *self.tree.root(), false)
     }
 }
 

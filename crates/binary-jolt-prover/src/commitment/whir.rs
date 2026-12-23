@@ -90,33 +90,29 @@ impl BitsCommitmentProver for WhirBits {
     }
 
     fn open_dispatched_stream<T: PreparedTranscript>(
-        setup: &(),
+        (): &(),
         state: Self::DispatchState,
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
-        Self::open_linear_dispatched_stream(
-            setup,
-            state,
-            opening,
-            LinearEquations::empty(),
-            transcript,
-            wire,
-        )
+        let WhirDispatchState::Host(state) = state;
+        open::open_stream(state, opening, transcript, wire)
+            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))
     }
 
     fn open_linear_dispatched_stream<T: PreparedTranscript>(
-        (): &(),
+        setup: &(),
         state: Self::DispatchState,
         opening: &BitsOpening<'_>,
         equations: LinearEquations<'_>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
-        let WhirDispatchState::Host(state) = state;
-        open::open_linear_stream(state, opening, equations, transcript, wire)
-            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))
+        let WhirDispatchState::Host(host) = &state;
+        host.clear_equations(equations)
+            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
+        Self::open_dispatched_stream(setup, state, opening, transcript, wire)
     }
 
     fn open_committed_dispatched_stream<T: PreparedTranscript>(

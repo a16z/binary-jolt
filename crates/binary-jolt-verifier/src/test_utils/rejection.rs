@@ -230,7 +230,7 @@ pub fn decode_name(error: &Decode) -> &'static str {
 macro_rules! parts {
     ($($id:ident => $name:literal,)*) => {
         const PARTS:&[WhirPart]=&[$(WhirPart::$id,)*];
-        fn part(part:WhirPart)->&'static str {match part { $(WhirPart::$id=>$name,)* WhirPart::Equations=>"equations", }}
+        fn part(part:WhirPart)->&'static str {match part { $(WhirPart::$id=>$name,)* }}
     };
 }
 parts! {
@@ -405,8 +405,7 @@ fn whir(error: &WhirError) -> WhirCheck {
         | WhirError::GeometryMismatch { .. }
         | WhirError::PointEvaluation(..)
         | WhirError::StaticGeometryMismatch { .. }
-        | WhirError::StaticOpeningContextMismatch { .. }
-        | WhirError::Equations(..) => WhirCheck::Setup,
+        | WhirError::StaticOpeningContextMismatch { .. } => WhirCheck::Setup,
     }
 }
 

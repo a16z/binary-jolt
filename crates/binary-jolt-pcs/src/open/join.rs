@@ -299,7 +299,7 @@ fn open_selected_impl<
         }
         .into());
     }
-    let trace = trace_source(core.context.clone(), core, oracle, opening, None)?;
+    let trace = trace_source(core.context.clone(), core, oracle, opening)?;
     let schedule = static_schedule(statics.geometry)?;
     let is_joined = matches!(&selection, Selection::Join(_));
     let schedule = if is_joined {

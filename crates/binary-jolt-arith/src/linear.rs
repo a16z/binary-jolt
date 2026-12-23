@@ -69,7 +69,10 @@ pub struct LinearEquation<'a, V = F128> {
     pub terms: &'a [Term<'a>],
 }
 
-/// The ordered equations of one opening and the commitments they read.
+/// The ordered equations of one opening and the commitments they read. An
+/// opening does not bind the terms: the caller must derive every term, with
+/// its order, layout, start, indices, weights, point and scale, from data the
+/// transcript binds before the opening.
 #[derive(Debug)]
 pub struct LinearEquations<'a, V = F128> {
     pub declared: &'a [Declared],
@@ -83,13 +86,6 @@ impl<V> Clone for LinearEquations<'_, V> {
 }
 impl<V> Copy for LinearEquations<'_, V> {}
 
-/// The counts that fix how a request changes an opening's wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EquationShape {
-    pub declared: usize,
-    pub equations: usize,
-}
-
 /// Where a term sits in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TermAt {
@@ -99,6 +95,7 @@ pub struct TermAt {
 
 /// A request that a scheme cannot prove yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Unsupported {
     /// The scheme proves no equation.
     Scheme,
@@ -108,18 +105,17 @@ pub enum Unsupported {
     Domain,
     /// The trace and static join of a committed program.
     StaticJoin,
-    /// The continuation snapshot pair.
-    SnapshotPair,
     /// A backend that folds level 0 on its device.
     Device,
-    /// A level-0 fold without a dense weight path.
-    FoldForm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[non_exhaustive]
 pub enum EquationError {
     #[error("declared commitment {declared} has more coefficient variables than an index holds")]
     DomainTooLarge { declared: usize },
+    #[error("the request declares commitments but states no equation")]
+    NoEquations,
     #[error("declared commitment {declared} repeats an earlier root")]
     DuplicateRoot { declared: usize },
     #[error("declared commitment {declared} is not a commitment of this opening")]
@@ -155,34 +151,21 @@ impl<'a, V> LinearEquations<'a, V> {
         self.declared.is_empty() && self.equations.is_empty()
     }
 
-    pub fn shape(&self) -> EquationShape {
-        EquationShape {
-            declared: self.declared.len(),
-            equations: self.equations.len(),
-        }
-    }
-
-    /// Checks every root, domain and index, after bounding the work by
-    /// `bound` from lengths alone. Work counts each pair of declarations,
-    /// each equation, and for each term the declarations it searches and its
-    /// explicit weights or point coordinates.
+    /// Checks every root, domain and index. Each step is charged against
+    /// `bound` before it runs: `d²` for `d` declarations, one per equation,
+    /// and per term one, `d` for its root search and its weights' cost. That
+    /// cost also bounds [`CheckedEquations::weight`] and
+    /// [`CheckedEquations::add_weights`] on the term, so `bound` caps the
+    /// evaluation of an accepted list too. Declarations without equations are
+    /// rejected, so every scheme treats only the empty list as today's.
     pub fn check(self, bound: usize) -> Result<CheckedEquations<'a, V>, EquationError> {
-        let exceeded = EquationError::WorkExceeded { bound };
         let declared = self.declared.len();
-        let mut work = declared.checked_mul(declared).ok_or(exceeded)?;
-        for equation in self.equations {
-            work = work.checked_add(1).ok_or(exceeded)?;
-            for term in equation.terms {
-                let cost = term.coefficients.description_len();
-                work = work
-                    .checked_add(declared)
-                    .and_then(|work| work.checked_add(cost))
-                    .ok_or(exceeded)?;
-            }
+        if declared > 0 && self.equations.is_empty() {
+            return Err(EquationError::NoEquations);
         }
-        if work > bound {
-            return Err(exceeded);
-        }
+        let mut budget = Budget { left: bound, bound };
+        budget.charge(declared.checked_mul(declared))?;
+        budget.charge(Some(self.equations.len()))?;
         for (index, entry) in self.declared.iter().enumerate() {
             if entry.domain.len().is_none() {
                 return Err(EquationError::DomainTooLarge { declared: index });
@@ -199,6 +182,12 @@ impl<'a, V> LinearEquations<'a, V> {
         for (equation, item) in self.equations.iter().enumerate() {
             for (term, read) in item.terms.iter().enumerate() {
                 let at = TermAt { equation, term };
+                budget.charge(
+                    read.coefficients
+                        .cost(read.domain.log_len)
+                        .and_then(|cost| cost.checked_add(declared))
+                        .and_then(|cost| cost.checked_add(1)),
+                )?;
                 let entry = self
                     .declared
                     .iter()
@@ -214,6 +203,20 @@ impl<'a, V> LinearEquations<'a, V> {
     }
 }
 
+struct Budget {
+    left: usize,
+    bound: usize,
+}
+
+impl Budget {
+    fn charge(&mut self, cost: Option<usize>) -> Result<(), EquationError> {
+        self.left = cost
+            .and_then(|cost| self.left.checked_sub(cost))
+            .ok_or(EquationError::WorkExceeded { bound: self.bound })?;
+        Ok(())
+    }
+}
+
 impl Domain {
     fn len(self) -> Option<usize> {
         u32::try_from(self.log_len)
@@ -223,11 +226,20 @@ impl Domain {
 }
 
 impl Coefficients<'_> {
-    fn description_len(&self) -> usize {
-        match self {
-            Self::Dense { weights, .. } => weights.len(),
-            Self::Sparse { entries } => entries.len(),
-            Self::Tensor { point, .. } => point.len(),
+    /// Field operations of evaluating the weights at a point of `log_len`
+    /// coordinates or of streaming them: `log_len + 1` per explicit weight,
+    /// and `(k + 1)·2^k + log_len + 1` for a tensor block of `k` coordinates.
+    fn cost(&self, log_len: usize) -> Option<usize> {
+        let coordinates = log_len.checked_add(1)?;
+        match *self {
+            Self::Dense { weights, .. } => weights.len().checked_mul(coordinates),
+            Self::Sparse { entries } => entries.len().checked_mul(coordinates),
+            Self::Tensor { point, .. } => {
+                let block = 1usize.checked_shl(u32::try_from(point.len()).ok()?)?;
+                block
+                    .checked_mul(point.len().checked_add(1)?)?
+                    .checked_add(coordinates)
+            }
         }
     }
 

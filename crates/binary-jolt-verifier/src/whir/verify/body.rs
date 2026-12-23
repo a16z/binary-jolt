@@ -135,10 +135,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         })
     }
 
-    pub(super) fn schedule(&self) -> &'a Schedule {
-        self.schedule
-    }
-
     pub(super) fn bridge_bits(&self) -> Option<GrindBits> {
         self.schedule.parameters().bridge_grind_bits
     }

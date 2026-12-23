@@ -211,8 +211,8 @@ fn executor_reports_the_wrong_whir_root_index() {
         column_point: &[F128::zero(); 8],
         columns: &[F128::zero(); 256],
     };
-    let source = trace_source(core.context.clone(), core, oracle, &request, None).unwrap();
-    let program = Program::trace(source.context.schedule(), 0).unwrap();
+    let source = trace_source(core.context.clone(), core, oracle, &request).unwrap();
+    let program = Program::trace(source.context.schedule()).unwrap();
     let schedule = program.schedule().unwrap();
     let mut replay_transcript = fixture.fork();
     let mut observer = |_| {};
@@ -282,7 +282,7 @@ fn scalar_and_closing_windows_replay_mixed_grinds() {
     .unwrap()
     .with_level_grinding(0, vec![bits, None, bits], None)
     .unwrap();
-    let program = Program::trace(&shape, 0).unwrap();
+    let program = Program::trace(&shape).unwrap();
     let table = opening_table(&shape).unwrap();
     let oracle = Current::Host(Oracle {
         values: OracleValues::Owned(Vec::new()),

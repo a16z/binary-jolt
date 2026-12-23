@@ -1,7 +1,6 @@
 //! Transcript-coupled verification of the WHIR opening (`docs/book/src/02-commitment.md`).
 
 use self::body::{Entry, OpeningBody, Walk};
-use self::equations::Equations;
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
 use super::{
@@ -32,7 +31,6 @@ use crate::{
     grinding::check as check_pow,
     points::PointsError,
 };
-use binary_jolt_arith::linear::{EquationError, EquationShape, LinearEquations, Unsupported};
 use binary_jolt_arith::Configuration;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::FieldTranscript;
@@ -148,43 +146,17 @@ impl BitsCommitmentScheme for WhirBits {
     }
 
     fn verify_trace_stream<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
+        _setup: &Self::VerifierSetup,
         state: Self::VerifierState,
         static_state: Option<&Self::StaticState>,
         request: &OpeningRequest<'_>,
         stream: &mut Stream<'_>,
-        session: (&mut T, &mut MerkleScratch),
-    ) -> Result<(), BinaryJoltVerifierError> {
-        Self::verify_linear_trace_stream(
-            setup,
-            state,
-            static_state,
-            &LinearOpeningRequest::clear(request),
-            stream,
-            session,
-        )
-    }
-
-    fn verify_linear_trace_stream<T: FieldTranscript<F128>>(
-        _setup: &Self::VerifierSetup,
-        state: Self::VerifierState,
-        static_state: Option<&Self::StaticState>,
-        linear: &LinearOpeningRequest<'_>,
-        stream: &mut Stream<'_>,
         (transcript, scratch): (&mut T, &mut MerkleScratch),
     ) -> Result<(), BinaryJoltVerifierError> {
-        let (request, equations) = (linear.request, linear.equations);
-        Self::linear_wire(trace_opening(request), equations.shape())
-            .map_err(|error| WhirError::from(error).into_verifier())?;
         match (static_state, &request.statics) {
-            (None, None) => Self::opening_stream(
-                state,
-                &request.trace,
-                equations,
-                stream,
-                transcript,
-                scratch,
-            ),
+            (None, None) => {
+                Self::verify_opening_stream(state, &request.trace, stream, transcript, scratch)
+            }
             (Some(key), Some(statics)) => Self::verify_committed_stream(
                 state,
                 key,
@@ -198,15 +170,6 @@ impl BitsCommitmentScheme for WhirBits {
             _ => Err(BinaryJoltVerifierError::ProofShape(
                 ProofDecodeError::ProofShape,
             )),
-        }
-    }
-
-    fn linear_wire(trace_opening: TraceOpening, shape: EquationShape) -> Result<(), EquationError> {
-        match (trace_opening.statics(), shape.declared) {
-            (_, 0) if shape.equations == 0 => Ok(()),
-            (Some(_), _) => Err(EquationError::Unsupported(Unsupported::StaticJoin)),
-            (None, 0 | 1) => Ok(()),
-            (None, _) => Err(EquationError::Unsupported(Unsupported::JointOpening)),
         }
     }
 
@@ -308,38 +271,12 @@ impl BitsCommitmentScheme for WhirBits {
         static_state: Option<&WhirStaticState>,
         request: &OpeningRequest<'_>,
         proof: OpeningInput<'_, Self>,
-        session: (&mut T, &mut MerkleScratch),
-    ) -> Result<(), BinaryJoltVerifierError> {
-        Self::verify_linear_trace_opening_in(
-            setup,
-            state,
-            static_state,
-            &LinearOpeningRequest::clear(request),
-            proof,
-            session,
-        )
-    }
-
-    fn verify_linear_trace_opening_in<T: FieldTranscript<F128>>(
-        setup: &(),
-        state: WhirVerifierState,
-        static_state: Option<&WhirStaticState>,
-        linear: &LinearOpeningRequest<'_>,
-        proof: OpeningInput<'_, Self>,
         (transcript, scratch): (&mut T, &mut MerkleScratch),
     ) -> Result<(), BinaryJoltVerifierError> {
-        let (request, equations) = (linear.request, linear.equations);
-        Self::linear_wire(trace_opening(request), equations.shape())
-            .map_err(|error| WhirError::from(error).into_verifier())?;
         let result = match (static_state, &request.statics, proof) {
-            (None, None, OpeningInput::Public(proof)) => Self::verify_owned_opening_in(
-                state,
-                &request.trace,
-                equations,
-                proof,
-                transcript,
-                scratch,
-            ),
+            (None, None, OpeningInput::Public(proof)) => {
+                Self::verify_owned_opening_in(state, &request.trace, proof, transcript, scratch)
+            }
             (Some(static_state), Some(statics), OpeningInput::Committed(proof)) => {
                 Self::verify_committed_in(
                     state,
@@ -445,6 +382,30 @@ impl BitsCommitmentScheme for WhirBits {
                 .is_some()
         };
         Some(valid.then_some(()).ok_or(ProofDecodeError::Scheme))
+    }
+
+    fn verify_linear_trace_stream<T: FieldTranscript<F128>>(
+        setup: &(),
+        state: WhirVerifierState,
+        static_state: Option<&WhirStaticState>,
+        linear: &LinearOpeningRequest<'_>,
+        stream: &mut Stream<'_>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        state.clear_equations(linear)?;
+        Self::verify_trace_stream(setup, state, static_state, linear.request, stream, session)
+    }
+
+    fn verify_linear_trace_opening_in<T: FieldTranscript<F128>>(
+        setup: &(),
+        state: WhirVerifierState,
+        static_state: Option<&WhirStaticState>,
+        linear: &LinearOpeningRequest<'_>,
+        proof: OpeningInput<'_, Self>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        state.clear_equations(linear)?;
+        Self::verify_trace_opening_in(setup, state, static_state, linear.request, proof, session)
     }
 
     fn verify_opening<T: FieldTranscript<F128>>(
@@ -700,7 +661,6 @@ impl WhirBits {
         Self::opening_body(
             &state,
             opening,
-            LinearEquations::empty(),
             body,
             transcript,
             &mut MerkleScratch::default(),
@@ -720,7 +680,6 @@ impl WhirBits {
         Self::opening_body(
             &state,
             opening,
-            LinearEquations::empty(),
             body,
             transcript,
             &mut MerkleScratch::default(),
@@ -735,27 +694,9 @@ impl WhirBits {
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), BinaryJoltVerifierError> {
-        Self::opening_stream(
-            state,
-            opening,
-            LinearEquations::empty(),
-            stream,
-            transcript,
-            scratch,
-        )
-    }
-
-    fn opening_stream<T: FieldTranscript<F128>>(
-        state: WhirVerifierState,
-        opening: &BitsOpening<'_>,
-        equations: LinearEquations<'_>,
-        stream: &mut Stream<'_>,
-        transcript: &mut T,
-        scratch: &mut MerkleScratch,
-    ) -> Result<(), BinaryJoltVerifierError> {
         let body = OpeningBody::streamed(state.context.schedule(), &state, stream)
             .map_err(WhirError::into_verifier)?;
-        Self::opening_body(&state, opening, equations, body, transcript, scratch)
+        Self::opening_body(&state, opening, body, transcript, scratch)
             .map_err(WhirError::into_verifier)
     }
 
@@ -768,32 +709,23 @@ impl WhirBits {
     ) -> Result<(), WhirError> {
         let body =
             OpeningBody::borrowed_checked(state.context.schedule(), &state, span.as_bytes())?;
-        Self::opening_body(
-            &state,
-            opening,
-            LinearEquations::empty(),
-            body,
-            transcript,
-            scratch,
-        )
+        Self::opening_body(&state, opening, body, transcript, scratch)
     }
 
-    fn verify_owned_opening_in<T: FieldTranscript<F128>>(
+    pub(crate) fn verify_owned_opening_in<T: FieldTranscript<F128>>(
         state: WhirVerifierState,
         opening: &BitsOpening<'_>,
-        equations: LinearEquations<'_>,
         proof: &WhirOpeningProof,
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), WhirError> {
         let body = OpeningBody::new(state.context.schedule(), &state, proof)?;
-        Self::opening_body(&state, opening, equations, body, transcript, scratch)
+        Self::opening_body(&state, opening, body, transcript, scratch)
     }
 
     fn opening_body<T: FieldTranscript<F128>>(
         state: &WhirVerifierState,
         opening: &BitsOpening<'_>,
-        equations: LinearEquations<'_>,
         mut body: OpeningBody<'_, '_>,
         transcript: &mut T,
         scratch: &mut MerkleScratch,
@@ -804,7 +736,6 @@ impl WhirBits {
                 actual: opening.geometry,
             });
         }
-        let equations = body.schedule().check_equations(equations, state.root)?;
         let mut partials = [F128::zero(); 128];
         let claim = opening.claim(&mut partials)?;
         claim.validate_geometry(opening.geometry)?;
@@ -821,32 +752,23 @@ impl WhirBits {
         let alpha = draw_element(transcript)?;
         record!(scalar("whir.alpha", alpha));
         let entry = body.entry(transcript)?;
-        let equations = equations
-            .map(|checked| Equations::bind(checked, state.root, transcript))
-            .transpose()?;
-        let mut sigma = tau(claim.partials, alpha);
-        if let Some(equations) = &equations {
-            sigma += equations.target()?;
-        }
-        body.run(transcript, entry, sigma, scratch, |q| {
-            let mut bridge = BridgeWeight::new();
-            for (r, a) in std::iter::once(&claim.column_point_high)
-                .chain(claim.row_point)
-                .zip(q)
-            {
-                bridge.absorb(*r, *a);
-            }
-            let mut weight = bridge.finish(alpha);
-            if let Some(equations) = &equations {
-                weight += equations.weight(q)?;
-            }
-            Ok(weight)
-        })
+        body.run(
+            transcript,
+            entry,
+            tau(claim.partials, alpha),
+            scratch,
+            |q| {
+                let mut bridge = BridgeWeight::new();
+                for (r, a) in std::iter::once(&claim.column_point_high)
+                    .chain(claim.row_point)
+                    .zip(q)
+                {
+                    bridge.absorb(*r, *a);
+                }
+                Ok(bridge.finish(alpha))
+            },
+        )
     }
-}
-
-fn trace_opening(request: &OpeningRequest<'_>) -> TraceOpening {
-    TraceOpening::new(request.statics.as_ref().map(|statics| statics.geometry))
 }
 
 /// The dimension checks of a domain table for the first level that covers
