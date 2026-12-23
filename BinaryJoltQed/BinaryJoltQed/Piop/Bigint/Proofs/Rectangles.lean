@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Defs.Spans
+import BinaryJoltQed.Piop.Integer.Records.Proofs.Spans
 import BinaryJoltQed.Records.PublicTiles.Class
 import BinaryJoltQed.Spec.Full.Proofs.Registration
 
@@ -27,7 +28,7 @@ hold the same rank and offset.
 namespace BinaryJoltQed.Piop.Bigint
 
 open Interactive Verifier.Transcript
-open Integer.Records (dyadicRanges)
+open Integer.Records (dyadicRanges getElem?_flatMap_map)
 open Integer.Bridge (RecordSpan)
 
 /-! ### The rank spans of a count -/
@@ -153,25 +154,6 @@ theorem recordRects_pairwise_disjoint (rects : List Full.Rect) (ranks width logT
   · left
     unfold Integer.Bridge.RecordSpan.address
     exact ite_eq_right hp
-
-/-- Entry `k` of a list of blocks of equal length: block `k / L`, entry `k mod L`. -/
-private theorem getElem?_flatMap_map {α β γ : Type} (m : List β) (g : α → β → γ)
-    (hm : 0 < m.length) : ∀ (l : List α) (k : ℕ),
-      (l.flatMap fun a => m.map (g a))[k]? =
-        (l[k / m.length]?).bind fun a => (m[k % m.length]?).map (g a)
-  | [], k => by simp
-  | a :: l, k => by
-    rw [List.flatMap_cons]
-    by_cases hk : k < m.length
-    · rw [List.getElem?_append_left (by simpa using hk), Nat.div_eq_of_lt hk,
-        Nat.mod_eq_of_lt hk]
-      simp [List.getElem?_map]
-    · have hDiv : k / m.length = (k - m.length) / m.length + 1 :=
-        Nat.div_eq_sub_div hm (by omega)
-      have hMod : k % m.length = (k - m.length) % m.length := Nat.mod_eq_sub_mod (by omega)
-      rw [List.getElem?_append_right (by simp; omega), getElem?_flatMap_map m g hm l,
-        List.length_map, hDiv, hMod]
-      simp
 
 /-- **Rectangle `k` holds rank span `k` modulo the number of rank spans**, as `linear_claims`
 pairs them.

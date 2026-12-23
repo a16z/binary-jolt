@@ -43,7 +43,7 @@ open Integer.Records (subPoint dyadicRanges)
 largest $l$ with $2^l$ dividing `start` and $2^l \le$ `stop - start`.
 
 How to read it: `multiplicity 2 start` is Rust's `trailing_zeros`. Rust caps a zero start at 63.
-The cap never binds, since a range of offsets is shorter than $2^{63}$.
+The cap never binds on a range that ends below $2^{64}$. `cappedBlockLog_eq_blockLog` proves it.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`) -/
 def blockLog (start stop : ℕ) : ℕ :=
   if start = 0 then Nat.log 2 (stop - start)

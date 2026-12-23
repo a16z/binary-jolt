@@ -26,10 +26,8 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Bigint
 
 open Interactive Verifier.Transcript
-open Integer.Records (dyadicRanges)
+open Integer.Records (dyadicRanges getElem?_flatMap_map)
 open Integer.Bridge (RecordSpan)
-
-open private getElem?_flatMap_map from BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 
 /-- **The number of pieces** of a table is the number of cell spans times the number of rank
 spans.

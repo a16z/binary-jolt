@@ -1243,6 +1243,7 @@ import BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Plan
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Suffix
 import BinaryJoltQed.Piop.Integer.Records.Proofs.SourceOrder
+import BinaryJoltQed.Piop.Integer.Records.Proofs.Spans
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Sparse.Bounds
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Sparse.Claims
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Sparse.Columns

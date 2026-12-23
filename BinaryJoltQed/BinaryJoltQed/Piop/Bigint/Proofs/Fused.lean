@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Fused
 import BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Proofs.Spans
+import BinaryJoltQed.Piop.Integer.Records.Proofs.Spans
 import BinaryJoltQed.Spec.Proofs.SlotBound
 
 /-!
@@ -30,7 +31,8 @@ namespace BinaryJoltQed.Piop.Bigint
 
 open Interactive Verifier.Transcript
 open Integer (cubeWeight)
-open Integer.Records (subPoint dyadicRanges dyadicExponents)
+open Integer.Records (subPoint dyadicRanges dyadicExponents dyadicExponents_pairwise
+  mem_dyadicExponents le_log2_of_mem_dyadicExponents dyadicExponents_two_pow)
 
 /-! ## The sweep of the scales -/
 
@@ -82,39 +84,6 @@ theorem scaleSweep_getD (x : ℕ → F128) : ∀ (logs : List ℕ) (top : ℕ) (
         simp only [iff]
       rw [Finset.prod_congr rfl lower]
       ring
-
-/-- The capacity's span exponents fall strictly. -/
-private theorem dyadicExponents_pairwise (c : ℕ) : (dyadicExponents c).Pairwise (· > ·) := by
-  unfold dyadicExponents
-  rw [List.pairwise_reverse]
-  exact (List.pairwise_lt_range.filter _)
-
-/-- An exponent is a span exponent exactly when it is a set bit of the capacity. -/
-private theorem mem_dyadicExponents {c j : ℕ} :
-    j ∈ dyadicExponents c ↔ c.testBit j = true := by
-  unfold dyadicExponents
-  simp only [List.mem_reverse, List.mem_filter, List.mem_range, and_iff_right_iff_imp]
-  intro bit
-  have pos : c ≠ 0 := by
-    rintro rfl
-    simp at bit
-  exact Nat.lt_succ_of_le ((Nat.le_log2 pos).mpr (Nat.ge_two_pow_of_testBit bit))
-
-/-- A span exponent is at most the top set bit. -/
-private theorem le_log2_of_mem {c j : ℕ} (h : j ∈ dyadicExponents c) : j ≤ c.log2 := by
-  unfold dyadicExponents at h
-  simp only [List.mem_reverse, List.mem_filter, List.mem_range] at h
-  omega
-
-/-- A power of two has one span. -/
-private theorem dyadicExponents_two_pow (m : ℕ) : dyadicExponents (2 ^ m) = [m] := by
-  unfold dyadicExponents
-  rw [Nat.log2_two_pow, List.range_succ, List.filter_append,
-    List.filter_eq_nil_iff.mpr fun a mem => by
-      have := List.mem_range.mp mem
-      simp [Nat.testBit_two_pow]
-      omega]
-  simp [Nat.testBit_two_pow]
 
 /-- The sweep's product over the coordinates above a span is the equality weight of the span's
 position. -/
@@ -225,7 +194,7 @@ theorem fusedScale_eq (point : Fin R.logRecords → F128) {k : ℕ} (hk : k < R.
       rw [ite_eq_right sub]
       omega
     rw [rank, scaleSweep_getD _ _ _ _ (dyadicExponents_pairwise _)
-      (fun l mem => lt_of_le_of_lt (le_log2_of_mem mem) top) k hE, one_mul]
+      (fun l mem => lt_of_le_of_lt (le_log2_of_mem_dyadicExponents mem) top) k hE, one_mul]
     exact prod_eq_cubeWeight point R.capacity _
 
 

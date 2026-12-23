@@ -1243,6 +1243,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Records/Proofs/Selected/Plan.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Selected/Plan.lean) | The sparse plan of an admitted header | hand-written |
 | [`Piop/Integer/Records/Proofs/Selected/Suffix.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Selected/Suffix.lean) | The M suffix of the joint placement | hand-written |
 | [`Piop/Integer/Records/Proofs/SourceOrder.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/SourceOrder.lean) | Source order in the two admitted placements | hand-written |
+| [`Piop/Integer/Records/Proofs/Spans.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Spans.lean) | The aligned spans of a count | hand-written |
 | [`Piop/Integer/Records/Proofs/Sparse.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Sparse.lean) | Proofs of the sparse-member statements | hand-written |
 | [`Piop/Integer/Records/Proofs/Sparse/Bounds.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Sparse/Bounds.lean) | Coordinate degrees and terminal values of each sparse summand | hand-written |
 | [`Piop/Integer/Records/Proofs/Sparse/Claims.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Sparse/Claims.lean) | Auxiliary, sign-extension and decoder sums | hand-written |
