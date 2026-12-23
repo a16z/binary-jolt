@@ -42,18 +42,31 @@ pub struct RouterCyclesBatchSumchecks<F: JoltField> {
     pub branch: RouterCycleBranch<F>,
 }
 
-/// Appends a member's openings in canonical order, except those its relation
-/// aliases to another member's, whose canonical positions go to `$aliased`.
 macro_rules! append_member_openings {
-    ($out:expr, $aliased:expr, $field:ty, $relation:ident, $claims:expr) => {{
+    ($out:expr, $field:ty, $relation:ident, $claims:expr) => {{
         let aliases = $relation::<$field>::aliased_output_openings();
-        let openings = $claims.canonical_order().into_iter();
-        for (id, value) in openings.zip($claims.opening_values()) {
+        $out.extend(
+            $claims
+                .canonical_order()
+                .into_iter()
+                .zip($claims.opening_values())
+                .filter_map(|(id, value)| {
+                    (!aliases.iter().any(|(alias, _)| *alias == id)).then_some(value)
+                }),
+        );
+    }};
+}
+
+/// Pushes the canonical positions of the member openings that
+/// `append_member_openings` omits, counting every opening from `$position`.
+macro_rules! append_member_aliases {
+    ($aliased:expr, $position:expr, $field:ty, $relation:ident, $claims:expr) => {{
+        let aliases = $relation::<$field>::aliased_output_openings();
+        for id in $claims.canonical_order() {
             if aliases.iter().any(|(alias, _)| *alias == id) {
-                $aliased.push($out.len() + $aliased.len());
-            } else {
-                $out.push(value);
+                $aliased.push($position);
             }
+            $position += 1;
         }
     }};
 }
@@ -72,28 +85,29 @@ impl RouterCyclesBatchSumchecks<F128> {
 impl<F: JoltField> RouterCyclesBatchSumchecks<F> {
     pub fn opening_values(&self, claims: &RouterCyclesBatchOutputClaims<F>) -> Vec<F> {
         let mut out = Vec::new();
-        Self::append_routers(claims, &mut out, &mut Vec::new());
+        Self::append_routers(claims, &mut out);
         out
     }
 
     /// The canonical positions of the aliased openings that
-    /// [`Self::opening_values`] omits, in increasing order.
+    /// [`Self::opening_values`] omits, in increasing order. The verifier does
+    /// not call it, so the walk stays apart from [`Self::opening_values`].
     pub fn output_aliases(claims: &RouterCyclesBatchOutputClaims<F>) -> Vec<usize> {
-        let mut aliased = Vec::new();
-        Self::append_routers(claims, &mut Vec::new(), &mut aliased);
+        let (mut aliased, mut position) = (Vec::new(), 0usize);
+        append_member_aliases!(aliased, position, F, RouterCycleVariant, claims.variant);
+        append_member_aliases!(aliased, position, F, RouterCycleShift, claims.shift);
+        append_member_aliases!(aliased, position, F, RouterCycleMemory, claims.memory);
+        append_member_aliases!(aliased, position, F, RouterCycleCompare, claims.compare);
+        append_member_aliases!(aliased, position, F, RouterCycleBranch, claims.branch);
         aliased
     }
 
-    fn append_routers(
-        claims: &RouterCyclesBatchOutputClaims<F>,
-        out: &mut Vec<F>,
-        aliased: &mut Vec<usize>,
-    ) {
-        append_member_openings!(out, aliased, F, RouterCycleVariant, claims.variant);
-        append_member_openings!(out, aliased, F, RouterCycleShift, claims.shift);
-        append_member_openings!(out, aliased, F, RouterCycleMemory, claims.memory);
-        append_member_openings!(out, aliased, F, RouterCycleCompare, claims.compare);
-        append_member_openings!(out, aliased, F, RouterCycleBranch, claims.branch);
+    fn append_routers(claims: &RouterCyclesBatchOutputClaims<F>, out: &mut Vec<F>) {
+        append_member_openings!(out, F, RouterCycleVariant, claims.variant);
+        append_member_openings!(out, F, RouterCycleShift, claims.shift);
+        append_member_openings!(out, F, RouterCycleMemory, claims.memory);
+        append_member_openings!(out, F, RouterCycleCompare, claims.compare);
+        append_member_openings!(out, F, RouterCycleBranch, claims.branch);
     }
 
     pub fn output_claim_count(&self) -> usize {
