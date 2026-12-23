@@ -207,7 +207,11 @@ private theorem pointer_draw (b : BridgePlan) (sources : 0 < b.sourceCount)
   simp [draw, fieldDraw, pos, Event.nodes, Squeeze.nodes, Guard.priced, Field.price,
     (pointer_losses sources.ne' mirrors.ne').2]
 
-set_option maxHeartbeats 800000 in
+private theorem bridgeOf_sourceCount (w : RecordWindows) :
+    (bridgeOf w).sourceCount = w.sources := rfl
+
+private theorem bridgeOf_widths (w : RecordWindows) : (bridgeOf w).widths = w.widths := rfl
+
 /-- After the crossing weights there is exactly one more charged vector before
 memory, also for a reservation with no live records. -/
 private theorem cycle_tail (w : RecordWindows)
@@ -225,10 +229,12 @@ private theorem cycle_tail (w : RecordWindows)
   obtain ⟨_, p, b, _, _, _, _, _, _, hr, _, _, _, sources, mirrors⟩ :=
     CrossingRegistration.AdmittedShape.reserved i a pos
   have eq := Option.some.inj (hr.symm.trans occupied)
-  have src : 0 < (bridgeOf w).sourceCount :=
-    (congrArg (fun u : BridgePlan => 0 < u.sourceCount) eq).mp sources
-  have mir : 0 < mirrorDraws (bridgeOf w).widths :=
-    (congrArg (fun u : BridgePlan => 0 < mirrorDraws u.widths) eq).mp mirrors
+  have src : 0 < (bridgeOf w).sourceCount := by
+    rw [← eq, bridgeOf_sourceCount]
+    exact sources
+  have mir : 0 < mirrorDraws (bridgeOf w).widths := by
+    rw [← eq, bridgeOf_widths]
+    exact mirrors
   have products : r.products = [] := rfl
   have res : r.reserved = some (bridgeOf w) := occupied
   simp only [ReplayShape.cycleEvents, products, res, checkedCycleEvents, cycleBatchEvents,

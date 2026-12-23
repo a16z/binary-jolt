@@ -162,7 +162,6 @@ theorem suffix_vanishes (i : Spec.Epoch1.Instance s') (a : AdmittedShape.Auxilia
   exact MemorySuffix.suffix_at_reader m src y d i a fit frame admitted goal
     (MemorySuffix.read_test m src y d valid bases (separated y) goal recover) c access h
 
-set_option maxHeartbeats 1300000 in
 /-- **The slot callback tests a memory polynomial.** Fix the slot coordinates of the polynomial
 to the slot point of the callback input. The callback tests that the resulting polynomial in the
 cycle coordinates is zero. If it is not, the verifier accepts with at most the round errors of

@@ -48,7 +48,6 @@ variable {a : Admitted} {o : ConfiguredOracles a} {host : JoinHost a o}
     (m : MemoryClaims (geometry := portGeometry p.frame) src.native view
       ((Crossings.fromRouter y.after).sources src.records))
 
-set_option maxHeartbeats 1500000 in
 /-- The projected read, bytecode and canonical claims fix the base fields of the host opening.
 The canonical claims are a premise (`canonical`), besides the read and bytecode claims. The old
 RAM word is the true word minus the read correction times the protected residual. Both terms
@@ -238,7 +237,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1800000 in
 /-- The memory suffix confirms the opening corrected by the read coefficient. Take any cycle
 return and memory claims. Assume the routing and rank facts, the read point equation and the
 input claims before the coefficients. Assume also the added and canonical column claims, the
@@ -314,7 +312,6 @@ theorem corrected_post (c : PointerCertificateView b) (d : B.Data)
     rw [y.same] at joined
     exact joined
 
-set_option maxHeartbeats 1800000 in
 /-- **Mismatched keys are rejected up to the per-round error.** With mismatched keys the cycle
 batch is tested at the corrected opening. The memory suffix is the test of that opening.
 

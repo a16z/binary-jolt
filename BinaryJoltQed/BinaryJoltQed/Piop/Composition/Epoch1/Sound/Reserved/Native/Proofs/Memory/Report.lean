@@ -52,7 +52,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1600000 in
 /-- **The continuation after the sparse report tests a memory polynomial.** The continuation
 tests any `goal` that follows from the polynomial being zero. If `goal` fails, the verifier
 accepts with at most the round errors of the listed rounds.
@@ -102,7 +101,6 @@ theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken final (fun _ _ h => h))
 
-set_option maxHeartbeats 2400000 in
 /-- **The continuation after the sparse report tests the memory facts.** The tested assertion
 is an implication. If the original cells of the datum equal those of the sheets, then
 `MemoryHolds` holds. If this implication fails, the verifier accepts with at most the round

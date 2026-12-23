@@ -76,7 +76,6 @@ private theorem stopped :
   refine ⟨Router.Slots.Checked.rejected fun tr accepted => ?_⟩
   exact Bool.false_ne_true (accepted.1 _ List.mem_cons_self)
 
-set_option maxHeartbeats 1200000 in
 /-- Project the oracle equality before unfolding the closing reply and its
 dependent history. -/
 private theorem grouped_data (u : Decoded p f)
@@ -88,7 +87,6 @@ private theorem grouped_data (u : Decoded p f)
   have facts := u.slot_eval d tr.1 tr.2
   exact project _ _ _ _ facts.1 facts.2.1
 
-set_option maxHeartbeats 800000 in
 /-- The closing reply samples the gather coefficients together with the lane pair.
 The retained five-vector identifies the selection consumed by the callback. -/
 private theorem message (c : Closing p) (h : History p.frame f)

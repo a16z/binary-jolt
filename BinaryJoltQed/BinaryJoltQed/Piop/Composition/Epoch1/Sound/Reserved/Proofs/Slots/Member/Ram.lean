@@ -328,7 +328,6 @@ theorem routed (d : B.Data)
     obtain ⟨_, _, rfl⟩ := sample c mem
     rfl
 
-set_option maxHeartbeats 1300000 in
 /-- The reported port equals the honest port fields. The premises give the routing of every
 crossing through the placed RAM sources and the statement and scale of the cycle output. They
 also give the ranks, one-hot digits and folded reads. The proof applies the memory projection to

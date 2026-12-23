@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Separation
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.BadCycle
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
@@ -19,7 +20,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberLoad
 open Interactive Protocol Verifier Verifier.Transcript Router.Cycles Reduce.Ports
 open Reduce.Cycles (TableView)
 open Integer.Bridge (JoinHost)
-open Memory.Read.Epoch1 (readTable_toPortPlan readShare)
+open Memory.Read.Epoch1 (readShare)
 open Memory.Read (PortReadsDisjoint readFieldTable)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
 open private key_space from
@@ -67,7 +68,6 @@ private theorem choose_rank {phase : Option LinkPhase} {g : PortGeometry}
     simp [draws, Straddle.rankPoint, show start + 2 + i.val ≠ start by omega,
       show start + 2 + i.val ≠ start + 1 by omega]
 
-set_option maxHeartbeats 900000 in
 /-- The sampled link equations at all draws identify the fetched code at
 one named cycle, regardless of any other ranks pointing there. -/
 private theorem code (stmt : host.Statement) (d : o.bundle.Data)
@@ -144,7 +144,6 @@ private theorem clear (n : Memory.Bytecode.NativeConfiguration a) (bits : BitTab
   rw [store, off]
   rfl
 
-set_option maxHeartbeats 1600000 in
 /-- Every committed load read lives at a cycle with zero native store factor. -/
 private theorem load_support (stmt : host.Statement) (d : o.bundle.Data)
     (all : ∀ z, src.KeyMatching stmt d z)
@@ -167,7 +166,6 @@ private theorem load_support (stmt : host.Statement) (d : o.bundle.Data)
   exact mul_eq_zero_of_left (clear src.native (src.trace d) j (hot j)
     (Straddle.Family.load.pair flag) (List.get_mem _ _) (atRow.trans same)) _
 
-set_option maxHeartbeats 1200000 in
 /-- **Matching keys separate the RAM reads from the writes.** In a read-only reservation every
 nonempty accessor reads the load family. On each cycle, the read share times the native write
 factor is zero. A key match at each rank gives this on cycles with a nonzero load share.
@@ -183,7 +181,7 @@ theorem disjoint (stmt : host.Statement) (d : o.bundle.Data)
   let g := portGeometry p.frame
   let s := (Crossings.fromRouter y.after).sources src.records
   intro draws accessor k bit j
-  rw [readTable_toPortPlan (Epoch1.readPlan g), mul_assoc]
+  rw [ReservedNative.MemorySeparation.readHooks_readTable g src.native s, mul_assoc]
   let f := readerFamily g accessor
   have mem : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
   have load : f = .load := by
@@ -191,13 +189,9 @@ theorem disjoint (stmt : host.Statement) (d : o.bundle.Data)
     cases h : f with
     | load => rfl
     | store => simp [h, g, portGeometry, store] at on
-  change Memory.Read.Epoch1.memoryFold (Epoch1.readPlan g) draws.2 *
-    (readShare (src.records f d) (s.reads f d).memoryWeight k.val j.val *
-      (Tables.store a.widths (readFieldTable (src.trace d)) src.native.pub j *
-        Tables.incTable (readFieldTable (src.trace d)) bit j)) = 0
+  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (src.records f d)
+    (s.reads f d).memoryWeight k.val j.val _ ?_)
   rw [load] at mem ⊢
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (src.records .load d)
-    (s.reads .load d).memoryWeight k.val j.val _ ?_)
   exact load_support src stmt d all hot mem j bit
 
 open Interaction OracleComp Integer.Records.DrawProof Ledger Ledger.Epoch1

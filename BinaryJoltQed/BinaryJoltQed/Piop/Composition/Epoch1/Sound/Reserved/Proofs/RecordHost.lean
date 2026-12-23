@@ -235,7 +235,6 @@ private theorem port_price (g : Geometry) (a : Admitted) (m : MemberShape) :
   exact combined
 
 include immediate terminal in
-set_option maxHeartbeats 1000000 in
 /-- The late draw checks the port relations with the native and M targets held fixed.
 The returned host point authenticates all three parts of the joint output. -/
 private theorem checked_ports (coeff : s.AddressCoefficients) (d : o.bundle.Data) :
@@ -331,7 +330,6 @@ private theorem checked_ports (coeff : s.AddressCoefficients) (d : o.bundle.Data
     exact Option.isNone_iff_eq_none.mp (of_decide_eq_true passed)
 
 include immediate terminal in
-set_option maxHeartbeats 1000000 in
 /-- The record target is fixed at the address coefficient draw. A false target
 remains false for every coefficient and the host then checks it at its own degree. -/
 theorem record_bytecode_checked (d : o.bundle.Data) :

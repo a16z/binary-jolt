@@ -120,7 +120,6 @@ private theorem checked_cycle_failure
   rintro result _ ⟨y, rfl, claims, allLate⟩
   exact van y claims allLate
 
-set_option maxHeartbeats 1000000 in
 /-- Invalid cycle pointers give a false initial assertion. The cycle batch and the crossing
 weights accept with late equations that hold (`LateFor`) with probability at most the round
 error. The successful checks and the late equations together incur this error. The remaining
@@ -165,7 +164,6 @@ open private IntegerHost.finishMoves IntegerHost.integer_finish from
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
 
-set_option maxHeartbeats 1600000 in
 /-- The record preparation and the two memory batches pass along the
 late equations extracted at the bytecode root. -/
 theorem late_suffix (c : PointerCertificateView v)

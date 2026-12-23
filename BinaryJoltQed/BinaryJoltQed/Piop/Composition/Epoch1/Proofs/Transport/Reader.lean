@@ -45,8 +45,6 @@ private theorem align_congr {B : OracleBundle} {s t : OracleProtocolSpec} (e : s
   subst t
   exact same d tr
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 private theorem sparse_eq {input : FrontPacking} {valid : input.ReaderValid}
     {arithmetic : input.Arithmetic}
     (host : input.Host valid arithmetic (SparseReport.selected input valid arithmetic).queries)
@@ -76,8 +74,6 @@ private theorem sparse_eq {input : FrontPacking} {valid : input.ReaderValid}
   exact CoveredCycles.afterCoverage_eval_pointers r.layout fit cov r.certificate r.access seed
     (π, ρ) (π', σ) data tail
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem eval_eq {s : Shape} (π : ℕ → ℕ) (ρ : Route) (i : Instance s)
     (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
     (run π ρ i).eval d tr = (defaultRun i).eval d tr := by

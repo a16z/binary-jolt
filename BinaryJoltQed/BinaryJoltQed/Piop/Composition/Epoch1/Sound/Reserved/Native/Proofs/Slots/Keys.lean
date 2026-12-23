@@ -63,7 +63,6 @@ variable {s' : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s') (a : Auxiliary)
       restrictSlots poly x = 0)
 
 include frame admitted occupied one value in
-set_option maxHeartbeats 2400000 in
 /-- **The slot callback tests a key polynomial.** The callback tests that the polynomial,
 restricted to the slot point of its input, is zero. If it is not, the verifier accepts with at
 most the round errors of the listed rounds.
@@ -144,7 +143,6 @@ theorem key_callback (cov : Coverage v) (xs : Selections p.frame)
     d xs out agree hot parity live valid digits keys y.2.1
 
 include frame admitted occupied deg one value in
-set_option maxHeartbeats 2400000 in
 /-- **The slot exchange after coverage tests a key polynomial.** The tested assertion is that
 the polynomial is zero. If it is not, the verifier accepts with at most the round errors of the
 listed rounds. The polynomial has degree at most two in each slot variable (`deg`). One-hot
@@ -187,7 +185,6 @@ theorem keys_after_coverage (cov : Coverage v) (selected : ℕ → ℕ)
       occupied poly one value cov xs out agree hot parity (fun _ _ _ => rfl))
 
 include frame admitted occupied deg one value in
-set_option maxHeartbeats 1300000 in
 /-- **Coverage and the rest of the wire test a key polynomial.** The tested assertion is that
 the polynomial is zero. If it is not, the verifier accepts with at most the round errors of the
 listed rounds. The premises are those of `keys_after_coverage`. The polynomial has degree at
@@ -236,7 +233,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1600000 in
 /-- **The continuation after the sparse report tests a key polynomial.** The continuation tests
 any `goal` that follows from the polynomial being zero. If `goal` fails, the verifier accepts
 with at most the round errors of the listed rounds. The polynomial has degree at most two in
@@ -284,7 +280,6 @@ theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken (fun h => final h.2) (fun _ _ h => h))
 
-set_option maxHeartbeats 2400000 in
 /-- **The continuation after the sparse report tests the key links of the sheets.** The tested
 assertion is an implication. If the original cells of the datum equal those of the sheets, then
 the key links of the sheets hold. If this implication fails, the verifier accepts with at most

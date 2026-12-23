@@ -60,7 +60,6 @@ theorem front_nodes_cut (q : OracleProtocolSpec) :
   rw [FrontCount.front_charged_length k a]
   exact Prefix.cut_at_spelled_phase names q
 
-set_option maxHeartbeats 1200000 in
 /-- Registration uses the layout of the public plan even when every reported
 endpoint is false. Binding these values changes neither of the two tests. -/
 private theorem reported (d : (reader).bundle.Data) (split : (stage).Split)
@@ -94,7 +93,6 @@ private theorem reported (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken (fun h => h.1) (fun _ _ ok => ok))
 
-set_option maxHeartbeats 1200000 in
 /-- **A test after the sparse report passes through the selected prefix.** Let every
 continuation after the report test a property of its datum. Let the property on a datum with the
 original cells of the sheets give the state. Then the selected run tests the state. The
@@ -141,10 +139,9 @@ private theorem membership_of_registered {B : OracleBundle} {view : BridgeView B
     BridgeView.pointerIndicator, BridgeView.nativeSource, Registration.recordCode] at member ⊢
   exact member
 
-set_option maxHeartbeats 1200000 in
 /-- Transport class membership through the selected prefix. The suffix after the report
 proves it on the reported data, together with the pointer and parity tests. -/
-private theorem membership_selected (w : s.Sheets) (chunks : Obligations.ChunksHold i w)
+private theorem membership_selected (w : s.Sheets) (_chunks : Obligations.ChunksHold i w)
     (state : Prop)
     (read : ∀ d, (reader).queries.original.f d = k.read w →
       k.host.bridge.pointer.OneHot k.host.bridge.live d → ParityCoverage k.host.bridge d →

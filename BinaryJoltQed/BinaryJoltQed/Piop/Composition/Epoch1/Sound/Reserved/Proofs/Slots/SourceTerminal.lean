@@ -33,7 +33,6 @@ open private extend_constant from
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
     (front : IntegerLayout p) (fit : BridgeShape p)
 
-set_option maxHeartbeats 1300000 in
 /-- Router terminal agreement extends to the checked cycle batch with the providers. The
 premise `routers` is the terminal agreement of the router batch. The conclusion is terminal
 agreement of the checked batch of the integer source. Each part of a successful split belongs

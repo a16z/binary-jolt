@@ -47,7 +47,6 @@ open private load_return load_resume fixed_scale corrected_post from
 
 section Sheets
 
-set_option maxHeartbeats 1000000 in
 /-- Transfer the key sums to the admitted time dimension. The two cycle
 functions need agree only on the summation range. -/
 private theorem placed_keys
@@ -66,7 +65,6 @@ private theorem placed_keys
   dsimp only at eq ⊢
   rw [eq]
 
-set_option maxHeartbeats 1600000 in
 /-- With no writer the load history is the whole closing exchange. The
 key link rules out a native store at each virtual read. -/
 private theorem load_values (load : i.frame.ranks .load ≠ 0) (store : i.frame.ranks .store = 0)
@@ -130,6 +128,7 @@ open private CrossingRegistration.checked_step from
 open private CrossingRegistration.cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
+-- TODO(budget): not reworked; the cost is in the memory branch after `checked_step`
 set_option maxHeartbeats 2200000 in
 /-- The load-only cycle return first tests the key links with the corrected
 memory member. Neither read separation nor slot fold truth is assumed. -/
@@ -206,7 +205,6 @@ private theorem load_match (chunks : ChunksHold i D.2)
     rw [← point]
     exact sheet_keys off i D chunks xs stmt matching
 
-set_option maxHeartbeats 1500000 in
 /-- A failed sheet identity at any bit point gives a fixed nonzero
 polynomial. Every successful load callback must make its restriction zero. -/
 private theorem load_keys (load : i.frame.ranks .load ≠ 0) (store : i.frame.ranks .store = 0)

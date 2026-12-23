@@ -47,7 +47,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
       occupiedFamilies (portGeometry p.frame) ≠ [] → MemoryRead.Separated src y d)
 
 include frame admitted occupied deg value separated in
-set_option maxHeartbeats 1300000 in
 /-- **The slot exchange after coverage tests a memory polynomial.** The tested assertion is
 a polynomial identity: the polynomial is zero. It is not a value at one point. If it is nonzero, the
 verifier accepts with at most the round errors of the fixed pointer tests.
@@ -83,7 +82,6 @@ theorem memory_after_coverage (cov : Coverage v) :
       out occupied poly deg value separated)
 
 include frame admitted occupied deg value separated in
-set_option maxHeartbeats 1300000 in
 /-- **Coverage and the rest of the wire test a memory polynomial.** The tested assertion is
 that the polynomial is the zero polynomial. If it is nonzero, the verifier accepts with at most
 the round errors of `coverage_preserves_fixed_tests`.

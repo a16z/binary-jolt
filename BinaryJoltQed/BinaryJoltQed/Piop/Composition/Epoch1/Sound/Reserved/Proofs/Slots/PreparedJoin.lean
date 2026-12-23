@@ -56,7 +56,6 @@ theorem take_record {n : ℕ} (xs ys : List F128) (len : xs.length = ys.length)
   rw [List.getElem_take, List.getElem_take]
   exact same
 
-set_option maxHeartbeats 800000 in
 /-- On the pointer route selected by the data, preparation recovers exactly the part
 of the joined output before the crossing provider. The two crossing sums are separate. -/
 theorem prepared_join (m : MJoin v) (s : IntegerSource m p)

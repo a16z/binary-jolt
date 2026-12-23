@@ -242,7 +242,6 @@ private theorem memory_wide_at (input : Input b.admitted) (r : Fin b.admitted.lo
   rw [Native.enabled_word b.admitted (slice x 0 6) r inc load]
   rfl
 
-set_option maxHeartbeats 1200000 in
 /-- After separating out the equality factor the remaining product is the
 selected router term, with the memory width fixed by the public program. -/
 private theorem lane_product (input : Input b.admitted) (point : Fin b.admitted.logT → F128)

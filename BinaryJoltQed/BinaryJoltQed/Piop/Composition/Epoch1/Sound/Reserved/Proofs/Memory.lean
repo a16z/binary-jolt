@@ -115,7 +115,6 @@ private theorem bytecode_data (r : HostedClaim B) (d : B.Data)
         (bytecodeOccupancy p.frame) (s.checked.bytecode y claims) tr.1) d body
   · exact congrArg (fun result => result.2.1.1.points) run
 
-set_option maxHeartbeats 1000000 in
 /-- Discharge preparation at the actual host return. The fixed part of the result keeps
 the address and crossing equations needed at the preceding memory and cycle batches. -/
 theorem bytecode_preparation_checked {c : PointerCertificateView v}
@@ -202,7 +201,6 @@ open private BadCycle.carry from BinaryJoltQed.Piop.Composition.Proofs.Reduction
 open Ledger
 open PathBudget (atNode)
 
-set_option maxHeartbeats 1200000 in
 /-- **The two memory batches pass facts on to the rest of the suffix.** The RAM read batch
 turns `before` into `after r` at its output `r`. The fact `after r` and the data
 hold through the value batch. The two batches have separate windows of draws.
@@ -425,7 +423,6 @@ theorem memory_suffix_split (c : PointerCertificateView v) (front : IntegerLayou
   rintro ⟨contribution, draws, ⟨⟩⟩ result _
   exact memory result.2.1.2
 
-set_option maxHeartbeats 1600000 in
 /-- At the returned cycle point, the suffix checks the pointer certificate and the
 multilinear parity equation together. The schedule of the suffix can be transported
 independently of the actual cycle messages. -/

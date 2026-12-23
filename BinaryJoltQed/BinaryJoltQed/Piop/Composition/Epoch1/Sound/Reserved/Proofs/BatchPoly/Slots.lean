@@ -87,7 +87,6 @@ variable {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (n : Memory.Bytecode.NativeConfiguration a) (d : B.Data) (cost : Errors q)
     (stop : Script B .empty Unit OracleProtocolSpec.done)
 
-set_option maxHeartbeats 1600000 in
 /-- **The grouped slot exchange restricts a slot polynomial.** Let the callback test the
 restriction of the polynomial at the slot point of its input. Then the exchange tests that the
 polynomial is zero. The price is that of `SlotCarry.fixed_through_exchange`.

@@ -41,7 +41,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1800000 in
 /-- The checked cycle batch followed by the suffix tests virtual output validity and `prior`.
 The suffix premise covers every accepting cycle transcript with the expected statement, scale
 and split. On each, the suffix must test the retained claims (`LivePost`), the port equality

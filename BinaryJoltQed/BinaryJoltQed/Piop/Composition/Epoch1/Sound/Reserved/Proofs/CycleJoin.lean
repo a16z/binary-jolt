@@ -183,7 +183,6 @@ private theorem join_step (m : MJoin v) (source : IntegerSource m p)
   exact (last _ _).weaken (fun h => ⟨h.1, same ▸ h.2⟩) (fun _ _ ok => ok)
 
 include frame admitted in
-set_option maxHeartbeats 1300000 in
 /-- The callback receives the actual indexed output of the grouped slot reader.
 Its initial assertion no longer depends on any sampled cycle coordinate. -/
 theorem slot_callback_checked (pointer : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ)

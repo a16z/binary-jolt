@@ -95,7 +95,6 @@ private theorem replace_ram (pointer : ℕ → ℕ) (cov : Coverage b)
   · rfl
 
 include front fit in
-set_option maxHeartbeats 900000 in
 /-- Changing the RAM read to include the effects of the placed stores
 leaves every registered M term unchanged. The statement allows any replacement RAM read `ram`,
 including a corrected opening. -/

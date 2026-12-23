@@ -125,7 +125,6 @@ private theorem project_core (source : CycleSource host p)
     exact ⟨dropPorts ((host.portBatch_inputLanguage_iff linked data).mp
       (dropKeys host.portBatch members)), fun present => (absent present).elim⟩
 
-set_option maxHeartbeats 1000000 in
 /-- The physical weight equations imply the output claims of the core
 before the betas are drawn. Only their combination is carried onward. -/
 private theorem tested (source : CycleSource host p) (stmt : host.Statement)

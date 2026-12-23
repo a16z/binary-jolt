@@ -43,8 +43,6 @@ namespace CoveredCycles
 
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 private theorem memory_inputs (front : IntegerLayout p) (fit : BridgeShape p)
     (cov : Coverage b) (xs : Selections p.frame) (ρ : Family → ℕ → ℕ) (π π' : ℕ → ℕ) :
     let m := joined front fit π ρ cov xs
@@ -97,8 +95,6 @@ private theorem memory_inputs (front : IntegerLayout p) (fit : BridgeShape p)
 
 -- Keep the sources abstract while splitting the four batches. In particular,
 -- a reported contribution need not pass the advice coverage check.
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 3200000 in
 private theorem suffix (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSource n p)
     (front : IntegerLayout p) (access : FrontAccess front) (certificate : PointerCertificateView b)
     (y : CycleResult m.toJoinHost i.checked.links p)
@@ -151,8 +147,6 @@ private theorem suffix (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSourc
     prepared' hz mem mem' x x' checks checks' (fun c => (inputs c).1) joint
   exact aligned_finish finish.2.2.2.2.2.2.2.2.2.2.2.2
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2400000 in
 private theorem change_pointer (front : IntegerLayout p) (fit : BridgeShape p)
     (certificate : PointerCertificateView b) (access : FrontAccess front)
     (cov : Coverage b) (xs : Selections p.frame) (ρ : Family → ℕ → ℕ)

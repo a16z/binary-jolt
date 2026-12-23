@@ -212,7 +212,6 @@ private theorem key_point (m : MJoin v) (s : CycleSource m.toJoinHost p) :
   unfold keyBatch
   split <;> exact fun _ => rfl
 
-set_option maxHeartbeats 1000000 in
 /-- Apply the nonzero identity test to the reader's key batch. The polynomial is fixed
 before the link coefficients and all cycle coordinates are drawn. -/
 private theorem batch_identities (m : MJoin v) (s : CycleSource m.toJoinHost p)
@@ -240,7 +239,6 @@ private theorem batch_identities (m : MJoin v) (s : CycleSource m.toJoinHost p)
   rw [← same]
   exact ha.2
 
-set_option maxHeartbeats 1000000 in
 /-- The crossing draw retains the residuals at the same point and on the same data.
 The continuation can therefore discharge them using shared record preparation. -/
 theorem cycle_residuals_checked (m : MJoin v) (s : CycleSource m.toJoinHost p)
@@ -521,7 +519,6 @@ private theorem closing (sh : BatchShape a) (opening : LastOpening view)
       (a := (claim, out)) (d := d) (post := fun _ _ => True)
       sound (fun h => ⟨h.1, agree, h.2⟩) (fun _ _ => Set.mem_univ _)
 
-set_option maxHeartbeats 800000 in
 /-- The joint reduction authenticates all native claims, both added columns and every
 family tensor on the supplied commitment. The opening budget starts after the cycle rounds. -/
 private theorem reduction_checked (i : ConfiguredInput view sh) (d : B.Data)
@@ -590,7 +587,6 @@ variable (m : MJoin v) (s : IntegerSource m p)
       (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records))
 
 open Memory in
-set_option maxHeartbeats 800000 in
 /-- Recover the configured address from the five folds and the bytecode subset of
 the canonical mirror checks on the same sheets as the M record. -/
 private theorem address_checked (address : Bytecode.ConfiguredOutput v.admitted v.bytecode
@@ -634,7 +630,6 @@ private theorem address_checked (address : Bytecode.ConfiguredOutput v.admitted 
     rw [points]
     exact residual
 
-set_option maxHeartbeats 1000000 in
 /-- On the reserved wire at least the padding read is present. The family opening is
 thus deferred exactly when the committed table grows. Project the integer claims and
 the port packet separately, retaining the canonical claims for the earlier batches. -/

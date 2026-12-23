@@ -38,10 +38,23 @@ open private CrossingRegistration.reservation_enabled CrossingRegistration.base_
   CrossingRegistration.native_gate CrossingRegistration.share_separated from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 
+/-- The epoch-1 read share of an accessor is the protection fold times the record share of its
+family. -/
+theorem readHooks_readTable {a : Admitted} {B : OracleBundle} (g : Reduce.Ports.PortGeometry)
+    (native : Memory.Bytecode.NativeConfiguration a) (sources : MemorySources B)
+    (draws : Memory.Read.PortDraws (readConfig native).logKRam (readPlan g).toPortPlan)
+    (accessor : Fin (Memory.Read.accessorCount (readPlan g).toPortPlan)) (data : B.Data)
+    (k : Fin (2 ^ (readConfig native).logKRam)) (j : Fin (2 ^ (readConfig native).logT)) :
+    (readHooks (geometry := g) native sources).readTable draws accessor data k j =
+      Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
+        readShare (sources.records (readerFamily g accessor) data)
+          (sources.reads (readerFamily g accessor) data).memoryWeight k.val j.val := by
+  rw [readTable_toPortPlan]
+  rfl
+
 variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle} {p : Placement v}
     {host : JoinHost a o}
 
-set_option maxHeartbeats 600000 in
 /-- **The read hooks of a cycle source miss every gated store increment.** The conclusion is
 `PortReadsDisjoint`. For all draws, each read weight times the native store increment is zero.
 
@@ -77,7 +90,7 @@ theorem reads_disjoint_of_keys (src : CycleSource host p)
   let g := portGeometry p.frame
   let s := (Crossings.fromRouter y.after).sources src.records
   intro draws accessor k bit j
-  rw [readTable_toPortPlan (readPlan g), mul_assoc]
+  rw [readHooks_readTable g src.native s, mul_assoc]
   let f := readerFamily g accessor
   let t := (src.tables d f).table
   have mem : f ∈ occupiedFamilies g := reader_mem g accessor
@@ -85,10 +98,6 @@ theorem reads_disjoint_of_keys (src : CycleSource host p)
     refine ⟨?_, Router.Slots.Routing.no_expansion _ scope⟩
     rw [src.configuration]
     exact CrossingRegistration.reservation_enabled p.frame f mem
-  change Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (readShare (src.records f d) (s.reads f d).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (readFieldTable (src.trace d)) src.native.pub j *
-      Protocol.Tables.incTable (readFieldTable (src.trace d)) bit j)) = 0
   refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (src.records f d)
     (s.reads f d).memoryWeight k.val j.val _ ?_)
   intro r hr time
@@ -123,7 +132,6 @@ open Constraints.Run.Epoch1 (LaneRowsHold)
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 
-set_option maxHeartbeats 600000 in
 /-- **The chunk, lane and key facts separate the read hooks.** Take a trace and tables equal to
 those of a cycle source. Its configuration is in scope and lists the program. Assume its chunks
 are one-hot, its lane rows hold and its tables carry the key links. Then the read hooks miss

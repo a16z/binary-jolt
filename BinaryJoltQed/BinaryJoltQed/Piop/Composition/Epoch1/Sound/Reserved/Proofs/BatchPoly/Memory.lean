@@ -53,7 +53,6 @@ abbrev readPoints (r : Memory.Read.ConfiguredOutput (readConfig v.bytecode)
   let n := Memory.Read.ConfiguredOutput.native (Epoch1.readPlan (portGeometry p.frame)).toPortPlan r
   List.ofFn (Fin.append n.aRam n.r₄)
 
-set_option maxHeartbeats 1000000 in
 /-- **Bytecode and the final opening test the router facts.** The configured bytecode identity
 holds at the actual host return. It gives the halt check, the entry residual and the bytecode
 mirrors.
@@ -95,7 +94,6 @@ theorem bytecode_router_facts {c : PointerCertificateView v}
     Configured.BaseResiduals.bytecode (x := s.checked.bytecode y claims)
       (b := s.checked.trace d) before.1⟩
 
-set_option maxHeartbeats 1200000 in
 /-- **The memory batches carry the router facts to the read point.** The read rounds restrict
 the mirrors to the read point. They start from the empty coordinate list. The halt and entry facts
 are fixed, and the value batch keeps all three.
@@ -138,7 +136,6 @@ theorem memory_batches_router_facts {q wire : OracleProtocolSpec}
     next runs h rs vs ns rdraws vdraws rprice
     (first.weaken (fun facts => ⟨facts.1, facts.2⟩) (fun _ _ h => h)) later
 
-set_option maxHeartbeats 1600000 in
 /-- **The suffix after the cycle batch tests the router facts.** Record preparation keeps the
 facts. The memory batches carry them to the read point, where bytecode and the final opening
 test them.

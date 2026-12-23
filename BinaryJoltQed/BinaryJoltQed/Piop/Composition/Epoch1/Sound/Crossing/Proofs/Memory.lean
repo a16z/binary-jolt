@@ -59,7 +59,6 @@ variable [Choreo.HasUniformChallenges w] (cost : Errors w)
     (later : ∀ xs v, Checked (next xs v) d (restrictSlots q v.claims.slotPoint = 0)
       (fun _ _ => True) cost)
 
-set_option maxHeartbeats 1200000 in
 include deg aux same later in
 /-- A decoded closing response binds the slot result to its own selected cycle host. -/
 private theorem closing (c : Commitment.Closing p) (h : History p.frame f) :
@@ -118,7 +117,6 @@ private theorem slot_cast (gs : List (RoutedGather B)) (active : gs ≠ [])
   | nil => exact (active rfl).elim
   | cons => rfl
 
-set_option maxHeartbeats 1600000 in
 include deg aux same in
 /-- Route the restriction through whichever family closes the exchange. -/
 private theorem exchange (c : Commitment.Closing p)
@@ -413,7 +411,6 @@ private theorem record_writes {B : OracleBundle} (n : Bytecode.NativeConfigurati
       (readHooks (geometry := g) n (⟨src.records, fun _ => (0, 0)⟩ : MemorySources B)).writeTable := by
   simp only [readHooks, Read.Epoch1.recordHooks, Read.Epoch1.hooks]
 
-set_option maxHeartbeats 1800000 in
 /-- The carried residuals read only the write table of the hooks. The endpoint
 weights may therefore be fixed before any family supplies a response. -/
 private theorem at_point
@@ -473,7 +470,6 @@ variable (seed : Selections i.frame)
       ∀ x z, AtPoint (reader i).program hooks ((ResumeCycles.oracles i).trace d.2) d.2
         (x ∘ bitSlot) z → eval (Sum.elim x z) q = 0)
 
-set_option maxHeartbeats 1800000 in
 include capacity chunks lanes slots deg value in
 /-- A bad cycle pointer or a failed base test gives a rejection on the same
 schedule. Otherwise the read carries the evaluation at the two router points. -/
@@ -525,7 +521,6 @@ private theorem resume (xs : Selections i.frame)
   have checked := at_point p y d.2 occ (support.2 y) valid bases (MemoryCarry.follows p y)
   exact Checked.weaken checked (value bases _ _) (fun _ _ ok => ok)
 
-set_option maxHeartbeats 1400000 in
 include capacity chunks lanes slots deg value in
 /-- The chosen polynomial is fixed on the original sheets throughout the exchange. -/
 private theorem polynomial : LocalChecked off aux i d (q = 0) := by
@@ -548,7 +543,6 @@ private theorem polynomial : LocalChecked off aux i d (q = 0) := by
 
 end Polynomial
 
-set_option maxHeartbeats 1600000 in
 include capacity in
 /-- All reserved shapes use the same support argument. The base bound comes
 from the masked carry equation before the protection residual is separated. -/

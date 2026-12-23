@@ -116,7 +116,6 @@ theorem coverage_nodes_cut :
   rw [cut, List.drop_left, List.append_assoc before, List.drop_left, split, List.append_assoc]
 
 include frame admitted occupied in
-set_option maxHeartbeats 1300000 in
 /-- For every coverage output, the slot exchange carries the same two assertions
 to the cycle test on the original committed sheets. -/
 private theorem after_coverage_checked (cov : Coverage v) :
@@ -143,7 +142,6 @@ private theorem after_coverage_checked (cov : Coverage v) :
       seed d xs out occupied)
 
 include frame admitted occupied in
-set_option maxHeartbeats 1300000 in
 /-- On the report's actual wire the coverage protocol preserves the datum. The fixed pointer and
 parity assertions therefore pass through both draws. -/
 theorem coverage_preserves_fixed_tests [u : Choreo.HasUniformChallenges (ReboundCoverage.actualSpec front)] :

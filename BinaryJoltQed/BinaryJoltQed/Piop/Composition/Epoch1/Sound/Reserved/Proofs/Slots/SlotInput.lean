@@ -52,7 +52,6 @@ private abbrev dataRoute (p : Placement (committedTable v)) (d : B.Data) :
   fun f j => ((Placed.table p d f).row j).cycle
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- The slot callback on the data route. -/
 private theorem callback_checked (cov : Coverage v) (selected : ℕ → ℕ)
     (agree : PointersAgree v d selected) (hot : v.pointer.OneHot v.live d)
@@ -70,7 +69,6 @@ private theorem callback_checked (cov : Coverage v) (selected : ℕ → ℕ)
     cov c access seed d xs pack y prior agree hot parity (fun _ _ _ => rfl) store occupied
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- For every coverage output the suffix tests the slot input and the M residual. It tests them
 at the pointer selected by the data, whatever pointer and route the verifier uses. -/
 theorem slot_input_checked (cov : Coverage v) (selected : ℕ → ℕ)

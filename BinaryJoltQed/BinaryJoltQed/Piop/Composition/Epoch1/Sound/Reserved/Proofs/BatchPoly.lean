@@ -66,7 +66,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
       eval (Sum.elim x t) poly = 0)
 
 include frame admitted occupied deg vanish in
-set_option maxHeartbeats 1300000 in
 /-- **The slot exchange after coverage tests the polynomial.** Every coverage output runs the
 grouped exchange. The exchange restricts the polynomial at the slot point of the callback input.
 The callback makes that restriction vanish. The price is that of the fixed pointer tests.
@@ -95,7 +94,6 @@ theorem poly_after_coverage (cov : Coverage v) :
       seed d xs out occupied poly deg vanish)
 
 include frame admitted occupied deg vanish in
-set_option maxHeartbeats 1300000 in
 /-- **Coverage and the rest of the wire test the polynomial.** The coverage draws keep the
 datum. The polynomial is therefore the same for every coverage output. The price is that of
 `coverage_preserves_fixed_tests`.
@@ -138,7 +136,6 @@ local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1200000 in
 /-- **The continuation after the sparse report tests the batch facts.** Rebinding changes the
 endpoint values but not the trace sheet. By `chunk_entry_polynomial`, a zero polynomial on that
 sheet gives the facts. The sampled conditions give a zero evaluation of the polynomial. -/

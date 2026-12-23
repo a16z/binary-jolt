@@ -140,7 +140,6 @@ private theorem fits : ∀ g ∈ CoveredCycles.gathers front pointer route cov x
     rw [← dim, Option.mem_def.mp (Option.mem_toList.mp st)]
     simp
 
-set_option maxHeartbeats 1600000 in
 /-- A successful split connects the cycle certificate to the prefix on the
 same datum. The initial assertion is virtual output validity: `(v, d)` lies in the virtual
 output language. The output test asks the suffix to establish `LivePost` and the port equality.

@@ -55,7 +55,6 @@ private def memory : CycleMember b.admitted B where
   degreeOf_le fixed d := cycleProduct_degreeOf_le fixed (columns p z x d)
   partialEvalFirst_poly fixed d := partialEvalFirst_cycleProduct fixed (columns p z x d)
 
-set_option maxHeartbeats 900000 in
 /-- Distribute the fixed coefficient through interpolation of the source factor. -/
 private theorem memory_eval (r : Fin b.logT → F128) (d : B.Data) :
     Protocol.eq x.outerCyclePoint r * Configured.routerTerm b.bytecode.configuration.zicclsm
@@ -117,7 +116,6 @@ private def batch : NativeBatch b.admitted (cycleOracles b)
     outputCyclePoint := fun out => out.2.1
     outputLinks := fun out => out.1.links }
 
-set_option maxHeartbeats 900000 in
 /-- The four other members do not read the changed cell. -/
 private theorem terminal : (batch p z gs).toMemberBatch.TerminalAgrees := by
   intro linked r opening d reported (i : Fin 5)
@@ -159,7 +157,6 @@ def source (z : F128) : CycleSource (revised front fit pointer route cov xs z) p
   let orig := CoveredCycles.integer front fit pointer route cov xs
   ⟨orig.contract, b.bytecode, orig.configuration, orig.families, orig.layout⟩
 
-set_option maxHeartbeats 1600000 in
 /-- The checked cycle batch of the corrected host agrees with its terminal check. The providers
 ignore the changed RAM word: neither M nor the crossing scalar uses the old memory word. -/
 theorem revised_terminal (z : F128) :

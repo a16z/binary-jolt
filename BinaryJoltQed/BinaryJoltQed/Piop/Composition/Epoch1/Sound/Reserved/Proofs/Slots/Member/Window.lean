@@ -43,7 +43,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
     (frame : p.frame = i.frame) (admitted : v.admitted = (reader i).admitted)
 
 include frame admitted fit in
-set_option maxHeartbeats 1200000 in
 /-- Transfer the read and value prices separately. The other suffix rows
 depend only on the dimensions of the admitted instance. -/
 private theorem priced (m : MJoin v) (source : IntegerSource m p)
@@ -126,7 +125,6 @@ private theorem priced (m : MJoin v) (source : IntegerSource m p)
   exact cert
 
 include frame admitted in
-set_option maxHeartbeats 2400000 in
 /-- **The slot callback checks the virtual output and a caller's claim.** Up to round errors,
 an accepting run gives both. The slot output lies in the virtual output language, and `prior`
 holds. The caller derives `prior` from store openings. It needs one for every decoded store

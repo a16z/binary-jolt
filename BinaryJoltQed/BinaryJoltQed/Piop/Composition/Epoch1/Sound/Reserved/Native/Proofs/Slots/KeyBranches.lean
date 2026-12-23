@@ -46,7 +46,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
       (registeredWindows v (Integer.Bridge.readPlan v) front.front.endpoints)))
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- **A bad digit chunk is rejected up to the per-round error.** Some bytecode or RAM chunk of
 the trace is not one-hot. The run then tests any assertion `S`. Whatever `S` is, the verifier
 accepts with at most the round errors of the listed rounds. The cycle batch tests the digits,
@@ -98,7 +97,6 @@ theorem bad_digits (out : CoveredCycles.Result front pointer route cov xs) (S : 
     (wire := q.spec) (runs y.2.1)
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- **A bad cycle pointer is rejected up to the per-round error.** Some cycle pointer is
 invalid. The run then tests any assertion `S`. Whatever `S` is, the verifier accepts with at
 most the round errors of the listed rounds. The cycle batch tests the pointer, and the late
@@ -147,7 +145,6 @@ theorem bad_cycle (out : CoveredCycles.Result front pointer route cov xs) (S : P
     (wire := q.spec) (runs y.2.1)
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- **Mismatched keys at a read-only reservation are rejected up to the per-round error.**
 The store rank is zero. The load has rows in use. Some draw `z` fails key matching. The
 run then tests any assertion `S`. Whatever `S` is, the verifier accepts with at most the round
@@ -220,7 +217,6 @@ theorem mismatch (out : CoveredCycles.Result front pointer route cov xs) (S : Pr
     (by have e := fixed y d; rw [wire] at e; exact e)
 
 include frame admitted in
-set_option maxHeartbeats 2400000 in
 /-- **On a valid datum the memory suffix proves `LivePost`.** The suffix tests `LivePost`.
 It combines the retained cycle claims with the crossing opening and weight equations at the
 sampled weights. If `LivePost` fails, the verifier accepts with at most the round errors of the

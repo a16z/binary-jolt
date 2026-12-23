@@ -93,7 +93,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
       (registeredWindows v (Integer.Bridge.readPlan v) front.front.endpoints)))
 
 include occupied in
-set_option maxHeartbeats 1300000 in
 /-- Bind the membership point and the coefficient vector to the slot proof.
 The selected pointer indexes the residual even when the public script uses a
 different pointer. A fact `S` that the suffix proves passes through coverage. -/

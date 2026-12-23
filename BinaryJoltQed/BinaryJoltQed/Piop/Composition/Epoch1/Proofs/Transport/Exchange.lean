@@ -51,8 +51,6 @@ private abbrev batch (u : Pointers) (xs : Selections p.frame) :=
   withM front u.1 fit cert access (Placed.fixed p b.bytecode u.2) cov xs
     (parts front u.1 u.2 cov xs)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem paired {w : OracleProtocolSpec}
     (wire : w = (enclosingMoves front 5).spec) :
     ∃ (hl : (batch front fit cov cert access u xs).Follows w)
@@ -73,8 +71,6 @@ private theorem paired {w : OracleProtocolSpec}
   exact (unprefix (prior := []) (prior' := []) rfl
     ((first (runs u) mid tr).trans (second mid (runs v) tr))).1
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 private theorem bound_pair {w : OracleProtocolSpec}
     (l : w = FreeM.append (slotSpec front cov u xs) (fun _ => (localTail front).spec))
     (r : w = FreeM.append (slotSpec front cov v xs) (fun _ => (localTail front).spec))
@@ -100,8 +96,6 @@ private abbrev next (a : Pointers) (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.
   GroupedSlots.resume p b.bytecode (closing front a.1 a.2 cov) occ
     (run front fit a.1 a.2 cov cert access seed)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem prefix_pair (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (FreeM.append (batchProtocolSpec (families p.frame).exitShape)
       fun _ => (localTail front).spec)) :
@@ -120,8 +114,6 @@ private theorem prefix_pair (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.ranks .
   exact (left tr).trans ((bound_pair front fit cov cert access seed u v xs d l r tr).trans
     (right tr).symm)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1600000 in
 private theorem closing_pair {f : Family} (history : FinalGather.History p.frame f)
     (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (closingSpec p.frame f (localTail front).spec)) :
@@ -152,8 +144,6 @@ private theorem closing_pair {f : Family} (history : FinalGather.History p.frame
     exact (decoded u).trans ((prefix_pair front fit cov cert access seed u v chosen d occ
       ⟨ActualGather.lanes z, rest⟩).trans (decoded v).symm)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem both_pair (l : p.frame.ranks .load ≠ 0) (r : p.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (oneSpec p.frame .load
       (closingSpec p.frame .store (localTail front).spec))) :
@@ -176,8 +166,6 @@ private theorem both_pair (l : p.frame.ranks .load ≠ 0) (r : p.frame.ranks .st
     exact (accepted u).trans ((closing_pair front fit cov cert access seed u v d
       (.both l r ⟨x, m, sent, good, coeff⟩) (.inl l) rest).trans (accepted v).symm)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 /-- The suffix after coverage evaluates the same under any two pointer and route choices.
 Each reply branch of the grouped exchange depends only on the transcript and the datum. -/
 theorem afterCoverage_eval_pointers (tr : OracleTranscript (moves front).spec) :

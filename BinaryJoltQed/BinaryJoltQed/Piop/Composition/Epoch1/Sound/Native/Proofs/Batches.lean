@@ -67,7 +67,6 @@ variable {o : ConfiguredOracles a} {view : TableView a o.bundle} {p : Placement 
     {host : JoinHost a o} (s : CycleSource host p) (y : CycleResult host s.links p)
     (d : o.bundle.Data)
 
-set_option maxHeartbeats 800000 in
 /-- **The final checks give the router mirrors at the sampled points.** Take memory claims
 whose bytecode claims hold before the address coefficients. Let the canonical claims of
 one bytecode output hold on a binary table. Then every mirror residual vanishes at the slot
@@ -144,7 +143,6 @@ variable {f : PlacedHeader}
 
 variable (p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
 
-set_option maxHeartbeats 1200000 in
 private theorem memory_checks
     (z : CycleResult p.host p.source.links (Original.placement f a ht hr hw)) :
     MemoryCarry.Protects p z d
@@ -230,7 +228,6 @@ section Router
 open Router.Cycles hiding configuredProtocolSpec configuredRoundError
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 
-set_option maxHeartbeats 1000000 in
 /-- **The cycle batch evaluates a restricted polynomial.** Take a polynomial of degree at most
 two in each variable. Let its restriction to the input slot point be nonzero. On accepting
 paths it then stays nonzero at the sampled cycle point, except with the round error of the cycle
@@ -283,7 +280,6 @@ variable {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary) (i : I
       entryResidualAt (reader i).admitted ((ResumeCycles.oracles i).trace d)
         (x ∘ Router.Slots.bitSlot) = 0 → eval (Sum.elim x t) q = 0)
 
-set_option maxHeartbeats 1200000 in
 include deg vanish in
 private theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Result off i route xs) :
     let p := ResumeCycles.plan off i route xs
@@ -338,7 +334,6 @@ private theorem checked_return {B : OracleBundle} {X : Type} {wire : OracleProto
   rw [Choreo.eval_check] at ok
   exact ok.2
 
-set_option maxHeartbeats 800000 in
 private theorem slot_check {B : OracleBundle} (f : PlacedHeader)
     (routing : Router.Slots.NativeRouting ⟨a.logT⟩ B)
     (input : Router.Slots.Input ⟨a.logT⟩) (data : B.Data)
@@ -355,7 +350,6 @@ private theorem slot_check {B : OracleBundle} (f : PlacedHeader)
     (fun out _ => restrictSlots poly out.claims.slotPoint = 0) Router.Slots.routerSlotsRoundError
     (Router.Slots.native_tracks routing (fun _ => poly) (fun _ j => bound (.inl j)) input data)
 
-set_option maxHeartbeats 800000 in
 private theorem bind_slots {B : OracleBundle} {v : Reduce.Cycles.TableView a B}
     {tail : OracleProtocolSpec} [Choreo.HasUniformChallenges tail]
     (p : Placement v) (n : Bytecode.NativeConfiguration a) (c : Commitment.Closing p)
@@ -387,7 +381,6 @@ private theorem bind_slots {B : OracleBundle} {v : Reduce.Cycles.TableView a B}
   rw [(GroupedSlots.slots_eval p n c xs data tr).1]
   exact next _
 
-set_option maxHeartbeats 1200000 in
 include deg vanish in
 private theorem exchange_check (empty : NoCrossingCapacity s) (input : RunSlots.Input i) :
     @Checked (Original.bundle i.frame) .empty Unit (RunSlots.exchangeWire i)
@@ -474,7 +467,6 @@ theorem reindex_batch_facts (n : Bytecode.NativeConfiguration a)
   obtain rfl := eq_of_heq rows
   exact id
 
-set_option maxHeartbeats 1000000 in
 private theorem checked_batches {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary)
     (empty : NoCrossingCapacity s) (i : Instance s) (d : (Bundle s).Data) :
     LocalChecked off aux i d (ChunksHold i d.2 ∧ BytecodeHolds i d.2) := by

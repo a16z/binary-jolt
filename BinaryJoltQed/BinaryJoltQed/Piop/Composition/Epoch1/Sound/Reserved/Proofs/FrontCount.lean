@@ -174,7 +174,6 @@ theorem exponent_phase_spells :
   rw [exponent_ledger _ _ _ _ k.a.recovered]
   exact exponent_spells _ _
 
-set_option maxHeartbeats 1200000 in
 /-- The selected script spells the same identifiers on every transcript.
 A payload message precedes the exponent argument only on the multilevel branch. -/
 theorem selected_identifiers :

@@ -68,7 +68,6 @@ def Retained (claims : MemoryClaims (geometry := portGeometry p.frame) v.bytecod
   ∃ address, Reduce.Cycles.CanonicalClaimsHold (s.checked.nativeInput y claims address)
     (fieldTable (s.checked.trace d))
 
-set_option maxHeartbeats 1200000 in
 /-- **The value batch tests the read values and endpoints.** Let the bytecode tail test its
 input claims, the canonical claims and a pending statement. On valid cycle pointers and
 in-range base words, the value batch then tests the true read values, the read endpoints and
@@ -153,7 +152,6 @@ private theorem value_return (valid : BadCycle.Valid p d)
     rw [point] at vector
     exact ⟨values, vector, fixed⟩
 
-set_option maxHeartbeats 1600000 in
 /-- **The memory batches test a consequence of the read claims.** Let `goal` be any statement. The
 read and value batches test `goal` if the read claims and the bytecode input claims imply it. If
 `goal` fails, the verifier accepts with at most the round errors of the listed rounds.

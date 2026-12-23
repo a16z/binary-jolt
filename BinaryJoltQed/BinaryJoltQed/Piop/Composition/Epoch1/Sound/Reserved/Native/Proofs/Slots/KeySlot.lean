@@ -31,7 +31,6 @@ open private Configured.StraddlePlacement.trace_address from
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
-set_option maxHeartbeats 800000 in
 /-- **Key matching at every draw gives the key links at the slot point.** Take any cycle
 source and any family. Let the key test of the cycle batch hold at every draw, and let the
 trace chunks be one-hot. The cycle map `cycles` must agree with the placed key at every

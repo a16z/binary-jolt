@@ -43,7 +43,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1800000 in
 /-- The listed claims give `LivePost`: the retained cycle claims and the combined crossing
 weights. The premises are the routing and rank facts, the read point equation and the input
 claims before the coefficients. They also include the added and canonical column claims, the

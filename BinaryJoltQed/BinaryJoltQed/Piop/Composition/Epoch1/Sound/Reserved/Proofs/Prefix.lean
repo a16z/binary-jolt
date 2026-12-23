@@ -136,7 +136,6 @@ variable {front : CommittedFront} {queries : FrontOracles B front.stage}
     (pointer : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ) (seed : B.Data)
     (pinned : front.Pinned plan) (d : B.Data) (state : Prop) (ns : List Ledger.Epoch1.Node)
 
-set_option maxHeartbeats 900000 in
 /-- Sparse and outer outputs may depend on the challenges, but neither
 script changes the extended data used by the coverage check. -/
 theorem report_preserves_data (result : front.stage.Stage × front.stage.Split)

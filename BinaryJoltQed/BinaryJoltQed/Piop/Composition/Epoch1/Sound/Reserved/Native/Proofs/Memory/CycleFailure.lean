@@ -119,7 +119,6 @@ theorem checked_cycle_failure (dims : CycleDimensions host shape) (x : host.Stat
   rintro result _ ⟨y, rfl, claims, allLate⟩
   exact van y claims allLate
 
-set_option maxHeartbeats 1000000 in
 /-- **The cycle batch and the crossing weights reject a failed indicator.** The initial
 assertion is false. The run accepts with late equations that hold (`LateFor`) with probability
 at most the per-round error. This is `Native.bad_cycle_run` for any cycle source.

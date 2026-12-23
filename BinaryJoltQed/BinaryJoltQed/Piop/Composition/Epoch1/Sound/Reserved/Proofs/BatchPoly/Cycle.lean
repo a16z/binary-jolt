@@ -100,7 +100,6 @@ theorem router_join_step (m : MJoin v) (source : IntegerSource m p)
   exact (last _).weaken (vanish _) (fun _ _ h => h)
 
 include frame admitted in
-set_option maxHeartbeats 1300000 in
 /-- **The slot callback tests a slot polynomial.** Let the router facts on the committed trace
 make the polynomial vanish. Then the callback tests the restriction of the polynomial at the
 slot point of its input. The price is that of `slot_callback_checked`. -/
