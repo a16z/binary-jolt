@@ -39,6 +39,11 @@ structure TailReports (s : Spec.Shape) (n : Bytecode.NativeConfiguration a)
   reports : ∀ m : MemoryClaims n p, m.router = r →
     (rest m).Proves s d (LastReports o m d (b d) ∧ extra m)
 
+/-- `Proves` at data equal to the data of a proof. -/
+private theorem proves_at {b : Batches B} {e : B.Data} {P : Prop} (h : b.Proves s d P)
+    (eq : e = d) : b.Proves s e P :=
+  eq ▸ h
+
 namespace TailReports
 
 variable (h : TailReports s n p b r o d records rest extra)
@@ -50,7 +55,6 @@ theorem last (m : MemoryClaims n p) (hr : m.router = r) :
     (rest m).Proves s d (LastReports o m d (b d)) :=
   (h.reports m hr).mono And.left
 
-set_option maxHeartbeats 800000 in
 /-- Read and value evaluation leave the data unchanged. The read output fixes the
 six low slot coordinates of the report that supplies the last opening.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
@@ -71,14 +75,12 @@ theorem at_router :
   erw [stable]
   refine Batches.proves_step (M := fun _ => P) (.direct fun _ ok => ok.2) ?_
   intro val
-  let y := ((Read.configuredProtocol (readConfig n) B b (memoryPlan g) (readHooks n p)
-    (r.readInput n)).eval d tr).2.1
-  let u := Read.ConfiguredOutput.native (memoryPlan g) y
-  have same := (Value.record_evaluation_keeps_record _ _ (valueView n p r) u d val).2.2.1
   dsimp only
-  erw [same]
-  let m : MemoryClaims n p := ⟨r, y, ((Value.recordProtocol _ (valueView n p r) u).eval d val).2.1.2⟩
-  exact (h.reports m rfl).mono fun reports => ⟨m, rfl, point, reports⟩
+  refine proves_at ((h.reports ⟨r, _, _⟩ rfl).mono ?_)
+    (Value.record_evaluation_keeps_record _ _ (valueView n p r) _ d val).2.2.1
+  intro reports
+  refine ⟨_, rfl, ?_, reports⟩
+  exact point
 
 /-- The projected read check also supplies the mirrors and rules out an address
 failure. It needs no disjointness premise. -/
@@ -155,8 +157,6 @@ theorem empty_memory (inst : Spec.Instance s) (scope : s.configuration.InScope =
   exact (empty_reports inst scope empty d r off cells).checked.mono
     fun ⟨mem, mirrors, _, valid⟩ => ⟨mem, mirrors, trivial, valid⟩
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 800000 in
 /-- The live host checks the prepared bridge column and the pointer tensors followed
 by the original advice. The reduction uses the opening supplied by the outer batch.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
@@ -221,8 +221,6 @@ theorem live_reports (live : LivePlan inst) {read : B.Data → Witness s}
   obtain ⟨out, pointers, tensors, _, red⟩ := saved
   exact ⟨out, _, _, _, _, red⟩
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 800000 in
 /-- Recover the live memory continuation, including rejection after a failed address check. -/
 theorem live_tail (live : LivePlan inst) {read : B.Data → Witness s}
     (view : BridgeView B) (matched : live.Matches read view)

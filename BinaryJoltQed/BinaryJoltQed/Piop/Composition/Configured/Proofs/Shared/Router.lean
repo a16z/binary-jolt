@@ -23,9 +23,6 @@ open private LivePlan.counts LivePlan.safe LivePlan.keep_earlier from
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {B : OracleBundle}
 
-set_option maxRecDepth 4096
-set_option maxHeartbeats 1200000
-
 /-- Without a reservation, the outer batch retains the lane equations in the
 native dimensions as well as their projection to sheet zero. At each slot and cycle
 output, the memory proof rules out address failure within the round-by-round

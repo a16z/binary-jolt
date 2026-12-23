@@ -410,7 +410,6 @@ open private empty_bytecode_complete from
 
 variable {shape : Shape} {inst : Instance shape} {sheets : Witness shape}
 
-set_option maxHeartbeats 2300000 in
 /-- With no M reservation, the memory checks still include every reserved crossing family.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 private theorem policy_empty (honest : Policy.Input policy inst sheets)
@@ -586,8 +585,6 @@ open Router Integer Integer.Bridge Hosted
 
 variable {shape : Shape} {inst : Instance shape} {bundle : OracleBundle}
 
--- The memory and bytecode reports share dependent projections of the registered cycle host.
-set_option maxHeartbeats 3200000 in
 /-- A registered gather with true endpoints reaches the original and any auxiliary opening. -/
 private theorem LivePlan.policy_registered (live : LivePlan inst) {read : bundle.Data → Witness shape}
     (view : BridgeView bundle) (matched : live.Matches read view)
@@ -723,8 +720,6 @@ variable {shape : Spec.Shape} {inst : Spec.Instance shape} {bundle : OracleBundl
 
 open private LivePlan.original_table from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Completion
 
--- The registered view and the sparse host use dependent types indexed by the same report.
-set_option maxHeartbeats 1000000 in
 /-- Register the native endpoints in the prepared order and open advice on the original sheets. -/
 private theorem policy_outer {read : bundle.Data → Witness shape} (view : BridgeView bundle)
     (matched : live.Matches read view) (certificate : PointerCertificateView view)
@@ -790,8 +785,6 @@ private theorem policy_after_prologue (read : bundle.Data → Witness shape)
     ⟨_, rfl, live.certificate_placed read⟩ extend split prologue opening data honest unchanged valid
     (opens _ (live.bridge_matches read))
 
--- The two arithmetic continuations specialize the same bridge at different oracle bundles.
-set_option maxHeartbeats 800000 in
 /-- Both exponent schedules finish with the openings authenticated by their outer report. -/
 private theorem policy_complete {sheets : Witness shape} (honest : Policy.Input policy inst sheets) :
     live.batches.CompleteAt sheets := by

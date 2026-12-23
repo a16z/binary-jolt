@@ -19,9 +19,6 @@ open private LivePlan.members_represent from BinaryJoltQed.Piop.Composition.Conf
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {B : OracleBundle}
 
-set_option maxRecDepth 4096
-set_option maxHeartbeats 1200000
-
 private theorem with_fact {b : Batches B} {d : B.Data} {P Q : Prop}
     (h : b.Proves s d P) (next : P → b.Proves s d Q) : b.Proves s d Q := by
   by_cases hp : P

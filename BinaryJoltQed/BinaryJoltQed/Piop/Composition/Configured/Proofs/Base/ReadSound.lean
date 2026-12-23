@@ -52,8 +52,6 @@ theorem native_point (inst : Spec.Instance s) (scope : s.configuration.InScope =
     (StraddlePlacement.disjoint_of_crossing inst d n p inst.decodeStraddle d rows rfl rfl rfl
       (port_rectangles rows rfl rfl) (fun _ _ => rfl) decoded (b d) (original_trace rows.1 d) facts)
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 800000 in
 /-- Record preparation preserves the gather point. The reduction combines the bytecode
 host's pointer claims with the outer report's advice claims for the opening check.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
