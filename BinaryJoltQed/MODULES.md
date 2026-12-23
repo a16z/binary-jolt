@@ -283,6 +283,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/ExitTensors/Fields.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Fields.lean) | A port family's sent fields as tensor claims | hand-written |
 | [`Piop/Binary/Proofs/ExitTensors/Groups.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Groups.lean) | The port exit's family claims from Rust's groups, Keccak and Xbigint | hand-written |
 | [`Piop/Binary/Proofs/ExitTensors/Linked.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Linked.lean) | The port exit returns linked outputs | hand-written |
+| [`Piop/Binary/Proofs/ExitTensors/RecordKinds.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/RecordKinds.lean) | The record weight law, member by member, and the binary record's reads | hand-written |
 | [`Piop/Binary/Proofs/ExitTensors/Records.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Records.lean) | The earlier record members' outputs as tensor claims | hand-written |
 | [`Piop/Binary/Proofs/FamilyTensors.lean`](BinaryJoltQed/Piop/Binary/Proofs/FamilyTensors.lean) | The members' outputs from true tensor claims, family by family | hand-written |
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |

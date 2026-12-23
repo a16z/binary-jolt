@@ -21,9 +21,10 @@ weights are a parameter. `FieldTensors.Reads` is the law that ties them to the c
 weights, summed against the committed cells, give the first member's true outputs plus the
 public term.
 
-The cycle reduction's input reads the port packet, not the host output. An exit output is
-*linked* when its packet is the one the port reduction extracts from its host output. Every run
-of the port reduction returns a linked output. `LinkedExitOutput` is the type of such outputs.
+The cycle reduction's input reads both the port packet and the host output. The field claims
+read the packet, while the member facts speak of the host output. An exit output is *linked*
+when its packet is the one the port reduction extracts from its host output. Every run of the
+port reduction returns a linked output. `LinkedExitOutput` is the type of such outputs.
 
 ## Main statements
 

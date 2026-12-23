@@ -258,6 +258,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.ExitNative.Targets
 import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Fields
 import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Groups
 import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Linked
+import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.RecordKinds
 import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Records
 import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field

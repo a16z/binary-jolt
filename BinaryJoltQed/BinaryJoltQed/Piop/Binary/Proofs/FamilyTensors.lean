@@ -119,7 +119,8 @@ with outputs reports its true outputs.
 How to read it. The earlier record claims are the first `preceding.length` members.
 
 Why it is a named fact. Rust's record claims enter the cycle reduction through the integer,
-binary and arithmetic groups of `family_claims`. Their link to the members is not yet proved.
+binary and arithmetic groups of `family_claims`. `recordMembersFromTensors_of_records` proves it
+from each record kind's weight law, `RecordTensors.Reads`.
 
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:72` (`family_claims`) -/
 def RecordMembersFromTensors : Prop :=
