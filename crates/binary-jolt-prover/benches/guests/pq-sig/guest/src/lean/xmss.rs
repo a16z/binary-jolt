@@ -58,7 +58,8 @@ pub fn verify(input: &Input<'_>, pk: usize, msg: usize, sig: &[u64; SIGNATURE_WO
     }
     let (p, root) = (read(input, pk), read(input, pk + N));
     let e = (sig[0] as u32).swap_bytes();
-    let e_be = u64::from(e.swap_bytes());
+    // The lane holds BE32(e) exactly as signed, the bytes that the message digest absorbs.
+    let e_be = u64::from(sig[0] as u32);
     let head = pack_three(&value(sig, R), &p, &root);
     let m = input.lanes::<5>(msg);
 
