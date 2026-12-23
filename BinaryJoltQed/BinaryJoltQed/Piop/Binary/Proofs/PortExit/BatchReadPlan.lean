@@ -1,0 +1,110 @@
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ClassLink
+import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
+
+/-!
+# A family's read plan and endpoints, built as Rust builds them
+
+Lean's port exit takes each family's read plan and endpoints as inputs. Its premises say how
+they relate to the port and the batch. This file builds them as Rust does, so that those
+premises hold by definition.
+
+* Rust builds a family's read plan from the family and the batch's class-link flag
+  `!links.classes.is_empty()`. The family is a straddle family exactly when its lowering is
+  one. Keccak and Xbigint lowerings never are.
+* Rust weighs a Keccak or Xbigint family's RAM reads with the router's port prefix. That
+  prefix comes from the router's gathers, coefficients and word-bit point. So the family's
+  endpoints are the router's, whatever the port statement is.
+
+## Main definitions
+
+* `FamilyReadPlan.ofBatch`: the read plan of port `id`, with the class-link flag of the batch.
+
+## Main statements
+
+* `readPlanFollowsBatch_ofBatch`: that plan follows the batch.
+* `linked_ofBatch_of_classLink`: a class link in the batch sets its flag.
+* `straddle_ofBatch_keccak`, `straddle_ofBatch_bigint`: a Keccak or Xbigint plan is not a
+  straddle plan.
+* `RouterPrefix.registered_const`: endpoints read from the router prefix are the router's.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Binary
+
+open Reduce.Ports.Ported (FamilyReadPlan RouterLink batchLinksClasses)
+open BinaryJoltQed.Piop.Ports (PortId)
+
+/-- **The read plan of port `id`, with the class-link flag of the batch.**
+
+How to read it. `lowest` is the RAM's lowest byte address. `padded π` says whether port `π` has
+non-empty padding blocks. The plan is a straddle plan when `id` is a straddle family. The
+class-link flag is `batchLinksClasses links`, which is Rust's `!links.classes.is_empty()`.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:186` (in
+`PortContribution::project`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:131` (in `StraddleReads::bind`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs:54`
+(`FamilyLowering::straddle_family`) -/
+def FamilyReadPlan.ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ) (padded : Fin ports → Bool)
+    (links : List (Option RouterLink)) : FamilyReadPlan ports where
+  lowest := lowest
+  straddle := id.straddle?.isSome
+  padded := padded
+  linked := batchLinksClasses links
+
+/-- **The read plan built from the batch follows the batch**, by definition. -/
+theorem readPlanFollowsBatch_ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ)
+    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
+    ReadPlanFollowsBatch (FamilyReadPlan.ofBatch id lowest padded links) links :=
+  rfl
+
+/-- **A class link in the batch sets the flag of the plan built from it.** This gives the
+premise `bigintLinked` of the port exit for that plan.
+
+Why the premise is there. `mem`: the batch holds a class link, for example the class's own
+`bigintClassLink`. -/
+theorem linked_ofBatch_of_classLink {ports : ℕ} (id : PortId) (lowest : ℕ)
+    (padded : Fin ports → Bool) {links : List (Option RouterLink)} {registers : ℕ}
+    (mem : some (RouterLink.classLink registers) ∈ links) :
+    (FamilyReadPlan.ofBatch id lowest padded links).linked = true :=
+  linked_of_classLink (readPlanFollowsBatch_ofBatch id lowest padded links) mem
+
+/-- **A Keccak read plan is not a straddle plan.** This is the premise `keccakUnstraddled` of the
+port exit.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
+`FamilyLowering::new`) -/
+theorem straddle_ofBatch_keccak {ports : ℕ} (sponge : Bool) (lowest : ℕ)
+    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
+    (FamilyReadPlan.ofBatch (.keccak sponge) lowest padded links).straddle = false :=
+  rfl
+
+/-- **An Xbigint read plan is not a straddle plan.** This is the premise `bigintUnstraddled` of
+the port exit.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
+`FamilyLowering::new`) -/
+theorem straddle_ofBatch_bigint {ports : ℕ} (flavour : Fin 10) (lowest : ℕ)
+    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
+    (FamilyReadPlan.ofBatch (.bigint flavour) lowest padded links).straddle = false :=
+  rfl
+
+/-- **Endpoints read from the router prefix are the router's.** Take the family's endpoints to
+be `router.endpoints id` at every port statement. Then the premises `keccakRegistered` and
+`bigintRegistered` of the port exit hold by definition.
+
+Why this is Rust's choice. Rust weighs the family's RAM reads with the router session's port
+prefix. It builds that prefix from the router's gathers, coefficients and word-bit point only.
+
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:173` (in `port_prefix`, Keccak),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:412` (in `port_prefix`, Xbigint),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:258`
+(`PortWeights::evaluate`) -/
+theorem RouterPrefix.registered_const {S A : Type} (router : RouterPrefix) (id : PortId)
+    (statement : A → S) (a : A) :
+    (fun _ : S => router.endpoints id) (statement a) = router.endpoints id :=
+  rfl
+
+end BinaryJoltQed.Piop.Binary

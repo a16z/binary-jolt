@@ -306,12 +306,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PlacedRecords.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedRecords.lean) | The placed record reduction reads Rust's tensor claims without premises | hand-written |
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
+| [`Piop/Binary/Proofs/PortExit/BatchReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/BatchReadPlan.lean) | A family's read plan and endpoints, built as Rust builds them | hand-written |
 | [`Piop/Binary/Proofs/PortExit/ClassLink.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ClassLink.lean) | The Xbigint inputs of the port exit that the router's class link fixes | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Committed.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Committed.lean) | The two-family port exit over the run's committed tables | hand-written |
 | [`Piop/Binary/Proofs/PortExit/CommittedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/CommittedExit.lean) | The whole ported exit over the run's committed tables | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Continuation.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Continuation.lean) | The port reduction built from the memory segment's output | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Deferral.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Deferral.lean) | Deferral in the port exit, as Rust has it | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Families.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Families.lean) | The ported exit with one Keccak family and one Xbigint family | hand-written |
+| [`Piop/Binary/Proofs/PortExit/FlagColumns.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/FlagColumns.lean) | The flag columns of the Keccak link match the corner table, and the member's cube sum | hand-written |
 | [`Piop/Binary/Proofs/PortExit/GroupFlags.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/GroupFlags.lean) | The group-flags acceptance of the port exit, from the soundness step of the draw | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Increments.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Increments.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Memory.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Memory.lean) | The memory read batch checks the port exit's memory claim | hand-written |
@@ -1913,6 +1915,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlags.lean) | The Keccak link's group-flags check gives at most one flag per row | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlagsDraw.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlagsDraw.lean) | The draw of the Keccak link's group-flags check, as a soundness step | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean) | Idle rows of a Keccak table add nothing to the increment check | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/SplitDraws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/SplitDraws.lean) | The group-flags check across Rust's two draws, with the stages between them | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean) | The fields of a layout geometry open its columns | hand-written |
