@@ -280,6 +280,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
+import BinaryJoltQed.Piop.Binary.Proofs.PortChecks
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.BatchReadPlan
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ClassLink
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Committed

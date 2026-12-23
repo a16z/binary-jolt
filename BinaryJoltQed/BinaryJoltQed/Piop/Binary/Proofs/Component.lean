@@ -239,6 +239,7 @@ instance segmentSpec_uniform (logRecords drawCount : ℕ) :
     @Choreo.HasUniformChallenges.append _ _ inferInstance fun _ =>
     @Choreo.HasUniformChallenges.append _ _ inferInstance fun _ => inferInstance
 
+omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec] in
 /-- **The record phase is sound**: if the reduced claims of the join are false, or the join's
 own facts `joinOk` fail, the bytecode batch's final claims `done` hold only after a bad record
 draw or a bad draw inside the bytecode batch.
@@ -283,6 +284,7 @@ theorem checked_recordPhase
   exact Checked.bind_of_keeps hReduce (fun _ => rfl) fun out =>
     (hBytecode out.2).weaken id fun _ _ h => ⟨h, trivial⟩
 
+omit [Choreo.HasUniformChallenges outerSpec] in
 /-- **The gather phase is sound**: if the product endpoint is false, the membership relation
 fails, the digits do not encode the pointers, or the outer batch's own facts `outerOk` fail,
 then the final claims `done` hold only after a bad draw.
@@ -356,6 +358,64 @@ theorem checked_gatherPhase
     (host.join_keeps y sigma lambdas data) fun z =>
       (hRecord sigma lambdas z).weaken (fun h => ⟨rfl, h.1, h.2, trivial⟩) fun _ _ h => h
 
+omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges bytecodeSpec] in
+/-- **The router steps' certificate, from any certificate of the join's outputs.** Take a
+certificate of the router steps whose output test is the join's output claims and some claims
+`more`. If the join residual is nonzero, the digits do not encode the view's pointers, or the
+packed claim is false, the router steps accept with reduced claims in the record input language,
+true join outputs, true `more` and a true packed claim only after a bad draw.
+
+How to read it: two certificates of the same steps are joined (`Checked.and`).
+* The cycle join certifies the digits when they do not decode at all
+  (`BinaryHost.CycleJoin.checked_certified`).
+* When the digits encode the pointers, a nonzero sum of the prior term and the residual makes
+  the join's outputs or `more` false outside a bad draw (`hOutputs`).
+Digits that decode to other cycles are excluded by `hDecoded`. A false packed claim makes the
+output test false. -/
+theorem checked_join_of {preSpec afterSpec : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
+    {stage : CycleStage O}
+    (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec
+      (stage.joinSpec preSpec afterSpec) bytecodeSpec)
+    (link : host.CycleJoin stage) (linkError : ℝ≥0∞)
+    (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
+    (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
+    (data : O.Data) {outerOk : host.Outer → Prop}
+    (preErr : Errors preSpec) (afterErr : Errors afterSpec)
+    (hDecoded : view.PointerDecoded digits) {more : host.Outer → host.Joined → Prop}
+    (hOutputs : ∀ y sigma lambdas, Checked (host.join y sigma lambdas) data
+      ((digits.Encodes data view.logRecords (view.pointer data) ∧
+          (∀ record, view.live ≤ record → view.pointer data record = 0) →
+          host.prior y sigma data +
+            view.gatherResidual (host.endpoint y) sigma (host.values y) lambdas data = 0) ∧
+        outerOk y)
+      (fun z out => stage.OutputHolds (link.cycleOutput z) out ∧ more y z)
+      (stage.joinErrors linkError preErr afterErr))
+    (y : host.Outer) (sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) :
+    Checked (host.join y sigma lambdas) data
+      (host.prior y sigma data +
+          view.gatherResidual (host.endpoint y) sigma (host.values y) lambdas data = 0 ∧
+        digits.Encodes data view.logRecords (view.pointer data) ∧
+        (∀ record, view.live ≤ record → view.pointer data record = 0) ∧
+        view.PackedClaim (host.endpoint y) (host.values y) data ∧ outerOk y ∧ True)
+      (fun z out => out = data ∧
+        (host.recordInput z, data) ∈
+          (view.records digits writes (host.endpoint y) sigma lambdas).inputLanguage
+            (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) ∧
+        (stage.OutputHolds (link.cycleOutput z) data ∧ more y z ∧
+          view.PackedClaim (host.endpoint y) (host.values y) data) ∧ True)
+      (stage.joinErrors linkError preErr afterErr) := by
+  by_cases hPacked : view.PackedClaim (host.endpoint y) (host.values y) data
+  · refine ((link.checked_certified linkError agree contract linkSound digits data y sigma lambdas
+        preErr afterErr).and (hOutputs y sigma lambdas)).weaken ?_ ?_
+    · rintro ⟨hDecodes, hResidual, hOk⟩
+      obtain ⟨hEncodes, hDead⟩ := hDecoded data hDecodes
+      exact ⟨hResidual ⟨hEncodes, hDead⟩, hEncodes, hDead, hPacked, hOk, trivial⟩
+    · rintro z out ⟨rfl, hInput, ⟨hHolds, hMore, -⟩, -⟩
+      exact ⟨⟨hHolds, hInput.2.2.2⟩, hHolds, hMore⟩
+  · exact Checked.impossible fun _ h => hPacked h.2.2.1.2.2
+
+omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges bytecodeSpec] in
 /-- **The router steps' certificate from the cycle join.** If the join residual is nonzero, the
 digits do not encode the view's pointers, or the packed claim is false, the router steps accept
 with reduced claims in the record input language and true deferred claims only after a bad draw.
@@ -392,17 +452,74 @@ theorem checked_join {preSpec afterSpec : OracleProtocolSpec}
           (view.records digits writes (host.endpoint y) sigma lambdas).inputLanguage
             (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) ∧
         link.DeferredClaims ports y z data ∧ True)
-      (stage.joinErrors linkError preErr afterErr) := by
-  by_cases hPacked : view.PackedClaim (host.endpoint y) (host.values y) data
-  · refine ((link.checked_certified linkError agree contract linkSound digits data y sigma lambdas
-        preErr afterErr).and (link.checked_outputs ports linkError agree contract linkSound digits
-        data preErr afterErr hPre y sigma lambdas)).weaken ?_ ?_
-    · rintro ⟨hDecodes, hResidual, hOk⟩
-      obtain ⟨hEncodes, hDead⟩ := hDecoded data hDecodes
-      exact ⟨hResidual ⟨hEncodes, hDead⟩, hEncodes, hDead, hPacked, hOk, trivial⟩
-    · rintro z out ⟨rfl, hInput, ⟨hHolds, hPorts, -⟩, -⟩
-      exact ⟨⟨hHolds, hInput.2.2.2⟩, hHolds, hPorts⟩
-  · exact Checked.impossible fun _ h => hPacked h.2.2.1.2.2
+      (stage.joinErrors linkError preErr afterErr) :=
+  checked_join_of digits writes host link linkError agree contract linkSound data preErr afterErr
+    hDecoded (fun y sigma lambdas => link.checked_outputs ports linkError agree contract
+      linkSound digits data preErr afterErr hPre y sigma lambdas) y sigma lambdas
+
+/-- **Soundness of the segment, from any certificate of the join's outputs.** This is
+`checked_segment` with the port exit's claims replaced by any claims `more` that the router
+steps' certificate `hOutputs` puts beside the join's outputs. The bytecode batch receives the
+join's outputs, `more` and the packed claim. A caller that checks the port exit inside the
+segment takes `more` to be the claims that the later stages of the segment check
+(`checked_segment_checkingPorts`). -/
+theorem checked_segment_of {preSpec afterSpec : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
+    {stage : CycleStage O}
+    (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec
+      (stage.joinSpec preSpec afterSpec) bytecodeSpec)
+    (link : host.CycleJoin stage) (linkError : ℝ≥0∞)
+    (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
+    (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
+    (x : host.Input) (data : O.Data) (start : Prop)
+    {outerOk : host.Outer → Prop} {done : host.Output → O.Data → Prop}
+    {outerErr : Errors outerSpec} (preErr : Errors preSpec) (afterErr : Errors afterSpec)
+    {bytecodeErr : Errors bytecodeSpec}
+    (hOuter : host.OuterSound x data start outerOk outerErr)
+    (hDecoded : view.PointerDecoded digits) {more : host.Outer → host.Joined → Prop}
+    (hOutputs : ∀ y sigma lambdas, Checked (host.join y sigma lambdas) data
+      ((digits.Encodes data view.logRecords (view.pointer data) ∧
+          (∀ record, view.live ≤ record → view.pointer data record = 0) →
+          host.prior y sigma data +
+            view.gatherResidual (host.endpoint y) sigma (host.values y) lambdas data = 0) ∧
+        outerOk y)
+      (fun z out => stage.OutputHolds (link.cycleOutput z) out ∧ more y z)
+      (stage.joinErrors linkError preErr afterErr))
+    (hBytecode : ∀ (keep : Prop) y sigma lambdas z
+      (draws : Fin (view.records digits writes (host.endpoint y) sigma lambdas).drawCount → F128),
+      Checked (host.bytecode y sigma lambdas z draws) data
+      ((view.records digits writes (host.endpoint y) sigma lambdas).inputClaim draws
+          (host.recordInput z) =
+        cubeSum ((view.records digits writes (host.endpoint y) sigma lambdas).summand
+          (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
+        (stage.OutputHolds (link.cycleOutput z) data ∧ more y z ∧
+          view.PackedClaim (host.endpoint y) (host.values y) data) ∧ keep)
+      (fun w out => done w out ∧ keep) bytecodeErr) :
+    Checked (segment digits writes host x) data (view.Relation digits data ∧ start) done
+      (segmentErrors view.logRecords (view.recordDrawCount digits writes)
+        outerErr (stage.joinErrors linkError preErr afterErr) bytecodeErr) := by
+  unfold segment
+  refine Checked.bind_of_keeps (checked_drawStep (fun tau => view.ZeroCheckClaim tau data ∧
+      start ∧ view.MembershipHolds data ∧ digits.Encodes data view.logRecords (view.pointer data) ∧
+        ∀ record, view.live ≤ record → view.pointer data record = 0) ?_)
+    (drawStep_keeps _ _) fun tau => ?_
+  · intro hFalse
+    by_cases hRoles : view.RolesHold data
+    · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h =>
+        hFalse ⟨⟨hRoles, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩, h.2.1⟩).trans_le zero_le
+    · exact (prEvent_mono_of_support _ _ _ fun _ _ h => h.1).trans
+        (view.prob_zeroCheckBad_le data hRoles)
+  · refine Checked.bind_of_keeps (hOuter _ tau) (host.outer_keeps x tau data) fun y => ?_
+    refine (checked_gatherPhase digits writes host data y
+      (joinOk := fun z => stage.OutputHolds (link.cycleOutput z) data ∧ more y z ∧
+        view.PackedClaim (host.endpoint y) (host.values y) data)
+      (fun sigma lambdas => checked_join_of digits writes host link linkError agree contract
+        linkSound data preErr afterErr hDecoded hOutputs y sigma lambdas)
+      fun sigma lambdas z => checked_recordPhase digits writes host data y sigma lambdas z
+        (joinOk := fun z => stage.OutputHolds (link.cycleOutput z) data ∧ more y z ∧
+          view.PackedClaim (host.endpoint y) (host.values y) data)
+        fun draws => hBytecode True y sigma lambdas z draws).weaken
+      (fun h => ⟨rfl, h.1, h.2.1, h.2.2⟩) fun _ _ h => h
 
 /-- **Soundness of the binary component's segment.** If the component's relation is false, the
 host's final claims `done` hold on an accepting run only after a bad draw. The error of each
@@ -454,28 +571,14 @@ theorem checked_segment {preSpec afterSpec : OracleProtocolSpec}
       (fun w out => done w out ∧ keep) bytecodeErr) :
     Checked (segment digits writes host x) data (view.Relation digits data ∧ start) done
       (segmentErrors view.logRecords (view.recordDrawCount digits writes)
-        outerErr (stage.joinErrors linkError preErr afterErr) bytecodeErr) := by
-  unfold segment
-  refine Checked.bind_of_keeps (checked_drawStep (fun tau => view.ZeroCheckClaim tau data ∧
-      start ∧ view.MembershipHolds data ∧ digits.Encodes data view.logRecords (view.pointer data) ∧
-        ∀ record, view.live ≤ record → view.pointer data record = 0) ?_)
-    (drawStep_keeps _ _) fun tau => ?_
-  · intro hFalse
-    by_cases hRoles : view.RolesHold data
-    · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h =>
-        hFalse ⟨⟨hRoles, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩, h.2.1⟩).trans_le zero_le
-    · exact (prEvent_mono_of_support _ _ _ fun _ _ h => h.1).trans
-        (view.prob_zeroCheckBad_le data hRoles)
-  · refine Checked.bind_of_keeps (hOuter _ tau) (host.outer_keeps x tau data) fun y => ?_
-    refine (checked_gatherPhase digits writes host data y
-      (joinOk := fun z => link.DeferredClaims ports y z data)
-      (fun sigma lambdas => checked_join digits writes host link ports linkError agree contract
-        linkSound data preErr afterErr hDecoded hPre y sigma lambdas)
-      fun sigma lambdas z => checked_recordPhase digits writes host data y sigma lambdas z
-        (joinOk := fun z => link.DeferredClaims ports y z data)
-        fun draws => hBytecode True y sigma lambdas z draws).weaken
-      (fun h => ⟨rfl, h.1, h.2.1, h.2.2⟩) fun _ _ h => h
+        outerErr (stage.joinErrors linkError preErr afterErr) bytecodeErr) :=
+  checked_segment_of digits writes host link linkError agree contract linkSound x data start
+    preErr afterErr hOuter hDecoded
+    (fun y sigma lambdas => link.checked_outputs ports linkError agree contract linkSound digits
+      data preErr afterErr hPre y sigma lambdas) hBytecode
 
+omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec]
+  [Choreo.HasUniformChallenges bytecodeSpec] in
 /-- **The bytecode premise of `checked_segment` is satisfiable.** The forwarding host
 (`BinaryHost.forwarding`) meets it at every error, with the final claims `forwardedClaim`.
 

@@ -172,13 +172,35 @@ def BinaryHost.CycleJoin.noPorts (link : host.CycleJoin stage) : link.PortExit w
   IncrementsHold _ _ := True
 
 omit [Choreo.HasUniformChallenges preSpec] in
-/-- **The join and the step after it carry the port exit's claims.** Take a certificate of the
-join and the step after it. Add the truth of the sent fields to its state. Then the truth of
-the reported fields can be added to its output test, at the same error.
+/-- **The join and the step after it carry any fact about the port exit's fields.** Take a
+certificate of the join and the step after it. Add `holds (ports.sent u) data` to its state.
+Then `holds` of the reported fields can be added to its output test, at the same error.
 
-How to read it: if the sent fields are false, so are the reported ones (`reported_after`).
-Then no accepting run passes the output test, so the bound is free. The claims are read at the
+How to read it: if the sent fields fail `holds`, so do the reported ones (`reported_after`).
+Then no accepting run passes the output test, so the bound is free. The fields are read at the
 data `data` the steps start from. -/
+theorem BinaryHost.CycleJoin.PortExit.checked_carried_of {link : host.CycleJoin stage}
+    (ports : link.PortExit) (holds : ports.Claims → O.Data → Prop) (u : link.Pre)
+    (data : O.Data) {state : Prop} {post : host.Joined → O.Data → Prop}
+    {joinErr : Errors stage.spec} {afterErr : Errors afterSpec}
+    (cert : Checked ((stage.join (link.statement u)).bind fun out => link.after u out) data
+      state post (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles stage.spec (fun _ => afterSpec)
+        joinErr fun _ => afterErr)) :
+    Checked ((stage.join (link.statement u)).bind fun out => link.after u out) data
+      (state ∧ holds (ports.sent u) data)
+      (fun z out => post z out ∧ holds (ports.reported z) data)
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles stage.spec (fun _ => afterSpec)
+        joinErr fun _ => afterErr) := by
+  by_cases hSent : holds (ports.sent u) data
+  · exact cert.weaken (fun h => ⟨h, hSent⟩) fun _ _ h => h.1
+  refine Checked.bind (mid := fun _ _ => False) (Checked.impossible fun _ h => h)
+    fun out d => Checked.impossible fun tr h => hSent ?_
+  rw [ports.reported_after] at h
+  exact h.2
+
+omit [Choreo.HasUniformChallenges preSpec] in
+/-- **The join and the step after it carry the port exit's claims**: `checked_carried_of` at
+`PortExit.Holds`. -/
 theorem BinaryHost.CycleJoin.PortExit.checked_carried {link : host.CycleJoin stage}
     (ports : link.PortExit) (u : link.Pre) (data : O.Data) {state : Prop}
     {post : host.Joined → O.Data → Prop} {joinErr : Errors stage.spec}
@@ -190,13 +212,8 @@ theorem BinaryHost.CycleJoin.PortExit.checked_carried {link : host.CycleJoin sta
       (state ∧ ports.Holds (ports.sent u) data)
       (fun z out => post z out ∧ ports.Holds (ports.reported z) data)
       (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles stage.spec (fun _ => afterSpec)
-        joinErr fun _ => afterErr) := by
-  by_cases hSent : ports.Holds (ports.sent u) data
-  · exact cert.weaken (fun h => ⟨h, hSent⟩) fun _ _ h => h.1
-  refine Checked.bind (mid := fun _ _ => False) (Checked.impossible fun _ h => h)
-    fun out d => Checked.impossible fun tr h => hSent ?_
-  rw [ports.reported_after] at h
-  exact h.2
+        joinErr fun _ => afterErr) :=
+  ports.checked_carried_of ports.Holds u data cert
 
 /-- **The claims the segment defers to later stages**: the cycle join's output claims, the port
 exit's claims and the packed claim at the product endpoint. The openings of the final stage
@@ -243,6 +260,31 @@ def BinaryHost.CycleJoin.PreSound (link : host.CycleJoin stage) (ports : link.Po
     (fun u out => stage.InputHolds (link.statement u) out ∧ ports.Holds (ports.sent u) out)
     preErr
 
+omit [Choreo.HasUniformChallenges preSpec] in
+/-- **The join and the step after it are sound.** If the join's input claims are false, the join
+and the step after it accept with true join output claims only after a bad draw inside the
+join. The step after the join adds no error: it reports the join's output and keeps the data.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+theorem BinaryHost.CycleJoin.checked_joinAfter (link : host.CycleJoin stage) (linkError : ℝ≥0∞)
+    (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
+    (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
+    (u : link.Pre) (data : O.Data) (afterErr : Errors afterSpec) :
+    Checked ((stage.join (link.statement u)).bind fun out => link.after u out) data
+      (stage.InputHolds (link.statement u) data)
+      (fun z out => stage.OutputHolds (link.cycleOutput z) out)
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles stage.spec (fun _ => afterSpec)
+        (Router.Cycles.configuredRoundError stage.admitted.logT linkError stage.phase
+          stage.batch.count stage.batch.Opening) fun _ => afterErr) := by
+  refine Checked.bind (mid := fun out d => stage.OutputHolds out d) ?_ fun out d => ?_
+  · have sound := Router.Cycles.configured_round_by_round_sound stage.admitted ⟨O, stage.trace⟩
+      stage.Stmt stage.phase stage.native stage.hosted linkError agree contract linkSound
+    rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
+    exact Checked.of_sound (s := stage.join) sound id fun _ h => h
+  by_cases hHolds : stage.OutputHolds out d
+  · exact checked_of_true hHolds
+  refine Checked.impossible fun tr h => hHolds ?_
+  rwa [link.after_output, link.after_keeps] at h
+
 /-- **The router steps make false join outputs from a failed residual equation.** Take digits
 that encode the view's pointers, with cycle zero at every dead record. Suppose the prior term
 plus the gather residual is nonzero, or `outerOk` fails. Then the router steps accept with true
@@ -272,17 +314,9 @@ theorem BinaryHost.CycleJoin.checked_outputs (link : host.CycleJoin stage) (port
         ports.Holds (ports.reported z) data)
       (stage.joinErrors linkError preErr afterErr) := by
   rw [link.join_eq]
-  refine Checked.bind_of_keeps (hPre y sigma lambdas) (link.pre_keeps y sigma lambdas data)
-    fun u => ports.checked_carried u data ?_
-  refine Checked.bind (mid := fun out d => stage.OutputHolds out d) ?_ fun out d => ?_
-  · have sound := Router.Cycles.configured_round_by_round_sound stage.admitted ⟨O, stage.trace⟩
-      stage.Stmt stage.phase stage.native stage.hosted linkError agree contract linkSound
-    rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
-    exact Checked.of_sound (s := stage.join) sound id fun _ h => h
-  by_cases hHolds : stage.OutputHolds out d
-  · exact checked_of_true hHolds
-  refine Checked.impossible fun tr h => hHolds ?_
-  rwa [link.after_output, link.after_keeps] at h
+  exact Checked.bind_of_keeps (hPre y sigma lambdas) (link.pre_keeps y sigma lambdas data)
+    fun u => ports.checked_carried u data
+      (link.checked_joinAfter linkError agree contract linkSound u data afterErr)
 
 end Join
 
@@ -371,13 +405,52 @@ def Done (batch : host.BytecodeBatch digits writes)
     Prop :=
   (w, out) ∈ batch.outputLanguage ∧ carried (batch.report w).1 (batch.report w).2 out
 
+/-- **The bytecode batch checks the claims that its input fixes.** Suppose a true input of the
+batch makes `hosted` true. Take any claim `joined` that follows from `hosted` and the carried
+claims `carried`. If the record member's claim or `joined` is false, the batch accepts with its
+final claims `Done` only after a bad draw. The error is the batch's own.
+
+How to read it: a false member claim or a false `hosted` is a false batch input
+(`claim_of_input`, `hIn`), which the batch's soundness catches. False carried claims make `Done`
+false outright, since the output reports the values they are about (`report_eq`). Rust hosts
+more members than the record member in the batch, the port families among them, and `hosted`
+names what those members check. -/
+theorem checked_of_input (batch : host.BytecodeBatch digits writes)
+    (carried hosted joined : host.Outer → host.Joined → O.Data → Prop)
+    (hIn : ∀ y sigma lambdas z draws (data : O.Data),
+      (batch.statement y sigma lambdas z draws, data) ∈ batch.inputLanguage → hosted y z data)
+    (split : ∀ y z (data : O.Data), hosted y z data → carried y z data → joined y z data)
+    (data : O.Data) :
+    ∀ (keep : Prop) y sigma lambdas z
+      (draws : Fin (view.records digits writes (host.endpoint y) sigma lambdas).drawCount → F128),
+      Checked (host.bytecode y sigma lambdas z draws) data
+      ((view.records digits writes (host.endpoint y) sigma lambdas).inputClaim draws
+          (host.recordInput z) =
+        cubeSum ((view.records digits writes (host.endpoint y) sigma lambdas).summand
+          (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
+        joined y z data ∧ keep)
+      (fun w out => batch.Done carried w out ∧ keep) batch.err := by
+  intro keep y sigma lambdas z draws
+  refine (congrArg (fun s => Checked s data _ _ batch.err)
+    (batch.bytecode_eq y sigma lambdas z draws)).mpr ?_
+  by_cases hCarried : carried y z data ∧ keep
+  · have sound := batch.sound
+    rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
+    exact Checked.of_sound (s := batch.script) sound
+      (fun h => ⟨batch.claim_of_input y sigma lambdas z draws data h,
+        split y z data (hIn y sigma lambdas z draws data h) hCarried.1, hCarried.2⟩)
+      fun _ h => h.1.1
+  refine Checked.impossible fun tr h => hCarried ⟨?_, h.2⟩
+  have hDone := h.1.2
+  have hReport := batch.report_eq y sigma lambdas z draws data tr
+  have hKeeps := batch.keeps (batch.statement y sigma lambdas z draws) data tr
+  rw [hReport, hKeeps] at hDone
+  exact hDone
+
 /-- **The bytecode batch meets the segment's bytecode premise.** If the record member's claim
 or the carried claims are false, the batch accepts with its final claims `Done` only after a
-bad draw. The error is the batch's own.
-
-How to read it: a false member claim is a false batch input (`claim_of_input`), which the batch's
-soundness catches. False carried claims make `Done` false outright, since the output reports
-the values they are about (`report_eq`). -/
+bad draw. The error is the batch's own. This is `checked_of_input` with nothing fixed by the
+input beyond the member's claim. -/
 theorem checked (batch : host.BytecodeBatch digits writes)
     (carried : host.Outer → host.Joined → O.Data → Prop) (data : O.Data) :
     ∀ (keep : Prop) y sigma lambdas z
@@ -388,22 +461,9 @@ theorem checked (batch : host.BytecodeBatch digits writes)
         cubeSum ((view.records digits writes (host.endpoint y) sigma lambdas).summand
           (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
         carried y z data ∧ keep)
-      (fun w out => batch.Done carried w out ∧ keep) batch.err := by
-  intro keep y sigma lambdas z draws
-  refine (congrArg (fun s => Checked s data _ _ batch.err)
-    (batch.bytecode_eq y sigma lambdas z draws)).mpr ?_
-  by_cases hCarried : carried y z data ∧ keep
-  · have sound := batch.sound
-    rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
-    exact Checked.of_sound (s := batch.script) sound
-      (fun h => ⟨batch.claim_of_input y sigma lambdas z draws data h, hCarried⟩)
-      fun _ h => h.1.1
-  refine Checked.impossible fun tr h => hCarried ⟨?_, h.2⟩
-  have hDone := h.1.2
-  have hReport := batch.report_eq y sigma lambdas z draws data tr
-  have hKeeps := batch.keeps (batch.statement y sigma lambdas z draws) data tr
-  rw [hReport, hKeeps] at hDone
-  exact hDone
+      (fun w out => batch.Done carried w out ∧ keep) batch.err :=
+  batch.checked_of_input carried (fun _ _ _ => True) carried (fun _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ h => h) data
 
 end BinaryHost.BytecodeBatch
 

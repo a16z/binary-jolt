@@ -5,8 +5,17 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 # A family's read plan and endpoints, built as Rust builds them
 
 Lean's port exit takes each family's read plan and endpoints as inputs. Its premises say how
-they relate to the port and the batch. This file builds them as Rust does, so that those
-premises hold by definition.
+they relate to the port and the batch. This file builds them as Rust does. At the plan built
+here, the premises `keccakUnstraddled`, `bigintUnstraddled` and `bigintLinked` of
+`PortInventory.portChecked_of_committed_tables` and
+`PortInventory.holds_checked_of_committed_tables` hold by the lemmas below.
+
+No module makes that instantiation yet: both theorems take free plans `keccakReads` and
+`bigintReads`. A caller must pass `FamilyReadPlan.ofBatch` with each base's committed segments,
+as Rust takes them from `family.segments.bases`. Only then are the exit's padding reads those of
+the committed geometry. The soundness of the exit does not depend on it: the theorems hold for
+every plan, so they hold at Rust's.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`)
 
 * Rust builds a family's read plan from the family and the batch's class-link flag
   `!links.classes.is_empty()`. The family is a straddle family exactly when its lowering is
@@ -37,9 +46,10 @@ open BinaryJoltQed.Piop.Ports (PortId)
 
 /-- **The read plan of port `id`, with the class-link flag of the batch.**
 
-How to read it. `lowest` is the RAM's lowest byte address. `segments π` is the committed
-geometry of the base of port `π`, and the plan's padding flag of `π` follows from it. The
-batch's links do not carry these segments, so they are an input. The plan is a straddle plan
+How to read it. `lowest` is the RAM's lowest byte address. `segments π` is the geometry of the
+base of port `π`, and the plan's padding flag of `π` follows from it. The batch's links do not
+carry these segments, so they are an input: the caller must pass the committed segments of each
+base for the padding flags to be Rust's. The plan is a straddle plan
 when `id` is a straddle family. The class-link flag is `batchLinksClasses links`, which is
 Rust's `!links.classes.is_empty()`.
 

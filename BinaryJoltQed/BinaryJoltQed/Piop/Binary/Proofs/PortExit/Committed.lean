@@ -98,11 +98,20 @@ How to read it. `keccakGroupFlagsSum` is $\sum_x \rho \, \mathrm{eq}(r, x) \, Fl
 over the corner's record cube. `KeccakGroupFlagsMiss` is a bad draw: some row sets both flags
 and the sum is still zero.
 
-Why it is a named statement. The `GroupFlags` member runs in the Keccak link, an earlier stage.
-No Lean statement composes that stage with the port exit yet. Its soundness would give this
-statement, except on a bad draw. `card_keccakGroupFlagsMiss_le` bounds the bad draws of one
-corner by a fraction $(m + 1)/|F|$, with $m$ the corner's record bits.
+Why it is a named statement. Only the member's two draws come before the exit: the point $r$ at
+the router's link phase, and the prefix $\rho$ at the Keccak record phase
+(`Reduce.Ports.Ported.groupFlagsDraws_checked` prices both). Its Sum-check is not a separate
+stage. It is one of the preceding claims of the exit's own `memory.bytecode` batch, next to the
+port families (`earlyClaims` in `preceding`). So its Sum-check error is part of the exit's batch
+error, not a separate stage's. No Lean statement yet certifies the member inside that batch.
+Such a certificate would give this statement, except on a bad draw.
+`card_keccakGroupFlagsMiss_le` bounds the bad draws of one corner by a fraction $(m + 1)/|F|$,
+with $m$ the corner's record bits.
 
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186` (`draw_flag`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:173` (`hosts.extend(early.inputs())`,
+before the port hosts),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`) -/
 def GroupFlagsAccepted {O : OracleBundle} {keccak : KeccakShape}
     {entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries}
