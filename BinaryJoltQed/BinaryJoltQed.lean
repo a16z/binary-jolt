@@ -1610,6 +1610,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Layouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Address
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Early
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LinkWeights
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Scopes
@@ -1673,6 +1674,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutOpens
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Address
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Early
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Terms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
