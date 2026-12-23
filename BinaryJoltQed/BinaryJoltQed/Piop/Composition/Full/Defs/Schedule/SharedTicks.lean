@@ -7,7 +7,8 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
 Some configurations run two chains of layer sum-checks: the exponent forest of the integer front
 and the Keccak GKR chain. When both are present, Rust runs them as one end-aligned chain. The
 longer chain first runs its extra layers alone. Then each tick batches one layer of each chain,
-and the two end together. This is `Chains.chains`.
+and the two end together. This is `Chains.mergedChains`: each shared tick draws the Keccak
+product point and the two batching coefficients as one challenge, as Rust does.
 
 The stage table marks these configurations with the derived fact `sharedTicks`. There the stage
 `keccakNative` is off, and the integer front runs the joint chain at its exponent forest. This
@@ -28,31 +29,33 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full.Schedule
 
 open Interactive Interaction PFunctor
-open Chains (LayerStream chains chainsSpec)
+open Chains (LayerStream SplitStream mergedChains mergedChainsSpec)
 
 variable {I : Type} {B : OracleBundle} {σ X Y : Type}
 
 /-- **The integer and Keccak chains with shared ticks, as a step.** The integer stream has
-statements of type `X` and the Keccak stream statements of type `Y`. Either may be absent.
+statements of type `X` and the Keccak stream statements of type `Y`. Either may be absent. Each
+Keccak layer comes with its opening split at the product point (`SplitStream`).
 
 * `get x` reads the two chains' input statements from the incoming value.
 * `put x out` stores their output statements in the value passed on.
 
-Read `Chains.chains` for the protocol: the longer chain runs its extra layers alone, then the
+Read `Chains.mergedChains` for the protocol: the longer chain runs its extra layers alone, then the
 two share their last ticks.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
 `crates/binary-jolt-verifier/src/chains.rs:79` (`has_shared_ticks`),
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
-def sharedTicksStep (integer : Option (LayerStream B X)) (keccak : Option (LayerStream B Y))
+def sharedTicksStep (integer : Option (LayerStream B X)) (keccak : Option (SplitStream B Y))
     (get : σ → X × Y) (put : σ → X × Y → σ) : Step I B σ :=
-  Step.ofScript (chainsSpec integer keccak) (fun _ x => chains integer keccak (get x)) put
+  Step.ofScript (mergedChainsSpec integer keccak) (fun _ x => mergedChains integer keccak (get x))
+    put
 
 /-- **The wire of the shared ticks**: the joint chain's wire, then the rest of the verifier. -/
 theorem sharedTicksStep_wire (integer : Option (LayerStream B X))
-    (keccak : Option (LayerStream B Y)) (get : σ → X × Y) (put : σ → X × Y → σ)
+    (keccak : Option (SplitStream B Y)) (get : σ → X × Y) (put : σ → X × Y → σ)
     (q : OracleProtocolSpec) :
     (sharedTicksStep (I := I) integer keccak get put).wire q =
-      FreeM.append (chainsSpec integer keccak) fun _ => q :=
+      FreeM.append (mergedChainsSpec integer keccak) fun _ => q :=
   rfl
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

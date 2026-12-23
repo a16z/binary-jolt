@@ -323,6 +323,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.WriteTerm
 import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
 import BinaryJoltQed.Piop.Chains.Defs.Layer
 import BinaryJoltQed.Piop.Chains.Defs.MergedTick
+import BinaryJoltQed.Piop.Chains.Defs.SplitWiden
 import BinaryJoltQed.Piop.Chains.Defs.TailSound
 import BinaryJoltQed.Piop.Chains.Defs.Tick
 import BinaryJoltQed.Piop.Chains.Defs.Widen
@@ -1504,10 +1505,12 @@ import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Alone
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.ErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Keeps
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Member
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.MergedPairedErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.MergedTickPrice
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Paired
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.PairedErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.SplitOpening
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.SplitStream
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Summand
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.TickPrice
@@ -1516,6 +1519,7 @@ import BinaryJoltQed.Piop.Keccak.Chains.SplitOpening
 import BinaryJoltQed.Piop.Keccak.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Summand
 import BinaryJoltQed.Piop.Keccak.Chains.Widen
+import BinaryJoltQed.Piop.Keccak.Chains.WidenSplit
 import BinaryJoltQed.Piop.Keccak.Concrete.Params
 import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
@@ -1583,6 +1587,7 @@ import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Schedule
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Arithmetic
 import BinaryJoltQed.Piop.Ledger.Defs.Full.BinaryRecords
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
+import BinaryJoltQed.Piop.Ledger.Defs.Full.KeccakSplitStream
 import BinaryJoltQed.Piop.Ledger.Defs.Full.KeccakStream
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Schedule
 import BinaryJoltQed.Piop.Ledger.Defs.Ports
@@ -1600,6 +1605,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Schedule
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.Arithmetic
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakChain
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
+import BinaryJoltQed.Piop.Ledger.Proofs.Full.MergedKeccakChain
 import BinaryJoltQed.Piop.Ledger.Proofs.Ports
 import BinaryJoltQed.Piop.Ledger.Proofs.Records
 import BinaryJoltQed.Piop.Ledger.Proofs.Statements

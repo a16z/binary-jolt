@@ -350,6 +350,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Defs.lean`](BinaryJoltQed/Piop/Chains/Defs.lean) | End-aligned chains of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Defs/MergedTick.lean) | A shared tick whose product point and coefficients are one challenge | hand-written |
+| [`Piop/Chains/Defs/SplitWiden.lean`](BinaryJoltQed/Piop/Chains/Defs/SplitWiden.lean) | A split stream on a larger oracle bundle | hand-written |
 | [`Piop/Chains/Defs/TailSound.lean`](BinaryJoltQed/Piop/Chains/Defs/TailSound.lean) | The part of a layer's soundness that a tick uses after the openings | hand-written |
 | [`Piop/Chains/Defs/Tick.lean`](BinaryJoltQed/Piop/Chains/Defs/Tick.lean) | One shared tick of two layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Widen.lean`](BinaryJoltQed/Piop/Chains/Defs/Widen.lean) | A layer stream on a larger oracle bundle | hand-written |
@@ -1530,10 +1531,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Chains/Proofs/ErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/ErrorBound.lean) | The errors of the Keccak chain layers as explicit numbers | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Keeps.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Keeps.lean) | Every step of a Keccak layer returns its input data | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Member.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Member.lean) | The member form of a Keccak GKR layer | hand-written |
+| [`Piop/Keccak/Chains/Proofs/MergedPairedErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/MergedPairedErrorBound.lean) | The total error of the chain with merged ticks | hand-written |
 | [`Piop/Keccak/Chains/Proofs/MergedTickPrice.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/MergedTickPrice.lean) | The price of a Keccak shared tick with the merged draw | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Paired.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Paired.lean) | The Keccak stream next to another stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/PairedErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/PairedErrorBound.lean) | The total error of the Keccak stream beside another stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/SplitOpening.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/SplitOpening.lean) | Soundness of the split opening of a Keccak GKR layer | hand-written |
+| [`Piop/Keccak/Chains/Proofs/SplitStream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/SplitStream.lean) | The Keccak stream with split openings | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Stream.lean) | The Keccak GKR stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Summand.lean) | Facts about the summand of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Chains/Proofs/TickPrice.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/TickPrice.lean) | The Keccak shared tick charged round by round | hand-written |
@@ -1542,6 +1545,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Chains/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Stream.lean) | The Keccak GKR layers as a stream of the chain combinator | hand-written |
 | [`Piop/Keccak/Chains/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Summand.lean) | The summand of a Keccak GKR layer as a polynomial | hand-written |
 | [`Piop/Keccak/Chains/Widen.lean`](BinaryJoltQed/Piop/Keccak/Chains/Widen.lean) | The Keccak stream on a larger oracle bundle | hand-written |
+| [`Piop/Keccak/Chains/WidenSplit.lean`](BinaryJoltQed/Piop/Keccak/Chains/WidenSplit.lean) | The Keccak stream with split openings on a larger oracle bundle | hand-written |
 | [`Piop/Keccak/Concrete/Params.lean`](BinaryJoltQed/Piop/Keccak/Concrete/Params.lean) | The Keccak GKR parameters that Rust fixes | hand-written |
 | [`Piop/Keccak/Concrete/ProductSampler.lean`](BinaryJoltQed/Piop/Keccak/Concrete/ProductSampler.lean) | The uniform draw of a Keccak product point | hand-written |
 | [`Piop/Keccak/Concrete/Rmfe.lean`](BinaryJoltQed/Piop/Keccak/Concrete/Rmfe.lean) | A kernel check that the verifier's packing is correct | hand-written |
@@ -1610,6 +1614,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Defs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Arithmetic.lean) | The BitZ front under Xbigint | hand-written |
 | [`Piop/Ledger/Defs/Full/BinaryRecords.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/BinaryRecords.lean) | The binary record counts of the full ledger | hand-written |
 | [`Piop/Ledger/Defs/Full/Events.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Events.lean) | Events of the full epoch-1 transcript | hand-written |
+| [`Piop/Ledger/Defs/Full/KeccakSplitStream.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/KeccakSplitStream.lean) | The full configuration's Keccak stream with split openings | hand-written |
 | [`Piop/Ledger/Defs/Full/KeccakStream.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/KeccakStream.lean) | The full configuration's Keccak stream | hand-written |
 | [`Piop/Ledger/Defs/Full/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Schedule.lean) | The full epoch-1 replay schedule | hand-written |
 | [`Piop/Ledger/Defs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Defs/Ports.lean) | The lane degree of the hosted port members | hand-written |
@@ -1626,6 +1631,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Proofs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/Arithmetic.lean) | The BitZ front under Xbigint: sizes and the M case | hand-written |
 | [`Piop/Ledger/Proofs/Full/KeccakChain.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/KeccakChain.lean) | The Keccak chain's error as the ledger's sum | hand-written |
 | [`Piop/Ledger/Proofs/Full/KeccakTicks.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/KeccakTicks.lean) | The Keccak chain's price against the ledger's tick events | hand-written |
+| [`Piop/Ledger/Proofs/Full/MergedKeccakChain.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Full/MergedKeccakChain.lean) | The error of the Keccak chain with merged ticks, as the ledger's sum | hand-written |
 | [`Piop/Ledger/Proofs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Ports.lean) | Proofs of agreement of the port rounds with the ledger | hand-written |
 | [`Piop/Ledger/Proofs/Records.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Records.lean) | Proofs for the shared challenge of record preparation | hand-written |
 | [`Piop/Ledger/Proofs/Statements.lean`](BinaryJoltQed/Piop/Ledger/Proofs/Statements.lean) | Proofs of the statements about the soundness ledger | hand-written |
