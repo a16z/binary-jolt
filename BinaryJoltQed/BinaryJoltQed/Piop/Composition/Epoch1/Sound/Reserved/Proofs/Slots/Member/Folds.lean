@@ -142,7 +142,10 @@ private theorem fits : ∀ g ∈ CoveredCycles.gathers front pointer route cov x
 
 set_option maxHeartbeats 1600000 in
 /-- A successful split connects the cycle certificate to the prefix on the
-same datum. The port equality remains for the memory continuation to prove. -/
+same datum. The initial assertion is virtual output validity: `(v, d)` lies in the virtual
+output language. The output test asks the suffix to establish `LivePost` and the port equality.
+The port equality remains for the memory continuation to prove. The error is
+`cycleWeightError src loss`. -/
 theorem checked_output
     (pack : VirtualOutput ⟨b.logT⟩ (families p.frame).exitShape =
       CoveredCycles.Result front pointer route cov xs)

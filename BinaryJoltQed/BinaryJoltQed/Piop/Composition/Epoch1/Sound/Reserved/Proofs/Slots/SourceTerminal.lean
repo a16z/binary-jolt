@@ -34,8 +34,11 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p)
 
 set_option maxHeartbeats 1300000 in
-/-- Each part of a successful split belongs either to M or to the common
-crossing provider. The native terminal also checks the five router folds. -/
+/-- Router terminal agreement extends to the checked cycle batch with the providers. The
+premise `routers` is the terminal agreement of the router batch. The conclusion is terminal
+agreement of the checked batch of the integer source. Each part of a successful split belongs
+either to M or to the common crossing provider. The native terminal also checks the five
+router folds. -/
 theorem terminal (pointer : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ)
     (cov : Coverage b) (xs : Selections p.frame)
     (routers : (IntegerHost.routers b p (CoveredCycles.gathers front pointer route cov xs)).toMemberBatch.TerminalAgrees) :

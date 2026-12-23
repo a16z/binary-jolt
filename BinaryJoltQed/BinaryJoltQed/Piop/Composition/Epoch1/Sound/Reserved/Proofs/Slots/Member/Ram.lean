@@ -329,8 +329,10 @@ theorem routed (d : B.Data)
     rfl
 
 set_option maxHeartbeats 1300000 in
-/-- Apply the memory projection to the same virtual output used by the
-native input. M's entire list is the trace-only prefix. -/
+/-- The reported port equals the honest port fields. The premises give the routing of every
+crossing through the placed RAM sources and the statement and scale of the cycle output. They
+also give the ranks, one-hot digits and folded reads. The proof applies the memory projection to
+the same virtual output used by the native input. M's entire list is the trace-only prefix. -/
 theorem port_claim (d : B.Data)
     (pack : VirtualOutput ⟨b.logT⟩ (families p.frame).exitShape =
       CoveredCycles.Result front pointer route cov xs)

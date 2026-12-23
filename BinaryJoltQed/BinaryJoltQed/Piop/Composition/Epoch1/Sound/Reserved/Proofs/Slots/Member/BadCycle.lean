@@ -42,7 +42,9 @@ variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
     {p : Placement v} {host : JoinHost a o} (src : CycleSource host p) {shape : ReplayShape}
 
 include src in
-/-- The key pair pays for the extra coefficient even with one reserved rank. -/
+/-- The link loss covers the extra coefficient of the key pair, even with one reserved rank.
+For every occupied family, the record dimension plus one is at most `phaseLoss
+shape.linkGroups`. -/
 theorem key_degree_le_loss (dims : CycleDimensions host shape)
     (family : StraddleFamily) (mem : family ∈ occupiedFamilies (portGeometry p.frame)) :
     (portGeometry p.frame).recordBits family + 1 ≤ phaseLoss shape.linkGroups := by
@@ -119,7 +121,10 @@ private theorem checked_cycle_failure
   exact van y claims allLate
 
 set_option maxHeartbeats 1000000 in
-/-- The remaining crossing vector preserves the late equations on the same datum. -/
+/-- Invalid cycle pointers give a false initial assertion. The cycle batch and the crossing
+weights accept with late equations that hold (`LateFor`) with probability at most the round
+error. The successful checks and the late equations together incur this error. The remaining
+crossing vector preserves the late equations on the same datum. -/
 theorem bad_cycle_run (dims : CycleDimensions host shape) (stmt : host.Statement)
     (d : o.bundle.Data) (bad : ¬ BadCycle.Valid p d) :
     Checked (src.run stmt) d False (LateFor src)

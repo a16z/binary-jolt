@@ -145,18 +145,23 @@ variable {p}
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-/-- The provider registration, the key links and the slot statement are unchanged. -/
+/-- The joined host with its native batch replaced by the corrected batch for `z`. The new
+batch reads the RAM opening corrected by `z`. The provider registration, the key links and the
+slot statement are unchanged. -/
 def revised (z : F128) : JoinHost b.admitted (cycleOracles b) :=
   let h := (CoveredCycles.joined front fit pointer route cov xs).toJoinHost
   { h with native := {h.native with batch := batch p z (CoveredCycles.gathers front pointer route cov xs)} }
 
-/-- All layout and output equalities refer to the unchanged wire fields. -/
+/-- The cycle source of the corrected host `revised`. It reuses the contract, configuration,
+families and layout of the original integer source. All layout and output equalities refer to
+the unchanged wire fields. -/
 def source (z : F128) : CycleSource (revised front fit pointer route cov xs z) p :=
   let orig := CoveredCycles.integer front fit pointer route cov xs
   ⟨orig.contract, b.bytecode, orig.configuration, orig.families, orig.layout⟩
 
 set_option maxHeartbeats 1600000 in
-/-- Neither M nor the crossing scalar uses the old memory word. -/
+/-- The checked cycle batch of the corrected host agrees with its terminal check. The providers
+ignore the changed RAM word: neither M nor the crossing scalar uses the old memory word. -/
 theorem revised_terminal (z : F128) :
     let src := source front fit pointer route cov xs z
     (src.checkedBatch.batch.withHosted b.admitted none).TerminalAgrees := by

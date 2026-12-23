@@ -249,8 +249,10 @@ private theorem keyMatchAt_test (statement : host.Statement) (data : o.bundle.Da
       (valid.1.trans valid.2) α b u).symm
     (MatchingLoss.trace_live reserved.table a.logT code address α u inside))
 
-/-- Fix a discrepant draw and family before sampling the entire link vector.
-All matches lie in the zero set of this one family's discrepancy polynomial. -/
+/-- If one draw fails key matching, a fresh uniform link vector matches with probability at most
+the link phase error `nodeError (phaseLoss shape.linkGroups)`. The proof fixes a discrepant
+draw and family before sampling the entire link vector. All matches lie in the zero set of this
+one family's discrepancy polynomial. -/
 theorem key_matching_bound {shape : ReplayShape} (dims : CycleDimensions host shape)
     (statement : host.Statement) (data : o.bundle.Data)
     (bad : ∃ witness, ¬ src.KeyMatching statement data witness) :

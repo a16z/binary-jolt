@@ -101,8 +101,10 @@ private theorem separated (c : Read.ReadConfig) (B : OracleBundle) (bits : B.Dat
   rw [mul_assoc _ (Protocol.Tables.store _ _ _ j), idle, mul_zero, mul_zero]
 
 set_option maxHeartbeats 1200000 in
-/-- Only a live read-only reservation needs an independent separation proof.
-A writer tests the overlap and idle accessors have empty record sums. -/
+/-- The read evidence gives the full read claims `ProjectedRead.Reads`, with no correction
+term left. The caller must prove separation (`PortReadsDisjoint`) only for a read-only
+reservation with rows in use: zero store rank and a nonzero live load. A writer tests the
+overlap, and idle accessors have empty record sums. -/
 theorem recover (evidence : Evidence src y d) :
     let g := portGeometry p.frame
     let sources := (Crossings.fromRouter y.after).sources src.records
@@ -298,7 +300,11 @@ variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)
 
 set_option maxHeartbeats 1800000 in
 /-- The actual record preparation and read input close the obligation at
-the matching bytecode and canonical openings on this transcript. -/
+the matching bytecode and canonical openings on this transcript. The suffix tests `pending`.
+`conclude` derives `pending` from the facts the caller may use. These are the ranks, the read
+point equation and the input claims before the coefficients. They also include the added,
+canonical and delta packet claims, the advice equation and the read evidence. Record
+preparation must also hold. -/
 theorem checked_suffix (c : PointerCertificateView v)
     (front : IntegerLayout p) (access : FrontAccess front) (d : B.Data)
     (rs vs : List PublicRows.Row)

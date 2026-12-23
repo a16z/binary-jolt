@@ -172,9 +172,11 @@ private theorem tested (source : CycleSource host p) (stmt : host.Statement)
 is `state stmt d`. The output condition is `LivePost source`, at the error
 `cycleWeightError source linkError`.
 
-The premise `terminal` is the terminal agreement of the cycle batch. The premise `project`
+The premise `terminal` is the terminal agreement of the cycle batch. With it, the batch tests
+any consequence `state` of the native and applicable join equations. The premise `project`
 derives `state` from a member input whose join equation holds when joins are registered.
-The native and join equations are fixed before the links are sampled. -/
+The continuation must establish `LivePost`: the retained claims and the crossing equations at
+the sampled weights. The native and join equations are fixed before the links are sampled. -/
 theorem joined_checked (source : CycleSource host p) (stmt : host.Statement)
     (d : o.bundle.Data) (linkError : ℝ≥0∞)
     (terminal : (source.checkedBatch.batch.withHosted a none).TerminalAgrees)
@@ -193,7 +195,11 @@ theorem joined_checked (source : CycleSource host p) (stmt : host.Statement)
       exact (prEvent_eq_zero_of_forall_not _ _ fun _ => ne).trans_le bot_le)
   exact Checked.weaken fixed (fun all => all 0) (fun _ _ h => h)
 
-/-- Read the key members alone, retaining the pending record targets. -/
+/-- Read the key members alone, retaining the pending record targets. The batch tests key
+matching at every draw `w`. `bound` bounds accidental matches. If some draw fails matching, a
+fresh uniform draw matches with probability at most `linkError`. The continuation must
+establish `LivePost`: the retained claims and the crossing equations at the sampled weights.
+The error is `cycleWeightError source linkError`. -/
 theorem keys_checked (source : CycleSource host p) (stmt : host.Statement)
     (d : o.bundle.Data) (linkError : ℝ≥0∞)
     (terminal : (source.checkedBatch.batch.withHosted a none).TerminalAgrees)

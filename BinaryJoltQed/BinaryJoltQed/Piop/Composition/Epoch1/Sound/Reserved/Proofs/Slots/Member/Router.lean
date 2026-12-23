@@ -296,7 +296,10 @@ private theorem lane_product (input : Input b.admitted) (point : Fin b.admitted.
     rw [Native.ordinary_term _ _ _ 4 (by decide), src, extend_constant]
     exact Native.product_two _ _ _ _
 
-/-- Each product uses the source and three selectors at the slot point of this input.
+/-- The product of the five extended factors equals the weighted router term. The first factor
+is the equality table of the outer cycle point. Its extension is the cycle equality
+`Protocol.eq input.outerCyclePoint point`. The other four are the source and three selectors at
+the slot point of this input. They give the router term `Configured.routerTerm` of the opening.
 All five factors are extended separately to the common cycle point.
 `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::term` -/
 theorem router_product (input : Input b.admitted) (point : Fin b.admitted.logT → F128)

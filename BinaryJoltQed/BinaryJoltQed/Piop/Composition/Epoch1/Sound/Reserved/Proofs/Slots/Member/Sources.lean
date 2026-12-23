@@ -34,8 +34,9 @@ open private extend_constant from
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
     (front : IntegerLayout p) (fit : BridgeShape p)
 
-/-- The layout places the original trace in sheet zero. The field conversion
-of each committed Boolean cell has a unique Boolean preimage. -/
+/-- The placed trace equals the bridge trace on every datum. The layout places the original
+trace in sheet zero. The field conversion of each committed Boolean cell has a unique Boolean
+preimage. -/
 theorem trace_eq (p : Placement (committedTable b)) (d : B.Data) :
     Placed.trace p d = b.trace d := by
   funext cycle column
@@ -96,7 +97,8 @@ private theorem replace_ram (pointer : ℕ → ℕ) (cov : Coverage b)
 include front fit in
 set_option maxHeartbeats 900000 in
 /-- Changing the RAM read to include the effects of the placed stores
-leaves every registered M term unchanged. -/
+leaves every registered M term unchanged. The statement allows any replacement RAM read `ram`,
+including a corrected opening. -/
 theorem integer_sources (pointer : ℕ → ℕ) (cov : Coverage b) (input : Input b.admitted)
     (point : Fin b.logT → F128) (d : B.Data) (ram : F128) :
     let weights := gatherWeight b.registration b.live cov.membershipPoint cov.coefficients
