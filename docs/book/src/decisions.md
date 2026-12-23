@@ -113,6 +113,14 @@ unsupported descriptor before reading any statement, keeps the planner's search 
 verifier, and states in the descriptor's own terms what was certified. This rules out checking
 each declaration at statement time and lists of approved digests.
 
+**One size law for every row.** Every shipped registration row except the recursion node's admits
+traces of up to \\(2^{28}\\) cycles and RAM of up to \\(2^{31}\\) words, and each record class holds
+at most one record per cycle. The rows differ only in program mode and continuation scope, so a new
+workload needs no new row and no new certificate cell. A \\(2^{31}\\) trace bound, which the format
+allows, would leave the record segments of a full trace one doubling below the committed-row
+ceiling, where \\(2^{28}\\) leaves four. This rules out rows per program that lift limits one
+workload at a time. See [Configurations and proof profiles](guide/configurations.md).
+
 **Grinding to \\(2^{-128}\\) per query.** Before each challenge of error \\(\varepsilon_j\\), the
 prover grinds \\(g_j\\) bits so that \\(2^{-g_j}\varepsilon_j \le 2^{-128}\\). One rule prices every
 phase: its loss is the largest, over its relations, of the summed losses of the groups that enter

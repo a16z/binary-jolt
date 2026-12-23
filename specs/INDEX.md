@@ -25,4 +25,3 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 
 | Spec | Status | Scope | Supersession |
 |---|---|---|---|
-| [One size law for every registration row](general-admission-rows.md) | `proposed` | Registration catalogue, record law, soundness certificate and continuation profiles | — |
