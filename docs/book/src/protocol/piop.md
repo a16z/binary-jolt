@@ -283,7 +283,7 @@ sum-check round of degree \\(D\\) errs with probability at most \\(D/2^{128}\\),
 parameters](../07-soundness.md) lists every term. The Lean development formalizes this theorem, with
 an ideal opening, for RV64I, RV64IM and their Zicclsm variants ([Formal
 verification](../security/formal-verification.md)). The module
-`BinaryJoltQed.Piop.Composition.Configured.Proofs.Statements` holds the headline theorems,
+`BinaryJoltQed.Piop.Composition.Configured.Epoch1.Proofs.Statements` holds the headline theorems,
 `BinaryJoltQed.Lane.Relation` the per-cycle lemma and `BinaryJoltQed.Protocol.Tables.OneHotMirror`
 the mirror identity.
 

@@ -1,15 +1,19 @@
 import BinaryJoltQed.Spec.Program.Check
 import BinaryJoltQed.Spec.Proofs.PublicRows
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Statements
+import BinaryJoltQed.Spec.Proofs.Header.Decoded
+import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Residuals
+import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.DecodedRanks
+import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
+import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Parity
 
 /-!
-# From checked program bytes to the interactive guarantees
+# From checked program bytes to an admitted instance
 
 `program` builds a configured program from raw columns and a successful table check.
 `check_iff` relates the finite check to the three fields of `SourceProgram`.
 `passesEpochOne` checks the original statement against the epoch-1 digest.
-The interactive corollaries use `ofEpochOneCheck`, which recomputes the digest for
-the current model and preserves all other statement fields.
+`ofEpochOneCheck` recomputes the digest for the current model and preserves all other
+statement fields.
 -/
 
 namespace BinaryJoltQed.Spec.ProgramCheck
@@ -373,84 +377,3 @@ private def maskThreeFence (digest : Vector UInt8 32) : ConfiguredProgram .rv64i
   checkEpochOne 1 wire text fenceBytes && !checkEpochOne 1 old text fenceBytes
 
 end BinaryJoltQed.Spec.ProgramCheck
-
-namespace BinaryJoltQed.Piop.Composition
-
-open Interactive Interaction PFunctor.FreeM Spec Ledger
-open Spec.ProgramCheck
-
-variable {shape : Shape} (a : ProgramCheck.Admission shape) (text : Listing)
-
-/-- For mask 3, every honest witness for the checked program succeeds
-with zero completeness error under any stateful challenge oracle. -/
-theorem binaryJolt_complete_of_check (mask : shape.configuration.mask = 3)
-    (h : passesEpochOne a text = true)
-    (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (binaryJoltSpec shape mask))) :
-    (binaryJoltReduction shape mask).completeness oracle
-      {input | input.1.1 = ofEpochOneCheck a text h ∧ Nonempty (HonestProverInput input.1.1 input.2)}
-      Set.univ 0 := by
-  intro stmt wit honest
-  exact binaryJolt_complete shape mask oracle stmt wit honest.2
-
-/-- For mask 3, the verifier specialized to the checked instance extracts
-a halting Sail run under the published prime count bound. -/
-theorem binaryJolt_rbrKnowledgeSound_of_check (mask : shape.configuration.mask = 3)
-    (h : passesEpochOne a text = true) (primeCount : Integer.PublishedPrimeCountBound) :
-    let inst := ofEpochOneCheck a text h
-    letI := binaryJoltUniform shape mask
-    (binaryJoltVerifierAt shape mask inst).rbrKnowledgeSoundness
-      (fun _ => HaltingSailRun inst) (fun _ _ _ (_ : Unit) => True)
-      (binaryJoltNodeError shape mask) := by
-  intro inst
-  have sound := binaryJolt_rbrKnowledgeSound primeCount shape mask
-  unfold BinaryJoltRbrKnowledgeSoundAt at sound
-  exact Choreo.rbrKnowledgeSoundnessUsing_comap (binaryJolt shape mask)
-    (fun _ : Unit => inst) sound
-
-/-- For mask 3, every path at the checked instance has the original
-ledger bound. The challenge prices depend only on the admitted shape. -/
-theorem binaryJolt_pathError_le_of_check (mask : shape.configuration.mask = 3)
-    (_h : passesEpochOne a text = true) (path : Path (binaryJoltSpec shape mask)) :
-    ∑ node ∈ challengeNodesOn oracleRoles (binaryJoltSpec shape mask) path,
-      binaryJoltNodeError shape mask node ≤ binaryJoltError shape :=
-  binaryJolt_pathError_le shape mask path
-
-namespace Configured
-
-/-- For every configuration in scope, every honest witness for the checked program succeeds
-with zero completeness error under any stateful challenge oracle. -/
-theorem binaryJolt_complete_of_check (scope : shape.configuration.InScope = true)
-    (h : passesEpochOne a text = true)
-    (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (binaryJoltSpec shape scope))) :
-    (binaryJoltReduction shape scope).completeness oracle
-      {input | input.1.1 = ofEpochOneCheck a text h ∧ Nonempty (HonestProverInput input.1.1 input.2)}
-      Set.univ 0 := by
-  intro stmt wit honest
-  exact binaryJolt_complete shape scope oracle stmt wit honest.2
-
-/-- For every configuration in scope, the verifier specialized to the checked instance extracts
-a halting Sail run under the published prime count bound. -/
-theorem binaryJolt_rbrKnowledgeSound_of_check (scope : shape.configuration.InScope = true)
-    (h : passesEpochOne a text = true) (primeCount : Integer.PublishedPrimeCountBound) :
-    let inst := ofEpochOneCheck a text h
-    letI := binaryJoltUniform shape scope
-    (binaryJoltVerifierAt shape scope inst).rbrKnowledgeSoundness
-      (fun _ => HaltingSailRun inst) (fun _ _ _ (_ : Unit) => True)
-      (binaryJoltNodeError shape scope) := by
-  intro inst
-  have sound := binaryJolt_rbrKnowledgeSound primeCount shape scope
-  unfold BinaryJoltRbrKnowledgeSoundAt at sound
-  exact Choreo.rbrKnowledgeSoundnessUsing_comap (binaryJolt shape scope)
-    (fun _ : Unit => inst) sound
-
-/-- For every configuration in scope, every path at the checked instance has the original
-ledger bound. The challenge prices depend only on the admitted shape. -/
-theorem binaryJolt_pathError_le_of_check (scope : shape.configuration.InScope = true)
-    (_h : passesEpochOne a text = true) (path : Path (binaryJoltSpec shape scope)) :
-    ∑ node ∈ challengeNodesOn oracleRoles (binaryJoltSpec shape scope) path,
-      binaryJoltNodeError shape scope node ≤ binaryJoltError shape :=
-  binaryJolt_pathError_le shape scope path
-
-end Configured
-
-end BinaryJoltQed.Piop.Composition

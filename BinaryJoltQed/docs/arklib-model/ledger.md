@@ -5,7 +5,9 @@ theorems, read [the errors](../reader-path.md#7-the-errors) in the reader path.
 
 Start with [`binaryJoltError`](../../BinaryJoltQed/Piop/Ledger/Defs.lean).
 A phase groups challenges that share one error bound. The ledger lists the phases
-in verifier order. `pathError` sums their bounds. The [path theorem](../../BinaryJoltQed/Piop/Composition/Proofs/Statements.lean)
+in verifier order. `pathError` sums their bounds. The epoch-5 path theorem was removed
+with the epoch-5 composition theorems. The epoch-1
+[path theorem](../../BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean)
 uses each charged position at most once, even if the prover chooses later messages
 after seeing earlier draws.
 

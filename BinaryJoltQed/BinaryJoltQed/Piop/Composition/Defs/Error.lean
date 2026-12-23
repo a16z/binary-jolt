@@ -33,7 +33,6 @@ The left case gives the position. The right case certifies that the verifier has
 value.
 An empty membership point needs no entry.
 The pointer certificate and column reads use one vector and share one entry.
-`phaseAt_id` identifies the batch, layer and draw at each position.
 `crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::rows` -/
 def phaseAt (node : ChallengeNode oracleRoles (binaryJoltSpec shape mask)) :
     ℕ ⊕

@@ -7,7 +7,9 @@ without a separate advice commitment. The comparison stops at exact oracle
 queries. It gives no proof that the Rust verifier implements the Lean
 protocol or that a proof in bytes authenticates the answers to those queries.
 
-The Lean script follows epoch 5. The Rust verifier implements format epoch 1,
+The Lean script follows epoch 5. It is no longer in this repository: it was removed
+with the epoch-5 composition theorems, so its Lean names below have no source file here.
+The Rust verifier implements format epoch 1,
 which changes the checks of crossing loads and stores. A crossing record
 commits no old RAM words, and `memory.read` draws no per-family comparison
 point or scalar and reads no comparison target. Instead, `memory.read` draws one
@@ -18,17 +20,15 @@ describe the Lean script, not the current Rust verifier
 (see the [format caveat](../trust.md#the-main-caveats)).
 
 Start with the [theorem walkthrough](../reader-path.md) for the meaning of
-the protocol. To repeat the comparison, read [`binaryJoltScript`](../../BinaryJoltQed/Piop/Composition/Defs/Script.lean)
+the protocol. The comparison read the script `binaryJoltScript`
 beside `crates/binary-jolt-verifier/src/verifier.rs::verify_body`.
-[ScriptSteps](../../BinaryJoltQed/Piop/Composition/Defs/ScriptSteps.lean)
-defines each batch and [ScriptClaims](../../BinaryJoltQed/Piop/Composition/Defs/ScriptClaims.lean)
-computes its inputs from earlier claims. Compare each draw and round degree
+`ScriptSteps` defined each batch and `ScriptClaims`
+computed its inputs from earlier claims. Each draw and round degree was compared
 with the [error ledger](../../BinaryJoltQed/Piop/Ledger/Defs.lean).
-The theorem [`binaryJoltScript_eq`](../../BinaryJoltQed/Piop/Composition/Proofs/Script.lean)
-identifies two Lean descriptions of the protocol.
-[`Configured.binaryJolt_eq`](../../BinaryJoltQed/Piop/Composition/Configured/Proofs/Agreement.lean)
-connects the configured protocol at mask 3 to that equality. The [trust review](../trust.md)
-explains the limits of that equality.
+The theorem `binaryJoltScript_eq` identified two Lean descriptions of the protocol,
+and `Configured.binaryJolt_eq` connected the configured protocol at mask 3 to that
+equality. Both were removed with the script. The [trust review](../trust.md)
+lists what the current theorems assume.
 
 ## Cases that change the script
 
@@ -554,9 +554,8 @@ store member ties that share to its increments
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::protect`, `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_write`).
 A nonzero residual polynomial can vanish at the sampled point.
 In particular a parity sum alone cannot exclude paired duplicate records.
-The extraction argument requires more than this comparison. See the
-Lean proofs of [`base_batches_sound`](../../BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Sound.lean)
-and [`m_batches_sound`](../../BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Sound.lean).
+The extraction argument requires more than this comparison. For the current format,
+read [the soundness theorem](../reader-path.md) in the reader path.
 
 ## Checks outside the comparison
 
