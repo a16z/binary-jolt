@@ -734,6 +734,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
 import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
+import BinaryJoltQed.Piop.Composition.Full.Program.StageLift
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
@@ -2331,6 +2332,7 @@ import BinaryJoltQed.Tests.Protocol.Expr
 import BinaryJoltQed.Tests.Protocol.Flow
 import BinaryJoltQed.Tests.Protocol.Layout
 import BinaryJoltQed.Tests.Protocol.OpeningPoints
+import BinaryJoltQed.Tests.Protocol.PaddedRows
 import BinaryJoltQed.Tests.Protocol.Routes
 import BinaryJoltQed.Tests.Protocol.Samples
 import BinaryJoltQed.Tests.Protocol.Succinct
