@@ -645,7 +645,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
 | [`Piop/Composition/Full/CorollaryPremises.lean`](BinaryJoltQed/Piop/Composition/Full/CorollaryPremises.lean) | What the two unproved corollaries still need | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
+| [`Piop/Composition/Full/Defs/CrossingRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CrossingRecords.lean) | The crossing records of a run, read from the full placement | hand-written |
 | [`Piop/Composition/Full/Defs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/DecodedRun.lean) | The decoded run follows the program of the relation | hand-written |
+| [`Piop/Composition/Full/Defs/MemoryPorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/MemoryPorts.lean) | The port plan and port hooks of the memory read batch over a full run | hand-written |
+| [`Piop/Composition/Full/Defs/PortExit.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortExit.lean) | The port exit of a full run, over the RAM history of the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/PortedTables.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortedTables.lean) | The port tables of a run, read from the full composition's committed data | hand-written |
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/ReadHistory.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/ReadHistory.lean) | The RAM history of a run, read from the memory read batch | hand-written |
@@ -782,7 +785,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/StageLift.lean`](BinaryJoltQed/Piop/Composition/Full/Program/StageLift.lean) | Lifting one stage's certificate for a fixed claim to the full verifier | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Bigint/StageChain.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Bigint/StageChain.lean) | The Xbigint add-on's verifier, part by part, in Rust's order | hand-written |
+| [`Piop/Composition/Full/Proofs/CrossingRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/CrossingRows.lean) | The crossing-row decoder inverts the pointer encoder | hand-written |
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
+| [`Piop/Composition/Full/Proofs/FrameRead.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/FrameRead.lean) | The RAM bound of the read batch's public data over an admitted frame | hand-written |
+| [`Piop/Composition/Full/Proofs/HistoryBits.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/HistoryBits.lean) | The RAM history of a full run holds bits | hand-written |
 | [`Piop/Composition/Full/Proofs/Products/SegmentLift.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Products/SegmentLift.lean) | The binary products' certificates, lifted to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Products/StageOrder.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Products/StageOrder.lean) | The stages of the two binary products, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BodyRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BodyRows.lean) | The host's ledger as the rows of the body's pieces | hand-written |

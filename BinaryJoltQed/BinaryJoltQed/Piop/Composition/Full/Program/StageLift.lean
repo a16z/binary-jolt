@@ -107,7 +107,7 @@ theorem Step.ofScript_checkedAt {Y : Type} (p : OracleProtocolSpec)
     (cert : ∀ x, Checked (script i x) d (P x) (fun y _ => Q (merge x y)) (ledgerError rows p)) :
     (Step.ofScript p script merge).CheckedAt rows i d P Q := by
   intro q hq rest k fin x hk
-  have h := Router.Slots.Checked.bind_of_keeps_rest (cert x) (keeps x)
+  have h := Router.Slots.Checked.bind_of_keeps (cert x) (keeps x)
     (k := fun y => k (merge x y)) fun y => hk (merge x y)
   rw [ledgerError_append (fun _ => q) exact] at h
   exact h

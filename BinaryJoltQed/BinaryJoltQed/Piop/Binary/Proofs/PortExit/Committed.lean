@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ReadPlan
-import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
+import BinaryJoltQed.Piop.Composition.Full.Defs.PortExit
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.GroupFlags
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 
@@ -68,7 +68,7 @@ open BinaryJoltQed.Piop.Keccak.Link (CornerRecords)
 open BinaryJoltQed.Piop.Ledger.Full (KeccakShape)
 open Spec.Full.Epoch1 (Shape)
 open Composition.Full (committedBundle committedInventory committedCorners committedKeccakRecords
-  committedClassTables committedTables classLive classCells sheetClassTable UnreadInputs
+  committedClassTables committedTables classLive classCells sheetClassTable
   committedBy_committedInventory)
 open BinaryJoltQed.Piop.Keccak.Link (LocalLogsOf cornerLog)
 open Reduce.Ports.Ported (keccakGroupFlagsSum KeccakGroupFlagsMiss
@@ -131,17 +131,17 @@ variable {S A : Type}
   {stage : CycleStage (committedBundle shape)}
   {host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec}
   {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
-  (placed : shape.core.Placed) (pc : UInt64) (geometry : Reduce.Ports.Epoch1.Geometry)
   (compatible : shape.IndexCompatible) {keccakShape : KeccakShape}
-  (hlogs : LocalLogsOf keccakShape shape.records) (inputs : UnreadInputs shape)
+  (hlogs : LocalLogsOf keccakShape shape.records) (config : Memory.Read.ReadConfig)
+  (sameT : config.logT = shape.logT)
 
 /-- **The two-family port exit over the run's committed tables, at one memory output.** It is
 `portChecked_of_read_plans` at the run's inventory `committedInventory`. The Keccak records
 are partition `sponge`'s padded table in the run's corners. The Xbigint records are class
 `flavour`'s table, with the header's capacity and live count.
 
-How to read it. `placed`, `pc`, `geometry`, `compatible`, `hlogs`, `mirrors` and
-`inputs` are the inputs of `committedInventory`. `compatible` is the shape's admission.
+How to read it. `compatible`, `hlogs`, `mirrors`, `config` and `sameT` are the inputs of
+`committedInventory`. `compatible` is the shape's admission.
 
 Why each new premise is there:
 * `bigintCells`: the placement gives class `flavour` its cells, so the class table has a row for
@@ -155,8 +155,8 @@ The other premises read as in `portChecked_of_read_plans`.
 
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
 theorem portChecked_of_committed_tables
-    (claims : PortedClaims (committedInventory placed pc geometry compatible hlogs mirrors
-      inputs).providerCount) (data : (committedBundle shape).Data) (statement : S)
+    (claims : PortedClaims (committedInventory compatible hlogs mirrors config
+      sameT).providerCount) (data : (committedBundle shape).Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : (committedBundle shape).Data → BitTable admitted)
     (nativeConfig : NativeConfiguration admitted) (occupancy : Occupancy)
     (points : Points admitted)
@@ -189,8 +189,8 @@ theorem portChecked_of_committed_tables
           mirrors).keccak sponge data))
         (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
           (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
-        keccakPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
-          inputs).layoutClaims claims (.keccak sponge) keccakMemberClaims)
+        keccakPointBits ((committedInventory compatible hlogs mirrors config
+          sameT).layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
@@ -228,8 +228,8 @@ theorem portChecked_of_committed_tables
         (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
           (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
             shape flavour))))
-        bigintPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
-          inputs).layoutClaims claims (.bigint flavour) bigintMemberClaims)
+        bigintPointBits ((committedInventory compatible hlogs mirrors config
+          sameT).layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
@@ -286,11 +286,11 @@ theorem portChecked_of_committed_tables
         (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy points
           coefficients)
         preceding nativeTargets statement) data
-      ((committedInventory placed pc geometry compatible hlogs mirrors inputs).IncrementsHold
+      ((committedInventory compatible hlogs mirrors config sameT).IncrementsHold
         claims data) portPost
       (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) :=
   portChecked_of_read_plans
-    (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims data
+    (committedInventory compatible hlogs mirrors config sameT) claims data
     statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
     sponge _ _ keccakEndpoints flavour _ _ _ bigintEndpoints crossing portedPoints keccakLayouts
     keccakIndicator keccakReads keccakConstant keccakAliasClass keccakRouter keccakPointBits
@@ -300,9 +300,9 @@ theorem portChecked_of_committed_tables
     bigintLaws bigintAliases bigintUnstraddled bigintLinked
     earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
     bigintNamed occupied
-    (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
+    (committedBy_committedInventory compatible hlogs mirrors config sameT
       (.keccak sponge) rfl data)
-    (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
+    (committedBy_committedInventory compatible hlogs mirrors config sameT
       (.bigint flavour) rfl data)
     keccakRegistered bigintRegistered shape.records
     (committedCorners compatible hlogs committedKeccakRecords) rfl rfl

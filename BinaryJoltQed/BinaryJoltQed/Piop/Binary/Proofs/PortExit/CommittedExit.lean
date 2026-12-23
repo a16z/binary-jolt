@@ -40,7 +40,7 @@ open Reduce.Ports.Ported (PortedGeometry keccakDescriptor bigintDescriptor kecca
 open BinaryJoltQed.Piop.Ledger.Full (KeccakShape)
 open Spec.Full.Epoch1 (Shape)
 open Composition.Full (committedBundle committedInventory committedCorners committedKeccakRecords
-  committedClassTables committedTables classLive classCells UnreadInputs)
+  committedClassTables committedTables classLive classCells)
 open BinaryJoltQed.Piop.Keccak.Link (LocalLogsOf)
 
 namespace PortInventory
@@ -52,9 +52,9 @@ variable {shape : Shape} (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
   {stage : CycleStage (committedBundle shape)}
   {host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec}
   {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
-  (placed : shape.core.Placed) (pc : UInt64) (geometry : Reduce.Ports.Epoch1.Geometry)
   (compatible : shape.IndexCompatible) {keccakShape : KeccakShape}
-  (hlogs : LocalLogsOf keccakShape shape.records) (inputs : UnreadInputs shape)
+  (hlogs : LocalLogsOf keccakShape shape.records) (config : Memory.Read.ReadConfig)
+  (sameT : config.logT = shape.logT)
 
 /-- **The whole ported exit over the run's committed tables.** The memory segment runs first.
 For each of its outputs `a`, the port reduction runs the families `contracts a`: the crossing
@@ -83,20 +83,20 @@ Why each premise is there.
 theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
       (PortInventory.providerCount
-        (committedInventory placed pc geometry compatible hlogs mirrors inputs)))
+        (committedInventory compatible hlogs mirrors config sameT)))
     (reported : host.Joined → PortedClaims
       (PortInventory.providerCount
-        (committedInventory placed pc geometry compatible hlogs mirrors inputs)))
+        (committedInventory compatible hlogs mirrors config sameT)))
     (reported_after : ∀ u out (data : (committedBundle shape).Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
     (claims : PortedClaims
       (PortInventory.providerCount
-        (committedInventory placed pc geometry compatible hlogs mirrors inputs)))
+        (committedInventory compatible hlogs mirrors config sameT)))
     (data : (committedBundle shape).Data)
     {s : Choreo .oracle (.base (committedBundle shape)) (committedBundle shape) Unit Unit A p}
     {checkedOut : A → (committedBundle shape).Data → Prop} {readErr : Errors p}
     (memory : Checked s data (PortInventory.MemoryHolds
-      (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims data)
+      (committedInventory compatible hlogs mirrors config sameT) claims data)
       checkedOut readErr)
     (keeps : ∀ tr, (s.eval data tr).2.2 = data)
     {earlier : List Hosted.MemberShape}
@@ -140,7 +140,7 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
           (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
         keccakPointBits (PortInventory.layoutClaims
-          (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims
+          (committedInventory compatible hlogs mirrors config sameT) claims
           (.keccak sponge) (keccakMemberClaims a))
         keccakDegrees)).DegreeLaws)
     (keccakAliases : ∀ a data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
@@ -180,7 +180,7 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
           (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
             shape flavour))))
         bigintPointBits (PortInventory.layoutClaims
-          (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims
+          (committedInventory compatible hlogs mirrors config sameT) claims
           (.bigint flavour) (bigintMemberClaims a))
         bigintDegrees)).DegreeLaws)
     (bigintAliases : ∀ a data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
@@ -243,15 +243,15 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         fun a out => (portOutputEquiv (reshapedContracts_sameShape ref (contracts a) (same a))
           out.1, out.2)) data
       ((link.portedExit
-        (committedInventory placed pc geometry compatible hlogs mirrors inputs) sent reported
+        (committedInventory compatible hlogs mirrors config sameT) sent reported
         reported_after).Holds claims data)
       (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
       (pairErrors readErr (portErrors ref ids (bytecodeShape admitted) earlier)) :=
   holds_checked_of_reshaped_ports link
-    (committedInventory placed pc geometry compatible hlogs mirrors inputs) sent
+    (committedInventory compatible hlogs mirrors config sameT) sent
     reported reported_after claims data memory
     keeps ref contracts same _ preceding precedingShapes nativeTargets statement fun a _ =>
-      portChecked_of_committed_tables mirrors placed pc geometry compatible hlogs inputs claims
+      portChecked_of_committed_tables mirrors compatible hlogs config sameT claims
         data (statement a) trace nativeConfig occupancy (points a) (coefficients a)
         (nativeTargets a) frame bits input sponge keccakEndpoints flavour bigintEndpoints
         (crossing a) (portedPoints a) keccakLayouts keccakIndicator keccakReads keccakConstant

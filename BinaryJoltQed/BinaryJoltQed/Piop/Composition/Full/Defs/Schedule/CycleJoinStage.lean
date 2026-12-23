@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
-import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
+import BinaryJoltQed.Piop.Composition.Full.Defs.PortExit
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 
 /-!
@@ -161,11 +161,11 @@ section Committed
 
 open Spec.Full.Epoch1 (Shape)
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible)
+variable {s : Shape} (admitted : s.IndexCompatible)
   {keccak : BinaryJoltQed.Piop.Ledger.Full.KeccakShape}
   (hlogs : BinaryJoltQed.Piop.Keccak.Link.LocalLogsOf keccak s.records)
-  (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (inputs : UnreadInputs s)
+  (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
 
 /-- **Over the run's inventory, the exit's claims hold exactly when `PortExitHolds` does.** The
 stage is `d` with the ported exit over `committedInventory`, the port tables of the run.
@@ -174,18 +174,18 @@ So a schedule whose `router.cycles` step is this stage leaves `PortExitHolds` as
 that `memory.read` and `reduce.ports` check later. -/
 theorem CycleJoinStage.committedExit_holds_iff (d : CycleJoinStage I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (claims : PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (data : (committedBundle s).Data) :
-    (d.withPortedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+    (d.withPortedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after).exit.Holds claims data ↔
-      PortExitHolds placed pc geometry admitted hlogs mirrors inputs claims data :=
-  portedExit_holds_iff placed pc geometry admitted hlogs mirrors inputs d.link sent reported
+      PortExitHolds admitted hlogs mirrors config sameT claims data :=
+  portedExit_holds_iff admitted hlogs mirrors config sameT d.link sent reported
     reported_after claims data
 
 end Committed

@@ -152,10 +152,10 @@ open Schedule (Step HostBatches JoinSlots JoinKeepsData)
 
 section Parts
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (inputs : UnreadInputs s) {I σ : Type} {d : Schedule.CycleJoinStage I (committedBundle s) σ}
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
+  {I σ : Type} {d : Schedule.CycleJoinStage I (committedBundle s) σ}
   (r : JoinSlots d)
 
 /-- **The step before the join is certified at its rows.** It goes from `JoinStart` to a true
@@ -167,29 +167,29 @@ Why each premise is there:
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (`read_body`) -/
 theorem Schedule.JoinSlots.preStep_checkedAt
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
     {outerOk : d.host.Outer → Prop} (rows : List Ledger.Full.Event)
     (exact : ExactlyPricedBy rows d.preSpec)
     (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk (ledgerError rows d.preSpec))
     (i : I) :
     r.preStep.CheckedAt rows i data
       (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
         (d.lambdasOf i v))
       (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
-        PortExitHolds placed pc geometry admitted hlogs mirrors inputs (sent (r.preOf v)) data) :=
+        PortExitHolds admitted hlogs mirrors config sameT (sent (r.preOf v)) data) :=
   Schedule.Step.checkedAt_ofScript _ _ r.setPre rows i data exact
     (fun v => d.link.pre_keeps (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) data)
     (fun v => hPre (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v))
     fun v u h => by
       rw [r.preOf_setPre] at h
-      exact ⟨h.1, (portedExit_holds_iff placed pc geometry admitted hlogs mirrors inputs d.link
+      exact ⟨h.1, (portedExit_holds_iff admitted hlogs mirrors config sameT d.link
         sent reported reported_after (sent u) data).2 h.2⟩
 
 end Parts
@@ -263,10 +263,10 @@ end Join
 
 section Host
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (inputs : UnreadInputs s) {I σ : Type}
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
+  {I σ : Type}
 
 /-- **The host's three router stages, each certified at the ledger's rows of its stage.** The
 host runs the step before the join at `router.slots`, the join at `router.cycles` and the step
@@ -290,9 +290,9 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)
     (ext : Schedule.Extensions I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
@@ -305,11 +305,11 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
     (priced : CycleRowsPriceJoin d.stage linkError (lift (FullShape.routerCyclesRows full)))
     (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk
       (ledgerError (FullShape.routerSlotsRows full) d.preSpec))
     (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
-    let held := PortExitHolds placed pc geometry admitted hlogs mirrors inputs
+    let held := PortExitHolds admitted hlogs mirrors config sameT
     (Schedule.stageStep (hb.withJoinSteps d r) ext .routerSlots).CheckedAt
         (FullShape.routerSlotsRows full) i data
         (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
@@ -330,7 +330,7 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
   rw [HostBatches.stageStep_withJoinSteps_routerSlots,
     HostBatches.stageStep_withJoinSteps_routerCycles,
     HostBatches.stageStep_withJoinSteps_memoryValue]
-  exact ⟨r.preStep_checkedAt placed pc geometry admitted hlogs mirrors inputs sent reported
+  exact ⟨r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported
       reported_after digits data _ preExact hPre i,
     r.joinStep_checkedAt linkError agree contract linkSound data keeps _ priced
       (fun u => held (sent u) data) i,

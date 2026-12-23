@@ -117,10 +117,10 @@ end Parts
 
 section Host
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (inputs : UnreadInputs s) {I σ : Type}
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
+  {I σ : Type}
 
 /-- **The certificate at `router.cycles` of the host that runs the cycle join.** The host is
 `hb.withCycleJoin d`, so no premise says what its `router.cycles` step is. The step is
@@ -141,9 +141,9 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (ext : Schedule.Extensions I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
@@ -156,7 +156,7 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt
     (afterExact : ExactlyPricedBy afterRows d.afterSpec)
     (priced : CycleRowsPriceJoin d.stage linkError rows)
     (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk (ledgerError preRows d.preSpec))
     (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
     (Schedule.stageStep (hb.withCycleJoin d) ext .routerCycles).CheckedAt
@@ -164,10 +164,9 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt
       (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
         (d.lambdasOf i v))
       (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
-        PortExitHolds placed pc geometry admitted hlogs mirrors inputs
-          (reported (joined v)) data) := by
+        PortExitHolds admitted hlogs mirrors config sameT (reported (joined v)) data) := by
   rw [hb.stageStep_withCycleJoin d ext]
-  exact Schedule.CycleJoinStage.toStep_checkedAt placed pc geometry admitted hlogs mirrors inputs
+  exact Schedule.CycleJoinStage.toStep_checkedAt admitted hlogs mirrors config sameT
     d sent reported reported_after linkError agree contract linkSound digits data
     (ledgerError preRows d.preSpec) (ledgerError afterRows d.afterSpec) hPre _
     (joinSpec_exactlyPricedBy d.stage preExact priced.exact afterExact)

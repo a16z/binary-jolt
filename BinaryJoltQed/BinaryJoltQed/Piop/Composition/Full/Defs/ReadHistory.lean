@@ -18,11 +18,11 @@ This file reads that history as RAM words.
 * `historyRam_bit` shows that the reading loses nothing when every value is a bit.
   `historyBoolean_of_bits` proves that from the bits of the RAM table and of the port writes.
 
-## What is still missing
+## Where it is used
 
-The port hooks of the full verifier's committed data (`PortHooks config (committedBundle s)
-plan`) and its port plan have no Lean definition yet. So the history here takes the hooks as an
-argument. The port inventory keeps its RAM history input until those hooks exist.
+The history here takes the port hooks as an argument. `Defs/MemoryPorts.lean` builds the hooks
+of a full run (`committedHooks`), and `Defs/PortExit.lean` reads the run's inventory history
+through `historyRam`.
 
 ## Main definitions
 
@@ -51,17 +51,15 @@ open Spec.Full.Epoch1 (Frame)
 cycles. The frame gives the chunk widths, the protected words and the public RAM columns. The
 bytecode rows `rows` and the initial memory `memory` give the program and RAM rows.
 
-Why each premise: `ramBound` is the read batch's own premise that five address coordinates
-select a register. `bytecodeAgree` says that the frame's bytecode exponent is the one of its chunk
-widths, so the frame's public rows have the read batch's domains.
+Why the premise: `ramBound` is the read batch's own premise that five address coordinates select
+a register. The frame's field `bytecodeAgree` gives its public rows the read batch's domains.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs` (`from_upstream`) -/
 def frameReadConfig (logT : ℕ) (frame : Frame) (rows : Verifier.BytecodeRows)
-    (memory : ℕ → BitVec 64) (ramBound : 5 ≤ Protocol.Tables.logKRam frame.widths)
-    (bytecodeAgree : Protocol.Tables.logKBytecode frame.widths = frame.logKBytecode) :
+    (memory : ℕ → BitVec 64) (ramBound : 5 ≤ Protocol.Tables.logKRam frame.widths) :
     ReadConfig where
   logT := logT
   widths := frame.widths
-  pub := cast (congrArg (Protocol.Tables.PublicRows _) bytecodeAgree.symm) (frame.pub rows memory)
+  pub := cast (congrArg (Protocol.Tables.PublicRows _) frame.bytecodeAgree.symm) (frame.pub rows memory)
   protectedWords := frame.protectedWords
   ramBound := ramBound
 

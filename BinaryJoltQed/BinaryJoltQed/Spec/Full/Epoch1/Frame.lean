@@ -128,6 +128,10 @@ structure Frame where
   ramAligned : metadata.lowestAddress.toNat % 8 = 0
   /-- The `2^a` RAM words end by `2^64`. -/
   ramFits : metadata.lowestAddress.toNat + 8 * 2 ^ Tables.logKRam widths ≤ 2 ^ 64
+  /-- The bytecode chunk widths sum to the program's bytecode exponent. Rust builds both width
+  lists from the two exponents, so this holds by construction.
+  `crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`) -/
+  bytecodeAgree : Tables.logKBytecode widths = metadata.logKBytecode
   /-- `check_final_pc` passed. -/
   finalChecked : FinalPcChecked metadata.pcBase metadata.logKBytecode finalPc
   /-- The protected RAM word intervals `[s, e)`. -/
@@ -188,6 +192,7 @@ def Frame.ofBase {configuration : Configuration} (base : BaseAdmitted configurat
   ioOf := base.ioOf
   ramAligned := base.ramAligned
   ramFits := base.ramFits
+  bytecodeAgree := base.layout.2.2.2.2
   finalChecked := base.finalChecked
   protectedWords := base.protectedWords
   protectedOf := base.protectedOf

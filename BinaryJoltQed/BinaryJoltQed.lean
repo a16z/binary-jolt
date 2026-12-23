@@ -619,7 +619,10 @@ import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Sites
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Soundness
 import BinaryJoltQed.Piop.Composition.Full.CorollaryPremises
 import BinaryJoltQed.Piop.Composition.Full.Defs.CommittedRecords
+import BinaryJoltQed.Piop.Composition.Full.Defs.CrossingRecords
 import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
+import BinaryJoltQed.Piop.Composition.Full.Defs.MemoryPorts
+import BinaryJoltQed.Piop.Composition.Full.Defs.PortExit
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.ReadHistory
@@ -756,7 +759,10 @@ import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.StageLift
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Bigint.StageChain
+import BinaryJoltQed.Piop.Composition.Full.Proofs.CrossingRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
+import BinaryJoltQed.Piop.Composition.Full.Proofs.FrameRead
+import BinaryJoltQed.Piop.Composition.Full.Proofs.HistoryBits
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.SegmentLift
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.StageOrder
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows

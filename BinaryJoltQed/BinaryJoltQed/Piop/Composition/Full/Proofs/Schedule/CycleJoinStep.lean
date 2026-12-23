@@ -81,10 +81,9 @@ open Schedule (Step HostBatches)
 
 section Join
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (inputs : UnreadInputs s)
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
 variable {view : BinaryView (committedBundle s)} {drawCount : ℕ}
   {outerSpec preSpec afterSpec bytecodeSpec : OracleProtocolSpec}
   [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
@@ -135,9 +134,9 @@ Why each premise is there:
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`PortExit::trace`) -/
 theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
     (linkError : ℝ≥0∞) (agree : stage.batch.TerminalAgrees)
@@ -146,7 +145,7 @@ theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (digits : DigitPointer (committedBundle s) view.logT) (d : (committedBundle s).Data)
     {outerOk : host.Outer → Prop} (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hPre : link.PreSound
-      (link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits d outerOk preErr)
     (rows : List Ledger.Full.Event)
     (exact : ExactlyPricedBy rows (stage.joinSpec preSpec afterSpec))
@@ -158,17 +157,17 @@ theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (cycleJoinStep yOf sigmaOf lambdasOf merge).CheckedAt rows i d
       (fun v => JoinStart host digits d outerOk (yOf i v) (sigmaOf i v) (lambdasOf i v))
       (fun v => stage.OutputHolds (link.cycleOutput (joined v)) d ∧
-        PortExitHolds placed pc geometry admitted hlogs mirrors inputs
+        PortExitHolds admitted hlogs mirrors config sameT
           (reported (joined v)) d) := by
   refine Schedule.Step.checkedAt_ofScript _ _ merge rows i d exact
     (mid := fun _ z out => stage.OutputHolds (link.cycleOutput z) out ∧
-      PortExitHolds placed pc geometry admitted hlogs mirrors inputs (reported z) d)
+      PortExitHolds admitted hlogs mirrors config sameT (reported z) d)
     (fun v => host.join_keeps (yOf i v) (sigmaOf i v) (lambdasOf i v) d) (fun v => ?_)
     fun v z h => by rwa [joined_merge] at h
   rw [← errors]
   exact (link.checked_outputs _ linkError agree contract linkSound digits d preErr afterErr hPre
     (yOf i v) (sigmaOf i v) (lambdasOf i v)).weaken id fun z out h =>
-      ⟨h.1, (portedExit_holds_iff placed pc geometry admitted hlogs mirrors inputs link sent
+      ⟨h.1, (portedExit_holds_iff admitted hlogs mirrors config sameT link sent
         reported reported_after (reported z) d).2 h.2⟩
 
 /-- **A cycle join stage's step is the cycle-join step.** It runs the stage's router steps at
@@ -196,9 +195,9 @@ The premises are those of `cycleJoinStep_checkedAt`, read at the stage `d`.
 theorem Schedule.CycleJoinStage.toStep_checkedAt
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
@@ -208,7 +207,7 @@ theorem Schedule.CycleJoinStage.toStep_checkedAt
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
     {outerOk : d.host.Outer → Prop} (preErr : Errors d.preSpec) (afterErr : Errors d.afterSpec)
     (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk preErr)
     (rows : List Ledger.Full.Event)
     (exact : ExactlyPricedBy rows (d.stage.joinSpec d.preSpec d.afterSpec))
@@ -219,10 +218,9 @@ theorem Schedule.CycleJoinStage.toStep_checkedAt
       (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
         (d.lambdasOf i v))
       (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
-        PortExitHolds placed pc geometry admitted hlogs mirrors inputs
-          (reported (joined v)) data) :=
-  cycleJoinStep_checkedAt placed pc geometry admitted hlogs mirrors inputs d.link sent reported
-    reported_after linkError agree contract linkSound digits data preErr afterErr hPre rows exact
+        PortExitHolds admitted hlogs mirrors config sameT (reported (joined v)) data) :=
+  cycleJoinStep_checkedAt admitted hlogs mirrors config sameT d.link sent reported reported_after
+    linkError agree contract linkSound digits data preErr afterErr hPre rows exact
     errors d.outerOf d.sigmaOf d.lambdasOf d.merge joined joined_merge i
 
 end Join

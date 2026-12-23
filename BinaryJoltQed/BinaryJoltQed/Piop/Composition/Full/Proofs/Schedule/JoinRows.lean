@@ -169,10 +169,10 @@ end FullShape
 
 section Host
 
-variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
-  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (inputs : UnreadInputs s) {I σ : Type}
+  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
+  {I σ : Type}
 
 /-- **The host's certificate at the rows of the three stages.** The host runs the cycle join at
 `router.cycles`. Its step is certified at the slot batch's rows, then the join's rows of
@@ -195,9 +195,9 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt_ledger (full : FullShape)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (ext : Schedule.Extensions I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
-      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
@@ -210,7 +210,7 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt_ledger (full : FullShape)
     (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
     (priced : CycleRowsPriceJoin d.stage linkError (lift (FullShape.routerCyclesRows full)))
     (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk
       (ledgerError (FullShape.routerSlotsRows full) d.preSpec))
     (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
@@ -221,9 +221,8 @@ theorem Schedule.HostBatches.withCycleJoin_checkedAt_ledger (full : FullShape)
       (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
         (d.lambdasOf i v))
       (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
-        PortExitHolds placed pc geometry admitted hlogs mirrors inputs
-          (reported (joined v)) data) :=
-  Schedule.HostBatches.withCycleJoin_checkedAt placed pc geometry admitted hlogs mirrors inputs
+        PortExitHolds admitted hlogs mirrors config sameT (reported (joined v)) data) :=
+  Schedule.HostBatches.withCycleJoin_checkedAt admitted hlogs mirrors config sameT
     hb d ext sent reported reported_after linkError agree contract linkSound digits data
     preExact afterExact priced hPre joined joined_merge i
 

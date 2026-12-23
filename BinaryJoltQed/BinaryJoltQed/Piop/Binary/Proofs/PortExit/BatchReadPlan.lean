@@ -32,14 +32,16 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Binary
 
-open Reduce.Ports.Ported (FamilyReadPlan RouterLink batchLinksClasses)
+open Reduce.Ports.Ported (FamilyReadPlan PointerSegments RouterLink batchLinksClasses)
 open BinaryJoltQed.Piop.Ports (PortId)
 
 /-- **The read plan of port `id`, with the class-link flag of the batch.**
 
-How to read it. `lowest` is the RAM's lowest byte address. `padded π` says whether port `π` has
-non-empty padding blocks. The plan is a straddle plan when `id` is a straddle family. The
-class-link flag is `batchLinksClasses links`, which is Rust's `!links.classes.is_empty()`.
+How to read it. `lowest` is the RAM's lowest byte address. `segments π` is the committed
+geometry of the base of port `π`, and the plan's padding flag of `π` follows from it. The
+batch's links do not carry these segments, so they are an input. The plan is a straddle plan
+when `id` is a straddle family. The class-link flag is `batchLinksClasses links`, which is
+Rust's `!links.classes.is_empty()`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:186` (in
 `PortContribution::project`),
@@ -47,17 +49,18 @@ class-link flag is `batchLinksClasses links`, which is Rust's `!links.classes.is
 `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:131` (in `StraddleReads::bind`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs:54`
 (`FamilyLowering::straddle_family`) -/
-def FamilyReadPlan.ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ) (padded : Fin ports → Bool)
-    (links : List (Option RouterLink)) : FamilyReadPlan ports where
+def FamilyReadPlan.ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ)
+    (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
+    FamilyReadPlan ports where
   lowest := lowest
   straddle := id.straddle?.isSome
-  padded := padded
+  segments := segments
   linked := batchLinksClasses links
 
 /-- **The read plan built from the batch follows the batch**, by definition. -/
 theorem readPlanFollowsBatch_ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ)
-    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
-    ReadPlanFollowsBatch (FamilyReadPlan.ofBatch id lowest padded links) links :=
+    (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
+    ReadPlanFollowsBatch (FamilyReadPlan.ofBatch id lowest segments links) links :=
   rfl
 
 /-- **A class link in the batch sets the flag of the plan built from it.** This gives the
@@ -66,10 +69,10 @@ premise `bigintLinked` of the port exit for that plan.
 Why the premise is there. `mem`: the batch holds a class link, for example the class's own
 `bigintClassLink`. -/
 theorem linked_ofBatch_of_classLink {ports : ℕ} (id : PortId) (lowest : ℕ)
-    (padded : Fin ports → Bool) {links : List (Option RouterLink)} {registers : ℕ}
+    (segments : Fin ports → PointerSegments) {links : List (Option RouterLink)} {registers : ℕ}
     (mem : some (RouterLink.classLink registers) ∈ links) :
-    (FamilyReadPlan.ofBatch id lowest padded links).linked = true :=
-  linked_of_classLink (readPlanFollowsBatch_ofBatch id lowest padded links) mem
+    (FamilyReadPlan.ofBatch id lowest segments links).linked = true :=
+  linked_of_classLink (readPlanFollowsBatch_ofBatch id lowest segments links) mem
 
 /-- **A Keccak read plan is not a straddle plan.** This is the premise `keccakUnstraddled` of the
 port exit.
@@ -77,8 +80,8 @@ port exit.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
 `FamilyLowering::new`) -/
 theorem straddle_ofBatch_keccak {ports : ℕ} (sponge : Bool) (lowest : ℕ)
-    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
-    (FamilyReadPlan.ofBatch (.keccak sponge) lowest padded links).straddle = false :=
+    (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
+    (FamilyReadPlan.ofBatch (.keccak sponge) lowest segments links).straddle = false :=
   rfl
 
 /-- **An Xbigint read plan is not a straddle plan.** This is the premise `bigintUnstraddled` of
@@ -87,8 +90,8 @@ the port exit.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
 `FamilyLowering::new`) -/
 theorem straddle_ofBatch_bigint {ports : ℕ} (flavour : Fin 10) (lowest : ℕ)
-    (padded : Fin ports → Bool) (links : List (Option RouterLink)) :
-    (FamilyReadPlan.ofBatch (.bigint flavour) lowest padded links).straddle = false :=
+    (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
+    (FamilyReadPlan.ofBatch (.bigint flavour) lowest segments links).straddle = false :=
   rfl
 
 /-- **Endpoints read from the router prefix are the router's.** Take the family's endpoints to
