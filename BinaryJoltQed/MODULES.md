@@ -210,6 +210,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/ColumnWords.lean`](BinaryJoltQed/Piop/Binary/Defs/ColumnWords.lean) | Typed records read from a view's columns | hand-written |
 | [`Piop/Binary/Defs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/CommittedPointer.lean) | The record pointer read from the Boolean commitment | hand-written |
 | [`Piop/Binary/Defs/Component.lean`](BinaryJoltQed/Piop/Binary/Defs/Component.lean) | The composed binary component: its segment of the verifier | hand-written |
+| [`Piop/Binary/Defs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Defs/CoreTable.lean) | What a binary product reads from the core's committed table | hand-written |
 | [`Piop/Binary/Defs/Gather.lean`](BinaryJoltQed/Piop/Binary/Defs/Gather.lean) | The binary gather: from record claims to trace sources | hand-written |
 | [`Piop/Binary/Defs/HostedBytecode.lean`](BinaryJoltQed/Piop/Binary/Defs/HostedBytecode.lean) | The output language of the bytecode batch with hosted members | hand-written |
 | [`Piop/Binary/Defs/Packed.lean`](BinaryJoltQed/Piop/Binary/Defs/Packed.lean) | The packed claim: opening the committed part of the product | hand-written |
@@ -233,9 +234,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
 | [`Piop/Binary/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Proofs/Certificate.lean) | Soundness of the mirror certificate | hand-written |
 | [`Piop/Binary/Proofs/ClassTiles.lean`](BinaryJoltQed/Piop/Binary/Proofs/ClassTiles.lean) | The live records of a binary family fit its record cube | hand-written |
+| [`Piop/Binary/Proofs/ColumnSegments.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnSegments.lean) | The segments of a placed family, with the records read from its columns | hand-written |
 | [`Piop/Binary/Proofs/ColumnWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnWords.lean) | The column facts of a placed binary family | hand-written |
 | [`Piop/Binary/Proofs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedPointer.lean) | The committed pointer: its cells and the public suffix | hand-written |
 | [`Piop/Binary/Proofs/Component.lean`](BinaryJoltQed/Piop/Binary/Proofs/Component.lean) | Soundness of the composed binary component | hand-written |
+| [`Piop/Binary/Proofs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreTable.lean) | The binary product's reading of the core table holds bits | hand-written |
 | [`Piop/Binary/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleResidual.lean) | Carrying the binary mirror certificate through the cycle join | hand-written |
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |

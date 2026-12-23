@@ -98,9 +98,15 @@ def carrylessRecordAt (data : O.Data) (record : ℕ) : CarrylessRecord where
 /-- **The typed Zbc row read from the view**: the `Rs1Value`, `Rs2Value` and `RdOut` words at
 the record's cycle.
 
-How to read it: the mode is `none`. The columns do not give the row's bytecode mode, and the
-product equation does not read it. The membership claim, not this row, ties the class to the
-bytecode. -/
+How to read it: the mode is `none`. The row's words come from the columns, but its bytecode
+mode does not. No check on this row depends on the mode. The product equation
+(`CarrylessRecord.ProductHolds`) reads only the words. Rust reads the mode once, in the binary
+membership claim. That claim weights the record's `ADVICE` and `IMM` sources at its cycle, and
+asks that they sum to the live count and to the codes of the classes' `Mode::Cl`. So the
+membership claim ties the class to the bytecode, not this row. `CarrylessRecord.Holds`, which
+asks for the mode, does not hold of this row.
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45` (`binary_membership`),
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`) -/
 def carrylessRowAt (data : O.Data) (record : ℕ) : CarrylessRow where
   mode := none
   rs1 := view.wordAt data .rs1Value record
