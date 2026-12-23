@@ -590,6 +590,8 @@ import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.CycleRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
