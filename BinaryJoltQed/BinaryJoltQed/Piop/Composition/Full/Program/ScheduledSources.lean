@@ -105,8 +105,10 @@ length and `SourcePremises`, with acceptance as that verifier's acceptance. Then
 witness is a witness of `FullRelation` at `semanticInstance x.1 x.2`.
 
 Why each premise is there:
-* `instanceOf` and `dataOf` give the host's view of the statement and the message. For the full
-  verifier's host they are `semanticInstance x.1 x.2` and `(x.2, message)`.
+* `instanceOf` and `dataOf` give the host's view of the statement and the message. The full
+  verifier's host has the table-free `PublicStatement s` as its instance (`HostObjects.Instance`).
+  For it, `instanceOf x` is `x.1` and `dataOf x message` is `(x.2, message)`. The relation and
+  the decoder read `semanticInstance x.1 x.2`.
 * `length` ties the decoded run to the extracted step count.
 * `premises` is what the run needs at the program index: the replay of each encoded source.
 * `accepts` is the scheduled verifier's acceptance.

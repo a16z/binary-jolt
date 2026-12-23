@@ -30,11 +30,18 @@ final PC to the shape and the frame. The header itself is what acceptance suppli
 `s.core.Placed` runs the epoch-1 placement selection on the projection `s.core`. Rust never
 runs it: it admits the full placement (`with_retained_layout`). The two disagree once the
 configuration has Zbc, Xgf128 or Keccak. Take Zbc with one carryless-multiply entry of
-capacity 1 and no crossing entries. The full placement keeps one retained Zbc rectangle, and
-`basePlacement` keeps it in its rectangles. The epoch-1 selection sees an empty crossing
-prefix and selects no retained rectangle. So the rectangle clause of `s.core.Placed` fails,
-although the shape is admitted. `Shape.Admitted` never compares the placement with any
-selection, so other admitted shapes fail it too.
+capacity 1 and no crossing entries. The full placement keeps the record's retained rectangles:
+one per group width of the record shape, so separate rectangles for the record words and for
+each pointer group. `basePlacement` keeps them in its rectangles. The epoch-1 selection sees an
+empty crossing prefix and selects none of them. So the rectangle clause of `s.core.Placed`
+fails, although the shape is admitted. This was argued from the definitions, not computed.
+Rust builds the retained segments in `RetainedShape::new`
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:595`), one per group width
+and capacity span (`BinaryRecordShape::segment_exponents`, `descriptor.rs:456`). Its test
+`retained_entries_place_only_present_record_pieces` (`descriptor/tests.rs:413`) counts three
+rectangles per group width for a Zbc entry of capacity 20. `FamilyDescriptor::with_binary`
+(`crates/binary-jolt-verifier/src/statement.rs:350`) admits that placement. `Shape.Admitted`
+never compares the placement with any selection, so other admitted shapes fail it too.
 
 `HeaderAtFrame.of_placed` shows that the projection's header is one case, when it is placed.
 
@@ -42,6 +49,8 @@ selection, so other admitted shapes fail it too.
 
 * `HeaderAtFrame`: the header has the shape's registration and exponents and the frame's final
   PC.
+* `HeaderGeometryChecked`: the placement and plan clauses of header admission. The full
+  verifier does not check them.
 
 ## Main statements
 
@@ -51,6 +60,7 @@ selection, so other admitted shapes fail it too.
   exponents are the sums of the header's widths.
 * `admitted_trace`: an admitted shape has a trace exponent from 1 to 31.
 * `HeaderAtFrame.exponentRange`: the header's widths are in the exponent range.
+* `headerAdmitted_iff`: header admission is shape admission plus `HeaderGeometryChecked`.
 -/
 
 noncomputable section
@@ -172,5 +182,43 @@ theorem HeaderAtFrame.exponentRange {frame : Frame} {f : PlacedHeader} (admitted
   simp only [_root_.BinaryJoltQed.Full.minLogRam, _root_.BinaryJoltQed.Full.maxLogBytecode,
     _root_.BinaryJoltQed.Full.maxLogKRam, _root_.BinaryJoltQed.Full.logTMax] at low exponents trace
   refine ⟨⟨trace.1, by omega⟩, ⟨?_, ?_⟩, ⟨?_, ?_⟩⟩ <;> omega
+
+/-! ### The header check that the full verifier does not perform -/
+
+/-- **The header geometry check.** Three facts about the shape's placement and plan.
+
+* The placement is a valid epoch-1 placement of the shape's capacities.
+* It is the placement that Rust selects for the capacity header.
+* The plan is the one that Rust selects, rebound to the placement's M pointer.
+
+Read `HeaderGeometryChecked mirrors s`. The mirrors are Rust's geometry code as Lean functions.
+These are the three clauses of `Shape.HeaderAdmitted` beyond `Shape.Admitted`.
+
+Where Rust gets it: Rust reads no placement from the proof. `CheckedInputs::check_header_geometry`
+builds the family descriptor with `FamilyDescriptor::with_retained_layout`, which derives the
+placement from the capacities. So in Rust the placement is the selected one by construction.
+
+Whether the full verifier performs it: no. The full verifier is indexed by the shape. Its
+instance carries only `Shape.Admitted` (`Instance.admitted`), and no stage compares the
+placement with `mirrors.choosePlacement`. So acceptance does not give this fact. Only release
+admission gives it (`Shape.ReleaseAdmitted.header`), before the protocol runs.
+`crates/binary-jolt-verifier/src/statement.rs:603` (`CheckedInputs::check_header_geometry`),
+`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+def HeaderGeometryChecked (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (s : Shape) :
+    Prop :=
+  _root_.BinaryJoltQed.Full.Epoch1.PlacementAdmitted mirrors s.logT s.logKRam.toNat
+      s.logKBytecode s.records s.placement ∧
+    mirrors.choosePlacement s.configuration s.logT s.logKRam.toNat s.logKBytecode
+      s.records.reserved = some s.placement ∧
+    Spec.Full.Epoch1.jointPlanOf mirrors s.configuration s.logT s.records.reserved s.placement =
+      some s.plan
+
+/-- **Header admission is shape admission plus the header geometry check.** So a verifier that
+checks `Shape.Admitted` and `HeaderGeometryChecked` gives `Shape.HeaderAdmitted`.
+`crates/binary-jolt-verifier/src/statement.rs:603` (`CheckedInputs::check_header_geometry`) -/
+theorem headerAdmitted_iff {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} :
+    s.HeaderAdmitted mirrors ↔ s.Admitted ∧ HeaderGeometryChecked mirrors s :=
+  ⟨fun h => ⟨h.toIndexCompatible, h.placementValid, h.placementChosen, h.planChosen⟩,
+    fun ⟨admitted, valid, chosen, plan⟩ => ⟨admitted, valid, chosen, plan⟩⟩
 
 end BinaryJoltQed.Piop.Composition.Full.Program

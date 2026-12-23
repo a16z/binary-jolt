@@ -22,8 +22,10 @@ Under a base configuration (masks 0 to 3) that run is an admissible run of `full
 ## What acceptance must still give
 
 Two facts are not yet read off the scheduled verifier's acceptance. `IdentitiesOnAccept` names
-them at the rows that the bytecode batch reads, at the placed header the message fixes
+them at the normalized rows that the bytecode batch reads, at some placed header at the frame
 (`HeaderAtFrame`). No statement here takes the projection's placement check `s.core.Placed`.
+The transcript checks give the identities only up to the stages' errors. So acceptance here must
+be an event that also excludes the stages' bad challenges.
 
 * The sheet identities `CommittedIdentities` at the frame's rows and window. The core stages of
   the scheduled host check them: the bytecode batch, the RAM checks and the BitZ bridge. The
@@ -145,8 +147,9 @@ Why each premise is there:
 * `names`, `extent`, `ram`, `bytecode`, `reads`, `rows`, `dims`, `scope`: the premises of
   `replayOfBaseSource`. The header's own admission gives its width checks.
 * `length`, `follows`: they make the replayed states the decoded run's (`ReplayedRun.onRun`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
+(`BytecodeReadAddress::with_halt_check`), `crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
 theorem baseStepsFollowed_of_identities (base : BaseConfiguration s.configuration)
     (scope : s.configuration.InScope = true) {f : PlacedHeader} {frame : Frame}
     (atFrame : HeaderAtFrame s frame f)
@@ -185,21 +188,35 @@ theorem baseStepsFollowed_of_identities (base : BaseConfiguration s.configuratio
 
 /-- **Acceptance gives a header, the sheet identities and the decoded run.** If the run accepts,
 there is a placed header `f` at the frame, with the frame's exponents as the sums of its widths,
-and sheets for it. Then three facts hold at each source that `table` encodes, with rows `pub`
-that the bytecode batch reads for it, at the source's initial memory.
+and sheets for it. Then three facts hold at each source that `table` encodes. They hold at the
+normalized rows `pub` that the bytecode batch reads for it, at the source's initial memory.
 
 * The sheet identities hold at the frame's rows and window (`CommittedIdentities`).
 * The decoded run has the sheets' step count for the base part of the source.
 * The decoded run follows Sail from the frame's initial state.
 
-This is a statement, not a theorem. The header and the sheets are the message's. The first
-fact is what the core stages of the scheduled host check. No lemma yet projects their checks
-to it. The last two are facts about the host's decoder, which is abstract.
+This is a statement, not a theorem. The core stages of the scheduled host check the identities.
+No lemma yet projects their checks to them. The last two facts are about the host's decoder,
+which is abstract.
 
-Why the header is existential: the replay needs an epoch-1 placed header, and only the message
-fixes one. The projection's placement check `s.core.Placed` can fail for an admitted shape
-(`HeaderAtFrame`), so the statement does not take it.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
+Why the rows are normalized (`Protocol.Configured.RowsEncoded`): `ReadsCommittedRows` reads
+only the packed sheet, which is zero on a row without an instruction. So it leaves that row's
+fields free, for example a nonzero immediate. The M clause of `CommittedIdentities` compares the
+rows with a native table, whose empty rows are zero. Without the normalization the statement
+would fail at every accepting M-enabled run with a padding row. The rows of
+`EncodesSource.readRowsLower` are normalized (`ReadRowsLower.encoded`).
+
+Why the header and the sheets are existential: the conclusion of the replay does not mention
+them. So any header and sheets with these facts serve. The intended ones are the message's. The
+projection's placement check `s.core.Placed` can fail for an admitted shape (`HeaderAtFrame`),
+so the statement does not take it.
+
+What `Accepts` must be: the transcript checks give these identities only up to the stages'
+errors. A cheating prover can pass the checks with false identities after a bad challenge. So at
+the scheduled verifier's raw acceptance this statement cannot be proved. It is meant for an
+acceptance event that also excludes the stages' bad challenges, whose probability the stages'
+certificates bound.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
     (key : ValidMetadata s.configuration) (names : key.toProgramMetadata = frame.metadata)
@@ -209,6 +226,7 @@ def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run
     (bytecode : frame.logKBytecode = logKBytecode f.widths) (sheets : f.Sheets),
   ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
     EncodesSource key table source → ReadsCommittedRows key table source.code pub →
+    Protocol.Configured.RowsEncoded s.configuration key.lowestAddress.toBitVec pub →
     CommittedIdentities f
         (selectedFrameRows frame names ram bytecode pub
           (memoryOf s.adviceRegion source.imageWord bytes))
@@ -242,7 +260,7 @@ theorem familyReplayedOnAccept_of_identities (base : BaseConfiguration s.configu
   intro source enc accepts
   obtain ⟨pub, reads, rows⟩ := enc.readRowsLower (codeBytes source enc)
   obtain ⟨f, atFrame, ram, bytecode, sheets, identities⟩ := onAccept accepts
-  obtain ⟨holds, length, follows⟩ := identities source pub enc reads
+  obtain ⟨holds, length, follows⟩ := identities source pub enc reads rows.encoded
   exact baseStepsFollowed_of_identities base scope atFrame _ names extent ram bytecode enc
     reads rows (atFrame.exponentRange admitted) sheets holds run length follows _
 

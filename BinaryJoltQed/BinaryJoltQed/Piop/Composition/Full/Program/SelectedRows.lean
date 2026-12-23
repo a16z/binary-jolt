@@ -232,8 +232,10 @@ the key. Then two facts hold.
 This is `startAndCodeOfFrame` at the selected widths.
 
 Why each premise is there:
-* `names`: the frame's PC base, extent and lowest address are the key's. `reads` states the rows
-  at the key's PC base and extent.
+* `names`: the frame's metadata is the key's. The proof reads three of its equalities: the PC
+  base, the lowest address and the program-table exponent.
+* `extent`: the key's extent is the frame's. The metadata does not carry the extent, so this is
+  a separate premise.
 * `reads`: the rows start at the key's PC base, and their valid rows lie below the key's extent.
 * `rows`, `only`: the rows list the base part of `code`.
 `crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`) -/

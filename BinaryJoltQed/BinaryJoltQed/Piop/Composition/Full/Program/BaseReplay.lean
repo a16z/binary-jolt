@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.SheetExtraction
 import BinaryJoltQed.Spec.Proofs.Straddle.Epoch1
 
 /-!
@@ -23,6 +24,8 @@ lemma. It restricts no top-level definition: the extension rows belong to the ad
 
 ## Main statements
 
+* `identitiesRelation_eq_committedIdentities`: at a public instance's rows and window, the
+  public identities are these identities, by definition.
 * `replayOfCommittedIdentities`: the identities and the program premises give the replay.
 * `replayOfBaseSource`: the replay for a base-only committed source, at the frame's rows.
 -/
@@ -78,7 +81,16 @@ coverage, and the integer bridge (or a zero advice fetch without an M reservatio
 
 Why parameters: a committed key supplies the rows and window from its encoding and the frame,
 not from a checked base. The identities do not depend on where the rows come from.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
+`identitiesRelation_eq_committedIdentities` checks by `rfl` that the public route states the
+same identities, so the two routes cannot drift apart.
+
+Where Rust checks the halt row of a committed program: the address sumcheck of the bytecode read
+authenticates the halt at the final PC (`with_halt_check`). The public route compares the opened
+row instead (`check_public_halt`). That function returns at once when there are no public rows,
+so it checks nothing for a committed key.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
+(`BytecodeReadAddress::with_halt_check`),
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:358` (`PreparedInteger::prepare`) -/
 def CommittedIdentities (f : PlacedHeader)
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (W : Window (2 ^ logKRam f.widths))
@@ -139,6 +151,22 @@ def CommittedIdentities (f : PlacedHeader)
       ∀ j, Protocol.Tables.fetch a.widths (Piop.fieldTable trace)
         (Piop.Memory.Bytecode.adviceRowTable native) j = 0)
 
+/-- **The public identities are the committed identities at the public rows.** For an epoch-1
+public instance `i`, `SheetExtraction.identitiesRelation i` is `CommittedIdentities` at the
+instance's header, its selected rows, its RAM window, its panic flag and its protected words.
+
+Why it matters: the two replay routes state one relation. A change to either definition breaks
+this `rfl`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`) -/
+theorem identitiesRelation_eq_committedIdentities {s : Spec.Epoch1.Shape}
+    (i : Spec.Epoch1.Instance s) (sheets : s.Sheets) :
+    Composition.Epoch1.SheetExtraction.identitiesRelation i sheets =
+      CommittedIdentities i.frame (Composition.Epoch1.SheetExtraction.selectedRows i)
+        (cast (congrArg (fun a => Window (2 ^ a)) i.selectedLayout.2.2.1.symm)
+          (Spec.ramWindow s.configuration i.base))
+        i.statement.panic i.base.protectedWords sheets :=
+  rfl
+
 /-- **The replay's conclusion.** The step count that the sheets give is at most `2^logT`. Some
 Sail states start at `init`, form an admissible run of `src` of that length, fit the header's
 capacities, are reached by the Sail run, and end at the header's final PC.
@@ -188,7 +216,8 @@ ones `committedRowAt` reads, and the record tables are valid by the header's adm
 
 Why `finalRow`: the halt identity is stated at the final row. The rows must have one, which the
 admitted final PC gives (`FinalPcChecked`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
+(`BytecodeReadAddress::with_halt_check`) -/
 theorem replayOfCommittedIdentities (f : PlacedHeader) (src : Program)
     (image : ℕ → Option (BitVec 8)) (init : SailState) (W : Window (2 ^ logKRam f.widths))
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (panic : Bool)
