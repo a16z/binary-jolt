@@ -248,6 +248,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/ClassTiles.lean`](BinaryJoltQed/Piop/Binary/Proofs/ClassTiles.lean) | The live records of a binary family fit its record cube | hand-written |
 | [`Piop/Binary/Proofs/ColumnSegments.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnSegments.lean) | The segments of a placed family, with the records read from its columns | hand-written |
 | [`Piop/Binary/Proofs/ColumnWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnWords.lean) | The column facts of a placed binary family | hand-written |
+| [`Piop/Binary/Proofs/CommittedCells.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedCells.lean) | The cells of the full shape's committed table are bits | hand-written |
 | [`Piop/Binary/Proofs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedPointer.lean) | The committed pointer: its cells and the public suffix | hand-written |
 | [`Piop/Binary/Proofs/Component.lean`](BinaryJoltQed/Piop/Binary/Proofs/Component.lean) | Soundness of the composed binary component | hand-written |
 | [`Piop/Binary/Proofs/CoreSegments.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreSegments.lean) | The segments of a placed family over the core's table | hand-written |
@@ -258,6 +259,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
 | [`Piop/Binary/Proofs/Gather.lean`](BinaryJoltQed/Piop/Binary/Proofs/Gather.lean) | The binary gather: provider contract, honest claims and soundness | hand-written |
+| [`Piop/Binary/Proofs/HighIncrement.lean`](BinaryJoltQed/Piop/Binary/Proofs/HighIncrement.lean) | Where the high increment comes from | hand-written |
 | [`Piop/Binary/Proofs/HostSteps.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostSteps.lean) | The host's steps around the binary segment | hand-written |
 | [`Piop/Binary/Proofs/HostedSplit.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostedSplit.lean) | The hosted bytecode batch splits off the record member's reads | hand-written |
 | [`Piop/Binary/Proofs/Ledger.lean`](BinaryJoltQed/Piop/Binary/Proofs/Ledger.lean) | The binary draws against the ledger | hand-written |
@@ -265,6 +267,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Membership.lean`](BinaryJoltQed/Piop/Binary/Proofs/Membership.lean) | The membership point of the binary gather | hand-written |
 | [`Piop/Binary/Proofs/MirrorDigit.lean`](BinaryJoltQed/Piop/Binary/Proofs/MirrorDigit.lean) | One digit's mirror check as a polynomial | hand-written |
 | [`Piop/Binary/Proofs/OpenedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/OpenedExit.lean) | The ported exit closed by the cycle reduction and the opening | hand-written |
+| [`Piop/Binary/Proofs/PairCatalogue.lean`](BinaryJoltQed/Piop/Binary/Proofs/PairCatalogue.lean) | Catalogue readings of the tag and the reflected words | hand-written |
 | [`Piop/Binary/Proofs/PairOpenings.lean`](BinaryJoltQed/Piop/Binary/Proofs/PairOpenings.lean) | The tag and reflected openings are the pair bit and the paired register | hand-written |
 | [`Piop/Binary/Proofs/PlacedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedPointer.lean) | The committed pointer of a placed family sits on its placement | hand-written |
 | [`Piop/Binary/Proofs/PlacedRecords.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedRecords.lean) | The placed record reduction reads Rust's tensor claims without premises | hand-written |

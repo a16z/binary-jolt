@@ -233,6 +233,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.Certificate
 import BinaryJoltQed.Piop.Binary.Proofs.ClassTiles
 import BinaryJoltQed.Piop.Binary.Proofs.ColumnSegments
 import BinaryJoltQed.Piop.Binary.Proofs.ColumnWords
+import BinaryJoltQed.Piop.Binary.Proofs.CommittedCells
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.Component
 import BinaryJoltQed.Piop.Binary.Proofs.CoreSegments
@@ -243,6 +244,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
+import BinaryJoltQed.Piop.Binary.Proofs.HighIncrement
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Binary.Proofs.HostedSplit
 import BinaryJoltQed.Piop.Binary.Proofs.Ledger
@@ -250,6 +252,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
 import BinaryJoltQed.Piop.Binary.Proofs.OpenedExit
+import BinaryJoltQed.Piop.Binary.Proofs.PairCatalogue
 import BinaryJoltQed.Piop.Binary.Proofs.PairOpenings
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
