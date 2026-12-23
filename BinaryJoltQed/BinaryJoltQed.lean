@@ -625,6 +625,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host
 import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
 import BinaryJoltQed.Piop.Composition.Full.Interface.PricedExchange
+import BinaryJoltQed.Piop.Composition.Full.Interface.PricedRunView
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
@@ -637,6 +638,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Interface.TranscriptSplit
+import BinaryJoltQed.Piop.Composition.Full.Interface.ViewProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing

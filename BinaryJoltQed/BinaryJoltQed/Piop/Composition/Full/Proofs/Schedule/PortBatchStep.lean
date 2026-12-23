@@ -9,8 +9,8 @@ The full schedule takes the `memory.bytecode` stage from the host's `bytecode` f
 This file names the case where the stage is the scheduled port batch, `portBatchScript`.
 
 The hosted output of that batch is `ScheduledBytecodeOutput.toHostedOutput` of
-`portBatchScheduled`. Its module imports the binary segment's hosted split, which does not build
-on this head. So the hosted output is stated here as a named proposition.
+`portBatchScheduled`, in `Proofs/Schedule/BytecodeBatch.lean`. This module does not import that
+one, so the hosted output is stated here as a named proposition.
 
 A host built with `BytecodeStage.ports` runs the port batch by construction
 (`Schedule/PortBatchStage.lean`). The schedule's step and the binary host's bytecode step are
@@ -61,8 +61,8 @@ def RunsPortBatch {I σ : Type} (hb : HostBatches I O σ)
 /-- **The port batch has the hosted output language.** The batch's output language is the
 hosted output language of the scheduled members, with the record member's reads as its outputs.
 
-`ScheduledBytecodeOutput.toHostedOutput (portBatchScheduled ...)` proves it. That theorem's
-module does not build on this head, so the statement stays a proposition here. -/
+`ScheduledBytecodeOutput.toHostedOutput (portBatchScheduled ...)` proves it. This module does
+not import that one, so the statement stays a proposition here. -/
 def PortBatchHostedOutput
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=

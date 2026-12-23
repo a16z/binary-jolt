@@ -120,8 +120,8 @@ def Addon.enabled : Addon → Bytecode.Configuration → Bool
   | .xbigint, c => c.xbigint
 
 /-- **Facts about a statement that the schedule reads but the shape does not list.** Rust derives
-each from the statement before the proof is read. A later package derives them from the shape.
-Until then the schedule takes them as given.
+each from the statement before the proof is read. `Shape.derivedFacts` computes them from the shape
+(`Schedule/Derived.lean`). The schedule still takes the record as an argument.
 
 * `xbigintArithmetic`: Xbigint has an arithmetic front. Rust reads `bigint_arithmetic`.
 * `sharedTicks`: the Keccak chain and the exponent forest share ticks.
