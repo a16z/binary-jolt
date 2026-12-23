@@ -634,11 +634,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/KeccakNative.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakNative.lean) | Exact pricing of the native Keccak GKR exchange | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean) | The priced draws of the shared tick with a merged draw | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/OptionalForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/OptionalForest.lean) | The BitZ front with an optional exponent forest | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/PrimeSqueeze.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PrimeSqueeze.lean) | The prime sampler's draws against one squeeze of the raw draws | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedForest.lean) | The exponent forest with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean) | The priced draws of a shared tick | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SingleDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SingleDraws.lean) | Single draws in a row are one squeeze, at every length | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/SqueezePrefix.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SqueezePrefix.lean) | The prime sampler's draws are a prefix of one squeeze | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/TickPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/TickPricing.lean) | The pricing premise of a shared tick | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/WholeFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/WholeFront.lean) | The whole BitZ front, with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |
 | [`Piop/Composition/Full/Interface/Decomposition.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Decomposition.lean) | One ordered decomposition of the host's stages | hand-written |

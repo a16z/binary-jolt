@@ -619,11 +619,15 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PrimeSqueeze
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SqueezePrefix
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.TickPricing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
 import BinaryJoltQed.Piop.Composition.Full.Interface.Decomposition
