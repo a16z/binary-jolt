@@ -285,12 +285,14 @@ import BinaryJoltQed.Piop.Binary.Proofs.Typed
 import BinaryJoltQed.Piop.Binary.Proofs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
 import BinaryJoltQed.Piop.Chains.Defs.Layer
+import BinaryJoltQed.Piop.Chains.Defs.MergedTick
 import BinaryJoltQed.Piop.Chains.Defs.Tick
 import BinaryJoltQed.Piop.Chains.Defs
 import BinaryJoltQed.Piop.Chains.Example
 import BinaryJoltQed.Piop.Chains.Indexed
 import BinaryJoltQed.Piop.Chains.Proofs.Algebra
 import BinaryJoltQed.Piop.Chains.Proofs.Composition
+import BinaryJoltQed.Piop.Chains.Proofs.MergedTick
 import BinaryJoltQed.Piop.Chains.Proofs.Tick
 import BinaryJoltQed.Piop.Chains.Proofs
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Arithmetic
@@ -612,6 +614,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PrimeSqueeze
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges

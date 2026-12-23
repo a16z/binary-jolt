@@ -301,12 +301,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/ZbcComponent.lean`](BinaryJoltQed/Piop/Binary/Proofs/ZbcComponent.lean) | The binary component for the Zbc product | hand-written |
 | [`Piop/Chains/Defs.lean`](BinaryJoltQed/Piop/Chains/Defs.lean) | End-aligned chains of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |
+| [`Piop/Chains/Defs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Defs/MergedTick.lean) | A shared tick whose product point and coefficients are one challenge | hand-written |
 | [`Piop/Chains/Defs/Tick.lean`](BinaryJoltQed/Piop/Chains/Defs/Tick.lean) | One shared tick of two layer sum-checks | hand-written |
 | [`Piop/Chains/Example.lean`](BinaryJoltQed/Piop/Chains/Example.lean) | Example: a product layer | hand-written |
 | [`Piop/Chains/Indexed.lean`](BinaryJoltQed/Piop/Chains/Indexed.lean) | Steps on statements tagged with a layer index | hand-written |
 | [`Piop/Chains/Proofs.lean`](BinaryJoltQed/Piop/Chains/Proofs.lean) | Security of end-aligned chains | hand-written |
 | [`Piop/Chains/Proofs/Algebra.lean`](BinaryJoltQed/Piop/Chains/Proofs/Algebra.lean) | The batched summand of a shared tick | hand-written |
 | [`Piop/Chains/Proofs/Composition.lean`](BinaryJoltQed/Piop/Chains/Proofs/Composition.lean) | Composition of steps on pairs of statements | hand-written |
+| [`Piop/Chains/Proofs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Proofs/MergedTick.lean) | Security of the shared tick with a merged draw | hand-written |
 | [`Piop/Chains/Proofs/Tick.lean`](BinaryJoltQed/Piop/Chains/Proofs/Tick.lean) | Security of a shared tick | hand-written |
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Bridge.lean) | The integer bridge of a configured plan with M records | hand-written |
@@ -627,6 +629,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/FrontRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontRows.lean) | The rows of the BitZ front under Xbigint, phase by phase | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean) | Exact pricing of the Xkeccak RAM gathers and record phases | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakNative.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakNative.lean) | Exact pricing of the native Keccak GKR exchange | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean) | The priced draws of the shared tick with a merged draw | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/PrimeSqueeze.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PrimeSqueeze.lean) | The prime sampler's draws against one squeeze of the raw draws | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
