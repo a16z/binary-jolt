@@ -158,7 +158,7 @@ theorem logCells_of_recordRects {rects : List Full.Rect} {ranks width segment i 
       (recordRects rects ranks width)[segment * (dyadicRanges ranks).length + i].logRecords :=
     hr.symm.trans (congrArg Prod.snd rank)
   rw [rectangleSize _ hk hp, r2, ← same]
-  simp [recordRects, List.getElem_zipWith, RecordPiece.place]
+  simp [recordRects, List.getElem_zipWith, RecordPiece.place, Integer.Records.RecordSpan.place]
 
 namespace RecordReduction
 
@@ -331,15 +331,18 @@ Why each premise:
 * `layout`: Rust built the pointer's rectangles with `RecordRects::new`.
 * `rectangleCount`: the count check of `RecordRects::new`, at `packed.rs:167`.
 * `rectangleSize`: the size check of `RecordRects::new`, at `packed.rs:172`.
+* `rectangleFits`: the fit check of `RecordRects::new`, at `packed.rs:173`. Each rectangle is
+  aligned and lies inside one sheet and $2^{32}$ rows. The proof does not need it.
 * `admitted`: the registration's trace bound, from `logT_le_of_traceAdmitted`.
 * `fused`: the condition under which Rust takes the fused path.
 
-The verifier's key construction establishes `layout`, `rectangleCount` and `rectangleSize`. It
-places each class's pointer through `BigintPointer::placed_spans`, which calls
-`RecordRects::new` and rejects the key when either check fails.
+The verifier's key construction establishes `layout`, `rectangleCount`, `rectangleSize` and
+`rectangleFits`. It places each class's pointer through `BigintPointer::placed_spans`, which
+calls `RecordRects::new` and rejects the key when any of the three checks fails.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`),
 `crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`),
 `crates/binary-jolt-arith/src/family/pointer/packed.rs:172` (`RecordRects::new`),
+`crates/binary-jolt-arith/src/family/pointer/packed.rs:173` (`RecordRects::new`),
 `crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:79` (`BigintPointer::placed_spans`),
 `crates/binary-jolt-verifier/src/statement/bigint.rs:839` (`ClassShape::placed`) -/
 def FusedAcceptsWhenAdmitted : Prop :=
@@ -350,6 +353,7 @@ def FusedAcceptsWhenAdmitted : Prop :=
         (hp : k < (recordPieces R.indicatorCount R.capacity).length),
       rects[k].logCells = (recordPieces R.indicatorCount R.capacity)[k].logWidth +
         (recordPieces R.indicatorCount R.capacity)[k].logRecords) →
+    (rectangleFits : ∀ rect ∈ rects, rect.fitsIn Full.maxLogRows = true) →
     (admitted : R.logT ≤ Full.logTMax) → (fused : R.FusedPath) → R.FusedAccepts rects
 
 /-- **Rust's fused path accepts the rectangles of an admitted pointer**: the proof.
@@ -358,7 +362,7 @@ How to read it: `RecordPieces::new` accepts by `piecesAccept_of_recordRects`. Ea
 read passes by `segmentReadAccepts_of_recordRects`. An admitted trace has $\log T \le 31$.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`) -/
 theorem fusedAcceptsWhenAdmitted : FusedAcceptsWhenAdmitted := by
-  intro _ R _ layout rectangleCount rectangleSize admitted fused
+  intro _ R _ layout rectangleCount rectangleSize _ admitted fused
   have hT : R.logT ≤ 32 := admitted.trans (by norm_num [Full.logTMax])
   exact ⟨R.piecesAccept_of_recordRects layout rectangleCount (by omega),
     fun _ _ => R.segmentReadAccepts_of_recordRects layout rectangleCount rectangleSize hT fused

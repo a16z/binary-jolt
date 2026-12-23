@@ -1225,6 +1225,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Records/Defs/Record.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Record.lean) | The M records of the integer argument and their views | hand-written |
 | [`Piop/Integer/Records/Defs/Registration.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Registration.lean) | The sparse members of the outer Sum-check | hand-written |
 | [`Piop/Integer/Records/Defs/Selected.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Selected.lean) | The physical layout of an admitted M front | hand-written |
+| [`Piop/Integer/Records/Defs/Spans.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Spans.lean) | The logical spans of a packed record table | hand-written |
 | [`Piop/Integer/Records/Defs/Sparse.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Sparse.lean) | The sparse prologue: comparisons, decoders, sign extensions and auxiliary claims | hand-written |
 | [`Piop/Integer/Records/Defs/Witness.lean`](BinaryJoltQed/Piop/Integer/Records/Defs/Witness.lean) | The configured witness of the integer and sparse checks | hand-written |
 | [`Piop/Integer/Records/Proofs/Admission/Auxiliary.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Admission/Auxiliary.lean) | Aligned partial tables of the sparse plan | hand-written |

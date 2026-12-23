@@ -87,11 +87,21 @@ theorem dyadicRanges_pairwise_disjoint (n : ℕ) :
 
 /-! ### The pieces and their rectangles -/
 
+/-- **The pieces of a table, cell span outside and rank span inside.** This restates the shared
+spans `Integer.Records.recordSpans` over the first index and exponent of each span.
+`crates/binary-jolt-arith/src/family/capacity/table.rs:156` (`pieces`) -/
+theorem recordPieces_eq_flatMap (width ranks : ℕ) :
+    recordPieces width ranks = (dyadicRanges width).flatMap fun cells =>
+      (dyadicRanges ranks).map fun span => (⟨span.1, span.2, cells.1, cells.2⟩ : RecordPiece) := by
+  simp only [recordPieces, Integer.Records.recordSpans, dyadicRanges, List.flatMap_map,
+    List.map_map, Function.comp_def]
+
 /-- **A piece pairs a cell span of the width with a rank span of the ranks.** -/
 theorem mem_recordPieces {width ranks : ℕ} {piece : RecordPiece}
     (h : piece ∈ recordPieces width ranks) :
     (piece.offset, piece.logWidth) ∈ dyadicRanges width ∧
       (piece.first, piece.logRecords) ∈ dyadicRanges ranks := by
+  rw [recordPieces_eq_flatMap] at h
   obtain ⟨cells, hCells, hPiece⟩ := List.mem_flatMap.mp h
   obtain ⟨span, hSpan, rfl⟩ := List.mem_map.mp hPiece
   exact ⟨hCells, hSpan⟩
@@ -101,7 +111,7 @@ different rank spans, and the other pieces have different cell spans. -/
 theorem recordPieces_pairwise_disjoint (width ranks : ℕ) :
     (recordPieces width ranks).Pairwise fun p q =>
       ∀ rank offset, ¬ (p.Holds rank offset ∧ q.Holds rank offset) := by
-  rw [recordPieces, List.pairwise_flatMap]
+  rw [recordPieces_eq_flatMap, List.pairwise_flatMap]
   refine ⟨fun cells _ => ?_, ?_⟩
   · rw [List.pairwise_map]
     refine (dyadicRanges_pairwise_disjoint ranks).imp fun hRanks rank offset hBoth => ?_
@@ -168,16 +178,16 @@ theorem recordRects_rankSpan {rects : List Full.Rect} {ranks width k : ℕ}
     omega
   have hm : 0 < (dyadicRanges ranks).length := by
     rcases Nat.eq_zero_or_pos (dyadicRanges ranks).length with h | h
-    · simp [recordPieces, List.length_eq_zero_iff.mp h] at hPieces
+    · simp [recordPieces_eq_flatMap, List.length_eq_zero_iff.mp h] at hPieces
     · exact h
   have hx : (dyadicRanges ranks)[k % (dyadicRanges ranks).length]? =
       some ((dyadicRanges ranks)[k % (dyadicRanges ranks).length]'(Nat.mod_lt _ hm)) :=
     List.getElem?_eq_getElem _
   generalize (dyadicRanges ranks)[k % (dyadicRanges ranks).length]'(Nat.mod_lt _ hm) = x at hx
   have hGet := getElem?_flatMap_map (dyadicRanges ranks)
-    (fun (cells span : ℕ × ℕ) => (⟨cells.1, cells.2, span.1, span.2⟩ : RecordPiece)) hm
+    (fun (cells span : ℕ × ℕ) => (⟨span.1, span.2, cells.1, cells.2⟩ : RecordPiece)) hm
     (dyadicRanges width) k
-  change (recordPieces width ranks)[k]? = _ at hGet
+  rw [← recordPieces_eq_flatMap] at hGet
   rw [List.getElem?_eq_getElem hPieces, hx] at hGet
   cases hw : (dyadicRanges width)[k / (dyadicRanges ranks).length]? with
   | none =>
@@ -187,7 +197,8 @@ theorem recordRects_rankSpan {rects : List Full.Rect} {ranks width k : ℕ}
     rw [hw] at hGet
     simp only [Option.bind_some, Option.map_some, Option.some.injEq] at hGet
     rw [List.getD_eq_getElem?_getD, hx, Option.getD_some]
-    simp only [recordRects, List.getElem_zipWith, RecordPiece.place, hGet]
+    simp only [recordRects, List.getElem_zipWith, RecordPiece.place,
+      Integer.Records.RecordSpan.place, hGet]
 
 namespace RecordReduction
 

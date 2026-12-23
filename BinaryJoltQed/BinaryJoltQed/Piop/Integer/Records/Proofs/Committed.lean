@@ -39,6 +39,13 @@ private def packedSpan (pair : RecordSpan × Spec.Rect) : Bridge.RecordSpan :=
   let (span, rect) := pair
   ⟨span.first, span.logRecords, span.offset, span.logWidth, rect.row, rect.column, rect.logColumns⟩
 
+/-- **The M pointer places its spans by the shared rule.** Each logical span goes to its
+rectangle's row, column and column width, as on the Xbigint pointer.
+`crates/binary-jolt-arith/src/family/pointer/packed.rs:177` (`RecordRects::new`) -/
+theorem packedSpan_eq_place (pair : RecordSpan × Spec.Rect) :
+    packedSpan pair = pair.1.place pair.2.row pair.2.column pair.2.logColumns := by
+  cases pair; rfl
+
 /-- The pointer rectangles follow both groups of advice rectangles. -/
 private def pointerRects : List (RecordSpan × Spec.Rect) :=
   p.pointerSpans.zip (p.rectangles.drop (p.sharedSpans.length + p.upperSpans.length))

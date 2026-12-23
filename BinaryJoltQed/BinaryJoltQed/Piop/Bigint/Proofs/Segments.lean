@@ -35,7 +35,7 @@ spans.
 theorem length_recordPieces (width ranks : ℕ) :
     (recordPieces width ranks).length =
       (dyadicRanges width).length * (dyadicRanges ranks).length := by
-  unfold recordPieces
+  rw [recordPieces_eq_flatMap]
   induction dyadicRanges width with
   | nil => simp
   | cons a l ih =>
@@ -53,12 +53,12 @@ theorem recordPieces_getElem_cells {width ranks j : ℕ}
         (recordPieces width ranks)[j].logWidth = cells.2 := by
   have hm : 0 < (dyadicRanges ranks).length := by
     rcases Nat.eq_zero_or_pos (dyadicRanges ranks).length with h | h
-    · simp [recordPieces, List.length_eq_zero_iff.mp h] at hj
+    · simp [recordPieces_eq_flatMap, List.length_eq_zero_iff.mp h] at hj
     · exact h
   have hGet := getElem?_flatMap_map (dyadicRanges ranks)
-    (fun (cells span : ℕ × ℕ) => (⟨cells.1, cells.2, span.1, span.2⟩ : RecordPiece)) hm
+    (fun (cells span : ℕ × ℕ) => (⟨span.1, span.2, cells.1, cells.2⟩ : RecordPiece)) hm
     (dyadicRanges width) j
-  change (recordPieces width ranks)[j]? = _ at hGet
+  rw [← recordPieces_eq_flatMap] at hGet
   rw [List.getElem?_eq_getElem hj] at hGet
   cases hw : (dyadicRanges width)[j / (dyadicRanges ranks).length]? with
   | none =>
@@ -97,7 +97,8 @@ theorem recordRects_sameSegment {rects : List Full.Rect} {ranks width j k : ℕ}
   obtain ⟨d, hd, hdo, hdw⟩ := recordPieces_getElem_cells hk'
   rw [hjk, hd] at hc
   obtain rfl := Option.some.inj hc
-  simp only [recordRects, List.getElem_zipWith, RecordPiece.place, hco, hcw, hdo, hdw, and_self]
+  simp only [recordRects, List.getElem_zipWith, RecordPiece.place,
+    Integer.Records.RecordSpan.place, hco, hcw, hdo, hdw, and_self]
 
 namespace RecordReduction
 

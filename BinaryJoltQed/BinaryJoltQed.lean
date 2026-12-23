@@ -1223,6 +1223,7 @@ import BinaryJoltQed.Piop.Integer.Records.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Integer.Records.Defs.Record
 import BinaryJoltQed.Piop.Integer.Records.Defs.Registration
 import BinaryJoltQed.Piop.Integer.Records.Defs.Selected
+import BinaryJoltQed.Piop.Integer.Records.Defs.Spans
 import BinaryJoltQed.Piop.Integer.Records.Defs.Sparse
 import BinaryJoltQed.Piop.Integer.Records.Defs.Witness
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Auxiliary
