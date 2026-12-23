@@ -1,5 +1,4 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
-import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 
 /-!
@@ -26,8 +25,11 @@ sections in one list. This file says how each table reads off that list.
 * `Addon.stagesAt` is the stages of the list whose exchanges include the add-on at the position
   (`stagesAt_eq_filter`). Each lies at that position (`stagesAt_position`).
 
-All of these hold by evaluation over the fixed list. A part's position is
-`StagePart.position?` (`Interface/SegmentAnchors.lean`).
+All of these hold by evaluation over the fixed list.
+
+## Main definitions
+
+* `StagePart.position?`: the position of an add-on part, whether it anchors or is carried.
 -/
 
 noncomputable section
@@ -35,6 +37,13 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Schedule
+
+/-- **The position of an add-on part.** An anchor and a carried stage both name their position.
+A host part has none. -/
+def StagePart.position? : StagePart → Option ExchangePosition
+  | .host => none
+  | .exchanges p => some p
+  | .carried p => some p
 
 /-- **The add-ons cover exactly the stages whose part is theirs.** -/
 theorem addonOwned_eq_isAddon : ∀ e ∈ hostSegments, e.stage.addonOwned = e.part.isAddon := by
