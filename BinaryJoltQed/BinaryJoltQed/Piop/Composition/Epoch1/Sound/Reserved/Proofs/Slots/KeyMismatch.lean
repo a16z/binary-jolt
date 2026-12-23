@@ -308,8 +308,10 @@ theorem corrected_post (c : PointerCertificateView b) (d : B.Data)
     exact joined
 
 set_option maxHeartbeats 1800000 in
-/-- With mismatched keys the cycle batch is tested at the corrected opening.
-Every passing history must then confirm that opening in the memory suffix. -/
+/-- **Mismatched keys are rejected up to the per-round error.** With mismatched keys the cycle
+batch is tested at the corrected opening. The memory suffix is the test of that opening.
+
+The premise `next` is a check of the suffix at every return with the statement `stmt`. -/
 theorem resume (c : PointerCertificateView b) (access : FrontAccess front)
     (seed d : B.Data) (state : Prop)
     (pack : VirtualOutput ⟨b.logT⟩ (families p.frame).exitShape =

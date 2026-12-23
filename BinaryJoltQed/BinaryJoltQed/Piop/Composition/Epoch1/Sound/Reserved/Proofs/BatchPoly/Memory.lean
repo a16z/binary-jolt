@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Batches
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Memory
 
@@ -30,9 +29,6 @@ open Verifier.Stages.Reduce.Cycles (degree)
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 open Ledger
 open PathBudget (atNode)
-open private IntegerHost.finishMoves IntegerHost.integer_finish from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
-open private BadCycle.carry from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BadCycle
 
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
@@ -58,8 +54,9 @@ abbrev readPoints (r : Memory.Read.ConfiguredOutput (readConfig v.bytecode)
   List.ofFn (Fin.append n.aRam n.r₄)
 
 set_option maxHeartbeats 1000000 in
-/-- **Bytecode and the final opening test the router facts.** At the actual host return, the
-configured bytecode identity gives the halt check, the entry residual and the bytecode mirrors.
+/-- **Bytecode and the final opening test the router facts.** The configured bytecode identity
+holds at the actual host return. It gives the halt check, the entry residual and the bytecode
+mirrors.
 The canonical claims of the final opening give the RAM and position mirrors.
 
 The price is that of `bytecode_preparation_checked`.
@@ -100,7 +97,7 @@ theorem bytecode_router_facts {c : PointerCertificateView v}
 
 set_option maxHeartbeats 1200000 in
 /-- **The memory batches carry the router facts to the read point.** The read rounds restrict
-the mirrors from the empty coordinate list to the RAM read point. The halt and entry facts
+the mirrors to the read point. They start from the empty coordinate list. The halt and entry facts
 are fixed, and the value batch keeps all three.
 
 The read price is given as a premise, because it depends on the ledger rows of the read
@@ -127,53 +124,19 @@ theorem memory_batches_router_facts {q wire : OracleProtocolSpec}
       (RouterFacts m s y d []) (fun _ _ => True)
       (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) := by
   let g := portGeometry p.frame
-  let plan := (Epoch1.readPlan g).toPortPlan
-  let sources := (Crossings.fromRouter y.after).sources s.checked.records
-  let reads := y.reads v.bytecode
-  let target := slotTarget g y.fields
-  let hooks := readHooks (geometry := g) v.bytecode sources
-  let read := Memory.Read.Epoch1.readProtocol (readConfig v.bytecode) B s.checked.trace
-    (Epoch1.readPlan g) hooks (reads.toInput, target)
-  let view := valueView (geometry := g) v.bytecode (committedTable v) sources reads
-  let value := fun r : Memory.Read.ConfiguredOutput (readConfig v.bytecode) plan =>
-    Memory.Value.recordProtocol _ view (Memory.Read.ConfiguredOutput.native plan r)
-  let claim := fun (r : Memory.Read.ConfiguredOutput (readConfig v.bytecode) plan)
-      (z : Memory.Read.ReadOutput (readConfig v.bytecode) ×
-        Memory.Value.ValueClaims
-          (valueTables (geometry := g) v.bytecode (committedTable v) sources)) =>
-    (⟨reads, target, slotTarget_present g y.fields, r, z.2⟩ :
-      MemoryClaims (geometry := g) v.bytecode (committedTable v) sources)
-  let rest := fun r => Batches.step (value r) (PhaseMap.hosted .memoryValue 2)
-    (fun z => next (claim r z))
-  let mid := FreeM.append (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
-    (Memory.Read.writerCount plan)) fun _ => q
-  have follows : ∀ r, (rest r).Follows mid := fun r =>
-    ⟨q, rfl, fun z => runs (claim r z)⟩
-  let um : Choreo.HasUniformChallenges mid := inferInstance
   let fixed := configuredHaltCheck v.admitted s.checked.native = true ∧
     entryResidualAt v.admitted (s.checked.trace d)
       (s.checked.slotPoint y ∘ Router.Slots.bitSlot) = 0
   have first := EpochReadChecked.checked_restriction (readConfig v.bytecode) B
-    s.checked.trace (Epoch1.readPlan g) hooks reads.toInput target d
+    s.checked.trace (Epoch1.readPlan g)
+    (readHooks (geometry := g) v.bytecode
+      ((Crossings.fromRouter y.after).sources s.checked.records))
+    (y.reads v.bytecode).toInput (slotTarget g y.fields) d
     ((Configured.mirror_carry (s.checked.trace d) (s.checked.slotPoint y)
       (m.toJoinHost.cyclePoint y.after.output)).and (.const fixed))
-  refine checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3) rest follows h d
-    _ (vs.map Prod.snd ++ ns)
-    (fun w => (rdraws.prepend um.uniform w _).2.trans (by rw [rprice]; rfl))
-    (first.weaken (fun facts => ⟨facts.1, facts.2⟩) (fun _ _ h => h)) ?_
-  intro tr rd _
-  have kept : rd.2.2 = d := BadCycle.read_data (readConfig v.bytecode) B s.checked.trace
-    (Epoch1.readPlan g) hooks (reads.toInput, target) d tr
-  let facts := RouterFacts m s y d (readPoints rd.2.1)
-  refine checked_split_at_batch (b := q) (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
-    (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
-    (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
-    (BadCycle.carry (value rd.2.1) rd.2.2 facts (BinaryDraws.price vs)) ?_
-  intro t vals _
-  have same : vals.2.2 = d := (Memory.Value.record_evaluation_keeps_record _ _ view
-    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).2.2.1.trans kept
-  rw [same]
-  exact later _
+  exact memory_batches_checked m s y d (after := fun r => RouterFacts m s y d (readPoints r))
+    next runs h rs vs ns rdraws vdraws rprice
+    (first.weaken (fun facts => ⟨facts.1, facts.2⟩) (fun _ _ h => h)) later
 
 set_option maxHeartbeats 1600000 in
 /-- **The suffix after the cycle batch tests the router facts.** Record preparation keeps the
@@ -209,50 +172,26 @@ theorem memory_suffix_router_facts (c : PointerCertificateView v)
       (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
         (rs.map Prod.snd ++ (vs.map Prod.snd ++ (rows.map Prod.snd ++ last))))) := by
   intro g view width rows ns last
-  let reads := Integer.Bridge.readPlan v
-  let x := m.toJoinHost.cyclePoint y.after.output
-  let input := m.mInput y.after.output y.after.outcome
-  let plan := (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
-  let finish := IntegerHost.finishMoves (tableWindows v.bytecode view (portGeometry p.frame))
-    p.frame (registeredWindows v reads front.front.endpoints) access.opening.hasAuxiliary
-  let joint := (Moves.batch (OracleProtocolSpec.challenge s.checked.AddressCoefficients
-    (FreeM.append (portProtocolSpec g (addressShape v.admitted) [recordShape v c])
-      fun _ => OracleProtocolSpec.done))).followedBy finish
-  let mem := (Moves.batch (Memory.Read.configuredProtocolSpec plan v.admitted.logKRam
-    v.admitted.logT)).followedBy ((Moves.batch (Memory.Value.valueEvaluationProtocolSpec
-      v.admitted.logT (Memory.Read.writerCount plan))).followedBy joint)
-  let _ : Choreo.HasUniformChallenges joint.spec := ⟨joint.uniform⟩
-  let _ : Choreo.HasUniformChallenges mem.spec := ⟨mem.uniform⟩
-  let next := fun (prep : RecordPreparation v c reads.length)
-      (cl : MemoryClaims (geometry := portGeometry p.frame) v.bytecode view
-        ((Crossings.fromRouter y.after).sources s.checked.records)) =>
-    s.checked.withBytecode y cl [integerRecord m y.after prep] fun out =>
-      let pointer := integerTensors m y.after prep (shapes := crossingShapes g) out.hosted
-      let advice := front.front.endpoints.advice.map (front.physical.adviceClaim view)
-      s.checked.finish y cl out.address
-        (fun _ => ⟨integerColumn m y.after prep, pointer ++ advice⟩)
-        out.ports.draws out.ports.point out.ports.fields access.opening
-  have follows : ∀ prep cl, (next prep cl).Follows joint.spec := fun prep cl =>
-    ⟨finish.spec, rfl, IntegerHost.integer_finish m s c front access y prep cl⟩
-  let rest := fun z : RecordPreparationInput v.sourceCount reads.length ×
-      RecordPreparation v c reads.length =>
-    s.checked.withMemory y (fun cl _ => next z.2 cl)
-  have runsMem : ∀ z, (rest z).Follows mem.spec := by
-    intro z
-    exact Batches.follows_step rfl fun _ => Batches.follows_step rfl fun _ => follows z.2 _
-  let later := rs.map Prod.snd ++ (vs.map Prod.snd ++ (rows.map Prod.snd ++ last))
+  let _ : Choreo.HasUniformChallenges (integerJointMoves m s c front access).spec :=
+    ⟨(integerJointMoves m s c front access).uniform⟩
+  let _ : Choreo.HasUniformChallenges (integerMemoryMoves m s c front access).spec :=
+    ⟨(integerMemoryMoves m s c front access).uniform⟩
   let facts := RouterFacts m s y d []
-  have first : Checked (prepareSharedRecords v c x reads.length input) d facts
+  let reads := Integer.Bridge.readPlan v
+  have first : Checked (prepareSharedRecords v c (m.toJoinHost.cyclePoint y.after.output)
+      reads.length (m.mInput y.after.output y.after.outcome)) d facts
       (fun _ _ => facts) (sharedRecordRbrError v c reads.length) :=
     ⟨HostProofs.staticTree fun _ accepted => accepted.2⟩
-  refine checked_split_at_batch (b := mem.spec) (prepareSharedRecords v c x reads.length input)
-    (recordPhaseId v c reads.length) rest runsMem runs d _ later
-    (fun w => preparation_price_split c reads.length mem.uniform w later) first ?_
-  rintro ⟨contribution, draws, ⟨⟩⟩ result _
-  let prep := result.2.1.2
-  refine memory_batches_router_facts m s y (q := joint.spec) d (next prep) (follows prep)
-    (runsMem result.2.1) rs vs (rows.map Prod.snd ++ last) rdraws rprice vdraws ?_
+  refine memory_suffix_split m s y c front access d runs _ first ?_
+  intro prep
+  refine memory_batches_router_facts m s y (q := (integerJointMoves m s c front access).spec) d
+    (integerAfterMemory m s y c front access prep)
+    (integerAfterMemory_follows m s y c front access prep)
+    (integer_memory_follows m s y c front access prep) rs vs (rows.map Prod.snd ++ last)
+    rdraws rprice vdraws ?_
   intro cl
-  exact bytecode_router_facts m s y cl prep front access d (wire := joint.spec) (follows prep cl)
+  exact bytecode_router_facts m s y cl prep front access d
+    (wire := (integerJointMoves m s c front access).spec)
+    (integerAfterMemory_follows m s y c front access prep cl)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.BatchPoly

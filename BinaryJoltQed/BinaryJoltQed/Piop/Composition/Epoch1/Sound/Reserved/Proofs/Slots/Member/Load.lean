@@ -168,8 +168,11 @@ private theorem load_support (stmt : host.Statement) (d : o.bundle.Data)
     (Straddle.Family.load.pair flag) (List.get_mem _ _) (atRow.trans same)) _
 
 set_option maxHeartbeats 1200000 in
-/-- In a read-only reservation every nonempty accessor has load support.
-A match at each rank therefore kills the native write factor pointwise. -/
+/-- **Matching keys separate the RAM reads from the writes.** In a read-only reservation every
+nonempty accessor reads the load family. On each cycle, the read share times the native write
+factor is zero. A key match at each rank gives this on cycles with a nonzero load share.
+
+The premise `hot` says that the bytecode chunks are one-hot. -/
 theorem disjoint (stmt : host.Statement) (d : o.bundle.Data)
     (all : ∀ z, src.KeyMatching stmt d z)
     (hot : ∀ j, ∀ c ∈ Layout.bytecodeChunks a.widths, Tables.OneHot (src.trace d j) c.1 c.2)

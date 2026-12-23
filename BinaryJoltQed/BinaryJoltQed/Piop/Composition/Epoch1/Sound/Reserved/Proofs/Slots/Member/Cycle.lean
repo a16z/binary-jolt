@@ -168,7 +168,13 @@ private theorem tested (source : CycleSource host p) (stmt : host.Statement)
   rw [preserved] at valid
   exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
 
-/-- The native and join equations are fixed before the links are sampled. -/
+/-- **The cycle batch tests a consequence of the native and join equations.** The input claim
+is `state stmt d`. The output condition is `LivePost source`, at the error
+`cycleWeightError source linkError`.
+
+The premise `terminal` is the terminal agreement of the cycle batch. The premise `project`
+derives `state` from a member input whose join equation holds when joins are registered.
+The native and join equations are fixed before the links are sampled. -/
 theorem joined_checked (source : CycleSource host p) (stmt : host.Statement)
     (d : o.bundle.Data) (linkError : ℝ≥0∞)
     (terminal : (source.checkedBatch.batch.withHosted a none).TerminalAgrees)

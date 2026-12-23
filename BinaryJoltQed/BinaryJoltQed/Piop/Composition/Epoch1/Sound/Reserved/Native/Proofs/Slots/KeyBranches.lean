@@ -47,8 +47,8 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- **A bad digit chunk is rejected for every state.** The cycle batch tests the digits, and
-the memory suffix proves the post condition of that test. -/
+/-- **A bad digit chunk is rejected up to the per-round error.** The cycle batch tests the
+digits. The memory suffix proves the post condition of that test. -/
 theorem bad_digits (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (digits : ¬ ∀ j, ∀ k ∈ Protocol.Layout.bytecodeChunks v.admitted.widths ++
       Protocol.Layout.ramChunks v.admitted.widths,
@@ -97,8 +97,8 @@ theorem bad_digits (out : CoveredCycles.Result front pointer route cov xs) (S : 
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- **A bad cycle pointer is rejected for every state.** The cycle batch tests the pointer, and
-the late suffix proves the post condition of that test. -/
+/-- **A bad cycle pointer is rejected up to the per-round error.** The cycle batch tests the
+pointer. The late suffix proves the post condition of that test. -/
 theorem bad_cycle (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (valid : ¬ BadCycle.Valid p d) :
     let r := replay i a
@@ -144,9 +144,9 @@ theorem bad_cycle (out : CoveredCycles.Result front pointer route cov xs) (S : P
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- **Mismatched keys at a read-only reservation are rejected for every state.** With no store
-rank and a live load, a key mismatch moves the cycle batch to a corrected opening, which the
-memory suffix then refutes. -/
+/-- **Mismatched keys at a read-only reservation are rejected up to the per-round error.**
+The state `S` is arbitrary. After a key mismatch with no store rank and a live load, the cycle
+batch is tested at a corrected opening. That opening then fails the test of the memory suffix. -/
 theorem mismatch (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (agree : PointersAgree v d pointer) (hot : v.pointer.OneHot v.live d)
     (parity : ParityCoverage v d)
