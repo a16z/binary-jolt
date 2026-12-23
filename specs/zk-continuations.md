@@ -143,7 +143,7 @@ Prefix each new test with `// keep: (x) <reason>` using the indicated class.
 | (e) Rejection | Exercise each negative case above. Commit inconsistent endpoints before generating otherwise valid local proofs. Change the PC, a register and a high RAM word separately. For the hash variant, substitute a valid hash of unrelated state. Test stale review records, profile omission, segment mismatches and both policy switches. |
 
 ZK adds proof bytes, key and descriptor fixtures and transcript domains inside epoch 1
-(owner decision D4). The formats spec (S7) must list any small edits to existing encodings
+(owner decision). The formats spec (S7) must list any small edits to existing encodings
 and regenerate affected wire fixtures, registration digests and Lean tables together.
 Keep unaffected goldens. Start on CPU. Before enabling CUDA, add mock dispatch and
 rejection tests (e) and compare fixed-seed CPU and real-device bytes, draws, roots and
@@ -157,9 +157,10 @@ prover and verifier time, peak resident memory and bytes retained while waiting 
 the next seal. Vary the RAM exponent and include the smallest admitted boundary table.
 Report the additional encoding and opening work of the candidate below separately.
 
-The estimated ZK overhead for flat continuations is **20 to 35 KiB per chunk**
-(per [report 10](../zk-experiments/notes/10-security-review.md), unverified, decision 6). This estimate does not price the
-specific equality check below. [Report 07](../zk-experiments/notes/07-consult-end-state.md) **estimates 35 to
+An unverified outside security analysis estimates the ZK overhead for flat
+continuations at **20 to 35 KiB per chunk**, linear in the chunk count. It made that estimate for an
+earlier draft with salted leaves and a separate pad commitment, which this design no longer uses,
+and it does not price the specific equality check below. An earlier unverified comparison of the two continuation modes **estimates 35 to
 60 percent more proving work** from node rows for recursion over flat proving.
 Measure elapsed time separately. Neither estimate sets a pass threshold. For Part B measure the full tree, including root
 padding, against the same base execution. Report published bytes and verification time
@@ -248,7 +249,7 @@ in every chunk, including those without arithmetic.
 
 **Hiding requirements.** Apply the following rules to every private session.
 
-- **P6, randomness (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).** Use
+- **P6, randomness (per an unverified outside analysis).** Use
   [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
   for fresh nonces, independent streams, least-nonce grinding and exhaustion.
   Bind each proof or commitment nonce before its session's first squeeze.
@@ -257,13 +258,13 @@ in every chunk, including those without arithmetic.
   [S2, Challenges and grinding](zk-pads-and-residual.md#challenges-and-grinding)
   and [S5, Prime-field events](zk-bitz.md#prime-field-events).
   Include S5's widened integer pads and sampler failures in P6.
-- **P9, leaf policy (per report 11, unverified).** Use unsalted private
+- **P9, leaf policy (per an unverified outside analysis).** Use unsalted private
   leaves with the tags in [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
   Authenticate the entire tuple in
   [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions).
   For a boundary copy use the original identity on both openings. The
   secret salt on a PC/register digest has a separate purpose.
-- **P2 and P9, private levels (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified).** Import the
+- **P2 and P9, private levels (per an unverified outside analysis).** Import the
   rounded per-lane seed counts and fold limits from
   [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding).
   Require the affine combiner, dedicated masks for commit-time samples
@@ -273,7 +274,7 @@ in every chunk, including those without arithmetic.
   and [Affine base case and closing](zk-whir.md#affine-base-case-and-closing).
   P6 must cover the resulting transcript.
 - **P6 and P9, sampled levels.** No private tree may open every leaf.
-  Small inputs can expose every leaf (per report 11, unverified). Apply
+  Small inputs can expose every leaf (per an unverified outside analysis). Apply
   [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
   and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
   to traces, advice and auxiliary inputs. Require the first feasible sampled
@@ -362,7 +363,7 @@ PCs, registers and snapshot identities and checks both RAM bounds.
 For each present side, input first,
 `crates/binary-jolt-verifier/src/continuation.rs::requests_with` takes the RAM
 address point, exchanges 256 column values, absorbs them and then draws the column
-point. This width is computed from source ([reports 01](../zk-experiments/notes/01-bj-piop-surface.md) and [09](../zk-experiments/notes/09-plan-eng-review.md)).
+point. This width is computed from source.
 `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotRequest` evaluates the selected
 word and bit, including zero extension for a smaller snapshot.
 `crates/binary-jolt-verifier/src/continuation.rs::seal` derives a post-terminal
@@ -372,7 +373,7 @@ the verified requests and seals for the worker.
 `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotContext` binds the key digest,
 cut, snapshot, requests and seals, predecessor first.
 `crates/binary-jolt-verifier/src/whir/verify/snapshot.rs::verify_snapshot_pair`
-batches two requests in **one** clear opening (computed from source, [report 02](../zk-experiments/notes/02-bj-pcs-surface.md)).
+batches two requests in **one** clear opening (computed from source).
 A request is provisional until the cut passes.
 
 **Private cut relation.** Replace the public correction in
@@ -435,8 +436,8 @@ through its terminal checks. Several claims batched into one WHIR proof count as
 one opening. A new session that folds the same commitment counts again. The schedule
 that uses a middle chunk's pads in its own proof and both certificates has three
 openings of those pads and two of each shared boundary commitment. These uses exceed
-the single-opening hypothesis of the ZOOK hiding argument, and unspaced roots can
-exceed the duplex limit (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6).
+the single-opening hypothesis of S3's hiding argument, and unspaced roots can
+exceed the duplex limit (per an unverified outside analysis).
 Counting more query seeds alone does not establish joint hiding.
 
 The verifier needs a link between the **unmasked** values. For example, proving
@@ -466,8 +467,7 @@ select a bit, the next two select a word within a row and the remaining
 coordinates select the row. RAM has $2^a$ words, hence $a+6$ bit coordinates
 and $a-2$ row coordinates (computed from
 `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotIdentity::geometry_of`
-and `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotRequest::ram_value`,
-[report 02](../zk-experiments/notes/02-bj-pcs-surface.md)). In the WHIR variant, word zero of the state table holds the PC
+and `crates/binary-jolt-verifier/src/snapshot.rs::SnapshotRequest::ram_value`). In the WHIR variant, word zero of the state table holds the PC
 and words 1 through 32 hold `x0` through `x31`. Constrain words 33 through 63
 to zero. This gives 12 bit coordinates and four row coordinates by the same
 rule. Include these logical zeros in equality. Exclude all extra physical
@@ -576,7 +576,7 @@ Bind both first-level masks in the original commitment. Preserve its identity
 and count its root and commit-time samples as one correlated view.
 
 Use S3's two-use seed allowance for pricing only. The single-use rule
-(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified) does not establish joint hiding. P2, P7 and P9
+(per an unverified outside analysis) does not establish joint hiding. P2, P7 and P9
 must justify the seed and mask allowances given both folds, all observed
 rows, samples, packing claims, affine overflow and coincident queries.
 Reject a third use or a schedule without that evidence.
@@ -586,7 +586,7 @@ Reject a third use or a schedule without that evidence.
 Use a canonical sequence of the successor PC followed by architectural registers
 in index order. The raw input is 33 little-endian words, or 264 bytes, computed
 from the RV64 word width and the register checks in
-`crates/binary-jolt-verifier/src/continuation.rs::check_final_state` ([report 07](../zk-experiments/notes/07-consult-end-state.md)).
+`crates/binary-jolt-verifier/src/continuation.rs::check_final_state`.
 The proof constrains the unused slots to zero. These bytes are private.
 
 | Choice | Incremental wire bytes beyond RAM | Prover work | Proof owed |
@@ -612,7 +612,7 @@ variant until the planner covers that work.
 For this variant, sample a fresh secret salt per cut and use the same salt on
 the two sides. Price the Keccak digest and salt candidate in
 [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats)
-first (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6). Require the dedicated domain, run
+first (per an unverified outside analysis). Require the dedicated domain, run
 binding, cut index, secret salt and canonical state in the hash input.
 Bind the same digest in both chunk transcripts. The verifier checks that
 both neighbours use the cut's digest before body verification.
@@ -653,7 +653,7 @@ straddle blocks. The current certificate assumes this limit and uses
 $c_r=3/2$, hence the Merkle coefficient $3/2^{257}$. These values are computed
 from `crates/binary-jolt-planner/src/compose.rs::kappa_avg` and the book's
 [hash term](../docs/book/src/07-soundness.md). Without spacing, the additional
-roots can exceed the limit (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, B6).
+roots can exceed the limit (per an unverified outside analysis).
 
 Use [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
 for the exact transcript fill, byte accounting and phase resets. Check
@@ -722,8 +722,7 @@ review. A matching review record alone never enables a reserved cell.
 
 The current clear flat reference is a horizon of $2^{20}$ chunks and 127.133 bits of
 average-case soundness with per-phase error at most $2^{-128}$ after grinding
-(computed from the clear planner and [book](../docs/book/src/07-soundness.md),
-[report 07](../zk-experiments/notes/07-consult-end-state.md)). Target that level for ZK. No current profile establishes it for ZK.
+(computed from the clear planner and [book](../docs/book/src/07-soundness.md)). Target that level for ZK. No current profile establishes it for ZK.
 Use `crates/binary-jolt-verifier/src/admission/descriptor/admission.rs::admit`
 as the only admission path. Require one matching profile for the entire declared
 horizon and every chunk and cut. Test both failure paths after the role
@@ -747,8 +746,8 @@ For each supported horizon use the P6 game in
 [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement).
 Supply the versioned public view, the count of each role, the maximum
 number of proof invocations and retries under S1's limits, and the following
-contributions as functions of the oracle budgets. The estimates for repeated invocations
-(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, §1.4) cannot establish a certified horizon.
+contributions as functions of the oracle budgets. Unverified outside estimates for
+repeated invocations cannot establish a certified horizon.
 
 - For Part A include the first and last chunk, every middle chunk and all
   $N-1$ certificates. Supply the statistical terms of the stage, BitZ,
@@ -869,7 +868,7 @@ in `crates/binary-jolt-keccak/rv-census/recursion_union.rs::Child`.
 `crates/binary-jolt-verifier/src/join/union.rs::NodeChildren::new`,
 `crates/binary-jolt-verifier/src/join/union.rs::MAX_CHUNK_CHILDREN` and
 `crates/binary-jolt-verifier/src/join/union.rs::MAX_NODE_CHILDREN` (current
-node geometry, [report 02](../zk-experiments/notes/02-bj-pcs-surface.md)). A base group contains 1 through 12 consecutive
+node geometry). A base group contains 1 through 12 consecutive
 chunks. A direct last-node group must contain exactly $N$ chunks, hence at
 least two. A recursive join has 2 through 4 ordinary node children. Each
 child covers a nonempty interval. Their ordered concatenation covers the
@@ -895,7 +894,7 @@ emit success. This keeps the original receipt relation private even when the
 outer statement omits its fields.
 
 **Public fields to remove.** The current root exposes the following fields
-(per [report 10](../zk-experiments/notes/10-security-review.md), unverified, P8). The cited encoders and return types show
+(per an unverified outside analysis). The cited encoders and return types show
 where the current implementation exposes each value.
 
 | Current path | Replacement at the last node |
@@ -941,7 +940,7 @@ for these alternatives.
 
 **Admission and cost.** The recursive prover accepts 2 through 256 chunks
 (computed from `crates/binary-jolt-recursion/src/block_stream.rs::CHUNK_CAP`
-and `crates/binary-jolt-recursion/src/tree/plan.rs::check_chunks`, report 02).
+and `crates/binary-jolt-recursion/src/tree/plan.rs::check_chunks`).
 This is a prover limit, separate from the flat horizon.
 `crates/binary-jolt-recursion/src/recursion_root.rs::verify_root_with_replay`
 requires an explicit experimental recursion policy.
@@ -952,7 +951,7 @@ committed base key and advice. It has no public-program or unadvised route.
 
 The book's [recursive bound](../docs/book/src/07-soundness.md) assumes knowledge
 soundness of the instantiated recursive Fiat–Shamir protocol. Its loss factor
-is $2N-1$ (computed from the bound on tree nodes, report 02). Apply the worst
+is $2N-1$ (computed from the bound on tree nodes). Apply the worst
 case at $B$. Account separately for the proving overhead estimated in Performance.
 To authorize release, justify the instantiation, verify that the pinned node
 program implements the receipt and admission checks, and certify the child,
@@ -965,7 +964,7 @@ policy gate. Certifying a single execution of the node program alone is insuffic
 
 For every adaptively chosen true outer statement and bound, give a simulator
 for the entire public root view using only that statement, the trusted public
-parameters and $B$, with hiding error at most $2^{-128}$ (D16). Cover varying
+parameters and $B$, with hiding error at most $2^{-128}$. Cover varying
 child proofs, private contexts, actual counts, shapes and advice lengths under
 the same public bounds. Use S1's P6 game and budgets. Include the serialized
 output and oracle view. No step
@@ -1003,8 +1002,8 @@ only the last proof leaves the prover.
   hidden packing targets, checked offsets and the smallest sampled geometry.
   Under [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1),
   require independent P2 and P9 review of the rounded per-lane seed count
-  (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified) and P9 review of the unsalted leaf policy
-  (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+  (per an unverified outside analysis) and P9 review of the unsalted leaf policy
+  (per an unverified outside analysis).
   For each two-use schedule require a joint P2, P7 and P9 review of the
   exact seed and mask allowances, overflow and unopened-leaf bound given
   both views, including overlapping queries. A future shared encoding
@@ -1060,12 +1059,7 @@ in the same protocol and security chapters.
   [transcript](../docs/book/src/01-transcript.md) define the clear protocol.
 - The pinned upstream [pad indices and layout](https://github.com/a16z/jolt/blob/853ab6046d25580d841d7cd7e934d0b0322ebd94/crates/jolt-zk/src/masking/pads.rs#L19-L36)
   illustrate how to assign slots from a public schedule.
-- [ZOOK](https://eprint.iacr.org/2026/391) is the reference for the single-opening
-  hiding argument. P7 requires a separate result for reused boundary data.
+- [ZOOK](https://eprint.iacr.org/2026/391) is the basis of the single-opening
+  hiding argument that S3 adapts to the affine combiner. P7 requires a separate result for reused boundary data.
 - For the project owner's decisions of 2026-12-22, see S1's
-  [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution). [Report 01](../zk-experiments/notes/01-bj-piop-surface.md) covers the stages, [02](../zk-experiments/notes/02-bj-pcs-surface.md) the commitment and recursion
-  interfaces, [07](../zk-experiments/notes/07-consult-end-state.md) the two continuation modes, [09](../zk-experiments/notes/09-plan-eng-review.md) the engineering review and [10](../zk-experiments/notes/10-security-review.md)
-  the unverified security review. [Reports 11](../zk-experiments/notes/11-hiding-error.md) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) cover hiding error and
-  affine folding respectively. Both are unverified. The [M1-4](../zk-experiments/notes/M1-4-wire-census.md) wire census
-  covers single-proof sizing. [M2-0](../zk-experiments/notes/M2-0-baseline.md) records compatibility fixtures for
-  clear proofs, including continuation roles.
+  [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution).

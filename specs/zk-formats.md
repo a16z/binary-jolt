@@ -52,7 +52,7 @@ with ZK only at the root. These are implementation stages within the same format
   fallback. The capacity and cache tests below enforce both rules.
 - Release requires a reviewed argument for adaptive non-interactive zero knowledge with
   hiding error at most `2^-128` and the book's soundness guarantee. The owner set this
-  target in decision D16. A residual zero-check proves the remaining nonlinear
+  target. A residual zero-check proves the remaining nonlinear
   equations on hidden values. The verifier requires the binary check and, when
   arithmetic runs, the separate prime check. The finalizer must discharge every
   opening obligation. Evidence and finalization tests enforce both gates.
@@ -91,7 +91,7 @@ arithmetic parts, ZK chunk decoder, recursive ZK verifier or CUDA requirement.
 - [ ] The BitZ generator reproduces its separate ZK table. The boundary fixture below
   reproduces the offline one-column cutoff. Interleaving clear and ZK
   requests in either order agrees with fresh uncached selection.
-- [ ] The wire job checks the [M2-0](../zk-experiments/notes/M2-0-baseline.md) file hash before testing and reports that
+- [ ] The wire job checks the hash of the frozen clear compatibility table (see [Compatibility](#compatibility)) before testing and reports that
   `compatibility::registered_bytes` ran and passed against the frozen table.
   The complete clear golden suite passes with every original vector unchanged.
 - [ ] A dependency check finds no normal, build or development edge from an existing
@@ -121,10 +121,10 @@ repository's [test policy](../.claude/skills/test-policy/SKILL.md).
 | Component map and sizing | (c) Enumerate every site against the generated records. At logical `log_T` 11, 12, 15 and 16 compare physical capacity with S3's floor and verify unchanged logical lengths. |
 | Static reuse | (c) Replay one key at two horizons with different certified query modes or counts. Compare the fixed fields and check each row's queries. Reject a changed entrance even with the original root. |
 | Admission failures | (e) Remove, duplicate or swap a component mapping. Reject each bad map, an undersized physical trace and any private exhaustive level. |
-| BitZ model | (c) Compare the generated frontier and both caches with constrained enumeration, including the [E5](../zk-experiments/notes/E5-bitz-planner.md) boundary and different live counts at fixed capacities. |
-| [M2-0](../zk-experiments/notes/M2-0-baseline.md) clear compatibility | (d) Recreate the clear objects from fixed inputs and compare their full digests with the frozen values. |
+| BitZ model | (c) Compare the generated frontier and both caches with constrained enumeration, including the one-column boundary of 136,682 work units below and different live counts at fixed capacities. |
+| Clear compatibility | (d) Recreate the clear objects from fixed inputs and compare their full digests with the frozen values. |
 
-Run these checks on the implementation. The focused command requires the M2-0 test
+Run these checks on the implementation. The focused command requires the compatibility test
 described under Compatibility. An empty selection fails the gate.
 
 ```sh
@@ -153,8 +153,8 @@ for identical inputs and seed. Add separate ZK fixtures. Do not regenerate clear
 Keep catalogue search offline. Admission and verification look up the selected set directly
 and check bounds before allocating for the proof. Clear proofs and keys have zero added
 bytes by design. Compare paired clear runs in `binary-jolt-bench-prod` on identical
-workloads, checking proof size, peak memory and proving and verification time. [M2-0](../zk-experiments/notes/M2-0-baseline.md) measured
-compatibility, but established no timing tolerance. Set the tolerance from paired runs of
+workloads, checking proof size, peak memory and proving and verification time. The clear compatibility
+baseline fixes bytes only and establishes no timing tolerance. Set the tolerance from paired runs of
 the unchanged binary before comparing revisions.
 
 ## Design
@@ -164,8 +164,7 @@ the unchanged binary before comparing revisions.
 #### Identifiers and ownership
 
 This spec (S7) is the sole registry for ZK identifiers, bytes, domains and
-tags. The numeric encodings below are computed from source as catalogued in [reports 02](../zk-experiments/notes/02-bj-pcs-surface.md)
-(commitments and formats), [09](../zk-experiments/notes/09-plan-eng-review.md) (engineering review) and [E4](../zk-experiments/notes/E4-downstream-scheme.md) (downstream scheme). New ID
+tags. The existing numeric encodings below are computed from the cited source. New ID
 allocations and domain literals are proposals in this spec. Version numbers, test inputs
 and owner requirements are protocol choices. Measurements and cost estimates are labelled
 where used.
@@ -390,7 +389,7 @@ Use W and F from [Sessions and transcript domains](#sessions-and-transcript-doma
 In these tables a dash means no bytes. Each table maps events to bytes.
 Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for sample presence, count `s`, order, support and retries (P2 and P6,
-per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Use
+per an unreviewed analysis by an outside model reviewer). Use
 [Opening sites](#opening-sites) for squeeze windows and grinds. Apply root
 spacing on each absorb. All frame widths below follow from these codecs.
 They exclude a separate identity nonce, transcript fill and scheduled grinds.
@@ -420,7 +419,7 @@ Never apply the clear set-1 exception in
 **Ordinary transition.** Use [S3, Opening event order](zk-whir.md#opening-event-order) for the fields and
 their order. Let `o` be its predecessor overflow count. The frame takes
 `32 + 16(o+s)` bytes. The plan fixes the next level. There is no prefix,
-set word, nonce copy or alignment. The switch depends on P2 (per report 12, unverified).
+set word, nonce copy or alignment. The switch depends on P2 (unreviewed outside analysis).
 
 | Event | Wire | Absorb | Squeeze |
 |---|---|---|---|
@@ -434,7 +433,7 @@ for the fields and their order and [S3, BitZ and source selection](zk-whir.md#bi
 for source order. Let `o_j` be the transmitted
 overflow count for source j. The frame takes `32 + 16(Σ_j o_j + s)` bytes.
 Use no prefix, set word, nonce copy, source delimiter or alignment. The
-joined switch requires P2 and P3 (per report 12, unverified).
+joined switch requires P2 and P3 (unreviewed outside analysis).
 
 | Event | Wire | Absorb | Squeeze |
 |---|---|---|---|
@@ -546,14 +545,14 @@ bounds. Deterministic injective framing introduces no independent sampling error
 Account for seed expansion, nonce collisions and pre-squeeze prediction, hash and
 duplex queries, grinding, retries and composition in P6. Supply the leaf term
 from P9. Do not assign these terms zero or infer the combined bound from a single
-session. These inputs remain provisional (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+session. These inputs remain provisional and come from an unreviewed outside analysis.
 Require the reviewed
 whole-proof hiding bound from Intent and a separate soundness check.
 
 #### Catalogue and generators
 
 Freeze `crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS` in ID order.
-The following pairs are `(log_inverse_rate, shrink)`, computed from source for [E4](../zk-experiments/notes/E4-downstream-scheme.md).
+The following pairs are `(log_inverse_rate, shrink)`, computed from source.
 The rate is two raised to minus the first coordinate.
 
 | IDs in order | Pairs in order | Use |
@@ -563,9 +562,9 @@ The rate is two raised to minus the first coordinate.
 | `7, 8, 9, 10` | `(5,1), (6,1), (7,1), (8,1)` | Auxiliary only |
 
 A global candidate list can change a clear join even when its configured set stays fixed.
-E4 measured no change to the 5,376 committed selections with a duplicate-rate probe, yet
-Lean generation and 10 of 42 planner tests failed. E4 also measured four failing
-verifier executions across three distinct tests. Both selections ran the role test.
+An experiment that added a duplicate rate to the global list measured no change to the 5,376
+committed selections, yet Lean generation and 10 of 42 planner tests failed. The same probe
+measured four failing verifier executions across three distinct tests. Both selections ran the role test.
 Separate the inputs before search. Filtering finished rows cannot undo a different
 choice of tail.
 
@@ -619,11 +618,11 @@ approved measured exceptions.
 
 Reject a private level that opens every leaf. Check every size, including
 joins, small advice and auxiliary inputs and later boundary and certificate
-commitments (P6 and P9, per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified). Enforce the minimum
+commitments (P6 and P9, unreviewed outside analysis). Enforce the minimum
 fold width and rounded per-lane seed allocation from
 [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
 and its dedicated sample coordinates at every private level (P2 and P9,
-per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Reject a short allocation even if the overall
+unreviewed outside analysis). Reject a short allocation even if the overall
 codeword has spare space.
 
 Refresh the source hashes tracked by
@@ -659,7 +658,7 @@ and public = 0 or committed = 1 from
 mode masks are 1 and 2. Widen the admitted trace ID to a little-endian `u64`,
 even in a component session. The backend and catalogue size are absent, as in
 `crates/binary-jolt-verifier/src/transcript/session.rs::Identity::write_preimage`
-(widths computed from source, [E4](../zk-experiments/notes/E4-downstream-scheme.md)). The registration binds the backend. Use these
+(widths computed from source). The registration binds the backend. Use these
 suffixes exactly. The role codes extend the existing execution codes of
 `crates/binary-jolt-verifier/src/continuation.rs::Role` only in the ZK registry.
 
@@ -766,7 +765,7 @@ for the selected configuration. There is one provisional Xbigint cap. Finish S5'
 pricing sweep before enabling that model on set 128. Reserve `D(bitz/m)` for M
 without Xbigint and `D(bitz/xbigint)` whenever Xbigint is enabled. A changed
 released cap or terminal rule requires a new label and set. The same rules apply
-to a future role's own set. Do not allocate an alternative model for the [E5](../zk-experiments/notes/E5-bitz-planner.md) minimum.
+to a future role's own set. Do not allocate an alternative model for the one-column minimum below.
 
 The row fixes the model. The positive integer reservations alone select the tag
 and arithmetic. Ignore unrelated add-ons. A dash rejects disabled classes as
@@ -811,9 +810,10 @@ registration and exact named model in every pinned recipe and cache key.
   size limit alone cannot account for the separate spans priced by
   `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`.
 
-Use the E5 Near minimum of 136,682 only in the offline selector replay in
-[S5, Planner and admission](zk-bitz.md#planner-and-admission). E5 computed the
-minimum using the old geometry and estimated sampler charge. Reject one unit below
+Use the minimum of 136,682 work units only in the offline selector replay in
+[S5, Planner and admission](zk-bitz.md#planner-and-admission). An unreviewed planner sweep
+computed it as the cheapest one-column work for the hardest failing mixed M and Xbigint
+capacity vector ("Near", at `log_N = 33`), using the old geometry and an estimated sampler charge. Reject one unit below
 it in that replay. Do not use it in the production registry or transcript.
 
 #### Events, randomness and grinding
@@ -914,7 +914,7 @@ One fresh additive pad per sent stage field and one residual zero-check apply
 to **binary** stage sends only. For prime sends import
 [S5, Integer pads](zk-bitz.md#integer-pads) and
 [The prime-field residual](zk-bitz.md#the-prime-field-residual), including
-the widened integer pads (P6, per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified), modular reduction
+the widened integer pads (P6, unreviewed outside analysis), modular reduction
 and the scaled endpoints. Never add a second offset. Use
 [S5, Prime-field events](zk-bitz.md#prime-field-events) for all
 post-selection retry limits and supports. A window is 40 squeezed bytes as a
@@ -931,7 +931,7 @@ and [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-an
 for sites and exceptions. For S4 use one schedule difficulty before each nonempty
 initial host draw group and before each round challenge. No grind for a reused
 draw. In both residuals enforce the respective cover exclusions of zero and one
-(P6, per report 11, unverified). Consume rejected windows without tags, messages or
+(P6, unreviewed outside analysis). Consume rejected windows without tags, messages or
 another grind. Propagate the specified typed exhaustion. Never restart a proof.
 
 Use standalone `C(auxiliary)` at the site in
@@ -987,7 +987,7 @@ a nonce. Derived weights and powers consume no windows.
 For a rejected candidate consume the entire prescribed window group without
 another grind or intervening absorb. Abort at S3's limit. This covers sample
 matrices, restricted entry coefficients and base pairs (P2 and P6,
-per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). Keep S3's point draws on a matrix retry.
+unreviewed outside analysis). Keep S3's point draws on a matrix retry.
 
 **Positions.** Clear and ZK routes use the same rule. For Q sampled positions,
 `crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions` checks
@@ -1072,7 +1072,7 @@ or to the implicit `t_0`. Reject a request for bridge slot 128.
 
 Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for the base mask extent, including on a one-level tree (P2 and P9,
-per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified). For tree role r, index i, side s, object j, last
+unreviewed outside analysis). For tree role r, index i, side s, object j, last
 level h and commitment c, use `W(r,i,s,j,0,h,c,t)` with `base-mask`
 for coefficient t. The extra mask lane is separate from every ordinary
 lane's mask and seed rows.
@@ -1094,9 +1094,9 @@ the zero-based S6 equality send ordinal as event and all other indices zero.
 The execution, commitment and certificate nonces start their instances before
 any squeeze. No nonce is a seed. Replaying a supplied seed is
 a test operation only. P6 must justify this derivation and the fresh nonce rule
-(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+(unreviewed outside analysis).
 
-**Grinding.** Keep the clear least-nonce rule (P6, per report 11, unverified).
+**Grinding.** Keep the clear least-nonce rule (P6, unreviewed outside analysis).
 A zero difficulty has no bytes or check squeeze. For positive g, CPU and every
 accelerator return the least successful candidate from zero below
 `crates/binary-jolt-keccak/src/nonce.rs::GrindBits::nonce_bound`.
@@ -1153,8 +1153,9 @@ Create commitments in the written order of `P_i`. In `wire_pair` use I in place
 of each J in that expression. Check the trusted directory index,
 extent and variant. For the state hash, use
 `Keccak-256(Tag(state) || E || W(i) || salt || W(pc,x0,...,x31))` under either
-suite. Price the same fresh secret 32-byte salt in both adjacent proofs first
-(B6, per [report 10](../zk-experiments/notes/10-security-review.md), unverified). S6 must measure this
+suite. Price the same fresh secret 32-byte salt in both adjacent proofs first.
+An unreviewed outside analysis found that opening one boundary commitment in several
+proofs lets an observer subtract the masked evaluations. S6 must measure this
 candidate before selection. This is a state commitment salt,
 independent of the unsalted leaf construction. The salt and state stay private.
 
@@ -1246,8 +1247,8 @@ where inapplicable. Position counts from zero in encoded order.
 Concatenate the F encodings of the tuple in
 [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 without a count, including the reconstructed component in the final hash
-(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9). Use no leaf salts (decision D13).
-The leaf policy depends on P9 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+(P2 and P9, unreviewed outside analysis). Use no leaf salts.
+The leaf policy depends on P9 (unreviewed outside analysis).
 
 #### Independent codec vectors
 
@@ -1457,14 +1458,14 @@ streams across uses.
 
 #### Compatibility
 
-[M2-0](../zk-experiments/notes/M2-0-baseline.md) is the byte gate. Its measured baseline covers 13 clear SHA3-256 set-`5` proofs from
+The clear compatibility baseline is the byte gate. It measured 13 clear SHA3-256 set-`5` proofs from
 11 fixtures. These exercise public and committed RV64I, committed advice, Zbc, Xgf128,
 Zicclsm, Xkeccak, M, Xbigint, the node registration and a first, middle and last chunk.
 The node fixture checks the registration with a small guest. It does not verify a tree.
 
-Bring the M2-0 test and its frozen `compatibility.golden` into the `proof_golden` target
-before changing shared code. This checkout lacks that test. The SHA-256 of the table
-measured in M2-0 is
+Bring the baseline test (`compatibility::registered_bytes`) and its frozen `compatibility.golden` into the `proof_golden` target
+before changing shared code. This checkout lacks that test. The measured SHA-256 of the table
+is
 `7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4`.
 Recreate each proof from the fixed inputs. Check SHA-256 of the complete proof,
 serialized key when present and canonical descriptor, plus the program or key binding
@@ -1489,11 +1490,11 @@ together can conceal drift.
 
 | Pinned objects | Required comparison |
 |---|---|
-| Proof and key bytes | Keep the original whole-proof and section digests, archived wire fixtures, key bytes, key digests and all M2-0 columns unchanged. |
-| Descriptors | Compare canonical bytes and registration digests for all 449 vectors in [the registration fixture](../scripts/fixtures/registration_descriptor.json), counted from source in M2-0. Keep `crates/binary-jolt-verifier/src/admission/descriptor/tests.rs::canonical_catalogue` green. |
+| Proof and key bytes | Keep the original whole-proof and section digests, archived wire fixtures, key bytes, key digests and all baseline columns unchanged. |
+| Descriptors | Compare canonical bytes and registration digests for all 449 vectors in [the registration fixture](../scripts/fixtures/registration_descriptor.json), counted from source. Keep `crates/binary-jolt-verifier/src/admission/descriptor/tests.rs::canonical_catalogue` green. |
 | Sessions | Preserve the existing preimages, IDs, initial states and draws, including `crates/binary-jolt-verifier/src/transcript/session_tests.rs::identity_kats_cover_all_profiles_modes_parameter_sets_and_static_sessions`. |
-| Planner | Compare the full clear manifest, all 320 trace slots including empty slots, all 5,376 committed records including source, forced join and tail, and both unkeyed tables (counts measured in [E4](../zk-experiments/notes/E4-downstream-scheme.md)). Keep the clear BitZ frontier fixed. |
-| Lean | Compare all 55 existing outputs (count measured in M2-0), including registrations, WHIR schedules, protocol IDs and wire order. Run `crates/binary-jolt-lean-gen/tests/current.rs::committed_lean_matches_the_tables`. |
+| Planner | Compare the full clear manifest, all 320 trace slots including empty slots, all 5,376 committed records including source, forced join and tail, and both unkeyed tables (counts measured from the current generators). Keep the clear BitZ frontier fixed. |
+| Lean | Compare all 55 existing outputs (count measured from the current generator), including registrations, WHIR schedules, protocol IDs and wire order. Run `crates/binary-jolt-lean-gen/tests/current.rs::committed_lean_matches_the_tables`. |
 
 ### Alternatives Considered
 
@@ -1512,7 +1513,9 @@ together can conceal drift.
   masks as private input coordinates of the trace codeword. A separate commitment
   requires an additional opening or join. Routine sheet doubling wastes space.
 - **Plain private folds or wider BitZ terminals.** Keep the affine combiner because
-  the current sampled-fold certificate depends on it ([E6](../zk-experiments/notes/E6-fold-rule.md), computed from source).
+  the current sampled-fold certificate depends on it. The planner has no certified price for
+  sampled plain folding of an untrusted trace, and at `log_T = 22` the affine combiner adds
+  42 field elements (672 bytes) to the opening (computed from source).
   Keep the one-column terminal and increase the ZK work budget. An exponent cutoff
   alone misses mixed capacity vectors at smaller sizes.
 - **Recursion first.** Flat private continuations come first. A later recursive proof
@@ -1557,7 +1560,7 @@ together can conceal drift.
   under [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
   remain pending. Require the review
   records under Policy and certification before release. The provisional inputs
-  depend on P6 and P9 (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+  depend on P6 and P9 (unreviewed outside analysis).
 - **Timing tolerance.** Run the paired unchanged-code benchmark on a quiet host
   and record its variation before setting a regression threshold.
 
@@ -1573,7 +1576,7 @@ encodings. Retain exact byte layouts and test vectors in code and rustdoc.
 
 ## Execution
 
-1. Land the unchanged [M2-0](../zk-experiments/notes/M2-0-baseline.md) fixture and PR selection. Record clear generator outputs
+1. Land the unchanged clear compatibility fixture and PR selection. Record clear generator outputs
    before refactoring. Pass explicit candidate lists through the legacy generators.
 2. Add the downstream catalogue, global checks and generated projection together.
    Extend `crates/binary-jolt-verifier/src/format_tests.rs::registered_kinds_keep_their_numbers`
@@ -1596,8 +1599,7 @@ encodings. Retain exact byte layouts and test vectors in code and rustdoc.
 - Upstream Jolt describes the pad and residual interface in
   [`crates/jolt-zk/src/masking/mod.rs`](https://github.com/a16z/jolt/blob/853ab6046d25580d841d7cd7e934d0b0322ebd94/crates/jolt-zk/src/masking/mod.rs#L1-L8).
 - See [S1, Components](zk-overview.md#components) for the project owner's format, folding, hiding, BitZ and continuation
-  decisions of 2026-12-22. [E4](../zk-experiments/notes/E4-downstream-scheme.md) covers catalogue isolation and session encoding, [E5](../zk-experiments/notes/E5-bitz-planner.md) the
-  one-column planner sweep, [E6](../zk-experiments/notes/E6-fold-rule.md) the affine fold, and [M2-0](../zk-experiments/notes/M2-0-baseline.md) the clear compatibility baseline.
-- The R1 and R2 rulings assign [shared interfaces](zk-overview.md#shared-interfaces) across these specs. [Reports 11](../zk-experiments/notes/11-hiding-error.md)
-  (hiding error) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine folding) supply unverified inputs to P2,
+  decisions of 2026-12-22.
+- [S1, Shared interfaces](zk-overview.md#shared-interfaces) assigns the interfaces across these specs.
+  Unreviewed outside analyses of the hiding error and of affine folding supply unverified inputs to P2,
   P6 and P9.

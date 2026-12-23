@@ -48,7 +48,7 @@ round trip.
 | Each private level folds at least three variables, samples fewer positions than it has leaves and uses no leaf salt. | The schedule checker rejects an exhaustive or underseeded level, including a join or a one-level proof. Test the first supported size and its predecessor. |
 | The prover never reveals an unpadded summand, an unmasked final vector or the private length of advice. | Typed equations, the packing check and the final affine check replace clear endpoints. Compare each observable with the simulator interface under P2, P3 and P9 below. |
 | A private commitment opens once. Only a certified S6 boundary copy may open twice. | Consume a role-specific opening permit. Test replay within a package and reject any additional permit. Freshness across independently produced proofs is a prover obligation. |
-| The clear adapter reproduces today's bytes, including the zero-extra commitment and opening. | Run the proof goldens, registration and session vectors and generated-table comparisons from the [M2-0](../zk-experiments/notes/M2-0-baseline.md) baseline and S7. Never fall back to clear decoding. |
+| The clear adapter reproduces today's bytes, including the zero-extra commitment and opening. | Run the proof goldens, registration and session vectors and generated-table comparisons, the clear compatibility goldens under [Testing Strategy](#testing-strategy) and S7. Never fall back to clear decoding. |
 
 ### Non-Goals
 
@@ -74,8 +74,8 @@ in version 1.
 - [ ] **(c, e) Planning.** Regenerate both catalogues independently. Require an
   empty diff for clear manifests of schedules, Rust selections, unkeyed
   tables and Lean outputs. Rebuild every ZK row and its witnesses with the
-  production planner. Reproduce [E7](../zk-experiments/notes/E7-zk-recert.md)'s ordinary and 8,192-pad controls
-  at fixed geometry. Require the component comparison below. Reject
+  production planner. Reproduce the recertification experiment's ordinary and 8,192-pad
+  controls (Reproduction targets below) at fixed geometry. Require the component comparison below. Reject
   hand-entered parameters and incomplete resource or error ledgers.
   Change only the recorded discrepancy degree in a valid fixture, then
   remove its reviewed rule in another. Require rejection in both cases.
@@ -144,12 +144,15 @@ Class (a) covers the public contract, (c) a ground-truth invariant, (d)
 wire compatibility and (e) soundness rejection. Keep the clear verifier,
 wire, tamper, planner and Lean drift suites green. Run the focused clear
 baseline with `cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils --test proof_golden`.
-[M2-0](../zk-experiments/notes/M2-0-baseline.md) measured additional compatibility fixtures on the sync branch. Compare
-against its archived bytes and digests when integrating that branch.
+A compatibility experiment on the sync branch added a golden test that pins
+13 epoch-1 WHIR proofs from 11 fixtures, with their program binding, any
+serialized key, descriptor bytes, registration digest, transcript prefix and
+first two field challenges. Compare against its archived bytes and digests
+when integrating that branch.
 Add separate ZK proof, key, descriptor and session fixtures. Never refresh a
 clear digest to accommodate a new row.
 
-For each [E7](../zk-experiments/notes/E7-zk-recert.md) control, compare the fixed inputs and outputs exactly.
+For each control of the recertification experiment, compare the fixed inputs and outputs exactly.
 Then generate a component diff against the production search by source,
 level and site. Show old and new geometry, counts, degree, phase bounds,
 grinds and prices. Include added and removed components with zero on
@@ -181,11 +184,12 @@ verification tolerances from unchanged paired runs under
 either tolerance is missing or exceeded. M5 measures the encoder and opening,
 M5-9 the integrated first route and M8-5 the complete fixtures.
 
-**Expected execution-stream bytes.** [E7](../zk-experiments/notes/E7-zk-recert.md) computed the fixed sizes from
+**Expected execution-stream bytes.** An unreviewed planner recertification
+experiment, run on code outside this branch, computed the fixed sizes from
 the verifier and estimated query bytes with the planner, rounding up
 per level. These figures cover one public trace opening at the recorded
 geometry. They exclude the common initial commitment and every other
-proof section. E7 measured no serialized ZK proof. “Ordinary” denotes
+proof section. The experiment measured no serialized ZK proof. “Ordinary” denotes
 the counts in the layout table below. “Both” also covers 8,192 fields.
 
 | `log_T` | Carried fields | Clear bytes | ZK bytes | Fixed increase | Query increase | Total increase |
@@ -195,24 +199,25 @@ the counts in the layout table below. “Both” also covers 8,192 fields.
 | 22 | Both | 265,079 | 268,753 | 1,896 | 1,778 | 3,674 |
 | 24 | Both | 292,691 | 296,479 | 1,784 | 2,004 | 3,788 |
 
-At 22 the estimate exceeds E7's 3 KiB opening allowance by 602 bytes
-(computed from E7). Track that overrun separately from the whole-proof
+At 22 the estimate exceeds the experiment's 3 KiB opening allowance by
+602 bytes (computed in the experiment). Track that overrun separately from the whole-proof
 percentage cap. Measure both on the integrated implementation.
 
-**Clear comparison.** [E6](../zk-experiments/notes/E6-fold-rule.md) computed expected trace opening sizes from source
+**Clear comparison.** A fold-rule experiment computed expected trace opening sizes from source
 of 241,663, 264,917 and 292,514 bytes at `log_T` 20, 22 and 24. At 22 the
-affine extras account for 42 fields or 672 bytes. [E2b](../zk-experiments/notes/E2b-mask-placement.md) estimated roughly
+affine extras account for 42 fields or 672 bytes. A mask-placement experiment estimated with the planner roughly
 0–1,500 added bytes for first-level placement across the sweep, specifically
 0 at fixed queries and 796 unsalted at the release cap at 22. That model
 used only `Q+1` seeds at the first level. It omitted the later degree changes.
 These planner prices include a variable nonce model. The execution stream
-uses fixed-width nonces and inferred counts (E2b, computed from source).
+uses fixed-width nonces and inferred counts (computed from source in the
+mask-placement experiment).
 
-**Ordinary layout, per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified.** E7 reproduced the table
+**Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads respectively, or 4,830 full-profile pads.
-E7 computed the same first seed offset through 7,166 carried fields at
+The experiment computed the same first seed offset through 7,166 carried fields at
 entry. These examples exclude the complete S4 and S5 recount, packing,
 additional sources and proof framing.
 
@@ -224,7 +229,7 @@ additional sources and proof framing.
 
 The fixed estimate counts one mask claim per level, three base-case
 scalars, `E_last` extra final fields and one positive grinding site
-(per report 12, unverified). Changes to paths and other grinding
+(unreviewed outside analysis). Changes to paths and other grinding
 sites are separate.
 Price the proof nonce once per instance under
 [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
@@ -235,11 +240,12 @@ Tags and salts add zero transmitted bytes.
 coefficients per lane, charge `16 l D` bytes for the lane input and
 `16 l n` for a resident encoding. Add `16(D+n)` for a resident final mask
 and its encoding and `32(2n−1)` for a full binary tree. These are storage
-counts computed from the field and digest widths in [report 02](../zk-experiments/notes/02-bj-pcs-surface.md) and E2b.
+counts computed from the 16-byte field and 32-byte digest widths of the
+clear commitment.
 For the ordinary example at 22 the extended lane inputs total 23,552
 extra fields or 376,832 bytes across all levels. Retaining the final
 mask and its encoding adds 534,272 bytes for that level (computed
-from E7's dimensions). Neither sum predicts peak memory.
+from the recertification experiment's dimensions). Neither sum predicts peak memory.
 At fixed `n,l` the prover shifts the transform and extends the input,
 hashes the tags and last mask, folds the suffix and grinds the new sites.
 Count butterflies, hashes, field operations, scratch and overlapping
@@ -280,8 +286,9 @@ public shape + candidate geometry
   The verifier builds for the guest without the prover, PCS or CUDA.
 - `binary-jolt-zk-prover` supplies a local driver with associated
   `Scheme = ZkWhir`, witnesses, seed streams, encoding and opening.
-  [E4](../zk-experiments/notes/E4-downstream-scheme.md) measured a working downstream verifier under the proposed ZK backend.
-  Rust rejected the foreign implementation of
+  An integration experiment on code outside this branch proved a counting
+  loop with a downstream driver under the proposed ZK backend, and a
+  downstream verifier accepted the public and committed proofs. There Rust rejected the foreign implementation of
   `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`.
   In M2-8 split the driver from scheme identity in the existing prover.
   Move setup, state, static and trace commits and opening methods to that
@@ -291,8 +298,9 @@ public shape + candidate geometry
 
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
-from source ([reports 02](../zk-experiments/notes/02-bj-pcs-surface.md), E4 and [E6](../zk-experiments/notes/E6-fold-rule.md)). The affine construction and budget
-formulas are **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified**. They adapt ZOOK §§6, 9 and 11
+from source. The affine construction and budget formulas come from an
+unreviewed analysis by an outside model reviewer, marked below as
+**unreviewed outside analysis**. They adapt ZOOK §§6, 9 and 11
 to Binary Jolt's affine fold. ZOOK §12 supplies the separate residual
 pattern used by S2. The joint entrance and repeated-use extension below
 require additional arguments.
@@ -357,7 +365,7 @@ extent before converting.
 - Import the exact bit count `J_bits` and relative bit map from
   [S5, Integer pads](zk-bitz.md#integer-pads). Without arithmetic the
   count is zero and the map is empty. Use the widened storage
-  (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6) without rounding individual pads.
+  (unreviewed outside analysis, P6) without rounding individual pads.
 - For the cut certificate substitute the send count and relative pad
   indices from [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
   for `G` and its map. Use `C=W=I=R=J_bits=0`. The physical main block
@@ -386,7 +394,7 @@ following coefficient sequence after the main block.
   have `carry_0=0`.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
-  permutation reconciles [R1 X07](../zk-experiments/R2-spec-review.md#r1-follow-up) with the algebraic block order. Physical
+  permutation reconciles the single checked offset function with the algebraic block order. Physical
   zero rows needed by the projection have no logical indices. They do
   count towards degree, storage and transform work.
 - Reject any application term outside its named logical range, including
@@ -421,17 +429,17 @@ A change to a host, width or schedule-dependent send requires a fresh count.
 Zero-extend the clear prefix to this capacity before scattering the
 private coefficients. Keep the original row and sheet indices. The
 tail after the last logical row has no execution semantics. The cutoff
-is the orchestrator's ruling after [E7](../zk-experiments/notes/E7-zk-recert.md). For the current domains E7
-computed that `D+k<n` fails at level zero for exponents 12–15 and fits
+follows the recertification experiment. For the
+current domains that experiment computed that `D+k<n` fails at level zero for exponents 12–15 and fits
 at every level for 16–28 at each of 829, 4,830 and 8,192 carried fields.
-E7 computed a minimum margin of 1,372 positions at 16. Recheck each
+It computed a minimum margin of 1,372 positions at 16. Recheck each
 actual layout. This includes the small inputs that would otherwise open
-every leaf (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9).
+every leaf (unreviewed outside analysis, P9).
 
 For other private sources try the smallest supported main capacity that holds
 the logical data. Lift small private inputs to the first sampled capacity.
 The following lower search limits come from the clear catalogue
-**per report 11, unverified** (P9). Write `μ = log2(l_0 K_0)` in packed
+(unreviewed outside analysis, P9). Write `μ = log2(l_0 K_0)` in packed
 cells. For advice up to 4 KiB start at `μ = 9` and for small BitZ inputs
 at `μ = 10` (bit capacity exponent 17). Take the maximum with the actual extent.
 Apply the sampled-level test to every size, including multi-sheet traces,
@@ -490,7 +498,7 @@ Deduplicate identical rows. Rank distinct records from zero in that order.
 Publish the winner, the maximum sizes and the rank. Replay the same choice
 on both sides. The proof cannot name a cheaper alternative.
 
-[M1-4](../zk-experiments/notes/M1-4-wire-census.md) **measured** 3,317 and 3,250 binary sends on full clear proofs at
+A census of the clear wire format **measured** 3,317 and 3,250 binary sends on full clear proofs at
 `log_T` 4 and 12. It **computed from source** 759 on public RV64I at 22
 and 4,381 and 4,760 for scaled full profiles at 22 and 26. With the
 **estimated** 70 residual cells, 4,096 fails and 8,192 holds all its
@@ -502,7 +510,7 @@ Publish the ratios, rejected shapes and least fitting schedules by role.
 #### Lane geometry and encoding
 
 Use the following geometry, including the rounded per-lane seed count
-`r`, at each single-use private root (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2
+`r`, at each single-use private root (unreviewed outside analysis, P2
 and P9). For a reused boundary apply the overrides in
 [Flat continuations and a later root](#flat-continuations-and-a-later-root).
 Omit the level index `i` in local formulas.
@@ -583,23 +591,23 @@ exactly `D` more independent uniform fields `m_star[0:D]` in coefficient
 order, outside the `l p` ordinary mask fields. This includes a one-level
 commitment. Append `g(x') = P_(m_star)(x')` to every leaf of that tree.
 The masked final vector `m*` below consumes no further randomness
-(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9).
+(unreviewed outside analysis, P2 and P9).
 
 Hash the tuple under the component's admitted suite with the tag from
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
 Require the original identity, nonce, role, level and position on replay.
-Use no salts (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9). Separate leaf inputs from
+Use no salts (unreviewed outside analysis, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
 authenticates the entire tuple.
 
 Require fresh proof and independent commitment nonces before their first
-squeezes (per report 11, unverified, P6). A reused boundary retains its
+squeezes (unreviewed outside analysis, P6). A reused boundary retains its
 original nonce. Static keys contain no proof randomness. Use
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
 for all send and tree randomness. Require disjoint streams for each
 range, including the base mask and the second boundary mask.
 
-**Private samples (per report 12, unverified, P2).** At every private
+**Private samples (unreviewed outside analysis, P2).** At every private
 root, including advice, trace, auxiliary and joins, bind the root before
 drawing two independent field points `z_1,z_2` and a uniform invertible
 matrix `J` over `F` of size two by two. Draw four independent entries in
@@ -820,7 +828,7 @@ For a column claim use the corresponding selector. For a growth partial
 fix the low column and retain the half factor. Include sheet selectors
 and zero extensions before combining. Do not apply the clear bit
 transpose to padded columns. Its linearity is only over the binary
-subfield ([report 02](../zk-experiments/notes/02-bj-pcs-surface.md)).
+subfield.
 
 - Import the logical reads, shifts, constants and weights from
   [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products)
@@ -874,7 +882,7 @@ including any dense scan. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
-loss is at most `2/q_F` before grinding (per [report 10](../zk-experiments/notes/10-security-review.md), unverified).
+loss is at most `2/q_F` before grinding (unreviewed outside analysis).
 Check it for adversarial bridge cells, including `b_b ≠ r_b²`, and
 charge the joint draw separately.
 
@@ -915,7 +923,7 @@ were made in another order.
    below. Neither has a prefix or set word. Use
    [S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)
    for their distinct frames. Bind fields in the following order
-   (ordinary transition per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2).
+   (ordinary transition from the unreviewed outside analysis, P2).
    - **Ordinary.** Bind the next private root, then the predecessor's
      `h_0,…,h_(k−1)`.
    - **Joined.** Bind the single joined root, then one complete
@@ -951,7 +959,7 @@ Use the same position order for the next entry's powers of `λ`.
 #### Affine opening at a private level
 
 The following single-source rules, including all mask weights and
-challenge restrictions, are **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified** (P2). Start
+challenge restrictions, come from the **unreviewed outside analysis** (P2). Start
 with the packing equation, represented by a public target `σ` and a
 weight vector `w` in coefficient order. Extend the input weights by zero
 on new randomness. Maintain `σ = ⟨w,m⟩`. For a later level start with
@@ -1076,8 +1084,8 @@ only quotient bits.
 
 #### Affine base case and closing
 
-At the last private level use the following rule **per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md),
-unverified** (P2). Let `m_f,w_f,σ_f` be the folded vector, weight and
+At the last private level use the following rule from the
+**unreviewed outside analysis** (P2). Let `m_f,w_f,σ_f` be the folded vector, weight and
 target. Bind the last overflow and two scalars
 `μ_star = ⟨m_star,w_f⟩` and `e_star = ⟨N_D(m_star),w_f⟩`.
 After the additional grinding site draw a uniform pair `(a_star,b_star)`
@@ -1181,17 +1189,19 @@ Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).
 Keep ZK rows disjoint inside the current epoch and leave reserved
 sets disabled until certified. Pass explicit, disjoint ordered lists to
-generators, searches, checkers and the auxiliary selector. S7 records
-[E4](../zk-experiments/notes/E4-downstream-scheme.md)'s measured generator and test failures, including the repeated role
-test, despite unchanged committed selections.
+generators, searches, checkers and the auxiliary selector. In an
+integration experiment, adding one trace set to the clear catalogue broke
+Lean generation, planner drift checks and verifier tests, including a
+repeated role-test failure, although a fresh search left all 5,376
+committed selections unchanged.
 Keep clear unkeyed static and snapshot tables separate too. Project only
 checked ZK definitions into base admission and compare the projection
 with the downstream catalogue. Keep source freshness hashes current.
 
 **Search inputs.** A nominal rate `2^−r0` sets `d_0=c_0+r0`.
 Ordinary shrink `s` sets `d_next=d−s`. The actual input rate is
-`D/n`. Start with these source-derived rate families ([reports 02](../zk-experiments/notes/02-bj-pcs-surface.md), E4,
-[E6](../zk-experiments/notes/E6-fold-rule.md) and S5). They are candidate inputs for new IDs, never permission
+`D/n`. Start with these rate families, derived from source and
+S5. They are candidate inputs for new IDs, never permission
 to use a clear ID.
 
 | Role | Nominal rate and shrink to search | Entrance and transition |
@@ -1238,7 +1248,7 @@ bounds mutual correlated agreement (MCA), the recovery of agreeing parent
 polynomials from an agreeing affine combination, with one coordinate of
 agreement loss. The normalized combination is `f+(α+βX)g` with uniform
 coefficients and parent degree bounds `d_p` and `d_p−1`. This covers the
-set and degree choices in [report 12](../zk-experiments/notes/12-affine-fold-hiding.md). It does not establish hiding or the
+set and degree choices of the unreviewed outside analysis. It does not establish hiding or the
 conditioned base-case bound.
 
 Use `ρ=d_p/n`, `0<η<1−sqrt(ρ)`, `A=ceil((sqrt(ρ)+η)n)`.
@@ -1257,7 +1267,7 @@ literal statement. Replay (4.13) with
 Reuse its Johnson list formula, finite MCA calculation, position sampling
 law, scalar closing checks and book composition rule where their hypotheses
 hold. Rebuild all ZK phase errors and the complete proof certificate.
-The private opening charges below are **per report 12, unverified**. P2 must justify them before release.
+The private opening charges below come from the **unreviewed outside analysis**. P2 must justify them before release.
 
 - At an ordinary affine level use `d_p=D+k−1` and
   `A0²>n d_p`. Require `A0+k<n` and room for the additional last
@@ -1292,7 +1302,7 @@ The private opening charges below are **per report 12, unverified**. P2 must jus
 - For every phase require `error × 2^−g ≤ 2^−128` within the site caps.
   Recompute the composition at the certified query and verifier-work
   endpoints, including terminal grinding. Require at least 127.133 bits
-  average security as in the book (computed from source in E6). These
+  average security as in the book. These
   are soundness checks, separate from the hiding account.
 
 **Per-site certificate.** Generate a record for each draw group in
@@ -1324,13 +1334,13 @@ challenge sharing. Recompute their outputs from the reconstructed
 inputs and compare every field. **Reject the phase** if a required rule
 is missing, has different hypotheses or cannot be replayed. In
 particular neither a claimed `ν`, a product of individual list sizes
-nor the [E7](../zk-experiments/notes/E7-zk-recert.md) assumptions below authorize a packed, later or joined entry.
+nor the recertification experiment's assumptions below authorize a packed, later or joined entry.
 
-**Reproduction targets.** At the ordinary pad counts E7 reproduced
-every comparable cell of report 12 §5.3 and the layout in §3.2 using
-the planner's bound code and arithmetic on the E6 dimensions. The
-construction remains per report 12, unverified. The next two tables
-give E7's computed values in level order. In the fold column `x^k`
+**Reproduction targets.** At the ordinary pad counts the recertification
+experiment reproduced every comparable cell of the outside analysis's
+parameter table and layout using the planner's bound code and arithmetic
+on the fold-rule experiment's dimensions. The construction remains
+unreviewed. The next two tables give the experiment's computed values in level order. In the fold column `x^k`
 means `k` repetitions of `x` bits. These are controls for the production
 planner, never a substitute for its generated records.
 
@@ -1346,22 +1356,22 @@ planner, never a substitute for its generated records.
 | 22 | 9,10,8 | `9^5 / 9^5 / 9^3,8` | 18,16,14 | 8 |
 | 24 | 9,9,9,8 | `9^5 / 8^5 / 10^4 / 8^4` | 20,16,14,12 | 8 |
 
-For these inputs E7 computed zero grinding bits at each OOD site and
+For these inputs the experiment computed zero grinding bits at each OOD site and
 one per scalar closing round except four at the terminal site. The old
 `A0` fails the enlarged Johnson test at all levels at 20, at level 2
 at 22 and at level 3 at 24. Do not copy a clear row even where that
 test still passes.
 
-**8,192-pad control.** Use E7's computed first-level query counts
+**8,192-pad control.** Use the experiment's computed first-level query counts
 **230, 222 and 217** at 20, 22 and 24. These correct the estimates
-229 at 20 and 218 at 24 (per report 12, unverified). E7 found no
+229 at 20 and 218 at 24 of the unreviewed outside analysis. The experiment found no
 interpolation witness in the search for 229 at 20. At 24 it found
 a feasible 217-draw row. The corresponding first-level `A0` values
-are 93,461, 371,748 and 1,484,745. E7 computed `B=K+512` at level
+are 93,461, 371,748 and 1,484,745. The experiment computed `B=K+512` at level
 zero and `A_used=24` instead of 16 at level one for all three sizes.
 Later aligned lengths and query counts stay fixed.
 
-**Production planner work.** E7 assembled the calls outside the
+**Production planner work.** The experiment assembled the calls outside the
 production schedule. Replace the power-of-two length assumption in
 `crates/binary-jolt-planner/src/levels.rs::Level::big_k` and
 `crates/binary-jolt-planner/src/levels.rs::final_degree` on the ZK
@@ -1371,14 +1381,14 @@ base-case variant to `crates/binary-jolt-planner/src/phases.rs::Site`
 and emit its conditioning bound, witness, grinding bits and changed
 position threshold. Rebuild them in the checker.
 
-For the E7 controls hold `k,n` fixed. For each grid value `η_grid` in
+For the experiment's controls hold `k,n` fixed. For each grid value `η_grid` in
 `crates/binary-jolt-planner/src/levels.rs::etas` try
 `floor(sqrt(n(D+k))) + ceil(n η_grid)` for `A0`. Require convergence,
-including E7's computed last-level sequence `48 → 53 → 54` at 20.
+including the experiment's computed last-level sequence `48 → 53 → 54` at 20.
 The probe used entrance degree 127 or the preceding draw count and
-assumed zero extra mask batching units (per report 12, unverified).
+assumed zero extra mask batching units (unreviewed outside analysis).
 It checked the individual site targets under those assumptions. Reprice
-the actual packing and joint entrance. E7 establishes neither the
+the actual packing and joint entrance. The experiment establishes neither the
 hiding lemmas nor an encoded row or whole-run Fiat–Shamir certificate.
 
 #### Bytes, replay and grinding
@@ -1386,8 +1396,8 @@ hiding lemmas nor an encoded row or whole-run Fiat–Shamir certificate.
 Compute the joint closing price as a rational before rounding. For each
 sampled root let `P(s)=(1−s/n)^Q`. Expected distinct leaves and sibling
 digests follow from `crates/binary-jolt-planner/src/cost.rs::query_bytes`
-(computed from source, [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md)). Retain the fraction before that
-function's final ceiling for S5's ranking. To reproduce the [E7](../zk-experiments/notes/E7-zk-recert.md) byte
+(computed from source). Retain the fraction before that
+function's final ceiling for S5's ranking. To reproduce the recertification experiment's byte
 table only, round up the combined leaf and sibling cost per level
 before subtracting the clear price.
 
@@ -1428,15 +1438,16 @@ permutation work only.
 
 Require the bounded least-nonce search in
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
-on every backend (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6). The verifier checks
+on every backend (unreviewed outside analysis, P6). The verifier checks
 the bound and predicate without repeating losing trials. Account for
 exhaustion under S1. No random starting offset or timing-dependent
 winner is allowed.
 
 #### Proof obligations and inputs to S1
 
-One outside model reviewer produced [reports 10](../zk-experiments/notes/10-security-review.md), [11](../zk-experiments/notes/11-hiding-error.md) and [12](../zk-experiments/notes/12-affine-fold-hiding.md). Require independent
-review of each lemma below.
+One outside model reviewer proposed every argument marked as unreviewed
+outside analysis, in a security review, a hiding-error account and an
+affine-fold hiding argument. Require independent review of each lemma below.
 Use the book's classical adaptive adversary, fixed program and trusted
 preprocessing, ideal duplex permutation `ψ` with inverse access and
 independent Merkle random function `S`. Distinguish interactive hiding,
@@ -1453,7 +1464,7 @@ model. It must supply early sample answers before later claims become
 available. Extend the statement to adaptively determined weights using
 only public history. Never give it a private source's individual target.
 The following six obligations specialize the proposed single-source
-argument **per report 12, unverified**.
+argument of the **unreviewed outside analysis**.
 
 1. **Queries.** Condition on the main and carried data, sample pads,
    mask and high seeds. For any set of at most `Q` distinct positions,
@@ -1507,17 +1518,16 @@ public history. Prove that substituting the combined native form for
 the hidden target pad, with correlations from S2 and S5, preserves the
 distribution and that the sparse and factored evaluators equal the
 dense bit weights. Account for the joint draw and both packing challenge
-groups. The target is zero interactive hiding error (per report 10,
-unverified).
+groups. The target is zero interactive hiding error (unreviewed outside analysis).
 
 **P9. Unopened leaves.** For every single-use private tree and permitted
 challenge tape, condition on all non-hash observations, including every
 opened tuple, fold, carried seed observation, overflow, sample, packing
 response and final disclosure. For any unopened position require
 conditional maximum point probability at most `2^−κ_i` for its tagged
-leaf payload, where `κ_i = 128(2^k_i−k_i−1)` bits (per report 12,
-unverified). Include the bundled final mask. The minimum at `k=3` is
-512 bits, computed from that proposed bound, per report 12, unverified.
+leaf payload, where `κ_i = 128(2^k_i−k_i−1)` bits (unreviewed outside analysis).
+Include the bundled final mask. The minimum at `k=3` is 512 bits,
+computed from that proposed bound.
 Do not import a stronger entropy estimate from another seed layout.
 
 Show that after simulating the duplex, the side information satisfies
@@ -1526,9 +1536,9 @@ digests by uniform strings, compute internal hashes consistently and
 then substitute P2's simulator. Bound adaptive queries before and after
 the proof, including repeated tags or proof nonces and previous proofs.
 A conservative single-proof candidate is
-`t_S Σ_i n_i 2^−κ_i` for `t_S` Merkle queries (per report 12, unverified).
+`t_S Σ_i n_i 2^−κ_i` for `t_S` Merkle queries (unreviewed outside analysis).
 Its claimed estimate below `t_S × 2^-490` applies only to the example
-schedules, per report 12, unverified. Use a tighter tagged bound only
+schedules of that analysis. Use a tighter tagged bound only
 after proving it. For two uses repeat the conditional statement with
 **both** complete views, the union of query sets and the same identity.
 P7 must supply the resulting entropy and simulation error to S1.
@@ -1536,7 +1546,7 @@ P7 must supply the resulting entropy and simulation error to S1.
 **P6 inputs.** For each proof, role and package supply the following
 ledger to [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement).
 The combined calculation and release approvals remain pending. These
-proposed accounting terms are **per report 11, unverified**. Use S1's
+proposed accounting terms come from the **unreviewed outside analysis**. Use S1's
 adaptive game, proof and query budgets and retry policy. Do not spend
 the full hiding allowance independently at each layer.
 
@@ -1548,7 +1558,7 @@ the full hiding allowance independently at each layer.
 | Least-nonce search | The simulator performs the honest search, preserving the inspected predicate bits and programming only the remaining challenge output and hidden state at success. Target zero distributional difference. Charge actual search work and identical abort behavior. |
 | Duplex programming | Supply the first-squeeze entropy `κ_root` for each session, programmed squeeze count `N_prog`, total simulator work `v_sim` and forward plus inverse query count `t_ψ`. Include repeated or public pre-states separately. |
 
-The candidate duplex term per report 11, unverified, is
+The candidate duplex term from the unreviewed outside analysis is
 
 ```text
 t_ψ 2^−κ_root + 2 t_ψ N_prog / 2^576
@@ -1564,14 +1574,14 @@ and check the owner's adaptive `2^-128` target in the book's model.
 
 ### Alternatives Considered
 
-- **Separate pad tree or another sheet.** At `log_T = 22` [E2](../zk-experiments/notes/E2-join-price.md) computed
+- **Separate pad tree or another sheet.** At `log_T = 22` a join-price experiment computed with the planner
   56,573 and 57,827 extra opening bytes for joining 4,096 and 8,192
-  cells. The cheapest tails opened every leaf. [E2b](../zk-experiments/notes/E2b-mask-placement.md) gives 11,700–14,818
+  cells. The cheapest tails opened every leaf. A mask-placement experiment gives 11,700–14,818
   extra opening bytes (one to two sheets, unsalted, planner-computed).
-  At 22 one extra sheet adds 128 MiB of raw trace storage (E2b,
-  computed from source). Private input coordinates avoid that second
+  At 22 one extra sheet adds 128 MiB of raw trace storage (computed
+  from source in that experiment). Private input coordinates avoid that second
   tree and routine doubling.
-- **Plain folding.** [E6](../zk-experiments/notes/E6-fold-rule.md) found no certified scalar fold on a sampled
+- **Plain folding.** The fold-rule experiment found no certified scalar fold on a sampled
   untrusted level. ZOOK Lemma A.1 requires three times the permitted
   disagreements to be strictly below the minimum distance. That condition
   does not justify the Johnson schedules. Keep the affine combiner,
@@ -1579,15 +1589,15 @@ and check the owner's adaptive `2^-128` target in the book's model.
 - **Unshifted encoding or unpadded samples.** High basis factors vanish
   on part of the clear domain. The shift protects the queried positions.
   The invertible matrix covers every full-field sample pair, including
-  duplicates. Neither change replaces the other (per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified).
-- **Leaf salts.** The [R1 ruling](../zk-experiments/R2-spec-review.md#adopted-claims-from-reports-11-and-12) chose unsalted tagged leaves. [Report 11](../zk-experiments/notes/11-hiding-error.md) estimated
-  15.9–24.3 KiB for 32-byte salts across the full configuration at 22
-  (per report 11, unverified). Require P9 before admission.
+  duplicates. Neither change replaces the other (unreviewed outside analysis).
+- **Leaf salts.** The design uses unsalted tagged leaves. The
+  unreviewed outside analysis estimated 15.9–24.3 KiB for 32-byte salts
+  across the full configuration at 22. Require P9 before admission.
 
 ### Open points
 
-- **P2 and P9 review.** [Report 12](../zk-experiments/notes/12-affine-fold-hiding.md) ends `proved-with-changes`, per report
-  12, unverified. Its reported machine checks cover block isolation on
+- **P2 and P9 review.** The outside affine-fold hiding argument ends with
+  the verdict `proved-with-changes` and is unreviewed. Its reported machine checks cover block isolation on
   concrete layouts over a prime field and rank and base simulation over
   `GF(2^8)`. They do not establish the production-field lemmas. Require
   independent review of the six statements, the generalized projection,
@@ -1600,12 +1610,12 @@ and check the owner's adaptive `2^-128` target in the book's model.
   degree, mask charge, list bound and shared draw in the per-site
   certificate. Until an independent checker reproduces those inputs and
   the phase errors, reject the affected rows.
-- **Smaller traces.** [E7](../zk-experiments/notes/E7-zk-recert.md) rules out the current level-zero geometry at
+- **Smaller traces.** The recertification experiment rules out the current level-zero geometry at
   12–15 for its tested counts. It did not search alternative geometries.
   Keep the version 1 floor of 16 on this set. As a later optimization
   search dedicated small-trace rows, compare complete bytes and work
   against the padded row and require fresh P2, P9 and planner coverage.
-- **Rows and size policy.** Integrate E7's bound calculations in the
+- **Rows and size policy.** Integrate the recertification experiment's bound calculations in the
   production planner, repeat with the actual stage counts and reconcile
   the opening allowance at 22 with measured costs. Publish the full capacity
   sweep, numeric fraction limits and exact exception tuples if any.
@@ -1633,7 +1643,7 @@ catalogue and pricing to [Planners](../docs/book/src/implementation/planners.md)
 and the admission split to [Formats and epochs](../docs/book/src/08-formats.md).
 State the reviewed bounds in [Soundness parameters](../docs/book/src/07-soundness.md)
 and [Soundness proofs](../docs/book/src/security/proofs.md). Update the
-[ZK roadmap](../docs/book/src/future/zero-knowledge.md), [continuations](../docs/book/src/06-continuations.md)
+[Zero knowledge](../docs/book/src/future/zero-knowledge.md), [continuations](../docs/book/src/06-continuations.md)
 and [design rationale](../docs/book/src/decisions.md).
 Remove this spec and its index row after integration.
 
@@ -1671,13 +1681,7 @@ experimental and release policies distinct through M8.
   Theorem 4.10 and the definitions in §§1, 3 and 4.
 - [Sumcheck bit packing](https://opencryptology.org/2026/2770.pdf#page=10),
   Figure 2, Theorem 4.3 and §4.1.
-- [R1 cross-spec review](../zk-experiments/R1-spec-review.md), requirements
-  for S3. The [R1 rulings](../zk-experiments/R2-spec-review.md#r1-follow-up) govern shared interfaces, especially X07, X09,
-  X14 and P03.
 - For the project owner's decisions of 2026-12-22, see S1's
-  [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution). [Report 02](../zk-experiments/notes/02-bj-pcs-surface.md) covers the clear commitment.
-  [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) price placement, [E4](../zk-experiments/notes/E4-downstream-scheme.md) checks the driver, [E6](../zk-experiments/notes/E6-fold-rule.md) checks the fold,
-  [M1-4](../zk-experiments/notes/M1-4-wire-census.md) counts sends and [M2-0](../zk-experiments/notes/M2-0-baseline.md) records compatibility. [E7](../zk-experiments/notes/E7-zk-recert.md) checks the
-  private layout, phase parameters, domain fit and expected stream bytes.
-  [Reports 10](../zk-experiments/notes/10-security-review.md) (security review), [11](../zk-experiments/notes/11-hiding-error.md) (hiding error) and [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine opening)
-  are unverified inputs to the proof obligations.
+  [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution).
+- The arguments marked as unreviewed outside analysis are unverified inputs
+  to the proof obligations.

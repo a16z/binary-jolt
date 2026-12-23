@@ -46,7 +46,7 @@ over `H`. WHIR, the commitment scheme, opens only binary-field claims.
 | Every admitted terminal has one column and satisfies the integer bound below. | The planner checks dimensions, work and prime bounds with checked arithmetic. The verifier rejects unsupported models, overflow and infeasible schedules before allocation. |
 
 The target and the format decisions below are requirements from the project owner's
-[design decisions](zk-overview.md#components) (D4, D15–D17). Counts for existing code are measured or computed
+[design decisions](zk-overview.md#components). Counts for existing code are measured or computed
 from source as marked. Counts for the proposed protocol are estimates derived
 from the stated construction. Indices, field identities and protocol identifiers
 denote definitions.
@@ -75,7 +75,8 @@ states the proof obligation P4 and does not discharge it.
 - [ ] The algebra test checks the recorded equations against the clear verifier
   and an independent integer calculation through every reduction level. Both
   sides derive identical public weights, challenge order and opening sources.
-- [ ] The planner test reproduces [E5](../zk-experiments/notes/E5-bitz-planner.md) with its historical pricing. Separately,
+- [ ] Under the clear planner's pricing, the planner test reproduces each minimum
+  in the offline replay below and rejects one unit below it. Separately,
   the ZK generator and an independent enumerator agree on the full winning
   tuple, charge vector and all rejections at the cap and one unit below.
 - [ ] Each negative fixture returns the failure specified below. Removing
@@ -132,7 +133,8 @@ charges in the byte totals.
 
 For the one-level witness test, require the pad reductions and their auxiliary
 root. Even the smallest case `m=0, n=7, E=1` needs 28 pads and at least
-7,056 bits, exceeding 4,096 terminal rows (computed from [M1-4](../zk-experiments/notes/M1-4-wire-census.md), [E5](../zk-experiments/notes/E5-bitz-planner.md) and the
+7,056 bits, exceeding 4,096 terminal rows (computed from the send count in
+[Clear sends and their replacements](#clear-sends-and-their-replacements), the clear planner's geometry and the
 width below). Only synthetic algebra fixtures use a quotient-only auxiliary
 input or a zero-round first exponent layer. Neither fixture enables a row.
 
@@ -160,13 +162,13 @@ the exact inputs, including the P6 bound for the supported horizon.
 ZK changes proof bytes and needs descriptor, key-binding and proof fixtures.
 [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 alone assigns identifiers. Allocation does not enable a schedule. Follow
-[S7, Compatibility](zk-formats.md#compatibility) for clear vectors and
-generated artifacts. [M2-0](../zk-experiments/notes/M2-0-baseline.md) supplies the baseline. CUDA must pad before
+[S7, Compatibility](zk-formats.md#compatibility) for clear vectors,
+generated artifacts and the clear baseline. CUDA must pad before
 device absorption and pass the backend test before enablement.
 
 ### Performance
 
-Use the wire census [M1-4](../zk-experiments/notes/M1-4-wire-census.md) and [report 01](../zk-experiments/notes/01-bj-piop-surface.md) as the clear baseline. The following
+Use the clear send counts in [Clear sends and their replacements](#clear-sends-and-their-replacements) as the clear baseline. The following
 estimates count the proposed residual and batching scheme below. They exclude
 changes in the WHIR schedule unless stated. Let `Q` count clear prime-field
 sends, `U` raw terminal sums and `L` all ZK prime-field sends. Write `b` for
@@ -175,14 +177,14 @@ are the committed routes in the [wire table](#clear-sends-and-their-replacements
 
 | Cost | Increment over the same clear route |
 |---|---|
-| Prime-field wire, estimated from M1-4 and MORPS phase one ([report 08](../zk-experiments/notes/08-morps-zk-layer.md)) | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. The change is `(10 - U)` field-width words and five positive grinding sites for the residual and batching. Use S7 for the encoded sizes. |
-| Trace storage, estimated from M1-4 with the width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified (P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
-| Auxiliary storage, estimated from [E5](../zk-experiments/notes/E5-bitz-planner.md) geometry | For `P` nonterminal columns across both input blocks, commit `128P + r` bits before alignment. Subtract `128P_clear` for the old columns. A previously single-level proof gains an auxiliary commitment. |
-| Binary wire and pads, estimated from reports 01 and [E1](../zk-experiments/notes/E1-intermediates.md) | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs one field-width word and one private binary-field cell. |
-| Verifier work, estimated from E5 and report 08 | Add four quadratic folds, two evaluations on the residual grid, one endpoint product, one batching draw, five grind checks and a linear pass over the pad coefficients. Price the extra forests, quotient leaves, bridge and joint opening separately. The quotient bases need at most one inverse-power base and `r - 1` successive squarings. |
+| Prime-field wire, estimated from the clear send counts and MORPS phase one | Replace each old residue in place. Add four pairs of coefficients and two endpoints, so `L = Q + 10` when present. Delete `U` raw words. The change is `(10 - U)` field-width words and five positive grinding sites for the residual and batching. Use S7 for the encoded sizes. |
+| Trace storage, estimated from the clear send counts with the pad width of the outside hiding-error analysis, unverified (P6) | Reserve `L(b + 136)` private bits, equivalent to `ceil(L(b + 136)/128)` packed cells in isolation. At `b = 116`, the B, C and scaled C26 examples need 60, 81 and 239 cells respectively. No BitZ means zero. Count binary pads separately. |
+| Auxiliary storage, estimated from the clear planner's geometry | For `P` nonterminal columns across both input blocks, commit `128P + r` bits before alignment. Subtract `128P_clear` for the old columns. A previously single-level proof gains an auxiliary commitment. |
+| Binary wire and pads, estimated from the clear stage sends and hand-traced intermediate products | Count the new forest and shared tick schedule minus the old one. Add one sent mirror per required mirror, plus any padded intermediate products from the common binary residual. Each extra binary send costs one field-width word and one private binary-field cell. |
+| Verifier work, estimated from the clear planner's cost model and MORPS phase one | Add four quadratic folds, two evaluations on the residual grid, one endpoint product, one batching draw, five grind checks and a linear pass over the pad coefficients. Price the extra forests, quotient leaves, bridge and joint opening separately. The quotient bases need at most one inverse-power base and `r - 1` successive squarings. |
 
-**Example estimate for one MUL without Keccak.** Use the clear M vector at
-`log_N = 8` from E5 and the M1-4 counting rule. The clear planner selects
+**Example estimate for one MUL without Keccak.** Take a single MUL record of
+capacity one, so `log_N = 8`, and count sends as in Clear sends. The clear planner selects
 16 rows and 16 columns. For a ZK accounting example, keep the 256 witness
 bits until the terminal and choose pad row exponents 9, 9 and 8. The 30
 pads of 255 bits occupy 60 packed cells. The virtual pad rectangle has
@@ -192,8 +194,8 @@ and 2,825 auxiliary bits before alignment.
 
 Using the source counts in
 `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::sent_values`
-and `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::batch_counts`
-(reports 01 and E5), this example grows from 2 layers and 10 rounds to
+and `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::batch_counts`,
+this example grows from 2 layers and 10 rounds to
 5 layers and 55 rounds. The standalone forest sends 250 binary elements
 instead of 49, including roots, children and leaves. At 5 products per
 round and 6 per layer, the layer work increases by 243 binary products.
@@ -204,8 +206,8 @@ Run paired `binary-jolt-bench-prod` measurements on the same host at `log_T = 22
 for public RV64I, committed production and all families. Report proof bytes,
 peak memory, prove and verify times, pad fraction of trace inputs, auxiliary
 symbols, transcript permutations and model units. The whole-proof targets in
-[S1, Performance](zk-overview.md#performance) are +10% bytes, +10% prover time and +20% verifier time. [Report 09](../zk-experiments/notes/09-plan-eng-review.md)
-and [M2-0](../zk-experiments/notes/M2-0-baseline.md) provide no paired measurement establishing these targets.
+[S1, Performance](zk-overview.md#performance) are +10% bytes, +10% prover time and +20% verifier time.
+No paired measurement establishes these targets yet.
 
 ## Design
 
@@ -237,11 +239,11 @@ coefficients of the quadratic cofactor per round and then `E` ordered triples
 sends two coefficients per round and the final bit evaluation `u`. Thus
 `Q = 2(m + n) + 3E + 1`. The clear prover also sends one raw little-endian
 `u128` per terminal column. Both kinds occupy 16 bytes. These counts come
-from source ([report 01](../zk-experiments/notes/01-bj-piop-surface.md) and [M1-4](../zk-experiments/notes/M1-4-wire-census.md)),
+from source,
 `crates/binary-jolt-verifier/src/bitz/piop/wire.rs::PiopProof::wire_bound`
 and `crates/binary-jolt-prover/src/bitz/exponent/batch.rs::forest_head`.
 
-| Route and evidence from M1-4 | Trace exponent | Capacity per present class | Outer + inner residues | Q | U |
+| Route and evidence | Trace exponent | Capacity per present class | Outer + inner residues | Q | U |
 |---|---|---|---:|---:|---:|
 | A, public RV64I, measured | 1, 12 | absent | 0 + 0 | 0 | 0 |
 | B, committed RV64IM with Keccak, Zbc and Xgf128, measured | 3, 12 | 1 | 3 + 17 | 20 | 16 |
@@ -249,7 +251,8 @@ and `crates/binary-jolt-prover/src/bitz/exponent/batch.rs::forest_head`.
 | B, computed from source | 22, 26 | 65,536 and 1,048,576 respectively | by formula | 84, 100 | 32, 32 |
 | C, computed from source | 22, 26 | 65,536 and 1,048,576 respectively | by formula | 95, 111 | 4, 1 |
 
-M1-4 measured B with MUL, carryless multiplication, binary-field multiplication
+A census of serialized clear proofs at unit capacity, which accounted for
+every byte, measured B with MUL, carryless multiplication, binary-field multiplication
 and short Keccak. C adds crossing loads and stores, slot-zero MulMod and
 the Keccak sponge. At unit capacity the source projection for B and C at
 both larger sizes keeps the measured counts. Size pads from the formula even
@@ -272,7 +275,7 @@ placement, role and model before the trace commitment. Preserve the relative
 order of existing events in
 `crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`.
 Require S7's fresh per-proof nonce before the first squeeze and independent
-streams per proof, chunk, field and event (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6).
+streams per proof, chunk, field and event (per the outside hiding-error analysis, unverified, P6).
 The public nonce is separate from grinding nonces.
 
 Use the configuration and reservation table in
@@ -319,10 +322,10 @@ to this state.
 
 For a sampled source, check the projection nonce when its difficulty is
 positive. Draw uniform odd candidates in the planned half-open interval.
-Skip candidates with a prime factor at most 257 (computed from source,
-[report 01](../zk-experiments/notes/01-bj-piop-surface.md)). Draw independent uniform bases in `[2,candidate-2]`
+Skip candidates with a prime factor at most 257 (computed from source).
+Draw independent uniform bases in `[2,candidate-2]`
 until failure or all tests pass. Use the first passing candidate.
-Keep the caps from source (report 01),
+Keep the caps from source in
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::MAX_PRIME_CANDIDATES`
 and `crates/binary-jolt-integer/src/sample.rs::sample_below`.
@@ -339,7 +342,7 @@ pre-trial transcript and meter, and resume at the next nonce as in
 Retry only the four exhaustion cases above. Report `RetryExhausted` at
 the search limit or `SingleAttempt` on abort without a projection grind.
 Other positive sites fail with grinding exhaustion when no nonce passes.
-P6 must account for honest search and discarded trials (per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified).
+P6 must account for honest search and discarded trials (per the outside hiding-error analysis, unverified).
 No other stage restarts a failed draw.
 
 #### Prime-field events
@@ -365,7 +368,7 @@ Each draw below follows its grind. A zero-length vector has no draw or grind.
 The first four losses follow
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::sites`
 and the order follows
-`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` ([report 01](../zk-experiments/notes/01-bj-piop-surface.md)).
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run`.
 For ZK, sample uniformly on `Fq` except where restricted. For support
 size `S`, request a uniform integer window of size `2^w` from S7's
 prime challenge codec. Reject values at least `floor(2^w/S) S`. Reduce
@@ -375,16 +378,16 @@ provide `w - b >= 128` for this rule. Consume the next window on rejection
 without another nonce, then fail with `ChallengeExhausted` on a second
 rejection. This proposed exact sampler applies only after prime selection.
 Freeze both rejection paths. Because both endpoint multipliers depend on
-all four coordinates, S5 adapts the two cover challenges in Part 2
-(per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified) by excluding zero and one on every coordinate
+all four coordinates, S5 adapts the outside hiding-error analysis's fix for the two cover
+challenges (unverified), which excludes zero and one, by excluding zero and one on every coordinate
 of `z` (P4 and P6).
 
 #### Integer pads
 
 For a candidate schedule let `r_max` be the maximum row exponent including
 the pad reduction and merged terminal. Set `b = 128 - r_max` and require
-`q < 2^b` (computed from source, [E5](../zk-experiments/notes/E5-bitz-planner.md)). For each sent residue sample an
-independent uniform integer `p_i` in `[0, 2^(b+136))` (width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified,
+`q < 2^b` (computed from source). For each sent residue sample an
+independent uniform integer `p_i` in `[0, 2^(b+136))` (width per the outside hiding-error analysis, unverified,
 P4 and P6). Number residues by event, then by lane within each event.
 Store each pad in that order, least significant bit first, in a disjoint
 private input region of the trace codeword. Allocate outer coefficient
@@ -429,7 +432,7 @@ sum_e eta_e A_e B_e = s + sum_e eta_e C_e.
 ```
 
 Individual triples at a random point need not satisfy `A_e B_e = C_e`.
-[Report 01](../zk-experiments/notes/01-bj-piop-surface.md) and the current catalogue give at most four products and twelve
+The current catalogue gives at most four products and twelve
 terminal elements, computed from
 `crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::descriptor`
 and `crates/binary-jolt-verifier/src/bitz/piop/verify.rs::OuterChallenges::check_residual`.
@@ -438,7 +441,7 @@ inner output equation `s_in = W(rho) u`, where `rho` is the inner challenge
 point and `W` the public weight polynomial. Never divide by `W(rho)`.
 
 This draft instantiates the four-round check with the two free cells
-of MORPS ([report 08](../zk-experiments/notes/08-morps-zk-layer.md)). A free cell is a random entry whose partner in the
+of [MORPS](https://github.com/idealgroup/MORPS). A free cell is a random entry whose partner in the
 product is zero. It hides an endpoint without changing the Boolean sum.
 
 1. Form two length-16 arrays `A'` and `B'`. At index `e < E` put
@@ -466,7 +469,7 @@ product is zero. It hides an endpoint without changing the Boolean sum.
 
 WHIR cannot directly open the prime-field pad rows or residual endpoints.
 The proposed remedy is to batch them into the exponent circuit's bit query
-(finding B4 per [report 10](../zk-experiments/notes/10-security-review.md), unverified). The following
+(proposed by the outside security review, unverified). The following
 instantiation fixes the row order and accounts for the degree of the batch.
 
 Write `x` for the logical witness bits. After binding the endpoints, form
@@ -522,7 +525,7 @@ No block subtotal goes on the wire.
   column weight times `2^j` modulo `q` at the next level. This is the
   recurrence in `crates/binary-jolt-verifier/src/bitz/tensor.rs::CoefficientTensor::next_level`.
   A nonterminal split with row exponent `s` replaces exponent `n'` by
-  `n' - s + 7` and must shrink it (computed from source, [E5](../zk-experiments/notes/E5-bitz-planner.md)).
+  `n' - s + 7` and must shrink it (computed from source).
 - Stop each block at a public size. Concatenate the remaining witness terms
   then the remaining pad terms, with their full public coefficients. Append
   zeros to the next power of two `R = 2^r`. This is the sole terminal
@@ -544,7 +547,7 @@ The prover checks exact divisibility and range. In the auxiliary input put
 witness partials first, then pad partials, each in level then column order,
 least significant bit first. Append exactly `r` Boolean digits `k_j` of
 `k`. Even a quotient-only auxiliary input must have a hiding commitment
-(finding B4 per [report 10](../zk-experiments/notes/10-security-review.md), unverified). The verifier derives
+(per the outside security review, unverified). The verifier derives
 the width and authenticates these bits. It never receives `T` or `k`.
 
 Use `g` with raw value 2 from
@@ -569,17 +572,19 @@ above. If the preceding tables cover `p` columns, bit `j` of local column
 `c` has relative auxiliary offset `128(p+c)+j`. Quotient bit `j` has offset
 `128P+j` for `P` total partial columns. Zero-extend the auxiliary input
 under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
-to the first supported sampled row that fits (small-input observations
-per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P9). Retain the logical extent for all checks.
+to the first supported sampled row that fits. The outside hiding-error
+analysis observed that small auxiliary inputs, with a bit capacity exponent of
+at most 16, would otherwise get schedules that open every leaf (unverified, P9). Retain the logical extent for all checks.
 Reject if any private level opens every leaf or lacks a hiding schedule.
 
 For trace and auxiliary inputs apply the rounded per-lane seed rule and
 fold constraints in [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding)
-(per [report 12](../zk-experiments/notes/12-affine-fold-hiding.md), unverified, P2 and P9). Require the unsalted leaf policy
+(per the outside affine-fold analysis, unverified, P2 and P9). Require the unsalted leaf policy
 in [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves)
-(per report 11, unverified, P9). Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
+(per the outside hiding-error analysis, unverified, P9). Use [S3, Leaves, commitments and sessions](zk-whir.md#leaves-commitments-and-sessions)
 for authenticated leaf contents and protection of commit-time sample
-answers (per report 12, unverified, P2 and P9, and per report 11, unverified, P6).
+answers (per the outside affine-fold analysis, unverified, P2 and P9, and the
+outside hiding-error analysis, unverified, P6).
 
 **Exponent events.** Order nonterminal levels by block (witness first),
 then increasing level within a block. Each has a left forest for its input
@@ -617,7 +622,7 @@ for each event. Count no binary pad for a draw, public absorb or alias.
    `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::child_point`.
    Use `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry`
    and `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::verify`
-   for the layer and child rules (computed from source, [report 01](../zk-experiments/notes/01-bj-piop-surface.md)).
+   for the layer and child rules (computed from source).
 3. Send `F` leaf evaluations in forest order. Use the final GKR point
    in column, row, slot order. For a forest with fewer axes use the
    low prefixes. When comparing with the aggregate, start from one
@@ -685,7 +690,7 @@ the following vectors once, even when all records are inactive.
   no separate endpoint. These local names and widths come from
   `crates/binary-jolt-verifier/src/bitz/sparse.rs::EndpointValues`.
 - For the auxiliary member send 128 binary-field partials in increasing
-  low-column index order (computed from report 01 and [M1-4](../zk-experiments/notes/M1-4-wire-census.md)). Retain all
+  low-column index order (computed from source). Retain all
   of them when the auxiliary input is small. These are packed opening
   claims, distinct from the removed integer sums.
 
@@ -712,7 +717,7 @@ Keep the public tail `1 - P_B(u)` outside capacity `B` separate from
 inactivity inside the reservation. Use S4's direct digits, required
 mirrors in digit order and padding read in the shared S2 fixture.
 Check that no hidden digit enters a public opening weight, including
-the zero-round case ([E1](../zk-experiments/notes/E1-intermediates.md)).
+the zero-round case.
 
 **Worked MUL vector.** For the geometry in Performance, `X0` goes
 directly to the terminal. `P1,P2,P3,K` start at auxiliary bit offsets
@@ -739,22 +744,24 @@ the challenges under S7.
 #### Planner and admission
 
 Use one provisional ZK Xbigint cap of **160,000** binary-field product
-equivalents (estimate, [E5](../zk-experiments/notes/E5-bitz-planner.md) and [ruling X04](../zk-experiments/R2-spec-review.md#r1-follow-up)). Retain **262,144** for ZK RV64IM
-without Xbigint (computed from source, E5). Apply the configuration's cap
+equivalents. This is an estimate: the offline replay below needs at least
+136,682 units before ZK costs, and 160,000 also covers two single-class stress
+vectors at `log_N = 36`. Retain **262,144**, the clear RV64IM budget, for ZK RV64IM
+without Xbigint (computed from source). Apply the configuration's cap
 even if only M classes have reservations. Freeze the provisional value
 only after the full pricing run below. Require one matching label and
 parameter set for that model in
 [S7, BitZ execution model](zk-formats.md#bitz-execution-model).
 
-**Offline replay only.** E5 measured planner selections for a one-column
-terminal on clear arithmetic geometry. E5 computed all the following counts
-from those selections and source, with an estimated sampler charge. All
+**Offline replay only.** An offline sweep of the clear planner measured
+selections for a one-column terminal on clear arithmetic geometry. The sweep
+computed all the following counts from those selections and source, with an estimated sampler charge. All
 85 RV64IM vectors and 132 of 136 Xbigint vectors fit the old budgets. The
 latter comprise 57 of 57 M-only reservations, 51 of 51 Xbigint-only and
 24 of 28 mixed vectors. Empty, sparse and full bindings agreed. Filtering
 the existing frontier gave only 62 feasible cases out of 221. The minima
 below exclude ZK costs and joint placement. Replay each minimum and reject
-one unit below it in an offline selector with the E5 charges.
+one unit below it in an offline selector with the sweep's charges.
 
 | Mixed vector | log_N | Minimum work | Excess over 131,072 |
 |---|---:|---:|---:|
@@ -763,7 +770,7 @@ one unit below it in an offline selector with the E5 charges.
 | Dense | 35 | 133,367 | 2,295 |
 | Tiles | 35 | 135,179 | 4,107 |
 
-For reproducible boundary tests, use E5's input vectors in
+For reproducible boundary tests, use the sweep's input vectors in
 `crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::ALL`
 order. Use committed SHA3-256 and the smallest positive trace exponent
 covering the total reserved records. These numbers are fixture inputs.
@@ -820,7 +827,7 @@ prices. Never fall back to a clear row.
    `Z <= 2^30`, including expansion. These limits follow
    `crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate` and
    `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT`
-   (computed from source, E5). Intersect them with the rows in
+   (computed from source). Intersect them with the rows in
    [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification).
    Require S3's deterministic schedule, rank and joint closing price, including
    the trace, auxiliary input and every other source for this role.
@@ -832,7 +839,9 @@ prices. Never fall back to a clear row.
    the schedule. The clear standalone closing estimate cannot qualify it.
 
 **Scaled work.** The following proposed charges are model estimates.
-Use the weights from E5 and the level and batch counts from
+Use the clear planner's weights, which the formula below scales by 25: 1 per
+binary-field product, 41/25 per prime-field product, 15 per exponentiation and
+153/5 per permutation. Take the level and batch counts from
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::counts` and
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::batch_counts`.
 Accumulate binary products `H_p`, prime products `Q_p`, exponentiations
@@ -992,8 +1001,8 @@ without adding proof fields or transcript events.
 
 For a fixed independent prime put `B = 2^(b+136)` and `h = B mod q`.
 The proposed single-pad total variation distance is
-`h(q-h)/(qB) <= q/(4B) < 2^-138` (per [report 10](../zk-experiments/notes/10-security-review.md), unverified, P4,
-with the width per [report 11](../zk-experiments/notes/11-hiding-error.md), unverified, P6). Charge at most
+`h(q-h)/(qB) <= q/(4B) < 2^-138` (per the outside security review, unverified, P4,
+with the width per the outside hiding-error analysis, unverified, P6). Charge at most
 `L 2^-138` per instance by addition.
 P4 must justify replacing the pads
 given the commitment prefix, the transcript-selected prime and earlier
@@ -1005,7 +1014,7 @@ The prime events consume `C = 2m + 4E + n + 4` post-selection scalars
 uniform windows, the proposed rejection rule contributes zero reduction
 bias and zero probability of a vanishing cover. Budget at most
 `C 2^-256` for window exhaustion from the two attempts per scalar.
-These proposed P6 charges adapt the account in Part 2 (per report 11, unverified). Sum
+These proposed P6 charges adapt the outside hiding-error analysis's account (unverified). Sum
 `L_i 2^-138 + C_i 2^-256` over all active invocations `i` in the horizon.
 Account separately for the S7 fresh nonce, least-nonce search, prime
 replay, discarded branches and adaptive transcript simulation.
@@ -1025,8 +1034,10 @@ of a transcript-selected prime and a binary WHIR opening.
   variables even when the outer check or an exponent layer has no rounds.
   One-time pads preserve the scheduled messages. One residual zero-check
   per field handles the hidden products.
-- A separate tree for pads adds another commitment and opening. [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md)
-  favor private trace-codeword inputs. The layout avoids routine sheet
+- A separate tree for pads adds another commitment and opening. At `log_T = 22`
+  the planner priced the cheapest tested joins of a separate mask table at 56,573
+  extra bytes for 4,096 cells, against an estimated 796 bytes for the first degree
+  change of private trace-codeword inputs, which the design therefore uses. The layout avoids routine sheet
   doubling and keeps challenge-dependent sums in the later auxiliary root.
 - Padding a raw sum as an integer can exceed the range of the parity and
   exponent checks. Reducing it modulo the prime still requires a quotient.
@@ -1061,7 +1072,7 @@ of a transcript-selected prime and a binary WHIR opening.
 - **Production pricing.** With the generated records and S7 event fixtures,
   regenerate the full frontier using actual permutation counts. Compare
   independent winners, charges and first rejection reasons at the cap
-  and one unit below for every [E5](../zk-experiments/notes/E5-bitz-planner.md) vector and each enabled role. Use that
+  and one unit below for every offline replay vector and each enabled role. Use that
   sweep to finalize the provisional cap before S7 allocates the model.
 - **Measured costs.** Reconcile the counts with S2's event inventory
   and run the paired benchmarks. Report the auxiliary commitment, joint
@@ -1091,16 +1102,13 @@ admission closed until the proof, costs and format bindings pass review.
 - [Binary Jolt BitZ tables](../docs/book/src/a-bitz-tables.md) and
   [soundness parameters](../docs/book/src/07-soundness.md).
 - [Upstream masking recorder](https://github.com/a16z/jolt/blob/853ab6046d25580d841d7cd7e934d0b0322ebd94/crates/jolt-zk/src/masking/recorder.rs#L31-L45)
-  for the pad-before-challenge contract ([report 05](../zk-experiments/notes/05-jolt-zk-infra.md)). Binary Jolt retains its
+  for the pad-before-challenge contract. Binary Jolt retains its
   own codecs and transcript schedule.
-- MORPS, *Zero knowledge by pure pads and a compiled verifier system* and
-  *Zero-knowledge opening of linear constraints* ([report 08](../zk-experiments/notes/08-morps-zk-layer.md)).
+- [MORPS](https://github.com/idealgroup/MORPS), *Zero knowledge by pure pads and a compiled verifier system* and
+  *Zero-knowledge opening of linear constraints*.
 - For the project owner's decisions of 2026-12-22, see S1's
   [design choices](zk-overview.md#components), [performance targets](zk-overview.md#performance), [proof obligations](zk-overview.md#proof-obligations) and [milestones](zk-overview.md#execution).
-  Other sources include [reports 01](../zk-experiments/notes/01-bj-piop-surface.md) (stages), [02](../zk-experiments/notes/02-bj-pcs-surface.md) (commitments), [09](../zk-experiments/notes/09-plan-eng-review.md) (engineering),
-  [10](../zk-experiments/notes/10-security-review.md) (security, unverified), [11](../zk-experiments/notes/11-hiding-error.md) (hiding error, unverified),
-  [12](../zk-experiments/notes/12-affine-fold-hiding.md) (affine folds, unverified), the rulings on [R1](../zk-experiments/R2-spec-review.md#r1-follow-up) and [R2](../zk-experiments/R3-spec-review.md#r2-findings-and-remaining-r1-findings)
-  and the earlier ZK draft at `610bf53708`.
-- Experiment identifiers refer to [E1](../zk-experiments/notes/E1-intermediates.md) (intermediates), [E2](../zk-experiments/notes/E2-join-price.md) and [E2b](../zk-experiments/notes/E2b-mask-placement.md) (placement),
-  [E3](../zk-experiments/notes/E3-event-order.md) (event order), [E4](../zk-experiments/notes/E4-downstream-scheme.md) (downstream scheme), [E5](../zk-experiments/notes/E5-bitz-planner.md) (planner), [E6](../zk-experiments/notes/E6-fold-rule.md) (affine fold),
-  [M1-4](../zk-experiments/notes/M1-4-wire-census.md) (wire census) and [M2-0](../zk-experiments/notes/M2-0-baseline.md) (clear baseline).
+- The outside security review, hiding-error analysis and affine-fold analysis
+  cited above are unreviewed analyses by an outside model reviewer. They are
+  not part of the repository, and their statements here remain unverified until
+  the reviews in [S1, Proof obligations](zk-overview.md#proof-obligations) settle them.
