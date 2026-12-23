@@ -300,7 +300,6 @@ theorem rows_plan (l : Level) (i n : Nat) :
   · exact fun _ _ _ _ eq => Subtype.ext eq
   · exact ⟨⟨⟨Array.replicate (n*l.leafBytes) 0⟩,Array.size_replicate ..⟩,trivial⟩
 
-set_option maxHeartbeats 800000 in
 /-- The hint check fixes the number of 32-byte sibling hashes. -/
 theorem siblings_plan (i n : Nat) :
     let ms := [Message.mk .siblings i 0 n 32 0]

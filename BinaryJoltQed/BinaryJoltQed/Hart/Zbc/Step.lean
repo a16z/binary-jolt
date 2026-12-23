@@ -202,7 +202,6 @@ private theorem parcel_cases {w : Window K} {σ : State K} {s t : SailState}
       ramRegion, WholeRun.not_mmio_ram s a lower hs.htif, read_kind_of_flags, bad,
       bind, EStateM.bind, pure, EStateM.pure]⟩
 
-set_option maxHeartbeats 1200000 in
 private theorem fetch_same {w : Window K} {σ : State K} {s t : SailState} {bits : BitVec 32}
     (hs : StateAgrees w σ s) (ht : StateAgrees w σ t) (mem : t.mem = s.mem)
     (fetches : FetchesWord s σ.pc bits) : fetch () t = .ok (.F_Base bits) t := by

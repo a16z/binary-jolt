@@ -76,7 +76,6 @@ private theorem resetLookup (base : Spec.BaseAdmitted cfg) (r : Register)
   rfl
 
 -- Sail implements x1 through x31 by separate register reads.
-set_option maxHeartbeats 800000 in
 /-- All integer-register reads return zero in the initial state. -/
 private theorem resetRegisters (base : Spec.BaseAdmitted cfg) (r : Reg) :
     rX_bits (.Regidx r) (baseSailInit base) = .ok 0 (baseSailInit base) := by

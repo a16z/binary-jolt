@@ -50,7 +50,6 @@ structure Trial (logT logKRam logKBytecode : ℕ) (pre : Prefix) (candidate : Ca
     (candidate.placement.prefixedSegments logT pre.segments)
     (candidate.placement.logSheets, candidate.placement.rects)
 
-set_option maxHeartbeats 1600000 in
 /-- After a prefix within its budget, every address choice places any small M parts with a correct
 packing, whether or not the alignment retry replaces the first allocation. The candidate keeps
 those parts. -/

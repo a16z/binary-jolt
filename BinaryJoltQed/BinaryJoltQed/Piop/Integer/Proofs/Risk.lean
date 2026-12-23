@@ -11,7 +11,7 @@ candidate search. The second measures the risk of exceeding the meter during the
 
 namespace BinaryJoltQed.Piop.Integer.Risk
 
--- Comparing the decimal power expressions exceeds the default elaborator recursion depth.
+-- TODO(budget): split `exact lower ..`/`risk_pos` steps, hoisted them into lemmas; still too deep.
 set_option maxRecDepth 150000
 
 /-- Failure bound for a search with `t` units left. -/

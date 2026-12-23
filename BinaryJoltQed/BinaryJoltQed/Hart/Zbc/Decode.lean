@@ -68,8 +68,8 @@ private theorem reg_pure (r : Reg) : encdec_reg_backwards r = pure (.Regidx r) :
   simp [encdec_reg_backwards, Functions.not, Functions.base_E_enabled, Sail.BitVec.extractLsb,
     Functions.regidx_bit_width, BitVec.extractLsb]
 
+-- TODO(budget): simp over Sail's unfolded decoder; a clause walk needs a join-point (`have`) step.
 set_option maxRecDepth 32768 in
-set_option maxHeartbeats 4000000 in
 private theorem decode_fields (s : SailState) (bits : BitVec 32)
     (op : Sail.BitVec.extractLsb bits 6 0 = 51#7)
     (f7 : Sail.BitVec.extractLsb bits 31 25 = 5#7) :
@@ -104,8 +104,7 @@ private theorem decode_fields (s : SailState) (bits : BitVec 32)
 /-- Sail decodes the word of a Zbc instruction to its Sail instruction and changes no state
 (`third-party/sail-riscv-lean/LeanRV64D/DecodeExt.lean::ext_decode`). -/
 theorem ext_decode_encode {w : Window K} {σ : State K} {s : SailState}
-    (agrees : StateAgrees w σ s) (i : Instr) : ext_decode i.encode s = .ok i.toAst s := by
-  clear agrees
+    (_agrees : StateAgrees w σ s) (i : Instr) : ext_decode i.encode s = .ok i.toAst s := by
   have fields : RType.ofWord i.encode =
       ⟨funct7, i.rs2, i.rs1, i.op.funct3, i.rd, opcode⟩ := RType.ofWord_encode _
   rw [decode_fields s _ (congrArg RType.opcode fields) (congrArg RType.funct7 fields), fields]
@@ -158,8 +157,8 @@ private theorem miss_pure {α : Type} {a v : α} (ne : a ≠ v) :
     ∀ s t, (pure a : SailM α) s ≠ .ok v t := by
   simp [pure, EStateM.pure, ne]
 
+-- TODO(budget): simp over Sail's unfolded decoder; a clause walk needs a join-point (`have`) step.
 set_option maxRecDepth 32768 in
-set_option maxHeartbeats 3000000 in
 private theorem other_fields (bits : BitVec 32) (i : Instr)
     (other : ¬ ((RType.ofWord bits).opcode = opcode ∧ (RType.ofWord bits).funct7 = funct7)) :
     ∀ s t, ext_decode bits s ≠ .ok i.toAst t := by
@@ -187,9 +186,8 @@ private theorem other_fields (bits : BitVec 32) (i : Instr)
 (`third-party/sail-riscv-lean/LeanRV64D/DecodeExt.lean::ext_decode`). So a word that `decode`
 rejects never executes as `CLMUL`, `CLMULH` or `CLMULR` in Sail. -/
 theorem decode_of_ext_decode {w : Window K} {σ : State K} {s : SailState}
-    (agrees : StateAgrees w σ s) {bits : BitVec 32} {i : Instr}
+    (_agrees : StateAgrees w σ s) {bits : BitVec 32} {i : Instr}
     (decoded : ext_decode bits s = .ok i.toAst s) : decode bits = some i := by
-  clear agrees
   by_cases fields : (RType.ofWord bits).opcode = opcode ∧ (RType.ofWord bits).funct7 = funct7
   · rw [decode_fields s bits fields.1 fields.2] at decoded
     simp only [decode, fields]
@@ -208,12 +206,11 @@ when `funct3 = 0`. Values 4 through 7 match `MIN`, `MINU`, `MAX` and `MAXU`, res
 All four patterns propagate the assertion from `currentlyEnabled Ext_Zbb`. For example,
 `0x0a004033` triggers it in the `MIN` clause. Both outcomes preserve the input state. -/
 theorem ext_decode_of_funct3 {w : Window K} {σ : State K} {s : SailState}
-    (agrees : StateAgrees w σ s) {bits : BitVec 32} (op : (RType.ofWord bits).opcode = opcode)
+    (_agrees : StateAgrees w σ s) {bits : BitVec 32} (op : (RType.ofWord bits).opcode = opcode)
     (f7 : (RType.ofWord bits).funct7 = funct7) (f3 : (RType.ofWord bits).funct3 ∉ [1, 2, 3]) :
     ext_decode bits s =
       if (RType.ofWord bits).funct3 = 0 then .ok (.ILLEGAL bits) s
       else .error (.Assertion zbbAssertion) s := by
-  clear agrees
   have none : Op.ofFunct3? (RType.ofWord bits).funct3 = none := by
     revert f3
     generalize (RType.ofWord bits).funct3 = f

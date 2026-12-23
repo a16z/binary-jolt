@@ -81,9 +81,9 @@ local instance (f g h : Fin (2 ^ 5) → Bool) :
     · rintro ⟨x, y, z, hx, hy, hz⟩
       exact ⟨⟨x, by simp [hx], hx⟩, ⟨y, by simp [hy], hy⟩, ⟨z, by simp [hz], hz⟩⟩)
 
-set_option synthInstance.maxSize 512 in
 local instance (la : Word) : Decidable (Protocol.Configured.RowsEncoded cfg la pub) :=
-  decidable_of_iff _ (encoded_iff cfg la pub).symm
+  decidable_of_decidable_of_iff (encoded_iff cfg la pub).symm (dp := instDecidableAnd
+    (dq := instDecidableAnd (dq := instDecidableAnd (dq := instDecidableAnd))))
 
 local instance : Decidable pub.PcRangeFits := decidable_of_iff _ (range_iff pub).symm
 
@@ -195,12 +195,10 @@ private def fenceBytes (addr : ℕ) : Option (BitVec 8) :=
   else none
 
 -- keep: (c) FENCE and LUI x0, 0 lower to the same row. Only FENCE matches these bytes.
-set_option maxHeartbeats 4000000 in
 example : check .rv64i fence [(0x80000000, .fence)] fenceBytes = true ∧
     check .rv64i fence [(0x80000000, .lui 0 0)] fenceBytes = false := by decide +kernel
 
 -- keep: (e) A missing instruction, repeated PC or zero image word violates preprocessing.
-set_option maxHeartbeats 4000000 in
 example : checkTable .rv64i fence [] = false ∧
     checkTable .rv64i fence [(0x80000000, .fence), (0x80000000, .fence)] = false ∧
     checkTable .rv64i { fence with image := #[(0, 0)] } [(0x80000000, .fence)] = false := by

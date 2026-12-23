@@ -83,6 +83,7 @@ private theorem padding_of_ranks (base : IntegerPlacement) (padded : Bool) :
       change base.ranks = 2 ^ Nat.clog 2 base.ranks at equal
       rw [← equal]
 
+-- TODO(budget): hoisted the suffix proof, stated the prefix list, `congrArg`; lemma still over.
 set_option maxHeartbeats 500000 in
 -- CHECK: crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_live_counts
 /-- The packed M suffix lies outside the trace and fits all live ranks.

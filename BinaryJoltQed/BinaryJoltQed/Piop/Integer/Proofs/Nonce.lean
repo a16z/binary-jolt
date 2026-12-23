@@ -59,7 +59,7 @@ private theorem nonce_failure_pow_lt (g : ℕ) (p : ℝ)
       norm_num
       linarith only [Real.log_two_lt_d9, hp]
 
--- Elaborating uniform tables unfolds the nested sampler instances for both coordinates.
+-- TODO(budget): split the last application, gave `p`, hoisted the rate lemma; still too deep.
 set_option maxRecDepth 4096 in
 /-- Independent trials with a uniform grind check amplify the one-draw success lower bound. -/
 private theorem checked_trials_failure_lt {α : Type} [Fintype α] [SampleableType α]
