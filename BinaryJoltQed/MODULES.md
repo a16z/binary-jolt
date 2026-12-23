@@ -1910,10 +1910,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CornerLink.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CornerLink.lean) | The Keccak early link of one committed corner | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's input claims hold | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean) | The aux reads of the Keccak early link as Rust computes them | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/DeferredFamily.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/DeferredFamily.lean) | A deferred port family as production keeps it | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/DeferredValues.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/DeferredValues.lean) | The cycle stage's family claims as production counts them | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean) | The plain and address reads of a ported family have their class's coefficients | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/FamilyTerminal.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/FamilyTerminal.lean) | The deferred families' terminal as production evaluates it | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean) | Rust's support and alias tests on a head read, and their facts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/HostInputs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/HostInputs.lean) | The Keccak early link's inputs from the host's values | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/KeccakWidths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/KeccakWidths.lean) | The two cycle digit widths of a Keccak partition agree | hand-written |

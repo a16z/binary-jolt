@@ -23,9 +23,10 @@ claims then lie among them, so `RoutedClaimsInFamily` holds by membership.
 
 ## How to read the model
 
-`FamilyGroup.deferred` is the claims that the group's deferred families materialize. Rust drops
-a deferred family that fails to materialize; the model takes the claims that do. The size law
-`familySize_eq` says that the batch shape draws one coefficient per listed claim.
+`FamilyGroup.deferred` lists one claim per sent value of the group's deferred families. Rust
+never materializes these claims: it keeps the values and checks the reads at the terminal.
+`RegisteredGroup.toFamilyGroup` (`DeferredFamily.lean`) builds this field from the values. The
+size law `familySize_eq` says that the batch shape draws one coefficient per listed claim.
 
 ## What the early opening still takes
 
@@ -73,7 +74,7 @@ structure FamilyGroup (view : Cycles.TableView admitted O) where
   code : ℕ
   /-- The group's tensor claims, in registration order. -/
   claims : List (Cycles.TensorClaim view)
-  /-- The claims that the group's deferred families materialize. -/
+  /-- One claim per sent value of the group's deferred families, in Rust's order. -/
   deferred : List (Cycles.TensorClaim view)
 
 /-- **The family claims in Rust's order**: the groups sorted by code, a stable sort, each group's

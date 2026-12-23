@@ -39,9 +39,8 @@ the router cycle stage's port links, and in the Keccak link's own draws and mess
   cycle stage's port link record should supply them. Neither exists yet.
 * `ViewReadsFlagCells`: the view reads the corner's flag cells. The host table (`TableView`,
   `SizedTable`) should supply it.
-* `DeferredClaimsAreValues`: each deferred family's materialized claims carry its `values`.
-  Rust never checks this. The port batch's deferred families should supply it, by proving
-  that `materialize_claims` succeeds on every admitted family.
+* The deferred families' claims need no premise. The model keeps each family's `values`, as
+  production does (`DeferredFamily`, `orderedFamilyClaims_values`).
 * `member`, `passed`, `holds`, `registered`, `familySize_eq`, `family` of `RoutedFamily.lean`:
   the Keccak link stage, the verifier run, the cycle reduction's soundness and the builder of
   `Cycles.Upstream` supply them, as that file says.
