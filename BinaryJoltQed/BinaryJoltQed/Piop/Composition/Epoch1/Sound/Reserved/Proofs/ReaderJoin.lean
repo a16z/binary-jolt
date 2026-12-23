@@ -191,8 +191,11 @@ theorem pointer_parity_checked (on : s.placement.integer ≠ none) (π : ℕ →
   have tests := reading_inherits_tests r e original pair.1 pair.2
   exact ⟨tests.1, tests.2.1⟩
 
-/-- Class membership on the public defaults. With one-hot chunks, every reading inherits
-membership from the reported data, which the suffix after the report tests. -/
+/-- Class membership for every reading. The pointer `π` and the crossing route `ρ` are
+arbitrary. Only the block wrapper chooses the public defaults. The tested assertion is that,
+with one-hot chunks, every reading of the reserved reader satisfies class membership. Each
+reading takes membership from the reported data, which the suffix after the report tests. If
+the assertion fails, the verifier accepts with probability at most `reservedRate on`. -/
 theorem membership_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     Checked (PublicVerifier.reservedRemaining on π ρ i) d

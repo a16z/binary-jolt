@@ -577,7 +577,8 @@ open private Configured.bridge_columns_sound from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Bytecode
 
 /-- The advice tensor claims and the final column opening both hold on the data.
-The final reduction proves them together with the pointer and parity facts. -/
+The final reduction keeps these advice and opening claims. Later composition derives the
+one-hot pointers and the parity coverage from them. -/
 def AdviceOpening (front : IntegerLayout p) (access : FrontAccess front) (d : B.Data) : Prop :=
   Reduce.Ports.PortClaimsHold (committedTable v) d
       (front.front.endpoints.advice.map (front.physical.adviceClaim (committedTable v))) ∧

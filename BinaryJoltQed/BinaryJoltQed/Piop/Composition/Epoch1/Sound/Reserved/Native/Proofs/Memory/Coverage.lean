@@ -48,9 +48,15 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
 
 include frame admitted occupied deg value separated in
 set_option maxHeartbeats 1300000 in
-/-- **The slot exchange after coverage tests a memory polynomial.** Every coverage output runs
-the grouped exchange, and the memory callback tests the restriction at its slot point. The
-price is that of the fixed pointer tests.
+/-- **The slot exchange after coverage tests a memory polynomial.** The tested assertion is
+a polynomial identity: the polynomial is zero. It is not a value at one point. If it is nonzero, the
+verifier accepts with at most the round errors of the fixed pointer tests.
+
+Every coverage output runs the grouped exchange, and the memory callback tests the restriction
+at its slot point. The section premises are those of `memory_callback`. The polynomial has
+degree at most two in each variable. It vanishes wherever the base tests and the read
+identities hold (the vanishing implication). The reads miss the store increments (read
+separation).
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem memory_after_coverage (cov : Coverage v) :
     let r := replay i a
@@ -78,9 +84,13 @@ theorem memory_after_coverage (cov : Coverage v) :
 
 include frame admitted occupied deg value separated in
 set_option maxHeartbeats 1300000 in
-/-- **Coverage and the rest of the wire test a memory polynomial.** The coverage draws keep the
-datum, so the polynomial is the same for every coverage output. The price is that of
-`coverage_preserves_fixed_tests`.
+/-- **Coverage and the rest of the wire test a memory polynomial.** The tested assertion is
+that the polynomial is the zero polynomial. If it is nonzero, the verifier accepts with at most
+the round errors of `coverage_preserves_fixed_tests`.
+
+The coverage draws keep the datum. The polynomial is therefore the same for every coverage
+output. The premises are those of `memory_after_coverage`: degree at most two in each variable,
+the vanishing implication and read separation.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem memory_through_coverage
     [u : Choreo.HasUniformChallenges (ReboundCoverage.actualSpec front)] :

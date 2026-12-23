@@ -83,7 +83,9 @@ def BatchesTest (goal : Prop) : Prop :=
       (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns)))
 
 /-- **The memory batches test a consequence of the read claims.** This is `read_step` as a
-`BatchesTest`. -/
+`BatchesTest`. The read and bytecode claims imply `goal` through `recover`. That derivation
+needs valid cycle pointers (`valid`), every base point (`good`) and read separation on an
+occupied plan (`separated`). -/
 theorem read_test (valid : BadCycle.Valid p d)
     (good : ∀ address, BasePoint p.frame (p.bit d) address)
     (separated : occupiedFamilies (portGeometry p.frame) ≠ [] → MemoryRead.Separated s y d)
@@ -261,7 +263,10 @@ variable {s' : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s') (a : AdmittedSha
 include i a in
 set_option maxHeartbeats 1300000 in
 /-- **The suffix tests what the memory batches test, at the reader's rows.** This is
-`suffix_tests` with the rows of the reader's replay, as in `router_suffix_at_reader`. -/
+`suffix_tests` with the rows of the reader's replay, as in `router_suffix_at_reader`. Record
+preparation and the memory batches run after the cycle batch. The suffix still tests the same
+`goal`, now at the replay prices. If `goal` fails, the verifier accepts
+with at most the round errors of the listed rows. -/
 theorem suffix_at_reader (fit : BridgeShape p) (frame : p.frame = i.frame)
     (admitted : v.admitted = (reader i).admitted) (goal : Prop)
     (batches : BatchesTest m s y d goal) (c : PointerCertificateView v)

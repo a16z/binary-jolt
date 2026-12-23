@@ -48,8 +48,10 @@ open private CrossingObligations.control_count from
 
 variable {s : Shape} (i : Instance s) (D : (Bundle s).Data)
 
-/-- **With no crossing rows, the lane residuals clear every crossing bit.** This is the pure
-part of the unreserved zero-capacity argument. -/
+/-- **With no crossing rows, the lane residuals clear every crossing bit.** Assume the load and
+store crossing tables have no rows in use (`nilRows`). Zero lane residuals and one-hot chunks then give
+`NoCrossingAccess`. The argument needs both premises. This is the pure part of the unreserved
+zero-capacity argument. -/
 theorem clear_of_lanes (nilRows : (i.frame.decodeTable D.2 .load).live ++
       (i.frame.decodeTable D.2 .store).live = [])
     (lanes : LaneResidualZero i D) (one : ChunksHold i D.2) : NoCrossingAccess i D.2 := by
@@ -75,9 +77,13 @@ theorem clear_of_lanes (nilRows : (i.frame.decodeTable D.2 .load).live ++
   exact move _ _ r.program.pub r.time.symm r.widths.symm (r.pub.trans pub.symm)
     _ r.config _ (congrArg UInt64.toBitVec r.low) lanes
 
-/-- **The key links and value reads give the slot and cycle group.** The key links and value
-reads fix the crossing rows and their deltas. The packed control equation then gives coverage
-with multiplicity, as in `CrossingObligations`. -/
+/-- **The key links and value reads give the slot and cycle group.** Several premises are needed.
+They are crossing capacity, zero lane residuals, one-hot chunks and the key links of every family table.
+`reads` gives, for each family with nonzero rank, a value witness that reads the trace and
+satisfies the value identity. The key links and value reads fix the crossing rows and their
+deltas. The packed control equation then gives the coverage identity, as in
+`CrossingObligations`. Coverage compares counts modulo two, since the field has characteristic
+two. -/
 theorem sheets_of_values (capacity : HasCrossingCapacity i)
     (lanes : LaneResidualZero i D) (chunks : ChunksHold i D.2)
     (key : ∀ f α b u, TableKeyLinkAt i.frame.logT (i.frame.decodeTable D.2 f)

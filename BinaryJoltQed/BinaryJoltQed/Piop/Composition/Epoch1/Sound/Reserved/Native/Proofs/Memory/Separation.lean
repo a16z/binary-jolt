@@ -42,9 +42,14 @@ variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle} {p 
     {host : JoinHost a o}
 
 set_option maxHeartbeats 600000 in
-/-- **The read hooks of a cycle source miss every gated store increment.** Take the key links
-on each occupied live table and the lane relations of the trace. At a record's cycle, a native
-store then leaves the old word unchanged.
+/-- **The read hooks of a cycle source miss every gated store increment.** The conclusion is
+`PortReadsDisjoint`. For all draws, each read weight times the native store increment is zero.
+
+The premises are the following. The native configuration is in scope (`scope`), and it lists
+the program (`listed`). The bytecode chunks of every cycle are one-hot (`hot`), and the lane
+relations hold (`lanes`). `route` says `keys` is the link key of each cycle's lane row.
+`origin` gives the key links on each occupied table with a positive `census.live`. Then a native
+store at a record's cycle leaves the old word unchanged.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors` -/
 theorem reads_disjoint_of_keys (src : CycleSource host p)
@@ -120,8 +125,10 @@ open private Memory.Read.Epoch1.charP_of_two from
 
 set_option maxHeartbeats 600000 in
 /-- **The chunk, lane and key facts separate the read hooks.** Take a trace and tables equal to
-those of a cycle source. If its chunks are one-hot, its lane rows hold and its tables carry the
-key links, the read hooks miss every gated store increment.
+those of a cycle source. Its configuration is in scope and lists the program. Assume its chunks
+are one-hot, its lane rows hold and its tables carry the key links. Then the read hooks miss
+every gated store increment. That is, `PortReadsDisjoint` sets each weighted overlap of a read
+with a native store increment to zero.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors` -/
 theorem reads_disjoint_of_lanes (src : CycleSource host p)
     (scope : src.native.configuration.InScope = true)

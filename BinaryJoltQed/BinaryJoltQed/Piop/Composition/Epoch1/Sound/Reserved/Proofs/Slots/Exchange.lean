@@ -222,9 +222,13 @@ private theorem lone {f : Family} (h : History p.frame f)
   rw [FinalGather.History.earlier, alone, List.append_nil] at sum
   exact ⟨state.1.1, sum⟩
 
-/-- **Every grouped exchange tests the slot input and the earlier residual sum.** The
-callback must hold the virtual output language on each slot output it receives. A failed
-crossing decode rejects before the callback. -/
+/-- **Every grouped exchange tests the slot input and the earlier residual sum.** The run tests
+`Earlier`. If it fails, the verifier accepts with at most the wire price of the slot rounds.
+
+The callback premise is `later`. On each slot output, the callback must test the virtual output
+language. It must also test any assertion `prior` that follows from matching store openings.
+The first provider must be present (`present`), and each of its providers must gather
+(`active`). A failed crossing decode rejects before the callback. -/
 theorem input_through_exchange (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxiliary)
     (same : p.frame = i.frame) (active : ∀ u ∈ c.first.provider, u.gathers ≠ [])
     (present : c.first.provider.isSome = true)

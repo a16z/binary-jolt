@@ -14,9 +14,9 @@ then test the late equations of the memory return.
 
 ## Main results
 
-* `checked_cycle_failure`: after a failed indicator, the checked cycle batch rejects or returns
-  late equations that fail, except with its round error.
-* `bad_cycle_run`: the cycle batch and the crossing weights do the same.
+* `checked_cycle_failure`: after a failed indicator, the checked cycle batch accepts with a
+  return whose late equations hold with probability at most its round error.
+* `bad_cycle_run`: the same bound for the cycle batch followed by the crossing weights.
 -/
 
 noncomputable section
@@ -45,7 +45,8 @@ variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle} {p 
     {host : JoinHost a o} (s : CycleSource host p) {shape : ReplayShape}
 
 include s in
-/-- **The occupied family's dimension appears in the link loss.** This is
+/-- **The occupied family's dimension appears in the link loss.** For every occupied family,
+the record dimension plus one is at most the link loss `phaseLoss shape.linkGroups`. This is
 `Native.key_degree_le_loss` for any cycle source. -/
 theorem key_degree_le_loss (dims : CycleDimensions host shape) (family : StraddleFamily)
     (mem : family ∈ occupiedFamilies (portGeometry p.frame)) :
@@ -101,9 +102,9 @@ theorem residual_of_failure (dims : CycleDimensions host shape) (data : o.bundle
   rw [point, cycle] at slice
   exact slice
 
-/-- **The checked cycle batch rejects a failed indicator.** This is
-`Native.checked_cycle_failure` for any cycle source. The output test asks for a return whose
-late equations hold.
+/-- **The checked cycle batch rejects a failed indicator.** The initial assertion is false.
+The batch accepts and returns a result whose late equations all hold with probability at most
+the per-round error. This is `Native.checked_cycle_failure` for any cycle source.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem checked_cycle_failure (dims : CycleDimensions host shape) (x : host.Statement)
     (data : o.bundle.Data) (bad : ¬ BadCycle.Valid p data) :
@@ -119,8 +120,9 @@ theorem checked_cycle_failure (dims : CycleDimensions host shape) (x : host.Stat
   exact van y claims allLate
 
 set_option maxHeartbeats 1000000 in
-/-- **The cycle batch and the crossing weights reject a failed indicator.** This is
-`Native.bad_cycle_run` for any cycle source. The output test is `LateFor` at the return.
+/-- **The cycle batch and the crossing weights reject a failed indicator.** The initial
+assertion is false. The run accepts with late equations that hold (`LateFor`) with probability
+at most the per-round error. This is `Native.bad_cycle_run` for any cycle source.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem bad_cycle_run (dims : CycleDimensions host shape) (stmt : host.Statement)
     (d : o.bundle.Data) (bad : ¬ BadCycle.Valid p d) :

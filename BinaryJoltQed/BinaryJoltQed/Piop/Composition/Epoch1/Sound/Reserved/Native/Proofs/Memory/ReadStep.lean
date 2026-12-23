@@ -59,7 +59,9 @@ def Separated : Prop :=
     (readHooks (geometry := portGeometry p.frame) v.bytecode
       ((Crossings.fromRouter y.after).sources s.checked.records)) (s.checked.trace d) d
 
-/-- **The canonical claims of some bytecode return hold on the trace.**
+/-- **The canonical claims of some bytecode return hold on the trace.** Some address works.
+The canonical claims built from `claims` at that address hold on the field table of the trace. The
+definition does not require an actual transcript that returns these claims.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def Retained (claims : MemoryClaims (geometry := portGeometry p.frame) v.bytecode
     (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records)) : Prop :=
@@ -152,13 +154,19 @@ private theorem value_return (valid : BadCycle.Valid p d)
     exact ⟨values, vector, fixed⟩
 
 set_option maxHeartbeats 1600000 in
-/-- **The memory batches test a consequence of the read claims.** Let the bytecode tail test
-its input claims and the canonical claims. Let the cycle pointers be valid and the base words
-in range. On an occupied plan, let the read hooks miss the store increments. Then the read and
-value batches test any statement `goal` that the read claims and the bytecode input claims
-imply.
+/-- **The memory batches test a consequence of the read claims.** Let `goal` be any statement.
+The read and value batches test `goal` if the read claims and the bytecode input claims imply it. If `goal`
+fails, the verifier accepts with at most the round errors of the listed rounds.
 
-The read price is given as a premise, as in `memory_batches_router_facts`.
+The premises are as follows. `later` says the bytecode tail tests its input claims and the
+canonical claims (`Retained`). `valid` says the cycle pointers are valid. `good` says every
+base point holds: the carry, mirror and padding tests. `separated` says that, on an occupied
+plan, the read hooks miss the store increments. `recover` derives `goal` from the input claims
+before the coefficients and the full read truth.
+
+The read and value draw schedules (`rdraws`, `vdraws`) list the rounds of the two batches.
+`rprice` and `vprice` equate their prices with the read and value round errors. These are
+premises, as in `memory_batches_router_facts`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem read_step (valid : BadCycle.Valid p d)
     (good : ∀ address, BasePoint p.frame (p.bit d) address)

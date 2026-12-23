@@ -55,9 +55,14 @@ local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "conf" => CoverageJoin.host_configuration k.host
 
 set_option maxHeartbeats 1600000 in
-/-- **The continuation after the sparse report tests a memory polynomial.** Let the polynomial
-vanish wherever the base residuals hold at the router points, and let the reads miss the store
-increments. Then the continuation tests any consequence of the polynomial being zero. -/
+/-- **The continuation after the sparse report tests a memory polynomial.** The continuation
+tests any `goal` that follows from the polynomial being zero. If `goal` fails, the verifier
+accepts with at most the round errors of the listed rounds.
+
+The polynomial has degree at most two in each variable. The vanishing implication assumes that
+every base point holds (carry, mirror and padding tests). Under that assumption, the polynomial
+vanishes at each pair of router points satisfying `AtPoint`. The reads must also miss the store
+increments whenever some family is occupied. -/
 theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -100,10 +105,15 @@ theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (cert.weaken final (fun _ _ h => h))
 
 set_option maxHeartbeats 2400000 in
-/-- **The continuation after the sparse report tests the memory facts.** Take a datum with the
-original cells of the sheets. Its trace and decoded tables are those of the sheets. If a base
-point fails, the memory batches reject. Otherwise the base residuals vanish initially exactly
-when the memory polynomial is zero. They then give the outputs and protected words.
+/-- **The continuation after the sparse report tests the memory facts.** The tested assertion
+is an implication. If the original cells of the datum equal those of the sheets, then
+`MemoryHolds` holds. If this implication fails, the verifier accepts with at most the round
+errors of the listed rounds.
+
+On a datum with the original cells of the sheets, the trace and decoded tables are those of
+the sheets. If a base point fails, the memory batches reject, except with the round error.
+Otherwise the base residuals vanish initially exactly when the memory polynomial is zero. They
+then give the outputs and protected words.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem report_memory (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
     (w : s.Sheets) (chunks : ChunksHold i w) (lanes : LanesHold i w)

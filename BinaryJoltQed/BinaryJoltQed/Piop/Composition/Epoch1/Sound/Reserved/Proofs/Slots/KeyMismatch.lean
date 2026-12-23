@@ -49,8 +49,10 @@ variable {a : Admitted} {o : ConfiguredOracles a} {host : JoinHost a o}
       ((Crossings.fromRouter y.after).sources src.records))
 
 set_option maxHeartbeats 1500000 in
-/-- The projected read and bytecode claims fix the base fields. The old RAM word
-is the true word minus the read correction times the protected word. -/
+/-- The projected read, bytecode and canonical claims fix the base fields of the host opening.
+The canonical claims are a premise (`canonical`), besides the read and bytecode claims. The old
+RAM word is the true word minus the read correction times the protected residual. Both terms
+are evaluated at the same slot and cycle point. -/
 theorem corrected_base_opening
     (read : ProjectedRead.Input (readConfig src.native) o.bundle src.trace
       (readHooks (geometry := portGeometry p.frame) src.native
@@ -237,8 +239,13 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
 set_option maxHeartbeats 1800000 in
-/-- The memory suffix confirms the opening corrected by the read coefficient.
-It also gives the crossing links and the combined weights, as on matching keys. -/
+/-- The memory suffix confirms the opening corrected by the read coefficient. Take any cycle
+return and memory claims. Assume the routing and rank facts, the read point equation and the
+input claims before the coefficients. Assume also the added and canonical column claims, the
+advice equation, record preparation and the projected read. Let `z` be the read correction.
+The conclusion `MemberKeys.post` then holds. The retained cycle claims hold for the opening
+corrected by `z`. The key and trace weights are combined at the original betas, as on
+matching keys. -/
 theorem corrected_post (c : PointerCertificateView b) (d : B.Data)
     (agree : PointersAgree b d pointer) (hot : b.pointer.OneHot b.live d)
     (parity : ParityCoverage b d) (z : F128) :

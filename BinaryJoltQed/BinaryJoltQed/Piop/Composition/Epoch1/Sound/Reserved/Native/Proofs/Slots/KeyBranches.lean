@@ -47,8 +47,10 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- **A bad digit chunk is rejected up to the per-round error.** The cycle batch tests the
-digits. The memory suffix proves the post condition of that test. -/
+/-- **A bad digit chunk is rejected up to the per-round error.** Some bytecode or RAM chunk of
+the trace is not one-hot. The run then tests any assertion `S`. Whatever `S` is, the verifier
+accepts with at most the round errors of the listed rounds. The cycle batch tests the digits,
+and the memory suffix proves the post condition of that test. -/
 theorem bad_digits (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (digits : ¬ ∀ j, ∀ k ∈ Protocol.Layout.bytecodeChunks v.admitted.widths ++
       Protocol.Layout.ramChunks v.admitted.widths,
@@ -97,8 +99,10 @@ theorem bad_digits (out : CoveredCycles.Result front pointer route cov xs) (S : 
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- **A bad cycle pointer is rejected up to the per-round error.** The cycle batch tests the
-pointer. The late suffix proves the post condition of that test. -/
+/-- **A bad cycle pointer is rejected up to the per-round error.** Some cycle pointer is
+invalid. The run then tests any assertion `S`. Whatever `S` is, the verifier accepts with at
+most the round errors of the listed rounds. The cycle batch tests the pointer, and the late
+suffix proves the post condition of that test. -/
 theorem bad_cycle (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (valid : ¬ BadCycle.Valid p d) :
     let r := replay i a
@@ -145,8 +149,10 @@ theorem bad_cycle (out : CoveredCycles.Result front pointer route cov xs) (S : P
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
 /-- **Mismatched keys at a read-only reservation are rejected up to the per-round error.**
-The state `S` is arbitrary. After a key mismatch with no store rank and a live load, the cycle
-batch is tested at a corrected opening. That opening then fails the test of the memory suffix. -/
+The store rank is zero. The load has rows in use. Some draw `z` fails key matching. The
+run then tests any assertion `S`. Whatever `S` is, the verifier accepts with at most the round
+errors of the listed rounds. The cycle batch is tested at a corrected opening. That opening
+then fails the test of the memory suffix. -/
 theorem mismatch (out : CoveredCycles.Result front pointer route cov xs) (S : Prop)
     (agree : PointersAgree v d pointer) (hot : v.pointer.OneHot v.live d)
     (parity : ParityCoverage v d)
@@ -215,9 +221,12 @@ theorem mismatch (out : CoveredCycles.Result front pointer route cov xs) (S : Pr
 
 include frame admitted in
 set_option maxHeartbeats 2400000 in
-/-- **On a valid datum the memory suffix proves the live post condition.** The keys match at a
-read-only reservation, so the native write factor vanishes on the load reads, and the memory
-suffix recovers the reads of the cycle batch. -/
+/-- **On a valid datum the memory suffix proves `LivePost`.** The suffix tests `LivePost`.
+It combines the retained cycle claims with the crossing opening and weight equations at the
+sampled weights. If `LivePost` fails, the verifier accepts with at most the round errors of the
+listed rows. `keys` is the key-matching condition: with zero store rank and a nonempty load,
+every draw matches. Then the native write factor vanishes on the load reads. The memory suffix
+then recovers the reads of the cycle batch. -/
 theorem live_suffix (out : CoveredCycles.Result front pointer route cov xs)
     (agree : PointersAgree v d pointer) (hot : v.pointer.OneHot v.live d)
     (parity : ParityCoverage v d)

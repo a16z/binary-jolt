@@ -34,7 +34,8 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 set_option maxHeartbeats 800000 in
 /-- **Key matching at every draw gives the key links at the slot point.** Take any cycle
 source and any family. Let the key test of the cycle batch hold at every draw, and let the
-trace chunks be one-hot. Then the key link of the family holds at every coefficient pair and
+trace chunks be one-hot. The cycle map `cycles` must agree with the placed key at every
+in-range index (`agree`). Then the key link of the family holds at every coefficient pair and
 record point, at the word point of the slot return. An empty family links trivially. -/
 theorem keys_at_slot {a : Admitted} {o : ConfiguredOracles a}
     {v : Reduce.Cycles.TableView a o.bundle} {p : Placement v} {host : JoinHost a o}

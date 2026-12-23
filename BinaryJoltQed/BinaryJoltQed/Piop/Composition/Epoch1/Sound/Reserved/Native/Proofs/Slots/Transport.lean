@@ -113,8 +113,10 @@ theorem placed_reads (f : Family) :
     exact atCycle j
 
 include frame same ht hu hp hc in
-/-- **A placed value identity gives the value reads of the sheets.** Each live record points
-inside the trace, where the placed cycle is the cycle of the sheets. -/
+/-- **A placed value identity gives the value reads of the sheets.** The conclusion supplies a
+value view and a witness `u` with two properties. `ValueReads` says the witness reads the
+sheets at the record cycles. `ValueHolds` says it satisfies the value identity of the family.
+Each record in use points inside the trace, where the placed cycle is the cycle of the sheets. -/
 theorem sheet_value (f : Family) (truth : AdaptiveClosing.Truth p v.bytecode d f) :
     let t := i.frame.decodeTable w
     let rows := (t .load).live ++ (t .store).live
