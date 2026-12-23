@@ -9,8 +9,9 @@ hosted output language (`PortBatchHostedOutput`). A schedule that runs the batch
 (`RunsPortBatchHosted`). This file proves both from the batch's `ScheduledBytecodeOutput`
 (`portBatchScheduled`) through `ScheduledBytecodeOutput.toHostedOutput`.
 
-The proofs use only the batch's laws (`PortBatchLaws`). The schedule's step plays no part. No
-schedule definition ties `HostBatches.step .memoryBytecode` to the binary host's bytecode step.
+The proofs use only the batch's laws (`PortBatchLaws`). The schedule's step plays no part.
+`Schedule/BinaryPortBatch.lean` ties the schedule's `memory.bytecode` stage to the binary host's
+bytecode step.
 
 ## Main statements
 
@@ -53,8 +54,7 @@ theorem portBatchHostedOutput
 `memory.bytecode` step is the port batch, the batch has the hosted output language.
 
 Why the premise `laws` is there: `portBatchHostedOutput` needs it. The premise `RunsPortBatch`
-inside the statement is not used. The schedule's step is not tied to the binary host's bytecode
-step, so it gives no fact about the batch.
+inside the statement is not used: the hosted output is a fact about the batch alone.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`) -/
 theorem runsPortBatchHosted
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}

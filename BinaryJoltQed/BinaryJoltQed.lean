@@ -576,9 +576,11 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.ReadHistory
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BinaryPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host

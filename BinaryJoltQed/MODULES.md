@@ -591,9 +591,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/ReadHistory.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/ReadHistory.lean) | The RAM history of a run, read from the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Addons.lean) | The add-ons' exchanges as schedule steps | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean) | The scheduled port batch is the binary host's bytecode batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean) | The members of the scheduled `memory.bytecode` batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean) | The scheduled `memory.bytecode` batch as a port reduction | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Compose.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Compose.lean) | The full verifier as its stages in table order | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean) | The `router.cycles` stage of the schedule as the binary host's cycle join | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Derived.lean) | The stage table's facts and the ledger's shape, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Host.lean) | The schedule as the verifier of a host | hand-written |

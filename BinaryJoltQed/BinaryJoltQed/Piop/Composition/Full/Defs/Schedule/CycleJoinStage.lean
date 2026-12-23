@@ -1,0 +1,187 @@
+import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
+import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
+
+/-!
+# The `router.cycles` stage of the schedule as the binary host's cycle join
+
+The binary segment runs its router steps as `BinaryHost.join`. A cycle join `link` says that
+these steps are a step before the join, the configured cycle join, and a step after it. Its port
+exit names the claims sent after the gather residual, which later stages check.
+
+The full schedule takes `router.cycles` from the host's field `HostBatches.step`. This file
+says when that step is the binary host's router steps, with a given port exit
+(`HostBatches.RunsCycleJoin`). For a run over the full verifier's committed data, the port exit
+is the ported exit over the run's inventory (`CycleJoinStage.withPortedExit`). Its claims hold
+exactly when `PortExitHolds` does.
+
+## Main definitions
+
+* `CycleJoinStage`: the binary host's router steps, placed in the schedule, with a port exit.
+* `CycleJoinStage.toStep`: those steps as a step of the schedule.
+* `CycleJoinStage.withPortedExit`: the same stage with the ported exit of an inventory.
+* `HostBatches.RunsCycleJoin`: the host's `router.cycles` step is that of a cycle join stage.
+
+## Main results
+
+* `CycleJoinStage.toStep_eq_join`: the step runs the step before the join, the configured
+  cycle join and the step after it.
+* `HostBatches.RunsCycleJoin.stageStep_eq`: the schedule runs the binary host's router steps at
+  `router.cycles`, whatever the extensions are.
+* `CycleJoinStage.committedExit_holds_iff`: over the run's inventory, the exit's claims hold
+  exactly when `PortExitHolds` does.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Full.Schedule
+
+open Interactive Verifier.Transcript
+open BinaryJoltQed.Piop.Binary (BinaryView BinaryHost CycleStage PortInventory PortedClaims)
+
+/-- **The binary host's router steps, placed in the schedule.** The verifier serves instances
+of type `I`, reads the committed oracles `B` and passes values of type `σ` between stages.
+
+* `view` through `host` fix the binary segment. `link` says its router steps are the step
+  `pre`, the configured cycle join of `stage`, and the step `after`.
+* `uniform` says that the router steps draw every challenge uniformly. The schedule needs it.
+* `outerOf`, `sigmaOf` and `lambdasOf` read, from the instance and the earlier stages' value,
+  the outer output and the gather draw $(\sigma, \lambda)$ that the router steps start from.
+* `merge v z` is the value passed on after the router steps output `z`.
+* `exit` is the port exit: the claims sent after the gather residual, checked later.
+
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (the port exit's `trace` call) -/
+structure CycleJoinStage (I : Type) (B : OracleBundle) (σ : Type) : Type 1 where
+  /-- The binary view of the committed oracles. -/
+  view : BinaryView B
+  /-- The number of record draws of the binary segment. -/
+  drawCount : ℕ
+  /-- The wire of the binary segment's outer batch. -/
+  outerSpec : OracleProtocolSpec
+  /-- The wire of the step before the join. -/
+  preSpec : OracleProtocolSpec
+  /-- The wire of the step after the join. -/
+  afterSpec : OracleProtocolSpec
+  /-- The wire of the binary segment's bytecode batch. -/
+  bytecodeSpec : OracleProtocolSpec
+  /-- The configured cycle join. -/
+  stage : CycleStage B
+  /-- The binary segment. -/
+  host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec
+  /-- The router steps are the step before the join, the join and the step after it. -/
+  link : host.CycleJoin stage
+  /-- The router steps draw every challenge uniformly. -/
+  uniform : Choreo.HasUniformChallenges (stage.joinSpec preSpec afterSpec)
+  /-- The outer output that the router steps start from. -/
+  outerOf : I → σ → host.Outer
+  /-- The gather draw $\sigma$. -/
+  sigmaOf : I → σ → Fin view.logRecords → F128
+  /-- The gather draw $\lambda$. -/
+  lambdasOf : I → σ → Fin 5 → F128
+  /-- The value passed on after the router steps. -/
+  merge : σ → host.Joined → σ
+  /-- The port exit of the step before the join. -/
+  exit : link.PortExit
+
+variable {I : Type} {B : OracleBundle} {σ : Type}
+
+namespace CycleJoinStage
+
+/-- **The router steps as a step of the schedule.** At the instance `i` and the earlier value
+`v` the step runs `BinaryHost.join` at the outer output and gather draw read from `v`. It
+merges the output with `merge`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+def toStep (d : CycleJoinStage I B σ) : Step I B σ :=
+  Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+    (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge
+
+/-- **The step runs the configured cycle join between its two neighbours.** At the instance `i`
+and the value `v` it runs the step before the join, the join at the statement that step gives,
+and the step after it (`BinaryHost.CycleJoin.join_eq`). -/
+theorem toStep_eq_join (d : CycleJoinStage I B σ) :
+    d.toStep = Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+      (fun i v => (d.link.pre (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)).bind fun u =>
+        (d.stage.join (d.link.statement u)).bind fun out => d.link.after u out) d.merge := by
+  simp only [toStep, d.link.join_eq]
+
+/-- **The same stage with the ported exit of the inventory `inventory`.** Its claims are the
+memory claim and one increment claim per provider of the inventory.
+
+How to read it: `sent` reads the claims off the step before the join, `reported` off the router
+steps' output. `reported_after` says the step after the join reports what was sent before it.
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`) -/
+def withPortedExit (d : CycleJoinStage I B σ) (inventory : PortInventory B)
+    (sent : d.link.Pre → PortedClaims inventory.providerCount)
+    (reported : d.host.Joined → PortedClaims inventory.providerCount)
+    (reported_after : ∀ u out (data : B.Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u) :
+    CycleJoinStage I B σ :=
+  { d with exit := d.link.portedExit inventory sent reported reported_after }
+
+/-- **Changing the exit keeps the step.** The port exit names claims for later stages. It adds
+no move to the router steps. -/
+theorem withPortedExit_toStep (d : CycleJoinStage I B σ) (inventory : PortInventory B)
+    (sent : d.link.Pre → PortedClaims inventory.providerCount)
+    (reported : d.host.Joined → PortedClaims inventory.providerCount)
+    (reported_after : ∀ u out (data : B.Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u) :
+    (d.withPortedExit inventory sent reported reported_after).toStep = d.toStep :=
+  rfl
+
+end CycleJoinStage
+
+/-- **The host's `router.cycles` step is the binary host's router steps.** The host's step at
+`router.cycles` is `d.toStep`: `BinaryHost.join` at the outer output and gather draw read from
+the earlier value, merged by `d.merge`.
+
+How to read it: `d.exit` is not part of the step. It names the claims that later stages check.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+def HostBatches.RunsCycleJoin (hb : HostBatches I B σ) (d : CycleJoinStage I B σ) : Prop :=
+  hb.step .routerCycles = d.toStep
+
+/-- **The schedule runs the binary host's router steps at `router.cycles`.** The stage is not
+an extension and not `memory.bytecode`, so `stageStep` reads the host's `step` there. This holds
+for any extensions `ext`.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+theorem HostBatches.RunsCycleJoin.stageStep_eq {hb : HostBatches I B σ}
+    {d : CycleJoinStage I B σ} (h : hb.RunsCycleJoin d) (ext : Extensions I B σ) :
+    stageStep hb ext .routerCycles =
+      Step.ofScript (u := d.uniform) (d.stage.joinSpec d.preSpec d.afterSpec)
+        (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge :=
+  h
+
+section Committed
+
+open Spec.Full.Epoch1 (Shape)
+
+variable {s : Shape} (placed : s.core.Placed) (pc : UInt64)
+  (geometry : Reduce.Ports.Epoch1.Geometry) (admitted : s.IndexCompatible)
+  {keccak : BinaryJoltQed.Piop.Ledger.Full.KeccakShape}
+  (hlogs : BinaryJoltQed.Piop.Keccak.Link.LocalLogsOf keccak s.records)
+  (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (inputs : UnreadInputs s)
+
+/-- **Over the run's inventory, the exit's claims hold exactly when `PortExitHolds` does.** The
+stage is `d` with the ported exit over `committedInventory`, the port tables of the run.
+
+So a schedule whose `router.cycles` step is this stage leaves `PortExitHolds` as the claims
+that `memory.read` and `reduce.ports` check later. -/
+theorem CycleJoinStage.committedExit_holds_iff (d : CycleJoinStage I (committedBundle s) σ)
+    (sent : d.link.Pre → PortedClaims
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+    (reported : d.host.Joined → PortedClaims
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+    (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u)
+    (claims : PortedClaims
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
+    (data : (committedBundle s).Data) :
+    (d.withPortedExit (committedInventory placed pc geometry admitted hlogs mirrors inputs)
+        sent reported reported_after).exit.Holds claims data ↔
+      PortExitHolds placed pc geometry admitted hlogs mirrors inputs claims data :=
+  portedExit_holds_iff placed pc geometry admitted hlogs mirrors inputs d.link sent reported
+    reported_after claims data
+
+end Committed
+
+end BinaryJoltQed.Piop.Composition.Full.Schedule

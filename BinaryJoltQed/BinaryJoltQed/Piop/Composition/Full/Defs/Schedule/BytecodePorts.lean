@@ -130,7 +130,7 @@ Why each field is there.
 * `off`: a disabled add-on hosts no claim (`ExtensionSlots.disabled_empty`).
 * `binary`, `product_on`: the record member belongs to an enabled binary product add-on.
 
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs:46` (`BytecodeHosts::members`) -/
 structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
   /-- The shapes of each add-on's claims. -/
   shapes : Addon → List MemberShape
