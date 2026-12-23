@@ -1882,6 +1882,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean) | The chunks of an affine pointer are disjoint | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/AliasClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AliasClasses.lean) | Rust's support and alias tests on a ported family's digit reads | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/AliasLaw.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AliasLaw.lean) | The alias law of a ported family from Rust's tests on each read | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockLifts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockLifts.lean) | The block lifts of the Keccak early link as Rust computes them | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean) | The early reads built from Rust's block weights | hand-written |
@@ -1891,6 +1892,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CornerLink.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CornerLink.lean) | The Keccak early link of one committed corner | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's input claims hold | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean) | The aux reads of the Keccak early link as Rust computes them | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean) | The plain and address reads of a ported family have their class's coefficients | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
