@@ -20,8 +20,9 @@ construction, with no premise.
 
 ## How to read the model
 
-`DeferredFamily.weight index` is the cell weight of the read behind the value at `index`. Rust
-never lists it as a claim. The model pairs it with the value so the cycle stage can index it.
+`DeferredFamily.weight index` is the cell weight of the read behind the value at `index`. It is
+an input: no statement here ties it to Rust's read geometry. Rust never lists it as a claim. The
+model pairs it with the value so the cycle stage can index it.
 `RegisteredGroup` is one registered group with its deferred families kept whole.
 `RegisteredGroup.toFamilyGroup` gives the cycle stage's `FamilyGroup`, one claim per value.
 
@@ -35,8 +36,8 @@ never lists it as a claim. The model pairs it with the value so the cycle stage 
 
 * `DeferredFamily.claims_values`: a family's claims carry its values, in order.
 * `KeccakRoutedGroups.registered_claims`: the Keccak group's claims are the routed claims.
-* `routedClaimsInFamily_of_registered`: an input whose family is built from registered groups
-  that hold the Keccak group meets `RoutedClaimsInFamily`.
+* `routedClaimsInFamily_of_registered`: a family built from registered groups that hold the
+  Keccak group meets `RoutedClaimsInFamily`.
 -/
 
 noncomputable section
@@ -45,7 +46,7 @@ namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 
 open Interactive Verifier Verifier.Transcript
 
-variable {admitted : Admitted} {O : OracleBundle} {view : Cycles.TableView admitted O}
+variable {logT : ℕ} {O : OracleBundle} {view : Cycles.SizedTable logT O}
 
 /-- **A deferred port family**: its sent values, and the cell weight of the read behind each.
 
@@ -53,13 +54,18 @@ How to read it. `values` is what the prover sends, in field order. `weight index
 weight $\hat\omega(j, z)$ of the read whose claimed sum is the value at `index`. Weights past the
 last value are never used.
 
+`weight` is an input. No statement here ties it to the weight that Rust's segment and span pass
+applies (`evaluate_with_scratch`, from the family's geometry, segment widths and scales). That
+statement belongs with a model of the fused pass, beside `FamilyTerminal.lean`, and is not yet
+written.
+
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:39`
 (`DeferredPortFamily`) -/
-structure DeferredFamily (view : Cycles.TableView admitted O) where
+structure DeferredFamily (view : Cycles.SizedTable logT O) where
   /-- The sent values, in field order. -/
   values : List F128
-  /-- The cell weight of the read behind the value at each index. -/
-  weight : ℕ → Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) → F128
+  /-- The cell weight of the read behind the value at each index, an input of the model. -/
+  weight : ℕ → Fin (2 ^ logT) → Fin (256 * 2 ^ view.logCommittedSheets) → F128
 
 namespace DeferredFamily
 
@@ -89,7 +95,7 @@ end DeferredFamily
 tensor claims, and its deferred port families in registration order.
 
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:31` (`FamilyClaims`) -/
-structure RegisteredGroup (view : Cycles.TableView admitted O) where
+structure RegisteredGroup (view : Cycles.SizedTable logT O) where
   /-- The family's catalogue code. -/
   code : ℕ
   /-- The group's tensor claims, in registration order. -/
@@ -139,21 +145,19 @@ end KeccakRoutedGroups
 /-- **Each routed claim is a family claim**, when the family is built from registered groups that
 hold the Keccak group.
 
-Why each premise is there. `registered`: the Keccak link registered its group. `family`: the
-input's family claims are those of the groups, in Rust's order. -/
-theorem routedClaimsInFamily_of_registered {batch : Cycles.BatchShape admitted}
-    (input : Cycles.ConfiguredInput view batch) (routed : KeccakRoutedGroups view)
+Why each premise is there. `registered`: the Keccak link registered its group. `family_eq`: the
+cycle stage's family claims are those of the groups, in Rust's order. -/
+theorem routedClaimsInFamily_of_registered {n : ℕ} (family : Fin n → Cycles.TensorClaim view)
+    (routed : KeccakRoutedGroups view)
     (families : List (DeferredFamily view)) (groups : List (RegisteredGroup view))
     (registered : routed.registered families ∈ groups)
-    (familySize_eq :
-      (orderedFamilyClaims (groups.map RegisteredGroup.toFamilyGroup)).length =
-        Cycles.familySize batch)
-    (family : input.family = familyOfGroups (groups.map RegisteredGroup.toFamilyGroup)
+    (familySize_eq : (orderedFamilyClaims (groups.map RegisteredGroup.toFamilyGroup)).length = n)
+    (family_eq : family = familyOfGroups (groups.map RegisteredGroup.toFamilyGroup)
       familySize_eq) :
-    RoutedClaimsInFamily view batch input routed.toRouted := by
+    RoutedClaimsInFamily view family routed.toRouted := by
   intro claim listed
   obtain ⟨index, found⟩ := List.mem_iff_get.1 (mem_orderedFamilyClaims
     (List.mem_map_of_mem (f := RegisteredGroup.toFamilyGroup) registered) (claim := claim) listed)
-  exact ⟨Fin.cast familySize_eq index, by rw [family]; simpa [familyOfGroups] using found⟩
+  exact ⟨Fin.cast familySize_eq index, by rw [family_eq]; simpa [familyOfGroups] using found⟩
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

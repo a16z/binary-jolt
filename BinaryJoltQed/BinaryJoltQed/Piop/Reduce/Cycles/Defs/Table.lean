@@ -7,9 +7,11 @@ import ArkLib.Data.MvPolynomial.Multilinear
 # The committed table that the final cycle reduction reads
 
 The final cycle reduction reads the committed table through its oracle. On RV64I the table is the
-witness table `BitTable`, one row of 256 columns per cycle. Under mask 3 the table has
-$P_C = 2^{\log P_C}$ committed sheets of 256 columns, of which the first $P_T = 2^{\log P_T}$ hold
-the trace (`TableView`). Committed column $z$ = sheet $\cdot 256$ + column. The prover sends the
+witness table `BitTable`, one row of 256 columns per cycle. In general the table of a trace of
+$2^{\log T}$ cycles has $P_C = 2^{\log P_C}$ committed sheets of 256 columns, of which the first
+$P_T = 2^{\log P_T}$ hold the trace (`SizedTable`). It depends on the statement only through
+$\log T$, so committed programs and multi-sheet shapes have one too. Committed column $z$ =
+sheet $\cdot 256$ + column. The prover sends the
 values of the $256 P_T$ trace columns at the final point, and the native members read them.
 When $P_C > P_T$ the table *grows*: the family member then reads the growth sheets, which the
 verifier cannot evaluate from the trace columns.

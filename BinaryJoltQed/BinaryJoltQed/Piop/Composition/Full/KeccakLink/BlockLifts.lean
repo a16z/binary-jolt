@@ -1,11 +1,11 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleReads
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 
 /-!
 # The block lifts of the Keccak early link as Rust computes them
 
-`KeccakLinkInputs.blocks` took the committed blocks of the cycle segment, with their lifts, as an
-input. This file builds them from a Keccak corner's committed cells, as `tensor_claims` does.
+`KeccakLinkInputs.blocks` holds the committed blocks of the cycle segment, with their lifts.
+This file builds them from a Keccak corner's committed cells, as `tensor_claims` does.
 
 ## What Rust does
 

@@ -11,10 +11,10 @@ the constant. Rust's test keeps exactly the blocks on which the read has a nonze
 
 ## Rust's test and the cell test
 
-Rust tests a block's local column weights for zero. An earlier model tested the lifted cell
-weights. The two tests agree when the lift is injective (`cellWeights_eq_zero_iff`). The lift
-need not be injective: the record equality can vanish on a block's rectangle. The model now uses
-Rust's test, and `outputCheck_holds_iff` holds with it.
+Rust tests a block's local column weights for zero, and so does the model;
+`outputCheck_holds_iff` holds with this test. A test on the lifted cell weights agrees with it
+when the lift is injective (`cellWeights_eq_zero_iff`). The lift need not be injective: the
+record equality can vanish on a block's rectangle.
 
 ## Main statements
 

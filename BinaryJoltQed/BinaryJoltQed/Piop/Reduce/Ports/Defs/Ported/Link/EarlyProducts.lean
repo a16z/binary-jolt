@@ -261,8 +261,6 @@ def registeredDegrees (P : EarlyPartition O) (oneHotColumns : List (EarlyColumn 
 /-- **The sent early outputs are the record columns at `point`.** Here `sent` is the vector the
 prover sends for the partition, and `point` is the members' common record endpoint.
 
-The model assumes this: `GroupFlags` sends `honestOutputs`.
-
 What proves it. Rust binds the sent vector by tensor claims at the common endpoint
 (`finish_link`, `link_claims`). `Link/Opening.lean` models those claims. A flag is claimed as one
 cell of the flag segment. A cycle, mirrored or padding output, plus its read's public constant,
@@ -270,8 +268,8 @@ is claimed as a weighted sum of cycle block cells. An output whose read has no n
 weight opens nothing; Rust checks that it equals minus the constant.
 `EarlyPartition.sentOutputsAreColumns_of_checks` proves this statement from three premises: the
 checks Rust makes at once, the opening's soundness (`EarlyClaimsHold`), and
-`EarlyPartition.ColumnsAreReads`. The cycle reduction's input claims give the second
-(`earlyClaimsHold_of_inputClaimsHold`). `Link/BlockReads.lean` builds the reads from Rust's block
+`EarlyPartition.ColumnsAreReads`. The cycle reduction's family claims give the second
+(`earlyClaimsHold_of_familyClaimsHold`). `Link/BlockReads.lean` builds the reads from Rust's block
 weights. For a Keccak partition, `keccakEarlyPartition_columnsAreReads` proves `ColumnsAreReads`.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`),

@@ -42,8 +42,8 @@ cells, and the lift's correction. `BlockReads.lean` computes these as Rust does.
 * `keptBlocks`, `outputCheck`, `earlyLinkChecks`: the check Rust makes for each sent output.
 * `earlyLinkClaims`: the tensor claims that go to the opening.
 * `ConstantChecksPass`: the checks Rust makes at once.
-* `EarlyClaimsHold`: the opening's soundness. The cycle reduction's input claims give it
-  (`earlyClaimsHold_of_inputClaimsHold`).
+* `EarlyClaimsHold`: the opening's soundness. The cycle reduction's family claims give it
+  (`earlyClaimsHold_of_familyClaimsHold`).
 * `EarlyPartition.ColumnsAreReads`: the model's record columns are the reads of the cells.
 -/
 
@@ -210,7 +210,7 @@ cells.
 Which check this stands for. The claims join the tensor claims of the cycle reduction. That
 stage proves each about the committed table: the family clause of `Cycles.InputClaimsHold`,
 with `cells` as `view.cells data`. `PortClaimsHold` states the same clause for the port claims.
-`earlyClaimsHold_of_inputClaimsHold` proves this from that clause.
+`earlyClaimsHold_of_familyClaimsHold` proves this from that clause (`FamilyClaimsHold`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
 def EarlyClaimsHold {cycles columns : ℕ} (cells : Fin cycles → Fin columns → F128)

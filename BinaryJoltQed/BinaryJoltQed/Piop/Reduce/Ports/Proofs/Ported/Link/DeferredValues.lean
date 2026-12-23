@@ -63,7 +63,7 @@ namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 
 open Interactive Verifier Verifier.Transcript
 
-variable {admitted : Admitted} {O : OracleBundle} {view : Cycles.TableView admitted O}
+variable {logT : ℕ} {O : OracleBundle} {view : Cycles.SizedTable logT O}
 
 /-- **The groups in code order**, a stable sort, as `split_ordered` and `ordered` both sort them.
 
@@ -129,11 +129,9 @@ theorem orderedFamilyClaims_length (groups : List (RegisteredGroup view)) :
 
 How to read it. `familyOfGroups` indexes the family claims as the cycle stage does. Production
 multiplies its `i`-th drawn coefficient by the `i`-th entry of `splitOrderedValues`. -/
-theorem familyOfGroups_value {batch : Cycles.BatchShape admitted}
-    (groups : List (RegisteredGroup view))
-    (familySize_eq : (orderedFamilyClaims (groups.map RegisteredGroup.toFamilyGroup)).length =
-      Cycles.familySize batch)
-    (index : Fin (Cycles.familySize batch)) :
+theorem familyOfGroups_value {n : ℕ} (groups : List (RegisteredGroup view))
+    (familySize_eq : (orderedFamilyClaims (groups.map RegisteredGroup.toFamilyGroup)).length = n)
+    (index : Fin n) :
     (familyOfGroups _ familySize_eq index).value =
       (splitOrderedValues groups)[index.val]'(by
         rw [← orderedFamilyClaims_values, List.length_map, familySize_eq]

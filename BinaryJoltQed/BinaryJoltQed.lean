@@ -711,6 +711,11 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.ViewProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.BlockLifts
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CornerLink
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.HostInputs
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.StackedCells
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carry
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Certificate
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Ledger
@@ -1930,12 +1935,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AffineChunks
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AliasClasses
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AliasLaw
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BigintResidual
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockLifts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CarryClasses
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedLink
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CornerLink
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.DeferredFamily
@@ -1960,7 +1963,6 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RegisteredDegrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedFamily
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.StackedCells
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Terms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.TestedReaders
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers

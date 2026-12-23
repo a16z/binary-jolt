@@ -8,12 +8,18 @@ one group share their linear part. This file proves it when the plan's tests are
 (`PortedLayouts.supportEmpty`, `PortedLayouts.aliasIndex`), from the facts about each kind of
 read in `DigitClasses.lean` and `CarryClasses.lean`.
 
-Two premises remain.
+The statements here take two facts as parameters.
 
-* Rust's head tests read the head's carry paths, which this model does not compute. They stay
-  inputs, and `PortedLayouts.HeadClassesRight` states what they must satisfy.
+* The head tests. This file takes Rust's support and alias tests on a head read as the
+  parameters `headConstant` and `headClass`, and `PortedLayouts.HeadClassesRight` states what
+  they must satisfy. `HeadClasses.lean` computes Rust's two tests (`PortedLayouts.headConstant`,
+  `PortedLayouts.headClass`) and proves `HeadClassesRight` for them
+  (`PortedLayouts.headClassesRight`).
 * A carry read's addend must be a digit value. Every carry of the read plan has one
   (`FamilyReadPlan.addend_lt_of_mem_carries`).
+
+`TestedReaders.lean` puts these together and states the alias law of a read plan under Rust's
+tests with no premise (`PortedLayouts.aliasesShareLinearParts_tested`).
 
 ## Main statements
 

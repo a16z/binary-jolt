@@ -7,8 +7,9 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.WordProofs
 
 `KeccakEarlyLink` leaves its committed table, its outputs, its flag lift and its chunks free.
 This file builds the link Rust builds over a committed table view. The table, the chunks, the
-outputs and the flag lift are fixed here. The values the prover sends or the verifier draws stay
-inputs. So do the aux reads of the cycle certificate and the lifts of the cycle blocks.
+outputs and the flag lift are fixed here. The values the prover sends or the verifier draws, the
+aux reads of the cycle certificate and the lifts of the cycle blocks are fields of
+`KeccakLinkInputs`.
 
 ## What Rust does
 
@@ -24,15 +25,18 @@ inputs. So do the aux reads of the cycle certificate and the lifts of the cycle 
   lifts it with the endpoint's equality weight on each record's flag cell
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`).
 
-## What stays an input
+## Where the inputs are built
 
-* The aux reads (`KeccakCycleReads`). Rust computes them from the one-slot cycle factor and the
-  mirror certificate at the cycle point. The Lean model does not compute that certificate.
+* The aux reads (`KeccakLinkInputs.reads`). Rust computes them from the one-slot cycle factor and
+  the mirror certificate at the cycle point. `CycleReads.lean` computes them
+  (`keccakCycleReads`).
 * The block lifts (`KeccakLinkInputs.blocks`). Rust builds them from the record pieces of the
-  port geometry and adds a correction for public zero records. The Lean model does not build
-  those pieces.
-* The flag cells (`KeccakLinkInputs.flagCell`). `CommittedFlags.lean` builds them from the
-  committed cells of a Keccak corner.
+  port geometry, with a correction for public zero records that is empty for a Keccak
+  partition. The module
+  `Composition.Full.KeccakLink.BlockLifts` builds them from a Keccak corner's committed cells.
+* The flag cells (`KeccakLinkInputs.flagCell`). The module
+  `Composition.Full.KeccakLink.CommittedFlags` builds them from the committed cells of a Keccak
+  corner.
 
 ## Main definitions
 
@@ -170,7 +174,7 @@ structure KeccakLinkValues (recordBits : ℕ) where
   /-- The bound address that the prover sends after the draws. -/
   address : F128
 
-variable {admitted : Admitted} {O : OracleBundle}
+variable {logT : ℕ} {O : OracleBundle}
 
 /-- **What the Keccak early link takes besides the committed table view.**
 
@@ -180,21 +184,21 @@ pointer outputs. `blocks` are the committed blocks of the cycle segment with the
 `values` are the sent and drawn values.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
-structure KeccakLinkInputs (view : Cycles.TableView admitted O) (shape : KeccakEarlyShape) where
+structure KeccakLinkInputs (view : Cycles.SizedTable logT O) (shape : KeccakEarlyShape) where
   /-- The number of record bits of the partition. -/
   recordBits : ℕ
   /-- The committed cell of each record's flags, `none` for a record without cells. -/
-  flagCell : ℕ → Fin 2 → Option (Fin (2 ^ admitted.logT) × Fin (256 * 2 ^ view.logCommittedSheets))
+  flagCell : ℕ → Fin 2 → Option (Fin (2 ^ logT) × Fin (256 * 2 ^ view.logCommittedSheets))
   /-- The aux reads of the pointer outputs. -/
   reads : KeccakCycleReads shape
   /-- The committed blocks of the cycle segment, in block order. -/
-  blocks : List (RecordBlockPlace recordBits (2 ^ admitted.logT) (256 * 2 ^ view.logCommittedSheets))
+  blocks : List (RecordBlockPlace recordBits (2 ^ logT) (256 * 2 ^ view.logCommittedSheets))
   /-- The values the prover sends or the verifier draws. -/
   values : KeccakLinkValues recordBits
 
 namespace KeccakLinkInputs
 
-variable {view : Cycles.TableView admitted O} {shape : KeccakEarlyShape}
+variable {view : Cycles.SizedTable logT O} {shape : KeccakEarlyShape}
   (inputs : KeccakLinkInputs view shape)
 
 /-- **The Keccak early link over the committed table view.** The cells are the view's. The
@@ -204,7 +208,7 @@ cells.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:229` (`link_output_iter`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:242` (`cycle_segments`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:14` (`link_claims`) -/
-def link : KeccakEarlyLink O shape.wire (2 ^ admitted.logT) (256 * 2 ^ view.logCommittedSheets) where
+def link : KeccakEarlyLink O shape.wire (2 ^ logT) (256 * 2 ^ view.logCommittedSheets) where
   recordBits := inputs.recordBits
   linkPoint := inputs.values.linkPoint
   lane := inputs.values.lane
@@ -212,7 +216,7 @@ def link : KeccakEarlyLink O shape.wire (2 ^ admitted.logT) (256 * 2 ^ view.logC
   outputs := inputs.reads.output
   flagLift := recordFlagLift inputs.flagCell
   flagLift_combination := recordFlagLift_combination inputs.flagCell
-  chunks := keccakCycleChunkPlaces admitted.logT
+  chunks := keccakCycleChunkPlaces logT
   blocks := inputs.blocks
   weightInputs := inputs.values.weightInputs
   count := inputs.values.count
@@ -224,13 +228,13 @@ theorem link_cells (data : O.Data) : inputs.link.cells data = view.cells data :=
   rfl
 
 /-- **The link's chunks are the cycle pointer's.** -/
-theorem link_chunks : inputs.link.chunks = keccakCycleChunkPlaces admitted.logT :=
+theorem link_chunks : inputs.link.chunks = keccakCycleChunkPlaces logT :=
   rfl
 
 /-- **The link's chunks are disjoint.** This is `KeccakEarlyLink.chunksDisjoint` with its
 placement premise met by definition. -/
 theorem chunksDisjoint : ChunksDisjoint inputs.link.chunks :=
-  inputs.link.chunksDisjoint admitted.logT inputs.link_chunks
+  inputs.link.chunksDisjoint logT inputs.link_chunks
 
 /-- **The sent early outputs of the partition are its record columns.**
 
@@ -239,17 +243,17 @@ premise holds by definition.
 
 Why each premise is there. `member`: the partition is one of the routed partitions, with this
 endpoint and these outputs. `passed`: the checks Rust makes at once pass. `holds`: the cycle
-reduction's input claims are true of `data`. `inFamily`: each routed claim is a family claim.
+reduction's family claims are true of `data`. `inFamily`: each routed claim is a family claim.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
-theorem sentOutputsAreColumns {batch : Cycles.BatchShape admitted}
-    {input : Cycles.ConfiguredInput view batch} (draws : KeccakEarlyDraws shape) (data : O.Data)
+theorem sentOutputsAreColumns {n : ℕ} {family : Fin n → Cycles.TensorClaim view}
+    (draws : KeccakEarlyDraws shape) (data : O.Data)
     (point : Fin inputs.recordBits → F128) (sent : List F128) (routed : KeccakRoutedClaims view)
     (member : (⟨shape.wire, inputs.link, point, sent⟩ : KeccakEarlyEndpoint view) ∈
       routed.partitions)
     (passed : ConstantChecksPass (inputs.link.reads point) sent)
-    (holds : Cycles.InputClaimsHold view batch input data)
-    (inFamily : RoutedClaimsInFamily view batch input routed) :
+    (holds : FamilyClaimsHold view family data)
+    (inFamily : RoutedClaimsInFamily view family routed) :
     (keccakEarlyPartition shape draws inputs.link).SentOutputsAreColumns data point sent :=
   keccakEarlyPartition_sentOutputsAreColumns shape draws inputs.link data point sent routed member
     passed holds inFamily (inputs.link_cells data)

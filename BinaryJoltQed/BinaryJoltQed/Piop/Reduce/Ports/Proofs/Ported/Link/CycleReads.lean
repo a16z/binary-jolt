@@ -6,7 +6,7 @@ import BinaryJoltQed.Spec.Full.Defs.Placement.RecordCells
 /-!
 # The aux reads of the Keccak early link as Rust computes them
 
-`KeccakLinkInputs` took the aux reads of the cycle, mirrored and padding outputs as inputs. This
+`KeccakLinkInputs.reads` holds the aux reads of the cycle, mirrored and padding outputs. This
 file computes them from the trace height, the cycle point $r_3$ and the padding coefficients.
 
 ## What Rust does

@@ -17,11 +17,12 @@ the draw is $(m + 1)/|F|$, with $m$ the number of record bits.
 ## Where Rust draws the pair
 
 Rust does not draw the pair alone. The record point is `r_link`, drawn by the router's flag
-link before the Keccak link starts. The prefix coefficient is the third entry of the Keccak
-link's parameter block. That block also holds the two weight coefficients and the mirror
-coefficients. So `groupFlags_checked` models the two draws as one. The split form,
-which charges $m/|F|$ at the record point and $1/|F|$ at the block, is
-`groupFlagsPoint_checked` with `groupFlagsBlock_checked`.
+link before the Keccak link starts. The Keccak link's parameter block is $\rho_0$, $\rho_1$, the
+prefix coefficient, then for each cycle chunk its mirror coefficient, when the chunk needs one,
+and its padding coefficient. So the prefix coefficient is its third entry.
+`groupFlags_checked` models the two draws as one. The split form, which charges $m/|F|$ at the
+record point and $1/|F|$ at the block, is `groupFlagsPoint_checked` with
+`groupFlagsBlock_checked`.
 
 ## Main statements
 
@@ -229,9 +230,11 @@ Why each premise is there:
 * `price`: the error at the draw covers a zero prefix coefficient.
 * `branches`: the continuation tests the claim that the sum is zero, as in `groupFlags_checked`.
 
-In Rust the block is `[ρ_0, ρ_1, prefix, mirror coefficients…]`, so `i` is `2`.
+In Rust the block is $\rho_0$, $\rho_1$, the prefix, then each cycle chunk's mirror coefficient,
+when the chunk needs one, and its padding coefficient. So `i` is `2`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
 theorem groupFlagsBlock_checked (records : List KeccakPortRecord) (m : ℕ) (r : Fin m → F128)
     {n : ℕ} (i : Fin n)
     {k : (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}

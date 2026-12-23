@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedCells
 
 /-!
@@ -10,10 +10,12 @@ binary component, `Binary.committedCell`.
 
 ## What Rust does
 
-The committed table puts column `c` of sheet `q` at flat column `256 · q + c`
-(`crates/binary-jolt-verifier/src/verifier/commitments.rs:22`, `commitment_geometry`). A stacked
-row `r` is cycle `r mod 2^{log T}` of sheet `r / 2^{log T}`. `stackedCellPlace` follows both
-rules, and `Binary.committedBit` reads flat column `z` as column `z mod 256` of sheet `z / 256`.
+The committed table puts column `c` of sheet `q` at flat column `256 · q + c`: the family
+terminal reads sheet `q`'s columns from flat column `q · SHEET_COLUMNS`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:864`,
+`add_columns`). A stacked row `r` is cycle `r mod 2^{log T}` of sheet `r / 2^{log T}`.
+`stackedCellPlace` follows both rules, and `Binary.committedBit` reads flat column `z` as
+column `z mod 256` of sheet `z / 256`.
 
 ## What stays a premise
 
@@ -42,7 +44,8 @@ variable (s : Shape)
 /-- **At a stacked cell, the committed table holds the cell's bit of the sheets**, read as 0 or
 1. A cell outside the sheets reads as zero on both sides.
 
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:864`
+(`add_columns`) -/
 theorem cellValue_committedCell_stackedCellPlace (data : (committedBundle s).Data)
     (cell : Option (ℕ × ℕ)) :
     cellValue (Binary.committedCell s data)

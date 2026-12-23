@@ -1,13 +1,14 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.DeferredValues
 
 /-!
-# The deferred families' terminal as production evaluates it
+# The sum that Rust's evaluation of the deferred families must give
 
 At the end of the cycle reduction the family member's terminal is
 $\sum_i \gamma_i \sum_y \hat\omega_i(r_6, y)\, C_y$ over the trace columns (`Cycles.familyTerm`).
 Production splits it: the regular claims' part, then one part per deferred family, which
 `evaluate_deferred_ports` computes from the family's coefficients and the opened columns. This
-file states that one part, and proves it is the model's terminal over the family's claims.
+file states the sum that one part must equal, and proves that sum is the model's terminal over
+the family's claims.
 
 ## What Rust does
 
@@ -30,13 +31,14 @@ rejections (a rectangle past the committed rows, a read with a missing part) are
 ## Main definitions
 
 * `claimTerm`, `listTerm`: one claim's terminal read, and the coefficient sum over a list.
-* `DeferredFamily.terminalSum`: what the evaluation of one family sums.
+* `DeferredFamily.terminalSum`: the sum that Rust's evaluation of one family must give.
 * `DeferredFamily.terminal`: that sum, or a rejection when the coefficient count is wrong.
 
 ## Main statements
 
 * `familyTerm_eq_listTerm`: the member's terminal is `listTerm` over its claims in order.
-* `DeferredFamily.terminal_eq`: one family's evaluation is the model's terminal over its claims.
+* `DeferredFamily.terminal_eq`: `terminal` is the model's terminal over the family's claims, or a
+  rejection at the same coefficient count.
 * `listTerm_registeredGroup`: one group's part is its claims' part plus its families' parts.
 -/
 
@@ -47,11 +49,11 @@ namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 open Interactive Verifier Verifier.Transcript
 open BinaryJoltQed.Protocol (EvalContext)
 
-variable {admitted : Admitted} {O : OracleBundle} {view : Cycles.TableView admitted O}
+variable {logT : ℕ} {O : OracleBundle} {view : Cycles.SizedTable logT O}
 
 /-- **One claim's terminal read**: $\sum_y \hat\omega(r_6, y)\, C_y$ over the trace columns, with
 the weight's multilinear extension in the cycle variables at $r_6$. -/
-def claimTerm (claim : Cycles.TensorClaim view) (r : Fin admitted.logT → F128)
+def claimTerm (claim : Cycles.TensorClaim view) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) : F128 :=
   ∑ y : Fin view.traceColumns,
     EvalContext.mleAt r (fun j => claim.weight j (view.traceColumn y)) * C y
@@ -59,12 +61,12 @@ def claimTerm (claim : Cycles.TensorClaim view) (r : Fin admitted.logT → F128)
 /-- **The coefficient sum over a list of claims**: $\sum_i \gamma_i$ times claim $i$'s terminal
 read. Entries past the shorter list are dropped. -/
 def listTerm (claims : List (Cycles.TensorClaim view)) (γ : List F128)
-    (r : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) : F128 :=
+    (r : Fin logT → F128) (C : Fin view.traceColumns → F128) : F128 :=
   (List.zipWith (fun claim coefficient => coefficient * claimTerm claim r C) claims γ).sum
 
 /-- **The member's terminal is the coefficient sum over its claims in order.** -/
 theorem familyTerm_eq_listTerm {count : ℕ} (claims : Fin count → Cycles.TensorClaim view)
-    (γ : Fin count → F128) (r : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
+    (γ : Fin count → F128) (r : Fin logT → F128) (C : Fin view.traceColumns → F128) :
     Cycles.familyTerm view claims γ r C = listTerm (List.ofFn claims) (List.ofFn γ) r C := by
   have zipped : List.zipWith (fun claim coefficient => coefficient * claimTerm claim r C)
       (List.ofFn claims) (List.ofFn γ) = List.ofFn fun i => γ i * claimTerm (claims i) r C :=
@@ -74,7 +76,7 @@ theorem familyTerm_eq_listTerm {count : ℕ} (claims : Fin count → Cycles.Tens
 
 /-- **The coefficient sum splits over appended lists** whose first parts have equal lengths. -/
 theorem listTerm_append {first second : List (Cycles.TensorClaim view)} {γ δ : List F128}
-    (length_eq : first.length = γ.length) (r : Fin admitted.logT → F128)
+    (length_eq : first.length = γ.length) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) :
     listTerm (first ++ second) (γ ++ δ) r C = listTerm first γ r C + listTerm second δ r C := by
   rw [listTerm, List.zipWith_append length_eq, List.sum_append]
@@ -84,36 +86,38 @@ namespace DeferredFamily
 
 variable (family : DeferredFamily view)
 
-/-- **What production sums for one deferred family**: $\sum_i \gamma_i$ times the terminal read of
-the read behind value $i$.
+/-- **The sum that Rust's evaluation of one deferred family must give**: $\sum_i \gamma_i$ times
+the terminal read of the read behind value $i$.
 
 How to read it. `γ` is the family's slice of the deferred coefficients. The values enter only
 through their number. -/
-def terminalSum (γ : List F128) (r : Fin admitted.logT → F128)
+def terminalSum (γ : List F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) : F128 :=
   (List.zipWith (fun index coefficient => coefficient * ∑ y : Fin view.traceColumns,
       EvalContext.mleAt r (fun j => family.weight index j (view.traceColumn y)) * C y)
     (List.range family.values.length) γ).sum
 
-/-- **Production's evaluation of one deferred family**: `terminalSum`, or `none` (a rejection)
-when the coefficients are not one per value.
+/-- **The result that Rust's evaluation of one deferred family must give**: `terminalSum`, or
+`none` (a rejection) when the coefficients are not one per value. Rust's fused pass is not
+modelled, so its agreement with this result is not proved here.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:496`
 (`evaluate_with_scratch`) -/
-def terminal (γ : List F128) (r : Fin admitted.logT → F128)
+def terminal (γ : List F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) : Option F128 :=
   if γ.length = family.values.length then some (family.terminalSum γ r C) else none
 
 /-- **The sum is the model's terminal over the family's claims.** -/
-theorem terminalSum_eq (γ : List F128) (r : Fin admitted.logT → F128)
+theorem terminalSum_eq (γ : List F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) :
     family.terminalSum γ r C = listTerm family.claims γ r C := by
   refine congrArg List.sum (List.ext_getElem (by simp) fun index _ _ => ?_)
   simp [claims, claimTerm]
 
-/-- **One family's evaluation is the model's terminal over its claims**, and it rejects exactly
-when the coefficient count is not the number of values. -/
-theorem terminal_eq (γ : List F128) (r : Fin admitted.logT → F128)
+/-- **`terminal` is the model's terminal over the family's claims**, and it rejects exactly when
+the coefficient count is not the number of values. This is `terminalSum_eq` under the count
+test. -/
+theorem terminal_eq (γ : List F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) :
     family.terminal γ r C =
       if γ.length = family.values.length then some (listTerm family.claims γ r C) else none := by
@@ -127,7 +131,7 @@ Why the premise is there. `lengths` says each family gets one coefficient per va
 production rejects. -/
 theorem listTerm_families (families : List (DeferredFamily view)) (γs : List (List F128))
     (lengths : List.Forall₂ (fun family γ => γ.length = family.values.length) families γs)
-    (r : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
+    (r : Fin logT → F128) (C : Fin view.traceColumns → F128) :
     listTerm (families.flatMap DeferredFamily.claims) γs.flatten r C =
       (List.zipWith (fun family γ => family.terminalSum γ r C) families γs).sum := by
   induction lengths with
@@ -147,7 +151,7 @@ each family's part in `evaluate_deferred_ports`.
 theorem listTerm_registeredGroup (group : RegisteredGroup view) (γ : List F128)
     (γs : List (List F128)) (length_eq : group.claims.length = γ.length)
     (lengths : List.Forall₂ (fun family γ => γ.length = family.values.length) group.families γs)
-    (r : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
+    (r : Fin logT → F128) (C : Fin view.traceColumns → F128) :
     listTerm (group.toFamilyGroup.claims ++ group.toFamilyGroup.deferred) (γ ++ γs.flatten) r C =
       listTerm group.claims γ r C +
         (List.zipWith (fun family γ => family.terminalSum γ r C) group.families γs).sum := by
