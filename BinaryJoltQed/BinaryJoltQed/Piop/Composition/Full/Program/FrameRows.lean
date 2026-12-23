@@ -111,8 +111,10 @@ theorem ReadRowsLower.withRamColumns
       rows.encoded.window⟩,
     ⟨rows.range.aligned, rows.range.fits⟩⟩
 
-/-- **The text extent reads only the valid column.** If the valid rows of `pub` are the rows
-below `extent`, so are those of the same rows with any RAM columns and PCs.
+/-- **The text extent reads only the valid column.** `TextRows extent pub` says three things:
+row 0 is valid, the row just below `extent` is valid, and no valid row lies at or past `extent`.
+Rows in between may be holes. The same three facts hold for the same rows with any RAM columns
+and PCs.
 `crates/binary-jolt-arith/src/bytecode/table.rs:96` (`Bytecode::check_aperture`) -/
 theorem TextRows.withRamColumns {extent : ℕ} (text : TextRows extent pub)
     (initialRam : Fin (2 ^ c) → BitVec 64) (ioMask : Fin (2 ^ c) → Bool)

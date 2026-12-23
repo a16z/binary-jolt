@@ -101,8 +101,10 @@ variable {Z : Type} {Out : OracleBundle} {q : OracleProtocolSpec} [Choreo.HasUni
 batch runs on the committed image face. Its output, as a hand-off, is the consumer's input.
 
 How to read the Lean: `consumer` is any reduction that reads a hand-off, with protocol `q`, output
-statement `Z` and output oracles `Out`. In the committed program it is `memory.value` and the
-stages after it.
+statement `Z` and output oracles `Out`. In the committed program it is everything after the
+image batch: the advice reduction when the run has advice, the continuation requests, then
+`memory.value` and the stages after it. Continuations are out of scope here.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`),
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
 def imageBatchThen
     (consumer : Choreo.OracleScript (ImageHandoff key logKRam fits)

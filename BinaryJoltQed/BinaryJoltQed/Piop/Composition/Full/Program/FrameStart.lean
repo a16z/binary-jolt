@@ -73,7 +73,10 @@ private theorem frameWindow :
 
 /-- **The initial Sail memory holds the frame's RAM image.** At every address, the byte that
 the initial memory stores is the byte of the RAM image, and both are absent outside the window.
-`crates/binary-jolt-verifier/src/statement.rs:867` (`CheckedInputs::entry_pc`) -/
+Both sides are Lean definitions, `Frame.initialMemory` and `Frame.ramImage`. Each reads the
+initial RAM words that the value stage evaluates.
+`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285`
+(`RamValEvaluation::with_advice_eval`) -/
 theorem _root_.BinaryJoltQed.Spec.Full.Epoch1.Frame.initialMemory_get? (address : ℕ) :
     (frame.initialMemory memory).get? address = frame.ramImage memory address := by
   rw [Std.ExtHashMap.get?_eq_getElem?]
@@ -231,7 +234,7 @@ Why each premise is there:
 * `rows`: each listed instruction has a valid row and its bytes in the image.
 * `base`: protection is computed from the frame's PC base, so the rows must use it too.
 * `text`: protection covers only rows below the extent.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:165` (`RamProtection::draw`),
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:185` (`RamProtection::draw`),
 `crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`) -/
 theorem startAndCodeOfFrame {a : ℕ} {P : PublicRows a frame.logKBytecode} {src : Program}
     (rows : ReadRowsLower Full.rv64im cfg frame.lowestAddress P (frame.ramImage memory) src)

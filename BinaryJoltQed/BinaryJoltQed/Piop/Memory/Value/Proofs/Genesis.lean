@@ -44,7 +44,7 @@ open Integer.Bridge (bitVertex cubeSum_eq_sum)
   $\mathrm{start} + 4r + \lfloor \ell/64 \rfloor$.
 * `support`: every set bit of the RAM lies in a word of the image.
 
-`crates/binary-jolt-verifier/src/claims/image_init.rs:99`, `output_expression` -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs:101`, `output_expression` -/
 structure ImageEncodes {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape)
     (data : O.Data) (image : ℕ → BitVec 64) : Prop where
   /-- Each lane is the matching bit of the image RAM. -/

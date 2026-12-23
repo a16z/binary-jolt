@@ -581,6 +581,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
+import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedImage
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedOracle
@@ -607,6 +608,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
 import BinaryJoltQed.Piop.Composition.Full.Program.Relation
 import BinaryJoltQed.Piop.Composition.Full.Program.RowSourceReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
+import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun

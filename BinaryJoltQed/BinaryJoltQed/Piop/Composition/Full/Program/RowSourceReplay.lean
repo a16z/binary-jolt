@@ -40,17 +40,23 @@ the base's facts. `ReadRowsLower.validInstance` gives `ValidInstance` from `Read
 frame's layout facts, for a base program.
 
 `BaseReplayFromReadRows` is the replay over read rows for a committed key. It stays a statement,
-for four reasons.
+because `Accepts` is abstract. With `Accepts` true and any run, the statement can fail. It must be
+restated with the committed verifier's identities on the sheets, and with `run` the run that the
+sheets extract.
 
-* `Accepts` is abstract. With `Accepts` true and any run, the statement can fail. It must be
-  restated with the committed verifier's identities on the sheets, and with `run` the run that
-  the sheets extract.
-* `replayOfRows` replays a base program (`Rv64i.Program`). A committed source lists `fullSet`
-  instructions, whose extension rows no base instruction lowers to.
-* `EncodesSource.readRowsLower` gives bytecode rows with no RAM columns (`PublicRows 0 _`).
-  The replay reads rows at the selected widths, with the frame's RAM columns and PCs. Moving
-  `ReadRowsLower` to such rows needs a lemma that its facts read only the bytecode columns.
-* The start facts come from `startAndCodeOfBase`, on a checked base. A frame needs its own form.
+The other three obstacles have lemmas now.
+
+* Base rows: `replayOfRows` replays a base program. The base part of a committed source drops its
+  extension instructions, so it lists nothing at their PCs. `ReadRowsLower.toBaseProgram`
+  (`BaseSource.lean`) covers a source with only base instructions.
+* Rows at the selected widths: `frameRows` and `ReadRowsLower.withRamColumns` (`FrameRows.lean`)
+  add the frame's RAM columns and PCs. `selectedFrameRows` (`SelectedRows.lean`) moves them to
+  the selected widths.
+* Start facts: `startAndCodeOfFrame` (`FrameStart.lean`) gives them from a frame, and
+  `selectedFrameRows_start` at the selected widths.
+
+`replayOfBaseSource` (`BaseReplay.lean`) joins the three. It replays a base-only committed source
+from the sheet identities `CommittedIdentities`.
 
 `familyReplayedOnAccept_of_readRows` proves that this replay gives the base family's premise for a
 committed key.

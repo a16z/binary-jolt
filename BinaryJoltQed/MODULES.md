@@ -581,6 +581,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
 | [`Piop/Composition/Full/Interface/WireChain.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WireChain.lean) | The scheduled wire as a chain of fixed segments | hand-written |
 | [`Piop/Composition/Full/Interface/WirePricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WirePricing.lean) | The scheduled wire is priced by its segments' rows | hand-written |
+| [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
 | [`Piop/Composition/Full/Program/CommittedImage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedImage.lean) | What a committed image gives the memory checks | hand-written |
 | [`Piop/Composition/Full/Program/CommittedOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedOracle.lean) | The committed oracle of the full relation | hand-written |
@@ -607,6 +608,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Relation.lean) | The halting relation at the committed oracle | hand-written |
 | [`Piop/Composition/Full/Program/RowSourceReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/RowSourceReplay.lean) | The base family's replay from the rows that the bytecode batch reads | hand-written |
 | [`Piop/Composition/Full/Program/ScheduledSources.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ScheduledSources.lean) | The source premises at the scheduled verifier's acceptance | hand-written |
+| [`Piop/Composition/Full/Program/SelectedRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SelectedRows.lean) | A committed frame's rows and window at the selected widths | hand-written |
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |

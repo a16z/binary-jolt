@@ -35,7 +35,9 @@ these projections of `tr`, at $a$ = `logKRam` of the frame's widths.
   `router_slots.x` (`Stage.routerSlots`). `from_upstream` rejects otherwise. The projection must
   carry this equality.
 * `scalar`: `ram_initial_image`, the first value that `memory.image` (`Stage.memoryImage`) reads
-  from its stream. It is read after that batch's challenges.
+  from its stream. The batch draws no challenge before it: its challenge type is
+  `NoChallenges`. The batch then draws its coefficient, runs its rounds, and reads its columns
+  and column point, in that order.
 * `output`: the output of the `memory.image` reduction on `(readPoint, scalar)`.
 * `valuePoint`: the final point of `memory.read` again. `memory.value` (`Stage.memoryValue`)
   asks for the image claim there.

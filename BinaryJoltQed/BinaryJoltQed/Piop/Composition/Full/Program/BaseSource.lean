@@ -6,9 +6,13 @@ import BinaryJoltQed.InstructionSet.Full.BaseRun
 
 The epoch-1 replay `Constraints.Run.Epoch1.replayOfRows` replays a base program
 (`Rv64i.Program`). A committed source lists instructions of `fullSet`, the union of the base set
-and the extensions. No base instruction lowers to an extension row. So the replay's premise
-"each valid row has a listed instruction" fails for the base part of a source with extension
-rows.
+and the extensions. The base part `baseProgram` drops each extension instruction. So at the PC of
+an extension instruction, the base part lists nothing, though the row there is valid. The
+replay's premise "each valid row has a listed instruction" then fails for the base part.
+
+The rows alone do not separate the two sets. An admitted MUL and an admitted CLMUL with
+`rd = x0` and the same sources both lower to the same NOOP row. Only the source, and the
+program digest, record which instruction it was.
 
 This module names the premise under which the base replay applies: every listed instruction is a
 base instruction (`BaseInstructionsOnly`). Under it the source's rows are the lowered rows of its
