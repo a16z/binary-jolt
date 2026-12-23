@@ -292,6 +292,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Tick.lean`](BinaryJoltQed/Piop/Chains/Defs/Tick.lean) | One shared tick of two layer sum-checks | hand-written |
 | [`Piop/Chains/Example.lean`](BinaryJoltQed/Piop/Chains/Example.lean) | Example: a product layer | hand-written |
+| [`Piop/Chains/Indexed.lean`](BinaryJoltQed/Piop/Chains/Indexed.lean) | Steps on statements tagged with a layer index | hand-written |
 | [`Piop/Chains/Proofs.lean`](BinaryJoltQed/Piop/Chains/Proofs.lean) | Security of end-aligned chains | hand-written |
 | [`Piop/Chains/Proofs/Algebra.lean`](BinaryJoltQed/Piop/Chains/Proofs/Algebra.lean) | The batched summand of a shared tick | hand-written |
 | [`Piop/Chains/Proofs/Composition.lean`](BinaryJoltQed/Piop/Chains/Proofs/Composition.lean) | Composition of steps on pairs of statements | hand-written |
@@ -1140,6 +1141,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/EndpointStatements.lean`](BinaryJoltQed/Piop/Integer/EndpointStatements.lean) | The claims registered after the outer Sum-check | hand-written |
 | [`Piop/Integer/ExecutionStatements.lean`](BinaryJoltQed/Piop/Integer/ExecutionStatements.lean) | Refinement from the executable proof | hand-written |
 | [`Piop/Integer/Exponent/Chains/Stream.lean`](BinaryJoltQed/Piop/Integer/Exponent/Chains/Stream.lean) | The BitZ layers as a stream of the chain combinator | hand-written |
+| [`Piop/Integer/Exponent/Chains/Tagged.lean`](BinaryJoltQed/Piop/Integer/Exponent/Chains/Tagged.lean) | The BitZ stream on a larger oracle bundle | hand-written |
 | [`Piop/Integer/Exponent/Defs/Advice.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Advice.lean) | Advice reads on the configured table | hand-written |
 | [`Piop/Integer/Exponent/Defs/Claims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Claims.lean) | Binding the leaf claims to the configured and auxiliary tables | hand-written |
 | [`Piop/Integer/Exponent/Defs/Forest.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Forest.lean) | The batched product forest of the exponent argument | hand-written |
@@ -1170,6 +1172,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Layer/Member.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Member.lean) | One BitZ layer inside a shared tick | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Parity.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Parity.lean) | Testing parity with the last layer's draws | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Rounds.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Rounds.lean) | Reading the polynomial and the challenges of a layer from its Sum-check | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Layer/Weight.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Weight.lean) | The equality weight of a BitZ layer is Rust's `eq` | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Leaf/Batch.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Leaf/Batch.lean) | A linear combination of all the bit equations | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Leaf/Equations.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Leaf/Equations.lean) | The discrepancy of the batched leaf check | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Leaf/Security.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Leaf/Security.lean) | Soundness and completeness of the leaf opening and source split | hand-written |

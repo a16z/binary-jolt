@@ -282,6 +282,7 @@ import BinaryJoltQed.Piop.Chains.Defs.Layer
 import BinaryJoltQed.Piop.Chains.Defs.Tick
 import BinaryJoltQed.Piop.Chains.Defs
 import BinaryJoltQed.Piop.Chains.Example
+import BinaryJoltQed.Piop.Chains.Indexed
 import BinaryJoltQed.Piop.Chains.Proofs.Algebra
 import BinaryJoltQed.Piop.Chains.Proofs.Composition
 import BinaryJoltQed.Piop.Chains.Proofs.Tick
@@ -1130,6 +1131,7 @@ import BinaryJoltQed.Piop.Integer.Defs.Version
 import BinaryJoltQed.Piop.Integer.EndpointStatements
 import BinaryJoltQed.Piop.Integer.ExecutionStatements
 import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Tagged
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Advice
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Claims
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Forest
@@ -1160,6 +1162,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Loop
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Member
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Parity
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Rounds
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Weight
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Leaf.Batch
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Leaf.Equations
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Leaf.Security
