@@ -195,12 +195,10 @@ private def fenceBytes (addr : ℕ) : Option (BitVec 8) :=
   else none
 
 -- keep: (c) FENCE and LUI x0, 0 lower to the same row. Only FENCE matches these bytes.
-set_option maxHeartbeats 4000000 in
 example : check .rv64i fence [(0x80000000, .fence)] fenceBytes = true ∧
     check .rv64i fence [(0x80000000, .lui 0 0)] fenceBytes = false := by decide +kernel
 
 -- keep: (e) A missing instruction, repeated PC or zero image word violates preprocessing.
-set_option maxHeartbeats 4000000 in
 example : checkTable .rv64i fence [] = false ∧
     checkTable .rv64i fence [(0x80000000, .fence), (0x80000000, .fence)] = false ∧
     checkTable .rv64i { fence with image := #[(0, 0)] } [(0x80000000, .fence)] = false := by

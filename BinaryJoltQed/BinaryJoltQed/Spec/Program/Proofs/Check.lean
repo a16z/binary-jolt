@@ -266,7 +266,6 @@ def setDigest (s : ConfiguredStatement cfg) (digest : Vector UInt8 32) :=
 private def setBaseDigest (base : BaseAdmitted cfg) (digest : Vector UInt8 32) :=
   { base with statement := setDigest base.statement digest }
 
-set_option maxHeartbeats 1200000 in
 private theorem recheckBase {s : ConfiguredStatement cfg} {t ram : ℕ} {pc : UInt64}
     {base : BaseAdmitted cfg} (ok : admitBase s t ram pc = .ok base) (digest : Vector UInt8 32) :
     admitBase (setDigest s digest) t ram pc = .ok (setBaseDigest base digest) := by
@@ -359,7 +358,6 @@ theorem ofEpochOneCheck_statement (a : Admission shape) (h : passesEpochOne a te
 
 open private fence fenceBytes from BinaryJoltQed.Spec.Program.Check
 
-set_option maxHeartbeats 4000000 in
 private def maskThreeFence (digest : Vector UInt8 32) : ConfiguredProgram .rv64imZicclsm :=
   program (r := fence) (text := [(0x80000000, .fence)]) digest (by decide +kernel)
 

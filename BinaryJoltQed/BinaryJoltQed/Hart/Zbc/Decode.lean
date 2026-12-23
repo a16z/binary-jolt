@@ -69,7 +69,6 @@ private theorem reg_pure (r : Reg) : encdec_reg_backwards r = pure (.Regidx r) :
     Functions.regidx_bit_width, BitVec.extractLsb]
 
 set_option maxRecDepth 32768 in
-set_option maxHeartbeats 4000000 in
 private theorem decode_fields (s : SailState) (bits : BitVec 32)
     (op : Sail.BitVec.extractLsb bits 6 0 = 51#7)
     (f7 : Sail.BitVec.extractLsb bits 31 25 = 5#7) :
@@ -159,7 +158,6 @@ private theorem miss_pure {α : Type} {a v : α} (ne : a ≠ v) :
   simp [pure, EStateM.pure, ne]
 
 set_option maxRecDepth 32768 in
-set_option maxHeartbeats 3000000 in
 private theorem other_fields (bits : BitVec 32) (i : Instr)
     (other : ¬ ((RType.ofWord bits).opcode = opcode ∧ (RType.ofWord bits).funct7 = funct7)) :
     ∀ s t, ext_decode bits s ≠ .ok i.toAst t := by

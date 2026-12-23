@@ -152,8 +152,6 @@ private theorem frontierWord_mem {line word : String} {start pos : String.Pos.Ra
         rw [ite_eq_right other]
         exact ih found acc
 
--- Check all 30 frontier witnesses, including string decoding and the auxiliary prices.
-set_option maxHeartbeats 8000000 in
 /-- Each possible shared bit exponent has an affordable chain on the published frontier. -/
 theorem affordableChain {n : ℕ} (small : 7 ≤ n) (large : n ≤ 36) :
     ∃ chain ∈ levelChains n, affordable chain = true := by
