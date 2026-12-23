@@ -71,8 +71,6 @@ private theorem finish : MemoryCarry.Finish p y d True := by
   exact Checked.weaken (BytecodeFinish.checked_bytecode_finish p.source y m p.absent d)
     (fun root => ⟨root, trivial⟩) (fun _ _ h => h)
 
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxHeartbeats 800000 in
 private theorem of_returns (empty : occupiedFamilies (portGeometry f) = [])
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (bases : ∀ x, BasePoint f ((Original.placement f a ht hr hw).bit d) x) :
@@ -86,7 +84,10 @@ private theorem of_returns (empty : occupiedFamilies (portGeometry f) = [])
   unfold MemoryCarry.AtReturns
   intro g rp src hooks reads target v trRead trValue rd r values m
     _readOk _stable _point _valueOk _record _same before kept _
-  exact ⟨trivial, live_post_of_returns p y d trRead trValue route valid bases before kept⟩
+  have post := live_post_of_returns p y d trRead trValue route valid bases
+  dsimp only [Original.source_native] at post
+  dsimp only [g, rp, src, hooks, reads, target, v, rd, r, values, m] at before kept ⊢
+  exact ⟨trivial, post before kept⟩
 
 /-- The actual read, value, bytecode and opening tail protects the configured
 read input and the cycle claims together. No crossing keys or lane identities

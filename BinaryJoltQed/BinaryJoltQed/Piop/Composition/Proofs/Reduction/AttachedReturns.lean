@@ -93,8 +93,9 @@ variable (base : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (x : Point f .store) (msg : Message .store) (sent : ValueFields F128)
     (ok : decode .store msg = some sent)
 
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxRecDepth 8192 in
+-- TODO(budget): normalising the bundle, frame and program forms of the instances and the goal
+-- with `dsimp`, and generalising the selected plan, leave the `ram_and_ports` step at 136k: the
+-- instance and the goal still differ in the implicit cycle batch types.
 set_option maxHeartbeats 1200000 in
 /-- Use the passing cycle evaluation of this very slot statement. The retained
 packet supplies its own address and port output. No later transcript is fixed
@@ -165,8 +166,6 @@ private theorem outer_keeps {o : Router.Cycles.ConfiguredOracles a}
     (routedPart (bundle := o.bundle) (outerWitness (oracles := o) placed plan.program)) data t
 
 -- Keep the cycle proof independent of the evaluation that produced the slot.
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxHeartbeats 1200000 in
 private theorem cycle_returns
     (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
     (v : Result (Original.placement f a ht hr hw))
@@ -195,12 +194,16 @@ private theorem cycle_returns
   refine ⟨Native.bound_split plan shape present pack v size, ?_⟩
   intro t run y passed
   have wire := cycle_wire plan.source stmt d t passed
-  exact ⟨cycle_data plan.source stmt d t, wire.1, wire.2,
-    cycle_coverage plan.source stmt d t passed rfl, plan.host.crossingPrefix_ram y.after,
-    later t passed⟩
+  have data := cycle_data plan.source stmt d t
+  have coverage := cycle_coverage plan.source stmt d t passed rfl
+  have prefixRam := plan.host.crossingPrefix_ram y.after
+  have returns := later t passed
+  dsimp only [y, run, stmt] at data wire coverage prefixRam returns ⊢
+  exact ⟨data, wire.1, wire.2, coverage, prefixRam, returns⟩
 
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxRecDepth 8192 in
+-- TODO(budget): normalising `stmt` and the bundle and frame forms with `dsimp`, and splitting
+-- the final conjunction, leave five of its six conjuncts between 67k and 405k: `full` and the
+-- goal differ in the implicit cycle batch types.
 set_option maxHeartbeats 1200000 in
 /-- Specialize to the selected store alone or after the earlier load. The
 virtual return is the one retained by the grouped draw. Its count determines

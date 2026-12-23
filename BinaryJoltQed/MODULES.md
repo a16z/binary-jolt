@@ -628,6 +628,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/OpeningRows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OpeningRows.lean) | Prices of the original column opening | hand-written |
 | [`Piop/Composition/Proofs/Reduction/Original.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/Original.lean) | The original epoch-1 commitment | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OriginalFinishChecked.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OriginalFinishChecked.lean) | Closing the reduction on the original sheets | hand-written |
+| [`Piop/Composition/Proofs/Reduction/OriginalForms.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OriginalForms.lean) | One form for the original oracle terms | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OuterCycles.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterCycles.lean) | The first failing check from the outer batch through the checked cycles | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OuterRegistration.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterRegistration.lean) | Crossing registration on the outer transcript without M | hand-written |
 | [`Piop/Composition/Proofs/Reduction/PackedInput.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/PackedInput.lean) | The selected arithmetic reader on the first sheet message | hand-written |

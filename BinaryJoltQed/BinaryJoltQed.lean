@@ -627,6 +627,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OpeningRows
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.Original
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalFinishChecked
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalForms
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.PackedInput

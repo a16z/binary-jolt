@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveExit
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveWeights
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MaskedEndpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryBudget
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalForms
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RetainedOpenings
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RunSlots
@@ -119,8 +120,6 @@ private theorem reports
   exact ⟨⟨parts.1.2.1.1, BytecodeFinish.retained_canonical plan.source y m d kept,
     endpoints.1⟩, endpoints.2.1⟩
 
--- TODO(budget): not attempted; times out at the declaration
-set_option maxHeartbeats 1000000 in
 private theorem value_step {W O G : Prop}
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
@@ -179,8 +178,12 @@ private theorem value_step {W O G : Prop}
     have returned : RecordValueChecked.Reports plan.source y rd.2.2 m := by
       rw [stable]
       exact native
-    exact ⟨returned, vector, bridge trRead trValue readOk stable point valueOk record same
-      before kept witness⟩
+    have link := bridge trRead trValue
+    dsimp only [Original.source_native, Original.placement_frame, Original.oracles_bundle] at link
+    dsimp only [g, ports, src, c, hooks, reads, target, rd, r, report, v, values, m,
+      Original.source_native, Original.placement_frame, Original.oracles_bundle]
+      at readOk stable point valueOk record same before kept returned vector ⊢
+    exact ⟨returned, vector, link readOk stable point valueOk record same before kept witness⟩
   · rintro ⟨values, vector, fixed⟩
     unfold endpoints at vector
     change r.values = Read.portTrueValues c hooks (plan.source.trace rd.2.2) rd.2.2
@@ -313,8 +316,6 @@ theorem checked_store (O G : Prop) :
   exact read_step plan y d (occupied history) separated valid good
     (store_finish base route history d outer x msg sent ok coeff y) bridge
 
--- TODO(budget): not attempted; times out at the declaration
-set_option maxHeartbeats 800000 in
 /-- The two projections use the same configured input. In particular the
 port equation is not used to establish that input. -/
 private theorem live_bridge
@@ -329,10 +330,12 @@ private theorem live_bridge
   unfold AtReturns
   intro g rp src hooks reads target v trRead trValue rd r values m
     _readOk _stable _point _valueOk _record _same before kept prior
-  have post : ReadTruth plan y sheets → LivePost plan.source y sheets :=
-    CrossingRegistration.live_post_of_returns plan y sheets trRead trValue
-      routeOk valid good before kept
-  exact ⟨prior, fun input => ⟨post input, recover input⟩⟩
+  have post := CrossingRegistration.live_post_of_returns plan y sheets trRead trValue
+    routeOk valid good
+  dsimp only [Original.source_native] at post
+  dsimp only [g, rp, src, hooks, reads, target, v, rd, r, values, m] at before kept ⊢
+  unfold ReadTruth at recover ⊢
+  exact ⟨prior, fun input => ⟨post before kept input, recover input⟩⟩
 
 /-- The memory continuation of an evaluated selected cycle. A store may
 follow the load registration or stand alone. Both cases retain the original
