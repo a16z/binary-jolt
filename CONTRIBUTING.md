@@ -91,7 +91,10 @@ The check regenerates all 20 CPU artifacts in scratch space and compares their S
 digests with the [epoch manifest](scripts/binary-jolt-epoch-artifacts.json). A successful
 run prints `cpu: reproduced 20 artifacts`. To update fixtures intentionally, run
 `python3 -B scripts/binary_jolt_regen.py --write cpu`, inspect `git diff` for output and
-manifest changes, then rerun the check.
+manifest changes, then rerun the check. The CPU artifacts exclude the certified continuation
+profiles, so after a catalogue change regenerate them with the planner's `--continuation-write`
+command ([Regenerating and checking](crates/binary-jolt-planner/README.md#regenerating-and-checking)).
+The planner test `continuation_ledger_is_current` fails while the profiles are stale.
 
 The [bundled inputs](scripts/fixtures/shape-inputs/) contain the plan for Ethereum block
 26437503 and the compressed RISC-V guest from

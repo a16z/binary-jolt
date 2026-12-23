@@ -72,7 +72,7 @@ impl Fixture {
         };
         let configuration = descriptor.fields().configuration;
         let admission = Admission::admit(DescriptorPolicy::experimental(), &descriptor.encode())?;
-        // The RV64IM benchmark row admits RAM through 2^20 words.
+        // A fixture choice: the rows admit RAM through 2^31 words.
         let snapshot_log_words = log_t
             .saturating_sub(1)
             .clamp(14, if advised { 26 } else { 20 });
