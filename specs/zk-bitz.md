@@ -957,10 +957,12 @@ and full. Check each binding with
 `crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs::RegistrationDescriptor::check_capacities`
 and require identical planner requests and schedules for all three.
 
-Run two clear selections with the same selector, prime rules, row tiers and auxiliary limits,
-varying only the work cap. The first keeps the best feasible one-column entry of the checked-in
-frontier and finds one for 62 vectors. The second restricts generated candidates to one terminal
-column before final pruning and finds one for 217. The least one-column work is the minimum. All
+Run two clear selections with the same selector, prime rules, row tiers and auxiliary limits
+under the original work budgets. They differ only in when the selector filters candidates. The
+first keeps the best feasible one-column entry of the checked-in frontier and finds one for 62
+vectors. The second restricts generated candidates to one terminal column before final pruning
+and finds one for 217. For each failing vector, a separate search varies only the work cap and
+takes the least one-column work as the minimum. All
 85 RV64IM vectors and 132 of 136 Xbigint vectors fit the old budgets (57 of 57, 51 of 51 and 24 of
 28 mixed). Replay each minimum and reject one unit below it.
 

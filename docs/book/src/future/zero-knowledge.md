@@ -20,8 +20,8 @@ panic flag), the registration, \\(\log T\\), the RAM and family sizes, every rec
 presence and capacity of advice, and the proof length. It hides the trace, registers and RAM, the
 real cycle count, the final program counter selected by the witness, the live count of every record
 class (including Keccak calls), and the bytes and actual length of the advice. Capacities stay
-public, so two runs look alike only if the prover declares the same capacities. A caller may instead
-require an exact halt address, which then becomes public. Program code and guest input gain no
+public, so two runs look alike only if the prover declares the same capacities. For flat or
+recursive runs, a caller may instead require an exact halt address, which then becomes public. Program code and guest input gain no
 privacy.
 
 ## Mechanisms

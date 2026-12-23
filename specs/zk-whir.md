@@ -515,7 +515,7 @@ on both sides. The proof cannot name a cheaper alternative.
 A census of the clear wire format **measured** 3,317 and 3,250 binary sends on full clear proofs at
 `log_T` 4 and 12. It **computed from source** 759 on public RV64I at 22
 and 4,381 and 4,760 for scaled full profiles at 22 and 26. With the
-**estimated** 70 residual cells, 4,096 fails and 8,192 holds all its
+70 residual cells as an assumed allowance, 4,096 fails and 8,192 holds all its
 examples. [S2, Send inventory](zk-pads-and-residual.md#send-inventory)
 gives the census fixtures and method. Neither is a bound. Sweep the actual ZK counts including
 intermediates, S4 columns, BitZ bits, bridge, rounded seeds and all folds
@@ -1397,8 +1397,9 @@ Level zero also changes its site bits: at 20 it uses five 8-bit folds
 instead of five 9-bit folds, and at 24 it uses five 10-bit folds and a
 10-bit entry instead of five 9-bit folds and a 9-bit entry. All other
 site bits, including those at 22, stay as in the ordinary table. Later
-aligned lengths and query counts stay fixed. The byte totals alone cannot
-distinguish the two controls.
+aligned lengths and query counts stay fixed. Byte totals alone cannot
+verify the site bits: the two controls' totals differ at 20 (248,546
+versus 250,005 bytes, a 1,459-byte gap) and coincide at 22 and 24.
 
 **Production planner work.** The experiment assembled the calls outside the
 production schedule. Replace the power-of-two length assumption in

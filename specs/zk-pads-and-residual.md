@@ -345,8 +345,10 @@ entries. Scaled rows set every present capacity and encoded live count to
 reduce to `363 + 18 log_T` binary sends. Advice alone contributes
 `1 + 256 + 2 log_words` binary sends. The census added an assumed 70-cell
 residual as a planning input when it compared these counts with candidate
-regions. The cost formula in [One residual zero-check](#one-residual-zero-check)
-gives 39–43 cells instead.
+regions. For the estimated 8–9 rounds, the cost formula in
+[One residual zero-check](#one-residual-zero-check) gives 39–43 cells instead. The
+round count depends on the number of product pairs after lowering, so the cell count
+changes with it.
 
 | Route | Capacity | `log_T` | Sends over F | Evidence |
 |---|---|---|---|---|
@@ -1035,7 +1037,8 @@ in [Soundness proofs](../docs/book/src/security/proofs.md).
 ## Execution
 
 The shared components of M2 have landed on main. No end-to-end ZK mode exists
-yet. Steps 1–4 below are checks of the existing code. Steps 5 and 6 are new work.
+yet. Steps 1–4 below start from interfaces that exist and name the integration that
+remains. Steps 5 and 6 are new work.
 
 1. **Check the generic verifier (M2).** The first stage checks already run over
    the value domain `crates/binary-jolt-verifier/src/domain.rs::StageDomain`,
@@ -1043,15 +1046,21 @@ yet. Steps 1–4 below are checks of the existing code. Steps 5 and 6 are new wo
    every remaining stage check, including links, ports and both circuit
    verifiers, uses that interface, and extend it where one does not. Keep the
    clear entry point working after each step.
-2. **Check the send contract (M2).** Stage drivers pass sent elements through
-   the typed contract `crates/binary-jolt-transcript/src/event.rs::Sends`, with
+2. **Connect the send contract (M2).** The typed contract
+   `crates/binary-jolt-transcript/src/event.rs::Sends` exists, with
    `crates/binary-jolt-transcript/src/event.rs::ClearSends` on the clear path and
    `crates/binary-jolt-transcript/src/event.rs::Checked` against an event tape.
    The prover records through `crates/binary-jolt-prover/src/recorder.rs::ClaimLayout`
    and drives stages through
-   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. Check that
-   direct writers, Keccak and BitZ use the same contract, preserve Binary Jolt's
-   scheduled widths, and consume no randomness on the clear path. The ZK
+   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main only
+   the stream recorder, the hosted recorder over it and the slot and cycle routers
+   send through `Sends`. The remaining direct writers still need connecting. They
+   include the shared BitZ and Keccak tick in [Order of events](#order-of-events),
+   which writes through
+   `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::fields` after a
+   clear recorder has drawn its challenge. Route each through the same contract
+   before its challenge, preserve Binary Jolt's scheduled widths, and consume no
+   randomness on the clear path. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`
@@ -1065,9 +1074,12 @@ yet. Steps 1–4 below are checks of the existing code. Steps 5 and 6 are new wo
    `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with checked
    linear equations (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`),
    and `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
-   encoder with extra coefficients. Check that S3's finalizer alone batches the
-   equations, that the clear adapter supplies an empty list, and that the
-   zero-extra case is unchanged.
+   encoder with extra coefficients. The request holds unchecked equations, and
+   the scheme validates them into
+   `crates/binary-jolt-arith/src/linear.rs::CheckedEquations`. Clear WHIR has no
+   finalizer yet and rejects a non-empty list. Check that the clear adapter
+   supplies an empty list and that the zero-extra case is unchanged. S3's
+   finalizer, which alone batches the equations, is planned work (step 5).
 5. **Integrate on CPU.** First compare resolved rows with the clear verifier
    in a test-only finalizer. Then verify the residual and discharge the list
    through S3. Keep the public ZK entry closed until that finalization works.

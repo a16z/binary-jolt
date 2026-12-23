@@ -286,10 +286,12 @@ because no existing crate may depend on a ZK crate. The checked linear equations
 (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`, `CheckedEquations`) are in
 `binary-jolt-arith`, since the verifier's commitment trait carries them in its opening
 request. The send contract (`crates/binary-jolt-transcript/src/event.rs::Sends`,
-`EventId`) is in `binary-jolt-transcript`, since the clear prover's recorder calls it
-for every sent element. The ZK prover depends directly on `binary-jolt-verifier` and
-`jolt-field`, as the clear prover does: its signatures name the verifier's digest, proof
-and statement types and the binary field. `Tag(x)` has one owner on the verifier side,
+`EventId`) is in `binary-jolt-transcript`, since the clear prover's recorder calls it.
+On main only some send paths use it (see the Prover item below). The ZK prover depends
+directly on `binary-jolt-verifier` and `jolt-field`, as the clear prover does. Today it
+exports only the seed API (`crates/binary-jolt-zk-prover/src/seed.rs::Streams` and its
+related types). Its planned proof and statement signatures will name the verifier's
+digest, proof and statement types and the binary field. `Tag(x)` has one owner on the verifier side,
 which the ZK prover calls, because the ZK verifier cannot depend on the ZK prover.
 
 No existing crate may depend on a ZK crate, including for tests or builds. Keep
@@ -313,10 +315,16 @@ on the verifier side. Enable `masking-prover` only for proving.
   scheme as an associated type, and the downstream test drives it with a clear WHIR
   delegate. Check that the ZK driver implements it and that the clear adapter stays.
   Drive stages through
-  `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. Every sent stage
-  element already passes through `crates/binary-jolt-transcript/src/event.rs::Sends`.
-  Transform each scheduled send once there before writing or absorbing it. Keep the
-  seed unused on the clear path.
+  `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main the
+  stream recorder (`crates/binary-jolt-prover/src/recorder.rs::StreamRecorder`), the
+  hosted recorder over it and the slot and cycle routers pass their sends through
+  `crates/binary-jolt-transcript/src/event.rs::Sends`. Other paths still write field
+  bytes directly. The BitZ exponent tick, which Keccak shares, takes its challenge from
+  a clear recorder and then writes its compressed coefficients through
+  `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::fields`. Connecting
+  these direct writers to `Sends` is work to do, and the shared tick must send its
+  coefficients before its challenge is drawn. Transform each scheduled send once in
+  `Sends` before writing or absorbing it. Keep the seed unused on the clear path.
 - **Commitment implementation.** Checked general linear requests
   (`crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest` over
   `crates/binary-jolt-arith/src/linear.rs::LinearEquations`) and an encoder geometry with
