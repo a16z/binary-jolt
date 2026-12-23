@@ -575,6 +575,11 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostedEntries
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.AdviceOpening
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Assembly
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.BigintRecords
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakClaims
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakPartitions
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
@@ -672,6 +677,8 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CrossingPlacement
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceLanguages

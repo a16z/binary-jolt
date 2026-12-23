@@ -585,6 +585,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Host.lean) | The schedule as the verifier of a host | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/HostedEntries.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/HostedEntries.lean) | The slot entries of M and Zicclsm that host stages run | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/AdviceOpening.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/AdviceOpening.lean) | The draws of the advice opening, from the shape | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/Assembly.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/Assembly.lean) | The full ledger's inputs, from the shape | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/BigintRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/BigintRecords.lean) | The ledger's Xbigint records, from the shape | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/KeccakClaims.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/KeccakClaims.lean) | The Keccak family group's claims, from the shape | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/KeccakPartitions.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/KeccakPartitions.lean) | The ledger's Keccak partitions, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Ledger.lean) | The stage table against the full ledger | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/LedgerBase.lean) | The base of the full ledger shape, from the shape alone | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Order.lean) | The stages of the full verifier, in Rust's order | hand-written |
@@ -682,6 +687,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean) | The crossing geometry of a full shape fills the full placement | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean) | The scheduled port batch has the hosted output language | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean) | The stage table's facts at the ledger's inputs from the shape | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean) | The ledger's Xbigint records follow the catalogue | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean) | The languages between the body's pieces | hand-written |
