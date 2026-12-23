@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Binary.Defs.SpanScales
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Spec.Full.Proofs.Registration
+import Batteries.Tactic.OpenPrivate
 
 /-!
 # The span scales and the suffix correction agree with the mass past the capacity
@@ -14,9 +15,16 @@ ranks at bit $\ell$. The ranks with bit $\ell$ zero form the span itself, and th
 to $\pi \cdot \prod_{\ell \le i < \mathrm{top}} (1 + \rho_i)$. The ranks with bit $\ell$ one are
 the later spans, read with the new prefix.
 
+The same walk gives the factor law of each rank. Rank $o_k + t$ of span $k$ has weight
+$\sigma_k \cdot \mathrm{eq}(\rho_{<\ell_k}, t)$, so a read below the capacity is Rust's
+span-by-span read.
+
 ## Main statements
 
 * `sum_spanScales`: the span scales sum to the mass below the capacity.
+* `cubeWeight_spanRank`: the factor law of each rank in a span.
+* `sum_range_capacityRanges`, `sum_cubeWeight_mul_eq_spanSum`: a sum below the capacity splits
+  by span, and a weighted read below the capacity is Rust's span-by-span read.
 * `CommittedPointer.suffixMass_eq_verifierSuffixMass`: the verifier's suffix mass is the mass
   past the capacity.
 * `domainHeight_eq_of_one_span`, `CommittedPointer.not_inSuffix_of_one_span`,
@@ -29,6 +37,8 @@ namespace BinaryJoltQed.Piop.Binary
 
 open Interactive Verifier.Transcript
 open Integer (cubeWeight)
+open private rangesFrom capacityRanges_eq_rangesFrom rangesFrom_cover
+  from BinaryJoltQed.Spec.Full.Proofs.Placement
 
 /-- The equality weight of rank `r` on the first `top` coordinates, with Rust's factor
 $1 + x_i$ for a zero bit. -/
@@ -194,6 +204,183 @@ theorem length_spanScales (capacity : ℕ) {n : ℕ} (point : Fin n → F128) :
   split_ifs with one
   · rw [one, List.length_singleton]
   · exact length_spanScalesFrom _ _ _ _
+
+/-! ## The factor law of each rank -/
+
+/-- Shifting the start of consecutive ranges shifts each range's start. -/
+private theorem rangesFrom_shift (a : ℕ) :
+    ∀ (es : List ℕ) (b : ℕ),
+      rangesFrom (a + b) es = (rangesFrom b es).map fun p => (a + p.1, p.2)
+  | [], _ => rfl
+  | e :: es, b => by
+    show (a + b, e) :: rangesFrom (a + b + 2 ^ e) es =
+      (a + b, e) :: (rangesFrom (b + 2 ^ e) es).map fun p => (a + p.1, p.2)
+    rw [Nat.add_assoc, rangesFrom_shift a es (b + 2 ^ e)]
+
+/-- Consecutive ranges number as many as their exponents. -/
+private theorem length_rangesFrom : ∀ (s : ℕ) (es : List ℕ), (rangesFrom s es).length = es.length
+  | _, [] => rfl
+  | s, e :: es => congrArg Nat.succ (length_rangesFrom (s + 2 ^ e) es)
+
+/-- **The walk's factor law, rank by rank.** Pair each span's range with its scale. A rank
+$o + t$ of the span starting at relative offset $o$, with exponent $\ell$, has weight $\pi$ times
+its weight on the `top` coordinates equal to the scale times its weight on the first $\ell$. -/
+private theorem rank_spanScalesFrom (x : ℕ → F128) :
+    ∀ (logs : List ℕ) (top : ℕ) (pre : F128), logs.Pairwise (· > ·) → (∀ l ∈ logs, l < top) →
+      ∀ p ∈ (rangesFrom 0 logs).zip (spanScalesFrom x logs top pre), ∀ t < 2 ^ p.1.2,
+        pre * lowWeight x top (p.1.1 + t) = p.2 * lowWeight x p.1.2 t
+  | [], _, _, _, _ => by
+    intro p hp
+    simp only [show rangesFrom 0 [] = [] from rfl, List.zip_nil_left, List.not_mem_nil] at hp
+  | l :: rest, top, pre, sorted, below => by
+    rw [List.pairwise_cons] at sorted
+    have hl : l < top := below l List.mem_cons_self
+    have hrest : ∀ m ∈ rest, m < l := fun m hm => sorted.1 m hm
+    have hbound := sum_two_pow_lt sorted.2 hrest
+    have shift := rangesFrom_shift (2 ^ l) rest 0
+    rw [Nat.add_zero] at shift
+    have ranges : rangesFrom 0 (l :: rest) = (0, l) :: rangesFrom (2 ^ l) rest := by
+      show (0, l) :: rangesFrom (0 + 2 ^ l) rest = _
+      rw [Nat.zero_add]
+    rw [ranges, shift]
+    simp only [spanScalesFrom, List.zip_cons_cons, List.zip_map_left, List.mem_cons,
+      List.mem_map]
+    rintro p (rfl | ⟨⟨q, σ⟩, hq, rfl⟩) t ht
+    · simp only [Nat.zero_add] at ht ⊢
+      rw [lowWeight_of_lt x hl ht]
+      ring
+    · dsimp only [Prod.map, id] at ht ⊢
+      have cover := ((rangesFrom_cover rest 0).1 q (List.of_mem_zip hq).1).2
+      have hr : q.1 + t < 2 ^ l := by omega
+      have law : pre * (∏ i ∈ Finset.Ico (l + 1) top, (1 + x i)) * x l *
+          lowWeight x l (q.1 + t) = σ * lowWeight x q.2 t :=
+        rank_spanScalesFrom x rest l _ sorted.2 hrest (q, σ) hq t ht
+      rw [Nat.add_assoc, lowWeight_two_pow_add x hl hr, ← law]
+      ring
+
+/-- Only the first `l` coordinates enter a weight on `l` coordinates. -/
+private theorem lowWeight_restrict {n : ℕ} (point : Fin n → F128) (l r : ℕ) :
+    lowWeight (pointCoordinate fun i : Fin l => pointCoordinate point i.val) l r =
+      lowWeight (pointCoordinate point) l r := by
+  unfold lowWeight
+  refine Finset.prod_congr rfl fun i hi => ?_
+  rw [show pointCoordinate (fun j : Fin l => pointCoordinate point j.val) i =
+      pointCoordinate point i from dite_eq_left (Finset.mem_range.mp hi)]
+
+/-- The factor law for each paired range and scale of a capacity. -/
+private theorem rank_of_mem_zip (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128) :
+    ∀ p ∈ (Full.capacityRanges capacity).zip (spanScales capacity point), ∀ t < 2 ^ p.1.2,
+      lowWeight (pointCoordinate point) (Full.clog2 capacity) (p.1.1 + t) =
+        p.2 * lowWeight (pointCoordinate point) p.1.2 t := by
+  intro p hp t ht
+  by_cases one : (Full.capacitySpans capacity).length = 1
+  · rw [spanScales, ite_eq_left one] at hp
+    obtain ⟨m, hm⟩ := List.length_eq_one_iff.mp one
+    have hranges : Full.capacityRanges capacity = [(0, m)] :=
+      ((capacityRanges_eq_rangesFrom capacity).trans (congrArg (rangesFrom 0) hm)).trans rfl
+    rw [hranges] at hp
+    simp only [List.zip_cons_cons, List.zip_nil_left, List.mem_singleton] at hp
+    subst hp
+    have total := Full.capacitySpans_sum capacity
+    rw [hm] at total
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at total
+    have height : 2 ^ Full.clog2 capacity = 2 ^ m :=
+      (domainHeight_eq_of_one_span one).trans total.symm
+    simp only [Nat.zero_add, one_mul]
+    exact congrArg (fun top => lowWeight (pointCoordinate point) top t)
+      (Nat.pow_right_injective le_rfl height)
+  · rw [spanScales, ite_eq_right one, capacityRanges_eq_rangesFrom] at hp
+    have law := rank_spanScalesFrom (pointCoordinate point) _ _ 1
+      (Full.capacitySpans_sorted capacity) (capacitySpans_lt_clog2 one) p hp t ht
+    rwa [one_mul] at law
+
+/-- The pair of range `k` and scale `k` is one of the paired ranges and scales. -/
+private theorem mem_zip_getD {α β : Type} (as : List α) (bs : List β) (b : β) (k : ℕ)
+    (hk : k < as.length) (hlen : as.length = bs.length) :
+    (as[k], bs.getD k b) ∈ as.zip bs := by
+  have hzip : k < (as.zip bs).length := by
+    rw [List.length_zip, ← hlen, Nat.min_self]
+    exact hk
+  have mem := List.getElem_mem hzip
+  rw [List.getElem_zip] at mem
+  have hb : k < bs.length := hlen ▸ hk
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hb, Option.getD_some]
+  exact mem
+
+/-- **The factor law of one rank**: $\mathrm{eq}(\rho, o_k + t) = \sigma_k \cdot
+\mathrm{eq}(\rho_{<\ell_k}, t)$ for each rank $t < 2^{\ell_k}$ of span $k$. Here $o_k$ is the
+span's start, $\ell_k$ its exponent and $\sigma_k$ its scale.
+
+How to read it: `Full.capacityRanges capacity` lists the spans' starts and exponents, widest
+first. The right side's point is the first $\ell_k$ coordinates of `point`.
+
+Why the premise: `point` has $\lceil \log_2 B \rceil$ coordinates, the length Rust requires.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`,
+`RecordPieces::new` -/
+theorem cubeWeight_spanRank (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128)
+    (k : Fin (Full.capacityRanges capacity).length) {t : ℕ}
+    (ht : t < 2 ^ (Full.capacityRanges capacity)[k].2) :
+    cubeWeight point ((Full.capacityRanges capacity)[k].1 + t) =
+      (spanScales capacity point).getD k.val 0 *
+        cubeWeight (fun i : Fin (Full.capacityRanges capacity)[k].2 =>
+          pointCoordinate point i.val) t := by
+  rw [cubeWeight_eq_lowWeight, cubeWeight_eq_lowWeight, lowWeight_restrict]
+  have hlen : (Full.capacityRanges capacity).length = (spanScales capacity point).length := by
+    rw [length_spanScales, capacityRanges_eq_rangesFrom, length_rangesFrom]
+  exact rank_of_mem_zip capacity point _ (mem_zip_getD _ _ (0 : F128) k.val k.isLt hlen) t ht
+
+/-- Consecutive ranges split a sum over the ranks they hold. -/
+private theorem sum_range_rangesFrom {M : Type} [AddCommMonoid M] (F : ℕ → M) :
+    ∀ (es : List ℕ) (s : ℕ), ∑ r ∈ Finset.range (es.map (2 ^ ·)).sum, F (s + r) =
+      ((rangesFrom s es).map fun p => ∑ t ∈ Finset.range (2 ^ p.2), F (p.1 + t)).sum
+  | [], s => by simp [show rangesFrom s [] = [] from rfl]
+  | e :: es, s => by
+    rw [show rangesFrom s (e :: es) = (s, e) :: rangesFrom (s + 2 ^ e) es from rfl]
+    simp only [List.map_cons, List.sum_cons]
+    rw [Finset.sum_range_add, ← sum_range_rangesFrom F es (s + 2 ^ e)]
+    simp only [Nat.add_assoc]
+
+/-- **The spans split a sum over the ranks below the capacity**: each rank below $B$ lies in
+exactly one span, so $\sum_{r < B} F(r) = \sum_k \sum_{t < 2^{\ell_k}} F(o_k + t)$.
+
+How to read it: `Full.capacityRanges capacity` lists the spans' starts $o_k$ and exponents
+$\ell_k$, widest first.
+`crates/binary-jolt-arith/src/family/capacity.rs:98`, `ranges` -/
+theorem sum_range_capacityRanges {M : Type} [AddCommMonoid M] (capacity : ℕ) (F : ℕ → M) :
+    ∑ r ∈ Finset.range capacity, F r =
+      ∑ k : Fin (Full.capacityRanges capacity).length,
+        ∑ t ∈ Finset.range (2 ^ (Full.capacityRanges capacity)[k].2),
+          F ((Full.capacityRanges capacity)[k].1 + t) := by
+  refine Eq.trans ?_ (Fin.sum_univ_fun_getElem (Full.capacityRanges capacity)
+    fun p => ∑ t ∈ Finset.range (2 ^ p.2), F (p.1 + t)).symm
+  have total := sum_range_rangesFrom F (Full.capacitySpans capacity) 0
+  rw [Full.capacitySpans_sum] at total
+  simp only [Nat.zero_add] at total
+  rw [capacityRanges_eq_rangesFrom]
+  exact total
+
+/-- **A weighted read below the capacity, span by span**: $\sum_{r < B} \mathrm{eq}(\rho, r)
+f(r) = \sum_k \sigma_k \sum_{t < 2^{\ell_k}} \mathrm{eq}(\rho_{<\ell_k}, t) f(o_k + t)$.
+
+How to read it: the left side is the abstract read of a table `f` below the capacity. The right
+side is Rust's read: each span's table read on the low coordinates, scaled by its span scale.
+The proof splits the ranks by span and applies `cubeWeight_spanRank` to each.
+
+Why the premise: `point` has $\lceil \log_2 B \rceil$ coordinates, the length Rust requires.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:125`,
+`RecordPieces::append` -/
+theorem sum_cubeWeight_mul_eq_spanSum (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128)
+    (f : ℕ → F128) :
+    ∑ r ∈ Finset.range capacity, cubeWeight point r * f r =
+      ∑ k : Fin (Full.capacityRanges capacity).length, (spanScales capacity point).getD k.val 0 *
+        ∑ t ∈ Finset.range (2 ^ (Full.capacityRanges capacity)[k].2),
+          cubeWeight (fun i : Fin (Full.capacityRanges capacity)[k].2 =>
+            pointCoordinate point i.val) t * f ((Full.capacityRanges capacity)[k].1 + t) := by
+  rw [sum_range_capacityRanges capacity]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun t ht => ?_
+  rw [cubeWeight_spanRank capacity point k (Finset.mem_range.mp ht), mul_assoc]
 
 namespace CommittedPointer
 

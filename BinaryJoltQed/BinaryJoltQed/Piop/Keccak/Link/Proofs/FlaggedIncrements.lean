@@ -4,14 +4,21 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.GathersFeedPorts
 # The Keccak gathers feed the port sums without the inactive-zero premise
 
 `gathersFeedPorts` assumes `InactiveZero`: a live record without a flavour has zero increments.
-No verifier check forces this. A prover may commit a live record with both flags clear and any
-increment.
+The masked port sums do not force this. Each write term of a port member is a flavour selector
+times an increment word. A record with both flags clear adds nothing to these sums, whatever its
+increment. A prover may commit such a record with any increment, and those sums still balance.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183`,
+`PortFamily::plan_write`;
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:516`, `Builder::selector`
 
 Two readings of the increment differ on such a record. A commitment opening of the increment
-column returns the raw committed value. A port member's Boolean summand instead multiplies the
-increment by a flavour flag. So the port sums read the masked increment: the committed increment
-where a flavour is active, and zero elsewhere. This module is about the port sums, so it uses
-the masked increment. It says nothing about the raw openings.
+column returns the raw committed word, with no flag factor.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575`,
+`PortFamily::word_reads`
+A port member's Boolean summand instead multiplies the increment by a flavour flag. So the port
+sums read the masked increment: the committed increment where a flavour is active, and zero
+elsewhere. This module is about the port sums, so it uses the masked increment. It says nothing
+about the raw openings.
 
 Lean's `flavour?` gives no flavour to a record with both flags set. Rust's two flag selectors
 would both read such a record. The masked identity alone does not rule this case out. The

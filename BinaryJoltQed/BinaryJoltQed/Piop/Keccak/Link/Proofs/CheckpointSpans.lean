@@ -10,16 +10,13 @@ and scales each span's read by its span scale. Its suffix mass is one plus the s
 scales. The Lean claim (`CheckpointClaimsHold`) uses the abstract read
 $\sum_{j < B} \mathrm{eq}(\rho, j) \, C(j)$ and the mass past the capacity.
 
-This module proves that the two suffix masses agree. It states the agreement of the two reads as
-a proposition and does not prove it.
+This module proves that the two suffix masses agree and that the two reads agree.
 
-## What the read agreement needs
-
-Each rank $j = o_k + t$ of span $k$, with start $o_k$ and exponent $\ell_k$, needs the factor
-law $\mathrm{eq}(\rho, o_k + t) = \sigma_k \cdot \mathrm{eq}(\rho_{<\ell_k}, t)$. Here $\sigma_k$ is
-the span scale. `Piop/Binary/Proofs/SpanScales.lean` proves this law only summed over the span,
-inside private lemmas of the walk (`sum_spanScales`). A proof of `CheckpointSpanReadsAgree`
-needs the law for each rank, then a sum over the spans.
+The read agreement rests on the factor law of each rank. Rank $j = o_k + t$ of span $k$, with
+start $o_k$ and exponent $\ell_k$, has $\mathrm{eq}(\rho, o_k + t) = \sigma_k \cdot
+\mathrm{eq}(\rho_{<\ell_k}, t)$, where $\sigma_k$ is the span scale
+(`Binary.cubeWeight_spanRank`). Summed over the spans, it gives
+`Binary.sum_cubeWeight_mul_eq_spanSum`.
 
 ## Main definitions
 
@@ -30,6 +27,7 @@ needs the law for each rank, then a sum over the spans.
 ## Main statements
 
 * `CornerRecords.suffixMass_eq_verifierSuffixMass`: the suffix mass is Rust's.
+* `CornerRecords.checkpointSpanReadsAgree`: the span-by-span read is the abstract read.
 -/
 
 noncomputable section
@@ -59,6 +57,11 @@ theorem eqIndex_eq_cubeWeight {n m : ℕ} (h : n = m) (r : Fin n → F128) (j : 
   subst h
   unfold eqIndex Integer.cubeWeight
   simp only [CharTwo.sub_eq_add, Fin.cast_eq_self]
+
+/-- The link's equality factor is the cube weight on the same point. -/
+private theorem eqIndex_eq_cubeWeight_self {n : ℕ} (r : Fin n → F128) (j : ℕ) :
+    eqIndex r j = Integer.cubeWeight r j :=
+  eqIndex_eq_cubeWeight rfl r j
 
 /-- **The suffix mass of a corner is Rust's**: the mass past the admitted capacity equals one
 plus the sum of the span scales at the corner's record point.
@@ -97,12 +100,30 @@ def CornerRecords.spanRead (g : CornerRecords keccak entries) (o : OpeningPoint 
 
 /-- **The span-by-span read is the abstract read**, for every corner and opening point.
 
-Why it is a proposition: its proof needs the factor law of each rank in a span (module
-docstring). With it, `CheckpointClaimsHold` is exactly the claim that Rust's opening stage
-certifies.
+With it, `CheckpointClaimsHold` is exactly the claim that Rust's opening stage certifies.
+`CornerRecords.checkpointSpanReadsAgree` proves it.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CheckpointSpanReadsAgree (g : CornerRecords keccak entries) : Prop :=
   ∀ (o : OpeningPoint keccak) (c : Fin keccak.partitions.length),
     g.spanRead o c = g.checkpointRead o c
+
+/-- **Rust's span-by-span read of a corner is the abstract read**, for every corner and opening
+point.
+
+How to read it: the proof turns the link's equality factors into cube weights. Then it applies
+`Binary.sum_cubeWeight_mul_eq_spanSum` to the corner's record point and the committed rows.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim`;
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:125`,
+`RecordPieces::append` -/
+theorem CornerRecords.checkpointSpanReadsAgree (g : CornerRecords keccak entries) :
+    CheckpointSpanReadsAgree g := by
+  intro o c
+  unfold CornerRecords.spanRead CornerRecords.checkpointRead
+  refine Eq.trans ?_ ((Binary.sum_cubeWeight_mul_eq_spanSum _ (g.spanPoint o c) fun j =>
+    checkpointRowValue o.lane o.bit fun l => (g.records c j).s12[l.val]'(by omega)).symm.trans ?_)
+  · refine Finset.sum_congr rfl fun k _ => congrArg (_ * ·) (Finset.sum_congr rfl fun t _ => ?_)
+    exact congrArg (· * _) (eqIndex_eq_cubeWeight_self _ t)
+  · refine Finset.sum_congr rfl fun j _ => ?_
+    exact congrArg (· * _) (eqIndex_eq_cubeWeight (g.cornerLog_eq c) (cornerRecordPoint o c) j).symm
 
 end BinaryJoltQed.Piop.Keccak.Link

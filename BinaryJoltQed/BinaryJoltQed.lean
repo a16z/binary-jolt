@@ -1316,6 +1316,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.BatchOrder
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BoundaryAffine
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.CheckpointOpenings
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.CheckpointSpans
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.CommittedStarts
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Endpoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.ExtensionFactor
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.FlaggedIncrements

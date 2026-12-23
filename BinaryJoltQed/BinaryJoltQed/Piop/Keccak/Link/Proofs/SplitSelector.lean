@@ -12,9 +12,15 @@ boundary opening. This module names each and bounds the event $s = 1$.
 
 Each selector is the last coordinate of a slot point of the GKR tail. The middle selector is
 coordinate 5 of the middle slot point. The input selector is coordinate 5 of the input slot
-point. Rust draws each coordinate of these points as one uniform element of the whole field, in
-a slot sumcheck round. The event $s = 1$ is the root of the degree-1 polynomial $s - 1$. So it
-has probability at most $1/|\mathbb{F}|$ for each opening.
+point. Rust draws each coordinate in a slot sumcheck round with one transcript sample
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:133`, `Transcript::sumcheck_round`).
+
+What the bounds assume and give: they model the slot point as a uniform vector of field
+elements, the ideal view of those transcript samples. Over that uniform vector alone, the event
+$s = 1$ is the root of the degree-1 polynomial $s - 1$. So its probability is at most
+$1/|\mathbb{F}|$. The bounds are unconditional. They do not condition on acceptance or on the
+earlier transcript, and they do not show that the draw stays uniform after such conditioning.
+The ledger adds the event to its round's sumcheck error, a union bound (next paragraph).
 
 Which ledger node charges it: the round that draws the selector. Each selector is drawn in the
 last round of its slot window. The ledger prices that round at loss 3: degree 2 for the sumcheck

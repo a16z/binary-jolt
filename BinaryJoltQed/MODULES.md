@@ -1318,6 +1318,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/BoundaryAffine.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BoundaryAffine.lean) | A GKR boundary opening is affine in its segment selector | hand-written |
 | [`Piop/Keccak/Link/Proofs/CheckpointOpenings.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CheckpointOpenings.lean) | The checkpoint side of a split from the corner checkpoint openings | hand-written |
 | [`Piop/Keccak/Link/Proofs/CheckpointSpans.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CheckpointSpans.lean) | A corner's checkpoint claim in Rust's span form | hand-written |
+| [`Piop/Keccak/Link/Proofs/CommittedStarts.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/CommittedStarts.lean) | The GKR's segment starts built from the committed checkpoints | hand-written |
 | [`Piop/Keccak/Link/Proofs/Endpoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Endpoints.lean) | The Keccak RAM endpoint lemmas over the checked endpoints | hand-written |
 | [`Piop/Keccak/Link/Proofs/ExtensionFactor.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/ExtensionFactor.lean) | Rust's zero-extension factor never fails on a Keccak shape | hand-written |
 | [`Piop/Keccak/Link/Proofs/FlaggedIncrements.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/FlaggedIncrements.lean) | The Keccak gathers feed the port sums without the inactive-zero premise | hand-written |

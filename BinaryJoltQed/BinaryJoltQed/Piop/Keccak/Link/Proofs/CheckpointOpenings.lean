@@ -1,7 +1,8 @@
 import BinaryJoltQed.Piop.Keccak.Link.Endpoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitCheckpoint
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
-import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Cube
+import BinaryJoltQed.Piop.Keccak.Proofs.PackedProduct
+import Batteries.Tactic.OpenPrivate
 
 /-!
 # The checkpoint side of a split from the corner checkpoint openings
@@ -41,6 +42,7 @@ open Verifier.Transcript (F128)
 open Rv64i (Word)
 open Piop.Keccak (States eqAt bitValue position)
 open BinaryJoltQed.Full.Epoch1 (RecordEntries)
+open private sum_eqAt_one from BinaryJoltQed.Piop.Keccak.Proofs.PackedProduct
 
 variable {entries : RecordEntries}
 
@@ -128,9 +130,8 @@ theorem eqAt_eq_eqIndex {n : ℕ} (r : Fin n → F128) (b : ℕ) : eqAt r b = eq
 /-- **The equality factors of a cube sum to one.** -/
 theorem sum_eqIndex {n : ℕ} (r : Fin n → F128) :
     ∑ j ∈ Finset.range (2 ^ n), eqIndex r j = 1 := by
-  have h := Integer.Records.LayoutProof.sum_cubeWeight r
-  unfold Integer.cubeWeight at h
-  simpa only [eqIndex, CharTwo.sub_eq_add] using h
+  rw [Finset.sum_range]
+  simpa only [eqAt_eq_eqIndex] using sum_eqAt_one r
 
 /-- **A low index below `2^k` splits off the zero-extension factor.** Its equality factor at the
 low point is the factor at the first `k` coordinates times `extensionFactor low k`. -/
