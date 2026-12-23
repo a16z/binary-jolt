@@ -1095,6 +1095,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Layer/Cube.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Cube.lean) | Low-first indexing of the layer polynomials | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Interpolation.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Interpolation.lean) | Parent and child evaluations in an arity-four forest | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Loop.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Loop.lean) | Iterating the forest layers | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Layer/Member.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Member.lean) | One BitZ layer inside a shared tick | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Parity.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Parity.lean) | Testing parity with the last layer's draws | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Layer/Rounds.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Layer/Rounds.lean) | Reading the polynomial and the challenges of a layer from its Sum-check | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Leaf/Batch.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Leaf/Batch.lean) | A linear combination of all the bit equations | hand-written |
@@ -1192,6 +1193,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Stage/Replay.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Replay.lean) | Proofs of the arithmetic replay statements | hand-written |
 | [`Piop/Integer/Proofs/Stage/Split.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Split.lean) | Reconstruction of a weighted logical vector | hand-written |
 | [`Piop/Integer/Proofs/Stage/Transport.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Transport.lean) | Comparing oracle scripts with a different final message | hand-written |
+| [`Piop/Integer/Proofs/Stage/Widen.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Widen.lean) | A step on a larger oracle bundle | hand-written |
 | [`Piop/Integer/Proofs/StrongTest.lean`](BinaryJoltQed/Piop/Integer/Proofs/StrongTest.lean) | The strong-liar bound after trial division | hand-written |
 | [`Piop/Integer/Proofs/Tape.lean`](BinaryJoltQed/Piop/Integer/Proofs/Tape.lean) | Uniform draws after a fixed prefix | hand-written |
 | [`Piop/Integer/Proofs/TestWork.lean`](BinaryJoltQed/Piop/Integer/Proofs/TestWork.lean) | Work spent testing a single candidate | hand-written |

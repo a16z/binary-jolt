@@ -1093,6 +1093,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Checks
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Cube
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Interpolation
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Loop
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Member
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Parity
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Rounds
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Leaf.Batch
@@ -1189,6 +1190,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Stage.Reads
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Replay
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Split
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Transport
+import BinaryJoltQed.Piop.Integer.Proofs.Stage.Widen
 import BinaryJoltQed.Piop.Integer.Proofs.Stage
 import BinaryJoltQed.Piop.Integer.Proofs.StrongTest
 import BinaryJoltQed.Piop.Integer.Proofs.Tape
