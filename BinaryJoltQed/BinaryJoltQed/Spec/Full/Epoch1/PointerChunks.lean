@@ -7,17 +7,27 @@ import BinaryJoltQed.Spec.Full.Epoch1.Shape
 The verifier compares the pointer chunk count of the joint plan with the digit count of the M
 pointer of the placement. A mismatch rejects the proof.
 
-Rust runs this check only when the placement has an M pointer. On the M route, a plan without an
-M pointer is rejected before the check. On the Xbigint route, every call to the check is guarded
-by the M pointer, and the plan route does not call it.
+This module states the check only where the placement has an M pointer. Without one, Rust
+rejects every plan on the M route. There it compares a plan with the absent pointer, then
+rejects any plan in the presence test that follows (`prepared.rs:368`). On the Xbigint route, every
+comparison is guarded by the M pointer.
 
-When the placement has an M pointer, the verifier rebinds the plan to that pointer first. The
-rebound plan counts the digits of that pointer, so the check holds by computation.
+What the comparison reads depends on how the plan arrives.
+* A plan that the verifier computes or selects is rebound to the placement first
+  (`with_admitted_pointer`). On the Xbigint route this happens only with an M pointer. The
+  rebound plan counts the digits of that pointer, so the comparison holds by computation.
+  `pointerChunksMatch_of_jointPlanOf` proves this case only.
+* A generated or pinned image is compared as supplied, with no rebinding (`prepared.rs:414`,
+  `prepared.rs:427`, `statement/bigint.rs:646`). That comparison is a real check, not proved
+  here.
+
+Without an M pointer, an Xbigint plan with no M class can still carry the Xbigint pointer's
+chunk count (`plan/mod.rs:565`). Its comparison would fail, but Rust does not run it there.
 
 ## Main definitions
 
 * `pointerChunksMatch`: Rust's comparison.
-* `Shape.PointerChunksChecked`: the comparison holds wherever Rust runs it.
+* `Shape.PointerChunksChecked`: the comparison holds wherever the placement has an M pointer.
 
 ## Main results
 
@@ -30,7 +40,8 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 open Bytecode
 
 /-- **Rust's pointer chunk comparison.** The pointer chunk count of the plan equals the digit count
-of the M pointer of the placement. Both sides are `none` when there is no M pointer.
+of the M pointer of the placement. The right side is `none` when there is no M pointer. The
+plan's side need not be: an Xbigint plan with no M class carries the Xbigint pointer's count.
 
 Read `pointerChunksMatch placement plan`.
 
@@ -39,12 +50,12 @@ def pointerChunksMatch (placement : _root_.BinaryJoltQed.Full.Placement)
     (plan : _root_.BinaryJoltQed.Full.JointPlan) : Bool :=
   plan.pointerChunks == placement.integerPointer.map List.length
 
-/-- **The pointer chunk check holds wherever Rust runs it.** For the plan of the shape, when the
-placement has an M pointer, the comparison holds.
+/-- **The pointer chunk check holds wherever the placement has an M pointer.** For the plan of
+the shape, when the placement has an M pointer, the comparison holds.
 
-Read `s.PointerChunksChecked`. The premise on the M pointer is where Rust runs the check. Without
-an M pointer, the M route rejects any plan before the check. The Xbigint route guards each call
-by the M pointer.
+Read `s.PointerChunksChecked`. The premise on the M pointer is where the check matters. Without
+an M pointer, the M route rejects any plan, at the comparison or at the presence test after it.
+The Xbigint route guards each comparison by the M pointer.
 
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:176` (`ArithmeticShape::new`),
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:368` (`PreparedInteger::prepare`),

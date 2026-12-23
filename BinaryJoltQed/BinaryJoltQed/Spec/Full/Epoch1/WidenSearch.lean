@@ -228,7 +228,8 @@ private theorem entryWidenBits_or_le (mask bit : ℕ) (entry : Full.Epoch1.Recor
     cases Full.isPow2 bits <;> cases mask.testBit entry.type.id <;>
       cases bit.testBit entry.type.id <;> simp
 
-/-- **A union of masks adds at most the bits of each.** -/
+/-- **Widening the union of two masks costs at most the sum of the two widening costs.** The
+union can cost more than either mask alone, for example when the masks are disjoint. -/
 theorem widenBits_or_le (entries : Full.Epoch1.RecordEntries) (mask bit : ℕ) :
     widenBits entries (mask ||| bit) ≤ widenBits entries mask + widenBits entries bit := by
   induction entries with

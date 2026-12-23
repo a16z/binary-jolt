@@ -164,10 +164,13 @@ is to be replaced by a function of the shape, as follows.
   The mirrors, the early members and the port family come from the Keccak link's record phase
   and the port placement.
 * `keccakClaims`: the claim count of the Keccak family group in the cycle reduction.
-* `bigint`: the classes are `Integer.occupiedBigint` of the header's counts, mapped to their
-  ledger shapes. `Integer.LedgerFollowsCatalogue` (`Piop/Integer/Defs/Catalogue.lean`) states that
-  order. The endpoints, the pushed weights, the increment and the family claims come from
-  Xbigint's record phase.
+* `bigint`: the classes are `Integer.occupiedBigint` of the header's capacities, mapped to their
+  ledger shapes. A class reserved with no live call still has its entry. The live counts give
+  only each class's live prefix. `Integer.LedgerFollowsCatalogue`
+  (`Piop/Integer/Defs/Catalogue.lean`) states that order. The endpoints, the pushed weights, the
+  increment and the family claims come from Xbigint's record phase. Rust selects the classes in
+  `crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) from the header it
+  places, which holds the reserved capacities.
 * `adviceOpening`: the WHIR schedule of the advice commitment at the shape's advice size. -/
 structure LedgerInputs where
   /-- The plan, sampler run and auxiliary opening of the BitZ front under Xbigint. -/

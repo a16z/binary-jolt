@@ -13,9 +13,14 @@ and a fraction in units of `2^-128` bytes. Their order is the order of the value
 counts in units of `2^-128` bytes, as one natural number.
 
 Rust fails with `MissingClosingRow` where its table has no entry, and with `Overflow` when
-`c < 7`. The model gives 0 there. Neither happens where the planner reads the key:
-`chooseRate` reads it only at rates whose symbols fit `2^30` bytes, and the auxiliary capacity is
-at least 7 and at most 36. `openingBytes_present` checks that the table has an entry at each such pair.
+`c < 7`. The model does not fail. Its key agrees with Rust's on the domain `ρ ≥ 1`, `c ≥ 7`,
+with a table entry at `(ρ, t)`. Outside it, the model falls back as follows.
+* With no table entry, the opening term is 0. The root and reduction terms are still added.
+* With `c < 7`, the truncated `c - 7` is 0. So the reduction term is `16 · 128` bytes.
+* With `ρ = 0`, Rust's `wrapping_sub` finds no row. The truncated `ρ - 1` reads the row of `ρ = 1`.
+The planner reads the key only on the domain: `chooseRate` reads it at rates from 1 whose
+symbols fit `2^30` bytes, and the auxiliary capacity is at least 7 and at most 36.
+`openingBytes_present` checks that the table has an entry at each such pair.
 The sizes are natural numbers. Rust adds the whole parts in `u64`; every table entry is below
 `2^32` bytes, so the sum never overflows.
 
@@ -425,8 +430,9 @@ theorem openingBytes_present :
 `t = max(1, logCapacity - 8)`, plus 64 bytes for the root, plus `16 (2 (logCapacity - 7) + 128)`
 bytes for the linear reduction.
 
-Read `closingKey logCapacity rate`. It is the value of `PlannerParts.closing` that Rust uses.
-Rust fails where the table has no entry or `logCapacity < 7`; see the module note.
+Read `closingKey logCapacity rate`. It is the value of `PlannerParts.closing` that Rust uses,
+for `rate ≥ 1`, `logCapacity ≥ 7` and a pair with a table entry. Rust fails outside that
+domain. The model then gives the fallback that the module note describes, not 0.
 
 `crates/binary-jolt-verifier/src/bitz/plan/aux.rs:118` (`closing`),
 `crates/binary-jolt-verifier/src/bitz/plan/aux.rs:34` (`ExpectedBytes::add`) -/

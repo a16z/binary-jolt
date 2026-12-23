@@ -8,9 +8,9 @@ The full schedule takes the `memory.bytecode` stage from the host's `bytecode` f
 (`HostBatches.hostStep`, `Schedule/Compose.lean`). That field is the port batch or a plain step.
 This file names the case where the stage is the scheduled port batch, `portBatchScript`.
 
-The hosted output of that batch is `ScheduledBytecodeOutput.toHostedOutput` of
-`portBatchScheduled`, in `Proofs/Schedule/BytecodeBatch.lean`. This module does not import that
-one, so the hosted output is stated here as a named proposition.
+The hosted output of that batch is stated here as a named proposition,
+`PortBatchHostedOutput`. `portBatchHostedOutput` (`Schedule/HostedPortBatch.lean`) proves it
+from the batch's laws `PortBatchLaws`, through `ScheduledBytecodeOutput.toHostedOutput`.
 
 A host built with `BytecodeStage.ports` runs the port batch by construction
 (`Schedule/PortBatchStage.lean`). The schedule's step and the binary host's bytecode step are
@@ -61,8 +61,8 @@ def RunsPortBatch {I σ : Type} (hb : HostBatches I O σ)
 /-- **The port batch has the hosted output language.** The batch's output language is the
 hosted output language of the scheduled members, with the record member's reads as its outputs.
 
-`ScheduledBytecodeOutput.toHostedOutput (portBatchScheduled ...)` proves it. This module does
-not import that one, so the statement stays a proposition here. -/
+`portBatchHostedOutput` (`Schedule/HostedPortBatch.lean`) proves it from the premise
+`PortBatchLaws`, as `ScheduledBytecodeOutput.toHostedOutput (portBatchScheduled ...)`. -/
 def PortBatchHostedOutput
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=

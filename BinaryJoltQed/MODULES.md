@@ -1375,6 +1375,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Front/Rounds.lean`](BinaryJoltQed/Piop/Integer/Proofs/Front/Rounds.lean) | Honest sums and their compressed round polynomials | hand-written |
 | [`Piop/Integer/Proofs/Front/Sound.lean`](BinaryJoltQed/Piop/Integer/Proofs/Front/Sound.lean) | Round-by-round soundness of the modular front | hand-written |
 | [`Piop/Integer/Proofs/HostedReplay.lean`](BinaryJoltQed/Piop/Integer/Proofs/HostedReplay.lean) | Proofs of replay agreement for the shared batches | hand-written |
+| [`Piop/Integer/Proofs/Multilinear.lean`](BinaryJoltQed/Piop/Integer/Proofs/Multilinear.lean) | The equality weights of the Boolean cube sum to one | hand-written |
 | [`Piop/Integer/Proofs/Nonce.lean`](BinaryJoltQed/Piop/Integer/Proofs/Nonce.lean) | Failure of the honest nonce search | hand-written |
 | [`Piop/Integer/Proofs/Payload.lean`](BinaryJoltQed/Piop/Integer/Proofs/Payload.lean) | Proofs for the auxiliary opening and the configured sparse prologue | hand-written |
 | [`Piop/Integer/Proofs/Phases.lean`](BinaryJoltQed/Piop/Integer/Proofs/Phases.lean) | Proofs for sparse checks, hosted members and the bridge draws | hand-written |

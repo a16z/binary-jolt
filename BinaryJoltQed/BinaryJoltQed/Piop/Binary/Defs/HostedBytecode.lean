@@ -14,9 +14,10 @@ member's outputs, to the transcript.
 `BinaryHost.BytecodeBatch.HostedOutput` says that it is the hosted one, `hostOutputLanguage`,
 read through the batch's output. The member at one index reports the record reduction's reads.
 That output equivalence is all it guarantees. It allows any member shapes and any record index.
-The ordered member list, the record member's identity and the actual draws are facts of a
-concrete batch. `ScheduledBytecodeOutput` (`Composition/Full/Defs/Schedule/BytecodeBatch.lean`)
-states them for the scheduled batch.
+The ordered member list and the record member's identity are facts of a concrete batch.
+`ScheduledBytecodeOutput` (`Composition/Full/Defs/Schedule/BytecodeBatch.lean`) states them for
+the scheduled batch. It takes the gather draws and the record draws as parameters. So it does
+not say that they are the draws the transcript gives. That is a fact of the concrete schedule.
 
 ## Main definitions
 
@@ -48,8 +49,9 @@ What this guarantees: the output equivalence `language_eq`, with the record outp
 `record`. Nothing more. Any member shapes and any index satisfy the fields when the outputs
 agree. So this structure does not say which list the batch hosts or in what order. It does not
 say that the member at `record` is the record member itself, or that `draws w` are the draws
-the batch actually used. A concrete batch constructor states those facts.
-`ScheduledBytecodeOutput` does so for the scheduled `memory.bytecode` batch.
+the batch actually used. `ScheduledBytecodeOutput` states the member list and the record
+member's identity for the scheduled `memory.bytecode` batch. It does so at given `sigma`,
+`lambdas` and `draws`. Equality to a member built from them does not say where they come from.
 
 How to read it: `hosted w` is the host output named by the batch's output `w`. `native w` and
 `members w` are the native part and the members built from the statement that `w` reports.

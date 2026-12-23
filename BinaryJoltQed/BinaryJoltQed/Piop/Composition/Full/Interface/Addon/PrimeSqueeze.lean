@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Integer.Defs.PrimeSampler
 
 Rust's prime sampler draws one field element at a time, as many as its rejection loops need. The
 spec draws all `Integer.rawDrawCap` raw values as one challenge (`Integer.RawDraws`), and the
-ledger prices that challenge with one node. This file states, without proof, how the two
-readings meet on the duplex.
+ledger prices that challenge with one node. This file states how the two readings meet on the
+duplex. `primeDrawsOneSqueeze` (`Addon/SqueezePrefix.lean`) proves it.
 
 By `runDuplexFrom_drawScalars_bind_squeeze`, `k` single draws in a row are one squeeze of
 `16 k` bytes. What remains is that those `k` elements are the first `k` entries of the spec's
@@ -33,7 +33,7 @@ Read `decodeFields out n` as the `n` field elements in the bytes `out`, 16 bytes
 each element as its raw 128 bits, which is how `Integer.RawDraws` reads it. The premise
 `inside` says that the sampler never draws more than the cap.
 
-This is a statement only, not a theorem: nothing proves it yet.
+`primeDrawsOneSqueeze` (`Addon/SqueezePrefix.lean`) proves it.
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:35` (`TranscriptSqueeze::squeeze`),
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:73` (`Draws::draw_bits`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:251` (`bind_prime`) -/

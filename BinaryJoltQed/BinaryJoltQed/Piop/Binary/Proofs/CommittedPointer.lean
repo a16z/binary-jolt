@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Defs.Certificate
 import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
-import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Cube
+import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 import BinaryJoltQed.Spec.Full.Proofs.Placement
 import BinaryJoltQed.Spec.Full.Proofs.Placement.Epoch1
 
@@ -171,7 +171,7 @@ Rust sums the mass below the capacity span by span (`RecordPieces::new`).
 theorem suffixMass_eq_one_add (point : Fin (Full.clog2 pointer.family.capacity) → F128) :
     pointer.suffixMass point =
       1 + ∑ record ∈ Finset.range pointer.family.capacity, cubeWeight point record := by
-  have total := Integer.Records.LayoutProof.sum_cubeWeight point
+  have total := Integer.sum_cubeWeight_eq_one point
   rw [show 2 ^ Full.clog2 pointer.family.capacity = Full.domainHeight pointer.family.capacity
       from rfl, ← Finset.sum_range_add_sum_Ico _ (Full.le_domainHeight pointer.family.capacity)]
     at total

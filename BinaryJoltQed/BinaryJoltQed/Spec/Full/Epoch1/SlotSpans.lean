@@ -70,7 +70,10 @@ def slotSpanBits (entries : Full.Epoch1.RecordEntries) (mask : ℕ) : ℕ :=
   (entries.flatMap (entryPieceAreas mask)).sum
 
 /-- **The present integer entries.** These are the M and Xbigint entries of positive capacity,
-in header order. Rust builds the same list from the present classes before it places them.
+in header order. Rust builds a list from the present classes before it places them. Its entries
+have the same types and capacities, but each live count is set to the capacity. So the two
+lists are equal on a reserved header, where each live count is its capacity. On any header the
+piece areas agree, since they read only the types and the capacities.
 
 `crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125` (`Layout::record_entries`) -/
 def integerPresent (entries : Full.Epoch1.RecordEntries) : Full.Epoch1.RecordEntries :=

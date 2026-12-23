@@ -32,32 +32,6 @@ certificate only at the same data.
 
 noncomputable section
 
-namespace BinaryJoltQed.Piop.Router.Slots.Checked
-
-open scoped ENNReal
-open Interactive Interaction OracleComp PFunctor FreeM
-
-/-- **Composing certificates through a step that keeps the data, before any rest.** This is
-`Checked.bind_of_keeps` with a rest that may end with other oracles than it starts with. The
-verifier's rest ends with none.
-
-How to read it: the first script returns the data it starts from. So the rest needs a
-certificate at that data only, for each output the first script can return. -/
-theorem bind_of_keeps_rest {O N : OracleBundle} {A B : Type} {p q : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges p] [Choreo.HasUniformChallenges q]
-    {s : Choreo .oracle (.base O) O Unit Unit A p}
-    {k : A → Choreo .oracle (.base O) N Unit Unit B q} {data : O.Data} {state : Prop}
-    {mid : A → O.Data → Prop} {post : B → N.Data → Prop} {err : Errors p} {cost : Errors q}
-    (hs : Checked s data state mid err) (hKeeps : ∀ tr, (s.eval data tr).2.2 = data)
-    (hk : ∀ a, Checked (k a) data (mid a data) post cost) :
-    Checked (s.bind k) data state post
-      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) :=
-  Checked.bind_of_accepts hs fun tr _ => by
-    rw [hKeeps tr]
-    exact hk _
-
-end BinaryJoltQed.Piop.Router.Slots.Checked
-
 namespace BinaryJoltQed.Piop.Composition.Full.Schedule
 
 open Interactive Interaction PFunctor
@@ -163,7 +137,7 @@ theorem checkedAt_step (c : AddonCall R J B σ) (events : List Ledger.Full.Event
     c.step.CheckedAt events (r, j) d pre post := by
   intro q hq rest k fin x hk
   let _ := c.uniform
-  have h := Router.Slots.Checked.bind_of_keeps_rest (cert x) (fun tr => keeps j x r d tr)
+  have h := Router.Slots.Checked.bind_of_keeps (cert x) (fun tr => keeps j x r d tr)
     (k := fun y => k (c.merge x y)) fun y => hk (c.merge x y)
   rw [ledgerError_append_rest q exact] at h
   exact h

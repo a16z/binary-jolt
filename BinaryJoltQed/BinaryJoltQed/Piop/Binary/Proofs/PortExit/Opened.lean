@@ -76,8 +76,8 @@ variable {O : OracleBundle} {S A : Type} (contracts : PortId → PortFamilyContr
   (ids : List PortId) (preceding : List (HostedClaim O))
 
 /-- **`PortedHostTrue` meets the port exit's `finish` premise.** An undeferred output that passes
-`PortedHostTrue` is a true host output at its draws. This is the premise `finish` of
-`PortInventory.holds_checked_of_keccak_bigint` with `portPost := PortedHostTrue`.
+`PortedHostTrue` is a true host output at its draws. At each memory output `a`, this is the
+premise `finish` of `PortInventory.portChecked_of_keccak_bigint` with `portPost := PortedHostTrue`.
 
 How to read it. `portOutput` keeps the draws, so the members of the output's packet are the
 members at `draws`. -/
@@ -101,9 +101,10 @@ points `points a`, its coefficients `coefficients a`, the earlier claims `upstre
 column claims `added a` and the tensor claims `family a`.
 
 Why each premise is there.
-* `exit`: the port exit's certificate. For the two Ported families it is
-  `PortInventory.holds_checked_of_keccak_bigint` with `portPost := PortedHostTrue`; its `finish`
-  is `portedHostTrue_finish`.
+* `exit`: the port exit's certificate. For the two ported families,
+  `PortInventory.holds_checked_of_continuation` gives it. Its second step is
+  `PortInventory.portChecked_of_keccak_bigint` at each output `a`, with
+  `portPost := PortedHostTrue`. That certificate's `finish` is `portedHostTrue_finish` at `a`.
 * `keeps`: the read batch returns its data (`PortInventory.pairBatch_keeps`).
 * `agree`: the opening reads the committed table.
 * `rows`: the cycle reduction reads the bytecode batch's trace. It gives the native value.

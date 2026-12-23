@@ -69,7 +69,7 @@ theorem Step.checkedAt_ofScript (p : OracleProtocolSpec) [Choreo.HasUniformChall
     (mid_of_post : ∀ x y, post (merge x y) → mid x y d) :
     (Step.ofScript p script merge).CheckedAt rows i d pre post := by
   intro q hq rest k fin x hk
-  have h := Router.Slots.Checked.bind_of_keeps_rest (cert x) (keeps x)
+  have h := Router.Slots.Checked.bind_of_keeps (cert x) (keeps x)
     (k := fun y => k (merge x y))
     fun y => (hk (merge x y)).weaken (mid_of_post x y) fun _ _ h => h
   rw [ledgerError_append (fun _ => q) exact] at h

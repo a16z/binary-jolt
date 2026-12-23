@@ -17,8 +17,19 @@ Rust reaches the planner on two paths, both under `crates/binary-jolt-verifier/s
   execution model. It builds the present M classes, then each present Xbigint class, whose count
   must be at most `2^logT`.
 
-The execution model check (`plan/version.rs:217`) compares the version with its own default.
-The planner always passes the default, so the check always holds. The model leaves it out.
+The execution model check (`plan/version.rs:217`) first validates the version with `check`
+(`plan/version.rs:258`). That asks, among other constant checks, that the weights, the GKR
+constants and the row cap lie in supported ranges. Then it compares the version with the
+default of its kind. The model leaves both out. It assumes that the planner runs a frozen
+version, `BitzVersion::DEFAULT` or `BitzVersion::XBIGINT`, that passes the validation. No lemma
+here proves that.
+
+The M check reads the counts of a valid capacity header. The M-only path does not ask whether
+each class is enabled. It relies on its caller to pass only enabled classes.
+
+These are the checks before planning, a prefix of Rust's failures. The layout, the prime
+choice, the pricing and the pointer geometry can still fail later. `plannerAdmits` says nothing
+about those.
 
 A present M class passes `Present::new` (`plan/layout.rs:65`) when its capacity has a next power
 of two in `u64`, that is, when it is at most `2^63`. An Xbigint class passes `Present::bigint`
@@ -99,7 +110,8 @@ theorem capacityOf_reserved_lt {entries : Full.Epoch1.RecordEntries}
   split <;> exact ok.1.2
 
 /-- **Today's instance passes Rust's checks before planning.** Its trace exponent is admitted,
-its capacities are below `2^32`, and it has no Xbigint.
+its capacities are below `2^32`, and it has no Xbigint. It covers only configurations in scope
+(`Configuration.InScope`), which have no Xbigint. It says nothing of the later failures.
 
 Read `plannerAdmits_of_instance i`. The planner reads the reserved header, as in
 `PlannerPresenceLaw`.

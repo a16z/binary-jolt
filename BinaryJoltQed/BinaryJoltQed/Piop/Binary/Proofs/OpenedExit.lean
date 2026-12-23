@@ -8,9 +8,11 @@ import BinaryJoltQed.Piop.Router.Slots.Proofs.KeepsOutput
 /-!
 # The ported exit closed by the cycle reduction and the opening
 
-The two-family port exit theorem `PortInventory.holds_checked_of_keccak_bigint` takes a premise
-`finish`. This file removes it. The port reduction's output test becomes the host's output
-language. The next two stages then take that test as their input claim.
+The two-family port certificate `PortInventory.portChecked_of_keccak_bigint` takes a premise
+`finish`. `PortInventory.holds_checked_of_continuation` composes that certificate, taken at each
+memory output, with the memory segment into the whole exit. This file removes `finish`. The
+port reduction's output test becomes the host's output language. The next two stages then take
+that test as their input claim.
 
 ## What the host output language asks
 
@@ -56,8 +58,8 @@ and the Keccak and Xbigint claims as family claims
 * `checked_through_opening`: any certificate that keeps its data, followed by both stages.
 
 With `portPost := PortedHostTrue`, `finish_of_portedHostTrue` is the premise `finish` of
-`holds_checked_of_keccak_bigint`. That theorem's output test then has the shape `post` asks
-of `checked_through_opening`. Its port reduction keeps the data by
+`portChecked_of_keccak_bigint`. The output test of `holds_checked_of_continuation` then has the
+shape `post` asks of `checked_through_opening`. Its port reduction keeps the data by
 `Full.Schedule.portProtocol_keeps`, and `bindPair_keeps` lifts that to the memory segment.
 
 ## What remains as a premise
@@ -65,7 +67,8 @@ of `checked_through_opening`. Its port reduction keeps the data by
 `CyclesCoverExit`: true cycle input claims, projected from the exit's output, give the memory
 read's output test and the host output language. Missing: a projection from the hosted bytecode
 output to the cycle reduction's input, and the analogue of `PacketClaims.finish_input_projects`
-for the hosted members. Every other premise is one of `holds_checked_of_keccak_bigint`.
+for the hosted members. Every other premise is one of `portChecked_of_keccak_bigint` or
+`holds_checked_of_continuation`.
 -/
 
 noncomputable section

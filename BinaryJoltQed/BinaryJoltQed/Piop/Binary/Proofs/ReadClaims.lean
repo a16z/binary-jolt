@@ -40,7 +40,7 @@ theorem readValue_eq (data : O.Data) (read : PointerRead)
   unfold readValue logicalRead
   simp only [mul_add, Finset.sum_add_distrib, ← Finset.sum_mul]
   rw [show Full.domainHeight pointer.family.capacity = 2 ^ Full.clog2 pointer.family.capacity
-    from rfl, Integer.Records.LayoutProof.sum_cubeWeight, one_mul]
+    from rfl, Integer.sum_cubeWeight_eq_one, one_mul]
 
 /-- **The claim value with the correction always applied**: $v + k + S \cdot W$.
 

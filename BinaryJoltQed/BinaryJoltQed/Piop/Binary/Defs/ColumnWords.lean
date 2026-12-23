@@ -64,9 +64,10 @@ Zbc list is part of it. `SourceId.shape` tells word sources from scalar ones. On
 scalar among them.
 
 Why it is a premise: the view takes the trace columns as given. They are the router's native
-source tables at the cycle. Rust fixes their shape but never checks their bits. Each is a word
-of the committed Boolean witness, read through the register and RAM tables. This premise is
-that fact about the trace; it is not an admission fact of the binary family.
+source tables at the cycle. The binary family's source interface fixes their shape
+(`SourceId::shape`) but does not check their bits. This premise asks that each be a word of a
+Boolean witness, read through the register and RAM tables. It is a premise about the trace,
+not an admission fact of the binary family.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`),
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:280` (`SourceId::embed_scalar`) -/
 structure SourcesBoolean (data : O.Data) : Prop where
@@ -101,12 +102,15 @@ the record's cycle.
 How to read it: the mode is `none`. The row's words come from the columns, but its bytecode
 mode does not. No check on this row depends on the mode. The product equation
 (`CarrylessRecord.ProductHolds`) reads only the words. Rust reads the mode once, in the binary
-membership claim. That claim weights the record's `ADVICE` and `IMM` sources at its cycle, and
-asks that they sum to the live count and to the codes of the classes' `Mode::Cl`. So the
+membership claim. That claim weights the record's `ADVICE` and `IMM` sources at its cycle with
+the equality weight at a point `τ`. Their targets are weighted too. The `ADVICE` target is the
+live prefix's mass `Σ_{i < live} eq(τ, i)`, which is one on a full record cube. The `IMM`
+target is the sum of each tile's `Mode::Cl` code times its tile's equality weight. So the
 membership claim ties the class to the bytecode, not this row. `CarrylessRecord.Holds`, which
 asks for the mode, does not hold of this row.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45` (`binary_membership`),
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`),
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:943` (`prefix_mass`) -/
 def carrylessRowAt (data : O.Data) (record : ℕ) : CarrylessRow where
   mode := none
   rs1 := view.wordAt data .rs1Value record

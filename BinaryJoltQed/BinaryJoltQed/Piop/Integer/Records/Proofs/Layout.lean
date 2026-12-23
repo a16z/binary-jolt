@@ -160,7 +160,7 @@ private theorem interval_constant {n k off : ℕ} (p : Fin n → R) (c : R)
       cubeWeight (subPoint p k (n - k)) (off / 2 ^ k) * c := by
   rw [← Finset.sum_mul]
   congr 1
-  conv_rhs => rw [← one_mul (cubeWeight _ _), ← sum_cubeWeight (subPoint p 0 k), Finset.sum_mul]
+  conv_rhs => rw [← one_mul (cubeWeight _ _), ← sum_cubeWeight_eq_one (subPoint p 0 k), Finset.sum_mul]
   exact Finset.sum_congr rfl fun j hj => aligned_weight p hd hf (Finset.mem_range.mp hj)
 
 /-- Rust's block constants are the system's constants summed over slots. -/

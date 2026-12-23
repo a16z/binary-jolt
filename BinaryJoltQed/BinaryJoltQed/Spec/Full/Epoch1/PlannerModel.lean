@@ -13,8 +13,12 @@ width to the record exponent. The schedule search runs over the row exponents `1
 cap. For each it reads the candidate row chains of the frontier table. Rust builds the levels of
 the best candidate with its level check, and picks the auxiliary rate with `choose_rate`.
 
-Four parts of the planner stay abstract, in `PlannerParts`. They are the frontier table, the
-prime choice, the pricing of a candidate, and the plan fields that the two laws do not read.
+Seven parts of the planner stay abstract, in `PlannerParts`. They are the checks before
+planning, the frontier table, the prime choice, the pricing of a candidate, the auxiliary
+closing cost, the table-width gate of a shared plan, and the plan fields that the two laws do
+not read. `TabledParts.toParts` (`Planner/TabledBucket.lean`) fixes four of them as Rust computes
+them: the checks, the frontier table, the closing cost and the gate. Three callbacks remain: the
+prime choice, the pricing and the plan fields.
 
 The pieces of the slot spans enter only through their total area, in `slotSpanLogBits`. Rust
 sorts the pieces before it places them, but the bit exponent reads only the sum. No theorem
@@ -38,7 +42,7 @@ open Bytecode
 /-! ### The level chain -/
 
 /-- **The levels of a row chain.** The first level has `2^n` bits. Each later level starts at the
-partial table of the one before, of `n - r + 7` bits. Only the last level is terminal.
+partial table of the one before, of `2^(n - r + 7)` bits. Only the last level is terminal.
 
 Read `chainOf n rows`. `rows` lists the row exponents, first level first.
 
@@ -76,7 +80,8 @@ def terminalColumnLog : ℕ → List ℕ → Option ℕ
 /-! ### The auxiliary rate -/
 
 /-- **The capacity exponent of the auxiliary tables.** A chain of several levels commits the
-partial table of its first level, of `n - r + 7` bits. A chain of three or more levels adds one.
+partial table of its first level, of `2^(n - r + 7)` bits. A chain of three or more levels adds
+one to the exponent.
 
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:471` (`aux_log_capacity`),
 `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:105` (`Suffix::prepend`) -/
@@ -200,10 +205,13 @@ structure PlannerParts where
   extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras
 
 /-- **The frontier table respects its row caps.** Every row of a chain in the bucket of row cap
-`rMax` is at most `rMax`. Rust's select loop relies on it and does not check it.
+`rMax` is at most `rMax`. Rust's select loop relies on it and does not check it. Neither the
+loops over row caps and candidates nor the update of the best choice in `select` compares a row
+with `rMax`.
 
 Read `FrontierRowsBounded parts`. It is a fact about the generated table, not about the code.
 
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`),
 `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
 `crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:250` (`ROWS`) -/
 def FrontierRowsBounded (parts : PlannerParts) : Prop :=
