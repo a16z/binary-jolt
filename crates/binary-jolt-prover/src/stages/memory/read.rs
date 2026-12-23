@@ -9,7 +9,6 @@ use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
 pub(crate) mod ports;
 
 use crate::backend::{delegate_kernels, BinaryJoltBackend};
-use crate::commitment::BitsCommitmentProver;
 use crate::error::BinaryJoltProverError;
 use crate::optimized::memory::RegistersReadCheckingPrepare;
 use crate::optimized::ram::RamReadCheckingPrepare;
@@ -19,6 +18,7 @@ use crate::stages::StageProver;
 use crate::state::BinaryProofState;
 use binary_jolt_kernels::memory::ReadCycles;
 use binary_jolt_kernels::BinaryJoltKernelError;
+use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 
 use binary_jolt_verifier::proof::{BatchProof, ReadCheckingValues};
 use binary_jolt_verifier::stages::memory::read::verify::{
@@ -75,7 +75,7 @@ binary_jolt_verifier::memory_read_batch_sumchecks_members!(impl_binary_stage_pro
 
 /// Proves read and public output checks from batches `router.slots` and `router.cycles` at their low-variable-first points.
 /// Uses the verifier's conversion and shares the checked public I/O allocation.
-pub fn prove<D: DigitWord, S: BitsCommitmentProver, T: FieldTranscript<F128> + ProverTranscript>(
+pub fn prove<D: DigitWord, S: BitsCommitmentScheme, T: FieldTranscript<F128> + ProverTranscript>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<
         '_,
@@ -112,7 +112,7 @@ pub struct ProvedRead {
 /// Proves the read batch with the bridge’s virtual word weights and target.
 pub fn prove_with_ports<
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
     V: VectorChallenges<T>,
 >(
@@ -155,7 +155,7 @@ pub fn prove_with_ports<
 
 pub fn prove_stream<
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
@@ -239,7 +239,7 @@ pub struct PreparedMemoryRead {
 }
 
 /// Performs the prelude in the same transcript order as the CPU driver.
-pub fn prepare_memory_read<S: BitsCommitmentProver, T: FieldTranscript<F128>>(
+pub fn prepare_memory_read<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     checked: &CheckedInputs<'_, S>,
     transcript: &mut T,
     vectors: &mut impl VectorChallenges<T>,

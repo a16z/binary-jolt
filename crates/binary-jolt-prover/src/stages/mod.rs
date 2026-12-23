@@ -6,8 +6,9 @@
 // `HostedRecorder` and publishes their outcomes. With no member queued the
 // recorder forwards every call and the transcript is the upstream driver's.
 use crate::recorder::StreamRecorder;
+use binary_jolt_transcript::event::Sends;
 use hosted::{HostedProver, HostedRecorder};
-use jolt_field::JoltField;
+use jolt_field::{JoltField, F128};
 use jolt_kernels::{KernelContext, WitnessPlane};
 use jolt_prover::ProverError;
 use jolt_sumcheck::{RecordedSumcheck, RoundScheduler, SumcheckRecorder};
@@ -111,6 +112,38 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         StreamRecorder<'a>: SumcheckRecorder<F>,
         T: FieldTranscript<F> + ProverTranscript,
     {
+        self.prove_stream_with(
+            kernels,
+            scheduler,
+            inputs,
+            input_points,
+            challenges,
+            recorder,
+            transcript,
+            self_checks,
+        )
+    }
+
+    /// [`Self::prove_stream`] with every sent element passed through `E`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ordered stage inputs and diagnostic policy"
+    )]
+    fn prove_stream_with<'a, T, E: Sends<F128>>(
+        &self,
+        kernels: &mut KernelContext<'_, F, B, Self::Plane, S>,
+        scheduler: &mut dyn RoundScheduler<F>,
+        inputs: &Self::InputClaims,
+        input_points: &Self::InputPoints,
+        challenges: &Self::Challenges,
+        recorder: StreamRecorder<'a, E>,
+        transcript: &mut T,
+        self_checks: bool,
+    ) -> Result<(Self::OutputClaims, Self::OutputPoints), ProverError<F>>
+    where
+        StreamRecorder<'a, E>: SumcheckRecorder<F>,
+        T: FieldTranscript<F> + ProverTranscript,
+    {
         let proved = self.prove_with_recorder(
             kernels,
             scheduler,
@@ -155,7 +188,11 @@ macro_rules! impl_binary_stage_prover {
     (
         label = $label:literal,
         hosting = $hosting:expr,
-        driver = { plane = $plane:ty, $(native_inc = |$inc_claims:ident| $inc:expr,)? },
+        driver = {
+            plane = $plane:ty,
+            $(native_inc = |$inc_claims:ident| $inc:expr,)?
+            $(output_aliases = |$alias_claims:ident| $aliases:expr,)?
+        },
         batch = $batch:ident,
         label = $generated_label:literal,
         $($members:tt)*
@@ -169,6 +206,7 @@ macro_rules! impl_binary_stage_prover {
                     ::core::result::Result::Ok(__batch.opening_values(__claims))
                 },
                 $(native_inc = |$inc_claims| $inc,)?
+                $(output_aliases = |$alias_claims| $aliases,)?
             },
             batch = $batch,
             label = $generated_label,
@@ -182,6 +220,7 @@ macro_rules! impl_binary_stage_prover {
             plane = $plane:ty,
             curate = |$curate_batch:ident, $curate_claims:ident, $curate_points:ident| $curate_body:block,
             $(native_inc = |$inc_claims:ident| $inc:expr,)?
+            $(output_aliases = |$alias_claims:ident| $aliases:expr,)?
         },
         batch = $batch:ident,
         label = $generated_label:literal,
@@ -367,6 +406,10 @@ macro_rules! impl_binary_stage_prover {
                     let $inc_claims = &__output_claims;
                     $inc
                 }))?;
+                $(recorder.alias_outputs({
+                    let $alias_claims = &__output_claims;
+                    $aliases
+                });)?
                 let (__recorded, __outcomes) =
                     recorder.finish_hosted(&__opening_values, __native_inc, transcript)?;
                 if let Some(batch) = $hosting {

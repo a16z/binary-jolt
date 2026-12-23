@@ -532,16 +532,16 @@ fn prove_inner<S: BitsCommitmentProver, A: ProverAdvice>(
     clippy::too_many_arguments,
     reason = "proof input, record source, trace parameters and advice constructor"
 )]
-pub(super) fn prove_with_input<S: BitsCommitmentProver, T: PreparedTranscript, A: ProverAdvice>(
+pub(super) fn prove_with_input<S: BitsCommitmentDriver, T: PreparedTranscript, A: ProverAdvice>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend<F128>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     input: Option<RecordInput>,
     advice_replay: Option<&AdviceReplay>,
     parameters: &S::TraceParameters,
-    make_advice: impl FnOnce(&CheckedInputs<'_, S>, u8) -> Result<A, BinaryJoltProverError>,
+    make_advice: impl FnOnce(&CheckedInputs<'_, S::Scheme>, u8) -> Result<A, BinaryJoltProverError>,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     let purpose = advice_replay.map_or(IntegerAdmission::Full, IntegerAdmission::Untrusted);
@@ -590,17 +590,17 @@ pub(super) fn prove_with_input<S: BitsCommitmentProver, T: PreparedTranscript, A
 }
 
 pub(super) fn prove_fresh<
-    S: BitsCommitmentProver,
+    S: BitsCommitmentDriver,
     T: PreparedTranscript,
     A: ProverAdvice,
     D: DigitWord,
 >(
     preprocessing: &ProverPreprocessing<S>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     (checked, log_K_ram, trace, family): Admitted<'_, '_, S, D>,
     parameters: &S::TraceParameters,
-    make_advice: impl FnOnce(&CheckedInputs<'_, S>, u8) -> Result<A, BinaryJoltProverError>,
+    make_advice: impl FnOnce(&CheckedInputs<'_, S::Scheme>, u8) -> Result<A, BinaryJoltProverError>,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     let advice = make_advice(&checked, S::transcript_parameter_set(parameters))?;
@@ -620,16 +620,16 @@ pub(super) fn prove_fresh<
     )
 }
 
-pub(super) fn prove_checked<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+pub(super) fn prove_checked<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     preprocessing: &ProverPreprocessing<S>,
     (checked, log_K_ram, trace, family): (
-        CheckedInputs<'_, S>,
+        CheckedInputs<'_, S::Scheme>,
         u8,
         TraceRef<'_, D>,
         Option<AdmittedFamily<'_>>,
     ),
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     advice: impl ProverAdvice,
     observe: impl FnMut(&'static str),
@@ -651,17 +651,17 @@ pub(super) fn prove_checked<S: BitsCommitmentProver, T: PreparedTranscript, D: D
     clippy::too_many_arguments,
     reason = "the CPU kernel registry and the proving backend are separate inputs"
 )]
-pub(super) fn prove_checked_in<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+pub(super) fn prove_checked_in<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     mut execution: ProofExecution,
     preprocessing: &ProverPreprocessing<S>,
     (checked, log_K_ram, trace, family): (
-        CheckedInputs<'_, S>,
+        CheckedInputs<'_, S::Scheme>,
         u8,
         TraceRef<'_, D>,
         Option<AdmittedFamily<'_>>,
     ),
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     advice: impl ProverAdvice,
     observe: impl FnMut(&'static str),

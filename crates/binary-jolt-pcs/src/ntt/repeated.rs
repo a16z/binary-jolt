@@ -17,11 +17,11 @@ impl Encoder<'_, F128> {
     pub(crate) fn repeated_rows<'r>(&self, rows: &'r [[u64; 4]]) -> Option<RepeatedRows<'r>> {
         // Keep the nonconstant prefix in at most 2 MiB of worker scratch.
         // Require at least three layers of savings to cover the extra scan.
-        if self.lanes < 2 || self.c < HASH_WINDOW_LOG + 3 {
+        if self.lanes() < 2 || self.geometry.transform_log() < HASH_WINDOW_LOG + 3 {
             return None;
         }
-        let max_layers = (self.c - 3).min(MAX_SUBTREE_LOG);
-        let limit = (self.lanes / 2) << max_layers;
+        let max_layers = (self.geometry.transform_log() - 3).min(MAX_SUBTREE_LOG);
+        let limit = (self.lanes() / 2) << max_layers;
         let last = *rows.last()?;
         if rows[limit] != last
             || !rows[limit..]
@@ -54,8 +54,8 @@ impl Encoder<'_, F128> {
     ) -> impl Fn(&[u64; 4]) -> [F128; 2] {
         // Every high-index block except block zero has the same coefficient pair.
         // Their basis weights sum to ∏(1 + Ŵ_i(base)) + 1 in characteristic two.
-        let sum = (repeated.layers..self.c).fold(F128::one(), |acc, i| {
-            acc * (F128::one() + self.table.w_hat(i, base as u32))
+        let sum = (repeated.layers..self.geometry.transform_log()).fold(F128::one(), |acc, i| {
+            acc * (F128::one() + self.twiddle(i, base as u32))
         }) + F128::one();
         let [a, b] = repeated.tail.map(|x| x * sum);
         move |row| [pack(row[0], row[1]) + a, pack(row[2], row[3]) + b]

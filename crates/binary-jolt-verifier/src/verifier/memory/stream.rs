@@ -9,12 +9,14 @@ use crate::{
     error::{BinaryJoltVerifierError, ProofDecodeError},
     stages::{
         hosted::{HostInput, HostedMember},
+        memory::bytecode::verify::Inputs as BytecodeInputs,
         reduce::ports::prepare_ports_stream,
     },
     statement::CheckedInputs,
     transcript::SessionTranscript,
     verifier::{reduce::in_batch, CycleSession, RouterSession},
 };
+use jolt_transcript::ClearDomain;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -210,9 +212,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>
                     .collect::<Read<Vec<_>>>()?;
                 let binary = products
                     .iter()
-                    .map(|g| -> Read<_> {
-                        Ok(g.record.member(stream.vector(g.record.read_count())?)?)
-                    })
+                    .map(|g| g.record.read_in(stream, &mut ClearDomain))
                     .collect::<Read<Vec<_>>>()?;
                 let bigint = cycles
                     .bigint
@@ -234,7 +234,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>
                     ports,
                 };
                 let (output, endpoints) =
-                    prepared.finish_stream(checked, &challenges, reduced, &hosts.members(), t)?;
+                    BytecodeInputs::finish_stream(reduced, checked, &hosts.members(), t)?;
                 let ends = hosts.split(&endpoints)?;
                 let mut bigint_claims = Vec::new();
                 for ((record, member), endpoint) in

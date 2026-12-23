@@ -10,6 +10,7 @@ use crate::{
 };
 use jolt_sumcheck::grind_round;
 use jolt_transcript::Transcript;
+use std::cell::Cell;
 
 const LABEL: &[u8] = b"native-round-stream";
 
@@ -83,6 +84,44 @@ fn prefix_stream_binds_exit_before_the_tail() {
         assert_eq!(reduced.port_exit.deltas, deltas.split_at(providers).0);
         assert_eq!(channel.transcript.events(), prover.events());
     }
+}
+
+struct Converted<'a>(&'a Cell<bool>);
+
+impl From<Converted<'_>> for ExitShape {
+    fn from(converted: Converted<'_>) -> Self {
+        converted.0.set(true);
+        Self::default()
+    }
+}
+
+// keep: (b) a truncated exit returns before the caller's shape conversion runs, as on the base.
+#[test]
+fn truncated_exit_skips_the_shape_conversion() {
+    let schedule = PrefixExit::new(2, 1, &[&[1]]).unwrap();
+    let mut bytes = Vec::new();
+    let mut prover = recorded_fixture(LABEL);
+    let _: (F128, F128) = round(&mut prover, &mut bytes, 0, 1, F128::default());
+    assert_eq!(bytes.len(), 16);
+    let mut channel = Channel {
+        stream: Stream::new(&bytes, 0),
+        transcript: recorded_fixture(LABEL),
+    };
+    let converted = Cell::new(false);
+    let reduced = channel.reduce_prefix(
+        "router.slots",
+        &schedule,
+        F128::default(),
+        Converted(&converted),
+    );
+    assert!(matches!(
+        reduced,
+        Err(BinaryJoltVerifierError::Wire {
+            at: 16,
+            error: ProofDecodeError::Truncated
+        })
+    ));
+    assert!(!converted.get());
 }
 
 // keep: (e) a zero-bit round leaves the next coefficients in place and a malformed inline nonce fails there.
