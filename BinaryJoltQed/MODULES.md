@@ -570,9 +570,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/WitnessOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/WitnessOracle.lean) | The witness message of the full verifier | hand-written |
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
+| [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |
 | [`Piop/Composition/Full/Interface/Decomposition.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Decomposition.lean) | One ordered decomposition of the host's stages | hand-written |
 | [`Piop/Composition/Full/Interface/Examples.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Examples.lean) | The add-on interface at work | hand-written |
 | [`Piop/Composition/Full/Interface/Exchange.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Exchange.lean) | A bounded challenge exchange of one add-on | hand-written |
+| [`Piop/Composition/Full/Interface/GatherDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/GatherDraws.lean) | Single draws in a row are one vector draw | hand-written |
 | [`Piop/Composition/Full/Interface/HonestAssembly.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestAssembly.lean) | An honest assembled run exists | hand-written |
 | [`Piop/Composition/Full/Interface/HonestRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestRun.lean) | The honest input of completeness | hand-written |
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
@@ -583,6 +585,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Proof.lean) | What an add-on must prove | hand-written |
 | [`Piop/Composition/Full/Interface/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Run.lean) | Which add-on answers for which step | hand-written |
 | [`Piop/Composition/Full/Interface/RunProjection.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/RunProjection.lean) | The honest view as a projection of the verifier's honest run | hand-written |
+| [`Piop/Composition/Full/Interface/ScheduleProjections.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ScheduleProjections.lean) | The schedule's stage tables as projections of the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/ScheduledView.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ScheduledView.lean) | The honest view of the scheduled host | hand-written |
 | [`Piop/Composition/Full/Interface/SegmentAnchors.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/SegmentAnchors.lean) | The schedule's add-on tables read off the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
