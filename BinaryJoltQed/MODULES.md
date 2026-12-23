@@ -1902,12 +1902,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/DigitClasses.lean) | The plain and address reads of a ported family have their class's coefficients | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean) | Rust's support and alias tests on a head read, and their facts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean) | A layout geometry's readers give the link cycle digits | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean) | The sent early outputs are the record columns | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/PlannedLists.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/PlannedLists.lean) | A plan built from one read plan lists the members' reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/PlannedReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/PlannedReaders.lean) | The reader laws of a linked family whose plan comes from one read plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean) | A plan built from one read plan lists every read of `LinkAddr` | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlanAliases.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlanAliases.lean) | The alias law of a family whose shape comes from its read plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean) | The reader laws of a linked family over its layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean) | The early members' registered degrees do not depend on the draws | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |
@@ -1915,6 +1917,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RoutedFamily.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RoutedFamily.lean) | The cycle stage's family claims from Rust's groups | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/StackedCells.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/StackedCells.lean) | The committed table reads the stacked sheet cells | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean) | The terms of a port batch agree when each family runs its linked contract | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/TestedReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/TestedReaders.lean) | The reader laws of a family whose plan runs Rust's support and alias tests | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean) | The native terms of the port batch's host agree | hand-written |
