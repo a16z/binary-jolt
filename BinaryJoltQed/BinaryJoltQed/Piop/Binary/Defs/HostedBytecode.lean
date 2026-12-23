@@ -12,8 +12,11 @@ member's outputs, to the transcript.
 
 `BinaryHost.BytecodeBatch` leaves its output language abstract.
 `BinaryHost.BytecodeBatch.HostedOutput` says that it is the hosted one, `hostOutputLanguage`,
-read through the batch's output. One of the members is the binary record member. Its outputs are
-the record reduction's reads.
+read through the batch's output. The member at one index reports the record reduction's reads.
+That output equivalence is all it guarantees. It allows any member shapes and any record index.
+The ordered member list, the record member's identity and the actual draws are facts of a
+concrete batch. `ScheduledBytecodeOutput` (`Composition/Full/Defs/Schedule/BytecodeBatch.lean`)
+states them for the scheduled batch.
 
 ## Main definitions
 
@@ -39,7 +42,14 @@ variable {O : OracleBundle} {view : BinaryView O}
 /-- **The bytecode batch's output language is the hosted one.** The output names a native part
 and a list of hosted members. A true output has the true native values at the native point. It
 has each member's true outputs at the member's point. Its residual is the one the hosted
-language asks. One member, at index `record`, is the binary record member.
+language asks. The member at index `record` has the record reduction's reads as its outputs.
+
+What this guarantees: the output equivalence `language_eq`, with the record outputs read at
+`record`. Nothing more. Any member shapes and any index satisfy the fields when the outputs
+agree. So this structure does not say which list the batch hosts or in what order. It does not
+say that the member at `record` is the record member itself, or that `draws w` are the draws
+the batch actually used. A concrete batch constructor states those facts.
+`ScheduledBytecodeOutput` does so for the scheduled `memory.bytecode` batch.
 
 How to read it: `hosted w` is the host output named by the batch's output `w`. `native w` and
 `members w` are the native part and the members built from the statement that `w` reports.
@@ -53,8 +63,9 @@ Why each field is there.
 * `record_outputs`: the record member's outputs are the record reduction's reads. Rust's record
   member reports its read values as its output claims.
 
-Rust's members come in a fixed order: Keccak, integer, binary, big integer, then ports. So
-`record` is the position of the binary record member in that order.
+Rust's members come in a fixed order: Keccak, integer, binary, big integer, then ports. A
+concrete batch that follows Rust puts the binary record member at `record` in that order. This
+structure does not check the order.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`),
 `crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
 `crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
