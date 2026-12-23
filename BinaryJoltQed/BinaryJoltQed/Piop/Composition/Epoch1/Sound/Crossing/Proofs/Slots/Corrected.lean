@@ -43,7 +43,6 @@ private theorem corrected_mle (x : Fin a.logT → F128)
   apply congrArg (fun r => mleAt x u - r)
   exact Finset.sum_congr rfl (fun _ _ => by ring)
 
-set_option maxHeartbeats 1200000 in
 /-- The changed member depends only on the slot statement. At every cycle
 point its terminal uses exactly the corrected RAM opening. -/
 private theorem corrected_routers (scale : plan.Statement → o.bundle.Data → F128) :
@@ -104,7 +103,6 @@ private theorem corrected_routers (scale : plan.Statement → o.bundle.Data → 
     eq, pos, access, one]
   ring
 
-set_option maxHeartbeats 1200000 in
 /-- A crossing provider reads the destination and increment coordinates.
 For both possible registration orders these are unchanged by the correction. -/
 private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
@@ -124,14 +122,18 @@ private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
     have store : Join.crossingSource (adjust v z).expanded false =
         Join.crossingSource v.expanded false :=
       (Native.store_cell (adjust v z)).trans (Native.store_cell v).symm
+    -- Past the list end both sides are `0`. Plain `rfl` first compares the two
+    -- source functions, which fails only after unfolding them.
+    have none_elim {f g : Bool → F128} : Option.elim none 0 f = Option.elim none 0 g :=
+      (Option.elim_none 0 f).trans (Option.elim_none 0 g).symm
     cases lo with
     | none =>
       cases st with
-      | none => rfl
+      | none => exact none_elim
       | some c =>
         cases i with
         | zero => exact store
-        | succ => rfl
+        | succ => exact none_elim
     | some c =>
       have load : Join.crossingSource (adjust v z).expanded true =
           Join.crossingSource v.expanded true :=
@@ -140,11 +142,11 @@ private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
       | zero => exact load
       | succ j =>
         cases st with
-        | none => rfl
+        | none => exact none_elim
         | some c =>
           cases j with
           | zero => exact store
-          | succ => rfl
+          | succ => exact none_elim
   exact read term.val
 
 /-- The joined split is fixed before any cycle draw. Its scalar provider
@@ -200,7 +202,9 @@ open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.
 open private CycleSource.members_iff from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoreMatching
 
-set_option maxHeartbeats 1600000 in
+-- Kernel checking dominates: the witness and `full` are stated on `alt`, the goal on
+-- `plan.host`, and their batch sizes and openings agree only after unfolding both.
+set_option maxHeartbeats 250000 in
 /-- Attach the original keys to corrected routers. The part of the input
 that precedes the key draw includes the joined claim exactly when the
 registry has a provider. Neither choice alters the public terminal. -/
@@ -323,7 +327,6 @@ open private Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private key_fields opening_iff from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchResult
 
-set_option maxHeartbeats 1200000 in
 /-- A revised family of summands can be used on the original wire if the
 terminal matches those summands on the revised output relation. -/
 private theorem corrected_transfer {S : Type} {phase : Option LinkPhase}
@@ -349,7 +352,6 @@ private theorem corrected_transfer {S : Type} {phase : Option LinkPhase}
   erw [eq]
   exact accepted
 
-set_option maxHeartbeats 1500000 in
 /-- The corrected router and join identities are fixed before the link draw.
 Only the key matching test contributes a link error. -/
 private theorem corrected_run
@@ -400,7 +402,9 @@ private theorem corrected_run
   rw [← same, ← drawn]
   exact (project l d core).2
 
-set_option maxHeartbeats 1800000 in
+-- Unifying the output claims of `corrected_run` with `keep` and the pending links
+-- unfolds the key batch.
+set_option maxHeartbeats 700000 in
 /-- Before the crossing draw each key weight must be individually correct.
 After it the same corrected opening travels with the combined equations. -/
 private theorem corrected_cycle

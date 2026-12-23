@@ -61,7 +61,15 @@ private theorem load_finish : MemoryCarry.Finish plan y d True := by
   exact Checked.weaken (BytecodeFinish.checked_bytecode_finish plan.source y m plan.absent d)
     (fun reports => ⟨reports, trivial⟩) (fun _ _ yes => yes)
 
-set_option maxHeartbeats 800000 in
+/-- A reader's virtual table is the read share of its family's records. -/
+private theorem hooks_virtualRead {B : OracleBundle} {g : Reduce.Ports.PortGeometry}
+    (native : Bytecode.NativeConfiguration a)
+    (src : MemorySources B) (accessor) (data : B.Data) (k) (j) :
+    (readHooks (geometry := g) native src).virtualRead accessor data k j =
+      readShare (src.records (readerFamily g accessor) data)
+        (src.reads (readerFamily g accessor) data).memoryWeight k.val j.val :=
+  rfl
+
 /-- A selected load record cannot overlap a native store. The kind code
 alone identifies the access, independently of the old RAM words. -/
 private theorem load_separated (absent : f.ranks .store = 0)
@@ -82,13 +90,10 @@ private theorem load_separated (absent : f.ranks .store = 0)
     cases e : family with
     | load => rfl
     | store => exact (present (e.symm ▸ absent)).elim
-  change Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (readShare (plan.source.records family d) (src.reads family d).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (Read.readFieldTable (plan.trace d)) plan.program.pub j *
-      Protocol.Tables.incTable (Read.readFieldTable (plan.trace d)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (plan.source.records family d)
-    (src.reads family d).memoryWeight k.val j.val _ ?_)
+  erw [hooks_virtualRead plan.program src accessor d k j]
+  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated _ _ k.val j.val _ ?_)
   intro record member time
+  change record ∈ plan.source.records family d at member
   change record ∈ t.live.map (fun e => Ports.Epoch1.ofCrossing e.1 e.2) at member
   obtain ⟨row, found, rfl⟩ := List.mem_map.mp member
   obtain ⟨i, hi, entry⟩ := List.mem_filterMap.mp found
@@ -119,7 +124,6 @@ private theorem load_separated (absent : f.ranks .store = 0)
     (bundle := Original.bundle f) plan.program plan.trace d selected j recd
     (Straddle.decode_kind kind _ code) load) _
 
-set_option maxHeartbeats 1500000 in
 /-- Carry the implication from a corrected opening through the record
 value check. Its antecedent comes from the read on this same transcript. -/
 private theorem corrected_memory (occupied : occupiedFamilies (portGeometry f) ≠ [])
@@ -186,7 +190,6 @@ private theorem corrected_memory (occupied : occupiedFamilies (portGeometry f) �
 
 end Read
 
-set_option maxHeartbeats 1200000 in
 /-- After matching, the ordinary read protects the native claims and the
 complete virtual exit on the actual selected cycle return. -/
 private theorem load_memory
@@ -206,14 +209,12 @@ private theorem load_memory
       Protects plan y d (True ∧ LivePost plan.source y d ∧
         v.port = honestPortFields a.logT plan.host.registered.gathers (exitOf p)
           v.alpha v.prefixPoint d) := by
-  intro p plan routeOk valid good chunks keys v tr run y passed
-  let ports := v.port = honestPortFields a.logT plan.host.registered.gathers (exitOf p)
-    v.alpha v.prefixPoint d
-  have recover : ReadTruth plan y d → ports := fun input =>
-    (ActiveExit.ram_and_ports base occ route xs v d valid good chunks tr passed input).2
-  exact MemoryCarry.read_step plan y d occ (load_separated plan y d absent chunks keys)
-    valid good (load_finish plan y d)
-    (MemoryCarry.live_bridge plan y d True ports routeOk valid good recover)
+  dsimp only
+  intro routeOk valid good chunks keys v tr passed
+  refine MemoryCarry.read_step _ _ d occ ?_ valid good (load_finish _ _ d)
+    (MemoryCarry.live_bridge _ _ d True _ routeOk valid good fun input =>
+      (ActiveExit.ram_and_ports base occ route xs v d valid good chunks tr passed input).2)
+  exact load_separated _ _ d absent chunks keys
 
 
 section Correction
@@ -315,12 +316,29 @@ private theorem fixed_scale :
   unfold coeff
   rw [fields, slot, same_sources plan z y eq]
 
+/-- The kind-factor claims of the bytecode openings read fixed slices of the slot point. -/
+private theorem kind_openings {native : Memory.Bytecode.NativeConfiguration a}
+    {points : Memory.Bytecode.Points a} {bits : BitTable a} {claims}
+    (h : claims = Memory.Bytecode.configuredOpeningsAt a native points bits) :
+    claims.variant = tableAt a (Protocol.Tables.variant a.widths (fieldTable bits) native.pub)
+        (slice points.x 10 6) points.r₃ ∧
+      claims.shiftKind = tableAt a (Protocol.Tables.shiftKind a.widths (fieldTable bits)
+        native.pub) (slice points.x 12 3) points.r₃ ∧
+      claims.accessKind = tableAt a (Protocol.Tables.accessKind a.widths (fieldTable bits)
+        native.pub) (slice points.x 11 4) points.r₃ ∧
+      claims.keyKind = tableAt a (Protocol.Tables.keyKind a.widths (fieldTable bits) native.pub)
+        (slice points.x 14 3) points.r₃ := by
+  subst h
+  obtain ⟨v, s, acc, key⟩ :=
+    (Memory.Bytecode.bytecodeContext a points (fun _ => 0) (fun _ => 0)).factorPoint_eq_slice
+  exact ⟨congrArg (tableAt a _ · points.r₃) v, congrArg (tableAt a _ · points.r₃) s,
+    congrArg (tableAt a _ · points.r₃) acc, congrArg (tableAt a _ · points.r₃) key⟩
+
 variable (y : CycleResult plan.host plan.source.links p)
     (d : o.bundle.Data)
     (m : MemoryClaims (geometry := portGeometry p.frame) plan.source.native view
       ((Crossings.fromRouter y.after).sources plan.source.records))
 
-set_option maxHeartbeats 1500000 in
 /-- The three register entries are exact. The RAM entry subtracts the fixed
 multiple of the protected residual at the common bit and cycle points. -/
 private theorem corrected_opening
@@ -385,12 +403,12 @@ private theorem corrected_opening
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
   · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.variant) bc.1
-  · exact congrArg (fun c => c.shiftKind) bc.1
+  · exact (kind_openings bc.1).1
+  · exact (kind_openings bc.1).2.1
   · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
   · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.accessKind) bc.1
-  · exact congrArg (fun c => c.keyKind) bc.1
+  · exact (kind_openings bc.1).2.2.1
+  · exact (kind_openings bc.1).2.2.2
   · exact congrArg (fun c => c.branch) bc.1
 
 end Correction
@@ -409,7 +427,6 @@ variable (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (d : f.Sheets)
 
-set_option maxHeartbeats 1800000 in
 /-- The actual memory continuation gives the corrected cells and the
 combined weight claims on exactly the same committed sheets. -/
 private theorem corrected_post (occupied : occupiedFamilies (portGeometry f) ≠ [])
@@ -484,7 +501,6 @@ variable {s : Shape} (off : s.placement.integer = none) (i : Instance s) (aux : 
     (D : (Bundle s).Data) (tr : OracleTranscript (IndexedOuter.spec s))
     (h : FinalGather.History i.frame .load)
 
-set_option maxHeartbeats 1000000 in
 /-- On the occupied load branch both casts carry the whole virtual output
 to the same statement, including the memory target. -/
 private theorem load_resume (xs : Selections i.frame) (v : Result (placement i)) :
@@ -508,7 +524,6 @@ private theorem load_resume (xs : Selections i.frame) (v : Result (placement i))
     (base.source.staged st (withoutInteger base.source base.absent access)).run
       (localTail i).spec (prices.2.1 st)) stmt
 
-set_option maxHeartbeats 1200000 in
 /-- The load continuation needs only the output language. There is no
 fourth value field or store opening on this branch. -/
 private theorem load_return (xs : Selections i.frame) (v : Result (placement i))
@@ -549,16 +564,17 @@ private theorem load_return (xs : Selections i.frame) (v : Result (placement i))
   change NoM.AtLiveMemory base occ v D.2 True (withoutInteger base.source base.absent access)
     (q := (memoryTail i).spec) (MemoryCarry.follows base) (price rows)
   unfold NoM.AtLiveMemory
-  intro stmt ports body run y passed _kept _linked _split _coverage _alpha _ram
+  dsimp only
+  intro body passed _kept _linked _split _coverage _alpha _ram
   have paid : price (s := (memoryTail i).spec) rows = MemoryCarry.cost base :=
     TailBudget.memory_price i aux off route xs
   rw [paid]
   by_cases good : ∀ address, BasePoint i.frame ((placement i).bit D.2) address
   · have cert := load_memory base route xs D.2 absent occ (RunSlots.routeAt_agrees off i xs D.2)
       valid good chunks keys v body passed
-    exact cert (MemoryCarry.follows base y)
-  · have cert := GuardBases.checked_bases base.source y base.absent D.2
-    exact Checked.weaken cert (fun all => (good all).elim) (fun _ _ yes => yes)
+    exact cert (MemoryCarry.follows base _)
+  · exact Checked.weaken (GuardBases.checked_bases base.source _ base.absent D.2)
+      (fun all => (good all).elim) (fun _ _ yes => yes)
 
 end Resume
 

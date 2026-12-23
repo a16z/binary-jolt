@@ -111,7 +111,6 @@ private theorem occupied (cap : HasCrossingCapacity i) :
   cases k
   exacts [Or.inl hk, Or.inr hk]
 
-set_option maxHeartbeats 1200000 in
 private theorem through_exchange (cap : HasCrossingCapacity i) (S : Prop)
     (later :
       letI : Choreo.HasUniformChallenges (localTail i).spec := ⟨(localTail i).uniform⟩
@@ -178,7 +177,6 @@ theorem checked_of_tracks {A : Type} {q : OracleProtocolSpec} [Choreo.HasUniform
     Checked script data state post err :=
   ⟨(Classical.choice cert).weaken id fun _ h => h.2⟩
 
-set_option maxHeartbeats 1200000 in
 /-- **The slot prefix restricts a polynomial at its slot point.** Take a polynomial of degree at
 most two in each slot variable. The six word-bit rounds and the native rounds of the prefix
 restrict it to the output slot point.
@@ -221,7 +219,6 @@ theorem slot_prefix_tracks {m : ℕ} (native : Hosted.NativePart B slotsShape)
   refine ⟨.messageKeep fun _ => .done fun hn hz => hn (Or.inr ?_)⟩
   exact Router.Slots.prefix_full poly xs ys hx (of_not_not fun h => hn (Or.inl h)) hz
 
-set_option maxHeartbeats 1600000 in
 include aux in
 /-- **A grouped slot batch restricts a polynomial at its slot point.** The batch of a decoded
 reply draws the lane pair, then runs the slot prefix.
@@ -243,7 +240,6 @@ theorem grouped_slot_tracks {m : ℕ} (u : Decoded p f) (same : p.frame = i.fram
     (exitOf p) poly deg (prefixClaims u.input (lanes z) gs) data) ?_
   exact fun _ _ => ⟨.done fun h => h⟩
 
-set_option maxHeartbeats 1000000 in
 /-- **The retained reply continues from its slot batch.** A certificate of the grouped batch and
 one of the continuation at each output give a certificate of the retained reply. -/
 theorem retained_reply_checked {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
@@ -282,7 +278,6 @@ open private CrossingRegistration.checked_step from
 open private CrossingRegistration.cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
-set_option maxHeartbeats 1200000 in
 private theorem exchange_poly (cap : HasCrossingCapacity i)
     (q : MvPolynomial (Fin 17 ⊕ Fin (reader i).admitted.logT) F128)
     (deg : ∀ j, q.degreeOf j ≤ 2)
@@ -356,7 +351,6 @@ open private Router.Slots.mleAt_eq_eval from BinaryJoltQed.Piop.Router.Slots.Pro
 open private Memory.Bytecode.mle_bits from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Language
 open private Reduce.Ports.renamed_degree from BinaryJoltQed.Piop.Reduce.Ports.Proofs.ZicclsmDecode
 
-set_option maxHeartbeats 1200000 in
 private theorem advice_memory {f : PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
     (p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
@@ -418,7 +412,8 @@ private theorem advice_memory {f : PlacedHeader}
     (runs rd.2.1) rd.2.2 (mid := fun _ _ => S)
     (err := valueCost) lastCost (errors valueCost lastCost) (fun _ => rfl) Obligations.held ?_
   intro trValue vals _valueOk
-  have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 trValue).2.trans kept
+  have stable := (RecordValueChecked.kept _ view r rd.2.2 trValue).2
+  have same : vals.2.2 = d := stable.trans kept
   rw [same]
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)
@@ -432,7 +427,6 @@ private theorem advice_memory {f : PlacedHeader}
   rw [(s.output_points z.after.output).2.1]
   exact zero
 
-set_option maxHeartbeats 1200000 in
 private theorem checked_advice (cap : HasCrossingCapacity i) :
     LocalChecked off aux i D (UnreservedAdviceHolds i D.2) := by
   let d := D
@@ -476,8 +470,9 @@ private theorem checked_advice (cap : HasCrossingCapacity i) :
         (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups)))
       (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
       (fun _ => CompressedBudget.staged i aux off route xs) first ?_
-    intro body result _
-    have kept : result.2.2 = d.2 := CrossingRegistration.cycle_data p.source stmt d.2 body
+    refine fun body _ => ?_
+    have kept := CrossingRegistration.cycle_data p.source stmt d.2 body
+    generalize (p.source.run stmt).eval d.2 body = result at kept ⊢
     rw [kept]
     refine Checked.weaken (advice_memory p result.2.1 d.2 enabled (MemoryCarry.follows p result.2.1))
       (fun h => (evaluate _ _).trans h) (fun _ _ ok => ok)
@@ -544,7 +539,6 @@ private theorem at_rank (t : Straddle.Table .load) (code addr : ℕ → F128)
     rw [Straddle.cubeWeight_rankPoint (live.trans_le fits) ((Finset.mem_range.mp hl).trans_le fits),
       ite_eq_right (Ne.symm ne), zero_mul]
 
-set_option maxHeartbeats 1000000 in
 private theorem kind_at_load (stmt : plan.Statement) (d : o.bundle.Data)
     (occ : Family.load ∈ occupiedFamilies (portGeometry place.frame))
     (matchKey : ∀ r, plan.source.KeyMatching stmt d r)
@@ -623,7 +617,6 @@ private theorem live_code {family : Family} (t : Straddle.Table family)
   simp only [Straddle.Table.recordCode, Straddle.Table.pairAt, tile, Option.map_some,
     Option.getD_some]
 
-set_option maxHeartbeats 1000000 in
 private theorem live_gate (stmt : plan.Statement) (d : o.bundle.Data)
     (hot : Protocol.ChunksOneHot a.widths (readFieldTable (plan.trace d)))
     (matchKey : ∀ r, plan.source.KeyMatching stmt d r)
@@ -636,7 +629,8 @@ private theorem live_gate (stmt : plan.Statement) (d : o.bundle.Data)
   have linked := kind_at_load plan stmt d occ matchKey l live j (cycle.trans time)
   exact no_store plan.program (plan.trace d) hot j mem (linked.trans code)
 
-set_option maxHeartbeats 2000000 in
+-- The `change` unfolds the read hooks of the router sources to their record shares.
+set_option maxHeartbeats 1000000 in
 private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
     (h : History place.frame .load)
     (hot : Protocol.ChunksOneHot a.widths (readFieldTable (plan.trace d)))
@@ -658,12 +652,14 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
       rw [e] at occ
       exact (bne_iff_ne.mp (List.mem_filter.mp occ).2 (h.closes.2 rfl)).elim
   change Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (Memory.Read.Epoch1.readShare (plan.source.records f d) (src.reads f d).memoryWeight k.val j.val *
+    (Memory.Read.Epoch1.readShare (src.reads f d).records (src.reads f d).memoryWeight k.val j.val *
     (Protocol.Tables.store a.widths (readFieldTable (plan.trace d)) plan.program.pub j *
       Protocol.Tables.incTable (readFieldTable (plan.trace d)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (plan.source.records f d)
+  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (src.reads f d).records
     (src.reads f d).memoryWeight k.val j.val _ ?_)
   intro r hr time
+  have records : (src.reads f d).records = plan.source.records f d := rfl
+  rw [records] at hr
   exact mul_eq_zero_of_left (live_gate plan stmt d hot matchKey f load occ j r hr time) _
 
 end LoadKeys
@@ -689,7 +685,8 @@ open private MemoryCarry.live_bridge MemoryCarry.read_step from
 open private NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
-set_option maxHeartbeats 1600000 in
+-- The live-memory steps compare the evaluated cycle run with the selected plan's run.
+set_option maxHeartbeats 1200000 in
 private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame)
     (v : Result (placement i)) :
     let d := D.2
@@ -722,7 +719,8 @@ private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame
   · exact Checked.weaken (GuardBases.checked_bases p.source y p.absent d)
       (fun all => (good all).elim) (fun _ _ yes => yes)
 
-set_option maxHeartbeats 1800000 in
+-- `load_memory` is applied at the resumed plan, which unfolds its statement.
+set_option maxHeartbeats 800000 in
 private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.frame .load)
     (xs : Selections i.frame) (v : Result (placement i)) :
     let route := RunSlots.routeAt i D.2
@@ -794,7 +792,6 @@ open private CrossingRegistration.occupied_gathers from
 open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
-set_option maxHeartbeats 2000000 in
 private theorem reject_bad_key (cap : HasCrossingCapacity i)
     (h : History i.frame .load) (xs : Selections i.frame) (v : Result (placement i)) :
       let route := RunSlots.routeAt i D.2
@@ -848,14 +845,14 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
       (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups)))
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) cycle ?_
-  intro body result passed
-  have kept : result.2.2 = D.2 := CrossingRegistration.cycle_data p.source stmt D.2 body
+  refine fun body passed => ?_
+  have kept := CrossingRegistration.cycle_data p.source stmt D.2 body
   have wire := (CrossingRegistration.cycle_wire p.source stmt D.2 body passed).1
+  generalize (p.source.run stmt).eval D.2 body = result at kept wire ⊢
   rw [kept]
   exact adjusted_memory p result.2.1 D.2 occ (RunSlots.routeAt_agrees off i xs D.2)
     valid good coeff (fixed result.2.1 wire) (MemoryCarry.follows p result.2.1)
 
-set_option maxHeartbeats 1600000 in
 private theorem checked_input (cap : HasCrossingCapacity i)
     (passed : ∀ chk ∈ ((IndexedOuter.run off i).eval D tr).1, chk.holds = true) :
     let c := ResumedStore.closing off i D tr

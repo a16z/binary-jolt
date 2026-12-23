@@ -58,6 +58,7 @@ variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.I
 
 local notation "st" => Integer.Bridge.CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 local notation "reader" => SparseReport.selected k.u k.v k.a
+local notation "readerOf" => CrossingRegistration.IntegerHost.SparseReport.reader
 local notation "phases" => arithmeticPhases s.integerCapacity k.a.plan ++ exponentPhases k.a.plan
 
 /-- The selected plan recovers the front's sparse plan at the capacities of the shape. -/
@@ -154,8 +155,21 @@ private theorem sampled_multiple (primeCount : PublishedPrimeCountBound) {c : Fi
     (payload.append (ReservedExtraction.FrontCount.exponent k))
   exact script_checked k u (FrontOracles.multiple (st)) _ sound spells price d finish
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 8000000 in
+/-- A checked front script gives a checked reader at the reader's own samplers. Every object is
+a variable here, so the reader projections reduce at once. -/
+private theorem reader_checked {stage : IntegerStage} {B : OracleBundle} {p : OracleProtocolSpec}
+    [draws : Choreo.HasUniformChallenges p]
+    (queries : FrontOracles B stage) (first : Script stage.bundle B (stage.Stage × stage.Split) p)
+    {d : stage.bundle.Data} {state : Prop} {nodes : List Ledger.Epoch1.Node}
+    (h : ∃ v : Choreo.HasUniformChallenges p, @Checked stage.bundle B _ p v first d state
+      (fun result e => (result, queries.extend e) ∈ stage.outputLanguage)
+      (atNode draws.uniform nodes)) :
+    @Checked stage.bundle (readerOf queries first).bundle _ (readerOf queries first).moves.spec
+      ⟨(readerOf queries first).moves.uniform⟩ (readerOf queries first).first d state
+      (fun result e => (result, (readerOf queries first).queries.extend e) ∈ stage.outputLanguage)
+      (atNode (readerOf queries first).moves.uniform nodes) :=
+  h.elim fun _ checked => CrossingRegistration.uniform_tree checked
+
 /-- **The selected front tests the integer equations of its input.** A false input is
 rejected, or the output claims of the front fail, except with the reserved node prices. The
 premise `primeCount` bounds the probability of a bad sampled prime.
@@ -182,17 +196,18 @@ theorem front_checked (primeCount : PublishedPrimeCountBound) (d : (st).bundle.D
           (result, data) ∈ (st).singleLanguage := fun result data held =>
       (single_language_exact (st) one result data (fun _ => false)).mp
         (by rwa [FrontOracles.single_extend (stage := st) one data] at held)
-    cases h : k.a.plan.prime with
-    | fixed =>
-      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
-        (single_front_round_by_round_sound (st) one _ (lifts k h))
-        ((ReservedExtraction.FrontCount.fixed k h).append exp)
-        (priced_single k (Configured.PrimePrice.fixed (recovered k) h)) d finish)
-    | sampled c =>
-      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
-        (Configured.PrimePrice.published_single primeCount (st) one k.a.plan.rank c)
-        ((ReservedExtraction.FrontCount.sampled k h).append exp)
-        (priced_single k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d finish)
+    split
+    · rename_i h
+      exact reader_checked _ ((st).singleFront one (fixedSource k.a.plan.rank) ())
+        ⟨_, script_checked k _ _ _ (single_front_round_by_round_sound (st) one _ (lifts k h))
+          ((ReservedExtraction.FrontCount.fixed k h).append exp)
+          (priced_single k (Configured.PrimePrice.fixed (recovered k) h)) d finish⟩
+    · rename_i c h
+      exact reader_checked _ ((st).idealSingleFront one (idealInterval k.a.plan.rank c) ())
+        ⟨_, script_checked k _ _ _
+          (Configured.PrimePrice.published_single primeCount (st) one k.a.plan.rank c)
+          ((ReservedExtraction.FrontCount.sampled k h).append exp)
+          (priced_single k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d finish⟩
   · rename_i many
     have finish : ∀ result data,
         (result, (FrontOracles.multiple (st)).extend data) ∈ (st).outputLanguage →
@@ -200,12 +215,12 @@ theorem front_checked (primeCount : PublishedPrimeCountBound) (d : (st).bundle.D
       rwa [FrontOracles.multiple_extend (stage := st) many data] at held
     split
     · rename_i h
-      exact CrossingRegistration.uniform_tree (script_checked k _ _ _
-        (Integer.front_sound_of_large (st) _ (lifts k h))
-        ((ReservedExtraction.FrontCount.fixed k h).append (payload.append exp))
-        (priced_multiple k (Configured.PrimePrice.fixed (recovered k) h)) d finish)
+      exact reader_checked _ ((st).bitzFront (fixedSource k.a.plan.rank) ())
+        ⟨_, script_checked k _ _ _ (Integer.front_sound_of_large (st) _ (lifts k h))
+          ((ReservedExtraction.FrontCount.fixed k h).append (payload.append exp))
+          (priced_multiple k (Configured.PrimePrice.fixed (recovered k) h)) d finish⟩
     · rename_i c h
-      dsimp only [P, CrossingRegistration.IntegerHost.SparseReport.reader]
-      exact CrossingRegistration.uniform_tree (sampled_multiple k primeCount h finish _ d)
+      exact reader_checked _ ((st).idealBitzFront (idealInterval k.a.plan.rank c) ())
+        ⟨_, sampled_multiple k primeCount h finish _ d⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontChecked
