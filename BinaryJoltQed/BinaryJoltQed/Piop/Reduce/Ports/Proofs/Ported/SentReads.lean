@@ -77,16 +77,19 @@ variable (descriptor : PortedDescriptor O S)
 def ActiveFlavour (f : Fin descriptor.flavours) : Prop :=
   ∃ π, 0 < descriptor.words f π
 
-/-- **The grid reads that Rust sends**: every read but an inactive flavour's selector and the word
-form of a port without an output view. Only a routed port stores an increment, so only it has a
-word form.
+/-- **The grid reads that Rust sends**: every read but an inactive flavour's selector, the word
+form of a port without an output view, and the value endpoint's cycle digits of a family that
+does not write. Only a routed port stores an increment, so only it has a word form. Rust reads
+the value endpoint $r_5$ only when some used port has an output view.
 
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410` (in `grouped`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
 (`PortLowering::increment_forms`) -/
 def GridSent : descriptor.GridRead → Prop
   | .selector f => descriptor.ActiveFlavour f
   | .word f π => descriptor.routes f π = true
+  | .cycle .value _ => ∃ f π, 0 < descriptor.words f π ∧ descriptor.routes f π = true
   | _ => True
 
 /-- **The record reads that Rust sends**: every read but an inactive flavour's selector, the
@@ -169,10 +172,11 @@ variable {x y : descriptor.GridRead ⊕ Fin (descriptor.laneBits + descriptor.re
   (window : ∀ i, x (.inr i) = y (.inr i))
 include sent
 
-/-- The cycle prefix reads only sent reads. -/
-theorem eval_cyclePrefix_congr (point : CycleEndpoint) :
+/-- The cycle prefix reads only sent reads, when its endpoint's digits are sent. -/
+theorem eval_cyclePrefix_congr (point : CycleEndpoint)
+    (listed : ∀ u, descriptor.GridSent (.cycle point u)) :
     eval x (descriptor.cyclePrefix point) = eval y (descriptor.cyclePrefix point) :=
-  eval_prod_congr _ _ fun _ _ => eval_readVariable_congr (sent _ trivial)
+  eval_prod_congr _ _ fun _ _ => eval_readVariable_congr (sent _ (listed _))
 
 /-- The head reads only sent reads. -/
 theorem eval_headSum_congr (π : Fin descriptor.ports) :
@@ -196,7 +200,7 @@ theorem eval_accessFormula_congr (statement : S) :
     exact eval_mul_congr (eval_mul_congr (eval_mul_congr (eval_mul_congr (eval_mul_congr
       (eval_C_congr _) (eval_publicFactor_congr _ window)) mask)
       (eval_readVariable_congr (sent (.selector f) ⟨π, h⟩)))
-      (eval_cyclePrefix_congr sent .read)) (eval_headSum_congr sent π)
+      (eval_cyclePrefix_congr sent .read fun _ => trivial)) (eval_headSum_congr sent π)
   · exact eval_zero_congr
 
 omit window in
@@ -211,12 +215,13 @@ theorem eval_writeFormula_congr (shape : descriptor.SentShape) (slice : descript
         eval y (if descriptor.protects then
           C (slice descriptor.muIndex) * descriptor.cyclePrefix .read else 0) := by
       split_ifs
-      · exact eval_mul_congr (eval_C_congr _) (eval_cyclePrefix_congr sent .read)
+      · exact eval_mul_congr (eval_C_congr _) (eval_cyclePrefix_congr sent .read fun _ => trivial)
       · exact eval_zero_congr
     exact eval_mul_congr (eval_mul_congr (eval_mul_congr
       (eval_readVariable_congr (sent (.selector f) ⟨π, shape.routed f π h⟩))
       (eval_readVariable_congr (sent (.word f π) h)))
-      (eval_add_congr (eval_cyclePrefix_congr sent .value) muTerm)) (eval_headSum_congr sent π)
+      (eval_add_congr (eval_cyclePrefix_congr sent .value fun _ => ⟨f, π, shape.routed f π h, h⟩)
+        muTerm)) (eval_headSum_congr sent π)
   · rw [ite_eq_right h]
     exact eval_zero_congr
 

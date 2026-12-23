@@ -70,8 +70,12 @@ lowering's word counts.
 How to read it. A layout is its list of digit widths, low digit first. `cycleWidths` is the
 cycle pointer and `baseWidths π` the base of port `π`. `portLaneBits π` is $\log_2 N_\pi$,
 which the lowering fixes. `protects` says whether the family is a protected writer.
+`positive` says every base digit is at least one bit wide. Rust's affine pointer layouts reject
+a zero width.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:500` (`PortFamily::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:500` (`PortFamily::new`),
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:118`
+(`PointerLayout::affine_digits`) -/
 structure PortedLayouts (ports : ℕ) where
   /-- The digit widths of the cycle pointer, low digit first. -/
   cycleWidths : List ℕ
@@ -81,6 +85,8 @@ structure PortedLayouts (ports : ℕ) where
   portLaneBits : Fin ports → ℕ
   /-- Whether the family is a protected writer. -/
   protects : Bool
+  /-- Every base digit has positive width. -/
+  positive : ∀ π, ∀ w ∈ baseWidths π, 0 < w
 
 /-- **The points the family's reads use**, coordinate by coordinate. Each is drawn before the
 port reduction, so it is a parameter.

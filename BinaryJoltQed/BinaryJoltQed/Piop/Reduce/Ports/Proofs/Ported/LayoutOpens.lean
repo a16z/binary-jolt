@@ -332,7 +332,7 @@ theorem ofLayouts_gridOpens (lists : plan.ListsReads layouts words routes)
         (mem_wordForms words routes f π active sent))) _ fun lane g =>
         layouts.keyRead_word points _ words routes _ _ _ _ f π active sent lane g)
   | cycle e u =>
-    exact opens _ _ (lists.cycle e u)
+    exact opens _ _ (lists.cycle e u fun value => by subst value; exact sent)
       (fun _ g => layouts.digitValue points plan.origin 0 (indicator data) (.cycle e.place u) g)
       fun lane g => layouts.keyRead_cycle_value points _ words routes _ _ _ _ e.place u lane g
   | head π t k =>
@@ -398,8 +398,7 @@ theorem ofLayouts_recordOpens (lists : plan.ListsReads layouts words routes)
     exact opens _ _ (lists.mirror π u mirrored) _ fun lane g =>
       layouts.keyRead_mirror_value points _ words routes _ _ _ _ π u lane g
   | padding π =>
-    have padded : 0 < (layouts.baseWidths π).length := of_decide_eq_true sent
-    exact opens _ _ (lists.padding π padded) _ fun lane g =>
+    exact opens _ _ (lists.padding π sent) _ fun lane g =>
       layouts.keyRead_padding_value points plan.origin words routes (selector data)
         (increment data) (indicator data) (PortedDescriptor.mirrorCoefficients _ slice) π lane g
 

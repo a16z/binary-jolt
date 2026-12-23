@@ -1840,8 +1840,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutOpens
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Address
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AffineChunks
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AliasClasses
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BigintResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockReads
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CarryClasses
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedLink
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims

@@ -8,8 +8,7 @@ the direct and mirrored reads of each mirrored digit, and each port's padding re
 `PortedPlan.ListsReads` says each of these is a candidate of the plan. This file proves it for a
 plan built from one read plan (`PortedPlan.ofReadPlan`).
 
-Three premises remain. The family writes, so it reads the value endpoint. Each port with digits
-has padding blocks. Every digit of a base has positive width, as Rust's pointer layouts have.
+It needs no premise. Every digit of a base has positive width, a field of `PortedLayouts`.
 
 ## Main statements
 
@@ -210,36 +209,33 @@ theorem PortedPlan.ofReadPlan_directHead (π : Fin ports) {u : ℕ}
     reads.shape_chunks_getElem? layouts words routes π hu]
   rfl
 
-/-- **A plan built from one read plan lists every read the record members use.**
+/-- **A plan built from one read plan lists every read the record members use.** It lists the
+value endpoint's cycle digits when the family writes, as the members read them.
 
-Why each premise is there:
-* `writes`: the members read the value endpoint, which the plan lists only when the family
-  writes.
-* `padded`: the members read each port's padding, which the plan lists only for a port with
-  padding blocks.
-* `positive`: every digit of a base has positive width, as in Rust's pointer layouts. Then the
-  head entries of a digit contain every head path's carries there.
+Every digit of a base has positive width (`PortedLayouts.positive`). So the head entries of a
+digit contain every head path's carries there.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
-theorem PortedPlan.ofReadPlan_listsReads (writes : lowersWrites words routes = true)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w) :
+theorem PortedPlan.ofReadPlan_listsReads :
     (PortedPlan.ofReadPlan reads layouts words routes constantRead aliasClass
       selector).ListsReads layouts words routes where
-  cycle e u := by
+  cycle e u listed := by
     unfold PortedPlan.candidateReads EndpointShape.candidates
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr
       ⟨e.place, ?_, List.mem_map.mpr ⟨u, List.mem_range.mpr u.isLt, rfl⟩⟩))
-    cases e <;> simp [CycleEndpoint.place, PortedPlan.cyclePlaces, EndpointShape.places,
-      PortedPlan.ofReadPlan, FamilyReadPlan.shape, writes]
+    cases e
+    · simp [CycleEndpoint.place, PortedPlan.cyclePlaces, EndpointShape.places,
+        PortedPlan.ofReadPlan, FamilyReadPlan.shape]
+    · simp [CycleEndpoint.place, PortedPlan.cyclePlaces, EndpointShape.places,
+        PortedPlan.ofReadPlan, FamilyReadPlan.shape, lowersWrites, listed rfl]
   head π t k := by
     refine PortedPlan.ofReadPlan_mem_candidateReads reads layouts words routes constantRead
       aliasClass selector π k.isLt ?_
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_map.mpr ⟨(pathCarryIn ((layouts.paths π).get t) k,
         ((layouts.paths π).get t).getD k false), ?_, rfl⟩)))
-    exact mem_headEntries_of_mem_headPaths (positive π) (List.get_mem _ _) k.isLt
+    exact mem_headEntries_of_mem_headPaths (layouts.positive π) (List.get_mem _ _) k.isLt
   carry f π j k hk := by
     refine PortedPlan.ofReadPlan_mem_candidateReads reads layouts words routes constantRead
       aliasClass selector π hk ?_
@@ -275,10 +271,10 @@ theorem PortedPlan.ofReadPlan_listsReads (writes : lowersWrites words routes = t
       simpa [digitWidth, List.getD_eq_getElem _ _ u.isLt] using hw
     refine List.mem_append_right _ ?_
     simp [FamilyReadPlan.chunk, hmirror]
-  padding π hlen := by
+  padding π padded := by
     unfold PortedPlan.candidateReads EndpointShape.candidates
     exact List.mem_append_right _ (List.mem_map.mpr ⟨π, List.mem_filter.mpr
-      ⟨List.mem_finRange π, padded π hlen⟩, rfl⟩)
+      ⟨List.mem_finRange π, padded⟩, rfl⟩)
 
 end Plan
 

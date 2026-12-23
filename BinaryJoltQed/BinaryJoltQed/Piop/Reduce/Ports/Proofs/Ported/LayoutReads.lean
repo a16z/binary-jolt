@@ -274,9 +274,11 @@ def DirectHeadsLaneFree : Prop :=
 
 /-- **The plan lists every digit read that the formulas use**, each with the digit it reads.
 
-How to read it. The members read the cycle digits at both cycle endpoints, every head factor,
+How to read it. The members read the cycle digits at the read endpoint, and at the value
+endpoint when some used port has an output view, so the family writes. They read every head
+factor,
 every carry factor of a used port, the direct and mirrored reads of each mirrored digit, and the
-padding read of each port with digits. A digit whose direct read is a head entry lists that
+padding read of each port whose padding blocks are non-empty. These are the reads Rust lists. A digit whose direct read is a head entry lists that
 entry instead. Each must appear in `candidateReads`, so that it reaches a group or is a skipped
 constant read.
 
@@ -286,8 +288,9 @@ plan that gives the members their reads, so every read the members use is a cand
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:270` (`PortFamily::grouped`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:77` (`ReadPlan::new`) -/
 structure ListsReads : Prop where
-  /-- Every cycle digit at both cycle endpoints. -/
+  /-- Every cycle digit at the read endpoint, and at the value endpoint when the family writes. -/
   cycle : ∀ (e : CycleEndpoint) (u : Fin layouts.cycleWidths.length),
+    (e = .value → ∃ f π, 0 < words f π ∧ routes f π = true) →
     (EndpointKey.cycle e.place u, some (PointerOf.cycle, (u : ℕ))) ∈
       plan.candidateReads layouts words routes
   /-- Every head factor. -/
@@ -313,8 +316,8 @@ structure ListsReads : Prop where
   mirror : ∀ (π : Fin ports) (u : Fin (layouts.baseWidths π).length),
     (layouts.baseWidths π).get u ≠ 1 →
       (EndpointKey.mirror π u, some (PointerOf.base π, (u : ℕ))) ∈ plan.candidateReads layouts words routes
-  /-- The padding read of a port with digits. -/
-  padding : ∀ π : Fin ports, 0 < (layouts.baseWidths π).length →
+  /-- The padding read of a port with padding blocks. -/
+  padding : ∀ π : Fin ports, plan.shape.padded π = true →
     (EndpointKey.padding π, (none : Option (PointerOf × ℕ))) ∈ plan.candidateReads layouts words routes
 
 end PortedPlan

@@ -319,7 +319,7 @@ def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
   baseMirrored π u := (layouts.baseWidths π).get u != 1
   baseDirect data π u g := layouts.digitValue points plan.origin 0 (indicator data) (.direct π u) g
   baseMirror data π u g := layouts.digitValue points plan.origin 0 (indicator data) (.mirror π u) g
-  basePadded π := decide (0 < (layouts.baseWidths π).length)
+  basePadded π := plan.shape.padded π
   basePadding data π u g :=
     (layouts.digitReadOf (.base π) u paddingWeight).value (indicator data (.base π) u g)
   mirrorSlot := layouts.mirrorSlotOf

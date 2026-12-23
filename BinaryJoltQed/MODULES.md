@@ -1860,8 +1860,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean) | A key's read is its geometry column | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean) | The chunks of an affine pointer are disjoint | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/AliasClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AliasClasses.lean) | Rust's support and alias tests on a ported family's digit reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean) | The early reads built from Rust's block weights | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/CarryClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CarryClasses.lean) | The carry reads of a ported family have their class's coefficients | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean) | The flag columns of the Keccak early link are the flags of the committed corner table | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean) | The Keccak early link over the committed table | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's input claims hold | hand-written |

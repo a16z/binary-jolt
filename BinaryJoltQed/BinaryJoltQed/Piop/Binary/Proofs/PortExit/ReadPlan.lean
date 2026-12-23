@@ -20,14 +20,12 @@ families from facts about the public plan.
 
 ## What the read plans and the router discharge
 
-* `keccakReaders`: `LinkedKeccak.onRouter_readerLaws`, given that the partition writes
-  (`keccakKey_lowersWrites`).
-* `bigintReaders`: `LinkedBigint.onRouter_readerLaws`. An Xbigint class always writes.
+* `keccakReaders`: `LinkedKeccak.onRouter_readerLaws`.
+* `bigintReaders`: `LinkedBigint.onRouter_readerLaws`.
 
-The padding blocks (`keccakPadded`, `bigintPadded`), the digit widths (`keccakPositive`,
-`bigintPositive`), the alias laws and the two families' straddle flags stay premises. So do two
-inputs that only the whole batch's router links carry: the class-link flag `bigintLinked` and
-the Xbigint register count `bigintRegisters`.
+The alias laws and the two families' straddle flags stay premises. Every base digit has positive width (`PortedLayouts.positive`).
+Two inputs that only the whole batch's router links carry also stay: the class-link flag
+`bigintLinked` and the Xbigint register count `bigintRegisters`.
 -/
 
 noncomputable section
@@ -118,10 +116,6 @@ Why each new premise is there:
   coefficients, bit point, columns, readers and target.
 * `bigintRegisters`, `bigintWeight`: the class's used register count and its sent weight $w_c$.
   Both come from the batch's router links.
-* `keccakPadded`, `bigintPadded`: each port with digits has padding blocks, so the plan lists
-  its padding read.
-* `keccakPositive`, `bigintPositive`: every base digit has positive width, as in Rust's pointer
-  layouts.
 * `keccakAliases`, `bigintAliases`: keys in one group share their linear part.
 * `keccakUnstraddled`, `bigintUnstraddled`: neither family is a straddle family.
 * `bigintLinked`: the batch has a class link, since the class has one.
@@ -166,8 +160,6 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
           (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
         keccakPointBits (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
-    (keccakPadded : ∀ π, 0 < (keccakLayouts.baseWidths π).length → keccakReads.padded π = true)
-    (keccakPositive : ∀ π, ∀ w ∈ keccakLayouts.baseWidths π, 0 < w)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -196,8 +188,6 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
           (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector live)))
         bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
-    (bigintPadded : ∀ π, 0 < (bigintLayouts.baseWidths π).length → bigintReads.padded π = true)
-    (bigintPositive : ∀ π, ∀ w ∈ bigintLayouts.baseWidths π, 0 < w)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -265,12 +255,12 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
     (LinkedKeccak.onRouter_readerLaws keccakKeyCalls keccakCapacity keccakRecords
       claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator keccakReads
       keccakConstant keccakAliasClass keccakPointBits _ keccakDegrees keccakRouter keccakLaws
-      (keccakKey_lowersWrites sponge) keccakPadded keccakPositive keccakAliases keccakUnstraddled)
+      keccakAliases keccakUnstraddled)
     bigintLayouts bigintIndicator _ bigintPointBits bigintMemberClaims bigintDegrees bigintLaws _ _
     (LinkedBigint.onRouter_readerLaws bigintCapacity live bigintRecords claims.router.point
       bigintEndpoints bigintLayouts portedPoints bigintIndicator bigintReads bigintConstant
       bigintAliasClass bigintPointBits _ bigintDegrees bigintRouter bigintRegisters bigintWeight
-      bigintLaws bigintPadded bigintPositive bigintAliases bigintUnstraddled bigintLinked)
+      bigintLaws bigintAliases bigintUnstraddled bigintLinked)
     earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
     bigintNamed occupied keccakCommitted bigintCommitted keccakRegistered bigintRegistered entries
     corner keccakTable keccakCapacityOf corners bigintCounts entriesValid bigintTable finish

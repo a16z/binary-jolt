@@ -33,9 +33,9 @@ This file states the two-family port exit at that inventory. The table premises 
 
 ## What stays from the read plans
 
-`portChecked_of_read_plans` proves the reader laws. It still asks that every port with digits
-has padding blocks (`padded`), that every base digit has positive width (`positive`), the alias
-laws, the straddle flags, the class-link flag and the register count.
+`portChecked_of_read_plans` proves the reader laws. It still asks for the alias laws, the
+straddle flags, the class-link flag and the register count. The layouts give positive digit
+widths (`PortedLayouts.positive`).
 -/
 
 noncomputable section
@@ -192,8 +192,6 @@ theorem portChecked_of_committed_tables
         keccakPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
-    (keccakPadded : ∀ π, 0 < (keccakLayouts.baseWidths π).length → keccakReads.padded π = true)
-    (keccakPositive : ∀ π, ∀ w ∈ keccakLayouts.baseWidths π, 0 < w)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -233,8 +231,6 @@ theorem portChecked_of_committed_tables
         bigintPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
-    (bigintPadded : ∀ π, 0 < (bigintLayouts.baseWidths π).length → bigintReads.padded π = true)
-    (bigintPositive : ∀ π, ∀ w ∈ bigintLayouts.baseWidths π, 0 < w)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -298,10 +294,10 @@ theorem portChecked_of_committed_tables
     statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
     sponge _ _ keccakEndpoints flavour _ _ _ bigintEndpoints crossing portedPoints keccakLayouts
     keccakIndicator keccakReads keccakConstant keccakAliasClass keccakRouter keccakPointBits
-    keccakMemberClaims keccakDegrees keccakLaws keccakPadded keccakPositive keccakAliases
+    keccakMemberClaims keccakDegrees keccakLaws keccakAliases
     keccakUnstraddled bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass
     bigintRouter bigintRegisters bigintWeight bigintPointBits bigintMemberClaims bigintDegrees
-    bigintLaws bigintPadded bigintPositive bigintAliases bigintUnstraddled bigintLinked
+    bigintLaws bigintAliases bigintUnstraddled bigintLinked
     earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
     bigintNamed occupied
     (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs

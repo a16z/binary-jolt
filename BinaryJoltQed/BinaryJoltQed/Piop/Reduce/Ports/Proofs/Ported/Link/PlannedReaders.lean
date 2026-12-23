@@ -10,9 +10,8 @@ and the `LinkAddr` member from the same read plan (`LinkAddressReads.withReadPla
 those laws hold by the lemmas of `Link/ReadPlan.lean` and `Link/PlannedLists.lean`.
 
 What stays a premise: aliased keys share their linear part, the family is not a straddle family,
-and each flag selector of the link names a sent flag. The plan lists the members' reads given
-three facts: the family writes, each port with digits has padding blocks, and every base digit
-has positive width. An Xbigint class also needs the batch's class-link flag; it always writes.
+and each flag selector of the link names a sent flag. The plan lists the members' reads with
+no premise. An Xbigint class also needs the batch's class-link flag.
 
 The router fixes each family's link terms: a Keccak partition's are its lowering's active pairs
 under their flags, and an Xbigint class's are its used registers under the live tile. The last
@@ -218,10 +217,6 @@ How to read it. The plan is `ofReadPlan` with flag selectors, and the `LinkAddr`
 the router's parts with the read plan's address plans.
 
 Why each premise is there:
-* `writes`: the family writes, so the plan lists the value endpoint. It does when a flavour is
-  called.
-* `padded`: each port with digits has padding blocks, so the plan lists its padding read.
-* `positive`: every base digit has positive width, as in Rust's pointer layouts.
 * `aliases`: keys in one group share their linear part, and a skipped key has none.
 * `unstraddled`: a Keccak partition reads its byte addresses, so it is not a straddle family.
 * `flags`: a flag selector of the link names a flag that the endpoint sends.
@@ -230,9 +225,6 @@ Why each premise is there:
 theorem LinkedKeccak.onReadPlan_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakPlannedGeometry).DegreeLaws)
-    (writes : lowersWrites (keccakWords sponge called) (keccakRoutes sponge called) = true)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads keccakReadPlan layouts (keccakWords sponge called)
         (keccakRoutes sponge called))
@@ -250,7 +242,7 @@ theorem LinkedKeccak.onReadPlan_readerLaws
         constantRead)).ReaderLaws :=
   LinkedKeccak.onLayouts_readerLaws called capacity records bitPoint endpoints layouts points
     indicator _ pointBits claims degrees laws _
-    { lists := PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _ writes padded positive
+    { lists := PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _
       aliases := aliases
       heads := PortedPlan.ofReadPlan_directHeadsLaneFree _ _ _ _ _ _ _
       tiles := fun _ _ h => nomatch h
@@ -264,14 +256,11 @@ variable (contracts : PortId → PortFamilyContract O S) (ids : List PortId)
 /-- **A linked Keccak partition whose plan comes from one read plan agrees on terms.**
 
 Why each premise is there:
-* `writes`, `padded`, `positive`, `aliases`, `unstraddled`, `flags`: as in `onReadPlan_readerLaws`.
+* `aliases`, `unstraddled`, `flags`: as in `onReadPlan_readerLaws`.
 * `listed`, `named`: the batch runs the partition's linked contract under its name. -/
 theorem LinkedKeccak.onReadPlan_familyTermsAgree
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakPlannedGeometry).DegreeLaws)
-    (writes : lowersWrites (keccakWords sponge called) (keccakRoutes sponge called) = true)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads keccakReadPlan layouts (keccakWords sponge called)
         (keccakRoutes sponge called))
@@ -294,8 +283,8 @@ theorem LinkedKeccak.onReadPlan_familyTermsAgree
     (router.withReadPlan terms reads layouts (keccakWords sponge called)
       constantRead)).familyTermsAgree contracts ids native preceding statement
     (LinkedKeccak.onReadPlan_readerLaws called capacity records bitPoint endpoints layouts points
-      indicator reads constantRead aliasClass pointBits claims degrees router terms laws writes
-      padded positive aliases unstraddled flags) listed named
+      indicator reads constantRead aliasClass pointBits claims degrees router terms laws
+      aliases unstraddled flags) listed named
 
 /-- **The reader laws of a linked Keccak partition whose link terms are the router's.** The
 `LinkAddr` member takes the flag-link terms over the lowering's active pairs
@@ -307,9 +296,6 @@ Why each premise is there: as in `onReadPlan_readerLaws`.
 theorem LinkedKeccak.onRouter_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakPlannedGeometry).DegreeLaws)
-    (writes : lowersWrites (keccakWords sponge called) (keccakRoutes sponge called) = true)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads keccakReadPlan layouts (keccakWords sponge called)
         (keccakRoutes sponge called))
@@ -323,8 +309,8 @@ theorem LinkedKeccak.onRouter_readerLaws
       (router.withReadPlan (flagLinkTerms (keccakWords sponge called)) reads layouts
         (keccakWords sponge called) constantRead)).ReaderLaws :=
   LinkedKeccak.onReadPlan_readerLaws called capacity records bitPoint endpoints layouts points
-    indicator reads constantRead aliasClass pointBits claims degrees router _ laws writes padded
-    positive aliases unstraddled (flagLinkTerms_sent _)
+    indicator reads constantRead aliasClass pointBits claims degrees router _ laws
+    aliases unstraddled (flagLinkTerms_sent _)
 
 end Keccak
 
@@ -361,8 +347,6 @@ How to read it. The plan is `ofReadPlan` with the live tile as its selector, and
 member keeps the router's parts with the read plan's address plans.
 
 Why each premise is there:
-* `padded`: each port with digits has padding blocks, so the plan lists its padding read.
-* `positive`: every base digit has positive width, as in Rust's pointer layouts.
 * `aliases`: keys in one group share their linear part, and a skipped key has none.
 * `unstraddled`: an Xbigint class is not a straddle family.
 * `hlinked`: the batch has a class link. Rust sets the flag when the router's class links are
@@ -374,8 +358,6 @@ Why each premise is there:
 theorem LinkedBigint.onReadPlan_readerLaws
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads bigintReadPlan layouts (bigintWords flavour)
         (bigintRoutes flavour))
@@ -394,8 +376,7 @@ theorem LinkedBigint.onReadPlan_readerLaws
       weights).ReaderLaws :=
   LinkedBigint.onLayouts_readerLaws capacity live records bitPoint endpoints layouts points
     indicator _ pointBits claims degrees laws _ weights
-    { lists := PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _ (bigint_lowersWrites flavour)
-        padded positive
+    { lists := PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _
       aliases := aliases
       heads := PortedPlan.ofReadPlan_directHeadsLaneFree _ _ _ _ _ _ _
       tiles := fun _ _ h _ => by cases h; rfl
@@ -410,13 +391,11 @@ variable (contracts : PortId → PortFamilyContract O S) (ids : List PortId)
 /-- **A linked Xbigint class whose plan comes from one read plan agrees on terms.**
 
 Why each premise is there:
-* `padded`, `positive`, `aliases`, `unstraddled`, `hlinked`, `flags`: as in `onReadPlan_readerLaws`.
+* `aliases`, `unstraddled`, `hlinked`, `flags`: as in `onReadPlan_readerLaws`.
 * `listed`, `named`: the batch runs the class's linked contract under its name. -/
 theorem LinkedBigint.onReadPlan_familyTermsAgree
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads bigintReadPlan layouts (bigintWords flavour)
         (bigintRoutes flavour))
@@ -441,7 +420,7 @@ theorem LinkedBigint.onReadPlan_familyTermsAgree
     weights).familyTermsAgree contracts ids native preceding statement
     (LinkedBigint.onReadPlan_readerLaws capacity live records bitPoint endpoints layouts points
       indicator reads constantRead aliasClass pointBits claims degrees router terms weights laws
-      padded positive aliases unstraddled hlinked flags) listed named
+      aliases unstraddled hlinked flags) listed named
 
 /-- **The `LinkAddr` reads of an Xbigint class as the router fixes them.** Its terms are the
 first `registers` ports under the live tile, and its tile is the class's live tile. The other
@@ -476,8 +455,6 @@ Why each premise is there: as in `onReadPlan_readerLaws`.
 theorem LinkedBigint.onRouter_readerLaws (registers : ℕ) (weight : S → F128)
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)
-    (padded : ∀ π, 0 < (layouts.baseWidths π).length → reads.padded π = true)
-    (positive : ∀ π, ∀ w ∈ layouts.baseWidths π, 0 < w)
     (aliases : ∀ data draws, AliasesShareLinearParts constantRead aliasClass
       (PortedPlan.candidateReads bigintReadPlan layouts (bigintWords flavour)
         (bigintRoutes flavour))
@@ -492,7 +469,7 @@ theorem LinkedBigint.onRouter_readerLaws (registers : ℕ) (weight : S → F128)
       (ClassLinkReads.forBigintClass capacity live layouts points indicator reads constantRead
         aliasClass router weight)).ReaderLaws :=
   LinkedBigint.onReadPlan_readerLaws capacity live records bitPoint endpoints layouts points
-    indicator reads constantRead aliasClass pointBits claims degrees _ _ _ laws padded positive
+    indicator reads constantRead aliasClass pointBits claims degrees _ _ _ laws
     aliases unstraddled hlinked (classLinkTerms_sent registers _ _)
 
 /-- **The link members of an Xbigint class follow the router's class link.** The `LinkAddr`

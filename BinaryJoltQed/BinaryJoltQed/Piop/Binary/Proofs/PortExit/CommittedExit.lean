@@ -143,9 +143,6 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
           (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims
           (.keccak sponge) (keccakMemberClaims a))
         keccakDegrees)).DegreeLaws)
-    (keccakPadded : ∀ π, 0 < (keccakLayouts.baseWidths π).length →
-      keccakReads.padded π = true)
-    (keccakPositive : ∀ π, ∀ w ∈ keccakLayouts.baseWidths π, 0 < w)
     (keccakAliases : ∀ a data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -186,9 +183,6 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
           (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims
           (.bigint flavour) (bigintMemberClaims a))
         bigintDegrees)).DegreeLaws)
-    (bigintPadded : ∀ π, 0 < (bigintLayouts.baseWidths π).length →
-      bigintReads.padded π = true)
-    (bigintPositive : ∀ π, ∀ w ∈ bigintLayouts.baseWidths π, 0 < w)
     (bigintAliases : ∀ a data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -262,10 +256,10 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         (nativeTargets a) frame bits input sponge keccakEndpoints flavour bigintEndpoints
         (crossing a) (portedPoints a) keccakLayouts keccakIndicator keccakReads keccakConstant
         keccakAliasClass (keccakRouter a) keccakPointBits (keccakMemberClaims a) keccakDegrees
-        (keccakLaws a) keccakPadded keccakPositive (keccakAliases a) keccakUnstraddled
+        (keccakLaws a) (keccakAliases a) keccakUnstraddled
         bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass (bigintRouter a)
         bigintRegisters bigintWeight bigintPointBits (bigintMemberClaims a) bigintDegrees
-        (bigintLaws a) bigintPadded bigintPositive (bigintAliases a) bigintUnstraddled
+        (bigintLaws a) (bigintAliases a) bigintUnstraddled
         bigintLinked (earlyPartitions a) (recordClaims a) (split a) (recordLaws a) keccakListed
         bigintListed (keccakNamed a) (bigintNamed a) occupied (keccakRegistered a)
         (bigintRegistered a) groupFlags bigintCells (finish a)
