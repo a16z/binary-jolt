@@ -2,19 +2,23 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 
 /-!
-# The cycle join as a schedule step
+# The binary component's router steps as one schedule step
 
-Rust's `router.cycles` stage runs three router steps: the step before the join (the slot batch
-and the port prefix), the configured cycle join, and the step after it. The binary component
-names the three steps `BinaryHost.join`, tied to the join by `BinaryHost.CycleJoin`. This file
-makes them one schedule step and certifies that step at its ledger rows.
+The binary component's router steps are three: the step before the join (the slot batch and the
+port prefix), the configured cycle join, and the step after it (`memory.value`). The component
+names them `BinaryHost.join`, tied to the join by `BinaryHost.CycleJoin`. This file makes them one
+schedule step and certifies that step at rows that price all three.
+
+This single step is not a stage of Rust's run. Rust runs the three parts at `router.slots`,
+`router.cycles` and `memory.value`, with other stages between the join and `memory.value`
+(`JoinRows.lean`). The scheduled host runs them as three schedule steps
+(`Schedule.HostBatches.withJoinSteps`). The certificate here is a fact about the binary segment.
 
 The step's port exit reads the run's port tables over the full verifier's committed data,
 `committedInventory`. So the port exit claims that the step certifies are `PortExitHolds`
 (`portedExit_holds_iff`).
 
-A host runs this step when its `router.cycles` step is that of a `CycleJoinStage`
-(`HostBatches.RunsCycleJoin`). That stage's step is this step (`CycleJoinStage.toStep_eq`).
+A cycle join stage's step is this step (`CycleJoinStage.toStep_eq`).
 
 ## Main definitions
 
@@ -25,8 +29,7 @@ A host runs this step when its `router.cycles` step is that of a `CycleJoinStage
 
 * `Step.checkedAt_ofScript`: a script that keeps the data, certified at rows that price it
   exactly, is a certified step.
-* `CycleJoinStage.toStep_eq`, `HostBatches.runsCycleJoin_iff`: a cycle join stage's step is
-  the cycle-join step, and a host runs the stage exactly when its `router.cycles` step is it.
+* `CycleJoinStage.toStep_eq`: a cycle join stage's step is the cycle-join step.
 * `cycleJoinStep_checkedAt`: the cycle-join step is certified at its rows. If the residual
   equation or the outer facts fail, the rest sees a false join output or a false port exit.
 * `CycleJoinStage.toStep_checkedAt`: the same for the step of a cycle join stage.
@@ -77,7 +80,7 @@ theorem Step.checkedAt_ofScript (p : OracleProtocolSpec) [Choreo.HasUniformChall
 
 end Schedule
 
-open Schedule (Step HostBatches)
+open Schedule (Step)
 
 section Join
 
@@ -176,14 +179,6 @@ the stage's outer output and gather draw, and merges their output with the stage
 theorem Schedule.CycleJoinStage.toStep_eq (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
     d.toStep = cycleJoinStep d.outerOf d.sigmaOf d.lambdasOf d.merge :=
   rfl
-
-/-- **A host runs a cycle join stage exactly when its `router.cycles` step is the cycle-join
-step** at that stage's outer output, gather draw and merge. -/
-theorem Schedule.HostBatches.runsCycleJoin_iff (hb : HostBatches I (committedBundle s) σ)
-    (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
-    hb.RunsCycleJoin d ↔
-      hb.hostStep .routerCycles = cycleJoinStep d.outerOf d.sigmaOf d.lambdasOf d.merge :=
-  Iff.rfl
 
 /-- **The step of a cycle join stage is certified at its rows.** This is
 `cycleJoinStep_checkedAt` for the stage's link, outer output, gather draw and merge. The port

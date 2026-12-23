@@ -11,43 +11,39 @@ This file names the ledger rows of each stage and places them in the full ledger
 
 * **The slot batch** (the step before the join). Rust runs it as `router.slots`, the last step
   of `read_body`, before `router.cycles` starts.
-  `crates/binary-jolt-verifier/src/verifier.rs:70` (`verify_body`, the call of `read_body`),
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:226` (`read_body`, the stage
-  mark), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (the call of
-  `slots::verify_stream`). Its rows are the tail of the ledger's slot section
+  `crates/binary-jolt-verifier/src/verifier.rs:89` (`verify_body`, the call of `read_body`),
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:243` (`read_body`, the stage
+  mark), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (the call of
+  `slots::verify_stream_with`). Its rows are the tail of the ledger's slot section
   (`FullShape.slotEvents`): the lane and mix draws, the slot Sum-check and its exit
   (`FullShape.routerSlotsRows`). The head of that section holds the gather registrations, which
   Rust runs earlier in `read_body` (`FullShape.slotRegistrationRows`).
 * **The cycle join.** Rust runs it as `router.cycles`, right after `read_body`.
-  `crates/binary-jolt-verifier/src/verifier.rs:71` (the stage mark),
-  `crates/binary-jolt-verifier/src/verifier.rs:72` (the call of `read_cycles`),
+  `crates/binary-jolt-verifier/src/verifier.rs:90` (the stage mark),
+  `crates/binary-jolt-verifier/src/verifier.rs:91` (the call of `read_cycles`),
   `crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`, the call of
   `cycle_batch`). Its rows are the head of the ledger's cycle section
   (`FullShape.routerCyclesRows`): the link phase, the batching, the cycle Sum-check and its exit.
 * **`memory.value`** (the step after the join). Rust runs it inside `memory::stream::verify`,
   after `memory.read`, the image and the advice reduction.
-  `crates/binary-jolt-verifier/src/verifier.rs:76` (the call of `memory::stream::verify`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37` (`memory.read`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:46` (`memory.image`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:54` (the advice reduction),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:66` (the stage mark),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (the call of
+  `crates/binary-jolt-verifier/src/verifier.rs:95` (the call of `memory::stream::verify`),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory.read`),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:68` (the stage mark),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (the call of
   `memory_value::verify::verify_stream`). Its rows are the ledger's value section
   (`FullShape.memoryValueRows`).
 
-## Where one step differs from the run
+## Why the three parts are three schedule steps
 
-The host runs the three parts as one step at `router.cycles`. That step is priced by the three
-row lists joined in order. In the ledger the slot batch's rows come right before the join's rows,
-so the first part sits where the run puts it. The value rows do not: the ledger puts the rows of
-`FullShape.joinGapRows` between the join's rows and theirs. These are the crossing weights, the
-cycle stage's add-on rows, `memory.read`, the image and the advice reduction
-(`FullShape.schedule_eq_joinParts`). The one step matches the ledger's order only when those rows
-are empty (`FullShape.schedule_eq_of_joinGapRows_nil`).
-
-The scheduled host prices the whole wire by the whole ledger, stage after stage. So it needs the
-step after the join placed at `memory.value`, as a schedule step of its own. One step at
-`router.cycles` fits it only when the gap rows are empty.
+In the ledger the slot batch's rows come right before the join's rows. The rows of
+`memory.value` do not follow the join's: the ledger puts the rows of `FullShape.joinGapRows`
+between them. These are the crossing weights, the cycle stage's add-on rows, `memory.read`, the
+image and the advice reduction (`FullShape.schedule_eq_joinParts`). The gap rows are never
+empty: the rows of `memory.read` start with the draw of its output point. The scheduled host
+prices the wire by the ledger, stage after stage. So it runs the three parts as three schedule
+steps at the stages where Rust runs them (`Schedule.HostBatches.withJoinSteps`).
 
 ## Main definitions
 
@@ -60,20 +56,13 @@ step after the join placed at `memory.value`, as a schedule step of its own. One
 
 * `FullShape.slotEvents_eq`: the slot section is the registrations, then the slot batch.
 * `FullShape.schedule_eq_joinParts`: the ledger with the three parts and the gap marked.
-* `FullShape.schedule_eq_of_joinGapRows_nil`: without gap rows, the three parts are adjacent.
-* `Schedule.HostBatches.withCycleJoin_checkedAt_ledger`: the host's certificate at the rows of
-  the three stages, joined in order.
 -/
 
 noncomputable section
 
 namespace BinaryJoltQed.Piop.Composition.Full
 
-open Spec.Full.Epoch1 (Shape)
-open BinaryJoltQed.Piop.Binary (PortedClaims DigitPointer)
-open BinaryJoltQed.Piop.Keccak.Link (LocalLogsOf)
-open Ledger.Full (FullShape KeccakShape lift)
-open scoped ENNReal
+open Ledger.Full (FullShape lift)
 
 namespace FullShape
 
@@ -81,7 +70,7 @@ variable (full : FullShape)
 
 /-- **The gather registrations of the slot section.** The M gathers, the binary product gathers
 and the crossing values and gathers. Rust draws them in `read_body` before the slot batch.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the call of
 `register_integer`) -/
 def slotRegistrationRows : List Ledger.Full.Event :=
   lift (full.base.reserved.toList.flatMap (fun bridge =>
@@ -101,8 +90,8 @@ def slotRegistrationRows : List Ledger.Full.Event :=
 /-- **The rows of the slot batch, `router.slots`.** Without a closing gather, the lane and mix
 draws. Then the slot Sum-check of 17 rounds, with the port prefix when some port family gathers,
 and its exit.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (`read_body`, the call of
-`slots::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`slots::verify_stream_with`) -/
 def routerSlotsRows : List Ledger.Full.Event :=
   lift ((if full.base.gathered then [] else
         Ledger.Epoch1.plainLinear .slotLanes 2 ++
@@ -117,7 +106,7 @@ def routerSlotsRows : List Ledger.Full.Event :=
       full.base.exit .slots)
 
 /-- **The rows of `memory.value`**: its challenges, its batching, its Sum-check and its exit.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
 `memory_value::verify::verify_stream`) -/
 def memoryValueRows : List Ledger.Full.Event :=
   lift full.base.valueEvents
@@ -125,7 +114,7 @@ def memoryValueRows : List Ledger.Full.Event :=
 /-- **The rows between the join's and those of `memory.value`.** The crossing weights, the
 Xbigint record rows, the product rows and the M coverage rows of the cycle stage. Then
 `memory.read`, the image of a committed program and the advice reduction.
-`crates/binary-jolt-verifier/src/verifier.rs:76` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
 `memory::stream::verify`) -/
 def joinGapRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear .straddleWeights full.base.crossings.length) ++
@@ -154,78 +143,6 @@ theorem schedule_eq_joinParts :
   rw [Ledger.Full.FullShape.schedule, slotEvents_eq, cycleEvents_eq, cycleHostRows_eq]
   simp only [joinGapRows, memoryValueRows, Ledger.Full.lift_append, List.append_assoc]
 
-/-- **Without gap rows, the three parts are adjacent in the ledger.** The rows of the one step
-at `router.cycles` then sit in one piece, in the order the step runs them. -/
-theorem schedule_eq_of_joinGapRows_nil (empty : joinGapRows full = []) :
-    full.schedule =
-      (full.frontEvents ++ full.registrationEvents ++ full.keccakEvents ++ full.outerEvents ++
-          slotRegistrationRows full) ++
-        (routerSlotsRows full ++ (lift (routerCyclesRows full) ++ memoryValueRows full)) ++
-        (full.bytecodeEvents ++ full.reductionEvents ++ full.openingEvents) := by
-  rw [schedule_eq_joinParts, empty]
-  simp only [List.append_nil, List.append_assoc]
-
 end FullShape
-
-section Host
-
-variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
-  (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
-  {I σ : Type}
-
-/-- **The host's certificate at the rows of the three stages.** The host runs the cycle join at
-`router.cycles`. Its step is certified at the slot batch's rows, then the join's rows of
-`router.cycles`, then the rows of `memory.value`. These are the stages where Rust runs each part.
-
-How to read it: this is `withCycleJoin_checkedAt` at those three row lists. The host keeps the
-three parts as one step, so the certificate is at their concatenation. The ledger puts the gap
-rows before the last list (`FullShape.schedule_eq_joinParts`).
-
-Why each premise is there:
-* `agree`, `contract`, `linkSound`, `hPre`: the configured join's own soundness. The slot batch
-  is sound at the errors of its rows.
-* `preExact`, `afterExact`: the slot batch's rows and those of `memory.value` price the two
-  neighbours exactly.
-* `priced`: the rows of `router.cycles` price the join exactly, at its errors.
-* `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier.rs:70` (`verify_body`) -/
-theorem Schedule.HostBatches.withCycleJoin_checkedAt_ledger (full : FullShape)
-    (hb : Schedule.HostBatches I (committedBundle s) σ)
-    (d : Schedule.CycleJoinStage I (committedBundle s) σ)
-    (ext : Schedule.Extensions I (committedBundle s) σ)
-    (sent : d.link.Pre → PortedClaims
-      (committedInventory admitted hlogs mirrors config sameT).providerCount)
-    (reported : d.host.Joined → PortedClaims
-      (committedInventory admitted hlogs mirrors config sameT).providerCount)
-    (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
-      reported ((d.link.after u out).eval data tr).2.1 = sent u)
-    (linkError : ℝ≥0∞) (agree : d.stage.batch.TerminalAgrees)
-    (contract : d.stage.native.OutputContract)
-    (linkSound : Router.Cycles.LinkPhaseSound linkError d.stage.phase d.stage.native
-      d.stage.hosted)
-    (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
-    {outerOk : d.host.Outer → Prop}
-    (preExact : ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec)
-    (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
-    (priced : CycleRowsPriceJoin d.stage linkError (lift (FullShape.routerCyclesRows full)))
-    (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
-        sent reported reported_after) digits data outerOk
-      (ledgerError (FullShape.routerSlotsRows full) d.preSpec))
-    (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
-    (Schedule.stageStep (hb.withCycleJoin d) ext .routerCycles).CheckedAt
-      (FullShape.routerSlotsRows full ++
-        (lift (FullShape.routerCyclesRows full) ++ FullShape.memoryValueRows full))
-      i data
-      (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
-        (d.lambdasOf i v))
-      (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
-        PortExitHolds admitted hlogs mirrors config sameT (reported (joined v)) data) :=
-  Schedule.HostBatches.withCycleJoin_checkedAt admitted hlogs mirrors config sameT
-    hb d ext sent reported reported_after linkError agree contract linkSound digits data
-    preExact afterExact priced hPre joined joined_merge i
-
-end Host
 
 end BinaryJoltQed.Piop.Composition.Full

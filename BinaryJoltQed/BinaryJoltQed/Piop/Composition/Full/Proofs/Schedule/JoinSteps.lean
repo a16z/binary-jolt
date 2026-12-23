@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
+import BinaryJoltQed.Piop.Router.Cycles.Proofs.Keeps
 
 /-!
 # The router steps as three schedule steps, at the stages where Rust runs them
@@ -14,19 +15,20 @@ the rows of `router.cycles` and those of `memory.value`. The stages between the 
 `memory.value` must carry the join's output claims and the port exit claims. Their certificates
 belong to those stages.
 
-The join's step needs the configured join to hand the committed data on unchanged
-(`JoinKeepsData`). This is not proved here. The one-step host avoids it, since there the binary
-host's `join_keeps` covers the three parts together.
+The join's step uses that the configured join hands the committed data on unchanged
+(`joinKeepsData`).
 
 ## Main definitions
 
-* `Schedule.JoinKeepsData`: the configured join keeps the committed data. Unproved.
 * `Schedule.JoinSlots`: where the value passed on keeps the parts' outputs.
 * `Schedule.JoinSlots.preStep`, `joinStep`, `afterStep`: the three parts as schedule steps.
 * `Schedule.HostBatches.withJoinSteps`: the host with the three parts at their stages.
 
 ## Main results
 
+* `Schedule.joinKeepsData`: the configured join keeps the committed data.
+* `checked_of_errors_le`: a certificate stays a certificate at larger errors, so the join's
+  rows may charge more than the join's own errors.
 * `Schedule.JoinSlots.preStep_checkedAt`, `joinStep_checkedAt`, `afterStep_checkedAt`: each
   part is certified at its own rows.
 * `Schedule.HostBatches.withJoinSteps_checkedAt`: the host's three stages, certified at the
@@ -49,15 +51,13 @@ namespace Schedule
 
 variable {I : Type} {B : OracleBundle} {σ : Type}
 
-/-- **The configured join hands the committed data on unchanged.** At the data `data`, every
-run of the join, at every statement and transcript, returns `data`.
-
-This is not proved. The join reads the trace through oracle maps after its Sum-check, and no
-lemma yet says those maps return the data they start from. The binary host's `join_keeps`
-asserts it for the three router steps together.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
-def JoinKeepsData (stage : CycleStage B) (data : B.Data) : Prop :=
-  ∀ statement tr, ((stage.join statement).eval data tr).2.2 = data
+/-- **The configured join hands the committed data on unchanged.** Every run of the join, at
+every statement, data and transcript, returns the data it starts from
+(`Router.Cycles.configuredProtocol_keeps`).
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+theorem joinKeepsData (stage : CycleStage B) (data : B.Data) (statement : stage.Stmt)
+    (tr : OracleTranscript stage.spec) : ((stage.join statement).eval data tr).2.2 = data :=
+  Router.Cycles.configuredProtocol_keeps stage.phase stage.native stage.hosted statement data tr
 
 /-- **Where the value passed on keeps the parts' outputs.** `setPre` stores the output of the
 step before the join and `preOf` reads it. `setOut` stores the join's output and `outOf` reads it.
@@ -148,7 +148,7 @@ theorem HostBatches.withJoinSteps_step_of_ne {st : Stage} (slots : st ≠ .route
 
 end Schedule
 
-open Schedule (Step HostBatches JoinSlots JoinKeepsData)
+open Schedule (Step HostBatches JoinSlots joinKeepsData)
 
 section Parts
 
@@ -194,6 +194,37 @@ theorem Schedule.JoinSlots.preStep_checkedAt
 
 end Parts
 
+section Errors
+
+open Interaction PFunctor FreeM Interaction.TwoParty.Lens OracleComp
+
+/-- **A round-by-round soundness tree stays a tree at larger errors.** Each challenge node's
+bound holds at any error at least as large. -/
+theorem rbrSoundnessTree_of_le.{u} {P : PFunctor.{u, 0}} {roles : PFunctor.Lens P rolePoly0}
+    {p : FreeM P Unit} {state : Prop} {accepts : Generic.Transcript roles p → Prop}
+    {draw : QueryImpl (challengeSpec roles p) ProbComp} {ε : ChallengeNode roles p → ℝ≥0∞}
+    (tree : RBRSoundnessTree roles p state accepts draw ε) :
+    ∀ {ε' : ChallengeNode roles p → ℝ≥0∞}, (∀ c, ε c ≤ ε' c) →
+      Nonempty (RBRSoundnessTree roles p state accepts draw ε') := by
+  induction tree with
+  | done h => exact fun _ => ⟨.done h⟩
+  | proverMove hs next hmove _ ih =>
+    exact fun le => ⟨.proverMove hs next hmove fun x => Classical.choice (ih x fun _ => le _)⟩
+  | challenge hr next hbound _ ih =>
+    exact fun le => ⟨.challenge hr next (fun h => (hbound h).trans (le _))
+      fun x => Classical.choice (ih x fun _ => le _)⟩
+
+/-- **A certificate stays a certificate at larger errors.** -/
+theorem checked_of_errors_le {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges p] {s : Choreo .oracle (.base O) M Unit Unit A p}
+    {d : O.Data} {state : Prop} {post : A → M.Data → Prop} {err err' : Router.Slots.Errors p}
+    (cert : Checked s d state post err) (le : ∀ c, err c ≤ err' c) :
+    Checked s d state post err' := by
+  obtain ⟨tree⟩ := cert
+  exact rbrSoundnessTree_of_le tree le
+
+end Errors
+
 section Join
 
 variable {B : OracleBundle} {I σ : Type} {d : Schedule.CycleJoinStage I B σ} (r : JoinSlots d)
@@ -203,28 +234,27 @@ claims. Any fact `keep` on the stored output of the step before it is carried th
 
 Why each premise is there:
 * `agree`, `contract`, `linkSound`: the configured join's own soundness.
-* `keeps`: the join hands the data on unchanged, so the rest is needed at that data alone.
-* `priced`: the rows price the join exactly, at its errors.
+* `priced`: the rows price the join exactly, at no less than its errors.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`) -/
 theorem Schedule.JoinSlots.joinStep_checkedAt (linkError : ℝ≥0∞)
     (agree : d.stage.batch.TerminalAgrees)
     (contract : d.stage.native.OutputContract)
     (linkSound : Router.Cycles.LinkPhaseSound linkError d.stage.phase d.stage.native
       d.stage.hosted)
-    (data : B.Data) (keeps : JoinKeepsData d.stage data) (rows : List Ledger.Full.Event)
+    (data : B.Data) (rows : List Ledger.Full.Event)
     (priced : CycleRowsPriceJoin d.stage linkError rows) (keep : d.link.Pre → Prop) (i : I) :
     r.joinStep.CheckedAt rows i data
       (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧ keep (r.preOf v))
       (fun v => d.stage.OutputHolds (r.outOf v) data ∧ keep (r.preOf v)) := by
   refine Schedule.Step.checkedAt_ofScript _ _ r.setOut rows i data priced.exact
     (mid := fun v out e => d.stage.OutputHolds out e ∧ keep (r.preOf v))
-    (fun v => keeps _) (fun v => ?_) fun v out h => by
+    (fun v => joinKeepsData d.stage data _) (fun v => ?_) fun v out h => by
       rwa [r.outOf_setOut, r.preOf_setOut] at h
   have sound := Router.Cycles.configured_round_by_round_sound d.stage.admitted
     ⟨B, d.stage.trace⟩ d.stage.Stmt d.stage.phase d.stage.native d.stage.hosted linkError agree
     contract linkSound
   rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
-  rw [← priced.errors]
+  refine checked_of_errors_le ?_ priced.errors
   refine (Checked.of_sound (s := d.stage.join) sound id fun _ h => h).and ?_
   by_cases held : keep (r.preOf v)
   · exact checked_of_true held
@@ -281,7 +311,6 @@ the router steps' output claims and the reported port exit claims.
 Why each premise is there:
 * `agree`, `contract`, `linkSound`, `hPre`: the configured join's own soundness and that of the
   slot batch.
-* `keeps`: the join keeps the data. It is unproved (`JoinKeepsData`).
 * `preExact`, `afterExact`, `priced`: the ledger's rows price each part exactly.
 * `joined_merge`: the value passed on records the router steps' output.
 `crates/binary-jolt-verifier/src/verifier.rs:70` (`verify_body`) -/
@@ -300,7 +329,7 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (linkSound : Router.Cycles.LinkPhaseSound linkError d.stage.phase d.stage.native
       d.stage.hosted)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
-    (keeps : JoinKeepsData d.stage data) {outerOk : d.host.Outer → Prop}
+    {outerOk : d.host.Outer → Prop}
     (preExact : ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec)
     (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
     (priced : CycleRowsPriceJoin d.stage linkError (lift (FullShape.routerCyclesRows full)))
@@ -332,7 +361,7 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     HostBatches.stageStep_withJoinSteps_memoryValue]
   exact ⟨r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported
       reported_after digits data _ preExact hPre i,
-    r.joinStep_checkedAt linkError agree contract linkSound data keeps _ priced
+    r.joinStep_checkedAt linkError agree contract linkSound data _ priced
       (fun u => held (sent u) data) i,
     r.afterStep_checkedAt sent reported reported_after held data _ afterExact joined
       joined_merge i⟩

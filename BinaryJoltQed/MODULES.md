@@ -657,7 +657,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean) | The members of the scheduled `memory.bytecode` batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean) | The scheduled `memory.bytecode` batch as a port reduction | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Compose.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Compose.lean) | The full verifier as its stages in table order | hand-written |
-| [`Piop/Composition/Full/Defs/Schedule/CycleJoinHost.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/CycleJoinHost.lean) | A host that runs the cycle join at `router.cycles` | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean) | The `router.cycles` stage of the schedule as the binary host's cycle join | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Derived.lean) | The stage table's facts and the ledger's shape, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
@@ -796,8 +795,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean) | The scheduled bytecode batch as the port reduction has the scheduled output | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean) | The crossing geometry of a full shape fills the full placement | hand-written |
-| [`Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean) | The cycle join priced at its rows, on the host that runs it | hand-written |
-| [`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean) | The cycle join as a schedule step | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean) | The ledger's rows of `router.cycles` and the join's price at them | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean) | The binary component's router steps as one schedule step | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean) | The scheduled port batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedRows.lean) | Hosted entries sit in their own host stage's rows | hand-written |
@@ -2029,6 +2028,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Router/Cycles/Proofs/ConfiguredPolynomials.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/ConfiguredPolynomials.lean) | Binding the two sets of variables of a deferred polynomial | hand-written |
 | [`Piop/Router/Cycles/Proofs/Entries.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/Entries.lean) | The machine entries of the router cycle batch | hand-written |
 | [`Piop/Router/Cycles/Proofs/Join.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/Join.lean) | Statements of the epoch-1 cycle join | hand-written |
+| [`Piop/Router/Cycles/Proofs/Keeps.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/Keeps.lean) | The configured router cycle batch keeps the oracle data | hand-written |
 | [`Piop/Router/Cycles/Proofs/Languages.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/Languages.lean) | What the languages of the router cycle Sum-check mean for the catalogue | hand-written |
 | [`Piop/Router/Cycles/Proofs/OpeningValues.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/OpeningValues.lean) | The initial and terminal values of the five router cycle members | hand-written |
 | [`Piop/Router/Cycles/Proofs/PathError.lean`](BinaryJoltQed/Piop/Router/Cycles/Proofs/PathError.lean) | The soundness error of the router cycle Sum-check along an execution | hand-written |
