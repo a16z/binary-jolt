@@ -31,7 +31,7 @@ commitment binds them all (`crates/binary-jolt-verifier/src/verifier/commitments
   `write_straddle_records`).
 * RAM history. Rust commits no RAM history. The memory batches certify the words that the
   readers read.
-* `present`. Public: Rust reads it from the family exponents of the descriptor
+* The occupied families. Public: Rust reads them from the family exponents of the descriptor
   (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123`, `RamPortPlan::occupied`).
 
 ## What the Lean bundle names
@@ -46,7 +46,7 @@ The sheets hold every committed bit, the record rectangles included. So:
   sheets (`sheetClassTable`, over the cells `Full.Epoch1.BigintClassCells`);
 * the RAM history is an input (`UnreadInputs.ram`). No committed oracle carries it, in Rust or
   in Lean. It would come from the decoded run of the memory batches;
-* `present` is a public input.
+* the occupied families are read from the header's record entries (`occupied`).
 
 ## Where the port exit runs
 
@@ -59,6 +59,7 @@ Rust runs the port exit inside the cycle batch of `router.cycles`. The prefix's
 
 * `committedSheets`, `crossingRecords`: the trace sheets and the crossing records they hold.
 * `committedCorners`, `classLive`: the Keccak corners and the Xbigint live counts.
+* `occupied`: the port families that the run occupies.
 * `UnreadInputs`: the input that no Lean oracle reads yet, the RAM history.
 * `baseInventory`, `committedTables`, `committedInventory`: the port inventory of a run.
 * `portExitStage`, `PortExitHolds`: where the port exit runs, and what it must check there.
@@ -125,6 +126,30 @@ when the header has none. It is public.
 def classLive (s : Shape) (flavour : Fin 10) : ℕ :=
   s.records.liveCount (.bigint flavour)
 
+/-- **The port families that a full shape occupies.** Rust lists a family in its RAM port plan
+exactly when the family's record exponent is nonzero. That holds in three cases.
+
+* A Keccak partition is occupied when the header has an entry for it. Its exponent is the record
+  bits plus one, so it is never zero.
+* An Xbigint class is occupied when its capacity is nonzero. Rust plans the key's ports from the
+  placed class capacities, so a class with an empty live prefix still participates.
+* A crossing family is occupied when its family capacity, the sum of its class capacities, is
+  positive. Rust builds no record table for a zero capacity.
+
+How to read it: `s.records` is the header's record entries.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123` (`RamPortPlan::occupied`),
+`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`FamilyDescriptor::key_port_plan`),
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:276` (`class_exponents`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:256` (`FamilyDescriptor::bigint_capacities`),
+`crates/binary-jolt-verifier/src/statement/straddle.rs:53` (`straddle_records`) -/
+def occupied (s : Shape) : PortId → Bool
+  | .keccak sponge => (s.records.get (.keccak sponge)).isSome
+  | .bigint flavour => decide (s.records.capacityOf (.bigint flavour) ≠ 0)
+  | .straddleLoad =>
+    decide (_root_.BinaryJoltQed.Full.Epoch1.familyCapacity s.records .straddleLoad ≠ 0)
+  | .straddleStore =>
+    decide (_root_.BinaryJoltQed.Full.Epoch1.familyCapacity s.records .straddleStore ≠ 0)
+
 /-- **The input of the port tables that no Lean oracle reads yet**: the RAM word history. Rust
 commits no RAM history. The memory batches certify the words that the readers read.
 
@@ -137,7 +162,7 @@ structure UnreadInputs (s : Shape) where
 /-! ## The inventory of a run -/
 
 variable (placed : s.core.Placed) (pc : UInt64) (geometry : Reduce.Ports.Epoch1.Geometry)
-  (present : PortId → Bool) (admitted : s.IndexCompatible) {keccak : KeccakShape}
+  (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (hlogs : LocalLogsOf keccak s.records) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
   (inputs : UnreadInputs s)
 
@@ -147,7 +172,7 @@ crossing records read from the sheets. Its Keccak and Xbigint records are empty 
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:148` (`CycleSession::port_prefix`) -/
 def baseInventory : PortInventory (committedBundle s) where
   ram := inputs.ram
-  present := present
+  present := occupied s
   records id data := match id with
     | .straddleLoad => crossingRecords placed pc geometry .load data
     | .straddleStore => crossingRecords placed pc geometry .store data
@@ -177,13 +202,13 @@ class reading its records from `committedTables`.
 def committedInventory : PortInventory (committedBundle s) :=
   PortedTables.runInventory
     (committedCorners admitted hlogs (committedKeccakRecords (keccak := keccak)))
-    (committedClassTables mirrors) (classLive s) (baseInventory placed pc geometry present inputs)
+    (committedClassTables mirrors) (classLive s) (baseInventory placed pc geometry inputs)
 
 /-- **The inventory of a run commits the run's tables.** This is the premise `committedBy` of the
 provider laws. -/
 theorem committedBy_committedInventory :
     (committedTables admitted hlogs mirrors).CommittedBy
-      (committedInventory placed pc geometry present admitted hlogs mirrors inputs) :=
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs) :=
   PortedTables.committedBy_runInventory _ _ _ _
 
 /-! ## Where the port exit runs -/
@@ -206,11 +231,11 @@ How to read it: `claims` are the claims and router prefix that the prover sent b
 `data` is the committed data. -/
 def PortExitHolds
     (claims : PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
     (data : (committedBundle s).Data) : Prop :=
-  (committedInventory placed pc geometry present admitted hlogs mirrors inputs).MemoryHolds
+  (committedInventory placed pc geometry admitted hlogs mirrors inputs).MemoryHolds
       claims data ∧
-    (committedInventory placed pc geometry present admitted hlogs mirrors inputs).IncrementsHold
+    (committedInventory placed pc geometry admitted hlogs mirrors inputs).IncrementsHold
       claims data
 
 section Join
@@ -226,18 +251,18 @@ omit [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpe
 schedule whose `router.cycles` step is a cycle join with this exit checks `PortExitHolds`. -/
 theorem portedExit_holds_iff (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
     (reported : host.Joined → PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
     (claims : PortedClaims
-      (committedInventory placed pc geometry present admitted hlogs mirrors inputs).providerCount)
+      (committedInventory placed pc geometry admitted hlogs mirrors inputs).providerCount)
     (data : (committedBundle s).Data) :
     (link.portedExit
-        (committedInventory placed pc geometry present admitted hlogs mirrors inputs) sent
+        (committedInventory placed pc geometry admitted hlogs mirrors inputs) sent
         reported reported_after).Holds claims data ↔
-      PortExitHolds placed pc geometry present admitted hlogs mirrors inputs claims data :=
+      PortExitHolds placed pc geometry admitted hlogs mirrors inputs claims data :=
   Iff.rfl
 
 end Join

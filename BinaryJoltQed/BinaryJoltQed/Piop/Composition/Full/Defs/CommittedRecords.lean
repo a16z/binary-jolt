@@ -9,10 +9,17 @@ The committed trace sheets hold every Keccak record and every Xbigint port recor
 rectangles that `Full.Epoch1.keccakPartitionCells` and `Full.Epoch1.bigintClassCells` name. This
 file reads them from the sheets of a full shape.
 
-* A Keccak corner reads its partition's records by rank. A rank at or above the capacity has no
-  cells and reads as zeros. The port tables replace such a rank by the dead record.
+* A Keccak corner reads its partition's records by rank. The prover fills the ranks below the
+  capacity, padding the live records with the dead record.
 * An Xbigint class table is the class's live prefix: one record per rank below the header's live
   count.
+
+## Ranks at or above the capacity
+
+Rust gives these ranks no cells (`crates/binary-jolt-arith/src/family/pointer/packed.rs:153`,
+`RecordRects`), so no committed bit backs them. The readings here give them no cells either, and
+read them as zeros. No port table reads them: a Keccak corner's table stops at the capacity, and
+an Xbigint class table stops at the live count, which is at most the capacity.
 
 ## Main definitions
 
@@ -39,7 +46,9 @@ def keccakCells (s : Shape) (sponge : Bool) :
 /-- **The cells of Xbigint class `flavour`** of a full shape, `none` without a capacity.
 
 Why `mirrors`: the digit widths of the Xbigint cycle pointer are a mirror of Rust's record
-layout, as in the placement's admission. -/
+layout, as in the placement's admission. They depend on the trace exponent only, not on the
+placement. The admission asks only that they form a balanced pointer.
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53` (`BigintPointer::geometry`) -/
 def classCells (s : Shape) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (flavour : Fin 10) : Option _root_.BinaryJoltQed.Full.Epoch1.BigintClassCells :=
   _root_.BinaryJoltQed.Full.Epoch1.bigintClassCells s.placement mirrors s.logT s.logKRam.toNat
