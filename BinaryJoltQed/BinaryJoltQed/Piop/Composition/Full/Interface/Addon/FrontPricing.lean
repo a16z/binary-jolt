@@ -11,7 +11,7 @@ the whole front, `fullBitzFrontProtocolSpec`, runs the same four parts in the sa
 file prices each part exactly by its ledger rows, then the whole front when the forest runs
 alone.
 
-Each part is priced by counting (`DrawCount`): the spec's part takes as many priced draws on
+Each part is priced by counting (`PricedByNodeCount`): the spec's part takes as many priced draws on
 every path as the ledger's phase has nodes. The counts on the ledger side are in
 `Addon/FrontRows.lean`.
 
@@ -73,104 +73,110 @@ def sourceDraws : PrimeSource → ℕ
 
 /-- **The choice of the prime counts one draw when sampled.** The spec draws all the sampler's
 raw values as one challenge. -/
-theorem drawCount_prime (source : PrimeSource) :
-    DrawCount (Integer.primeProtocolSpec source) (sourceDraws source) := by
+theorem nodeCount_prime (source : PrimeSource) :
+    PricedByNodeCount (sourceDraws source) (Integer.primeProtocolSpec source) := by
   cases source with
-  | fixed => exact DrawCount.done
+  | fixed => exact PricedByNodeCount.done
   | sampled =>
-    exact (DrawCount.vector (Fin (2 ^ 128)) Integer.rawDrawCap DrawCount.done).congr
+    exact (PricedByNodeCount.vector (Fin (2 ^ 128)) Integer.rawDrawCap PricedByNodeCount.done).congr
       (by simp [Integer.rawDrawCap, sourceDraws])
 
 /-- A joint draw counts one draw, or none when it is empty. -/
-theorem drawCount_joint (count : ℕ) :
-    DrawCount (Integer.jointDrawProtocolSpecOf count) (if count = 0 then 0 else 1) := by
+theorem nodeCount_joint (count : ℕ) :
+    PricedByNodeCount (if count = 0 then 0 else 1) (Integer.jointDrawProtocolSpecOf count) := by
   cases count with
-  | zero => exact DrawCount.done
-  | succ count => exact (DrawCount.vector Integer.WideDraw (count + 1) DrawCount.done).congr rfl
+  | zero => exact PricedByNodeCount.done
+  | succ count =>
+    exact (PricedByNodeCount.vector Integer.WideDraw (count + 1) PricedByNodeCount.done).congr rfl
 
 /-- A round of either Sum-check modulo $q$ counts one draw. -/
-theorem drawCount_round :
-    DrawCount (OracleProtocolSpec.message Integer.Word fun _ =>
+theorem nodeCount_round :
+    PricedByNodeCount 1 (OracleProtocolSpec.message Integer.Word fun _ =>
       OracleProtocolSpec.message Integer.Word fun _ =>
-        OracleProtocolSpec.challenge Integer.WideDraw OracleProtocolSpec.done) 1 :=
-  DrawCount.message fun _ => DrawCount.message fun _ =>
-    (DrawCount.single Integer.WideDraw DrawCount.done).congr rfl
+        OracleProtocolSpec.challenge Integer.WideDraw OracleProtocolSpec.done) :=
+  PricedByNodeCount.message fun _ => PricedByNodeCount.message fun _ =>
+    (PricedByNodeCount.single Integer.WideDraw PricedByNodeCount.done).congr rfl
 
 /-- **The part after the record Sum-check counts one draw plus one per inner round.** The draw
 is the $3E$ coefficients $\lambda$, nonempty since $E \ge 1$. -/
-theorem drawCount_query (system : IntegerSystem) :
-    DrawCount (Integer.queryProtocolSpec system) (1 + system.logBits) := by
-  have weights := DrawCount.vector Integer.WideDraw (3 * system.equationCount) DrawCount.done
-  have inner := DrawCount.repeat (fun _ => Integer.innerRoundProtocolSpec) (fun _ => 1)
-    (fun _ => drawCount_round) system.logBits (DrawCount.messageDone Integer.Word)
+theorem nodeCount_query (system : IntegerSystem) :
+    PricedByNodeCount (1 + system.logBits) (Integer.queryProtocolSpec system) := by
+  have weights :=
+    PricedByNodeCount.vector Integer.WideDraw (3 * system.equationCount) PricedByNodeCount.done
+  have inner := PricedByNodeCount.repeatSum (fun _ => Integer.innerRoundProtocolSpec) (fun _ => 1)
+    (fun _ => nodeCount_round) system.logBits (PricedByNodeCount.messageDone Integer.Word)
   have pos := system.equationCount_pos
-  exact ((DrawCount.messageDone _).append fun _ =>
+  exact ((PricedByNodeCount.messageDone _).append fun _ =>
     weights.append fun _ => inner).congr (by rw [sum_range_one]; split_ifs <;> omega)
 
 /-- **The front modulo $q$ counts its priced draws.** One for a nonempty joint draw, one per
 outer round, one for $\lambda$ and one per inner round. -/
-theorem drawCount_modularFront (system : IntegerSystem) :
-    DrawCount (Integer.modularFrontProtocolSpec system)
-      ((if system.jointDrawCount = 0 then 0 else 1) +
-        (system.logRecords + (1 + system.logBits))) := by
-  have outer := DrawCount.repeat (fun _ => Integer.outerRoundProtocolSpec) (fun _ => 1)
-    (fun _ => drawCount_round) system.logRecords (drawCount_query system)
+theorem nodeCount_modularFront (system : IntegerSystem) :
+    PricedByNodeCount
+      ((if system.jointDrawCount = 0 then 0 else 1) + (system.logRecords + (1 + system.logBits)))
+      (Integer.modularFrontProtocolSpec system) := by
+  have outer := PricedByNodeCount.repeatSum (fun _ => Integer.outerRoundProtocolSpec) (fun _ => 1)
+    (fun _ => nodeCount_round) system.logRecords (nodeCount_query system)
   rw [sum_range_one] at outer
-  exact (drawCount_joint system.jointDrawCount).append fun _ => outer
+  exact (nodeCount_joint system.jointDrawCount).append fun _ => outer
 
 /-- The auxiliary commitment counts no draw: it is an oracle message, or nothing. -/
-theorem drawCount_payload {bits : ℕ} (schedule : ExponentSchedule bits) (present : Bool) :
-    DrawCount (Integer.payloadProtocolSpec schedule present) 0 := by
+theorem nodeCount_payload {bits : ℕ} (schedule : ExponentSchedule bits) (present : Bool) :
+    PricedByNodeCount 0 (Integer.payloadProtocolSpec schedule present) := by
   cases present with
-  | false => exact DrawCount.done
-  | true => exact DrawCount.oracle DrawCount.done
+  | false => exact PricedByNodeCount.done
+  | true => exact PricedByNodeCount.oracle PricedByNodeCount.done
 
 /-- A point counts one draw, or none in dimension zero. -/
-theorem drawCount_point (dimension : ℕ) :
-    DrawCount (Integer.pointProtocolSpec dimension) (if dimension = 0 then 0 else 1) := by
+theorem nodeCount_point (dimension : ℕ) :
+    PricedByNodeCount (if dimension = 0 then 0 else 1) (Integer.pointProtocolSpec dimension) := by
   cases dimension with
-  | zero => exact DrawCount.done
+  | zero => exact PricedByNodeCount.done
   | succ dimension =>
-    exact (DrawCount.vector ConcreteBF128Ghash (dimension + 1) DrawCount.done).congr rfl
+    exact
+      (PricedByNodeCount.vector ConcreteBF128Ghash (dimension + 1) PricedByNodeCount.done).congr rfl
 
 /-- A vector message counts no draw. -/
-theorem drawCount_fieldValues (count : ℕ) :
-    DrawCount (Integer.fieldValuesProtocolSpec count) 0 := by
+theorem nodeCount_fieldValues (count : ℕ) :
+    PricedByNodeCount 0 (Integer.fieldValuesProtocolSpec count) := by
   cases count with
-  | zero => exact DrawCount.done
-  | succ count => exact DrawCount.message fun _ => DrawCount.done
+  | zero => exact PricedByNodeCount.done
+  | succ count => exact PricedByNodeCount.message fun _ => PricedByNodeCount.done
 
 /-- **One layer counts one draw per round and one for its selector.** -/
-theorem drawCount_layer {bits : ℕ} (schedule : ExponentSchedule bits) (layer : ℕ) :
-    DrawCount (Integer.layerProtocolSpec schedule layer) (schedule.parentVars layer + 1) := by
-  have rounds := DrawCount.repeatDown (fun _ => Integer.layerCodec.roundProtocolSpec)
-    (fun _ => 1) (fun _ => DrawCount.message fun _ =>
-      (DrawCount.single ConcreteBF128Ghash DrawCount.done).congr rfl)
-    (schedule.parentVars layer) DrawCount.done
-  have selector := DrawCount.vector ConcreteBF128Ghash 2 DrawCount.done
-  exact (rounds.append fun _ => (DrawCount.messageDone _).append fun _ =>
+theorem nodeCount_layer {bits : ℕ} (schedule : ExponentSchedule bits) (layer : ℕ) :
+    PricedByNodeCount (schedule.parentVars layer + 1)
+      (Integer.layerProtocolSpec schedule layer) := by
+  have rounds := PricedByNodeCount.repeatDown (fun _ => Integer.layerCodec.roundProtocolSpec)
+    (fun _ => 1) (fun _ => PricedByNodeCount.message fun _ =>
+      (PricedByNodeCount.single ConcreteBF128Ghash PricedByNodeCount.done).congr rfl)
+    (schedule.parentVars layer) PricedByNodeCount.done
+  have selector := PricedByNodeCount.vector ConcreteBF128Ghash 2 PricedByNodeCount.done
+  exact (rounds.append fun _ => (PricedByNodeCount.messageDone _).append fun _ =>
     selector).congr (by simp)
 
 /-- **The moves after the layers count one draw**: the combination of the claim tables. -/
-theorem drawCount_leaf {bits : ℕ} (schedule : ExponentSchedule bits) (sources : LeafSources) :
-    DrawCount (Integer.leafProtocolSpec schedule sources) 1 := by
-  have combination := DrawCount.vector ConcreteBF128Ghash schedule.equationCount DrawCount.done
-  have splits := (drawCount_fieldValues (Integer.splitArity schedule sources)).append
-    fun _ => DrawCount.done
-  exact ((DrawCount.messageDone _).append fun _ =>
+theorem nodeCount_leaf {bits : ℕ} (schedule : ExponentSchedule bits) (sources : LeafSources) :
+    PricedByNodeCount 1 (Integer.leafProtocolSpec schedule sources) := by
+  have combination :=
+    PricedByNodeCount.vector ConcreteBF128Ghash schedule.equationCount PricedByNodeCount.done
+  have splits := (nodeCount_fieldValues (Integer.splitArity schedule sources)).append
+    fun _ => PricedByNodeCount.done
+  exact ((PricedByNodeCount.messageDone _).append fun _ =>
     combination.append fun _ => splits).congr (by simp [ExponentSchedule.equationCount])
 
 /-- **The exponent argument counts `forestDraws`.** The column point, the slot point, each
 layer's rounds and selector, and the combination. -/
-theorem drawCount_exponentArgument {bits : ℕ} (schedule : ExponentSchedule bits)
+theorem nodeCount_exponentArgument {bits : ℕ} (schedule : ExponentSchedule bits)
     (sources : LeafSources) :
-    DrawCount (Integer.exponentArgumentProtocolSpec schedule sources) (forestDraws schedule) := by
-  have layers := DrawCount.repeat (Integer.layerProtocolSpec schedule)
-    (fun layer => schedule.parentVars layer + 1) (drawCount_layer schedule) schedule.layerCount
-    (drawCount_leaf schedule sources)
-  exact ((DrawCount.messageDone _).append fun _ =>
-    (drawCount_point _).append fun _ => (drawCount_fieldValues _).append fun _ =>
-      (drawCount_point _).append fun _ => layers).congr (by simp [forestDraws, layerDraws])
+    PricedByNodeCount (forestDraws schedule)
+      (Integer.exponentArgumentProtocolSpec schedule sources) := by
+  have layers := PricedByNodeCount.repeatSum (Integer.layerProtocolSpec schedule)
+    (fun layer => schedule.parentVars layer + 1) (nodeCount_layer schedule) schedule.layerCount
+    (nodeCount_leaf schedule sources)
+  exact ((PricedByNodeCount.messageDone _).append fun _ =>
+    (nodeCount_point _).append fun _ => (nodeCount_fieldValues _).append fun _ =>
+      (nodeCount_point _).append fun _ => layers).congr (by simp [forestDraws, layerDraws])
 
 /-! ### Each phase -/
 
@@ -182,7 +188,7 @@ challenge, a fixed prime neither.
 theorem prime_exactlyPricedBy (arithmetic : ArithmeticFront) (source : PrimeSource)
     (agrees : primeDraws arithmetic.front.plan.prime = sourceDraws source) :
     ExactlyPricedBy (lift arithmetic.primeEvents) (Integer.primeProtocolSpec source) :=
-  drawCount_prime source _ (by rw [length_ledgerNodes_primeEvents, agrees])
+  nodeCount_prime source _ (by rw [length_ledgerNodes_primeEvents, agrees])
 
 /-- **The integer argument is exactly priced by its rows.** The joint draw, the outer rounds,
 the coefficients $\lambda$ and the inner rounds each take their node.
@@ -195,7 +201,7 @@ theorem integerArgument_exactlyPricedBy (arithmetic : ArithmeticFront) (system :
     (logBits : system.logBits = arithmetic.front.plan.logBits)
     (equations : system.equationCount = arithmetic.equations) :
     ExactlyPricedBy (lift arithmetic.arithmeticEvents) (Integer.modularFrontProtocolSpec system) :=
-  drawCount_modularFront system _ (by
+  nodeCount_modularFront system _ (by
     rw [length_ledgerNodes_arithmeticEvents, IntegerSystem.jointDrawCount, logRecords, logBits,
       equations]
     omega)
@@ -207,7 +213,7 @@ theorem auxiliaryCommit_exactlyPricedBy (front : FrontShape) {bits : ℕ}
     (schedule : ExponentSchedule bits) (present : Bool) :
     ExactlyPricedBy (lift front.auxiliaryCommitEvents)
       (Integer.payloadProtocolSpec schedule present) :=
-  drawCount_payload schedule present _ (length_ledgerNodes_auxiliaryCommitEvents front)
+  nodeCount_payload schedule present _ (length_ledgerNodes_auxiliaryCommitEvents front)
 
 /-- **The lone exponent forest is exactly priced by its rows.** Each point, round, selector and
 the combination take their node.
@@ -219,7 +225,7 @@ theorem forest_exactlyPricedBy (front : FrontShape) {bits : ℕ} (schedule : Exp
     (forest : front.plan.toExponentSchedule.map forestDraws = some (forestDraws schedule)) :
     ExactlyPricedBy (lift front.exponentEvents)
       (Integer.exponentArgumentProtocolSpec schedule sources) :=
-  drawCount_exponentArgument schedule sources _ (by
+  nodeCount_exponentArgument schedule sources _ (by
     rw [length_ledgerNodes_exponentEvents, forest, Option.getD_some])
 
 /-! ### The whole front -/
