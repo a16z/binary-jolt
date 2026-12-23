@@ -43,19 +43,22 @@ How to read it: the view is `BinaryView.onPlacedFamily`, with its pointers repla
 cycles that the stored digits decode to. Its live count and classes are the statement's class
 tiles. The conclusion is `checked_placedZbcSegment` for that view and the family's pointer.
 
-Why the premises: none is about the placement or the live count. The placed family's pointer
-sits on its placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit
-the record cube (`PlacedBinaryFamily.live_le`). What remains:
+Why the premises: the theorem has no separate premise on the placement or the live count. The
+proof fields of `family` carry them: `present` says the placement holds the family, and `valid`
+is the header reader's count check. From these, the placed family's pointer sits on its
+placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit the record
+cube (`PlacedBinaryFamily.live_le`). What remains:
 * The proof fields of `family`: the header reader's check on the entries, that the placement
   holds the family, and that the placement has a pointer of a searched digit count. The digit
   layout and the cells are not inputs: they come from the placement and the committed table.
   `PlacedBinaryFamily.ofAdmitted` builds `family` from admission of the placement.
 * `hColumns`: each live record's typed record is read from the view's columns. It fixes what
-  the product relation in the conclusion means. The placement gives only part of it. The class
-  part and the committed-word part hold once the typed record takes its operation from the
-  census and its word from the committed table. The source parts do not: they read the base
-  view's trace columns at the decoded cycle. No admission fact says those columns hold Boolean
-  64-bit words. That fact belongs to the trace table and its commitment.
+  the product relation in the conclusion means. For the records and rows read from the view
+  (`BinaryView.carrylessRecordAt`, `BinaryView.carrylessRowAt`), it holds by
+  `PlacedBinaryFamily.carrylessColumns`. The class part comes from the census and the committed-word part from the
+  committed table. The source parts read the base view's trace columns at the decoded cycle.
+  They need `BinaryView.SourcesBoolean`: those columns hold Boolean 64-bit words. No admission
+  fact gives that; it belongs to the trace table and its commitment.
 * `hOuter`, `hPre`, `agree`, `contract` and `linkSound`: the host's certificates. They cover the
   outer product zero-check, the split before the join and the cycle join. The module docstring
   of `Proofs/Canonical.lean` says what discharges each.
@@ -131,19 +134,22 @@ How to read it: the view is `BinaryView.onPlacedFamily`, with its pointers repla
 cycles that the stored digits decode to. Its live count and classes are the statement's class
 tiles. The conclusion is `checked_placedGfSegment` for that view and the family's pointer.
 
-Why the premises: none is about the placement or the live count. The placed family's pointer
-sits on its placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit
-the record cube (`PlacedBinaryFamily.live_le`). What remains:
+Why the premises: the theorem has no separate premise on the placement or the live count. The
+proof fields of `family` carry them: `present` says the placement holds the family, and `valid`
+is the header reader's count check. From these, the placed family's pointer sits on its
+placement (`PlacedBinaryFamily.binaryRectsOf_pointer`), and its live records fit the record
+cube (`PlacedBinaryFamily.live_le`). What remains:
 * The proof fields of `family`: the header reader's check on the entries, that the placement
   holds the family, and that the placement has a pointer of a searched digit count. The digit
   layout and the cells are not inputs: they come from the placement and the committed table.
   `PlacedBinaryFamily.ofAdmitted` builds `family` from admission of the placement.
 * `hColumns`: each live record's typed record is read from the view's columns. It fixes what
-  the product relation in the conclusion means. The placement gives only part of it. The class
-  part and the committed-word part hold once the typed record takes its operation from the
-  census and its word from the committed table. The source parts do not: they read the base
-  view's trace columns at the decoded cycle. No admission fact says those columns hold Boolean
-  64-bit words. That fact belongs to the trace table and its commitment.
+  the product relation in the conclusion means. For the records and rows read from the view
+  (`BinaryView.gfRecordAt`, `BinaryView.gfSourcesAt`), it holds by
+  `PlacedBinaryFamily.gfColumns`. The class part comes from the census and the committed-word part from the
+  committed table. The source parts read the base view's trace columns at the decoded cycle.
+  They need `BinaryView.SourcesBoolean`: those columns hold Boolean 64-bit words. No admission
+  fact gives that; it belongs to the trace table and its commitment.
 * `hOuter`, `hPre`, `agree`, `contract` and `linkSound`: the host's certificates. They cover the
   outer product zero-check, the split before the join and the cycle join. The module docstring
   of `Proofs/Canonical.lean` says what discharges each.

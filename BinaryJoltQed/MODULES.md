@@ -200,6 +200,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Defs/Canonical.lean) | The canonical record reduction of a binary view | hand-written |
 | [`Piop/Binary/Defs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Defs/Certificate.lean) | Soundness of the mirror certificate: what it proves and its error | hand-written |
 | [`Piop/Binary/Defs/ClassTiles.lean`](BinaryJoltQed/Piop/Binary/Defs/ClassTiles.lean) | The class tiles of a binary family | hand-written |
+| [`Piop/Binary/Defs/ColumnWords.lean`](BinaryJoltQed/Piop/Binary/Defs/ColumnWords.lean) | Typed records read from a view's columns | hand-written |
 | [`Piop/Binary/Defs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/CommittedPointer.lean) | The record pointer read from the Boolean commitment | hand-written |
 | [`Piop/Binary/Defs/Component.lean`](BinaryJoltQed/Piop/Binary/Defs/Component.lean) | The composed binary component: its segment of the verifier | hand-written |
 | [`Piop/Binary/Defs/Gather.lean`](BinaryJoltQed/Piop/Binary/Defs/Gather.lean) | The binary gather: from record claims to trace sources | hand-written |
@@ -225,6 +226,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
 | [`Piop/Binary/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Proofs/Certificate.lean) | Soundness of the mirror certificate | hand-written |
 | [`Piop/Binary/Proofs/ClassTiles.lean`](BinaryJoltQed/Piop/Binary/Proofs/ClassTiles.lean) | The live records of a binary family fit its record cube | hand-written |
+| [`Piop/Binary/Proofs/ColumnWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnWords.lean) | The column facts of a placed binary family | hand-written |
 | [`Piop/Binary/Proofs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/CommittedPointer.lean) | The committed pointer: its cells and the public suffix | hand-written |
 | [`Piop/Binary/Proofs/Component.lean`](BinaryJoltQed/Piop/Binary/Proofs/Component.lean) | Soundness of the composed binary component | hand-written |
 | [`Piop/Binary/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleResidual.lean) | Carrying the binary mirror certificate through the cycle join | hand-written |

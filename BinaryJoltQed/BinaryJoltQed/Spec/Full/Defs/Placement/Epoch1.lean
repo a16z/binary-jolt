@@ -324,8 +324,11 @@ def classSegmentsOf (placement : Placement) (mirrors : Mirrors) (logT logKRam lo
       bigintPortSegments flavour capacity (placement.widths logKBytecode logKRam).ram
 
 /-- The binary family `gf` of the entries and its run of rectangles in segment order. It is `none`
-when the family is absent or the run is incomplete.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place` -/
+when the family is absent, when the Keccak segments fail on the selected native layout
+(`keccakSegmentsOn`), or when the run is incomplete. Rust's `RetainedShape::new` fails in the
+Keccak case too, through `build_keccak`.
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new` -/
 def binaryRectsOf (placement : Placement) (logT logKRam logKBytecode : ℕ)
     (entries : RecordEntries) (gf : Bool) : Option (BinaryFamily × List Rect) := do
   let family ← (binaryFamilies entries).find? (·.gf == gf)

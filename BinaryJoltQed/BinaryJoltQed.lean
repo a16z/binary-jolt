@@ -198,6 +198,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
 import BinaryJoltQed.Piop.Binary.Defs.Canonical
 import BinaryJoltQed.Piop.Binary.Defs.Certificate
 import BinaryJoltQed.Piop.Binary.Defs.ClassTiles
+import BinaryJoltQed.Piop.Binary.Defs.ColumnWords
 import BinaryJoltQed.Piop.Binary.Defs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Defs.Component
 import BinaryJoltQed.Piop.Binary.Defs.Gather
@@ -223,6 +224,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.CanonicalPlaced
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
 import BinaryJoltQed.Piop.Binary.Proofs.Certificate
 import BinaryJoltQed.Piop.Binary.Proofs.ClassTiles
+import BinaryJoltQed.Piop.Binary.Proofs.ColumnWords
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.Component
 import BinaryJoltQed.Piop.Binary.Proofs.CycleResidual
