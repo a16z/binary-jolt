@@ -95,7 +95,7 @@ class VerifierStageTest(unittest.TestCase):
             self.frame("verifier/commitments/stream.rs",
                        "let (outer, auxiliary, product) = verify_outer_with_products("),
             self.frame("verifier.rs",
-                       "let mut router = commitments::stream::read_body::<S, T>(checked, body, common, &geometry)?;"),
+                       "let mut router = commitments::stream::read_body(checked, body, common, &geometry, slots)?;"),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "spartan.outer"))
 
@@ -105,7 +105,7 @@ class VerifierStageTest(unittest.TestCase):
             self.frame("bitz/bridge/slots/stream.rs",
                        "let reduced = channel.reduce_prefix_in(STAGE, &schedule, claimed, providers, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
-                       "let (slots, prefix) = slots::verify_stream(checked, &mut channel, &outer, &gathers, providers)"),
+                       "let (slots, prefix) = slots::verify_stream_with("),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "router.slots"))
 

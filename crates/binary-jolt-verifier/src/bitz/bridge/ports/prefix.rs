@@ -13,6 +13,18 @@ pub struct ExitShape {
     pub memory: bool,
     pub increments: usize,
 }
+impl ExitShape {
+    /// The fields of the exit: `c_native`, then `c_mem` and the increments
+    /// when memory is present. Only metadata saturates; the reads do not.
+    pub fn width(self) -> usize {
+        if self.memory {
+            self.increments.saturating_add(2)
+        } else {
+            1
+        }
+    }
+}
+
 impl From<usize> for ExitShape {
     fn from(increments: usize) -> Self {
         Self {

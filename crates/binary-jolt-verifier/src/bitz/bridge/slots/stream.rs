@@ -27,7 +27,7 @@ use crate::{
 };
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 /// A single exit shared by M, Bigint and Keccak. Cycle gathers use the residual.
@@ -67,7 +67,25 @@ impl SlotOutput<F128> {
 
 /// Gathers are ordered M, Bigint, Keccak. The admitted port plan gives the
 /// number of increments, which can differ from the number of gathers.
-pub fn verify_stream<
+pub fn verify_stream<'a, B: BitsCommitmentScheme, S: Source<'a>, T: FieldTranscript<F128>>(
+    checked: &CheckedInputs<'_, B>,
+    channel: &mut Channel<'a, S, T>,
+    spartan_outer: &SpartanOuterBatchOutput,
+    gathers: &[SourceGather],
+    providers: usize,
+) -> Result<(Output, Option<Prefix>), BinaryJoltVerifierError> {
+    verify_stream_with(
+        checked,
+        channel,
+        spartan_outer,
+        gathers,
+        providers,
+        &mut ClearDomain,
+    )
+}
+
+/// [`verify_stream`] with `domain` reading the sent elements.
+pub(crate) fn verify_stream_with<
     'a,
     B: BitsCommitmentScheme,
     S: Source<'a>,
@@ -248,7 +266,7 @@ mod tests {
     use binary_jolt_arith::{Configuration, Layout, LANE_ROW_VARIABLES};
     use binary_jolt_transcript::sumcheck::append_scheduled_round;
     use jolt_sumcheck::grind_round;
-    use jolt_transcript::{ClearDomain, Transcript};
+    use jolt_transcript::Transcript;
     use jolt_verifier::stages::relations::ConcreteSumcheck;
     use std::sync::Arc;
 

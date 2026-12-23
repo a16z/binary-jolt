@@ -11,6 +11,8 @@ use jolt_sumcheck::{
     SumcheckError, SumcheckRecorder,
 };
 use jolt_transcript::{FieldTranscript, ProverTranscript, Transcript};
+use jolt_verifier::VerifierError;
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// The default binds every claim. An audited stage can restrict input
@@ -21,6 +23,9 @@ pub struct ClaimLayout {
     wire_only: bool,
     derived: Vec<Range<usize>>,
     skip: Vec<Range<usize>>,
+    /// Increasing positions, in canonical output order, of the native
+    /// openings bound through another member; the output claims omit them.
+    aliases: Vec<usize>,
 }
 
 /// How the prover binds a claim at its position in the batch.
@@ -73,10 +78,18 @@ impl ClaimLayout {
             ClaimBinding::Send
         }
     }
+
+    /// A hosted input the host binds is sent if selected and absorbed otherwise.
+    fn hosted_input(&self, index: usize) -> ClaimBinding {
+        match self.input(index) {
+            ClaimBinding::Send => ClaimBinding::Send,
+            ClaimBinding::Absorb | ClaimBinding::Skip => ClaimBinding::Absorb,
+        }
+    }
 }
 
 /// Maximal runs of consecutive claims with one binding, in claim order.
-fn runs(
+pub(crate) fn runs(
     len: usize,
     binding: impl Fn(usize) -> ClaimBinding,
 ) -> impl Iterator<Item = (ClaimBinding, Range<usize>)> {
@@ -95,26 +108,14 @@ fn runs(
     })
 }
 
-/// A batch's sends through `E`. `fields` holds each transformed vector until
-/// it is written and bound; the caller keeps the clear values.
+/// A batch's claim events through `E`.
 #[derive(Default)]
 struct Sender<E> {
     sends: E,
     stage: &'static str,
-    round: usize,
-    fields: Vec<F128>,
 }
 
 impl<E: Sends<F128>> Sender<E> {
-    fn new(sends: E, stage: &'static str) -> Self {
-        Self {
-            sends,
-            stage,
-            round: 0,
-            fields: Vec::new(),
-        }
-    }
-
     fn claim_id(&self, message: Message, member: usize, width: usize) -> EventId<'static> {
         EventId {
             stage: self.stage,
@@ -126,100 +127,46 @@ impl<E: Sends<F128>> Sender<E> {
         }
     }
 
-    /// Notes an absorb or skip, or transforms `fields` for a send.
-    fn apply(&mut self, binding: ClaimBinding, event: &EventId<'_>, fields: &mut [F128]) {
-        match binding {
-            ClaimBinding::Send => self.sends.send(event, fields),
-            ClaimBinding::Absorb => self.sends.absorb(event),
-            ClaimBinding::Skip => self.sends.skip(event),
-        }
-    }
-
-    /// Binds `claims` in order, one event per run of equal bindings. `write`
-    /// receives each transformed field of a send.
+    /// Binds `claims` in order, one event per run of equal bindings. The
+    /// `aliases` of a [`ClaimLayout`] take their canonical places as skips,
+    /// and `binding` indexes `claims`. `write` receives each sent field.
     fn claims<T: Transcript>(
         &mut self,
         message: Message,
         claims: &[F128],
+        aliases: &[usize],
         binding: impl Fn(usize) -> ClaimBinding,
         transcript: &mut T,
         mut write: impl FnMut(&F128),
     ) {
-        for (binding, range) in runs(claims.len(), binding) {
+        let index = |position: usize| position - aliases.partition_point(|&at| at < position);
+        let binding = |position: usize| {
+            if aliases.binary_search(&position).is_ok() {
+                ClaimBinding::Skip
+            } else {
+                binding(index(position))
+            }
+        };
+        for (binding, range) in runs(claims.len() + aliases.len(), binding) {
             let event = self.claim_id(message, range.start, range.len());
-            let clear = claims.get(range).unwrap_or_default();
+            let start = index(range.start);
+            let clear = claims.get(start..start + range.len()).unwrap_or_default();
             match binding {
                 ClaimBinding::Send => {
-                    let mut fields = std::mem::take(&mut self.fields);
-                    fields.clear();
-                    fields.extend_from_slice(clear);
-                    self.apply(binding, &event, &mut fields);
-                    for field in &fields {
+                    for field in self.sends.send(&event, clear).iter() {
                         write(field);
                         transcript.append(field);
                     }
-                    self.fields = fields;
                 }
                 ClaimBinding::Absorb => {
-                    self.apply(binding, &event, &mut []);
+                    self.sends.absorb(&event);
                     for claim in clear {
                         transcript.append(claim);
                     }
                 }
-                ClaimBinding::Skip => self.apply(binding, &event, &mut []),
+                ClaimBinding::Skip => self.sends.skip(&event),
             }
         }
-    }
-
-    /// Forms the scheduled vector of the next round in `fields`, transforms it
-    /// once, binds it, grinds where the degree requires and draws.
-    fn round<T>(
-        &mut self,
-        polynomial: &UnivariatePoly<F128>,
-        degree: usize,
-        encoding: RoundEncoding,
-        nonces: &mut Vec<u64>,
-        transcript: &mut T,
-    ) -> Result<F128, SumcheckError<F128>>
-    where
-        T: FieldTranscript<F128> + ProverTranscript,
-    {
-        if degree == 0 {
-            return Err(SumcheckError::ZeroDegreeBound);
-        }
-        if !matches!(encoding, RoundEncoding::ScheduledWidth) {
-            return Err(SumcheckError::UnsupportedRoundEncoding);
-        }
-        let terms = polynomial.coefficients();
-        if let Some(got) = terms
-            .iter()
-            .rposition(|c| *c != F128::default())
-            .filter(|&i| i > degree)
-        {
-            return Err(SumcheckError::DegreeBoundExceeded { got, max: degree });
-        }
-        // The preceding claim determines the linear term, even for degree one.
-        self.fields.clear();
-        self.fields
-            .try_reserve_exact(degree)
-            .map_err(|_| SumcheckError::DegreeOverflow { degree })?;
-        self.fields.push(terms.first().copied().unwrap_or_default());
-        self.fields
-            .extend(terms.iter().skip(2).take(degree - 1).copied());
-        self.fields.resize(degree, F128::default());
-        let event = EventId {
-            stage: self.stage,
-            message: Message::Round,
-            member: 0,
-            occurrence: self.round,
-            encoding: Encoding::ScheduledRound,
-            width: degree,
-        };
-        self.sends.send(&event, &mut self.fields);
-        append_scheduled_round(transcript, &self.fields);
-        grind_round::<F128, _>(degree, self.round, nonces, transcript)?;
-        self.round += 1;
-        Ok(transcript.challenge()?)
     }
 }
 
@@ -255,13 +202,8 @@ impl SumcheckRecorder<F128> for ClaimRecorder {
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
         let layout = &self.layout;
-        self.sender.claims(
-            Message::Input,
-            claims,
-            |index| layout.input(index),
-            transcript,
-            |_| {},
-        );
+        let binding = |index| layout.input(index);
+        (self.sender).claims(Message::Input, claims, &[], binding, transcript, |_| {});
     }
 
     fn absorb_round<T>(
@@ -299,10 +241,13 @@ impl SumcheckRecorder<F128> for ClaimRecorder {
         T: FieldTranscript<F128> + ProverTranscript,
     {
         let layout = &self.layout;
-        self.sender.claims(
+        let binding = |index| layout.output(index);
+        let aliases = &layout.aliases;
+        (self.sender).claims(
             Message::Output,
             outputs,
-            |index| layout.output(index),
+            aliases,
+            binding,
             transcript,
             |_| {},
         );
@@ -317,7 +262,9 @@ pub struct StreamRecorder<'a, E = ClearSends> {
     output: &'a mut Output,
     layout: ClaimLayout,
     sender: Sender<E>,
+    coefficients: Vec<F128>,
     nonce: Vec<u64>,
+    round: usize,
 }
 
 impl<'a> StreamRecorder<'a> {
@@ -331,8 +278,13 @@ impl<'a, E: Sends<F128>> StreamRecorder<'a, E> {
         Self {
             output,
             layout: ClaimLayout::default(),
-            sender: Sender::new(sends, label),
+            sender: Sender {
+                sends,
+                stage: label,
+            },
+            coefficients: Vec::new(),
             nonce: Vec::new(),
+            round: 0,
         }
     }
 
@@ -361,39 +313,53 @@ impl<'a, E: Sends<F128>> StreamRecorder<'a, E> {
         self
     }
 
-    fn write(&mut self, kind: &'static str, field: &F128) {
-        let label = self.sender.stage;
-        self.output
-            .append(label, kind, &field.to_raw().to_le_bytes());
+    pub(crate) fn hosted_binding(&self, index: usize) -> ClaimBinding {
+        self.layout.hosted_input(index)
     }
 
-    /// A hosted input the host binds: sent if the layout selects it, else absorbed.
-    pub(crate) fn hosted_input(&mut self, index: usize, claim: &mut F128) {
-        let binding = match self.layout.input(index) {
-            ClaimBinding::Send => ClaimBinding::Send,
-            ClaimBinding::Absorb | ClaimBinding::Skip => ClaimBinding::Absorb,
-        };
-        let event = self.sender.claim_id(Message::Input, index, 1);
-        self.sender
-            .apply(binding, &event, std::slice::from_mut(claim));
-        if binding == ClaimBinding::Send {
-            self.write("input", claim);
-        }
+    /// The hosted inputs from batch index `index` that one step sends.
+    pub(crate) fn send_inputs_at<'f>(
+        &mut self,
+        index: usize,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        self.send_at(Message::Input, index, "input", fields)
     }
 
-    /// A hosted input that reuses an earlier claim.
-    pub(crate) fn alias_input(&mut self, index: usize) {
-        let event = self.sender.claim_id(Message::Input, index, 1);
-        self.sender.apply(ClaimBinding::Skip, &event, &mut []);
+    /// Hosted inputs the host binds without sending.
+    pub(crate) fn absorb_inputs_at(&mut self, index: usize, width: usize) {
+        let event = self.sender.claim_id(Message::Input, index, width);
+        self.sender.sends.absorb(&event);
+    }
+
+    /// Hosted inputs that reuse earlier claims.
+    pub(crate) fn alias_inputs_at(&mut self, index: usize, width: usize) {
+        let event = self.sender.claim_id(Message::Input, index, width);
+        self.sender.sends.skip(&event);
     }
 
     /// The prefix exit: the native running claim, then the weighted shares.
-    pub(crate) fn send_exit(&mut self, fields: &mut [F128]) {
-        let event = self.sender.claim_id(Message::Exit, 0, fields.len());
-        self.sender.apply(ClaimBinding::Send, &event, fields);
-        for field in fields.iter() {
-            self.write("exit", field);
+    pub(crate) fn send_exit<'f>(&mut self, fields: &'f [F128]) -> Cow<'f, [F128]> {
+        self.send_at(Message::Exit, 0, "exit", fields)
+    }
+
+    pub(crate) fn alias_outputs(&mut self, positions: Vec<usize>) {
+        self.layout.aliases = positions;
+    }
+
+    fn send_at<'f>(
+        &mut self,
+        message: Message,
+        member: usize,
+        kind: &'static str,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        let event = self.sender.claim_id(message, member, fields.len());
+        let sent = self.sender.sends.send(&event, fields);
+        for field in sent.iter() {
+            (self.output).append(self.sender.stage, kind, &field.to_raw().to_le_bytes());
         }
+        sent
     }
 }
 
@@ -411,6 +377,7 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
         sender.claims(
             Message::Input,
             claims,
+            &[],
             |index| layout.input(index),
             transcript,
             |field| output.append(label, "input", &field.to_raw().to_le_bytes()),
@@ -439,15 +406,52 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
-        self.nonce.clear();
-        let challenge =
-            (self.sender).round(polynomial, degree, encoding, &mut self.nonce, transcript)?;
         let label = self.sender.stage;
-        self.output.fields(label, &self.sender.fields);
+        if degree == 0 || !matches!(encoding, RoundEncoding::ScheduledWidth) {
+            return Err(SumcheckError::backend(
+                VerifierError::StageClaimSumcheckFailed {
+                    stage: label.to_owned(),
+                    reason: "expected a nonempty scheduled round".to_owned(),
+                },
+            ));
+        }
+        let terms = polynomial.coefficients();
+        if let Some(got) = terms
+            .iter()
+            .rposition(|c| *c != F128::default())
+            .filter(|&i| i > degree)
+        {
+            return Err(SumcheckError::DegreeBoundExceeded { got, max: degree });
+        }
+        // The preceding claim determines the linear term, even for degree one.
+        self.coefficients.clear();
+        self.coefficients
+            .try_reserve_exact(degree)
+            .map_err(|_| SumcheckError::DegreeOverflow { degree })?;
+        self.coefficients
+            .push(terms.first().copied().unwrap_or_default());
+        self.coefficients
+            .extend(terms.iter().skip(2).take(degree - 1).copied());
+        self.coefficients.resize(degree, F128::default());
+        let event = EventId {
+            stage: label,
+            message: Message::Round,
+            member: 0,
+            occurrence: self.round,
+            encoding: Encoding::ScheduledRound,
+            width: degree,
+        };
+        let sent = self.sender.sends.send(&event, &self.coefficients);
+        self.output.fields(label, &sent);
+        append_scheduled_round(transcript, &sent);
+
+        self.nonce.clear();
+        grind_round::<F128, _>(degree, self.round, &mut self.nonce, transcript)?;
         if let Some(word) = self.nonce.first() {
             self.output.append(label, "nonce", &word.to_le_bytes());
         }
-        Ok(challenge)
+        self.round += 1;
+        Ok(transcript.challenge()?)
     }
 
     fn finish<T>(
@@ -468,6 +472,7 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
         sender.claims(
             Message::Output,
             outputs,
+            &layout.aliases,
             |index| layout.output(index),
             transcript,
             |field| output.append(label, "output", &field.to_raw().to_le_bytes()),

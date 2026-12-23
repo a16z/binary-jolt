@@ -1,6 +1,8 @@
 //! Identity of the stage elements a prover sends, and the one transformation
 //! each sent element passes through before the transcript binds it.
 
+use std::borrow::Cow;
+
 /// The message of a batch that an event carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Message {
@@ -14,7 +16,9 @@ pub enum Message {
     Output,
 }
 
-/// How the transcript frames an event's fields.
+/// How the transcript frames an event's fields. An encoding frames elements
+/// of one field, so a log of events keeps the field of each; both encodings
+/// here frame binary-field elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
     /// Each field is bound with its own field frame.
@@ -24,9 +28,22 @@ pub enum Encoding {
     ScheduledRound,
 }
 
+/// What the prover does with an event's fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// Writes and binds the transformed fields.
+    Send,
+    /// Binds derived clear values and writes nothing.
+    Absorb,
+    /// Reuses elements bound elsewhere and neither writes nor binds.
+    Skip,
+}
+
 /// Identifies one event. `member` is the batch index of the event's first
-/// claim and zero for rounds and exits. `occurrence` is the round number and
-/// zero otherwise. `width` counts the event's fields.
+/// claim, counting aliased native openings in their canonical places, and zero
+/// for rounds and exits. `occurrence` numbers the events with equal stage,
+/// message and member from zero in transcript order, so for a round it is the
+/// round number. `width` counts the event's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EventId<'a> {
     /// The batch label.
@@ -35,7 +52,7 @@ pub struct EventId<'a> {
     pub message: Message,
     /// The batch index of the first claim.
     pub member: usize,
-    /// The round number.
+    /// The ordinal among events with equal stage, message and member.
     pub occurrence: usize,
     /// The framing of the fields.
     pub encoding: Encoding,
@@ -46,13 +63,14 @@ pub struct EventId<'a> {
 /// The prover calls exactly one method per event, in transcript order.
 ///
 /// For a send, the caller forms the complete scheduled vector first, calls
-/// [`Self::send`] once, and writes and binds the same transformed vector. It
-/// keeps the clear values for all later arithmetic. An absorb binds derived
-/// clear values and writes nothing. A skip reuses an element already sent and
-/// neither writes nor binds anything.
-pub trait Sends<F> {
-    /// Transforms the fields of one send in place.
-    fn send(&mut self, event: &EventId<'_>, fields: &mut [F]);
+/// [`Self::send`] once, and writes and binds the returned vector. It keeps the
+/// clear values for all later arithmetic. An absorb binds derived clear values
+/// and writes nothing. A skip reuses an element already sent and neither
+/// writes nor binds anything.
+pub trait Sends<F: Clone> {
+    /// Returns the fields of one send to write and bind: `fields` itself or a
+    /// transformed copy.
+    fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F]) -> Cow<'f, [F]>;
 
     /// Notes a bind of derived values that leave nothing on the wire.
     fn absorb(&mut self, _event: &EventId<'_>) {}
@@ -65,19 +83,185 @@ pub trait Sends<F> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClearSends;
 
-impl<F> Sends<F> for ClearSends {
+impl<F: Clone> Sends<F> for ClearSends {
     #[inline(always)]
-    fn send(&mut self, _: &EventId<'_>, _: &mut [F]) {}
+    fn send<'f>(&mut self, _: &EventId<'_>, fields: &'f [F]) -> Cow<'f, [F]> {
+        Cow::Borrowed(fields)
+    }
 }
 
-/// Why an implementation that checks events against an expected list
-/// rejects the sequence the prover produced.
+/// Why [`Checked`] rejects the events the prover produced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventError<'a> {
-    /// The prover produced an event the list lacks, or with another action.
+    /// The prover produced another event where the list holds this one.
     Missing(EventId<'a>),
-    /// The prover produced the same event twice.
+    /// The prover produced this listed event a second time.
     Duplicate(EventId<'a>),
-    /// The list holds an event the prover never produced.
+    /// The prover produced this listed event with another action.
+    Action {
+        /// The listed action.
+        expected: Action,
+        /// The listed event.
+        event: EventId<'a>,
+    },
+    /// The prover produced an event after the list ended, at this position.
+    Unlisted(usize),
+    /// The list holds this event, which the prover never produced.
     Unused(EventId<'a>),
+}
+
+/// Checks each event against an ordered list of actions and identities and
+/// forwards it to `inner`. The callbacks cannot fail, so it keeps the first
+/// mismatch for [`Self::finish`].
+#[derive(Debug)]
+pub struct Checked<'a, S> {
+    inner: S,
+    expected: &'a [(Action, EventId<'a>)],
+    next: usize,
+    error: Option<EventError<'a>>,
+}
+
+impl<'a, S> Checked<'a, S> {
+    /// Checks the events that reach `inner` against `expected`.
+    pub fn new(inner: S, expected: &'a [(Action, EventId<'a>)]) -> Self {
+        Self {
+            inner,
+            expected,
+            next: 0,
+            error: None,
+        }
+    }
+
+    /// Returns `inner` once every listed event occurred in order, else the
+    /// first mismatch or the first listed event that never occurred.
+    pub fn finish(self) -> Result<S, EventError<'a>> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        match self.expected.get(self.next) {
+            Some(&(_, event)) => Err(EventError::Unused(event)),
+            None => Ok(self.inner),
+        }
+    }
+
+    fn check(&mut self, action: Action, event: &EventId<'_>) {
+        if self.error.is_some() {
+            return;
+        }
+        let next = self.expected.get(self.next).copied();
+        let error = match next {
+            Some((expected, listed)) if listed == *event => {
+                self.next += 1;
+                if expected == action {
+                    return;
+                }
+                EventError::Action {
+                    expected,
+                    event: listed,
+                }
+            }
+            _ => {
+                let done = self.expected.get(..self.next).unwrap_or_default();
+                match (done.iter().find(|(_, listed)| listed == event), next) {
+                    (Some(&(_, listed)), _) => EventError::Duplicate(listed),
+                    (None, Some((_, listed))) => EventError::Missing(listed),
+                    (None, None) => EventError::Unlisted(self.next),
+                }
+            }
+        };
+        self.error = Some(error);
+    }
+}
+
+impl<F: Clone, S: Sends<F>> Sends<F> for Checked<'_, S> {
+    fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F]) -> Cow<'f, [F]> {
+        self.check(Action::Send, event);
+        self.inner.send(event, fields)
+    }
+
+    fn absorb(&mut self, event: &EventId<'_>) {
+        self.check(Action::Absorb, event);
+        self.inner.absorb(event);
+    }
+
+    fn skip(&mut self, event: &EventId<'_>) {
+        self.check(Action::Skip, event);
+        self.inner.skip(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(message: Message, member: usize, width: usize) -> EventId<'static> {
+        EventId {
+            stage: "stage",
+            message,
+            member,
+            occurrence: 0,
+            encoding: Encoding::Claims,
+            width,
+        }
+    }
+
+    const INPUT: EventId<'static> = EventId {
+        stage: "stage",
+        message: Message::Input,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Claims,
+        width: 2,
+    };
+
+    fn run<'a>(
+        expected: &'a [(Action, EventId<'a>)],
+        produced: &[(Action, EventId<'_>)],
+    ) -> Result<(), EventError<'a>> {
+        let mut checked = Checked::new(ClearSends, expected);
+        for &(action, event) in produced {
+            match action {
+                Action::Send => drop(Sends::<u8>::send(&mut checked, &event, &[1, 2])),
+                Action::Absorb => Sends::<u8>::absorb(&mut checked, &event),
+                Action::Skip => Sends::<u8>::skip(&mut checked, &event),
+            }
+        }
+        checked.finish().map(drop)
+    }
+
+    // keep: (e) The checked tape rejects each mismatch with its typed error and
+    // keeps the first one.
+    #[test]
+    fn checked_tape_rejects_each_mismatch() {
+        let exit = id(Message::Exit, 0, 1);
+        let output = id(Message::Output, 3, 1);
+        let tape = [
+            (Action::Send, INPUT),
+            (Action::Skip, exit),
+            (Action::Absorb, output),
+        ];
+        let send = |event| (Action::Send, event);
+        assert!(run(&tape, &tape).is_ok());
+        assert_eq!(run(&tape, &tape[..2]), Err(EventError::Unused(output)));
+        assert_eq!(
+            run(&tape, &[send(INPUT), send(exit), send(output)]),
+            Err(EventError::Action {
+                expected: Action::Skip,
+                event: exit
+            })
+        );
+        assert_eq!(
+            run(&tape, &[send(INPUT), send(INPUT)]),
+            Err(EventError::Duplicate(INPUT))
+        );
+        let wider = EventId { width: 3, ..INPUT };
+        assert_eq!(run(&tape, &[send(wider)]), Err(EventError::Missing(INPUT)));
+        assert_eq!(
+            run(&tape, &[tape[0], tape[2], tape[1]]),
+            Err(EventError::Missing(exit))
+        );
+        let mut longer = tape.to_vec();
+        longer.push(send(id(Message::Output, 4, 1)));
+        assert_eq!(run(&tape, &longer), Err(EventError::Unlisted(3)));
+    }
 }

@@ -241,7 +241,7 @@ pub(in crate::verifier) fn read_body<
             .bigint_placement()
             .map_or(0, |p| p.ported().count());
     record!(stage("router.slots"));
-    let (slots, prefix) = slots::verify_stream(
+    let (slots, prefix) = slots::verify_stream_with(
         checked,
         &mut channel,
         &outer,

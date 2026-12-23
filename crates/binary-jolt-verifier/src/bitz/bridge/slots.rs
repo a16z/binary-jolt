@@ -16,6 +16,7 @@ use jolt_transcript::{ClaimDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 mod stream;
+pub(crate) use stream::verify_stream_with;
 pub use stream::{verify_stream, verify_stream_in, Prefix, SlotOutput};
 
 const STAGE: &str = "router.slots";

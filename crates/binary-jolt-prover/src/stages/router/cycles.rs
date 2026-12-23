@@ -77,7 +77,7 @@ impl<D: DigitWord> Default for RouterCyclesBatchKernels<F128, D> {
     }
 }
 
-binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, native_inc=|claims| claims.memory.inc,},);
+binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, native_inc=|claims| claims.memory.inc, output_aliases=|claims| RouterCyclesBatchSumchecks::output_aliases(claims),},);
 
 /// Proves this batch from checked dimensions and verified upstream cells in low-variable-first order.
 /// Concrete input conversion is shared with verification; invalid points or equations return a typed error.
@@ -263,7 +263,7 @@ impl PreparedRouterCycles {
         let recorder = StreamRecorder::with_sends(wire, "router.cycles", sends)
             .with_layout(self.layout(checked));
         let self_checks = kernels.session().prover_self_checks();
-        let (claims, points) = self.batch.prove_stream(
+        let (claims, points) = self.batch.prove_stream_with(
             kernels,
             &mut SequentialRounds,
             &self.inputs,
@@ -375,7 +375,7 @@ pub fn prepare_router_cycles<
     })
 }
 
-fn cycle_layout(
+pub(crate) fn cycle_layout(
     batch: &RouterCyclesBatchSumchecks<F128>,
     links: &PortLinks,
     gather: bool,

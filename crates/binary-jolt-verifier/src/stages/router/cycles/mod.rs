@@ -42,18 +42,19 @@ pub struct RouterCyclesBatchSumchecks<F: JoltField> {
     pub branch: RouterCycleBranch<F>,
 }
 
+/// Appends a member's openings in canonical order, except those its relation
+/// aliases to another member's, whose canonical positions go to `$aliased`.
 macro_rules! append_member_openings {
-    ($out:expr, $field:ty, $relation:ident, $claims:expr) => {{
+    ($out:expr, $aliased:expr, $field:ty, $relation:ident, $claims:expr) => {{
         let aliases = $relation::<$field>::aliased_output_openings();
-        $out.extend(
-            $claims
-                .canonical_order()
-                .into_iter()
-                .zip($claims.opening_values())
-                .filter_map(|(id, value)| {
-                    (!aliases.iter().any(|(alias, _)| *alias == id)).then_some(value)
-                }),
-        );
+        let openings = $claims.canonical_order().into_iter();
+        for (id, value) in openings.zip($claims.opening_values()) {
+            if aliases.iter().any(|(alias, _)| *alias == id) {
+                $aliased.push($out.len() + $aliased.len());
+            } else {
+                $out.push(value);
+            }
+        }
     }};
 }
 
@@ -71,16 +72,28 @@ impl RouterCyclesBatchSumchecks<F128> {
 impl<F: JoltField> RouterCyclesBatchSumchecks<F> {
     pub fn opening_values(&self, claims: &RouterCyclesBatchOutputClaims<F>) -> Vec<F> {
         let mut out = Vec::new();
-        Self::append_routers(claims, &mut out);
+        Self::append_routers(claims, &mut out, &mut Vec::new());
         out
     }
 
-    fn append_routers(claims: &RouterCyclesBatchOutputClaims<F>, out: &mut Vec<F>) {
-        append_member_openings!(out, F, RouterCycleVariant, claims.variant);
-        append_member_openings!(out, F, RouterCycleShift, claims.shift);
-        append_member_openings!(out, F, RouterCycleMemory, claims.memory);
-        append_member_openings!(out, F, RouterCycleCompare, claims.compare);
-        append_member_openings!(out, F, RouterCycleBranch, claims.branch);
+    /// The canonical positions of the aliased openings that
+    /// [`Self::opening_values`] omits, in increasing order.
+    pub fn output_aliases(claims: &RouterCyclesBatchOutputClaims<F>) -> Vec<usize> {
+        let mut aliased = Vec::new();
+        Self::append_routers(claims, &mut Vec::new(), &mut aliased);
+        aliased
+    }
+
+    fn append_routers(
+        claims: &RouterCyclesBatchOutputClaims<F>,
+        out: &mut Vec<F>,
+        aliased: &mut Vec<usize>,
+    ) {
+        append_member_openings!(out, aliased, F, RouterCycleVariant, claims.variant);
+        append_member_openings!(out, aliased, F, RouterCycleShift, claims.shift);
+        append_member_openings!(out, aliased, F, RouterCycleMemory, claims.memory);
+        append_member_openings!(out, aliased, F, RouterCycleCompare, claims.compare);
+        append_member_openings!(out, aliased, F, RouterCycleBranch, claims.branch);
     }
 
     pub fn output_claim_count(&self) -> usize {

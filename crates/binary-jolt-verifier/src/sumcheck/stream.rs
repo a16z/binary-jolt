@@ -95,18 +95,13 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
         self.reduce_window(stage, &mut state, head.iter().copied(), domain)?;
 
         let providers = providers.into();
-        let shares = if providers.memory {
-            providers.increments.saturating_add(1)
-        } else {
-            0
-        };
         domain.receive(&EventId {
             stage,
             message: Message::Exit,
             member: 0,
             occurrence: 0,
             encoding: Encoding::Claims,
-            width: shares.saturating_add(1),
+            width: providers.width(),
         });
         let exit = self.private_scalar(domain)?;
         let residual = domain.add(&state.claim, &exit);
