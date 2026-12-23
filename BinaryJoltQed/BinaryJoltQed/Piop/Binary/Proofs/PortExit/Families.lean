@@ -462,12 +462,9 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
     (batch_lawful keccakNamed bigintNamed (PortedDescriptor.withLinks_contract_lawful keccakLaws _)
       (PortedDescriptor.withLinks_contract_lawful bigintLaws _) crossing)
     (fun a draws => termsAgree_of_bytecode_host contracts ids trace nativeConfig occupancy
-      (points a) (coefficients a) preceding (statement a) keccakLaws bigintLaws keccakReaders.opens
-      bigintReaders.opens (keccakAddressLinks_readFields keccakReaders.address)
-      (bigintAddressLinks_readFields bigintReaders.address bigintReaders.cycle) keccakListed
-      bigintListed
-      (by simp) keccakNamed bigintNamed
-      frame bits input crossing earlyPartitions recordClaims split recordLaws draws) finish
+      (points a) (coefficients a) preceding (statement a) keccakPort keccakReaders keccakNamed
+      bigintPort bigintReaders bigintNamed frame bits input crossing earlyPartitions recordClaims
+      split recordLaws draws) finish
   · have keccakFits : (keccakRecords data).length ≤ keccakCapacity := by
       subst keccakTable keccakCapacityOf
       exact cornerTableOf_fits (corner data) sponge
