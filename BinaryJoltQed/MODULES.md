@@ -726,6 +726,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean) | The scheduled bytecode batch as the port reduction has the scheduled output | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean) | The crossing geometry of a full shape fills the full placement | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean) | The cycle join as a schedule step | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean) | The scheduled port batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/Arithmetic.lean) | The front premise at the BitZ front from the joint plan | hand-written |

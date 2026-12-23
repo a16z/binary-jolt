@@ -1,18 +1,24 @@
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
+import BinaryJoltQed.Piop.Composition.Full.Interface.Examples
 
 /-!
 # The rows reserved at a position, add-on by add-on
 
 `LedgerLayout.schedule_eq_bodyRows` asks that the rows the host reserves at each position be
 the rows of the exchanges that run there (`positionRows`). The host's law `slotEvents_infix` and
-the add-on law `AddonPricesMatch` say less: each add-on's rows lie somewhere inside the
-reserved rows. This file states what the equality needs and derives the premise from it.
+the add-on law `AddonPricesMatch` do not say it alone. This file states what the equality needs,
+derives the premise from it, and proves both needs from the add-ons' proofs.
 
 Two facts give the equality.
 
 * The reserved rows are the add-ons' rows, one add-on after another, in the order
   `Addon.exchangeOrder` (`ReservedRowsAssemble`).
 * An exchange that does not run has no rows (`IdleExchangesEmpty`).
+
+The add-ons' proofs give both. Take one proved add-on per add-on with exchanges, in body order,
+whose rows assemble into the reserved rows (`EventsAssemble`). Then the first fact holds
+(`reservedRowsAssemble_of_extensions`). Each add-on's `AddonPricesMatch` gives the second
+(`idleExchangesEmpty_of_proved`).
 
 At every position the body runs the exchanges in the same add-on order: Xbigint, Xkeccak, the
 GF product, the CL product. Each exchange runs at one stage at most. So the rows of a position
@@ -21,7 +27,6 @@ are, add-on by add-on, the rows of the exchanges that run (`positionRows_eq`).
 ## Main definitions
 
 * `Addon.exchangeOrder`: the add-ons with exchanges, in body order.
-* `Addon.runsAt`: whether the exchange of an add-on at a position runs.
 * `ReservedRowsAssemble`, `IdleExchangesEmpty`: the two facts above.
 * `extensionEvents`: the rows of one add-on among a list of add-on slots.
 
@@ -30,6 +35,9 @@ are, add-on by add-on, the rows of the exchanges that run (`positionRows_eq`).
 * `positionRows_eq`: the rows of a position, add-on by add-on.
 * `slotEvents_eq_positionRows`: the premise `slot` of `LedgerLayout.schedule_eq_bodyRows`.
 * `reservedRowsAssemble_of_extensions`: the reserved rows from a list of add-on slots.
+* `idleExchangesEmpty_of_proved`: idle exchanges have no rows, from the add-ons' proofs.
+* `LedgerLayout.schedule_eq_bodyRows_of_proved`: the host's ledger is the body's rows, then the
+  closing rows, from proved add-ons in body order.
 -/
 
 noncomputable section
@@ -47,11 +55,6 @@ add-ons M and Zicclsm have no exchange.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def Addon.exchangeOrder : List Addon :=
   [.xbigint, .xkeccak, .xgf128, .zbc]
-
-/-- **The exchange of `a` at `p` runs.** The configuration enables `a`, and some stage of the
-exchange has a part that runs (`Addon.callStage?`). -/
-def Addon.runsAt (facts : DerivedFacts) (s : Shape) (a : Addon) (p : ExchangePosition) : Bool :=
-  a.enabled s.configuration && (a.callStage? facts s p).isSome
 
 /-- **An exchange with no stage at a position never runs there.** -/
 theorem Addon.runsAt_of_stagesAt_nil {facts : DerivedFacts} {s : Shape} {a : Addon}
@@ -126,9 +129,9 @@ end Schedule
 /-- **The host reserves exactly the add-ons' rows, in order.** At each position, the rows the
 host reserves are the rows of the add-ons of `Addon.exchangeOrder` there, one after another.
 
-The host's law `slotEvents_infix` and `AddonPricesMatch` give only that each add-on's rows lie
-inside the reserved rows. This fact adds that nothing else is reserved and the order is the
-body's. `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+The host's law `slotEvents_infix` gives only that the reserved rows lie inside the ledger. This
+fact says that the reserved rows are the add-ons' rows, in the body's order.
+`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 def ReservedRowsAssemble (H : Host) (s : Shape)
     (events : Addon → ExchangePosition → List Ledger.Full.Event) : Prop :=
   ∀ p, H.slotEvents s p = Addon.exchangeOrder.flatMap (events · p)
@@ -190,5 +193,36 @@ theorem reservedRowsAssemble_of_extensions {H : Host} {s : Shape}
     simp [Addon.exchangeOrder] at order
   obtain ⟨h₁, h₂, h₃, h₄⟩ := order
   simp [extensionEvents, Addon.exchangeOrder, h₁, h₂, h₃, h₄]
+
+/-- **Idle exchanges have no rows, for proved add-ons.** Take any list of proved add-ons at a
+supported shape. Among their rows, an add-on's exchange that does not run at the shape has none.
+Each add-on's `AddonPricesMatch` says this for its own rows. -/
+theorem idleExchangesEmpty_of_proved {H : Host} {support : SupportFlags} {s : Shape}
+    (hs : SupportedShape support s) (l : List (ProvedExtension H support)) :
+    IdleExchangesEmpty s.derivedFacts s (extensionEvents (l.map (·.slots)) s) := by
+  intro a p idle
+  simp only [extensionEvents, List.flatMap_eq_nil_iff, List.mem_filter, List.mem_map,
+    decide_eq_true_eq]
+  rintro _ ⟨⟨q, -, rfl⟩, rfl⟩
+  exact (q.proof.prices s hs p).2 idle
+
+/-- **The host's ledger is the body's rows, then the closing rows**, for proved add-ons. Take one
+proved add-on per add-on with exchanges, in body order: Xbigint, Xkeccak, the GF product, the CL
+product. Suppose their rows, one add-on after another, are the rows the host reserves. Then the
+ledger is the body's rows at the shape's facts, then the closing rows.
+
+Premise `order`: Rust's phase table places the add-ons' rows in this order at every position.
+Premise `assemble`: the add-ons' rows are exactly the reserved rows (`EventsAssemble`).
+`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+theorem LedgerLayout.schedule_eq_bodyRows_of_proved {H : Host} {support : SupportFlags}
+    {s : Shape} (L : LedgerLayout H s) (hs : SupportedShape support s)
+    (l : List (ProvedExtension H support))
+    (order : l.map (·.slots.semantics.addon) = Addon.exchangeOrder)
+    (assemble : EventsAssemble (l.map (·.slots)) s) :
+    H.schedule s =
+      bodyRows L.rows (extensionEvents (l.map (·.slots)) s) s.derivedFacts s ++ L.rows .finish :=
+  L.schedule_eq_bodyRows_of_assemble _ _
+    (reservedRowsAssemble_of_extensions _ (by rw [List.map_map]; exact order) assemble)
+    (idleExchangesEmpty_of_proved hs l)
 
 end BinaryJoltQed.Piop.Composition.Full

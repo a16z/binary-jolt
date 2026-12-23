@@ -706,6 +706,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CrossingPlacement
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic

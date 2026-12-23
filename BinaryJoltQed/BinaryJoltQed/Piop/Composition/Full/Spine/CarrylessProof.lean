@@ -63,7 +63,8 @@ def proof (support : SupportFlags)
         fun i d => premise s i d → (C.slots replay).semantics.Identities s i d)
     (honest : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
       HonestAddonPasses H (C.slots replay) s x w)
-    (prices : ∀ s, SupportedShape support s → AddonPricesMatch H (C.slots replay).contents s)
+    (prices : ∀ s, SupportedShape support s →
+      AddonPricesMatch H (C.slots replay).semantics.addon (C.slots replay).contents s)
     (encodes : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
       H.EncodesRecords s x w .zbc)
     (sources_agree : ∀ s, SupportedShape support s → ∀ i e r (d : (H.Bundle s).Data)

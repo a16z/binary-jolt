@@ -1,3 +1,5 @@
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Integer.Defs.PrimePlan
@@ -11,8 +13,8 @@ An add-on proves five things against the host.
   premise that other blocks certify. The certificate is one block of the soundness chain.
 * **Completeness.** On an honest input (`HonestRun`), the add-on's identities hold and its
   exchanges accept. Every member, gather and claim it adds is true.
-* **Ledger fit.** The ledger prices every challenge of its exchanges by position, and its rows
-  sit in the rows the host reserves for add-ons.
+* **Ledger fit.** The ledger prices every challenge of its exchanges by position, and an
+  exchange that does not run has no rows.
 * **Contracts with the host.** The honest commitment encodes its records, its providers' source
   values agree with their tables, and its advice term is its live-record evaluation.
 
@@ -24,7 +26,8 @@ An add-on proves five things against the host.
   run.
 * `HonestAddonPasses`: the add-on's part of the honest run passes.
 * `AssembledRun`: the one honest run of all add-ons, with transcripts chained in order.
-* `AddonPricesMatch`: the ledger prices the add-on's exchanges and holds its rows.
+* `Schedule.Addon.runsAt`: whether the exchange of an add-on at a position runs.
+* `AddonPricesMatch`: the ledger prices the add-on's exchanges, and idle exchanges have no rows.
 * `LowerTierIdentities`: the core identities and the identities of earlier add-ons.
 * `ExtensionProof`: the proofs of one add-on.
 * `ExtensionProof.block`: the add-on's soundness block.
@@ -276,19 +279,31 @@ theorem output_eq_input_of_disabled (g : AssembledRun H ext order s x w) {k : ι
 
 end AssembledRun
 
-/-- **The ledger prices the add-on's exchanges and holds its rows.** At every exchange position,
-the add-on's rows price each challenge of its exchange by position. The rows sit inside the
-rows that the host reserves for add-ons at that position.
+/-- **The exchange of `a` at `p` runs.** The configuration enables `a`, and some stage of the
+exchange has a part that runs (`Addon.callStage?`). `facts` are the stage table's facts about
+the statement. `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+def Schedule.Addon.runsAt (facts : Schedule.DerivedFacts) (s : Shape) (a : Addon)
+    (p : ExchangePosition) : Bool :=
+  a.enabled s.configuration && (a.callStage? facts s p).isSome
 
-An active exchange cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
+/-- **The ledger prices the add-on's exchanges, and an idle exchange has no rows.** At every
+exchange position, the rows of the add-on `a` price each challenge of its exchange there. If the
+exchange does not run at the shape, it has no rows.
+
+The second clause places the rows. With it, the rows the host reserves at a position are the
+add-ons' rows in body order (`EventsAssemble`). An active exchange cannot pass with no rows
+(`AddonPricesMatch.deterministic_of_nil`).
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
-def AddonPricesMatch (H : Host) (c : SlotContents H.toHostObjects) (s : Shape) : Prop :=
-  ∀ p, PricedBy (c.events s p) (c.spec s p) ∧ c.events s p <:+: H.slotEvents s p
+def AddonPricesMatch (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape) :
+    Prop :=
+  ∀ p, PricedBy (c.events s p) (c.spec s p) ∧
+    (a.runsAt s.derivedFacts s p = false → c.events s p = [])
 
 /-- **An exchange without ledger rows draws nothing.** Each of its challenges has a single
 possible value. -/
-theorem AddonPricesMatch.deterministic_of_nil {H : Host} {c : SlotContents H.toHostObjects}
-    {s : Shape} (h : AddonPricesMatch H c s) (p : ExchangePosition) (nil : c.events s p = []) :
+theorem AddonPricesMatch.deterministic_of_nil {H : Host} {a : Addon}
+    {c : SlotContents H.toHostObjects} {s : Shape} (h : AddonPricesMatch H a c s)
+    (p : ExchangePosition) (nil : c.events s p = []) :
     ∀ n : ChallengeNode oracleRoles (c.spec s p),
       Subsingleton ((challengeSpec oracleRoles (c.spec s p)).Range n) :=
   (pricedBy_nil_iff _).1 (nil ▸ (h p).1)
@@ -305,7 +320,7 @@ def LowerTierIdentities (H : HostObjects) (earlier : List (ExtensionSlots H)) (s
 * `sound` is the soundness block. The verifier after the commitments, at the default route,
   certifies `premise → Identities` at the ledger's error per challenge.
 * `honest` is completeness: an honest input passes the add-on's part of one honest run.
-* `prices` says that the ledger prices the add-on's exchanges and holds its rows.
+* `prices` says that the ledger prices the add-on's exchanges, and an idle one has no rows.
 * `encodes` says that the honest commitment holds the add-on's records.
 * `sources_agree` is the provider contract on source values, given true native openings.
 * `advice` says that the add-on's advice term is its live-record evaluation.
@@ -327,8 +342,9 @@ structure ExtensionProof (H : Host) (ext : ExtensionSlots H.toHostObjects) (supp
   /-- An honest input passes the add-on's part of one honest run. -/
   honest : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
     HonestAddonPasses H ext s x w
-  /-- The ledger prices the add-on's exchanges and holds its rows. -/
-  prices : ∀ s, SupportedShape support s → AddonPricesMatch H ext.contents s
+  /-- The ledger prices the add-on's exchanges, and an idle one has no rows. -/
+  prices : ∀ s, SupportedShape support s →
+    AddonPricesMatch H ext.semantics.addon ext.contents s
   /-- The honest commitment holds the add-on's records. -/
   encodes : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
     H.EncodesRecords s x w ext.semantics.addon
