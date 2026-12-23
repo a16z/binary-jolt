@@ -8,10 +8,9 @@ mod session;
 mod tests;
 
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
-use binary_jolt_verifier::transcript::PaddedBytes;
-use binary_jolt_zk_common::{domain, Object, Role, Side, Stream, SEED_LABEL};
+use binary_jolt_zk_common::{CutObject, Object, Role, Side, Stream, SEED_LABEL};
+use binary_jolt_zk_verifier::tag;
 use jolt_field::F128;
-use jolt_transcript::Encoding;
 use shake::digest::{ExtendableOutput, Update, XofReader};
 use shake::Shake256;
 use std::num::NonZeroU64;
@@ -19,7 +18,9 @@ use std::ops::Range;
 use thiserror::Error;
 use zeroize::Zeroize;
 
-pub use session::{CommitmentOrdinal, Event, EventOrdinal, Session, TreeLevel, BRIDGE_CELLS};
+pub use session::{
+    Boundary, CommitmentOrdinal, Event, EventOrdinal, Session, TreeLevel, BRIDGE_CELLS,
+};
 
 /// The 32 secret bytes behind every random value of one proving invocation.
 ///
@@ -46,6 +47,8 @@ pub use session::{CommitmentOrdinal, Event, EventOrdinal, Session, TreeLevel, BR
 pub struct Seed([u8; 32]);
 
 impl Seed {
+    /// Takes `bytes` by value. An array is a copy, so this does not clear the
+    /// caller's own array; the caller clears it.
     pub fn new(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
@@ -73,22 +76,32 @@ impl Drop for StateSalt {
     }
 }
 
-/// A request that would allocate a stream tuple the formats spec does not
-/// define, or allocate one twice.
+/// A request for a stream tuple that the formats spec does not define, for
+/// one already allocated, or for a vector that cannot be allocated.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum StreamError {
-    #[error("a boundary session takes its side and object from `Streams::boundary`")]
+    #[error("a boundary session comes from `Streams::boundary`")]
     BoundaryRole,
-    #[error("{0:?} sessions are numbered by a positive cut index")]
-    ZeroCut(Role),
+    #[error("a static key takes no proof randomness")]
+    StaticKey,
+    #[error("a {role:?} session has no index {index}")]
+    Index { role: Role, index: u64 },
+    #[error("a {0:?} session has no stage sends or residual cells")]
+    NotExecution(Role),
     #[error("event {event} does not follow event {previous} of this session")]
     EventOrder { event: u64, previous: u64 },
     #[error("only a cut equality session draws sends for a side and object")]
     EqualityOnly,
     #[error("a cut equality session draws each send for a side and object")]
     EqualityNeedsObject,
-    #[error("only a tree created in a boundary session has a second boundary mask")]
-    NotBoundary,
+    #[error("a standalone tree cannot commit {0:?}")]
+    StandaloneObject(Object),
+    #[error("only a trace or certificate tree has bridge cells")]
+    NotPackingSource,
+    #[error("the range {start}..{end} is reversed")]
+    Range { start: u64, end: u64 },
+    #[error("{len} elements cannot be allocated")]
+    Allocation { len: u64 },
 }
 
 /// The selector words `W(role,index,side,object,lane,level,event,slot)` of one
@@ -138,34 +151,47 @@ impl Words {
 pub struct Streams {
     seed: Seed,
     registration: DescriptorDigest,
+    seed_tag: Vec<u8>,
+    /// `Tag(stream)`, indexed by `Stream` in the order of `Stream::ALL`.
+    stream_tags: [Vec<u8>; Stream::ALL.len()],
 }
 
 impl Streams {
     pub fn new(seed: Seed, registration: DescriptorDigest) -> Self {
-        Self { seed, registration }
+        Self {
+            seed,
+            registration,
+            seed_tag: tag(SEED_LABEL),
+            stream_tags: Stream::ALL.map(|stream| tag(stream.suffix())),
+        }
     }
 
-    /// A session other than a boundary session. A cut commitment or cut
-    /// equality session takes its positive cut index; any other session its
-    /// zero-based chunk index, or zero.
+    /// A session other than a boundary session. Single, First, last-node and
+    /// advice sessions take index zero; Middle and Last take their chunk
+    /// index, and cut commitment and cut equality sessions their cut index,
+    /// both positive. A static key takes no randomness.
     pub fn session(&self, role: Role, index: u64) -> Result<Session<'_>, StreamError> {
-        if role == Role::Boundary {
-            return Err(StreamError::BoundaryRole);
+        let positive = match role {
+            Role::Boundary => return Err(StreamError::BoundaryRole),
+            Role::StaticKey => return Err(StreamError::StaticKey),
+            Role::Single | Role::First | Role::LastNode | Role::AdviceCommit => false,
+            Role::Middle | Role::Last | Role::CutCommit | Role::CutEquality => true,
+        };
+        if positive != (index > 0) {
+            return Err(StreamError::Index { role, index });
         }
-        if role.indexes_cuts() && index == 0 {
-            return Err(StreamError::ZeroCut(role));
-        }
-        Ok(Session::new(self, Words::session(role, index), role))
+        Ok(Session::new(self, role, Words::session(role, index)))
     }
 
-    /// The commitment session of one boundary object of cut `cut`.
-    pub fn boundary(&self, cut: NonZeroU64, side: Side, object: Object) -> Session<'_> {
+    /// The commitment session of one boundary object of cut `cut`, with its
+    /// one root.
+    pub fn boundary(&self, cut: NonZeroU64, side: Side, object: CutObject) -> Boundary<'_> {
         let words = Words {
             side: side.code(),
-            object: object.code(),
+            object: object.object().code(),
             ..Words::session(Role::Boundary, cut.get())
         };
-        Session::new(self, words, Role::Boundary)
+        Boundary::new(self, words)
     }
 
     /// The salt of the state hash of cut `cut`.
@@ -182,11 +208,11 @@ impl Streams {
     /// Writes the first `out.len()` bytes of the stream element `words`.
     fn fill(&self, stream: Stream, words: &Words, out: &mut [u8]) {
         let mut shake = Shake256::default();
-        shake.update(&tag(SEED_LABEL));
+        shake.update(&self.seed_tag);
         shake.update(&self.seed.0);
         shake.update(&self.registration.0);
         shake.update(&words.encode());
-        shake.update(&tag(stream.suffix()));
+        shake.update(&self.stream_tags[stream as usize]);
         shake.finalize_xof().read(out);
     }
 
@@ -196,35 +222,44 @@ impl Streams {
         F128::from_raw(u128::from_le_bytes(bytes))
     }
 
-    fn fields(&self, stream: Stream, words: Words, slots: Range<u64>) -> Vec<F128> {
-        slots
-            .map(|slot| self.field(stream, Words { slot, ..words }))
-            .collect()
+    fn fields(
+        &self,
+        stream: Stream,
+        words: Words,
+        slots: Range<u64>,
+    ) -> Result<Vec<F128>, StreamError> {
+        let mut fields = allocate(&slots)?;
+        fields.extend(slots.map(|slot| self.field(stream, Words { slot, ..words })));
+        Ok(fields)
     }
 
     /// A pad of `width` bits, low bits first, with the unused high bits of
     /// the last byte cleared.
-    fn bits(&self, stream: Stream, words: Words, width: u32) -> Vec<u8> {
-        let mut bytes = vec![0; width.div_ceil(8) as usize];
+    fn bits(&self, stream: Stream, words: Words, width: u32) -> Result<Vec<u8>, StreamError> {
+        let len = width.div_ceil(8);
+        let mut bytes = allocate(&(0..u64::from(len)))?;
+        bytes.resize(len as usize, 0);
         self.fill(stream, &words, &mut bytes);
         if let (Some(last), partial @ 1..) = (bytes.last_mut(), width % 8) {
             *last &= (1 << partial) - 1;
         }
-        bytes
+        Ok(bytes)
     }
 }
 
-/// `Tag(x) = P(D(x))`, with the transcript's padded-bytes encoding.
-#[expect(
-    clippy::expect_used,
-    reason = "a label's own length is its maximum, and a label of a few bytes cannot overflow the padded length"
-)]
-fn tag(suffix: &str) -> Vec<u8> {
-    let label = domain(suffix);
-    let framed = PaddedBytes::new(&label, label.len() as u64)
-        .expect("a label fits its own length")
-        .encode()
-        .as_ref()
-        .to_vec();
-    framed
+/// An empty vector with room for one element per slot of `slots`.
+fn allocate<T>(slots: &Range<u64>) -> Result<Vec<T>, StreamError> {
+    let len = slots
+        .end
+        .checked_sub(slots.start)
+        .ok_or(StreamError::Range {
+            start: slots.start,
+            end: slots.end,
+        })?;
+    let mut out = Vec::new();
+    usize::try_from(len)
+        .ok()
+        .and_then(|len| out.try_reserve_exact(len).ok())
+        .ok_or(StreamError::Allocation { len })?;
+    Ok(out)
 }

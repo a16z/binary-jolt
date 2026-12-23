@@ -20,7 +20,7 @@ ALLOWED = {
     "binary-jolt-zk-verifier": {"binary-jolt-zk-common", "binary-jolt-verifier"},
     "binary-jolt-zk-prover": {
         "binary-jolt-zk-common", "binary-jolt-zk-verifier", "binary-jolt-prover", "binary-jolt-pcs",
-        "binary-jolt-verifier", "jolt-field", "jolt-transcript",
+        "binary-jolt-verifier", "jolt-field",
     },
 }
 VERIFIER = "binary-jolt-zk-verifier"

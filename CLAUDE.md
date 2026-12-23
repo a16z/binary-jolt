@@ -33,8 +33,8 @@ The `jolt-*` dependency crates (such as `jolt-field` and `jolt-sumcheck`), `comm
 - `binary-jolt-lean-gen`: generator of the protocol tables in the Lean development `BinaryJoltQed/` (`main.rs`, `protocol/mod.rs`).
 - `binary-jolt-cuda`: CUDA prover backend and device runtime (`backend/`, `device/`; kernels in `cuda/`).
 - `binary-jolt-zk-common`: definitions the ZK prover and verifier share (pad layout, check rows, ZK identifiers); verifier lint set; so far the session role, side, object and seed stream codes (`codes.rs`: `Role`, `Stream`, `domain`).
-- `binary-jolt-zk-verifier`: ZK verifier over `binary-jolt-verifier`, with no prover-side dependency so that it builds for the guest; no code yet (`lib.rs`).
-- `binary-jolt-zk-prover`: ZK prover over `binary-jolt-prover` and `binary-jolt-pcs`; so far the secret seed and its labelled SHAKE256 streams (`seed.rs`: `Seed`, `Streams`; `seed/session.rs`: `Session`, `TreeLevel`, `Event`). No existing crate depends on a ZK crate (`scripts/ci/check_zk_dependency_direction.py`).
+- `binary-jolt-zk-verifier`: ZK verifier over `binary-jolt-verifier`, with no prover-side dependency so that it builds for the guest; so far the `Tag(x)` label framing over the verifier's `PaddedBytes` (`tag.rs`: `tag`).
+- `binary-jolt-zk-prover`: ZK prover over `binary-jolt-prover` and `binary-jolt-pcs`; so far the secret seed and its labelled SHAKE256 streams (`seed.rs`: `Seed`, `Streams`; `seed/session.rs`: `Session`, `Boundary`, `TreeLevel`, `Event`). No existing crate depends on a ZK crate (`scripts/ci/check_zk_dependency_direction.py`).
 - `binary-jolt-bench-prod`: production benchmark harness (`cargo bench --locked -p binary-jolt-bench-prod --bench real_programs`; its `README.md` describes paired runs).
 
 ## Protocol pipeline and trust boundary

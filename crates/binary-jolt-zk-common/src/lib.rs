@@ -26,4 +26,4 @@
 
 mod codes;
 
-pub use codes::{domain, Object, Role, Side, Stream, SEED_LABEL};
+pub use codes::{domain, CutObject, Object, Role, Side, Stream, SEED_LABEL};

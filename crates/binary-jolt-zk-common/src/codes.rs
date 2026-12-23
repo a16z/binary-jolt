@@ -62,12 +62,6 @@ impl Role {
             Self::CutEquality => "cut-equality",
         }
     }
-
-    /// Whether the session's index is a positive cut index rather than a
-    /// zero-based chunk index.
-    pub const fn indexes_cuts(self) -> bool {
-        matches!(self, Self::Boundary | Self::CutCommit | Self::CutEquality)
-    }
 }
 
 /// The side of a cut that a boundary object belongs to. Word zero means no side.
@@ -114,8 +108,24 @@ impl Object {
     }
 }
 
+/// The object of a cut's boundary commitment and of its equality sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CutObject {
+    Ram,
+    State,
+}
+
+impl CutObject {
+    pub const fn object(self) -> Object {
+        match self {
+            Self::Ram => Object::Ram,
+            Self::State => Object::State,
+        }
+    }
+}
+
 /// A labelled stream of the prover's seed. Its suffix ends the stream
-/// preimage, so two streams never share bytes.
+/// preimage, so two streams never share a preimage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stream {
     ProofNonce,
@@ -136,6 +146,25 @@ pub enum Stream {
 }
 
 impl Stream {
+    /// Every stream, in declaration order.
+    pub const ALL: [Self; 15] = [
+        Self::ProofNonce,
+        Self::BinarySend,
+        Self::Intermediate,
+        Self::BinaryMask,
+        Self::CoverA,
+        Self::CoverB,
+        Self::TargetPad,
+        Self::IntegerPad,
+        Self::StateSalt,
+        Self::Bridge,
+        Self::OpeningMask,
+        Self::BoundaryMaskCut,
+        Self::SampleMask,
+        Self::LaneSeed,
+        Self::BaseMask,
+    ];
+
     pub const fn suffix(self) -> &'static str {
         match self {
             Self::ProofNonce => "proof-nonce",
@@ -159,7 +188,7 @@ impl Stream {
 
 #[cfg(test)]
 mod tests {
-    use super::{domain, Object, Role, Side};
+    use super::{domain, Object, Role, Side, Stream};
 
     // keep: (d) the role, side and object words are pinned by the formats spec and enter every stream and leaf preimage.
     #[test]
@@ -192,5 +221,25 @@ mod tests {
         ];
         assert_eq!(objects.map(Object::code), [1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(domain("seed"), b"binary-jolt/zk/seed/v1");
+        let streams = [
+            "proof-nonce",
+            "binary-send",
+            "intermediate",
+            "binary-mask",
+            "cover-a",
+            "cover-b",
+            "target-pad",
+            "integer-pad",
+            "state-salt",
+            "bridge",
+            "opening-mask",
+            "boundary-mask-cut",
+            "sample-mask",
+            "lane-seed",
+            "base-mask",
+        ];
+        for (position, (stream, suffix)) in Stream::ALL.into_iter().zip(streams).enumerate() {
+            assert_eq!((stream as usize, stream.suffix()), (position, suffix));
+        }
     }
 }

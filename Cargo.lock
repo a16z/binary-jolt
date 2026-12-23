@@ -751,9 +751,9 @@ version = "0.1.0"
 dependencies = [
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
+ "binary-jolt-zk-verifier",
  "hex",
  "jolt-field",
- "jolt-transcript",
  "sha2 0.11.0",
  "shake",
  "thiserror",

@@ -5,10 +5,6 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Zero-knowledge verifier for Binary Jolt"
 
-[package.metadata.cargo-machete]
-# The crate holds no code yet; the ZK slices that fill it in use these.
-ignored = ["binary-jolt-verifier", "binary-jolt-zk-common"]
-
 [lints]
 workspace = true
 

@@ -22,3 +22,7 @@
     clippy::struct_excessive_bools,
     clippy::unnecessary_wraps
 )]
+
+mod tag;
+
+pub use tag::tag;
