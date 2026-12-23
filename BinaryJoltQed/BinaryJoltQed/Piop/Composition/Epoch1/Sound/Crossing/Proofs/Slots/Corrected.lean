@@ -4,6 +4,7 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Correction
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Sparse.Cycles
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ChosenKeys
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoreMatching
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.CycleRun
 
 /-!
 # A corrected cycle member for the load-only key check
@@ -43,7 +44,6 @@ private theorem corrected_mle (x : Fin a.logT → F128)
   apply congrArg (fun r => mleAt x u - r)
   exact Finset.sum_congr rfl (fun _ _ => by ring)
 
-set_option maxHeartbeats 1200000 in
 /-- The changed member depends only on the slot statement. At every cycle
 point its terminal uses exactly the corrected RAM opening. -/
 private theorem corrected_routers (scale : plan.Statement → o.bundle.Data → F128) :
@@ -104,7 +104,6 @@ private theorem corrected_routers (scale : plan.Statement → o.bundle.Data → 
     eq, pos, access, one]
   ring
 
-set_option maxHeartbeats 1200000 in
 /-- A crossing provider reads the destination and increment coordinates.
 For both possible registration orders these are unchanged by the correction. -/
 private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
@@ -124,14 +123,18 @@ private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
     have store : Join.crossingSource (adjust v z).expanded false =
         Join.crossingSource v.expanded false :=
       (Native.store_cell (adjust v z)).trans (Native.store_cell v).symm
+    -- Past the list end both sides are `0`. Plain `rfl` first compares the two
+    -- source functions, which fails only after unfolding them.
+    have none_elim {f g : Bool → F128} : Option.elim none 0 f = Option.elim none 0 g :=
+      (Option.elim_none 0 f).trans (Option.elim_none 0 g).symm
     cases lo with
     | none =>
       cases st with
-      | none => rfl
+      | none => exact none_elim
       | some c =>
         cases i with
         | zero => exact store
-        | succ => rfl
+        | succ => exact none_elim
     | some c =>
       have load : Join.crossingSource (adjust v z).expanded true =
           Join.crossingSource v.expanded true :=
@@ -140,11 +143,11 @@ private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
       | zero => exact load
       | succ j =>
         cases st with
-        | none => rfl
+        | none => exact none_elim
         | some c =>
           cases j with
           | zero => exact store
-          | succ => rfl
+          | succ => exact none_elim
   exact read term.val
 
 /-- The joined split is fixed before any cycle draw. Its scalar provider
@@ -200,7 +203,6 @@ open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.
 open private CycleSource.members_iff from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoreMatching
 
-set_option maxHeartbeats 1600000 in
 /-- Attach the original keys to corrected routers. The part of the input
 that precedes the key draw includes the joined claim exactly when the
 registry has a provider. Neither choice alters the public terminal. -/
@@ -323,7 +325,6 @@ open private Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private key_fields opening_iff from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchResult
 
-set_option maxHeartbeats 1200000 in
 /-- A revised family of summands can be used on the original wire if the
 terminal matches those summands on the revised output relation. -/
 private theorem corrected_transfer {S : Type} {phase : Option LinkPhase}
@@ -349,7 +350,6 @@ private theorem corrected_transfer {S : Type} {phase : Option LinkPhase}
   erw [eq]
   exact accepted
 
-set_option maxHeartbeats 1500000 in
 /-- The corrected router and join identities are fixed before the link draw.
 Only the key matching test contributes a link error. -/
 private theorem corrected_run
@@ -400,7 +400,6 @@ private theorem corrected_run
   rw [← same, ← drawn]
   exact (project l d core).2
 
-set_option maxHeartbeats 1800000 in
 /-- Before the crossing draw each key weight must be individually correct.
 After it the same corrected opening travels with the combined equations. -/
 private theorem corrected_cycle
@@ -438,46 +437,28 @@ private theorem corrected_cycle
     k.crossing q.1 = plan.source.links.openingAt out.linked out.point q.2}
   obtain ⟨other, fixed, terms, matchesAt⟩ := corrected_batch plan members cells terminal sources
   have batch := corrected_run plan other claims fixed stmt d terms matchesAt
-  unfold CycleSource.run
-  refine Checked.bind_evaluated
-    (q := FreeM.append plan.host.afterBatchSpec fun _ => OracleProtocolSpec.done)
-    (cost := errors (q := OracleProtocolSpec.done) (after_error plan.host) (fun _ => 0)) batch ?_
-  intro tr _
-  let result := ((plan.host.runWith plan.source.checkedBatch stmt).eval d tr).2
-  let r := k.batch.nativeOut a none result.1
+  refine CrossingWeight.run_combined plan.source stmt d keep batch ?_
+  intro tr _ result r
   let out := k.joinOutput r
-  refine Checked.weaken (state := keep r result.2 ∧ Separate plan.source r result.2)
-    (post := fun y data => keep y.result data ∧ Combined plan.source y.result data y.after.betas)
-    ?_ ?_ (fun _ _ h => h)
-  · refine Checked.bind_evaluated (q := OracleProtocolSpec.done)
-      (cost := fun _ => 0) (after_checked plan.source r result.2 (keep r result.2)) ?_
-    intro u passed
-    let post := ((plan.host.afterBatch out).eval result.2 u).2
-    obtain ⟨same, datum, coverage, ram⟩ := after_facts out result.2 u passed
-    refine ⟨.done fun hn accepted => hn ?_⟩
-    have valid : keep r post.2 ∧ Combined plan.source r post.2 post.1.betas := accepted.2
-    have preserved : post.2 = result.2 := datum
-    rw [preserved] at valid
-    exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
-  · rintro ⟨⟨native, ports, shared, pending, route, ranks⟩, separate⟩
-    obtain ⟨weights, suffix⟩ :=
-      (CrossingWeight.live_separate_iff plan.source r result.2 route ranks).mp separate
-    have joined := (CrossingWeight.joined_values_iff out result.2).mpr
-      ⟨fun _ => by
-        change (List.ofFn out.values).take 0 =
-          (plan.registered.honestOutputs result.2 (plan.host.bitPoint out)
-            (plan.host.cyclePoint out)).take 0
-        simp only [List.take_zero], suffix⟩
-    refine ⟨⟨native, ports, joined, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
-    obtain ⟨_, l, x, opening, _, built, _⟩ := plan.source.runWith_shape stmt d tr
-    have actual : r = k.batch.output l x opening := built
-    have points : k.batch.outputSlotPoint r = (plan.input out.linked.statement).slotPoint ∧
-        k.batch.outputLinks r = out.linked.links := by
-      unfold out
-      rw [actual]
-      obtain ⟨_, _, slot, _, links, _⟩ := key_fields (host := plan.host) plan.source.links
-        l x result.2 opening
-      exact ⟨slot, links⟩
-    exact (congrArg₂ (fun s l => plan.source.pending s l result.2) points.1 points.2).mpr pending
+  rintro ⟨⟨native, ports, shared, pending, route, ranks⟩, separate⟩
+  obtain ⟨weights, suffix⟩ :=
+    (CrossingWeight.live_separate_iff plan.source r result.2 route ranks).mp separate
+  have joined := (CrossingWeight.joined_values_iff out result.2).mpr
+    ⟨fun _ => by
+      change (List.ofFn out.values).take 0 =
+        (plan.registered.honestOutputs result.2 (plan.host.bitPoint out)
+          (plan.host.cyclePoint out)).take 0
+      simp only [List.take_zero], suffix⟩
+  refine ⟨⟨native, ports, joined, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
+  obtain ⟨_, l, x, opening, _, built, _⟩ := plan.source.runWith_shape stmt d tr
+  have actual : r = k.batch.output l x opening := built
+  have points : k.batch.outputSlotPoint r = (plan.input out.linked.statement).slotPoint ∧
+      k.batch.outputLinks r = out.linked.links := by
+    unfold out
+    rw [actual]
+    obtain ⟨_, _, slot, _, links, _⟩ := key_fields (host := plan.host) plan.source.links
+      l x result.2 opening
+    exact ⟨slot, links⟩
+  exact (congrArg₂ (fun s l => plan.source.pending s l result.2) points.1 points.2).mpr pending
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingObligations

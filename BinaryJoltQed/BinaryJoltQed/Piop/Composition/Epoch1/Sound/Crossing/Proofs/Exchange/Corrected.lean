@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Correction
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Sparse.Cycles
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.CycleRun
 
 /-!
 # The crossing key draw before read separation
@@ -38,7 +39,6 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 variable {a : Admitted} {o : ConfiguredOracles a} {view : Reduce.Cycles.TableView a o.bundle}
   {place : Placement view} (p : Native o place) (c : F128)
 
-set_option maxHeartbeats 1200000 in
 private theorem adjusted_routers :
     ∃ members : Input a → Fin 5 → CycleMember a o.bundle,
       ∀ (x : Input a) (point : Fin a.logT → F128) (d : o.bundle.Data) (i : Fin 5),
@@ -117,7 +117,6 @@ private theorem adjusted_sources (route : Straddle.Family → ℕ → ℕ)
     rw [value, source, sources g registered d, p.storeKind g member, Native.store_cell v]
     exact (Placed.store_source place p.program route d b point).symm
 
-set_option maxHeartbeats 1800000 in
 private theorem adjusted_batch (route : Straddle.Family → ℕ → ℕ)
     (sources : ∀ g ∈ p.registered.crossings, ∀ d,
       g.source d = (Placed.fixed place p.program route).trace d g.family.valueSource)
@@ -207,7 +206,6 @@ open private opening_iff from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Ba
 
 section Verifier
 
-set_option maxRecDepth 4096
 
 variable {S : Type} {phase : Option LinkPhase} (b : NativeConfiguration a o S phase)
   (other : LinkedStatement S phase → Fin b.batch.count → CycleMember a o.bundle)
@@ -255,7 +253,6 @@ private theorem same_verifier (cost : ℝ≥0∞) :
 
 end Verifier
 
-set_option maxHeartbeats 1600000 in
 private theorem check_adjusted {shape : ReplayShape} (dims : CycleDimensions p.host shape)
     (stmt : p.Statement) (d : o.bundle.Data) (bad : ¬ ∀ r, p.source.KeyMatching stmt d r)
     (other : LinkedStatement p.Statement p.host.phase →
@@ -299,7 +296,6 @@ private theorem check_adjusted {shape : ReplayShape} (dims : CycleDimensions p.h
   rw [← same, ← draws]
   exact ((members l d core.2).mp core.1).2
 
-set_option maxHeartbeats 2000000 in
 private theorem adjusted_cycle {shape : ReplayShape} (dims : CycleDimensions p.host shape)
     (route : Straddle.Family → ℕ → ℕ)
     (sources : ∀ g ∈ p.registered.crossings, ∀ d,
@@ -332,45 +328,26 @@ private theorem adjusted_cycle {shape : ReplayShape} (dims : CycleDimensions p.h
     k.crossing q.1 = p.source.links.openingAt out.linked out.point q.2}
   obtain ⟨other, fixed, terminal, members⟩ := adjusted_batch p c route sources joins
   have batch := check_adjusted p dims stmt d bad other claims fixed terminal members
-  unfold CycleSource.run
-  refine Checked.bind_evaluated
-    (q := FreeM.append p.host.afterBatchSpec fun _ => OracleProtocolSpec.done)
-    (cost := errors (q := OracleProtocolSpec.done) (after_error p.host) (fun _ => 0)) batch ?_
-  intro tr _
-  let result := ((p.host.runWith p.source.checkedBatch stmt).eval d tr).2
-  let r := k.batch.nativeOut a none result.1
+  refine CrossingWeight.run_combined p.source stmt d keep batch ?_
+  intro tr _ result r
   let out := k.joinOutput r
-  refine Checked.weaken (state := keep r result.2 ∧ Separate p.source r result.2)
-    (post := fun y data => keep y.result data ∧ Combined p.source y.result data y.after.betas)
-    ?_ ?_ (fun _ _ h => h)
-  · refine Checked.bind_evaluated (q := OracleProtocolSpec.done) (cost := fun _ => 0)
-      (after_checked p.source r result.2 (keep r result.2)) ?_
-    intro u passed
-    let post := ((p.host.afterBatch out).eval result.2 u).2
-    obtain ⟨same, datum, coverage, ram⟩ := after_facts out result.2 u passed
-    refine ⟨.done fun hn accepted => hn ?_⟩
-    have valid : keep r post.2 ∧ Combined p.source r post.2 post.1.betas := accepted.2
-    have preserved : post.2 = result.2 := datum
-    rw [preserved] at valid
-    exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
-  · rintro ⟨⟨native, ports, shared, pending, routed, ranks⟩, separate⟩
-    obtain ⟨weights, suffix⟩ :=
-      (CrossingWeight.live_separate_iff p.source r result.2 routed ranks).mp separate
-    have values := (CrossingWeight.joined_values_iff out result.2).mpr
-      ⟨fun _ => by
-        change (List.ofFn out.values).take 0 =
-          (p.registered.honestOutputs result.2 (p.host.bitPoint out) (p.host.cyclePoint out)).take 0
-        simp only [List.take_zero], suffix⟩
-    refine ⟨⟨native, ports, values joins, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
-    obtain ⟨_, l, _, _, eq, _, same, _, slot, _, draws⟩ := p.source.runWith_shape stmt d tr
-    change p.source.pending (k.batch.outputSlotPoint r) (k.batch.outputLinks r) result.2
-    have link : out.linked = l := same
-    have kept : k.batch.outputSlotPoint r = (p.input stmt).slotPoint := slot
-    have draw : k.batch.outputLinks r = l.links := draws
-    have wire : out.linked.statement = stmt := (congrArg LinkedStatement.statement link).trans eq
-    rw [kept, draw, ← link, ← wire]
-    exact pending
-
+  rintro ⟨⟨native, ports, shared, pending, routed, ranks⟩, separate⟩
+  obtain ⟨weights, suffix⟩ :=
+    (CrossingWeight.live_separate_iff p.source r result.2 routed ranks).mp separate
+  have values := (CrossingWeight.joined_values_iff out result.2).mpr
+    ⟨fun _ => by
+      change (List.ofFn out.values).take 0 =
+        (p.registered.honestOutputs result.2 (p.host.bitPoint out) (p.host.cyclePoint out)).take 0
+      simp only [List.take_zero], suffix⟩
+  refine ⟨⟨native, ports, values joins, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
+  obtain ⟨_, l, _, _, eq, _, same, _, slot, _, draws⟩ := p.source.runWith_shape stmt d tr
+  change p.source.pending (k.batch.outputSlotPoint r) (k.batch.outputLinks r) result.2
+  have link : out.linked = l := same
+  have kept : k.batch.outputSlotPoint r = (p.input stmt).slotPoint := slot
+  have draw : k.batch.outputLinks r = l.links := draws
+  have wire : out.linked.statement = stmt := (congrArg LinkedStatement.statement link).trans eq
+  rw [kept, draw, ← link, ← wire]
+  exact pending
 
 open JoinHost (CrossingInput)
 open Reduce.Cycles (CanonicalClaimsHold pointOf sheetZero)
@@ -416,7 +393,6 @@ private theorem same_sources (y w : CycleResult p.host p.source.links place)
       (Option.some.inj lookup)
     exact lanes
 
-set_option maxHeartbeats 1200000 in
 private theorem fixed_correction (stmt : p.Statement) (d : o.bundle.Data) :
     ∃ coeff : F128, ∀ y : CycleResult p.host p.source.links place,
       y.after.output.linked.statement = stmt →
@@ -452,7 +428,24 @@ variable (plan : Native o place) (y : CycleResult plan.host plan.source.links pl
     (m : MemoryClaims (geometry := portGeometry place.frame) plan.source.native view
       ((Crossings.fromRouter y.after).sources plan.source.records))
 
-set_option maxHeartbeats 1500000 in
+/-- The kind-factor claims of the bytecode openings read fixed slices of the slot point. -/
+private theorem kind_openings {native : Memory.Bytecode.NativeConfiguration a}
+    {points : Memory.Bytecode.Points a} {bits : BitTable a} {claims}
+    (h : claims = Memory.Bytecode.configuredOpeningsAt a native points bits) :
+    claims.variant = tableAt a (Protocol.Tables.variant a.widths (fieldTable bits) native.pub)
+        (slice points.x 10 6) points.r₃ ∧
+      claims.shiftKind = tableAt a (Protocol.Tables.shiftKind a.widths (fieldTable bits)
+        native.pub) (slice points.x 12 3) points.r₃ ∧
+      claims.accessKind = tableAt a (Protocol.Tables.accessKind a.widths (fieldTable bits)
+        native.pub) (slice points.x 11 4) points.r₃ ∧
+      claims.keyKind = tableAt a (Protocol.Tables.keyKind a.widths (fieldTable bits) native.pub)
+        (slice points.x 14 3) points.r₃ := by
+  subst h
+  obtain ⟨v, s, acc, key⟩ :=
+    (Memory.Bytecode.bytecodeContext a points (fun _ => 0) (fun _ => 0)).factorPoint_eq_slice
+  exact ⟨congrArg (tableAt a _ · points.r₃) v, congrArg (tableAt a _ · points.r₃) s,
+    congrArg (tableAt a _ · points.r₃) acc, congrArg (tableAt a _ · points.r₃) key⟩
+
 private theorem adjusted_base
     (coeff : F128)
     (fixed : coeff = Memory.Read.correctionAt (readConfig plan.program)
@@ -506,12 +499,12 @@ private theorem adjusted_base
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
   · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.variant) bc.1
-  · exact congrArg (fun c => c.shiftKind) bc.1
+  · exact (kind_openings bc.1).1
+  · exact (kind_openings bc.1).2.1
   · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
   · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.accessKind) bc.1
-  · exact congrArg (fun c => c.keyKind) bc.1
+  · exact (kind_openings bc.1).2.2.1
+  · exact (kind_openings bc.1).2.2.2
   · exact congrArg (fun c => c.branch) bc.1
 
 end Cells
@@ -533,7 +526,6 @@ variable {f : Spec.Epoch1.PlacedHeader}
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (d : f.Sheets)
 
-set_option maxHeartbeats 1500000 in
 private theorem projected_step (occ : occupiedFamilies (portGeometry f) ≠ [])
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
@@ -594,7 +586,6 @@ private theorem projected_step (occ : occupiedFamilies (portGeometry f) ≠ [])
     exact ⟨⟨stable, values, vector, trivial⟩, fixed⟩
   · exact fun ⟨⟨_, input, _⟩, recover⟩ => recover input
 
-set_option maxHeartbeats 1800000 in
 private theorem adjusted_memory (occ : occupiedFamilies (portGeometry f) ≠ [])
     (route : Route plan.source d)
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)

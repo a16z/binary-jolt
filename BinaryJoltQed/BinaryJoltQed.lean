@@ -315,6 +315,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Exchange
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Memory
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Overlap
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Corrected
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.CycleRun
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.LoadMemory
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Store
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots

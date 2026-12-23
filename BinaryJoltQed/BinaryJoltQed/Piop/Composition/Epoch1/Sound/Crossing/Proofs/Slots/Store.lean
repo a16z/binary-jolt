@@ -78,7 +78,6 @@ private theorem at_return {a : Admitted} {B : OracleBundle} {v : Reduce.Cycles.T
   rw [kept]
   exact later z run.2.1
 
-set_option maxHeartbeats 1200000 in
 /-- The combined cost at the public cut splits into the prices of the selected callback. -/
 private theorem store_continuation (chunks : ChunksHold i D.2)
     (tr : OracleTranscript (IndexedOuter.spec s)) (h : History i.frame .store) :
@@ -98,7 +97,6 @@ private theorem store_continuation (chunks : ChunksHold i D.2)
   intro _ _
   exact trace_chunks i D chunks
 
-set_option maxHeartbeats 1600000 in
 /-- A store reservation checks the store equations and, when present, the
 earlier load equations. The earlier load's triple precedes the store point. -/
 private theorem store_values (store : i.frame.ranks .store ≠ 0) (chunks : ChunksHold i D.2) :
@@ -283,7 +281,6 @@ private theorem key_draw {g : PortGeometry} {f : Family} {phase : Option LinkPha
     simp [draw, show start + 2 + j.val ≠ start by omega,
       show start + 2 + j.val ≠ start + 1 by omega, EvalContext.coord]
 
-set_option maxHeartbeats 800000 in
 /-- The key members test every coefficient pair and record point at the
 bit point inherited from the slot return. -/
 private theorem keys_at_slot {a : Admitted} {o : ConfiguredOracles a}
@@ -344,7 +341,6 @@ private theorem keys_at_slot {a : Admitted} {o : ConfiguredOracles a}
   exact congrArg (Straddle.pushWeight t.records (cubeWeight u) j.val * ·)
     (congrArg₂ α.combine code.symm addr.symm)
 
-set_option maxHeartbeats 800000 in
 /-- The selected host and the public sheet give identical keys at every
 cycle in the trace. This transport is independent of the selected gathers. -/
 private theorem sheet_keys (chunks : ChunksHold i D.2) (xs : Selections i.frame)
@@ -454,7 +450,6 @@ private theorem checked_track {X : Type} [Choreo.HasUniformChallenges q]
   obtain ⟨tree⟩ := track
   exact ⟨tree.weaken id (fun _ h => h.2)⟩
 
-set_option maxHeartbeats 800000 in
 /-- The virtual prefix records six shared rounds and eleven native rounds.
 Neither of the two port exit messages changes the assigned coordinates. -/
 private theorem prefix_keys (native : Hosted.NativePart B slotsShape) (n : ℕ)
@@ -524,7 +519,6 @@ private theorem drawn_prefix {X Y : Type} [Choreo.HasUniformChallenges q]
   exact fun x e => ⟨.done fun hn h => hn (read z x e h.2)⟩
 
 include aux in
-set_option maxHeartbeats 1600000 in
 /-- Registration precedes the native slot mix. The same fixed polynomial
 is tracked in every branch of the joint triple and lane draw. -/
 private theorem grouped_keys {a : Admitted} {v : Reduce.Cycles.TableView a B}
@@ -645,7 +639,6 @@ open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 open private Separation.memory from BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 
-set_option maxHeartbeats 1800000 in
 /-- The cycle check transports the pending port and store facts to memory.
 Its input already contains the key identity for every link draw. -/
 private theorem key_step {a : Admitted} {o : ConfiguredOracles a}
@@ -669,31 +662,33 @@ private theorem key_step {a : Admitted} {o : ConfiguredOracles a}
       ((plan.input stmt).slotPoint = v.claims.slotPoint ∧
         ∀ draws, plan.source.KeyMatching stmt d draws)
       (fun _ _ => True) cost := by
-  intro stmt
-  by_cases ok : plan.host.registered.splits (plan.host.slots stmt) = true
+  dsimp only
+  by_cases ok : plan.host.registered.splits (plan.host.slots (NoM.statement plan occ v)) = true
   · have same : plan.host.exit = exitOf p := congrArg Join.Families.exitShape plan.families
     have present := CrossingRegistration.occupied_gathers plan occ
     let pack := CrossingRegistration.virtual_type (domain := ⟨a.logT⟩) same present
     obtain ⟨split, alpha, _⟩ := ActualGather.NoM.split_facts plan occ same pack v d ok
-    have point : (plan.input stmt).slotPoint = v.claims.slotPoint :=
+    have point : (plan.input (NoM.statement plan occ v)).slotPoint = v.claims.slotPoint :=
       congrArg Router.Cycles.Input.slotPoint
         (CrossingRegistration.bound_projection plan.binding same present pack v).1
     let ports := v.port = Router.Slots.Virtual.honestPortFields a.logT
       plan.host.registered.gathers (exitOf p) v.alpha v.prefixPoint d
-    have first := CrossingRegistration.carry_checked
-      (CrossingRegistration.live_cycle plan.source stmt d loss terminal links) (ports ∧ prior)
+    have first := CrossingRegistration.carry_checked (CrossingRegistration.live_cycle
+      plan.source (NoM.statement plan occ v) d loss terminal links) (ports ∧ prior)
     refine CrossingRegistration.checked_step (q := q) (schedule := schedule)
-      (plan.source.run stmt) plan.source.checkedPhases rest runs h d
+      (plan.source.run (NoM.statement plan occ v)) plan.source.checkedPhases rest runs h d
       (mid := fun y data => prior ∧ LivePost plan.source y data ∧ ports)
       (err := cycleWeightError plan.source loss) later cost prices
-      (first.weaken (fun input => ⟨point, ((plan.key_input_iff stmt d).mp input.1).2⟩)
+      (first.weaken (fun input => ⟨point, ((plan.key_input_iff _ d).mp input.1).2⟩)
         (fun _ _ facts => ⟨facts.2.1, facts.2.2, facts.1⟩)) ?_
-    exact ActualGather.NoM.resume_memory plan.source stmt rfl d v.alpha alpha split rest runs
-      later (fun y data => prior ∧ LivePost plan.source y data ∧ ports) next
+    have split : plan.host.registered.split v.pending v.portExit =
+        some (plan.host.joined (NoM.statement plan occ v)) := split
+    exact ActualGather.NoM.resume_memory plan.source (NoM.statement plan occ v) rfl d v.alpha
+      alpha split rest runs later (fun y data => prior ∧ LivePost plan.source y data ∧ ports) next
   · exact ⟨Router.Slots.Checked.rejected fun tr success => ok
-      (CrossingRegistration.staged_split plan.source stmt rest h d tr success.1)⟩
+      (CrossingRegistration.staged_split plan.source (NoM.statement plan occ v) rest h d tr
+        success.1)⟩
 
-set_option maxHeartbeats 1200000 in
 /-- Keep the key equations at the input of the checked cycle batch. The
 memory suffix supplies the same live postcondition as for the store opening. -/
 private theorem selected_match {a : Admitted} {o : ConfiguredOracles a}
@@ -724,7 +719,6 @@ private theorem selected_match {a : Admitted} {o : ConfiguredOracles a}
     (nodeError (phaseLoss base.cycleProjection.linkGroups)) (price rows) (NoM.tailPrice base rows)
     prices.2.2.2 keys.1 keys.2 next
 
-set_option maxHeartbeats 1600000 in
 /-- On each selected store reply, matching holds at the original slot
 point. Invalid cycle encodings are rejected at the same price. -/
 private theorem store_match (chunks : ChunksHold i D.2)
@@ -760,7 +754,6 @@ private theorem store_match (chunks : ChunksHold i D.2)
   exact Checked.weaken (p := (localTail i).spec)
     (ResumedStore.invalid off i aux D tr h xs v valid) False.elim (fun _ _ yes => yes)
 
-set_option maxHeartbeats 1600000 in
 /-- Lift matching from the selected return to all bit points. When both
 families are reserved the first load sample determines the store history. -/
 private theorem store_keys (store : i.frame.ranks .store ≠ 0) (chunks : ChunksHold i D.2)

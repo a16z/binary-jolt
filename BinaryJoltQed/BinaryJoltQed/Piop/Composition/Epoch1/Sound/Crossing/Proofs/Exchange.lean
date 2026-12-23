@@ -111,7 +111,6 @@ private theorem occupied (cap : HasCrossingCapacity i) :
   cases k
   exacts [Or.inl hk, Or.inr hk]
 
-set_option maxHeartbeats 1200000 in
 private theorem through_exchange (cap : HasCrossingCapacity i) (S : Prop)
     (later :
       letI : Choreo.HasUniformChallenges (localTail i).spec := ⟨(localTail i).uniform⟩
@@ -169,7 +168,6 @@ private theorem track_check {A : Type} {q : OracleProtocolSpec} [Choreo.HasUnifo
     (cert : Tracks script data state post err) :
     Tracks (Choreo.check name flag script) data state post err := cert
 
-set_option maxHeartbeats 1200000 in
 /-- **The slot prefix restricts a polynomial at its slot point.** Take a polynomial of degree at
 most two in each slot variable. The six word-bit rounds and the native rounds of the prefix
 restrict it to the output slot point.
@@ -212,7 +210,6 @@ theorem slot_prefix_tracks {m : ℕ} (native : Hosted.NativePart B slotsShape)
   refine ⟨.messageKeep fun _ => .done fun hn hz => hn (Or.inr ?_)⟩
   exact Router.Slots.prefix_full poly xs ys hx (of_not_not fun h => hn (Or.inl h)) hz
 
-set_option maxHeartbeats 1600000 in
 include aux in
 /-- **A grouped slot batch restricts a polynomial at its slot point.** The batch of a decoded
 reply draws the lane pair. It then runs the slot prefix.
@@ -234,7 +231,6 @@ theorem grouped_slot_checked {m : ℕ} (u : Decoded p f) (same : p.frame = i.fra
     (exitOf p) poly deg (prefixClaims u.input (lanes z) gs) data) ?_
   exact fun _ _ => ⟨.done fun h => h⟩
 
-set_option maxHeartbeats 1000000 in
 /-- **The retained reply continues from its slot batch.** Take a certificate of the grouped batch
 and one of the continuation at each output. Together they give a certificate of the retained reply.
 -/
@@ -274,7 +270,6 @@ open private CrossingRegistration.checked_step from
 open private CrossingRegistration.cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
-set_option maxHeartbeats 1200000 in
 private theorem exchange_poly (cap : HasCrossingCapacity i)
     (q : MvPolynomial (Fin 17 ⊕ Fin (reader i).admitted.logT) F128)
     (deg : ∀ j, q.degreeOf j ≤ 2)
@@ -348,7 +343,6 @@ open private Router.Slots.mleAt_eq_eval from BinaryJoltQed.Piop.Router.Slots.Pro
 open private Memory.Bytecode.mle_bits from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Language
 open private Reduce.Ports.renamed_degree from BinaryJoltQed.Piop.Reduce.Ports.Proofs.ZicclsmDecode
 
-set_option maxHeartbeats 1200000 in
 private theorem advice_memory {f : PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
     (p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
@@ -410,7 +404,8 @@ private theorem advice_memory {f : PlacedHeader}
     (runs rd.2.1) rd.2.2 (mid := fun _ _ => S)
     (err := valueCost) lastCost (errors valueCost lastCost) (fun _ => rfl) Obligations.held ?_
   intro trValue vals _valueOk
-  have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 trValue).2.trans kept
+  have stable := (RecordValueChecked.kept _ view r rd.2.2 trValue).2
+  have same : vals.2.2 = d := stable.trans kept
   rw [same]
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)
@@ -424,7 +419,6 @@ private theorem advice_memory {f : PlacedHeader}
   rw [(s.output_points z.after.output).2.1]
   exact zero
 
-set_option maxHeartbeats 1200000 in
 private theorem checked_advice (cap : HasCrossingCapacity i) :
     LocalChecked off aux i D (UnreservedAdviceHolds i D.2) := by
   let d := D
@@ -468,8 +462,9 @@ private theorem checked_advice (cap : HasCrossingCapacity i) :
         (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups)))
       (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
       (fun _ => CompressedBudget.staged i aux off route xs) first ?_
-    intro body result _
-    have kept : result.2.2 = d.2 := CrossingRegistration.cycle_data p.source stmt d.2 body
+    refine fun body _ => ?_
+    have kept := CrossingRegistration.cycle_data p.source stmt d.2 body
+    generalize (p.source.run stmt).eval d.2 body = result at kept ⊢
     rw [kept]
     refine Checked.weaken (advice_memory p result.2.1 d.2 enabled (MemoryCarry.follows p result.2.1))
       (fun h => (evaluate _ _).trans h) (fun _ _ ok => ok)
@@ -536,7 +531,6 @@ private theorem at_rank (t : Straddle.Table .load) (code addr : ℕ → F128)
     rw [Straddle.cubeWeight_rankPoint (live.trans_le fits) ((Finset.mem_range.mp hl).trans_le fits),
       ite_eq_right (Ne.symm ne), zero_mul]
 
-set_option maxHeartbeats 1000000 in
 private theorem kind_at_load (stmt : plan.Statement) (d : o.bundle.Data)
     (occ : Family.load ∈ occupiedFamilies (portGeometry place.frame))
     (matchKey : ∀ r, plan.source.KeyMatching stmt d r)
@@ -615,7 +609,6 @@ private theorem live_code {family : Family} (t : Straddle.Table family)
   simp only [Straddle.Table.recordCode, Straddle.Table.pairAt, tile, Option.map_some,
     Option.getD_some]
 
-set_option maxHeartbeats 1000000 in
 private theorem live_gate (stmt : plan.Statement) (d : o.bundle.Data)
     (hot : Protocol.ChunksOneHot a.widths (readFieldTable (plan.trace d)))
     (matchKey : ∀ r, plan.source.KeyMatching stmt d r)
@@ -628,7 +621,25 @@ private theorem live_gate (stmt : plan.Statement) (d : o.bundle.Data)
   have linked := kind_at_load plan stmt d occ matchKey l live j (cycle.trans time)
   exact no_store plan.program (plan.trace d) hot j mem (linked.trans code)
 
-set_option maxHeartbeats 2000000 in
+/-- Record read hooks see no native increment when no record of a reader lies at a cycle with
+a native store increment. -/
+private theorem records_disjoint {config : Memory.Read.ReadConfig} {oracle : OracleBundle}
+    (plan : Memory.Read.Epoch1.ReadPlan)
+    (reads : Fin (Memory.Read.accessorCount plan.toPortPlan) → oracle.Data →
+      Memory.Read.Epoch1.FamilyReads)
+    (writes : Fin (Memory.Read.writerCount plan.toPortPlan) → oracle.Data →
+      List Ports.Epoch1.CommittedRecord)
+    (bits : Memory.Read.ReadBits config) (data : oracle.Data)
+    (miss : ∀ accessor (j : Fin (2 ^ config.logT)) bit, ∀ r ∈ (reads accessor data).records,
+      r.cycle = j.val → Protocol.Tables.store config.widths (readFieldTable bits) config.pub j *
+        Protocol.Tables.incTable (readFieldTable bits) bit j = 0) :
+    Memory.Read.PortReadsDisjoint config (Memory.Read.Epoch1.recordHooks plan reads writes)
+      bits data := by
+  intro draws accessor k bit j
+  rw [Memory.Read.Epoch1.readTable_toPortPlan plan, mul_assoc]
+  exact mul_eq_zero_of_right _ (CrossingRegistration.share_separated (reads accessor data).records
+    (reads accessor data).memoryWeight k.val j.val _ (miss accessor j bit))
+
 private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
     (h : History place.frame .load)
     (hot : Protocol.ChunksOneHot a.widths (readFieldTable (plan.trace d)))
@@ -638,9 +649,8 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
       (readHooks (geometry := portGeometry place.frame) plan.program
         ((Crossings.fromRouter y.after).sources plan.source.records)) (plan.trace d) d := by
   let g := portGeometry place.frame
-  let src := (Crossings.fromRouter y.after).sources plan.source.records
-  intro draws accessor k bit j
-  rw [Memory.Read.Epoch1.readTable_toPortPlan (readPlan g), mul_assoc]
+  refine records_disjoint (config := readConfig plan.program) (readPlan g) _ _ (plan.trace d) d
+    fun accessor j bit r hr time => ?_
   let f := readerFamily g accessor
   have occ : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
   have load : f = .load := by
@@ -649,14 +659,8 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
     | store =>
       rw [e] at occ
       exact (bne_iff_ne.mp (List.mem_filter.mp occ).2 (h.closes.2 rfl)).elim
-  change Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (Memory.Read.Epoch1.readShare (plan.source.records f d) (src.reads f d).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (readFieldTable (plan.trace d)) plan.program.pub j *
-      Protocol.Tables.incTable (readFieldTable (plan.trace d)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (plan.source.records f d)
-    (src.reads f d).memoryWeight k.val j.val _ ?_)
-  intro r hr time
-  exact mul_eq_zero_of_left (live_gate plan stmt d hot matchKey f load occ j r hr time) _
+  have records : r ∈ plan.source.records f d := hr
+  exact mul_eq_zero_of_left (live_gate plan stmt d hot matchKey f load occ j r records time) _
 
 end LoadKeys
 
@@ -681,7 +685,41 @@ open private MemoryCarry.live_bridge MemoryCarry.read_step from
 open private NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
-set_option maxHeartbeats 1600000 in
+/-- The live-memory step at an accepted cycle run of a selected plan `p`. With every base
+point, the read and value checks protect the retained claims and the port fields. Without
+one, the base check rejects. -/
+private theorem live_memory {f : PlacedHeader} {a : Admitted} {ht : f.logT = a.logT}
+    {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
+    (base p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
+    (route : Family → ℕ → ℕ) (xs : Selections f) (same : NoM.selected base route xs = p)
+    (occ : Reduce.Ports.occupiedFamilies (portGeometry f) ≠ [])
+    (v : Result (Original.placement f a ht hr hw)) (d : f.Sheets) (routed : Route p.source d)
+    (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
+    (hot : Protocol.ChunksOneHot a.widths (Memory.Read.readFieldTable (p.trace d)))
+    (tr : OracleTranscript p.source.checkedSpec)
+    (passed : ∀ chk ∈ ((p.source.run (NoM.statement p occ v)).eval d tr).1, chk.holds = true)
+    (separate : (∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address) →
+      MemoryCarry.Separated p ((p.source.run (NoM.statement p occ v)).eval d tr).2.1 d) :
+    let y := ((p.source.run (NoM.statement p occ v)).eval d tr).2.1
+    MemoryCarry.Protects p y d (True ∧ LivePost p.source y d ∧
+      v.port = Router.Slots.Virtual.honestPortFields a.logT p.host.registered.gathers
+        (exitOf (Original.placement f a ht hr hw)) v.alpha v.prefixPoint d) := by
+  subst same
+  intro y
+  let _ : Choreo.HasUniformChallenges (MemoryCarry.moves (NoM.selected base route xs)).spec :=
+    ⟨(MemoryCarry.moves (NoM.selected base route xs)).uniform⟩
+  intro follows
+  by_cases good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address
+  · exact MemoryCarry.read_step _ y d occ (separate good) valid good (NativeSlotReturn.finish _ y d)
+      (MemoryCarry.live_bridge _ y d True _ routed valid good fun input =>
+        (ActiveExit.ram_and_ports base occ route xs v d valid good hot tr passed input).2) follows
+  · exact Checked.weaken (GuardBases.checked_bases _ y (NoM.selected base route xs).absent d)
+      (fun all => (good all).elim) (fun _ _ yes => yes)
+
+-- TODO(budget): tried `live_memory` over a variable plan, explicit plan indices, and `subst` of
+-- `selected base route xs = p`; the final `exact` still costs about 6 s, matching the lemma's
+-- conclusion with `NoM.AtLiveMemory` at the resumed plan.
+set_option maxHeartbeats 1200000 in
 private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame)
     (v : Result (placement i)) :
     let d := D.2
@@ -704,17 +742,9 @@ private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame
   intro valid hot separate
   unfold NoM.AtLiveMemory
   intro stmt ports body r y passed _kept _linked _split _coverage _alpha _ram
-  by_cases good : ∀ address, BasePoint i.frame ((placement i).bit d) address
-  · have recover : MemoryCarry.ReadTruth p y d → ports := fun input =>
-      (ActiveExit.ram_and_ports p occ route xs v d valid good hot body passed input).2
-    have bridge := MemoryCarry.live_bridge p y d True ports
-      (RunSlots.routeAt_agrees off i xs d) valid good recover
-    exact MemoryCarry.read_step p y d occ (separate good body passed) valid good
-      (NativeSlotReturn.finish p y d) bridge (MemoryCarry.follows p y)
-  · exact Checked.weaken (GuardBases.checked_bases p.source y p.absent d)
-      (fun all => (good all).elim) (fun _ _ yes => yes)
+  exact live_memory p p route xs rfl occ v d (RunSlots.routeAt_agrees off i xs d) valid hot body
+    passed (fun good => separate good body passed) (MemoryCarry.follows p y)
 
-set_option maxHeartbeats 1800000 in
 private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.frame .load)
     (xs : Selections i.frame) (v : Result (placement i)) :
     let route := RunSlots.routeAt i D.2
@@ -786,7 +816,6 @@ open private CrossingRegistration.occupied_gathers from
 open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
-set_option maxHeartbeats 2000000 in
 private theorem reject_bad_key (cap : HasCrossingCapacity i)
     (h : History i.frame .load) (xs : Selections i.frame) (v : Result (placement i)) :
       let route := RunSlots.routeAt i D.2
@@ -840,14 +869,14 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
       (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups)))
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) cycle ?_
-  intro body result passed
-  have kept : result.2.2 = D.2 := CrossingRegistration.cycle_data p.source stmt D.2 body
+  refine fun body passed => ?_
+  have kept := CrossingRegistration.cycle_data p.source stmt D.2 body
   have wire := (CrossingRegistration.cycle_wire p.source stmt D.2 body passed).1
+  generalize (p.source.run stmt).eval D.2 body = result at kept wire ⊢
   rw [kept]
   exact adjusted_memory p result.2.1 D.2 occ (RunSlots.routeAt_agrees off i xs D.2)
     valid good coeff (fixed result.2.1 wire) (MemoryCarry.follows p result.2.1)
 
-set_option maxHeartbeats 1600000 in
 private theorem checked_input (cap : HasCrossingCapacity i)
     (passed : ∀ chk ∈ ((IndexedOuter.run off i).eval D tr).1, chk.holds = true) :
     let c := ResumedStore.closing off i D tr

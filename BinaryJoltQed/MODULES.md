@@ -317,6 +317,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Overlap.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Overlap.lean) | Uncorrected read claims for loads in use with no store table | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean) | Slot and cycle checks by reservation | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Corrected.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Corrected.lean) | A corrected cycle member for the load-only key check | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/CycleRun.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/CycleRun.lean) | The cycle run after a checked batch | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/LoadMemory.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/LoadMemory.lean) | The memory return with only load reservations | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Store.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Store.lean) | Crossing values on the original sheets | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Native/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Blocks.lean) | The batch obligations for shapes with no crossing capacity | hand-written |
