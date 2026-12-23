@@ -245,6 +245,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Points
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
