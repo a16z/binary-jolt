@@ -217,4 +217,5 @@ in 0.158 s into a 321.4 KiB proof on an M4 Max.
 
 - The real child cost, since the code's constants and the earlier profile differ tenfold.
 - Whether applications accept a minimum leaf size, which would lower the extraction loss.
-- How recursion composes with zero-knowledge chunk proofs ([Zero knowledge](zero-knowledge.md)).
+- Recursive soundness of the proposed zero-knowledge last step, which keeps the ordinary child proofs
+  private ([Zero knowledge](zero-knowledge.md)).
