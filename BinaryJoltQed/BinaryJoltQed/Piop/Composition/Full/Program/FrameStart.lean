@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Program.FrameRows
 import BinaryJoltQed.Piop.Ports.Proofs.Run.MachineStart
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 
 /-!
 # The start and code-protection facts of a frame
@@ -36,8 +37,6 @@ open BinaryJoltQed.Run (initialState pc_of_rowIndex)
 open BinaryJoltQed.Rv64i (CodeWord Program Reg Represents State Word)
 open BinaryJoltQed.Spec (initialDevice wordByte)
 open BinaryJoltQed.Spec.Full.Epoch1 (Frame noRows)
-open private canonicalFloor from BinaryJoltQed.Spec.Proofs.InitialState
-open private code_interval from BinaryJoltQed.Verifier.CodeCoverage.Proof
 
 variable {cfg : Bytecode.Configuration} (frame : Frame) (memory : ℕ → BitVec 64)
 
@@ -62,7 +61,7 @@ private theorem frameWindow :
     · cases memory
     exact ⟨not_not.mp (by assumption), _, rfl, not_not.mp (by assumption)⟩
   obtain ⟨origin, layout, hc, words⟩ := checked
-  have h := canonicalFloor hc
+  have h := Verifier.Transcript.MemoryLayout.canonical_lowestAddress_ge hc
   simp only [Verifier.Transcript.MemoryLayout.words, List.cons.injEq] at words
   refine ⟨origin, ?_⟩
   rw [origin]
@@ -255,7 +254,8 @@ theorem startAndCodeOfFrame {a : ℕ} {P : PublicRows a frame.logKBytecode} {src
   have hbase : P.pcBase.toNat = frame.metadata.pcBase.toNat := by
     rw [base]
     rfl
-  refine code_interval _ _ _ _ frame.protectedOf word (pc.toNat + byte) ?_ ?_ ?_
+  refine Verifier.protectedWordsOf_covers_code _ _ _ _ frame.protectedOf word (pc.toNat + byte)
+    ?_ ?_ ?_
   · omega
   · omega
   · rw [← origin]

@@ -39,12 +39,7 @@ state represents, and protected words that cover the code. `replayAtSelected` is
 the base's facts. `ReadRowsLower.validInstance` gives `ValidInstance` from `ReadRowsLower` and the
 frame's layout facts, for a base program.
 
-`BaseReplayFromReadRows` is the replay over read rows for a committed key. It stays a statement,
-because `Accepts` is abstract. With `Accepts` true and any run, the statement can fail. It must be
-restated with the committed verifier's identities on the sheets, and with `run` the run that the
-sheets extract.
-
-The other three obstacles have lemmas now.
+The replay over read rows for a committed key needs three more facts. Each has a lemma now.
 
 * Base rows: `replayOfRows` replays a base program. The base part of a committed source drops its
   extension instructions, so it lists nothing at their PCs. `ReadRowsLower.toBaseProgram`
@@ -58,20 +53,18 @@ The other three obstacles have lemmas now.
 `replayOfBaseSource` (`BaseReplay.lean`) joins the three. It replays a base-only committed source
 from the sheet identities `CommittedIdentities`.
 
-`familyReplayedOnAccept_of_readRows` proves that this replay gives the base family's premise for a
-committed key.
+`familyReplayedOnAccept_of_identities` (`DecodedReplay.lean`) gives the base family's premise for
+a committed key. It reads the decoded run, not a free run, and the identities that acceptance
+must give (`IdentitiesOnAccept`).
 
 ## Main definitions
 
 * `ReadRowsLower`: the rows are the lowered rows of a program whose bytes decode to it.
-* `BaseReplayFromReadRows`: the base family's steps replay a program whose rows the batch reads.
 
 ## Main statements
 
 * `ReadRowsLower.validInstance`: rows that list a base program give the replay's `ValidInstance`.
 * `EncodesSource.readRowsLower`: an encoded source gives such rows.
-* `familyReplayedOnAccept_of_readRows`: the replay over read rows gives `FamilyReplayedOnAccept`
-  at the base member.
 -/
 
 noncomputable section
@@ -171,68 +164,5 @@ theorem EncodesSource.readRowsLower {key : ValidMetadata cfg}
   · obtain ⟨i, -, hcode, -, -⟩ := reads.lowers.lists k valid
     rw [← BinaryJoltQed.Run.pc_of_rowIndex reads.range atPc, hcode]
     rfl
-
-/-! ### The replay over read rows -/
-
-variable {s : Shape}
-
-/-- **The base family's steps replay a program whose rows the bytecode batch reads.** Take a
-source that `table` encodes under `key`, and rows `pub` that the bytecode batch reads. Let the
-rows be the lowered rows of the source, with the bytes of the run's initial RAM. Let the image
-claim that `memory.value` receives be the source's image evaluation. If the run accepts, the
-decoded run executes the source's base steps correctly (`FamilyStepsFollowed` at the base member).
-
-Why each premise is there:
-* `EncodesSource` keeps the source's image encoding. One image evaluation does not fix every
-  code byte.
-* `ReadsCommittedRows` keeps the key's PC base, text extent and grid PCs. Packed PC windows are
-  relative to the rows' PC base.
-* `ReadRowsLower` holds the facts the epoch-1 replay reads, at the bytes of the initial RAM
-  `memoryOf` of the source. That is the initial memory of the certified run.
-`EncodesSource.readRowsLower` gives the last two from the first.
-
-This is a statement, not a theorem. As stated it can fail, since `Accepts` is abstract. The module
-docstring lists what a provable form needs.
-The bytecode batch's committed branch reads the rows here. It builds the read-address sumcheck
-from the key's PC base and extent, and reads the packed columns from the proof.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:171` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:408` (`reduce_stream`).
-The honest construction of the run is `crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`). -/
-def BaseReplayFromReadRows (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
-    (key : ValidMetadata s.configuration) (logKRam : ℕ)
-    (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
-    (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)
-    (imageInput : ImagePoint (committedImageShape key logKRam fits) × F128) : Prop :=
-  ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
-    EncodesSource key table source →
-    ReadsCommittedRows key table source.code pub →
-    ReadRowsLower (fullSet s.configuration) s.configuration key.lowestAddress pub
-      (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) source.code →
-    imageInput.2 = mleAt imageInput.1.addressPoint (fun k =>
-      lift (source.imageWord k.val) imageInput.1.bitPoint) →
-    Accepts →
-    FamilyStepsFollowed ⟨.base, rfl⟩ frame source.code run
-
-/-- **The replay over read rows gives the base family's premise for a committed key.** Let the
-bytes of each encoded source decode at the frame's initial RAM. Then `BaseReplayFromReadRows`
-gives `FamilyReplayedOnAccept` at the base member.
-
-Why `codeBytes` is a premise: `EncodesSource.codeAt_ramImage` proves it, under the instance's
-layout facts, which this statement does not carry.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
-theorem familyReplayedOnAccept_of_readRows {frame : Frame} {bytes : AdviceBytes s.adviceRegion}
-    {run : RunView s} {key : ValidMetadata s.configuration} {logKRam : ℕ}
-    {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam}
-    {table : CommittedTable (StaticShape.ofKey key)} {Accepts : Prop}
-    {imageInput : ImagePoint (committedImageShape key logKRam fits) × F128}
-    (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
-      EncodesSource key table source → ∀ pc i, source.code pc = some i →
-        CodeAt (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
-    (replay : BaseReplayFromReadRows frame bytes run key logKRam fits table Accepts imageInput) :
-    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key logKRam fits table Accepts imageInput := by
-  intro source facts accepts
-  obtain ⟨pub, reads, rows⟩ := facts.1.readRowsLower (codeBytes source facts.1)
-  exact replay source pub facts.1 reads rows facts.2 accepts
 
 end BinaryJoltQed.Piop.Composition.Full.Program

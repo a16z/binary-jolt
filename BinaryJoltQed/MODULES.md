@@ -592,6 +592,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
 | [`Piop/Composition/Full/Program/CommittedImage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedImage.lean) | What a committed image gives the memory checks | hand-written |
 | [`Piop/Composition/Full/Program/CommittedOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Program/CommittedOracle.lean) | The committed oracle of the full relation | hand-written |
+| [`Piop/Composition/Full/Program/DecodedReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/DecodedReplay.lean) | The decoded run is the run that the sheets replay | hand-written |
 | [`Piop/Composition/Full/Program/DecodedSources.lean`](BinaryJoltQed/Piop/Composition/Full/Program/DecodedSources.lean) | The decoded run follows every committed source | hand-written |
 | [`Piop/Composition/Full/Program/Encodes.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Encodes.lean) | When a committed table encodes a program | hand-written |
 | [`Piop/Composition/Full/Program/FamilyReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FamilyReplay.lean) | The replay of a committed source, split by instruction family | hand-written |
@@ -609,6 +610,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Proofs/HandoffStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/HandoffStage.lean) | The image batch followed by the consumer of its hand-off | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean) | No input or advice word lies above the RAM start | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/ImageCertified.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageCertified.lean) | The image stage's premises and the image batch's security | hand-written |
+| [`Piop/Composition/Full/Program/Proofs/LayoutBounds.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/LayoutBounds.lean) | Two bounds of the memory layout | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/LoweredCodec.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/LoweredCodec.lean) | The lowered rows of the full instruction set pass the codec checks | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/RowsEncoded.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/RowsEncoded.lean) | The rows of a committed `fullSet` table are encoded rows | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Run.lean) | What the relation's run of a committed program reads | hand-written |

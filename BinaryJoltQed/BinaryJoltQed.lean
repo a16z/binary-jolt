@@ -590,6 +590,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedImage
 import BinaryJoltQed.Piop.Composition.Full.Program.CommittedOracle
+import BinaryJoltQed.Piop.Composition.Full.Program.DecodedReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.DecodedSources
 import BinaryJoltQed.Piop.Composition.Full.Program.Encodes
 import BinaryJoltQed.Piop.Composition.Full.Program.FamilyReplay
@@ -607,6 +608,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.HaltInversion
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.HandoffStage
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageAboveIo
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageCertified
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LoweredCodec
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
