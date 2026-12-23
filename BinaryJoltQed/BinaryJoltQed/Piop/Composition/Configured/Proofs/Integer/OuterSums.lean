@@ -32,7 +32,6 @@ variable {dom : TraceDomain} {o : MachineOracles dom} (tables : MachineTables o)
 
 include same terms off time deg tail
 
-set_option maxHeartbeats 600000 in
 /-- At the configured round prices, the slot and member reports establish the lanes,
 each interpreted member's Boolean cube sum and the suffix predicate. The native zero
 claim precedes the hosted targets in the batching vector.

@@ -100,7 +100,6 @@ variable (n : Bytecode.NativeConfiguration a) (p : PortPlacement g v)
 
 include rows same missing occupied tail
 
-set_option maxHeartbeats 600000 in
 private theorem checked_value (ht : a.logT = s.logT)
     (y : Read.ConfiguredOutput (readConfig n) (memoryPlan g)) :
     let a := Read.ConfiguredOutput.native (memoryPlan g) y

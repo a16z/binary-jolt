@@ -138,7 +138,6 @@ private theorem factors (tau : Fin (6 + dom.logT) → F128)
   · exact congrArg (fun t => t.2.2) ok
 
 
-set_option maxHeartbeats 600000 in
 /-- The outer check proves that every lane residual is zero, together with the claim `P`. The
 check draws an equality point and runs the hosted sum-check over the native lane term. The
 premises `same` and `terms` let the members `ms` stand in for `members`. The premise `off` rules

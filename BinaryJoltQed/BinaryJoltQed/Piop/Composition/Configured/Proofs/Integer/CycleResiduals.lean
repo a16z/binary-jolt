@@ -28,8 +28,6 @@ open private skip from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {B : OracleBundle}
 
-set_option maxRecDepth 4096
-set_option maxHeartbeats 800000
 
 /-- The native slot protocol preserves the oracle. M step 1 applies this to the
 fixed advice table checked by the following cycle batch. -/

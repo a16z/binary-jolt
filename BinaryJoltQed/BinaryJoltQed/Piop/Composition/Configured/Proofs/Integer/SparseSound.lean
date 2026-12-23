@@ -179,8 +179,6 @@ def Covered (sheets : Witness s) : Prop :=
     (d : bundle.Data), live.Matches project v ∧ project d = sheets ∧
       Coverage.Facts live project v claims input opening d
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1200000 in
 /-- The original member indices determine both the reported outputs and the input
 sums. Coverage checks the native endpoints, and the opening checks the advice
 tensors and any pending partials of the same payload.
@@ -302,8 +300,6 @@ theorem sparse_input (read : B.Data → Witness s) (extend : B.Data → live.fro
   exact live.after_sparse read extend split out (opening out) data (same data)
     (ok out) (fun result => opens out result data)
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1200000 in
 /-- The reserved batches establish the front equations and all live sparse checks
 on the original sheets. The registered coverage facts refer to those same sheets.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,

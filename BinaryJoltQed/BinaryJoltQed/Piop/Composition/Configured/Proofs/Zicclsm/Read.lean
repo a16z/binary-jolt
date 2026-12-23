@@ -23,6 +23,7 @@ variable {bundle : OracleBundle} {s : Spec.Shape}
 section
 variable (config : ReadConfig) (bits : bundle.Data → ReadBits config) (data : bundle.Data)
 
+-- TODO(budget): bare rfl, smaller erw batches with dsimp, and simp only [Choreo.eval] fail.
 set_option maxHeartbeats 600000 in
 /-- The protection coefficient is copied from the draw. -/
 private theorem port_protection (plan : PortPlan) (hooks : PortHooks config bundle plan)
@@ -73,7 +74,6 @@ def Corrected (c : ReadConfig) (b : bundle.Data → ReadBits c) {plan : PortPlan
   r.ramReadValue = twoPartValue r.p r.r₃ (portRamRead c h (b d) d) -
     correction c h (b d) d r.p * twoPartValue r.p r.r₃ (protectedResidual c (b d))
 
-set_option maxHeartbeats 800000 in
 theorem read_step (B : OracleBundle) (c : ReadConfig) (b : B.Data → ReadBits c)
     (plan : PortPlan) (h : PortHooks c B plan) (d : B.Data) (r : ReadSources c)
     (ha : c.logKRam = s.logKRam.toNat) (ht : c.logT = s.logT)

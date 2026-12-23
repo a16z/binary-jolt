@@ -136,7 +136,6 @@ end Prefix
 
 variable (live : LivePlan inst)
 
-set_option maxHeartbeats 650000 in
 private theorem arithmetic_proves
     (single : live.front.levels.nonterminalCount = 0 → (split : live.front.stage.Split) →
       SparseOutput Unit (live.front.stage.sparseShape split).drawCount → Batches (original shape))
@@ -190,7 +189,6 @@ theorem pending_of_answers {logBits : ℕ} {levels : ExponentSchedule logBits}
   have h : actual.Holds payload := rfl
   exact funext fun low => (answers low).symm.trans (partial_answers h low)
 
-set_option maxHeartbeats 750000 in
 /-- Soundness transfers through both prime samplers and both auxiliary payload schedules. -/
 theorem front_proves (d : Witness shape)
     (outer : ∀ {bundle : OracleBundle} (read : bundle.Data → Witness shape)
