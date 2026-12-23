@@ -4,3 +4,10 @@
 //! commitment through `binary-jolt-pcs`.
 
 #![forbid(unsafe_code)]
+
+mod seed;
+
+pub use seed::{
+    CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError, Streams,
+    TreeLevel, BRIDGE_CELLS,
+};

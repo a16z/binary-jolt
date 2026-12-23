@@ -59,9 +59,8 @@ case "$LANE" in
         others-rest:binary-jolt-bench-prod) args+=(--no-tests=pass) ;;
         # The shared guest memory layout has no unit tests.
         others-rest:binary-jolt-census-layout) args+=(--no-tests=pass) ;;
-        # Empty ZK crates; drop each name when its crate gets its first test.
-        others-rest:binary-jolt-zk-common | others-rest:binary-jolt-zk-prover | others-rest:binary-jolt-zk-verifier)
-          args+=(--no-tests=pass) ;;
+        # The ZK verifier crate is still empty; drop this line when it gets its first test.
+        others-rest:binary-jolt-zk-verifier) args+=(--no-tests=pass) ;;
         # Probe kernels only; the package has no test targets.
         others-rest:binary-jolt-cuda-test-probes) continue ;;
         others-arith:binary-jolt-arith | others-pcs:binary-jolt-pcs) ;;

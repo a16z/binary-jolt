@@ -155,6 +155,7 @@ keccak = "0.2.0"
 shake = { version = "=0.1.0", default-features = false }
 blake3 = { version = "1.8.5" }
 spongefish = { version = "=0.8.0", default-features = false }
+zeroize = { version = "1.9.2", default-features = false }
 
 # Core Utilities
 clap = { version = "4.6.1", features = ["derive"] }
