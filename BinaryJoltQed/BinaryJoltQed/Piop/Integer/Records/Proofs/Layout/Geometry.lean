@@ -129,6 +129,13 @@ private theorem dyadic_ranges (n : ℕ) :
   simpa [cut, Nat.div_eq_of_lt (Nat.lt_log2_self (n := n)), dyadicExponents] using
     cover (n.log2 + 1)
 
+/-- **The dyadic ranges of $n$ list $0, \ldots, n - 1$ in order.** Each set bit $j$ of $n$, from
+high to low, contributes the $2^j$ numbers from its start. -/
+theorem flatMap_dyadicExponents_eq_range (n : ℕ) :
+    (dyadicExponents n).flatMap (fun j =>
+      (List.range (2 ^ j)).map (dyadicStart n j + ·)) = List.range n :=
+  dyadic_ranges n
+
 /-- The local records of a tile do not depend on its global offset. -/
 private def tileRecords (tile : SharedTile) : List (MOpcode × ℕ) :=
   (List.range (2 ^ tile.logSize)).map fun i => (tile.opcode, tile.localStart + i)

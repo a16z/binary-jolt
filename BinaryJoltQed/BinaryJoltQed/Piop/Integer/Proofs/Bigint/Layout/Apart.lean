@@ -25,9 +25,6 @@ namespace BinaryJoltQed.Piop.Integer
 open Records (dyadicRanges dyadicExponents dyadicStart isPowerOfTwo)
 open Ext.Bigint (Call)
 
-open private BinaryJoltQed.Piop.Integer.Records.LayoutProof.dyadic_ranges from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Geometry
-
 /-! ### Consecutive placement -/
 
 /-- A placed piece keeps its area. -/
@@ -94,7 +91,7 @@ theorem exists_piece_holds (widenMask : ℕ) (span : ClassSpan) {bit : ℕ}
   · exact ⟨_, List.mem_singleton_self _, rfl, Nat.zero_le _,
       by simpa using hbit.trans_le (Nat.le_pow_clog (by decide) _)⟩
   · have mem : bit ∈ List.range span.cls.logicalBits := List.mem_range.mpr hbit
-    rw [← BinaryJoltQed.Piop.Integer.Records.LayoutProof.dyadic_ranges] at mem
+    rw [← Records.LayoutProof.flatMap_dyadicExponents_eq_range] at mem
     obtain ⟨j, hj, hc⟩ := List.mem_flatMap.mp mem
     obtain ⟨c, hcr, rfl⟩ := List.mem_map.mp hc
     refine ⟨⟨span, dyadicStart span.cls.logicalBits j, j, 0⟩, ?_, rfl, Nat.le_add_right _ _,

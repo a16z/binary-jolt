@@ -1226,7 +1226,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Apart.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Apart.lean) | The Xbigint plan places logical bits apart | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Complete.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Complete.lean) | Completeness of the Xbigint front on the plan's layout | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/MPlanner.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/MPlanner.lean) | The catalogue planner on M capacities is the M planner | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/Packing.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Packing.lean) | Rust's packed vector is the plan's honest bit vector | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/Ranks.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Ranks.lean) | The first rank of each span of the Xbigint plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Records.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Records.lean) | The records of the Xbigint plan's slots | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/Unique.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Unique.lean) | One span per slot and one piece per bit in the Xbigint plan | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/Width.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Width.lean) | The plan's records have no set bit past their class width | hand-written |
 | [`Piop/Integer/Proofs/Bigint/PrimeAbort.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/PrimeAbort.lean) | The prime sampler's abort at every version | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordBits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordBits.lean) | The logical bits of an Xbigint record decode to its views | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordVector.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordVector.lean) | The honest bit vector of a class layout | hand-written |

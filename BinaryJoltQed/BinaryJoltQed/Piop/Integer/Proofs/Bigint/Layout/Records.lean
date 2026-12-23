@@ -19,11 +19,12 @@ piece of the block copies the logical bits below the class width, column by colu
 * `takeLive`, `packedVector`: Rust's packing loop and the vector it writes.
 * `SpanRanksFollowCapacity`, `RecordsFitWidth`: the two facts that make them agree.
 
-## What is not shown
+## Where the proofs are
 
 `packedVector` equals the plan's `logicalVector` of `planRecords` under
 `SpanRanksFollowCapacity` and `RecordsFitWidth`. That agreement is the named statement
-`PackingAgrees`; this file does not prove it. `SpanRanksFollowCapacity` is not proved either.
+`PackingAgrees`. `Layout.Ranks` proves `SpanRanksFollowCapacity`, `Layout.Width` proves
+`RecordsFitWidth` for fitting records, and `Layout.Packing` proves `PackingAgrees`.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -44,8 +45,9 @@ def CatalogueClass.recordAtRank (cls : CatalogueClass) (counts : CatalogueClass 
   if rank < counts cls then live cls rank else cls.padding
 
 /-- **The record that the honest prover writes in each slot of the plan.** A slot in a span
-holds the class rank `firstRank + j` for its local index $j$. A slot outside every span, or a
-class other than the slot's, gets the padding record, which nothing reads.
+holds the class rank `firstRank + j` for its local index $j$. A slot outside every span gets
+the padding record. Only the slot's own class is read. Another class gets its record at the same
+rank.
 
 Read `counts cls` as the live count of class `cls` and `live cls i` as its live record $i$.
 `crates/binary-jolt-prover/src/bitz/witness/packed.rs:400` (`PackedLogical::new_bigint`) -/
@@ -92,7 +94,7 @@ noncomputable def packedVector (capacities counts : CatalogueClass → ℕ) (wid
 
 /-- **Each span's first rank counts the slots of its class's earlier spans.** Rust's verifier
 calls this sum the block's rank start. The sort by decreasing height places a class's spans in
-rank order, so the sum is the span's first rank. This is stated and not proved.
+rank order, so the sum is the span's first rank. `spanRanksFollowCapacity` proves it.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:256` (`IntegerLayout::packed`) -/
 def SpanRanksFollowCapacity (capacities : CatalogueClass → ℕ) : Prop :=
   ∀ (index : ℕ) (span : ClassSpan), (classSpans capacities)[index]? = some span →
@@ -100,17 +102,17 @@ def SpanRanksFollowCapacity (capacities : CatalogueClass → ℕ) : Prop :=
       fun prior => prior.cls = span.cls).map fun prior => 2 ^ prior.logHeight).sum
 
 /-- **Every record has no set bit past its class's width.** Rust copies only the bits below the
-width. `logicalVector` reads every column of a piece, the padded ones too. So the two vectors
-agree only for records that fit their width. -/
+width. `logicalVector` reads every column of a widened piece, the padded ones too. Those extra
+columns must read zero for the two vectors to agree. This property is a uniform way to ensure
+it. -/
 def RecordsFitWidth (counts : CatalogueClass → ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record) : Prop :=
   ∀ (cls : CatalogueClass) (rank bit : ℕ), cls.logicalBits ≤ bit →
     cls.recordBit (cls.recordAtRank counts live rank) bit = false
 
-/-- **Rust's packed vector is the plan's honest bit vector of `planRecords`.** This is stated
-and not proved. The proof needs `SpanRanksFollowCapacity`, so that the counter equals the
-smaller of the live count and the first rank. It needs `RecordsFitWidth` for the padded
-columns, and `planLayout_placesBitsApart` for the positions.
+/-- **Rust's packed vector is the plan's honest bit vector of `planRecords`.** The proof,
+`packingAgrees`, uses `SpanRanksFollowCapacity`, so that the counter equals the smaller of the
+live count and the first rank. It uses `RecordsFitWidth` for the padded columns.
 `crates/binary-jolt-prover/src/bitz/witness/packed.rs:400-461` (`PackedLogical::new_bigint`) -/
 def PackingAgrees (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record) : Prop :=

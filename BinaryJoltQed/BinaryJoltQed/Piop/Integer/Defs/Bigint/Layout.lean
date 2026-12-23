@@ -19,6 +19,10 @@ catalogue classes.
 The plan names a widen mask through its rectangles. Rust accepts the plan when its rectangles are
 the pieces of that mask and the bit count rounds to the same power of two as the default mask's.
 
+Rust plans an M-only layout with this planner and zero Xbigint capacities. The M planner
+`Records.slotSpansWith` stays as its own definition for the M development.
+`Proofs/Bigint/Layout/MPlanner.lean` proves that the two planners agree on M capacities.
+
 ## Main definitions
 
 * `ClassSpan`, `ClassPiece`: a rank span and a bit piece.

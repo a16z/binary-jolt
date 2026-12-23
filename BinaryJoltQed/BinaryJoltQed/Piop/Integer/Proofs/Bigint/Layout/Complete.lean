@@ -1,5 +1,6 @@
-import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Records
+import BinaryJoltQed.Piop.Integer.Records.Proofs.Records
 
 /-!
 # Completeness of the Xbigint front on the plan's layout
@@ -8,13 +9,18 @@ The front's completeness, `ClassLayout.classFront_complete`, takes a layout and 
 every slot's bits. On the plan's layout with the honest bit vector of `planRecords`, the slot
 premise reduces to a premise on records: each record satisfies its class equations on any bits
 that agree with its logical bits. For Xbigint records from Rust's encoder this is proved. For M
-records it stays a premise.
+records it is proved from their class equations. The padding record meets them, and each live
+record must meet them.
 
 ## Main statements
 
 * `planLayout_slotsInBlocks`: every used slot's class is a block's class.
+* `planLayout_residualBounded`: the plan's layout meets its residual bound.
+* `planIntegerSystem`: the integer system of the plan's layout.
 * `CatalogueClass.holdsOnBits_bigint_encode`, `CatalogueClass.holdsOnBits_bigint_padding`: an
   encoded or a padding Xbigint record satisfies its class equations on its bits.
+* `CatalogueClass.holdsOnBits_m`: an M record satisfies its class equations on its bits when it
+  satisfies them on its views.
 * `planFront_complete`: the front is complete on the plan's honest bit vector.
 -/
 
@@ -64,6 +70,37 @@ theorem CatalogueClass.holdsOnBits_bigint_recordAtRank (counts : CatalogueClass 
     simpa only [recordAtRank, hr, ↓reduceIte] using holdsOnBits_bigint_encode call h
   · simpa only [recordAtRank, hr, ↓reduceIte] using holdsOnBits_bigint_padding call
 
+/-- **The views an M class decodes from bits are the M decoder's views.** -/
+theorem CatalogueClass.decodedViews_m (op : Records.MOpcode) (bits : ℕ → Bool) :
+    (CatalogueClass.m op).decodedViews bits = Records.decodedViews op bits :=
+  rfl
+
+/-- **An M record satisfies its class equations on its bits**, when it satisfies them on its
+view values. Bits that agree with the record's logical bits decode to its view values. -/
+theorem CatalogueClass.holdsOnBits_m (op : Records.MOpcode) {record : Records.MRecord}
+    (h : Records.ClassEquationsHold op record) : (CatalogueClass.m op).HoldsOnBits record :=
+  fun bits hbits => by
+    rw [CatalogueClass.decodedViews_m, Records.decodedViews_record op record bits hbits]
+    exact h
+
+/-- **Every M record of the plan satisfies its class equations on its bits**, when each live M
+record satisfies its class equations.
+
+The premise `hm` is the validity of the live M records. The padding record meets the equations
+by `Records.dummyRecord_checks`.
+`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::dummy` -/
+theorem CatalogueClass.holdsOnBits_m_recordAtRank (counts : CatalogueClass → ℕ)
+    (live : (cls : CatalogueClass) → ℕ → cls.Record)
+    (hm : ∀ (op : Records.MOpcode) (rank : ℕ), rank < counts (.m op) →
+      Records.ClassEquationsHold op (live (.m op) rank))
+    (op : Records.MOpcode) (rank : ℕ) :
+    (CatalogueClass.m op).HoldsOnBits ((CatalogueClass.m op).recordAtRank counts live rank) := by
+  by_cases hr : rank < counts (.m op)
+  · simp only [recordAtRank, hr, ↓reduceIte]
+    exact holdsOnBits_m op (hm op rank hr)
+  · simp only [recordAtRank, hr, ↓reduceIte]
+    exact holdsOnBits_m op (Records.dummyRecord_checks op).2.2.2.1
+
 /-- **Every used slot of the plan has a block's class.** The blocks are the spans' classes. -/
 theorem planLayout_slotsInBlocks (capacities : CatalogueClass → ℕ) (widenMask : ℕ) :
     (planLayout capacities widenMask).SlotsInBlocks := by
@@ -80,6 +117,17 @@ theorem planLayout_formsDecode (capacities : CatalogueClass → ℕ) (widenMask 
   · exact CatalogueClass.formsDecode_m op
   · exact decodes call
 
+/-- **The plan's layout meets its residual bound**, since every used slot has a block's class.
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` (`defect_bits`) -/
+theorem planLayout_residualBounded (capacities : CatalogueClass → ℕ) (widenMask : ℕ) :
+    (planLayout capacities widenMask).ResidualBounded :=
+  (planLayout capacities widenMask).residualBounded (planLayout_slotsInBlocks capacities widenMask)
+
+/-- **The integer system of the plan's layout**, with its residual bound. -/
+abbrev planIntegerSystem (capacities : CatalogueClass → ℕ) (widenMask : ℕ) : IntegerSystem :=
+  (planLayout capacities widenMask).toIntegerSystem
+    (planLayout_residualBounded capacities widenMask)
+
 /-- **The honest slot of the plan holds its rank's record.** -/
 theorem planRecords_of_slotClass {capacities counts : CatalogueClass → ℕ} {widenMask : ℕ}
     (live : (cls : CatalogueClass) → ℕ → cls.Record) {slot : ℕ} {cls : CatalogueClass}
@@ -95,40 +143,37 @@ layout's integer equations. The honest run is accepted with a true bit query, ex
 sampler's abort probability.
 
 Why each premise is there:
-* `hBound` is the residual bound of the layout, which the integer system needs.
-* `decodes` is `BigintFormsDecode`, stated and not yet proved: the Xbigint forms decode.
-* `hlive` says each live Xbigint record comes from Rust's encoder.
-* `hm` says each M record, live or padding, satisfies its class equations on its bits. It needs
-  `Records.LayoutProof.decodedViews_record` carried to `CatalogueClass.decodedViews`, and the
-  validity of the live M records.
+* `hlive` says each live Xbigint record comes from Rust's encoder. Rust packs the traced
+  outputs, so this needs the tracer's outputs to be the honest ones.
+* `hm` says each live M record satisfies its class equations on its view values.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
 `crates/binary-jolt-prover/src/bitz/witness/packed.rs:400` (`PackedLogical::new_bigint`) -/
 theorem planFront_complete (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record)
-    (hBound : (planLayout capacities widenMask).ResidualBounded) (decodes : BigintFormsDecode)
     (hlive : ∀ (call : Call) (rank : ℕ), rank < counts (.bigint call) →
       ∃ a b, Bigint.encode call a b = some (live (.bigint call) rank))
-    (hm : ∀ (op : Records.MOpcode) (rank : ℕ),
-      (CatalogueClass.m op).HoldsOnBits ((CatalogueClass.m op).recordAtRank counts live rank))
+    (hm : ∀ (op : Records.MOpcode) (rank : ℕ), rank < counts (.m op) →
+      Records.ClassEquationsHold op (live (.m op) rank))
     (source : PrimeSource) :
     ((), (planLayout capacities widenMask).logicalVector (planRecords capacities counts live)) ∈
-        integerLanguage ((planLayout capacities widenMask).toIntegerSystem hBound) ∧
+        integerLanguage (planIntegerSystem capacities widenMask) ∧
       (Choreo.oracleReduction
-          (bitzFront ((planLayout capacities widenMask).toIntegerSystem hBound) source)).completeness
+          (bitzFront (planIntegerSystem capacities widenMask) source)).completeness
         (.ofStateless ⟨Choreo.uniformDraw (bitzFrontProtocolSpec source
-          ((planLayout capacities widenMask).toIntegerSystem hBound))⟩)
-        {input | input.1 ∈ integerLanguage ((planLayout capacities widenMask).toIntegerSystem hBound)}
+          (planIntegerSystem capacities widenMask))⟩)
+        {input | input.1 ∈ integerLanguage (planIntegerSystem capacities widenMask)}
         {output | output.1 ∈
-          bitQueryLanguage ((planLayout capacities widenMask).toIntegerSystem hBound)}
+          bitQueryLanguage (planIntegerSystem capacities widenMask)}
         (primeAbortProbability source) := by
-  refine (planLayout capacities widenMask).classFront_complete hBound
+  refine (planLayout capacities widenMask).classFront_complete
+    (planLayout_residualBounded capacities widenMask)
     (planLayout_slotsInBlocks capacities widenMask)
-    (planLayout_formsDecode capacities widenMask decodes) source _ ?_
+    (planLayout_formsDecode capacities widenMask bigintFormsDecode) source _ ?_
   intro slot cls hc
   obtain ⟨rank, hr⟩ := planRecords_of_slotClass (counts := counts) live hc
   have holds : cls.HoldsOnBits (cls.recordAtRank counts live rank) := by
     rcases cls with op | call
-    · exact hm op rank
+    · exact CatalogueClass.holdsOnBits_m_recordAtRank counts live hm op rank
     · exact CatalogueClass.holdsOnBits_bigint_recordAtRank counts live hlive call rank
   refine holds _ fun i hi => ?_
   rw [planLayout_projectBit_logicalVector capacities widenMask _ slot.isLt hc hi, hr]

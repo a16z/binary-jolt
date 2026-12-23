@@ -4,8 +4,8 @@ import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout
 /-!
 # The honest bit vector of a class layout
 
-The honest prover commits one bit vector for all record slots. Each slot holds one record of its
-class. Its logical bits sit at the slot's bit positions, and every other bit is zero. This file
+The integer front reads one logical bit vector for all record slots. Each slot holds one record
+of its class. Its logical bits sit at the slot's bit positions, and every other bit is zero. This file
 defines that vector for any class layout, with M and Xbigint slots side by side. The M bit
 vector `MLayout.logicalVector` is its instance at an M layout.
 
@@ -31,9 +31,14 @@ honest prover writes in slot `slot` if its class is `cls`.
 
 ## What is not shown
 
-No Lean model of Rust's Xbigint layout exists yet. So `PlacesBitsApart` for a layout with
-Xbigint blocks stays a premise. The records of each slot are also an input: this file does not
-model which live record Rust puts in which slot.
+This file takes the layout and the records of each slot as inputs. `planLayout` models Rust's
+Xbigint layout, and `planLayout_placesBitsApart` proves `PlacesBitsApart` for it. `planRecords`
+models which record Rust puts in which slot, and `packedVector_eq_logicalVector` proves that
+Rust writes this vector.
+
+Rust does not commit this vector as one table. An Xbigint piece below the record's memory bits
+reads native memory, and a piece above them reads advice.
+`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:130` (`for_rectangle`)
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -52,7 +57,7 @@ def Record : CatalogueClass → Type
   | .bigint _ => Bigint.RecordValues
 
 /-- **Logical bit `bit` of a record of the class.** These are the bits that Rust packs for the
-record, before it places them in the committed vector.
+record, before it places them in the logical vector.
 `crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::pack_outputs`,
 `crates/binary-jolt-arith/src/integer/bigint.rs::place` -/
 def recordBit : (cls : CatalogueClass) → cls.Record → ℕ → Bool
@@ -95,8 +100,9 @@ namespace Records.MLayout
 variable (layout : MLayout)
 
 /-- **The records of an M layout's slots.** A slot of opcode `op` and local index `index`
-holds the live record below the opcode's count, and the padding record past it. A class the
-slot does not have gets a padding record, which nothing reads. -/
+holds the live record below the opcode's count, and the padding record past it. Only the slot's own
+class is read. Another M class gets its record at the slot's index, and an Xbigint class gets
+its padding record. -/
 def classRecords (live : MOpcode → ℕ → MRecord) :
     (slot : ℕ) → (cls : CatalogueClass) → cls.Record
   | slot, .m op =>

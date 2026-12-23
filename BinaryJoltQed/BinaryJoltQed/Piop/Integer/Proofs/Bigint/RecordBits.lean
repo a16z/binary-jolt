@@ -38,7 +38,7 @@ def logicalValue (call : Call) (r : RecordValues) : ℕ :=
     viewValues call r view * 2 ^ viewOffset call view).sum
 
 /-- **Logical bit `bit` of a record**: bit `bit` of its views placed side by side. These are the
-bits the integer argument commits for the record.
+bits of the record in the integer front's logical vector.
 `crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::pack_outputs`,
 `crates/binary-jolt-arith/src/integer/bigint.rs::place` -/
 def logicalBit (call : Call) (r : RecordValues) (bit : ℕ) : Bool :=

@@ -1211,7 +1211,12 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Apart
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.MPlanner
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Packing
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Ranks
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Records
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Unique
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Width
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector
