@@ -1,6 +1,8 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.RunProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
+import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
+import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 
 /-!
 # Splitting a transcript of the scheduled verifier at its stages
@@ -14,11 +16,11 @@ A reading of the host (`HostReading`) then takes the split as its log. Its laws 
 cuts are ordered and the decoder starts at the host's start transcript
 (`HostReading.ofChain_laws`).
 
-## What this file assumes
+## The wire of the scheduled host
 
 The wire of the scheduled host is the stages' wires appended in order, then the closing script
-(`FullWireChains`). Each stage calls the rest on every branch (`RawStep.Continues`), so each
-stage's wire is its own wire followed by the rest. The proof of that equation is separate.
+(`fullWireChains`). Each stage calls the rest on every branch (`RawStep.Continues`), so each
+stage's wire is its own fixed segments followed by the rest (`WireChain.lean`).
 
 ## Main definitions
 
@@ -26,12 +28,17 @@ stage's wire is its own wire followed by the rest. The proof of that equation is
 * `stageWires`: the wire of each stage of the body, alone.
 * `FullWireChains`: the full wire is the stages' wires appended in order.
 * `HostReading.ofChain`: the reading whose log is the split at the stages.
+* `scheduledCut`: the stages of the host's step at each position.
+* `startingDecode`: a decoder that starts at the host's start transcript.
 
 ## Main results
 
 * `splitAll_specs`, `splitAll_injective`: the split has one entry per segment and loses nothing.
 * `HostReading.ofChain_laws`: the reading obeys its laws.
+* `fullWireChains`: the full wire is its stages' wires appended in order.
 * `scheduledReading_laws`: the same for the scheduled host.
+* `scheduledCut_gap_addon`: only add-on stages lie between two steps.
+* `scheduledCut_laws`: the reading at `scheduledCut` obeys its laws.
 -/
 
 noncomputable section
@@ -159,10 +166,46 @@ def stageWires (facts : DerivedFacts) (s : Shape) (host : HostBatches I B τ)
 
 /-- **The full wire is its stages run one after another**, then the closing script. Each
 stage calls the rest on every branch (`RawStep.Continues`), so its wire is its own wire followed
-by the rest. This equation is the premise of the split at the stages. -/
+by the rest. `fullWireChains` proves this equation. -/
 def FullWireChains (facts : DerivedFacts) (s : Shape) (host : HostBatches I B τ)
     (ext : Extensions I B τ) : Prop :=
   fullWire facts s host ext = appendAll (stageWires facts s host ext) host.closeWire
+
+/-- **A list of segments that ends, run before a rest, is the segments then the rest.** The
+left side closes the segments `ps` with `done` and appends `rest` after them. -/
+theorem appendAll_done_append (ps : List OracleProtocolSpec) (rest : OracleProtocolSpec) :
+    (appendAll ps OracleProtocolSpec.done).append (fun _ => rest) = appendAll ps rest := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [appendAll]
+    rw [PFunctor.FreeM.append_assoc]
+    exact congrArg (PFunctor.FreeM.append p) (funext fun _ => ih)
+
+/-- **Blocks of segments run in turn are all their segments in turn.** Each `x` in `l` is a
+block: its segments `segs x`, closed by `done`. -/
+theorem appendAll_map_closed {α : Type*} (l : List α) (segs : α → List OracleProtocolSpec)
+    (rest : OracleProtocolSpec) :
+    appendAll (l.map fun x => appendAll (segs x) OracleProtocolSpec.done) rest =
+      appendAll (l.flatMap segs) rest := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.flatMap_cons, appendAll, ih]
+    rw [appendAll_append, appendAll_done_append]
+
+/-- **The full wire is its stages' wires appended in order**, then the closing script. Each body
+stage's wire is its fixed segments (`exists_stage_segments`). The full wire is all of them in
+turn (`fullWire_eq_appendAll`).
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+theorem fullWireChains (facts : DerivedFacts) (s : Shape) (host : HostBatches I B τ)
+    (ext : Extensions I B τ) : FullWireChains facts s host ext := by
+  obtain ⟨segs, wire⟩ := exists_stage_segments facts s host ext
+  have stages : stageWires facts s host ext =
+      Stage.body.map fun st => appendAll (segs st) OracleProtocolSpec.done :=
+    List.map_congr_left fun st _ => wire st _
+  rw [FullWireChains, stages, appendAll_map_closed,
+    fullWire_eq_appendAll facts s host ext segs fun st _ => wire st]
 
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
@@ -172,20 +215,19 @@ variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
 
 /-- **The reading of the scheduled host at its stages.** The log of a transcript is the moves
 of each stage of the body, then of the closing script. The cuts, the decoder and the exposed
-values are given. `chains` is the premise that the full wire is its stages run in order. -/
-def scheduledReading (chains : ∀ s, FullWireChains (facts s) s (batches s) (ext s))
-    (cut : HostPosition → ℕ × ℕ)
+values are given. The split uses `fullWireChains`. -/
+def scheduledReading (cut : HostPosition → ℕ × ℕ)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p) :
     HostReading (H.scheduled σ facts batches ext priced hostFree extFree) :=
   HostReading.ofChain _ (fun s => stageWires (facts s) s (batches s) (ext s))
-    (fun s => (batches s).closeWire) chains cut decode expose
+    (fun s => (batches s).closeWire) (fun s => fullWireChains (facts s) s (batches s) (ext s)) cut
+    decode expose
 
 /-- **The reading of the scheduled host obeys its laws** when its cuts are ordered inside the
 stage table and every transcript of the stages before the first step decodes to the start
 transcript. The stage table has one entry per stage of the body, then the closing script. -/
-theorem scheduledReading_laws (chains : ∀ s, FullWireChains (facts s) s (batches s) (ext s))
-    (cut : HostPosition → ℕ × ℕ)
+theorem scheduledReading_laws (cut : HostPosition → ℕ × ℕ)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
     (cut_le : ∀ p, (cut p).2 ≤ Stage.body.length + 1)
@@ -196,8 +238,79 @@ theorem scheduledReading_laws (chains : ∀ s, FullWireChains (facts s) s (batch
           (stageWires (facts s) s (batches s) (ext s) ++ [(batches s).closeWire]).take
             (cut .beforeOuter).1 →
         decode s i l = H.start s i) :
-    (scheduledReading H σ facts batches ext priced hostFree extFree chains cut decode
-      expose).Laws :=
+    (scheduledReading H σ facts batches ext priced hostFree extFree cut decode expose).Laws :=
   HostReading.ofChain_laws (fun s p => by simpa [stageWires] using cut_le p) cut_mono chain start
+
+/-! ### Where the host's steps lie -/
+
+/-- **The stages of the host's step at each position.** The step at `p` covers the body stages
+from `(scheduledCut p).1` up to, but not including, `(scheduledCut p).2`. Indices count the body
+stages in table order, as in `hostSegments`.
+
+* A step starts at the first host stage after the add-on stages before it.
+* The step at an exchange position ends at the anchor of its exchanges.
+* The step at `outer` or `reduce` ends after the stage where the place sits.
+
+So every stage between two steps is an add-on stage (`scheduledCut_gap_addon`). -/
+def scheduledCut : HostPosition → ℕ × ℕ
+  | .beforeOuter => (0, 2)
+  | .outer => (6, 7)
+  | .beforeSlots => (7, 8)
+  | .afterCycles => (9, 13)
+  | .bytecode => (15, 22)
+  | .reduce => (24, 28)
+
+/-- **The step at an exchange position ends at its anchor.** The exchanges there read the
+host's draws exposed by the stages before the anchor. -/
+theorem scheduledCut_exchange_end (p : ExchangePosition) :
+    (scheduledCut p.hostPosition).2 = p.segmentIndex := by
+  cases p <;> rfl
+
+/-- **The steps at `outer` and `reduce` are the stage where the place sits**, through its end.
+The step at `reduce` also runs the host stages after the last exchange. -/
+theorem scheduledCut_host_end :
+    (scheduledCut .outer).2 = HostPosition.outer.segmentIndex + 1 ∧
+      (scheduledCut .reduce).2 = HostPosition.reduce.segmentIndex + 1 :=
+  ⟨rfl, rfl⟩
+
+/-- **The stages between two steps are add-on stages.** Between the end of the step at `p` and
+the start of the next step at `q`, every segment of `hostSegments` belongs to the add-ons. -/
+theorem scheduledCut_gap_addon (p q : HostPosition) (next : p.next? = some q) :
+    ((hostSegments.drop (scheduledCut p).2).take
+      ((scheduledCut q).1 - (scheduledCut p).2)).all (·.part.isAddon) = true := by
+  cases p <;> cases q <;> simp [HostPosition.next?] at next <;> decide
+
+/-- **The steps lie inside the stage table and in order.** -/
+theorem scheduledCut_ordered :
+    (∀ p, (scheduledCut p).2 ≤ Stage.body.length + 1) ∧
+      (∀ p, (scheduledCut p).1 ≤ (scheduledCut p).2) ∧
+        ∀ p q, p.next? = some q → (scheduledCut p).2 ≤ (scheduledCut q).1 := by
+  refine ⟨fun p => ?_, fun p => ?_, fun p q next => ?_⟩
+  · cases p <;> decide
+  · cases p <;> decide
+  · cases p <;> cases q <;> simp [HostPosition.next?] at next <;> decide
+
+/-- **A decoder that starts at the host's start transcript.** It decodes no stages to
+`H.start`, and any other list of stages with `dec`. The first step starts at stage `0`, so this
+is the start law of a reading (`scheduledCut_laws`). -/
+def startingDecode (H : Host)
+    (dec : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s) :
+    (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s
+  | s, i, [] => H.start s i
+  | s, i, l@(_ :: _) => dec s i l
+
+/-- **The reading of the scheduled host at `scheduledCut` obeys its laws** when its decoder
+maps no stages to the start transcript. `startingDecode` gives such a decoder. -/
+theorem scheduledCut_laws
+    (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
+    (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
+    (start : ∀ s i, decode s i [] = H.start s i) :
+    (scheduledReading H σ facts batches ext priced hostFree extFree scheduledCut decode
+      expose).Laws :=
+  scheduledReading_laws H σ facts batches ext priced hostFree extFree scheduledCut decode expose
+    scheduledCut_ordered.1 scheduledCut_ordered.2.1 scheduledCut_ordered.2.2 fun s i l hl => by
+      simp only [scheduledCut, List.take_zero, List.map_eq_nil_iff] at hl
+      subst hl
+      exact start s i
 
 end BinaryJoltQed.Piop.Composition.Full
