@@ -638,6 +638,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Proofs/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Run.lean) | What the relation's run of a committed program reads | hand-written |
 | [`Piop/Composition/Full/Program/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Relation.lean) | The halting relation at the committed oracle | hand-written |
 | [`Piop/Composition/Full/Program/RowSourceReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/RowSourceReplay.lean) | The base family's replay from the rows that the bytecode batch reads | hand-written |
+| [`Piop/Composition/Full/Program/ScheduledReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ScheduledReplay.lean) | The base family's replay at the scheduled verifier's acceptance | hand-written |
 | [`Piop/Composition/Full/Program/ScheduledSources.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ScheduledSources.lean) | The source premises at the scheduled verifier's acceptance | hand-written |
 | [`Piop/Composition/Full/Program/SelectedRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SelectedRows.lean) | A committed frame's rows and window at the selected widths | hand-written |
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
@@ -647,12 +648,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean) | The scheduled bytecode batch as the port reduction has the scheduled output | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean) | The crossing geometry of a full shape fills the full placement | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean) | The scheduled port batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean) | The scheduled port batch satisfies its laws | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PortBatchRouteFree.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchRouteFree.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean) | A schedule whose `memory.bytecode` stage is the port batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean) | The ledger error of two protocols in sequence | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean) | Certificates of schedule steps at ledger rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |

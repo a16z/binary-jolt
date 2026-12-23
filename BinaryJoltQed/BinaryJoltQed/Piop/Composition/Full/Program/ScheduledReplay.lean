@@ -1,0 +1,100 @@
+import BinaryJoltQed.Piop.Composition.Full.Program.DecodedReplay
+import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
+
+/-!
+# The base family's replay at the scheduled verifier's acceptance
+
+`BaseFamilyReplayedOnScheduledAccept` says that an accepting scheduled verifier replays the base
+family of each committed source, at masks 0 to 3. `familyReplayedOnAccept_of_identities` proves
+that replay for any acceptance, from `IdentitiesOnAccept`. This module takes acceptance to be
+the scheduled verifier's (`ScheduledAccepts`).
+
+So the scheduled statement holds once acceptance gives the sheet identities and the decoded run
+(`IdentitiesOnAccept` at `ScheduledAccepts`). That is the one premise that reads acceptance. The
+others are facts about the frame, the key and the committed table.
+
+## Main definitions
+
+* `IdentitiesOnScheduledAccept`: the scheduled verifier's acceptance gives the sheet identities
+  and the decoded run, at each source. It is stated, not proved.
+
+## Main statements
+
+* `baseFamilyReplayedOnScheduledAccept_of_identities`: `IdentitiesOnScheduledAccept` gives
+  `BaseFamilyReplayedOnScheduledAccept`.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Full.Program
+
+open Interactive
+open BinaryJoltQed.Full (fullSet)
+open BinaryJoltQed.Full.InstructionSet (CodeAt)
+open BinaryJoltQed.Protocol.Tables (logKRam logKBytecode)
+open BinaryJoltQed.Spec.Full.Epoch1 (Shape ValidMetadata Frame AdviceBytes CommittedSource
+  memoryOf)
+open Schedule (DerivedFacts HostBatches Extensions fullWire)
+
+variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
+  (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+  (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
+  (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
+
+/-- **The scheduled verifier's acceptance gives the sheet identities and the decoded run.** It
+is `IdentitiesOnAccept` with acceptance taken to be `ScheduledAccepts` at the instance `i`, the
+committed data `data` and the transcript `tr`.
+
+This is a statement, not a theorem. The core stages of the scheduled host check the identities,
+but no lemma yet projects their checks to them. The decoded run's facts are about the host's
+decoder, which is abstract.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+def IdentitiesOnScheduledAccept {s : Shape} (placed : s.core.Placed) (frame : Frame)
+    (bytes : AdviceBytes s.adviceRegion) (run : RunView s) (key : ValidMetadata s.configuration)
+    (names : key.toProgramMetadata = frame.metadata)
+    (ram : frame.logKRam = logKRam (placedAt s placed frame).widths)
+    (bytecode : frame.logKBytecode = logKBytecode (placedAt s placed frame).widths)
+    (table : CommittedTable (StaticShape.ofKey key)) (i : H.Instance s)
+    (data : (H.Bundle s).Data) (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s)))
+    (sheets : (placedAt s placed frame).Sheets) : Prop :=
+  IdentitiesOnAccept placed frame bytes run key names ram bytecode table
+    (ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr) sheets
+
+/-- **An accepting scheduled verifier replays the base family of each committed source**, once
+acceptance gives the sheet identities and the decoded run. It proves
+`BaseFamilyReplayedOnScheduledAccept` from `IdentitiesOnScheduledAccept`.
+
+Why each premise is there:
+* `scope`, `names`, `extent`, `ram`, `bytecode`, `dims`, `checked`, `admissible`, `codeBytes`:
+  facts about the frame, the key and the committed table that the replay needs
+  (`familyReplayedOnAccept_of_identities`). None of them reads acceptance.
+* `onAccept`: what the scheduled verifier's acceptance must give. It is the one premise about
+  acceptance.
+
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+theorem baseFamilyReplayedOnScheduledAccept_of_identities {s : Shape}
+    (scope : s.configuration.InScope = true) (placed : s.core.Placed) {frame : Frame}
+    {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}
+    {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam frame.widths}
+    {table : CommittedTable (StaticShape.ofKey key)} {i : H.Instance s}
+    {data : (H.Bundle s).Data} {tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))}
+    (handoff : ImageHandoff key (logKRam frame.widths) fits)
+    (names : key.toProgramMetadata = frame.metadata) (extent : key.extent.toNat = frame.extent)
+    (ram : frame.logKRam = logKRam (placedAt s placed frame).widths)
+    (bytecode : frame.logKBytecode = logKBytecode (placedAt s placed frame).widths)
+    (dims : Protocol.ExponentRange s.logT (placedAt s placed frame).widths)
+    (checked : Exec.WidthsChecked (placedAt s placed frame).widths)
+    (admissible : Protocol.Layout.Admissible (placedAt s placed frame).widths)
+    (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
+      EncodesSource key table source → ∀ pc i, source.code pc = some i →
+        CodeAt (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
+    (sheets : (placedAt s placed frame).Sheets)
+    (onAccept : IdentitiesOnScheduledAccept H σ facts batches ext priced hostFree extFree placed
+      frame bytes run key names ram bytecode table i data tr sheets) :
+    BaseFamilyReplayedOnScheduledAccept H σ facts batches ext priced hostFree extFree frame run
+      key fits table i data tr handoff :=
+  fun base => familyReplayedOnAccept_of_identities base scope placed names extent ram bytecode
+    dims checked admissible codeBytes sheets onAccept
+
+end BinaryJoltQed.Piop.Composition.Full.Program

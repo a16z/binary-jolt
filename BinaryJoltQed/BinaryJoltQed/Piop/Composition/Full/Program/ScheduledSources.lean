@@ -22,7 +22,7 @@ For the full verifier's host they are the semantic instance and the pair `(x.2, 
 * `HostAccepts`: a host's verifier accepts an instance, its committed data and a transcript.
 * `ScheduledAccepts`: the same for the scheduled host `Host.scheduled`.
 * `BaseFamilyReplayedOnScheduledAccept`: the base family's replay premise at that acceptance, at
-  masks 0 to 3. It is stated, not proved.
+  masks 0 to 3. `ScheduledReplay.lean` proves it from `IdentitiesOnScheduledAccept`.
 
 ## Main statements
 
@@ -148,10 +148,8 @@ instance `i`, the committed data `data` and the transcript `tr`. Then the decode
 the base RV64IM steps of each committed source correctly: `FamilyReplayedOnAccept` at the base
 member. The RAM size is the frame's, and `handoff` is the image stage's data in the run.
 
-This is a statement, not yet a theorem. The parity theorems `Host.scheduled_remaining_ofEpoch1`
-do not reach it. They hold only on plain shapes, and a plain shape has a public program
-(`PlainShape.publicProgram`). This premise is about a committed key, which no plain shape has.
-A proof needs the epoch-1 replay for rows read from a committed table.
+`baseFamilyReplayedOnScheduledAccept_of_identities` (`ScheduledReplay.lean`) proves it from
+`IdentitiesOnScheduledAccept`: acceptance gives the sheet identities and the decoded run.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def BaseFamilyReplayedOnScheduledAccept {s : Shape} (frame : Frame) (run : RunView s)
     (key : ValidMetadata s.configuration)

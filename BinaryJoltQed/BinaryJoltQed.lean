@@ -632,6 +632,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
 import BinaryJoltQed.Piop.Composition.Full.Program.Relation
 import BinaryJoltQed.Piop.Composition.Full.Program.RowSourceReplay
+import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
 import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
@@ -641,12 +642,15 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CrossingPlacement
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchRouteFree
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
