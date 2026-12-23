@@ -643,6 +643,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/AdviceStage/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Ledger.lean) | The advice stage's error against the full ledger | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Sites.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Sites.lean) | Where the Rust verifier runs, opens and prices the advice batch | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
+| [`Piop/Composition/Full/CorollaryPremises.lean`](BinaryJoltQed/Piop/Composition/Full/CorollaryPremises.lean) | What the two unproved corollaries still need | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/DecodedRun.lean) | The decoded run follows the program of the relation | hand-written |
 | [`Piop/Composition/Full/Defs/PortedTables.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortedTables.lean) | The port tables of a run, read from the full composition's committed data | hand-written |
@@ -681,6 +682,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Typing.lean) | The record typing of every configuration | hand-written |
 | [`Piop/Composition/Full/Defs/WitnessOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/WitnessOracle.lean) | The witness message of the full verifier | hand-written |
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
+| [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
 | [`Piop/Composition/Full/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Headline.lean) | The top statements of the full configuration | hand-written |
 | [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | At today's shapes the full top statements are the epoch-1 top statements | hand-written |

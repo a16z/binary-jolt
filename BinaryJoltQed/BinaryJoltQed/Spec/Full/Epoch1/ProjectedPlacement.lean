@@ -78,7 +78,7 @@ the reservation's ranks.
 
 Read `projectedLayout_eq total searched`. `searched` says the layout came from today's search.
 
-`crates/binary-jolt-arith/src/integer/placement.rs:169` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
 theorem projectedLayout_eq {logT reserved : ℕ} {capacities : Fin mClassCount → ℕ}
     {layout : Spec.IntegerPlacement} (total : reserved = ∑ i, capacities i)
     (searched : SearchedIntegerLayout logT capacities layout) :
@@ -127,7 +127,7 @@ Read `basePlacement_fullPlacement i`. It holds for every admitted instance. A st
 `(shapeOf core (fullPlacement core) plan).core` may therefore use today's placement.
 
 `crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`),
-`crates/binary-jolt-arith/src/integer/placement.rs:169` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
 theorem basePlacement_fullPlacement {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     basePlacement (fullPlacement core) = core.placement := by
   have rects : ((fullPlacement core).rects ++ (fullPlacement core).integerRects).map baseRect =

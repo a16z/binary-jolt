@@ -617,6 +617,7 @@ import BinaryJoltQed.Piop.Composition.Full.AdviceStage.HostEntry
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Ledger
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Sites
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Soundness
+import BinaryJoltQed.Piop.Composition.Full.CorollaryPremises
 import BinaryJoltQed.Piop.Composition.Full.Defs.CommittedRecords
 import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
@@ -655,6 +656,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Unreserved
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
+import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
