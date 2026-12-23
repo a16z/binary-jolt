@@ -249,10 +249,6 @@ def AtMemory (d : o.bundle.Data) (cost : Errors (remaining s).spec) : Prop :=
       (CycleSlice.AllLate (y.ports s.records claims) (placedRows p.frame (p.bit d)))
       (fun _ _ => True) cost
 
--- TODO(budget): the two `checked_step` refines (about 13 s) and the final `exact` (about
--- 22 s) reduce `Eq.rec` through the read and value scripts. Elaborating `next` and its
--- weakening without an expected type was tried.
-set_option maxHeartbeats 1200000 in
 /-- Transport the failure obligation through the two memory batches. Their
 guards gate the continuation even though their semantic trees are unnecessary
 on this branch.
@@ -309,11 +305,26 @@ theorem memory_checked (d : o.bundle.Data)
     (runs rd.2.1) rd.2.2 (err := valueCost) cost (errors valueCost cost)
     (fun _ => rfl) (carry (value rd.2.1) rd.2.2 (LateFor s y d) valueCost) ?_
   intro trValue values valueOk
-  have same : values.2.2 = d := (Memory.Value.record_evaluation_keeps_record _ _ view
-    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 trValue).2.2.1.trans kept
+  have keeps := Memory.Value.record_evaluation_keeps_record _ _ view
+    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 trValue
+  have retype : ∀ x y : o.bundle.Data, x = y →
+      @Eq (valueTables (geometry := g) s.native v sources).Oracle.Data x y := fun _ _ h => h
+  have same : values.2.2 = d := by with_reducible exact retype _ _ (keeps.2.2.1.trans kept)
   rw [same]
-  exact (next trRead trValue readOk kept valueOk same).weaken
-    (fun all => ⟨claim rd.2.1 values.2.1, all⟩) (fun _ _ h => h)
+  -- `next` types both transcripts by the admitted dimensions and the scripts type them by
+  -- their configurations. Retyping them here keeps the final match reducible.
+  let trRead' : OracleTranscript (Memory.Read.configuredProtocolSpec plan a.logKRam a.logT) :=
+    trRead
+  let trValue' : OracleTranscript (Memory.Value.valueEvaluationProtocolSpec a.logT
+    (Memory.Read.writerCount plan)) := trValue
+  dsimp only [AtMemory] at next
+  show Checked ((afterMemory s absent access y (claim rd.2.1 values.2.1)).run tail.spec _) d
+    (∃ claims : MemoryClaims (geometry := g) s.native v sources,
+      CycleSlice.AllLate (y.ports s.records claims) (placedRows p.frame (p.bit d)))
+    (fun _ _ => True) cost
+  with_reducible
+    exact (next trRead' trValue' readOk kept valueOk same).weaken
+      (fun all => ⟨claim rd.2.1 values.2.1, all⟩) (fun _ _ h => h)
 
 section Prices
 
@@ -419,10 +430,6 @@ open private checked_step cycle_coverage from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
--- TODO(budget): the `congrArg` price rewrite takes about 10 s (`Native.registered`
--- unfolds); `rw [split]` and `split ▸` fail with motive errors, and stating
--- `memory_checked` first does not remove the cost.
-set_option maxHeartbeats 1200000 in
 /-- Alternative to the ordinary staged tree when the original cycle indicators
 fail. The choice depends only on the committed datum. The same single cycle
 price includes the link, rounds and crossing vector. The bytecode tree starts
@@ -460,9 +467,11 @@ theorem bad_cycle_staged (plan : Native o p) (stmt : plan.host.Statement)
     (price rows) (price (cycleRows (checkedCycleEvents plan.cycleProjection) ++ rows))
     prices.2.2.2 (plan.bad_cycle_run stmt d bad) ?_
   intro tr r ok
-  have kept : r.2.2 = d := cycle_data plan.source stmt d tr
-  have continuation := next tr ok kept (cycle_coverage plan.source stmt d tr ok rfl)
-    (plan.host.crossingPrefix_ram r.2.1.after)
+  have kept : r.2.2 = d := by with_reducible exact cycle_data plan.source stmt d tr
+  have none : plan.host.registered.integer = none := rfl
+  have cov := cycle_coverage plan.source stmt d tr ok none
+  have prefixRam := plan.host.crossingPrefix_ram r.2.1.after
+  have continuation := by with_reducible exact next tr ok kept cov prefixRam
   have split : price (s := suffix.spec) rows =
       errors (price (s := Memory.Read.configuredProtocolSpec
         (readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rows)
