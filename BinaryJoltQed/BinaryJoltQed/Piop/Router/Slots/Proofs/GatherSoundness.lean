@@ -123,6 +123,37 @@ theorem Checked.bind {s : Choreo .oracle (.base O) M Unit Unit A p}
     rw [Choreo.eval_bind] at h
     exact fun chk hc => h.1 chk (List.mem_append_left _ hc)
 
+/-- **Compose certificates, needing the rest only after an accepting run.** The first script
+`s` is sound from `state` to `mid`. Suppose that after each transcript `tr` on which every check
+of `s` passes, the rest `k` is sound from `mid` at the output and data that `s` returns on `tr`.
+Then `s` followed by `k` is sound from `state` to `post`, at the combined error.
+
+Why the premise asks less than `Checked.bind`: a run that fails a check of `s` is rejected,
+whatever the rest does. And the rest only ever starts at what `s` returns, so a script that
+keeps its data needs the rest's certificate at that data alone. -/
+theorem Checked.bind_of_accepts {s : Choreo .oracle (.base O) M Unit Unit A p}
+    {k : A → Choreo .oracle (.base M) N Unit Unit B q} {d : O.Data} {state : Prop}
+    {mid : A → M.Data → Prop} {post : B → N.Data → Prop} {err : Errors p} {cost : Errors q}
+    (hs : Checked s d state mid err)
+    (hk : ∀ tr, (∀ chk ∈ (s.eval d tr).1, chk.holds = true) →
+      Checked (k (s.eval d tr).2.1) (s.eval d tr).2.2
+        (mid (s.eval d tr).2.1 (s.eval d tr).2.2) post cost) :
+    Checked (s.bind k) d state post
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) := by
+  classical
+  unfold Checked
+  rw [Choreo.uniformDraw_append]
+  obtain ⟨tree⟩ := hs
+  refine ⟨graft (Choreo.uniformDraw q) cost tree _ (fun tr => ?_)⟩
+  by_cases ok : ∀ chk ∈ (s.eval d tr).1, chk.holds = true
+  · refine (Classical.choice (hk tr ok)).weaken (fun hn h => hn ⟨ok, h⟩) ?_
+    intro tail h
+    rw [Choreo.eval_bind] at h
+    exact ⟨fun chk hc => h.1 chk (List.mem_append_right _ hc), h.2⟩
+  · refine rejected fun tail h => ok ?_
+    rw [Choreo.eval_bind] at h
+    exact fun chk hc => h.1 chk (List.mem_append_left _ hc)
+
 /-- An impossible output needs no challenge error. -/
 theorem Checked.impossible {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
     {state : Prop} {post : A → M.Data → Prop} {err : Errors p}

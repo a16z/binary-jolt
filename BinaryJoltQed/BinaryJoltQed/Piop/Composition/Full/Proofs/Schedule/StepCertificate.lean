@@ -36,7 +36,6 @@ namespace BinaryJoltQed.Piop.Router.Slots.Checked
 
 open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor FreeM
-open private graft rejected from BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 
 /-- **Composing certificates through a step that keeps the data, before any rest.** This is
 `Checked.bind_of_keeps` with a rest that may end with other oracles than it starts with. The
@@ -52,24 +51,10 @@ theorem bind_of_keeps_rest {O N : OracleBundle} {A B : Type} {p q : OracleProtoc
     (hs : Checked s data state mid err) (hKeeps : ∀ tr, (s.eval data tr).2.2 = data)
     (hk : ∀ a, Checked (k a) data (mid a data) post cost) :
     Checked (s.bind k) data state post
-      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) := by
-  classical
-  have hAt : ∀ a (other : O.Data), other = data →
-      Checked (k a) other (mid a other) post cost := by
-    rintro a _ rfl
-    exact hk a
-  unfold Checked
-  rw [Choreo.uniformDraw_append]
-  obtain ⟨tree⟩ := hs
-  refine ⟨graft (Choreo.uniformDraw q) cost tree _ fun tr => ?_⟩
-  by_cases ok : ∀ chk ∈ (s.eval data tr).1, chk.holds = true
-  · refine (Classical.choice (hAt _ _ (hKeeps tr))).weaken (fun hn h => hn ⟨ok, h⟩) ?_
-    intro tail h
-    rw [Choreo.eval_bind] at h
-    exact ⟨fun chk hc => h.1 chk (List.mem_append_right _ hc), h.2⟩
-  · refine rejected fun tail h => ok ?_
-    rw [Choreo.eval_bind] at h
-    exact fun chk hc => h.1 chk (List.mem_append_left _ hc)
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) :=
+  Checked.bind_of_accepts hs fun tr _ => by
+    rw [hKeeps tr]
+    exact hk _
 
 end BinaryJoltQed.Piop.Router.Slots.Checked
 
@@ -152,7 +137,7 @@ end Step.CheckedAt
 
 /-- The combined error of a protocol and a fixed rest, as `Checked.bind` writes it. -/
 private theorem ledgerError_append_rest {e₁ e₂ : List Ledger.Full.Event}
-    {p : OracleProtocolSpec} (q : OracleProtocolSpec) (exact : PricedExactly e₁ p) :
+    {p : OracleProtocolSpec} (q : OracleProtocolSpec) (exact : ExactlyPricedBy e₁ p) :
     combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) (ledgerError e₁ p)
         (fun _ => ledgerError e₂ q) =
       ledgerError (e₁ ++ e₂) (FreeM.append p fun _ => q) :=
@@ -172,7 +157,7 @@ Why each premise is there:
 * `keeps`: the rest is then needed only at the same data.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
 theorem checkedAt_step (c : AddonCall R J B σ) (events : List Ledger.Full.Event) (r : R)
-    (j : J) (d : B.Data) {pre post : σ → Prop} (exact : PricedExactly events c.spec)
+    (j : J) (d : B.Data) {pre post : σ → Prop} (exact : ExactlyPricedBy events c.spec)
     (keeps : c.KeepsData)
     (cert : ∀ x, c.SegmentChecked events r j x d (pre x) fun out _ => post (c.merge x out)) :
     c.step.CheckedAt events (r, j) d pre post := by
@@ -200,7 +185,7 @@ value. The two other premises are those of `AddonCall.checkedAt_step`: the rows 
 exchange exactly, and the exchange keeps the committed data. -/
 theorem checkedAt_callAt (c : SlotContents H) (s : Shape) (a : SlotAccess H c s σ)
     (p : ExchangePosition) (r : H.Route s) (i : H.Instance s) (d : (H.Bundle s).Data)
-    {pre post : σ → Prop} (exact : PricedExactly (c.events s p) (c.callAt s a p).spec)
+    {pre post : σ → Prop} (exact : ExactlyPricedBy (c.events s p) (c.callAt s a p).spec)
     (keeps : (c.callAt s a p).KeepsData)
     (cert : ∀ x, c.SlotChecked s a p r i x d (pre x)
       fun out _ => post ((c.callAt s a p).merge x out)) :
