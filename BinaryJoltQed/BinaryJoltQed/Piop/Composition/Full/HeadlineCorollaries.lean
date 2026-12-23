@@ -1,96 +1,259 @@
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
-import BinaryJoltQed.Piop.Composition.Configured.Epoch1.Statements
+import BinaryJoltQed.Piop.Composition.Configured.Epoch1.Proofs.Statements
+import BinaryJoltQed.Piop.Composition.Full.Interface.PathBound
 
 /-!
-# The full top statements give the epoch-1 top statements
+# At today's shapes the full top statements are the epoch-1 top statements
 
 The full statements of `Headline.lean` cover every add-on mask. The epoch-1 statements of
 `Configured/Epoch1/Statements.lean` cover masks 0 to 3 with a public program and no advice.
-This file states, as named propositions, that each full statement gives its epoch-1 statement.
-None is proved here. Each docstring lists what a proof needs.
+This file states, at each in-scope epoch-1 shape `core`, that the full statement at the full
+shape `todayFullShape mirrors core` is equivalent to the epoch-1 statement at `core`.
 
-## What the parts already give
+## Why equivalences
 
-* The verifier: at a plain shape, parts whose batches are today's run today's verifier after the
-  message (`remainingAt_of_today`).
-* The honest input: at a `shapeOf` shape, `HonestRun`, the ladder header and today's sheets give
-  `HonestProverInput` (`honestProverInput_of_honestRun`).
-* The relation and the ledger total are today's (`relation_and_total_shapeOf`).
-* The shapes: an in-scope epoch-1 shape with an admitted instance is the core of the supported,
-  header-admitted, plain full shape `todayFullShape mirrors core` (`todayFullShape_spec`). The
-  premises are the mirror laws at that header.
+The epoch-1 statements are already theorems. An implication into one of them holds without its
+hypothesis, so it says nothing about the full protocol. An equivalence does. It says the full
+statement holds at today's shapes, and that it holds there because it is today's statement.
 
-## What no module gives yet
+## What the equivalences need
 
-* The message. The full witness message is the sheets and an advice table. Today's message is
-  the sheets alone. A path of one protocol is not a path of the other. A proof needs the map
-  between their paths and challenge nodes.
+* The path map. The full message is the sheets and an advice table. Today's message is the
+  sheets alone. At a shape with no advice the table carries nothing, so the paths correspond.
 * The node errors. The full protocol reads each error from the full ledger by position
-  (`ledgerError`). Today's reads it from the compressed ledger (`PathBudget.atNode`). Only their
-  totals are known to agree (`total_of_plain`).
-* The shapes without an admitted instance. No full shape is known to project to them, but the
-  epoch-1 statements still range over them.
-* The sheets. The epoch-1 witness is any sheets with an honest encoding. The full prover computes
-  its sheets with the field `sheets`. Completeness transfers only if every honest encoding gives
-  the same run of the verifier, or if the epoch-1 witness is the parts' sheets.
+  (`ledgerError`). Today's reads it from the compressed ledger, which drops the family
+  coefficient rows of cycle reduction (`compressedNodes`).
+* The verifier. The parts' batches must be today's script (`remainingAt_of_today`).
+* The honest input. Each side's honest input must give the other's
+  (`honestProverInput_of_honestRun`), and the parts' sheets must be today's (`SheetsAreTodays`).
 
-## How to read these propositions
+## The path bound holds without a node map
 
-The epoch-1 statements are already theorems (`Configured/Epoch1/Proofs/Statements.lean`). So
-`CompleteGivesEpoch1` and `PathErrorLeGivesEpoch1` hold trivially, from those theorems alone.
-They are kept as named propositions only to record the intended route. A proof that uses the
-full statement needs the three maps above, at each shape `todayFullShape mirrors core`.
+Each side reads its errors from a ledger by position. The epoch-1 protocol draws the
+cycle-reduction challenges and every family coefficient as one joint challenge
+(`compressedNodes`). Its compressed ledger prices that challenge at the native row and drops the
+one family row per family group. The full ledger keeps those rows, after the native row
+(`Ledger.Full.FullShape.familyEvents`). Rust draws the native challenges, then one scalar per
+family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:194`, `draw_family`;
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:156`,
+`FamilyMember::bind`). Both totals keep the family rows, and they are equal
+(`TodayShape.total_eq`).
+
+So the two error functions differ at a shape with a family group. A wire that draws today's
+joint challenge reads every later row one family row late against the full ledger. A wire that
+draws as Rust does charges the family rows on every path, which today's path sums do not. No
+node map makes the path sums equal there, so this file does not ask for one.
+
+The path bound needs none. A path sum of a protocol priced by its ledger is a prefix sum of the
+ledger, so it is at most the total (`sum_ledgerError_le`). The epoch-1 bound is a theorem. So
+`PathErrorLeIsEpoch1` holds as stated, for any parts whose ledger prices their wire
+(`pathErrorLeIsEpoch1_of_pricedBy`). It says nothing about which row prices which draw. That
+question belongs to knowledge soundness, where the error of each node enters
+(`RbrKnowledgeSoundIsEpoch1`).
 
 ## Main definitions
 
-* `FullProtocolParts.CompleteGivesEpoch1`, `RbrKnowledgeSoundGivesEpoch1`,
-  `PathErrorLeGivesEpoch1`: each full statement gives its epoch-1 statement.
+* `FullProtocolParts.CompleteAt`, `RbrKnowledgeSoundAt`, `PathErrorLeAt`: the full statements at
+  one shape.
+* `epoch1CompleteAt`, `epoch1PathErrorLeAt`: the epoch-1 statements at one shape.
+* `TodayShape`: an in-scope epoch-1 shape with an instance, at which Rust selects the full header.
+* `FullProtocolParts.CompleteIsEpoch1`, `RbrKnowledgeSoundIsEpoch1`, `PathErrorLeIsEpoch1`: at
+  each such shape the full statement is the epoch-1 statement.
+
+## Main results
+
+* `FullProtocolParts.completeAt_of_fullComplete` and its two companions: the full statements
+  give the statements at one shape.
+* `FullProtocolParts.pathErrorLeAt_of_pricedBy`: parts whose ledger prices their wire meet the
+  full path bound.
+* `FullProtocolParts.pathErrorLeIsEpoch1_of_pricedBy`: such parts satisfy `PathErrorLeIsEpoch1`.
 -/
 
 noncomputable section
 
 namespace BinaryJoltQed.Piop.Composition.Full
 
+open Interactive Interaction PFunctor.FreeM
+open Spec.Full.Epoch1 (Shape fullPlacement jointPlanOf)
+
+namespace FullProtocolParts
+
+variable (P : FullProtocolParts)
+
+/-- **Full completeness at one shape.** The honest full prover convinces the verifier with
+probability one, on every honest input, for every challenge oracle. This is the body of
+`FullComplete` at the shape `s`.
+`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+def CompleteAt (s : Shape) : Prop :=
+  ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
+    (P.reduction s).completeness oracle
+      {input | HonestRun (Program.committedSupplement fullTyping)
+        (semanticInstance input.1.1 input.1.2) input.2} Set.univ 0
+
+/-- **Full knowledge soundness at one shape.** The body of `FullRbrKnowledgeSound` at the shape
+`s`, with the error `P.nodeError s` at each challenge.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+def RbrKnowledgeSoundAt (s : Shape) : Prop :=
+  (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
+    (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
+
+/-- **The full path bound at one shape.** On every path the full challenge errors sum to at most
+the full ledger total. This is the body of `FullPathErrorLe` at the shape `s`.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def PathErrorLeAt (s : Shape) : Prop :=
+  ∀ path : Path (P.spec s),
+    ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.nodeError s node ≤ P.total s
+
+variable {P}
+
+/-- Full completeness gives completeness at each supported shape whose header Rust selects. -/
+theorem completeAt_of_fullComplete {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
+    {support : SupportFlags} (full : FullComplete P mirrors support) {s : Shape}
+    (supported : SupportedShape support s) (header : s.HeaderAdmitted mirrors) :
+    P.CompleteAt s :=
+  full s supported header
+
+/-- Full knowledge soundness gives knowledge soundness at each supported shape. -/
+theorem rbrKnowledgeSoundAt_of_full {support : SupportFlags}
+    (full : FullRbrKnowledgeSound P support) {s : Shape} (supported : SupportedShape support s) :
+    P.RbrKnowledgeSoundAt s :=
+  full s supported
+
+/-- The full path bound gives the path bound at each supported shape. -/
+theorem pathErrorLeAt_of_full {support : SupportFlags} (full : FullPathErrorLe P support)
+    {s : Shape} (supported : SupportedShape support s) : P.PathErrorLeAt s :=
+  full s supported
+
+end FullProtocolParts
+
+/-- **Epoch-1 completeness at one shape.** The body of `Configured.Epoch1.BinaryJoltComplete` at
+the shape `core`.
+`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`) -/
+def epoch1CompleteAt (core : Spec.Epoch1.Shape) : Prop :=
+  ∀ oracle : StatefulOracle unifSpec
+      (challengeSpec oracleRoles (Composition.Epoch1.binaryJoltProtocolSpec core)),
+    (Composition.Epoch1.binaryJoltReduction core).completeness oracle
+      {input | Nonempty (Composition.Epoch1.HonestProverInput input.1.1 input.2)} Set.univ 0
+
+/-- **The epoch-1 path bound at one shape.** The body of `Configured.Epoch1.BinaryJoltPathErrorLe`
+at the shape `core`.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def epoch1PathErrorLeAt (core : Spec.Epoch1.Shape) : Prop :=
+  ∀ path : Path (Composition.Epoch1.binaryJoltProtocolSpec core),
+    ∑ node ∈ challengeNodesOn oracleRoles (Composition.Epoch1.binaryJoltProtocolSpec core) path,
+      Composition.Epoch1.binaryJoltNodeError core node ≤ Composition.Epoch1.binaryJoltError core
+
+/-- **An in-scope epoch-1 shape at which Rust selects the full header.** The configuration is in
+scope, the shape has an admitted instance, and the mirrors select the full placement and accept
+the plan.
+
+These are the premises of `todayFullShape_spec`. With them the full shape
+`todayFullShape mirrors core` is supported, header-admitted, plain, and has core `core`.
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+structure TodayShape (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (core : Spec.Epoch1.Shape) : Prop where
+  /-- The configuration is RV64I, RV64IM or one of their Zicclsm variants. -/
+  scope : core.configuration.InScope = true
+  /-- The shape has an admitted instance. -/
+  admitted : Nonempty (Spec.Epoch1.Instance core)
+  /-- The placement mirror selects the full placement of `core`. -/
+  placementChosen : mirrors.choosePlacement core.configuration core.logT core.logKRam.toNat
+    core.logKBytecode core.records.reserved = some (fullPlacement core)
+  /-- The planner accepts the capacity header at that placement. -/
+  present : (jointPlanOf mirrors core.configuration core.logT core.records.reserved
+    (fullPlacement core)).isSome = true
+
+namespace TodayShape
+
+variable {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
+
+/-- The full shape of a `TodayShape` has core `core`. -/
+theorem core_eq (today : TodayShape mirrors core) : (todayFullShape mirrors core).core = core :=
+  let ⟨i⟩ := today.admitted
+  (todayFullShape_spec today.scope i today.placementChosen today.present).2.2.2
+
+/-- The full shape of a `TodayShape` is plain. -/
+theorem plain (today : TodayShape mirrors core) : Schedule.PlainShape (todayFullShape mirrors core) :=
+  let ⟨i⟩ := today.admitted
+  (todayFullShape_spec today.scope i today.placementChosen today.present).2.2.1
+
+/-- **The full total at a `TodayShape` is today's total**, for any parts. -/
+theorem total_eq (today : TodayShape mirrors core) (P : FullProtocolParts) :
+    P.total (todayFullShape mirrors core) = Composition.Epoch1.binaryJoltError core := by
+  have admitted : Nonempty (Spec.Epoch1.Instance (todayFullShape mirrors core).core) := by
+    rw [today.core_eq]
+    exact today.admitted
+  rw [P.total_of_plain today.plain admitted, today.core_eq]
+
+end TodayShape
+
 namespace FullProtocolParts
 
 variable (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-  (support : SupportFlags)
 
-/-- **Full completeness gives epoch-1 completeness.** If the honest full prover always convinces
-the full verifier, the epoch-1 prover always convinces the epoch-1 verifier, at every shape in
+/-- **At today's shapes full completeness is epoch-1 completeness.** At each `TodayShape` `core`,
+completeness of the parts at `todayFullShape mirrors core` holds exactly when epoch-1
+completeness holds at `core`.
+
+Unproved. The epoch-1 side is a theorem, so this says the parts are complete at today's shapes.
+The route needs the path map between the two messages and the verifier agreement
+(`remainingAt_of_today`). It needs the honest inputs in both directions: a full honest input
+gives an epoch-1 one (`honestProverInput_of_honestRun`) and back. The parts' sheets must be
+today's (`SheetsAreTodays`), and the honest route must be today's pointers.
+`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+def CompleteIsEpoch1 : Prop :=
+  ∀ core, TodayShape mirrors core →
+    (P.CompleteAt (todayFullShape mirrors core) ↔ epoch1CompleteAt core)
+
+/-- **At today's shapes full knowledge soundness is epoch-1 knowledge soundness.** At each
+`TodayShape` `core`, the parts are round-by-round knowledge sound at `todayFullShape mirrors core`
+exactly when the epoch-1 verifier is at `core`.
+
+Unproved. The relations agree (`relation_and_total_shapeOf`). The route also needs the path map,
+the verifier agreement (`remainingAt_of_today`) and the node errors to agree. The epoch-1 theorem
+assumes the published prime-count bound. So neither side is a theorem outright.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+def RbrKnowledgeSoundIsEpoch1 : Prop :=
+  ∀ core, TodayShape mirrors core →
+    (P.RbrKnowledgeSoundAt (todayFullShape mirrors core) ↔
+      Composition.Epoch1.BinaryJoltRbrKnowledgeSoundAt core)
+
+/-- **At today's shapes the full path bound is the epoch-1 path bound.** At each `TodayShape`
+`core`, the full path bound at `todayFullShape mirrors core` holds exactly when the epoch-1 path
+bound holds at `core`.
+
+It holds for every parts whose ledger prices their wire (`pathErrorLeIsEpoch1_of_pricedBy`).
+Both sides are then true, though their node errors differ at a shape with a family group.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def PathErrorLeIsEpoch1 : Prop :=
+  ∀ core, TodayShape mirrors core →
+    (P.PathErrorLeAt (todayFullShape mirrors core) ↔ epoch1PathErrorLeAt core)
+
+variable {P mirrors}
+
+/-- **Parts whose ledger prices their wire meet the full path bound**, at every shape.
+
+Why `PricedBy`: a priced draw without a ledger node has error `⊤`. With a node for each, a path
+sum is a prefix sum of the ledger (`sum_ledgerError_le`).
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem pathErrorLeAt_of_pricedBy {s : Shape}
+    (priced : PricedBy (P.ledger s).schedule (P.wire s)) : P.PathErrorLeAt s := by
+  rintro ⟨⟨⟩, path⟩
+  rw [nodeError, sum_withMessageError]
+  exact sum_ledgerError_le priced path
+
+/-- **Parts whose ledger prices their wire satisfy `PathErrorLeIsEpoch1`.** At each
+`TodayShape` both sides hold. The full side holds by `pathErrorLeAt_of_pricedBy`. The epoch-1
+side is the theorem `Configured.Epoch1.binaryJolt_pathError_le`, since the configuration is in
 scope.
 
-Unproved through the full statement. It holds trivially from `binaryJolt_complete`, so its
-content is the route. A proof through `FullComplete` needs the parts' batches to be today's script (`remainingAt_of_today`), the
-parts' sheets to be today's (`SheetsAreTodays`), and the honest routes to be today's pointers.
-It also needs the map between the two messages, since the full message adds an advice table.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
-def CompleteGivesEpoch1 : Prop :=
-  FullComplete P mirrors support → Configured.Epoch1.BinaryJoltComplete
-
-/-- **Full knowledge soundness gives epoch-1 knowledge soundness.** If the full verifier is
-round-by-round knowledge sound for `FullRelation`, the epoch-1 verifier is for `HaltingSailRun`,
-at every shape in scope.
-
-Unproved. The relations agree (`relation_and_total_shapeOf`). A proof also needs the verifiers to
-agree under the two maps (`remainingAt_of_today`), the map between the two messages, and the
-node errors to agree. The prime-count bound stays a premise of the theorem, outside both
-propositions.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
-def RbrKnowledgeSoundGivesEpoch1 : Prop :=
-  FullRbrKnowledgeSound P support → Configured.Epoch1.BinaryJoltRbrKnowledgeSound
-
-/-- **The full path bound gives the epoch-1 path bound.** If on every full path the errors sum to
-at most the full total, then on every epoch-1 path they sum to at most the epoch-1 total.
-
-Unproved through the full statement. It holds trivially from `binaryJolt_pathError_le`. The
-totals agree (`total_of_plain`). A proof through `FullPathErrorLe` also needs the map from epoch-1 paths to
-full paths, and the agreement of the full ledger error with `binaryJoltNodeError` on the nodes
-of a path.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-def PathErrorLeGivesEpoch1 : Prop :=
-  FullPathErrorLe P support → Configured.Epoch1.BinaryJoltPathErrorLe
+Why `priced` at every shape: it is the proof obligation that `FullProtocolParts` names for the
+ledger. -/
+theorem pathErrorLeIsEpoch1_of_pricedBy
+    (priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s)) : P.PathErrorLeIsEpoch1 mirrors :=
+  fun core today => iff_of_true (pathErrorLeAt_of_pricedBy (priced _))
+    (Configured.Epoch1.binaryJolt_pathError_le core today.scope)
 
 end FullProtocolParts
 

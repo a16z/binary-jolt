@@ -137,6 +137,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/PointerChunks.lean`](BinaryJoltQed/Spec/Full/Epoch1/PointerChunks.lean) | The pointer chunk check of the joint plan | hand-written |
 | [`Spec/Full/Epoch1/ProgramIndex.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProgramIndex.lean) | The program index of an epoch-1 statement | hand-written |
 | [`Spec/Full/Epoch1/ProjectedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProjectedPlacement.lean) | The projection of the full placement gives back today's placement | hand-written |
+| [`Spec/Full/Epoch1/ProjectedSelection.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProjectedSelection.lean) | The projection of the full placement, from the placement search alone | hand-written |
 | [`Spec/Full/Epoch1/Relation.lean`](BinaryJoltQed/Spec/Full/Epoch1/Relation.lean) | The halting relation of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Release.lean`](BinaryJoltQed/Spec/Full/Epoch1/Release.lean) | Release admission of an epoch-1 registration | hand-written |
 | [`Spec/Full/Epoch1/SearchedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/SearchedPlacement.lean) | What today's placement search returns | hand-written |
@@ -663,7 +664,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
 | [`Piop/Composition/Full/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Headline.lean) | The top statements of the full configuration | hand-written |
-| [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | The full top statements give the epoch-1 top statements | hand-written |
+| [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | At today's shapes the full top statements are the epoch-1 top statements | hand-written |
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/CycleRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/CycleRows.lean) | The add-on rows inside the cycle stage | hand-written |
@@ -694,6 +695,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
+| [`Piop/Composition/Full/Interface/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PathBound.lean) | A protocol priced by a ledger meets the ledger total on every path | hand-written |
 | [`Piop/Composition/Full/Interface/PricedExchange.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PricedExchange.lean) | Exact pricing of a fixed exchange | hand-written |
 | [`Piop/Composition/Full/Interface/PricedRunView.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PricedRunView.lean) | The run-view host is sound at the host's error | hand-written |
 | [`Piop/Composition/Full/Interface/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Pricing.lean) | Pricing the challenges of a protocol by a ledger | hand-written |

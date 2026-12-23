@@ -674,6 +674,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.HonestRun
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
 import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
+import BinaryJoltQed.Piop.Composition.Full.Interface.PathBound
 import BinaryJoltQed.Piop.Composition.Full.Interface.PricedExchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.PricedRunView
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
@@ -2208,6 +2209,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
 import BinaryJoltQed.Spec.Full.Epoch1.PointerChunks
 import BinaryJoltQed.Spec.Full.Epoch1.ProgramIndex
 import BinaryJoltQed.Spec.Full.Epoch1.ProjectedPlacement
+import BinaryJoltQed.Spec.Full.Epoch1.ProjectedSelection
 import BinaryJoltQed.Spec.Full.Epoch1.Relation
 import BinaryJoltQed.Spec.Full.Epoch1.Release
 import BinaryJoltQed.Spec.Full.Epoch1.SearchedPlacement
