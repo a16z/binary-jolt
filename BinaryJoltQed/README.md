@@ -159,3 +159,5 @@ events its `scope` job can skip both, for example for a change to Markdown only.
   [executable verifier](docs/executable-layer.md) is a separate Lean verifier that reads
   proof bytes, with no theorem linking it to the interactive model.
 * [Non-interactive audit](docs/noninteractive-audit.md): what a Fiat–Shamir proof needs.
+* [Source policy](docs/source-policy.md): the rules every Lean file follows, such as no
+  raised heartbeat budget and no disabled linter, and the checks that enforce them.
