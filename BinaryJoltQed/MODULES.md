@@ -271,6 +271,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Committed.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Committed.lean) | The two-family port exit over the run's committed tables | hand-written |
+| [`Piop/Binary/Proofs/PortExit/CommittedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/CommittedExit.lean) | The whole ported exit over the run's committed tables | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Continuation.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Continuation.lean) | The port reduction built from the memory segment's output | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Families.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Families.lean) | The ported exit with one Keccak family and one Xbigint family | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Increments.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Increments.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |

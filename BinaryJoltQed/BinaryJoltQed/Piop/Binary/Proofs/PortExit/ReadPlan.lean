@@ -1,29 +1,33 @@
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.ReadPlan
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 
 /-!
 # The two-family port exit with plans built from read plans
 
 Rust builds each family's endpoint plan from one read plan (`ReadPlan::new`). Lean mirrors that
-construction as `PortedPlan.ofReadPlan`. This file states the two-family port exit for plans of
-that form. It discharges the plan laws that the construction proves.
+construction as `PortedPlan.ofReadPlan`. The router fixes each family's link terms: a Keccak
+partition's are its lowering's active pairs under their flags (`flagLinkTerms`), an Xbigint
+class's are its used registers under the live tile (`classLinkTerms`). This file states the
+two-family port exit for plans and link members of that form. It proves the reader laws of both
+families from facts about the public plan.
 
 ## Main statements
 
 * `keccakRoutes_words_pos`, `bigintRoutes_words_pos`: a routed port has words.
+* `keccakKey_lowersWrites`: a Keccak partition with both flavours called writes.
 * `PortInventory.portChecked_of_read_plans`: the exit of `portChecked_of_keccak_bigint`,
   with the Keccak plan built from flag selectors and the Xbigint plan from the live tile.
 
-## What the read plan discharges
+## What the read plans and the router discharge
 
-* `keccakHeads`, `bigintHeads`: `ofReadPlan_directHeadsLaneFree`.
-* `keccakTiles`: a flag selector has no tile, so the law is vacuous.
-* `bigintTiles`: the tile is the live selector by construction.
-* `keccakAddressLists`, `bigintAddressLists`: `ofReadPlan_listsLinkAddress`.
-* `bigintLinkable`: `ofReadPlan_linkable`.
-* `keccakRouted`, `bigintRouted`: the catalogue's written ports have words.
+* `keccakReaders`: `LinkedKeccak.onRouter_readerLaws`, given that the partition writes
+  (`keccakKey_lowersWrites`).
+* `bigintReaders`: `LinkedBigint.onRouter_readerLaws`. An Xbigint class always writes.
 
-The list reads (`keccakLists`, `bigintLists`) and the alias laws stay premises.
+The padding blocks (`keccakPadded`, `bigintPadded`), the digit widths (`keccakPositive`,
+`bigintPositive`), the alias laws and the two families' straddle flags stay premises. So do two
+inputs that only the whole batch's router links carry: the class-link flag `bigintLinked` and
+the Xbigint register count `bigintRegisters`.
 -/
 
 noncomputable section
@@ -49,7 +53,8 @@ open Reduce.Ports.Ported (PortedFamily PortedGeometry keccakDescriptor bigintDes
   PortedLayouts PortedPlan PortedDegrees PointerOf AliasesShareLinearParts keccakWords
   keccakRoutes keccakSelector keccakIncrement bigintWords bigintRoutes bigintSelector
   bigintIncrement KeccakFlagsExclusive cornerPortTable cornerTableOf cornerCapacityOf
-  FamilyReadPlan FamilySelector EndpointKey LinkSelector sentFlags)
+  FamilyReadPlan FamilySelector EndpointKey LinkSelector sentFlags LinkedKeccak LinkedBigint
+  flagLinkTerms)
 open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord)
 open BinaryJoltQed.Piop.Keccak.Link (CornerRecords)
 open BinaryJoltQed.Piop.Ledger.Full (KeccakShape)
@@ -72,6 +77,16 @@ theorem bigintRoutes_words_pos (flavour : Fin 10) :
   revert flavour
   decide
 
+/-- **A Keccak partition whose key calls both flavours writes.** Some called flavour has a
+written port with words, so the plan lists the value endpoint. It holds by computation.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
+theorem keccakKey_lowersWrites (sponge : Bool) :
+    Reduce.Ports.Ported.lowersWrites (keccakWords sponge keccakKeyCalls)
+      (keccakRoutes sponge keccakKeyCalls) = true := by
+  revert sponge
+  decide
+
 namespace PortInventory
 
 variable {O : OracleBundle} {S A : Type}
@@ -85,27 +100,37 @@ variable {O : OracleBundle} {S A : Type}
 
 /-- **The two-family port exit with plans built from read plans.** It is
 `portChecked_of_keccak_bigint`, where each family's endpoint plan and `LinkAddr` address plans
-come from one read plan, as in Rust.
+come from one read plan, and the link terms are the ones the router fixes, as in Rust.
 
 How to read it. The Keccak plan is `PortedPlan.ofReadPlan` with flag selectors, since a Keccak
 partition commits its flags. The Xbigint plan takes the live tile `bigintSelector live`, since a
-class commits no flags. Each `LinkAddr` member keeps its router's parts and takes the read
-plan's address plans (`LinkAddressReads.withReadPlan`).
+class commits no flags. The Keccak `LinkAddr` member keeps its router's parts and takes the
+flag-link terms over the lowering's active pairs. The Xbigint `LinkAddr` and `LinkWeights` members
+take the class-link terms over the first `bigintRegisters` ports, the router's link point and the
+live tile (`LinkAddressReads.forBigintClass`, `ClassLinkReads.forBigintClass`). When
+`bigintRegisters` is at most the class's port count, these members follow the router's class link
+(`LinkedBigint.onRouter_followsLink`).
 
 Why each new premise is there:
 * `keccakReads`, `bigintReads` to `bigintAliasClass`: the read plans and the plans' constant
   reads and alias classes, which Rust computes from the batch.
-* `keccakRouter`, `keccakTerms`, `bigintRouter`, `bigintTerms`: each `LinkAddr` member's router
-  parts and terms.
+* `keccakRouter`, `bigintRouter`: each `LinkAddr` member's router parts: link point,
+  coefficients, bit point, columns, readers and target.
+* `bigintRegisters`, `bigintWeight`: the class's used register count and its sent weight $w_c$.
+  Both come from the batch's router links.
+* `keccakPadded`, `bigintPadded`: each port with digits has padding blocks, so the plan lists
+  its padding read.
+* `keccakPositive`, `bigintPositive`: every base digit has positive width, as in Rust's pointer
+  layouts.
+* `keccakAliases`, `bigintAliases`: keys in one group share their linear part.
 * `keccakUnstraddled`, `bigintUnstraddled`: neither family is a straddle family.
-* `keccakTermFlags`, `bigintTermFlags`: a flag selector of a link term names a sent flag. For
-  the Xbigint class no flag is sent, so its terms read the live tile.
 * `bigintLinked`: the batch has a class link, since the class has one.
 
 The other premises read as in `portChecked_of_keccak_bigint`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
 theorem portChecked_of_read_plans (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : O.Data → BitTable admitted)
@@ -120,7 +145,6 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
     (flavour : Fin 10) (bigintCapacity live : ℕ)
     (bigintRecords : O.Data → List (BigintPortRecord flavour))
     (bigintEndpoints : S → List Endpoint)
-    (bigintWeights : ClassLinkReads O S (bigintRecordBits bigintCapacity))
     (crossing : ∀ id ∈ ids, id ≠ .keccak sponge → id ≠ .bigint flavour →
       ∃ family, contracts id = crossingContract _ family (placedView frame bits) input)
     (portedPoints : PortedPoints)
@@ -130,7 +154,6 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
     (keccakReads : FamilyReadPlan (keccakPortCount sponge))
     (keccakConstant : EndpointKey → Bool) (keccakAliasClass : EndpointKey → Option ℕ)
     (keccakRouter : LinkAddressReads O S (keccakRecordBits keccakCapacity))
-    (keccakTerms : List (Fin (keccakPortCount sponge) × LinkSelector))
     (keccakPointBits : ℕ) (keccakMemberClaims : Reduce.Ports.Ported.PortedClaims S)
     (keccakDegrees : PortedDegrees (keccakLaneBits sponge keccakKeyCalls)
       (keccakRecordBits keccakCapacity))
@@ -143,10 +166,8 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
           (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
         keccakPointBits (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
-    (keccakLists : (PortedPlan.ofReadPlan keccakReads keccakLayouts
-        (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls) keccakConstant
-        keccakAliasClass (.flags : FamilySelector (keccakRecordBits keccakCapacity) 2)).ListsReads
-      keccakLayouts (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls))
+    (keccakPadded : ∀ π, 0 < (keccakLayouts.baseWidths π).length → keccakReads.padded π = true)
+    (keccakPositive : ∀ π, ∀ w ∈ keccakLayouts.baseWidths π, 0 < w)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -158,16 +179,13 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
         (keccakIncrement sponge claims.router.point (keccakRecords data)) (keccakIndicator data)
         draws))
     (keccakUnstraddled : keccakReads.straddle = false)
-    (keccakTermFlags : ∀ term ∈ keccakTerms, ∀ f, term.2 = .flag f →
-      f ∈ sentFlags (FamilySelector.flags (recordBits := keccakRecordBits keccakCapacity)).source
-        (keccakWords sponge keccakKeyCalls))
     (bigintLayouts : PortedLayouts (bigintPortCount flavour))
     (bigintIndicator :
       O.Data → PointerOf → ℕ → Vertex (bigintRecordBits bigintCapacity) → ℕ → F128)
     (bigintReads : FamilyReadPlan (bigintPortCount flavour))
     (bigintConstant : EndpointKey → Bool) (bigintAliasClass : EndpointKey → Option ℕ)
     (bigintRouter : LinkAddressReads O S (bigintRecordBits bigintCapacity))
-    (bigintTerms : List (Fin (bigintPortCount flavour) × LinkSelector))
+    (bigintRegisters : ℕ) (bigintWeight : S → F128)
     (bigintPointBits : ℕ) (bigintMemberClaims : Reduce.Ports.Ported.PortedClaims S)
     (bigintDegrees : PortedDegrees (bigintLaneBits flavour) (bigintRecordBits bigintCapacity))
     (bigintLaws : (bigintDescriptor flavour bigintCapacity live bigintRecords claims.router.point
@@ -178,10 +196,8 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
           (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector live)))
         bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
-    (bigintLists : (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-        (bigintRoutes flavour) bigintConstant bigintAliasClass
-        (.tiles (bigintSelector (recordBits := bigintRecordBits bigintCapacity) live))).ListsReads
-      bigintLayouts (bigintWords flavour) (bigintRoutes flavour))
+    (bigintPadded : ∀ π, 0 < (bigintLayouts.baseWidths π).length → bigintReads.padded π = true)
+    (bigintPositive : ∀ π, ∀ w ∈ bigintLayouts.baseWidths π, 0 < w)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -194,33 +210,22 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
         draws))
     (bigintUnstraddled : bigintReads.straddle = false)
     (bigintLinked : bigintReads.linked = true)
-    (bigintTermFlags : ∀ term ∈ bigintTerms, ∀ f, term.2 = .flag f →
-      f ∈ sentFlags (FamilySelector.tiles (bigintSelector (recordBits :=
-        bigintRecordBits bigintCapacity) live)).source (bigintWords flavour))
     (earlyPartitions : List (EarlyPartition O)) (recordClaims : List (HostedClaim O))
     (split : preceding = earlyClaims earlyPartitions ++ recordClaims)
     (recordLaws : ∀ c ∈ recordClaims, OwnTerminalLaw c)
     (keccakListed : PortId.keccak sponge ∈ ids) (bigintListed : PortId.bigint flavour ∈ ids)
-    (keccakNamed : contracts (.keccak sponge) = ((PortedFamily.ofDescriptor _ keccakLaws).withLinks
-      (keccakAddressLinks ((keccakRouter.withReadPlan keccakTerms keccakReads keccakLayouts
-        (keccakWords sponge keccakKeyCalls) keccakConstant).onLayouts
-        (laneBits := keccakLaneBits sponge keccakKeyCalls) keccakLayouts portedPoints
-        keccakIndicator (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls)
-        (fun data => keccakSelector (keccakRecords data))
-        (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
-          (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)))).contract)
-    (bigintNamed : contracts (.bigint flavour) = ((PortedFamily.ofDescriptor _ bigintLaws).withLinks
-      (bigintAddressLinks ((bigintRouter.withReadPlan bigintTerms bigintReads bigintLayouts
-        (bigintWords flavour) bigintConstant).onLayouts
-        (laneBits := bigintLaneBits flavour) bigintLayouts portedPoints bigintIndicator
-        (bigintWords flavour) (bigintRoutes flavour) (fun _ => bigintSelector live)
-        (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-          (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector live))))
-        (bigintLayouts.classLinkReads (laneBits := bigintLaneBits flavour) portedPoints
-          bigintIndicator (bigintWords flavour) (bigintRoutes flavour)
-          (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-            (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector live)))
-          bigintWeights.linkPoint bigintWeights.tile bigintWeights.weight))).contract)
+    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onLayouts keccakKeyCalls
+      keccakCapacity keccakRecords claims.router.point keccakEndpoints keccakLayouts portedPoints
+      keccakIndicator _ keccakPointBits _ keccakDegrees keccakLaws
+      (keccakRouter.withReadPlan (flagLinkTerms (keccakWords sponge keccakKeyCalls)) keccakReads
+        keccakLayouts (keccakWords sponge keccakKeyCalls) keccakConstant)).contract)
+    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onLayouts bigintCapacity live
+      bigintRecords claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator
+      _ bigintPointBits _ bigintDegrees bigintLaws
+      (LinkAddressReads.forBigintClass bigintCapacity live bigintLayouts bigintReads bigintConstant
+        bigintRouter bigintRegisters)
+      (ClassLinkReads.forBigintClass bigintCapacity live bigintLayouts portedPoints bigintIndicator
+        bigintReads bigintConstant bigintAliasClass bigintRouter bigintWeight)).contract)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (inventory.present id = true ↔ id = .bigint flavour ∨ id = .keccak sponge))
     (keccakCommitted : inventory.records (.keccak sponge) data =
@@ -252,24 +257,20 @@ theorem portChecked_of_read_plans (inventory : PortInventory O)
         (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
         preceding nativeTargets statement) data (inventory.IncrementsHold claims data) portPost
       (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) :=
-  portChecked_of_keccak_bigint inventory claims data statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
-    sponge keccakCapacity keccakRecords keccakEndpoints _ keccakLaws _ flavour bigintCapacity live
-    bigintRecords bigintEndpoints _ bigintLaws _ bigintWeights crossing portedPoints keccakLayouts
-    keccakIndicator _ keccakPointBits keccakMemberClaims keccakDegrees rfl keccakLists
-    keccakAliases
-    (PortedPlan.ofReadPlan_directHeadsLaneFree keccakReads keccakLayouts _ _ _ _ _)
-    (fun _ _ source => by simp [PortedPlan.ofReadPlan, FamilySelector.source] at source)
-    (keccakRoutes_words_pos sponge) bigintLayouts bigintIndicator _ bigintPointBits
-    bigintMemberClaims bigintDegrees rfl bigintLists bigintAliases
-    (PortedPlan.ofReadPlan_directHeadsLaneFree bigintReads bigintLayouts _ _ _ _ _)
-    (fun _ _ source => by simpa [PortedPlan.ofReadPlan, FamilySelector.source] using source)
-    (bigintRoutes_words_pos flavour)
-    (PortedPlan.ofReadPlan_listsLinkAddress keccakReads keccakLayouts _ _ _ _ _ keccakRouter
-      keccakTerms keccakUnstraddled keccakTermFlags)
-    (PortedPlan.ofReadPlan_listsLinkAddress bigintReads bigintLayouts _ _ _ _ _ bigintRouter
-      bigintTerms bigintUnstraddled bigintTermFlags)
-    (PortedPlan.ofReadPlan_linkable bigintReads bigintLayouts _ _ _ _ _ Nat.one_pos bigintLinked
-      bigintUnstraddled)
+  portChecked_of_keccak_bigint inventory claims data statement trace nativeConfig occupancy
+    points coefficients nativeTargets frame bits input sponge keccakCapacity keccakRecords
+    keccakEndpoints flavour bigintCapacity live bigintRecords bigintEndpoints crossing
+    portedPoints keccakLayouts keccakIndicator _ keccakPointBits keccakMemberClaims keccakDegrees
+    keccakLaws _
+    (LinkedKeccak.onRouter_readerLaws keccakKeyCalls keccakCapacity keccakRecords
+      claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator keccakReads
+      keccakConstant keccakAliasClass keccakPointBits _ keccakDegrees keccakRouter keccakLaws
+      (keccakKey_lowersWrites sponge) keccakPadded keccakPositive keccakAliases keccakUnstraddled)
+    bigintLayouts bigintIndicator _ bigintPointBits bigintMemberClaims bigintDegrees bigintLaws _ _
+    (LinkedBigint.onRouter_readerLaws bigintCapacity live bigintRecords claims.router.point
+      bigintEndpoints bigintLayouts portedPoints bigintIndicator bigintReads bigintConstant
+      bigintAliasClass bigintPointBits _ bigintDegrees bigintRouter bigintRegisters bigintWeight
+      bigintLaws bigintPadded bigintPositive bigintAliases bigintUnstraddled bigintLinked)
     earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
     bigintNamed occupied keccakCommitted bigintCommitted keccakRegistered bigintRegistered entries
     corner keccakTable keccakCapacityOf corners bigintCounts entriesValid bigintTable finish

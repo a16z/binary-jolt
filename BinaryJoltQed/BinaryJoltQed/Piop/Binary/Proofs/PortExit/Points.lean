@@ -8,7 +8,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 A layout geometry (`PortedGeometry.ofLayouts`) reads the points $a_{\rm ram}$, $r_4$, $r_5$
 and $b$ (`PortedPoints`). Rust takes $a_{\rm ram}$ and $r_4$ from the memory read output and
 $r_5$ from the memory value output. So the honest points depend on the memory output `a`.
-In `holds_checked_of_keccak_bigint` the families' contracts are fixed, so their points are too.
+A composed protocol needs one round shape, and a fixed family map would fix the points too.
+`holds_checked_of_reshaped_ports` instead rebuilds the contracts at each `a` on one round shape.
 
 This file proves that the points never change the round shape. Two contracts with the same
 challenge groups and member shapes (`PortFamilyContract.SameShape`) give the same protocol spec

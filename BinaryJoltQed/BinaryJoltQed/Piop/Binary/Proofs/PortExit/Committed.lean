@@ -14,7 +14,6 @@ This file states the two-family port exit at that inventory. The table premises 
 ## Main statements
 
 * `classLive_le_committedClassTables`: a class with cells has a row for each live record.
-* `keccakKey_lowersWrites`: a Keccak partition with both flavours called writes.
 * `GroupFlagsAccepted`: the Keccak link's `GroupFlags` check accepts every corner at a good
   draw. It is the certificate that the Keccak link stage would give.
 * `corners_of_groupFlagsAccepted`: that acceptance gives at most one flag per corner row.
@@ -32,11 +31,11 @@ This file states the two-family port exit at that inventory. The table premises 
 * `bigintTable`: the class table reads one row per live rank, given the class's cells.
 * `corners`: the `GroupFlags` acceptance (`corners_of_groupFlagsAccepted`).
 
-## What the read plans discharge
+## What stays from the read plans
 
-* `keccakLists`, `bigintLists`: `PortedPlan.ofReadPlan_listsReads`. The two families write
-  (`keccakKey_lowersWrites`, `bigint_lowersWrites`). Each still asks that every port with digits
-  has padding blocks (`padded`) and that every base digit has positive width (`positive`).
+`portChecked_of_read_plans` proves the reader laws. It still asks that every port with digits
+has padding blocks (`padded`), that every base digit has positive width (`positive`), the alias
+laws, the straddle flags, the class-link flag and the register count.
 -/
 
 noncomputable section
@@ -62,7 +61,8 @@ open Reduce.Ports.Ported (PortedFamily PortedGeometry keccakDescriptor bigintDes
   PortedLayouts PortedPlan PortedDegrees PointerOf AliasesShareLinearParts keccakWords
   keccakRoutes keccakSelector keccakIncrement bigintWords bigintRoutes bigintSelector
   bigintIncrement KeccakFlagsExclusive cornerPortTable cornerTableOf cornerCapacityOf
-  FamilyReadPlan FamilySelector EndpointKey LinkSelector sentFlags)
+  FamilyReadPlan FamilySelector EndpointKey LinkSelector sentFlags LinkedKeccak LinkedBigint
+  flagLinkTerms)
 open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord)
 open BinaryJoltQed.Piop.Keccak.Link (CornerRecords)
 open BinaryJoltQed.Piop.Ledger.Full (KeccakShape)
@@ -121,16 +121,6 @@ theorem corners_of_groupFlagsAccepted {O : OracleBundle} {keccak : KeccakShape}
   let ⟨rho, r, sum, hit⟩ := accepted c
   keccakCorner_flagsExclusive_of_groupFlags (corner data) c rho r sum hit
 
-/-- **A Keccak partition whose key calls both flavours writes.** Some called flavour has a
-written port with words, so the plan lists the value endpoint. It holds by computation.
-
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
-theorem keccakKey_lowersWrites (sponge : Bool) :
-    Reduce.Ports.Ported.lowersWrites (keccakWords sponge keccakKeyCalls)
-      (keccakRoutes sponge keccakKeyCalls) = true := by
-  revert sponge
-  decide
-
 namespace PortInventory
 
 variable {S A : Type}
@@ -156,9 +146,6 @@ How to read it. `placed`, `pc`, `geometry`, `compatible`, `hlogs`, `mirrors` and
 Why each new premise is there:
 * `bigintCells`: the placement gives class `flavour` its cells, so the class table has a row for
   each live record (`classLive_le_committedClassTables`).
-* `keccakPadded`, `bigintPadded`: each port with digits has padding blocks, so the plan lists
-  its padding read. With `keccakPositive` and `bigintPositive`, every base digit has positive
-  width, as in Rust's pointer layouts. These replace `keccakLists` and `bigintLists`.
 * `groupFlags`: the Keccak link's `GroupFlags` check accepts every corner at a good draw. It
   replaces `corners`, which follows from it (`corners_of_groupFlagsAccepted`).
 * `occupied`: among the families that are not crossings, the run occupies exactly the two
@@ -179,8 +166,6 @@ theorem portChecked_of_committed_tables
     (input : S → Input (Geometry.ofPlaced frame))
     (sponge : Bool) (keccakEndpoints : S → List Endpoint)
     (flavour : Fin 10) (bigintEndpoints : S → List Endpoint)
-    (bigintWeights : ClassLinkReads (committedBundle shape) S (bigintRecordBits
-      (Bigint.capacitiesOf shape.records flavour)))
     (crossing : ∀ id ∈ ids, id ≠ .keccak sponge → id ≠ .bigint flavour →
       ∃ family, contracts id = crossingContract _ family (placedView frame bits) input)
     (portedPoints : PortedPoints)
@@ -192,7 +177,6 @@ theorem portChecked_of_committed_tables
     (keccakConstant : EndpointKey → Bool) (keccakAliasClass : EndpointKey → Option ℕ)
     (keccakRouter : LinkAddressReads (committedBundle shape) S (keccakRecordBits (cornerCapacityOf
       keccakShape shape.records sponge)))
-    (keccakTerms : List (Fin (keccakPortCount sponge) × LinkSelector))
     (keccakPointBits : ℕ) (keccakMemberClaims : Reduce.Ports.Ported.PortedClaims S)
     (keccakDegrees : PortedDegrees (keccakLaneBits sponge keccakKeyCalls)
       (keccakRecordBits (cornerCapacityOf keccakShape shape.records sponge)))
@@ -224,10 +208,6 @@ theorem portChecked_of_committed_tables
           mirrors).keccak sponge data)) (keccakIndicator data)
         draws))
     (keccakUnstraddled : keccakReads.straddle = false)
-    (keccakTermFlags : ∀ term ∈ keccakTerms, ∀ f, term.2 = .flag f →
-      f ∈ sentFlags (FamilySelector.flags (recordBits := keccakRecordBits (cornerCapacityOf
-        keccakShape shape.records sponge))).source
-        (keccakWords sponge keccakKeyCalls))
     (bigintLayouts : PortedLayouts (bigintPortCount flavour))
     (bigintIndicator :
       (committedBundle shape).Data → PointerOf → ℕ → Vertex (bigintRecordBits (Bigint.capacitiesOf
@@ -236,7 +216,7 @@ theorem portChecked_of_committed_tables
     (bigintConstant : EndpointKey → Bool) (bigintAliasClass : EndpointKey → Option ℕ)
     (bigintRouter : LinkAddressReads (committedBundle shape) S (bigintRecordBits
       (Bigint.capacitiesOf shape.records flavour)))
-    (bigintTerms : List (Fin (bigintPortCount flavour) × LinkSelector))
+    (bigintRegisters : ℕ) (bigintWeight : S → F128)
     (bigintPointBits : ℕ) (bigintMemberClaims : Reduce.Ports.Ported.PortedClaims S)
     (bigintDegrees : PortedDegrees (bigintLaneBits flavour) (bigintRecordBits (Bigint.capacitiesOf
       shape.records flavour)))
@@ -270,38 +250,24 @@ theorem portChecked_of_committed_tables
         draws))
     (bigintUnstraddled : bigintReads.straddle = false)
     (bigintLinked : bigintReads.linked = true)
-    (bigintTermFlags : ∀ term ∈ bigintTerms, ∀ f, term.2 = .flag f →
-      f ∈ sentFlags (FamilySelector.tiles (bigintSelector (recordBits :=
-        bigintRecordBits (Bigint.capacitiesOf shape.records flavour)) (classLive shape
-          flavour))).source (bigintWords flavour))
     (earlyPartitions : List (EarlyPartition (committedBundle shape))) (recordClaims : List
       (HostedClaim (committedBundle shape)))
     (split : preceding = earlyClaims earlyPartitions ++ recordClaims)
     (recordLaws : ∀ c ∈ recordClaims, OwnTerminalLaw c)
     (keccakListed : PortId.keccak sponge ∈ ids) (bigintListed : PortId.bigint flavour ∈ ids)
-    (keccakNamed : contracts (.keccak sponge) = ((PortedFamily.ofDescriptor _ keccakLaws).withLinks
-      (keccakAddressLinks ((keccakRouter.withReadPlan keccakTerms keccakReads keccakLayouts
-        (keccakWords sponge keccakKeyCalls) keccakConstant).onLayouts
-        (laneBits := keccakLaneBits sponge keccakKeyCalls) keccakLayouts portedPoints
-        keccakIndicator (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls)
-        (fun data => keccakSelector ((committedTables compatible hlogs mirrors).keccak sponge data))
-        (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
-          (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)))).contract)
-    (bigintNamed : contracts (.bigint flavour) = ((PortedFamily.ofDescriptor _ bigintLaws).withLinks
-      (bigintAddressLinks ((bigintRouter.withReadPlan bigintTerms bigintReads bigintLayouts
-        (bigintWords flavour) bigintConstant).onLayouts
-        (laneBits := bigintLaneBits flavour) bigintLayouts portedPoints bigintIndicator
-        (bigintWords flavour) (bigintRoutes flavour) (fun _ => bigintSelector (classLive shape
-          flavour))
-        (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-          (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
-            shape flavour)))))
-        (bigintLayouts.classLinkReads (laneBits := bigintLaneBits flavour) portedPoints
-          bigintIndicator (bigintWords flavour) (bigintRoutes flavour)
-          (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-            (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector
-              (classLive shape flavour))))
-          bigintWeights.linkPoint bigintWeights.tile bigintWeights.weight))).contract)
+    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onLayouts keccakKeyCalls _ _
+      claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator _
+      keccakPointBits _ keccakDegrees keccakLaws
+      (keccakRouter.withReadPlan (flagLinkTerms (keccakWords sponge keccakKeyCalls)) keccakReads
+        keccakLayouts (keccakWords sponge keccakKeyCalls) keccakConstant)).contract)
+    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onLayouts _ _ _
+      claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator _
+      bigintPointBits _ bigintDegrees bigintLaws
+      (LinkAddressReads.forBigintClass _ (classLive shape flavour) bigintLayouts bigintReads
+        bigintConstant bigintRouter bigintRegisters)
+      (ClassLinkReads.forBigintClass _ (classLive shape flavour) bigintLayouts portedPoints
+        bigintIndicator bigintReads bigintConstant bigintAliasClass bigintRouter
+        bigintWeight)).contract)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (Composition.Full.occupied shape id = true ↔ id = .bigint flavour ∨ id = .keccak sponge))
     (keccakRegistered :
@@ -329,20 +295,15 @@ theorem portChecked_of_committed_tables
       (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) :=
   portChecked_of_read_plans
     (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims data
-    statement trace nativeConfig occupancy points
-    coefficients nativeTargets frame bits input sponge _ _ keccakEndpoints flavour _ _ _
-    bigintEndpoints bigintWeights crossing portedPoints keccakLayouts keccakIndicator keccakReads
-    keccakConstant keccakAliasClass keccakRouter keccakTerms keccakPointBits keccakMemberClaims
-    keccakDegrees keccakLaws
-    (PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _ (keccakKey_lowersWrites sponge) keccakPadded
-      keccakPositive)
-    keccakAliases keccakUnstraddled keccakTermFlags
-    bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass bigintRouter
-    bigintTerms bigintPointBits bigintMemberClaims bigintDegrees bigintLaws
-    (PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _
-      (Reduce.Ports.Ported.bigint_lowersWrites flavour) bigintPadded bigintPositive)
-    bigintAliases bigintUnstraddled bigintLinked bigintTermFlags earlyPartitions recordClaims split
-    recordLaws keccakListed bigintListed keccakNamed bigintNamed occupied
+    statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
+    sponge _ _ keccakEndpoints flavour _ _ _ bigintEndpoints crossing portedPoints keccakLayouts
+    keccakIndicator keccakReads keccakConstant keccakAliasClass keccakRouter keccakPointBits
+    keccakMemberClaims keccakDegrees keccakLaws keccakPadded keccakPositive keccakAliases
+    keccakUnstraddled bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass
+    bigintRouter bigintRegisters bigintWeight bigintPointBits bigintMemberClaims bigintDegrees
+    bigintLaws bigintPadded bigintPositive bigintAliases bigintUnstraddled bigintLinked
+    earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
+    bigintNamed occupied
     (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
       (.keccak sponge) rfl data)
     (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
