@@ -36,7 +36,7 @@ explains the statements. File links are relative to this page.
 * **The Sail model.** "A valid run" means a run of the translated Sail model with
   the [settings below](#sail-and-the-start-of-execution).
 * **Epoch-5 documents.** Epoch 5 is a pre-release format number,
-  older than epoch 1. Pages such as [the mask-3 event comparison](executable-layer/mask3-events.md)
+  older than epoch 1. Pages such as [the mask-3 port model](arklib-model/mask3-ports.md)
   describe epoch 5, not the current Rust verifier.
 
 ## Assumptions by theorem
@@ -154,7 +154,21 @@ definition with Rust should check four points.
 4. The relation describes the same valid runs as Rust's notion of a correct
    execution.
 
-No one has recorded such a comparison for the epoch-1 interactive model. Some Lean
+The [event comparison](arklib-model/epoch1-events.md) is a partial manual reading of points 1
+and 2 for configurations 0 to 3, up to the oracle boundary. It compares the order of events
+and selected counts, not every message length or challenge set. For most stages it reads
+the Lean order from the protocol moves. For four parts it reads the order from the error
+ledger's replay schedule instead: the BitZ front apart from the prime choice and the
+integer argument, the sparse prologue of the outer batch, the crossing exchange and router
+slots, and the router cycles. Its
+[Differences](arklib-model/epoch1-events.md#differences) section lists two findings. With
+an occupied crossing family, the RAM target check sits between two draws in Rust and after
+both in Lean. On a failed check Rust draws nothing more. The Lean read protocol taken
+alone keeps β and the later challenges on that path, and its verdict is rejection. The
+composed protocol never takes that path. The ledger adds the bridge coefficient of the
+cycle reduction under a different condition from Rust. Its
+[closing section](arklib-model/epoch1-events.md#what-this-comparison-does-not-establish)
+lists the points it leaves open and the remaining limits. No program checks it. Some Lean
 docstrings cite the Rust item that a definition follows. A definition that differs
 from Rust in any of the four points makes the theorem about a different protocol.
 

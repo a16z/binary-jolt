@@ -276,10 +276,16 @@ prover's sheets and no sum-check identity.
 [`Piop/Composition/Defs/Epoch1/Protocol.lean`](../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Protocol.lean)
 pairs the honest prover with the verifier as one ArkLib oracle reduction. The prover
 first sends every sheet as one oracle message. The shape's placement selects one of two
-branches before any interaction. If it includes an M table, the verifier first runs
-BitZ. On both branches it then runs the same remaining batches, most of them sum-checks.
-The module docstring of that file names them. Their coarse order matches the Rust
-verifier's stage names, but no one has recorded a finer comparison
+branches before any interaction. If the header reserves M records, the verifier first
+runs BitZ. On both branches it then runs the same remaining batches, most of them
+sum-checks.
+The module docstring of that file names them. The
+[event comparison](arklib-model/epoch1-events.md) sets the Rust verifier's order of
+messages, challenges and checks beside the Lean order, stage by stage. For most stages
+the Lean order is that of the protocol moves. For four parts it is the order of the
+error ledger's replay schedule: most of the BitZ front, the sparse prologue, the
+crossing exchange and router slots, and the router cycles. The page lists the differences it found, including
+one in the position of a check. It is a manual reading
 ([trust review](trust.md#rust-correspondence-and-its-limits)).
 
 ## 7. The errors
@@ -376,6 +382,11 @@ which joins the branch bounds in
 
 * [Trust review](trust.md): the axioms, the Sail model, the correspondence with Rust
   and the prime-count hypothesis.
+* [Event comparison](arklib-model/epoch1-events.md): a stage-by-stage comparison of the
+  Rust verifier's event order with the Lean protocol for most stages, and with the error
+  ledger's replay schedule for four parts. It gives selected counts and ledger charges.
+  It lists the differences it found, in check position and in a presence condition, and
+  the points it leaves open.
 * [Module index](../MODULES.md): a summary of every module.
 * [Book chapter on formal verification](../../docs/book/src/security/formal-verification.md):
   how the theorems fit the security argument of Binary Jolt.
