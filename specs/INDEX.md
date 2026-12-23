@@ -26,7 +26,7 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | Spec | Status | Scope | Supersession |
 |---|---|---|---|
 | [One size law for every registration row](general-admission-rows.md) | `proposed` | Registration catalogue, record law, soundness certificate and continuation profiles | — |
-| [One declaration per sum-check batch](stage-declarations.md) | `proposed` | Batch declarations with ordinary and prefix modes, hosted structs, batch plans, and one domain-generic verification engine | — |
+| [One declaration per sum-check batch](stage-declarations.md) | `proposed` | One `Batch` trait per sum-check batch with a plan of reads and events, hosted members, ordinary and prefix modes, and one domain-generic engine | — |
 | [Zero knowledge for Binary Jolt](zk-overview.md) | `proposed` | Entry point for ZK mode, public statement, combined hiding requirement, proof obligations and release gates | |
 | [Zero-knowledge formats and admission in epoch 1](zk-formats.md) | `proposed` | ZK proof and parameter identifiers, admission, sessions, BitZ planning and clear proof compatibility | — |
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |
