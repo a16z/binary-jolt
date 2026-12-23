@@ -26,6 +26,8 @@ use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyReques
 use jolt_field::F128;
 use std::sync::Arc;
 
+mod sends;
+
 // keep: (c) tied singleton tiles in a capacity-three family reduce all four product claims
 #[test]
 fn binary_product_endpoints_match_boolean_sums_at_random_points() {

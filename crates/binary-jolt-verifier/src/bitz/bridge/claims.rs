@@ -433,20 +433,20 @@ impl MixedClaim {
 /// One source's combined weight. The sum of all `value` shares is the
 /// registered trace target, even when a claim spans several sources.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceGather {
+pub struct SourceGather<V = F128> {
     pub source: SourceId,
     pub omega: Omega,
-    pub value: F128,
+    pub value: V,
 }
 
 /// The gather residual kept at the `router.slots` exit:
 /// `residual = α Σ_j G_j(r_bit)`, never sent and never divided by `α`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PendingCycleClaim {
+pub struct PendingCycleClaim<V = F128> {
     pub r_bit: Vec<F128>,
     /// The common slot-batch scale repeated in member order for the cycle kernels.
     pub alphas: Vec<F128>,
-    pub residual: F128,
+    pub residual: V,
 }
 
 /// Row "native source word at `(r_bit, r_3)`" (H), consumed by the existing

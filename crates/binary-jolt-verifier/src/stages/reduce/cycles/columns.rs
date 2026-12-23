@@ -10,6 +10,7 @@
 
 use super::family::FamilyMember;
 use crate::commitment::{BitsGeometry, BitsOpening};
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::field::{add_product, horner_step};
 use crate::points::{equality_table, PointsError};
@@ -20,7 +21,7 @@ use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::{
     BooleanHypercube, CompressedSumcheckProof, DegreeSchedule, EvaluationClaim, SumcheckVerifier,
 };
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 use std::cmp::Ordering;
 
@@ -96,19 +97,30 @@ pub fn bits_at(
     column_point: &[F128],
     partials: &[F128; PARTIALS],
 ) -> Result<F128, BinaryJoltVerifierError> {
+    bits_at_in(&ClearDomain, column_point, partials)
+}
+
+pub(crate) fn bits_at_in<D: StageDomain>(
+    domain: &D,
+    column_point: &[F128],
+    partials: &[D::Value; PARTIALS],
+) -> Result<D::Value, BinaryJoltVerifierError> {
     let low = column_point
         .get(..LOG_SHEET_COLUMNS - 1)
         .ok_or_else(|| failure("column point is shorter than eight coordinates"))?;
-    let mut scratch = *partials;
+    let mut scratch = partials.clone();
     let mut active = scratch.as_mut_slice();
     for &coordinate in low.iter().rev() {
         let (lo, hi) = active.split_at_mut(active.len() / 2);
-        for (a, &b) in lo.iter_mut().zip(hi.iter()) {
-            *a = add_product(*a, coordinate, *a + b);
+        for (a, b) in lo.iter_mut().zip(hi.iter()) {
+            *a = domain.add_scaled(a, &domain.add(a, b), coordinate);
         }
         active = lo;
     }
-    Ok(active.first().copied().unwrap_or_default())
+    active
+        .first()
+        .cloned()
+        .ok_or_else(|| failure("missing column partial"))
 }
 
 /// Column mixing after the cycle batch has absorbed `C` and fixed the residual.

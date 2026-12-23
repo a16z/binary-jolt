@@ -21,6 +21,7 @@ use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::PortRecord;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
+use binary_jolt_transcript::event::{ClearSends, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
@@ -76,7 +77,7 @@ impl<D: DigitWord> Default for RouterCyclesBatchKernels<F128, D> {
     }
 }
 
-binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, native_inc=|claims| claims.memory.inc,},);
+binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, native_inc=|claims| claims.memory.inc, output_aliases=|claims| RouterCyclesBatchSumchecks::output_aliases(claims),},);
 
 /// Proves this batch from checked dimensions and verified upstream cells in low-variable-first order.
 /// Concrete input conversion is shared with verification; invalid points or equations return a typed error.
@@ -171,6 +172,32 @@ pub fn prove_with_ports_stream<
     router_slots: &RouterSlotsBatchOutput,
     witness: LinkWitness<'_>,
 ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
+    prove_with_ports_stream_with(
+        checked,
+        kernels,
+        (transcript, vectors, wire),
+        spartan_outer,
+        router_slots,
+        witness,
+        ClearSends,
+    )
+}
+
+/// [`prove_with_ports_stream`] with every sent element passed through `sends`.
+pub fn prove_with_ports_stream_with<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
+    spartan_outer: &SpartanOuterBatchOutput,
+    router_slots: &RouterSlotsBatchOutput,
+    witness: LinkWitness<'_>,
+    sends: E,
+) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
     let prepared = prepare_router_cycles(
         checked,
         kernels,
@@ -184,7 +211,7 @@ pub fn prove_with_ports_stream<
         router_slots,
         Some(witness),
     )?;
-    prepared.prove_host_stream(checked, kernels, transcript, wire)
+    prepared.prove_host_stream_with(checked, kernels, transcript, wire, sends)
 }
 
 impl PreparedRouterCycles {
@@ -216,9 +243,27 @@ impl PreparedRouterCycles {
         transcript: &mut T,
         wire: &mut Wire,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
-        let recorder = StreamRecorder::new(wire, "router.cycles").with_layout(self.layout(checked));
+        self.prove_host_stream_with(checked, kernels, transcript, wire, ClearSends)
+    }
+
+    /// [`Self::prove_host_stream`] with every sent element passed through `sends`.
+    pub fn prove_host_stream_with<
+        D: DigitWord,
+        S: BitsCommitmentScheme,
+        T: FieldTranscript<F128> + ProverTranscript,
+        E: Sends<F128>,
+    >(
+        self,
+        checked: &CheckedInputs<'_, S>,
+        kernels: &mut CpuKernels<'_, D>,
+        transcript: &mut T,
+        wire: &mut Wire,
+        sends: E,
+    ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
+        let recorder = StreamRecorder::with_sends(wire, "router.cycles", sends)
+            .with_layout(self.layout(checked));
         let self_checks = kernels.session().prover_self_checks();
-        let (claims, points) = self.batch.prove_stream(
+        let (claims, points) = self.batch.prove_stream_with(
             kernels,
             &mut SequentialRounds,
             &self.inputs,
@@ -330,7 +375,7 @@ pub fn prepare_router_cycles<
     })
 }
 
-fn cycle_layout(
+pub(crate) fn cycle_layout(
     batch: &RouterCyclesBatchSumchecks<F128>,
     links: &PortLinks,
     gather: bool,
