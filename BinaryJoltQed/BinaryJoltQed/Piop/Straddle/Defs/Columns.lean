@@ -217,7 +217,11 @@ structure ProtectionDraws (addressBits comparisons : ℕ) where
   address : Fin addressBits → F128
   /-- The protection coefficient $\gamma$. -/
   coefficient : F128
-  /-- The read folds $\gamma_c$ (`RamReadPorts::draw_folds`). -/
+  /-- The read folds $\gamma_c$, one per occupied family. Rust draws one read fold, for the
+  shared target $c_{\rm mem}$, when some family reads virtually, however many families do. It
+  draws that fold after $\gamma$ and after its target check.
+  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups`,
+  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
   folds : Fin comparisons → F128
 
 /-- The read check's challenges from the router's cycle point $r_3$ and the protection draws. -/

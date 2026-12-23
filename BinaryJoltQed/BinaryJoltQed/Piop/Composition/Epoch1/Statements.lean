@@ -88,9 +88,10 @@ errors sum to at most the ledger total of the shape.
 Read `path` as one path through the protocol tree, with every prover message chosen
 adaptively. The sum runs
 over the challenge nodes on that path. `binaryJoltError s` is the ledger total of the shape.
-The Rust verifier sets the grinding bits of each squeeze phase from a separate loss rule.
-No theorem relates that rule to this total.
-`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
+The Rust verifier sets the grinding bits of each squeeze phase from its own loss rule, not
+from this total. No theorem in this development relates that rule to this total.
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::price` -/
 def BinaryJoltPathErrorLe : Prop :=
   ∀ s : Shape, s.configuration.mask = 3 →
     ∀ path : Path (binaryJoltProtocolSpec s),
