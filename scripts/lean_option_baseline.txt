@@ -2,7 +2,6 @@
 # Lower or delete a line when you remove a hit (`--update` does it). Never raise or add one.
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean
 1 5 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/AttachedReturns.lean
-1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/BadCycle.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/CheckedOuter.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/EnclosingInteger.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/FinishTransport.lean
@@ -16,4 +15,3 @@
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/ProviderTransport.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/RegisteredCharges.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/ResumedStore.lean
-1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/UnreservedReplay.lean
