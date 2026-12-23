@@ -86,11 +86,17 @@ theorem sumcheck_nodes (stage : Stage) (degrees : List ℕ) :
   · simp [Event.nodes]
 
 /-- **A window of rounds costs the sum of its degrees over the field size.** Each round is one
-ledger node priced at its degree. -/
-theorem eventsError_sumcheck (stage : Stage) (degrees : List ℕ) :
+ledger node priced at its degree. The premise `hloss` says no round carries a selector loss
+(`Window.selectorLoss`): it holds for every window but the Keccak slot windows. -/
+theorem eventsError_sumcheck (stage : Stage) (degrees : List ℕ)
+    (hloss : ∀ index, Window.selectorLoss ⟨stage, degrees⟩ index = 0) :
     eventsError (sumcheck ⟨stage, degrees⟩) = (degrees.sum : ℝ≥0∞) / fieldSize := by
   rw [eventsError, sumcheck_nodes, ← sum_map_div_fieldSize, Window.nodes, List.map_map]
   conv_rhs => rw [← List.zipIdx_map_fst 0 degrees, List.map_map]
+  refine congrArg List.sum (List.map_congr_left fun ⟨degree, index⟩ _ => ?_)
+  change Charge.error (.base (.binary (degree + Window.selectorLoss ⟨stage, degrees⟩ index))) =
+    ((degree : ℕ) : ℝ≥0∞) / fieldSize
+  rw [hloss index, add_zero]
   rfl
 
 /-! ### Rust's degrees of a shared tick in the ledger -/
@@ -202,7 +208,7 @@ theorem tickEvents_nodes {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
   rw [tickEvents_shared]
   simp only [List.flatMap_append, sumcheck_nodes]
   simp [keccakProductEvents, keccakBetaEvents, Event.nodes, Epoch1.Event.nodes, Row.nodes,
-    Row.charge, Window.nodes, tickRoundId]
+    Row.charge, Window.nodes, Window.selectorLoss, tickRoundId]
 
 /-- **One shared tick of the chain against the ledger's tick events.** The chain's round-by-round
 bound for the tick of BitZ layer `bitz` and Keccak layer `layer` is at most the ledger's error of
@@ -222,7 +228,8 @@ theorem tickError_le_tickEvents {bits : ℕ} (schedule : Integer.ExponentSchedul
     (max_le hD (by norm_num) : max D 3 ≤ 5)
   rw [tickEvents_shared]
   simp only [eventsError_append]
-  rw [eventsError_sharedProduct, eventsError_sumcheck, sum_sharedDegrees, eventsError_tickChecks,
+  rw [eventsError_sharedProduct, eventsError_sumcheck (.tick bitz) _ fun _ => rfl,
+    sum_sharedDegrees, eventsError_tickChecks,
     eventsError_beta, fieldSize_eq_natCast, add_zero]
   calc pairedTickRoundsBound keccak.layerRounds opening closing (schedule.parentVars bitz) D
       = (((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞) +
@@ -250,7 +257,8 @@ theorem keccakLayerBound_le_layerEvents (shape : BinaryJoltQed.Piop.Keccak.Shape
     keccakLayerBound shape ≤ eventsError (keccak.layerEvents layer) := by
   rw [KeccakShape.layerEvents]
   simp only [eventsError_append]
-  rw [eventsError_loneProduct, eventsError_sumcheck, eventsError_layerChecks, eventsError_beta,
+  rw [eventsError_loneProduct, eventsError_sumcheck (.keccakLayer layer) _ fun _ => rfl,
+    eventsError_layerChecks, eventsError_beta,
     fieldSize_eq_natCast, keccakLayerBound, hrounds, List.sum_replicate, smul_eq_mul]
   refine le_of_eq ?_
   simp only [div_eq_mul_inv]

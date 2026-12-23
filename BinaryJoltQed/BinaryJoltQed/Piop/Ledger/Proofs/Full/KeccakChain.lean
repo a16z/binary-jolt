@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
 import BinaryJoltQed.Piop.Keccak.Link.Routing
-import BinaryJoltQed.Piop.Integer.Exponent.Defs.ProtocolSpec
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
+import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
 
 /-!
 # The Keccak chain's error as the ledger's sum
@@ -13,18 +14,19 @@ error along every execution by the ledger's error of its tick schedule.
 2. The ledger prices a lone BitZ layer at `bitzLoneBound` (`eventsError_loneLayer`). The BitZ
    layer's own protocol has that error (`exponentLayer_pathError_le`). The ledger prices the
    BitZ child draw of a shared tick at `bitzSelectorBound` (`eventsError_tickPartner`).
-3. `BitzChainCosts` names what the chain needs from its BitZ layers. It is a premise: no
-   `Chains.Layer` is built from the BitZ exponent layer yet.
-4. The full configuration's Keccak shape is `gkrShape`. Its rounds and depth are the
-   ledger's (`gkrShape_layerRounds`, `gkrShape_depth`). `keccakChain_pathError_le_tickSchedule`
-   combines everything for that shape.
+3. `BitzChainCosts` names what the chain needs from its BitZ layers. The BitZ stream
+   `Integer.bitzStream` meets it (`bitzChainCosts_bitzStream`).
+4. The full configuration runs the Keccak stream at `gkrShape` with Rust's parameters
+   (`fullKeccakStream`). Its rounds and depth are the ledger's (`gkrShape_layerRounds`,
+   `gkrShape_depth`). `keccakChain_pathError_le_tickSchedule` combines everything.
 
 ## Main statements
 
 * `alignedPositionBound_eq_sum_alignedLayer`: the chain's position sum is the ledger's tick sum.
 * `keccakPaired_pathError_le_tickSchedule`: the chain's error against the ledger's ticks.
 * `eventsError_tickPartner`, `eventsError_loneLayer`, `exponentLayer_pathError_le`.
-* `BitzChainCosts`, `keccakChain_pathError_le_tickSchedule`.
+* `BitzChainCosts`, `bitzChainCosts_bitzStream`.
+* `fullKeccakStream`, `keccakChain_pathError_le_tickSchedule`.
 
 The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`.
 -/
@@ -41,7 +43,7 @@ open BinaryJoltQed.Piop.Keccak (Params keccakTables keccakStream keccakStream_la
   keccakStream_length chainLayer layer_pathError_le layerError_ghash_le keccakLayerBound
   keccakTick_pathError_le_rounds alignedPositionBound alignedErrorRev_pathError_le_sum
   mem_of_mem_zipIdx pairedTickRoundsBound draw_pathError)
-open BinaryJoltQed.Piop.Keccak.Concrete (ghashParams)
+open BinaryJoltQed.Piop.Keccak.Concrete (ghashParams packing_correct)
 open BinaryJoltQed.Piop.Keccak.Link (gkrShape)
 
 /-! ### The chain's positions are the ledger's ticks -/
@@ -250,8 +252,8 @@ The stream has the ledger's `layerCount` layers.
 
 Each fact is a property of Rust's BitZ layer. Its opening binds the input claim and draws
 nothing (`gkr.rs:362`). Its close draws the two-coordinate child selector (`gkr.rs:443`). Run
-alone it is the integer protocol's layer, whose error is `exponentLayer_pathError_le`. No
-`Chains.Layer` is built from the BitZ exponent layer yet, so the facts are a premise here.
+alone it is the integer protocol's layer, whose error is `exponentLayer_pathError_le`. The
+BitZ stream `Integer.bitzStream` meets all of them (`bitzChainCosts_bitzStream`).
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
 structure BitzChainCosts {O : OracleBundle} {X : Type} {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (first : LayerStream O X) : Prop where
@@ -273,6 +275,41 @@ structure BitzChainCosts {O : OracleBundle} {X : Type} {bits : ℕ}
     ∑ node ∈ challengeNodesOn oracleRoles u.closeSpec path, u.closeError node ≤
       bitzSelectorBound
 
+/-- Twice the integer protocol's field atom is the ledger's selector price `2 / 2 ^ 128`. -/
+theorem two_mul_fieldAtom : 2 * Integer.fieldAtom = bitzSelectorBound := by
+  rw [bitzSelectorBound, fieldSize_eq_natCast, Integer.fieldAtom, div_eq_mul_inv]
+  norm_num
+
+/-- **The BitZ stream has the costs the chain needs.** For any steps, claims and soundness
+facts, `Integer.bitzStream` meets `BitzChainCosts`. Its layer `i` has `parentVars i` rounds of
+degree `5`. Run alone it costs `bitzLoneBound schedule i` (`exponentLayer_pathError_le`). Its
+opening draws nothing, and its close draws the selector at `bitzSelectorBound`.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+theorem bitzChainCosts_bitzStream {O : OracleBundle} {X : Type} {bits : ℕ}
+    (schedule : Integer.ExponentSchedule bits)
+    (steps : ∀ layer, Integer.BitzLayerSteps O X schedule layer)
+    (language : ℕ → Set (X × O.Data))
+    (sound : ∀ i, i < schedule.layerCount →
+      (Integer.bitzLayer schedule (steps i)).Sound (language i) (language (i + 1))) :
+    BitzChainCosts schedule (Integer.bitzStream schedule steps language sound) where
+  count := Integer.bitzStream_length steps language sound
+  rounds u i h := by
+    obtain rfl := Integer.eq_bitzLayer_of_mem_zipIdx h
+    exact le_rfl
+  degrees u h j := by
+    obtain ⟨i, rfl⟩ := Integer.exists_eq_bitzLayer_of_mem h
+    exact le_rfl
+  alone u i h path := by
+    obtain rfl := Integer.eq_bitzLayer_of_mem_zipIdx h
+    exact exponentLayer_pathError_le schedule i path
+  opening u h path := by
+    obtain ⟨i, rfl⟩ := Integer.exists_eq_bitzLayer_of_mem h
+    exact le_of_eq (Finset.sum_eq_zero fun _ _ => rfl)
+  closing u h path := by
+    obtain ⟨i, rfl⟩ := Integer.exists_eq_bitzLayer_of_mem h
+    exact (draw_pathError (Fin 2 → F128) (2 * Integer.fieldAtom) path).trans_le
+      two_mul_fieldAtom.le
+
 /-! ### The full configuration's Keccak shape -/
 
 /-- The full configuration's Keccak chain has the ledger's rounds per layer. -/
@@ -284,13 +321,13 @@ theorem gkrShape_layerRounds (keccak : KeccakShape) :
 theorem gkrShape_depth (keccak : KeccakShape) : (gkrShape keccak).depth = keccakDepth :=
   rfl
 
-/-- **The Keccak chain's error against the ledger, for the full configuration's shape.** The
-Keccak stream has shape `gkrShape keccak` and Rust's parameters. The BitZ stream satisfies
+/-- **The Keccak chain's error against the ledger, for any BitZ stream with the needed costs.**
+The Keccak stream has shape `gkrShape keccak` and Rust's parameters. The BitZ stream satisfies
 `BitzChainCosts`. Then along every execution the chain's errors sum to at most the ledger's
 error of its tick schedule.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
-theorem keccakChain_pathError_le_tickSchedule {bits : ℕ}
+theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     (params : Params F128) [SampleableType params.productPoints] (hcorrect : params.rmfe.Correct)
     (hparams : params = ghashParams) {X : Type}
@@ -309,5 +346,42 @@ theorem keccakChain_pathError_le_tickSchedule {bits : ℕ}
     (fun bitz => (eventsError_loneLayer schedule bitz).ge)
     (fun bitz => le_of_eq (by simp [eventsError_tickPartner]))
     path
+
+/-- **The full configuration's Keccak stream**: the Keccak GKR layers at shape `gkrShape keccak`,
+with Rust's parameters `ghashParams`. The full configuration runs this stream in its chain.
+The argument `sample` is the uniform draw of a product point outside the subfield.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+def fullKeccakStream (keccak : KeccakShape) (sample : SampleableType ghashParams.productPoints) :
+    LayerStream (keccakTables (gkrShape keccak) F128)
+      (BinaryJoltQed.Piop.Keccak.LayerState (gkrShape keccak) F128) :=
+  letI := sample
+  keccakStream ghashParams packing_correct
+
+/-- **The full configuration's chain error is at most the ledger's tick schedule.** The chain
+runs the BitZ stream `Integer.bitzStream` beside `fullKeccakStream keccak sample`. Along every
+execution its errors sum to at most `eventsError (tickSchedule schedule keccak)`.
+
+The BitZ steps and the soundness of each BitZ layer are inputs: the bound holds for any.
+`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+theorem keccakChain_pathError_le_tickSchedule {bits : ℕ}
+    (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
+    (sample : SampleableType ghashParams.productPoints) {X : Type}
+    (steps : ∀ layer, Integer.BitzLayerSteps (keccakTables (gkrShape keccak) F128) X schedule
+      layer)
+    (language : ℕ → Set (X × (keccakTables (gkrShape keccak) F128).Data))
+    (sound : ∀ i, i < schedule.layerCount →
+      (Integer.bitzLayer schedule (steps i)).Sound (language i) (language (i + 1)))
+    (path : Path (chainsSpec (some (Integer.bitzStream schedule steps language sound))
+      (some (fullKeccakStream keccak sample)))) :
+    ∑ node ∈ challengeNodesOn oracleRoles
+        (chainsSpec (some (Integer.bitzStream schedule steps language sound))
+          (some (fullKeccakStream keccak sample))) path,
+      chainsError (some (Integer.bitzStream schedule steps language sound))
+        (some (fullKeccakStream keccak sample)) node ≤
+        eventsError (tickSchedule schedule keccak) :=
+  letI := sample
+  keccakChain_pathError_le_tickSchedule_of_costs schedule keccak ghashParams packing_correct
+    rfl _ (bitzChainCosts_bitzStream schedule steps language sound) path
 
 end BinaryJoltQed.Piop.Ledger.Full

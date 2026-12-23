@@ -1053,6 +1053,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Version.lean`](BinaryJoltQed/Piop/Integer/Defs/Version.lean) | The two versions of the integer argument | hand-written |
 | [`Piop/Integer/EndpointStatements.lean`](BinaryJoltQed/Piop/Integer/EndpointStatements.lean) | The claims registered after the outer Sum-check | hand-written |
 | [`Piop/Integer/ExecutionStatements.lean`](BinaryJoltQed/Piop/Integer/ExecutionStatements.lean) | Refinement from the executable proof | hand-written |
+| [`Piop/Integer/Exponent/Chains/Stream.lean`](BinaryJoltQed/Piop/Integer/Exponent/Chains/Stream.lean) | The BitZ layers as a stream of the chain combinator | hand-written |
 | [`Piop/Integer/Exponent/Defs/Advice.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Advice.lean) | Advice reads on the configured table | hand-written |
 | [`Piop/Integer/Exponent/Defs/Claims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Claims.lean) | Binding the leaf claims to the configured and auxiliary tables | hand-written |
 | [`Piop/Integer/Exponent/Defs/Forest.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Forest.lean) | The batched product forest of the exponent argument | hand-written |

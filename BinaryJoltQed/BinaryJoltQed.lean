@@ -1053,6 +1053,7 @@ import BinaryJoltQed.Piop.Integer.Defs.StageReplay
 import BinaryJoltQed.Piop.Integer.Defs.Version
 import BinaryJoltQed.Piop.Integer.EndpointStatements
 import BinaryJoltQed.Piop.Integer.ExecutionStatements
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Advice
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Claims
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Forest
