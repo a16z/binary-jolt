@@ -249,6 +249,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.CoreSegments
 import BinaryJoltQed.Piop.Binary.Proofs.CoreTable
 import BinaryJoltQed.Piop.Binary.Proofs.CycleCover
 import BinaryJoltQed.Piop.Binary.Proofs.CycleResidual
+import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Fields
+import BinaryJoltQed.Piop.Binary.Proofs.ExitTensors.Groups
 import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger

@@ -269,6 +269,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreTable.lean) | The binary product's reading of the core table holds bits | hand-written |
 | [`Piop/Binary/Proofs/CycleCover.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleCover.lean) | True cycle input claims cover the port exit's output test | hand-written |
 | [`Piop/Binary/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleResidual.lean) | Carrying the binary mirror certificate through the cycle join | hand-written |
+| [`Piop/Binary/Proofs/ExitTensors/Fields.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Fields.lean) | A port family's sent fields as tensor claims | hand-written |
+| [`Piop/Binary/Proofs/ExitTensors/Groups.lean`](BinaryJoltQed/Piop/Binary/Proofs/ExitTensors/Groups.lean) | The port exit's family claims from Rust's groups, Keccak and Xbigint | hand-written |
 | [`Piop/Binary/Proofs/FamilyTensors.lean`](BinaryJoltQed/Piop/Binary/Proofs/FamilyTensors.lean) | The members' outputs from true tensor claims, family by family | hand-written |
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
