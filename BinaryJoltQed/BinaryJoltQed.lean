@@ -1950,6 +1950,8 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
 import BinaryJoltQed.Spec.Full.Epoch1.PlacementValid
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLayout
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLevels
+import BinaryJoltQed.Spec.Full.Epoch1.PlannerLaws
+import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
 import BinaryJoltQed.Spec.Full.Epoch1.PointerChunks
 import BinaryJoltQed.Spec.Full.Epoch1.ProgramIndex
 import BinaryJoltQed.Spec.Full.Epoch1.ProjectedPlacement

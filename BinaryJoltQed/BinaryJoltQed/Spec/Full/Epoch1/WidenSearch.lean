@@ -31,7 +31,27 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 /-- **The logical bits of one record of a class.** An M or Xbigint class has its catalogue
 width. Other record types have none.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:43` (`class_bits`) -/
+Rust's `class_bits` reads the width from the arithmetic class, the sum of its view widths. A word
+view has the word width `w` and a flag view has one bit. The Lean catalogue `Full.mDescriptor`
+gives each M class the same width, in `MOpcode::ALL` order.
+
+* MUL, MULH, MULHSU and MULHU have four words: 256 bits, and MULW 128.
+* DIVU and REMU add the zero-divisor flag: 257 bits, and DIVUW and REMUW 129.
+* DIV adds the zero-divisor and overflow flags: 258 bits, and DIVW 130.
+* REM has five words: 320 bits, and REMW 160.
+
+The Xbigint widths are 1281 bits for a modular product and 1024 for an inverse.
+
+`crates/binary-jolt-arith/src/family/capacity/slots.rs:43` (`class_bits`),
+`crates/binary-jolt-arith/src/integer/class.rs:184` (`IntegerClass::logical_bits`),
+`crates/binary-jolt-arith/src/integer/view.rs:119` (`ViewKind::width`),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:113` (`Shape::class`, the four words),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:161` (`Shape::class`, the DIVU flag),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:188` (`Shape::class`, the DIV flags),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:220` (`Shape::class`, the REM views),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:262` (`MOpcode::ALL`),
+`crates/binary-jolt-arith/src/integer/rv64m.rs:292` (`MOpcode::width`),
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:192` (`IntegerClass::descriptor`) -/
 def classLogicalBits : Full.Epoch1.RecordType → Option ℕ
   | .m opcode => some (Full.mDescriptor opcode).logicalBits
   | .bigint flavour => some (Full.bigintDescriptor flavour).logicalBits
