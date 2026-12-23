@@ -1,42 +1,32 @@
 import BinaryJoltQed.Piop.Keccak.ArkLib.Reduction
 
 /-!
-# The ArkLib Keccak GKR verifier against `verifyReduction`
+# Accepting alike: the ArkLib Keccak GKR verifier against `verifyReduction`
 
 Two verifiers of the Keccak GKR exist in this library. `verifyReduction` is a plain function of
 the messages and challenges; the Keccak link reads its openings (`NativeTail.ofReduction`). The
 oracle reduction `keccakGkr` is a script; its soundness theorems are about its oracle verifier.
 The link may use the soundness of `keccakGkr` only if both verifiers accept the same transcripts
-with the same openings. This module states that agreement as a named proposition.
+with the same openings. This module defines what it means for one transcript and one run to
+accept alike, and states the agreement of the tail.
 
-## What the proof needs
+## Where the agreement is proved
 
-The proposition is not proved here. `AcceptedOutput.lean` and `LayerAgreement.lean` prove two of
-its parts.
+* `TailAgreement.lean` proves `KeccakTailMatches` (`keccakTailMatches`).
+* `ReductionAgreement.lean` decodes a whole transcript into its own messages and challenges. It
+  states the agreement on each transcript as `KeccakGkrVerifierMatches` and proves it. The
+  statement lives there because it names the decoder.
 
-1. Done: the decoder and encoder through `FreeM.append` and `Choreo.repeatProtocolSpec`
-   (`loopRounds_loopTranscript`), and the sum-check rounds as `foldRounds`
-   (`acceptedOutput_sumcheckRounds`).
-2. Done: one layer of the script accepts as `verifyLayer` (`acceptedOutput_keccakLayerWith`).
-3. Open: the tail accepts as `verifyTail`. This module states it as `KeccakTailMatches`.
-4. Open: the head draw, the committed scalar as `valuesProtocolSpec`, the layer loop through
-   `acceptedOutput_repeatUp`, and the final match with `acceptedOutput_eq_some_iff`.
-
-One difference bounds the statement: the script draws each product point `s` from
-`params.productPoints`, and `verifyReduction` takes any field element. So the agreement holds on
-the challenges whose product points lie in `params.productPoints`.
+One difference bounds the agreement: the script draws each product point `s` from
+`params.productPoints`, and `verifyReduction` takes any field element. So a run is the decoding
+of a transcript only when its product points lie in `params.productPoints`.
 
 ## Main definitions
 
+* `ProductPointsDrawn`: every product point of a run lies in the script's challenge set.
 * `AcceptsAlike`: one transcript of the script and one run of `verifyReduction` accept the same
   openings.
-* `KeccakGkrVerifierMatches`: every transcript has a run that accepts alike, and back.
-* `TailAcceptsAlike`, `KeccakTailMatches`: the same two notions for the tail alone.
-
-## Main statements
-
-* `exists_reduction_of_eval`: under the agreement, an accepting transcript of the script gives an
-  accepting run of `verifyReduction` with the same openings.
+* `TailAcceptsAlike`, `KeccakTailMatches`: the same notion for the tail, and its agreement.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -69,27 +59,6 @@ def AcceptsAlike (output : OutputClaim shape F) (tables : KeccakTables)
         ((keccakGkr params shape output).eval tables tr).2.1 = claims) ↔
       verifyReduction params output messages challenges = some claims
 
-/-- **The ArkLib verifier of the Keccak GKR is `verifyReduction`.** For every output claim and
-tables, two directions hold. Every transcript of `keccakGkr` has messages and challenges, with
-product points in `params.productPoints`, on which `verifyReduction` accepts alike. Every
-messages and challenges with such product points have a transcript that accepts alike.
-
-The product point premise is there because the script draws `s` from `params.productPoints` only.
-The module docstring lists what a proof needs.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
-def KeccakGkrVerifierMatches (shape : Shape) : Prop :=
-  ∀ (output : OutputClaim shape F) (tables : KeccakTables),
-    (∀ tr : OracleTranscript (keccakGkrProtocolSpec params shape),
-      ∃ (messages : ReductionMessages shape F params.rmfe.productBits)
-        (challenges : ReductionChallenges shape F),
-        ProductPointsDrawn params challenges ∧
-          AcceptsAlike params output tables tr messages challenges) ∧
-    (∀ (messages : ReductionMessages shape F params.rmfe.productBits)
-        (challenges : ReductionChallenges shape F),
-      ProductPointsDrawn params challenges →
-        ∃ tr : OracleTranscript (keccakGkrProtocolSpec params shape),
-          AcceptsAlike params output tables tr messages challenges)
-
 /-- **A tail transcript and a run of `verifyTail` accept alike.** For every openings `claims`,
 the tail script accepts transcript `tr` with output `claims` exactly when `verifyTail` returns
 `claims` on `messages` and `challenges`.
@@ -107,36 +76,25 @@ def TailAcceptsAlike (output : OutputClaim shape F) (head : HeadChallenges shape
         ((keccakTail params output head committed state).eval tables tr).2.1 = claims) ↔
       verifyTail params output head committed state.claim messages challenges = some claims
 
-/-- **The tail of the script is `verifyTail`.** Every tail transcript has messages and
-challenges that accept alike. Every messages and challenges have a tail transcript that accepts
-alike. This is the open part of `KeccakGkrVerifierMatches` that concerns the tail.
+/-- **The tail of the script is `verifyTail`.** Fix the output claim, the head challenges, a
+committed scalar allowed for the shape, the layer state and the tables. Every tail transcript has
+messages and challenges that accept alike. Every messages and challenges have a tail transcript
+that accepts alike.
 
-No premise restricts the challenges: the tail draws every challenge from the whole field.
+The premise on `committed` is there because of one segment. Then the script still compares zero
+with the committed scalar, and `verifyTail` makes no middle check. The whole reduction passes
+`committedScalar`, which is zero for one segment (`committedScalar_eq_zero`). No premise
+restricts the challenges: the tail draws every challenge from the whole field.
 `crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
 def KeccakTailMatches (shape : Shape) : Prop :=
-  ∀ (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F)
-    (state : LayerState shape F) (tables : KeccakTables),
-    (∀ tr : OracleTranscript (tailProtocolSpec shape F),
-      ∃ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
-        TailAcceptsAlike params output head committed state tables tr messages challenges) ∧
-    (∀ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
-      ∃ tr : OracleTranscript (tailProtocolSpec shape F),
-        TailAcceptsAlike params output head committed state tables tr messages challenges)
-
-/-- **An accepting transcript of the script gives an accepting run of `verifyReduction`.** Under
-`KeccakGkrVerifierMatches`, suppose the script accepts transcript `tr` with openings `claims`.
-Then some messages and challenges make `verifyReduction` return the same `claims`. So
-`NativeTail.ofReduction` applies to that run. -/
-theorem exists_reduction_of_eval (agree : KeccakGkrVerifierMatches params shape)
-    (output : OutputClaim shape F) (tables : KeccakTables)
-    (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) (claims : Claims shape F)
-    (checks : ∀ chk ∈ ((keccakGkr params shape output).eval tables tr).1, chk.holds = true)
-    (out : ((keccakGkr params shape output).eval tables tr).2.1 = claims) :
-    ∃ (messages : ReductionMessages shape F params.rmfe.productBits)
-      (challenges : ReductionChallenges shape F),
-      ProductPointsDrawn params challenges ∧
-        verifyReduction params output messages challenges = some claims := by
-  obtain ⟨messages, challenges, drawn, alike⟩ := (agree output tables).1 tr
-  exact ⟨messages, challenges, drawn, (alike claims).1 ⟨checks, out⟩⟩
+  ∀ (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F),
+    (¬ 1 < shape.segments → committed = 0) →
+    ∀ (state : LayerState shape F) (tables : KeccakTables),
+      (∀ tr : OracleTranscript (tailProtocolSpec shape F),
+        ∃ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
+          TailAcceptsAlike params output head committed state tables tr messages challenges) ∧
+      (∀ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
+        ∃ tr : OracleTranscript (tailProtocolSpec shape F),
+          TailAcceptsAlike params output head committed state tables tr messages challenges)
 
 end BinaryJoltQed.Piop.Keccak

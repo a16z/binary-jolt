@@ -81,7 +81,8 @@ structure CornerRecords (keccak : KeccakShape) (entries : RecordEntries) where
   /-- Each corner's local exponent is the bit width of its capacity minus one. -/
   cornerLog_eq : ∀ c,
     cornerLog keccak c = BinaryJoltQed.Full.clog2 (cornerCapacity keccak entries c)
-  /-- The records of each corner, by rank. -/
+  /-- The records of each corner, by rank. They are supplied: nothing here identifies them with
+  the committed checkpoint and flag rectangles whose geometry Rust checks. -/
   records : Fin keccak.partitions.length → ℕ → Ports.KeccakPortRecord
 
 section Tables

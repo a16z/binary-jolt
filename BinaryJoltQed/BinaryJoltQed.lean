@@ -715,6 +715,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.OccupiedShape
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceLanguages
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceOwners
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
@@ -1473,10 +1474,10 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.LaneRegroup
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.MergedWeights
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeTail
-import BinaryJoltQed.Piop.Keccak.Link.Proofs.OccupiedShape
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.RamDraw
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Records
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Sources
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Split

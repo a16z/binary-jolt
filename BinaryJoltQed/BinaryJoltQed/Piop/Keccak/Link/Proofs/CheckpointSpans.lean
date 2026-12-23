@@ -100,7 +100,9 @@ def CornerRecords.spanRead (g : CornerRecords keccak entries) (o : OpeningPoint 
 
 /-- **The span-by-span read is the abstract read**, for every corner and opening point.
 
-With it, `CheckpointClaimsHold` is exactly the claim that Rust's opening stage certifies.
+Both reads are of the same supplied records `g.records`. With it, `CheckpointClaimsHold` is
+Rust's checkpoint claim on those records. The opening stage certifies that claim on the committed
+checkpoint columns. That the records are those columns is a separate premise, not proved here.
 `CornerRecords.checkpointSpanReadsAgree` proves it.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CheckpointSpanReadsAgree (g : CornerRecords keccak entries) : Prop :=

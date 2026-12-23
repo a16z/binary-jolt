@@ -6,12 +6,14 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.TailAgreement
 This module joins the head, the loop of layers and the tail. A transcript of the oracle reduction
 `keccakGkr` decodes into messages and challenges of `verifyReduction`, and those encode back into
 a transcript. On every transcript the reduction accepts exactly as `verifyReduction` does on the
-decoded run. So `KeccakGkrVerifierMatches` holds for every shape.
+decoded run. `KeccakGkrVerifierMatches` states this agreement and holds for every shape.
 
 ## Main definitions
 
 * `gkrMessages`, `gkrChallenges`: the decoded run of a reduction transcript.
 * `encodeLayer`, `encodeReduction`: the transcript of a layer run and of a whole run.
+* `KeccakGkrVerifierMatches`: the script accepts each transcript as `verifyReduction` accepts its
+  decoded run, and the decoder inverts the encoder.
 
 ## Main statements
 
@@ -19,6 +21,8 @@ decoded run. So `KeccakGkrVerifierMatches` holds for every shape.
 * `verifyReduction_decoded_of_eval`: an accepting transcript gives an accepting run with its own
   head, layer and tail challenges.
 * `keccakGkrVerifierMatches`: the named agreement `KeccakGkrVerifierMatches`.
+* `exists_reduction_of_eval`: under the agreement, an accepting transcript gives an accepting run
+  of `verifyReduction` with the same openings.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -167,8 +171,8 @@ Suppose the script accepts transcript `tr` with openings `claims`. Then `verifyR
 `claims` on the decoded messages and challenges. The head challenges are those of `tr`, so the
 native tail (`NativeTail.ofReduction`) reads the run that the script drew.
 
-This is the per-transcript form of the agreement. `KeccakGkrVerifierMatches` only asks that some
-run accepts alike, which is a consequence. -/
+This is the per-transcript agreement `KeccakGkrVerifierMatches` applied to one accepting
+transcript. -/
 theorem verifyReduction_decoded_of_eval (output : OutputClaim shape F) (tables : KeccakTables)
     (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) (claims : Claims shape F)
     (checks : ∀ chk ∈ ((keccakGkr params shape output).eval tables tr).1, chk.holds = true)
@@ -180,17 +184,52 @@ theorem verifyReduction_decoded_of_eval (output : OutputClaim shape F) (tables :
   ⟨fun _ => layerChallenges_mem params _, rfl,
     (acceptsAlike_decoded params output tables tr claims).1 ⟨checks, out⟩⟩
 
+/-- **The ArkLib verifier of the Keccak GKR is `verifyReduction`, transcript by transcript.**
+Two facts hold for every output claim and tables. First, every transcript `tr` of `keccakGkr`
+accepts alike with its own decoded run (`gkrMessages`, `gkrChallenges`). The product points of
+that run lie in `params.productPoints`. Second, every run with such product points is the
+decoding of its encoded transcript (`encodeReduction`).
+
+The first fact ties acceptance to the messages and challenges that `tr` carries, in order. The
+second says that every run with drawn product points arises this way. The product point premise
+is there because the script draws `s` from `params.productPoints` only.
+`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+def KeccakGkrVerifierMatches (shape : Shape) : Prop :=
+  (∀ (output : OutputClaim shape F) (tables : KeccakTables)
+      (tr : OracleTranscript (keccakGkrProtocolSpec params shape)),
+      ProductPointsDrawn params (gkrChallenges params tr) ∧
+        AcceptsAlike params output tables tr (gkrMessages params tr) (gkrChallenges params tr)) ∧
+    ∀ (messages : ReductionMessages shape F params.rmfe.productBits)
+      (challenges : ReductionChallenges shape F) (drawn : ProductPointsDrawn params challenges),
+      gkrMessages params (encodeReduction params messages challenges drawn) = messages ∧
+        gkrChallenges params (encodeReduction params messages challenges drawn) = challenges
+
 /-- **The ArkLib verifier of the Keccak GKR is `verifyReduction`.** Every transcript accepts
 alike with its decoded run, whose product points the script drew from `params.productPoints`.
-Every run with such product points accepts alike with its encoded transcript.
+Every run with such product points is the decoding of its encoded transcript.
 `crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
 theorem keccakGkrVerifierMatches : KeccakGkrVerifierMatches params shape :=
-  fun output tables =>
-    ⟨fun tr => ⟨gkrMessages params tr, gkrChallenges params tr,
-        fun _ => layerChallenges_mem params _, acceptsAlike_decoded params output tables tr⟩,
-      fun messages challenges drawn => ⟨encodeReduction params messages challenges drawn, by
-        have h := acceptsAlike_decoded params output tables
-          (encodeReduction params messages challenges drawn)
-        rwa [gkrMessages_encodeReduction, gkrChallenges_encodeReduction] at h⟩⟩
+  ⟨fun output tables tr =>
+      ⟨fun _ => layerChallenges_mem params _, acceptsAlike_decoded params output tables tr⟩,
+    fun messages challenges drawn =>
+      ⟨gkrMessages_encodeReduction params messages challenges drawn,
+        gkrChallenges_encodeReduction params messages challenges drawn⟩⟩
+
+/-- **An accepting transcript of the script gives an accepting run of `verifyReduction`.** Under
+`KeccakGkrVerifierMatches`, suppose the script accepts transcript `tr` with openings `claims`.
+Then some messages and challenges, with drawn product points, make `verifyReduction` return the
+same `claims`. So `NativeTail.ofReduction` applies to that run. The run is the decoding of `tr`;
+`verifyReduction_decoded_of_eval` says so. -/
+theorem exists_reduction_of_eval (agree : KeccakGkrVerifierMatches params shape)
+    (output : OutputClaim shape F) (tables : KeccakTables)
+    (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) (claims : Claims shape F)
+    (checks : ∀ chk ∈ ((keccakGkr params shape output).eval tables tr).1, chk.holds = true)
+    (out : ((keccakGkr params shape output).eval tables tr).2.1 = claims) :
+    ∃ (messages : ReductionMessages shape F params.rmfe.productBits)
+      (challenges : ReductionChallenges shape F),
+      ProductPointsDrawn params challenges ∧
+        verifyReduction params output messages challenges = some claims :=
+  ⟨gkrMessages params tr, gkrChallenges params tr, ((agree.1 output tables tr).1),
+    ((agree.1 output tables tr).2 claims).1 ⟨checks, out⟩⟩
 
 end BinaryJoltQed.Piop.Keccak

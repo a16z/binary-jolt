@@ -9,9 +9,11 @@ the committed checkpoint columns and proves the layout for the built table. Ever
 instance and segment comes from a given table `base`.
 
 Why the GKR's soundness applies to the built table: it bounds acceptance for any fixed table
-of starts. The built table is a function of the committed columns and of `base`. The commitments
-precede the GKR's challenges in the transcript. So the table is fixed before those challenges
-whenever `base` is.
+of starts. The built table is a function of the supplied records `g.records` and of `base`.
+Suppose the records are the committed checkpoint columns. The commitments precede the GKR's
+challenges in the transcript. So the table is fixed before those challenges whenever `base` is.
+That the records are the committed columns is a separate premise, which this module does not
+prove.
 
 Why segment 0 stays in `base`: Rust does not open the input states from a Keccak column. It
 hands the input target to a gather of the RAM before each call

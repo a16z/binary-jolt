@@ -15,7 +15,7 @@ This module ties `base` to the claim of that gather endpoint.
 * `inputValue_eq_of_closed`: a closed input endpoint equates the records' input port words with
   the target plus the constants.
 * `baseInputs_eq_ramInputs`: at the input opening, segment 0 of `base` equals the records' input
-  port words in the RAM, minus the constants.
+  port words in the RAM, minus the constants. `baseInputs_checked` drops the premise `closed`.
 -/
 
 noncomputable section
@@ -44,7 +44,8 @@ theorem segmentValue_checkpointStates_zero {keccak : KeccakShape}
 zero, the records' input port words at the opening equal the target plus the constants.
 
 How to read it: `closed` says the RAM gather on the pre-state source closes this endpoint.
-`endpoint_residual_eq_zero` gives it, except for one drawn coefficient. `named` says the RAM
+`baseInputs_checked` (`Proofs/RamDraw.lean`) removes this premise: the coefficient draw closes
+a false endpoint with probability at most `1/q`. `named` says the RAM
 sources hold the records' port words, as `honestSources_name` shows for the honest sources.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:391`, `Routing::finish` -/
 theorem inputValue_eq_of_closed (keccak : KeccakShape) (corners : CornerRecords keccak entries)
