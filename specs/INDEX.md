@@ -26,4 +26,4 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | Spec | Status | Scope | Supersession |
 |---|---|---|---|
 | [One size law for every registration row](general-admission-rows.md) | `proposed` | Registration catalogue, record law, soundness certificate and continuation profiles | — |
-| [One declaration per sum-check batch](stage-declarations.md) | `proposed` | Batch declarations, hosted member structs, send plans, and the domain-generic stage drivers | — |
+| [One declaration per sum-check batch](stage-declarations.md) | `proposed` | Batch declarations with ordinary and prefix modes, hosted structs, batch plans, and one domain-generic verification engine | — |
