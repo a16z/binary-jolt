@@ -193,12 +193,14 @@ import BinaryJoltQed.Piop.Bigint.Defs.Terminal
 import BinaryJoltQed.Piop.Bigint.Proofs.Bounds
 import BinaryJoltQed.Piop.Bigint.Proofs.Certificate
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
+import BinaryJoltQed.Piop.Bigint.Proofs.ClassCode
 import BinaryJoltQed.Piop.Bigint.Proofs.CycleMember
 import BinaryJoltQed.Piop.Bigint.Proofs.Fused
 import BinaryJoltQed.Piop.Bigint.Proofs.FusedChecks
 import BinaryJoltQed.Piop.Bigint.Proofs.GatherWeight
 import BinaryJoltQed.Piop.Bigint.Proofs.Masses
 import BinaryJoltQed.Piop.Bigint.Proofs.MembershipDraw
+import BinaryJoltQed.Piop.Bigint.Proofs.PhaseDraws
 import BinaryJoltQed.Piop.Bigint.Proofs.Records
 import BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Proofs.RegisteredTerminal

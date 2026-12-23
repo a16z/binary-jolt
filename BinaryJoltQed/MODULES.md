@@ -213,12 +213,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Proofs/Bounds.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Bounds.lean) | Size bounds of the Xbigint record reads | hand-written |
 | [`Piop/Bigint/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Certificate.lean) | Soundness and completeness of an Xbigint class's pointer certificate | hand-written |
 | [`Piop/Bigint/Proofs/Class.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Class.lean) | The Xbigint class equations hold exactly on the correct results | hand-written |
+| [`Piop/Bigint/Proofs/ClassCode.lean`](BinaryJoltQed/Piop/Bigint/Proofs/ClassCode.lean) | The class code of a registered Xbigint class | hand-written |
 | [`Piop/Bigint/Proofs/CycleMember.lean`](BinaryJoltQed/Piop/Bigint/Proofs/CycleMember.lean) | The cycle member and the record member read the same registered weight | hand-written |
 | [`Piop/Bigint/Proofs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Fused.lean) | The fused Xbigint record claims agree with the aligned-block ones | hand-written |
 | [`Piop/Bigint/Proofs/FusedChecks.lean`](BinaryJoltQed/Piop/Bigint/Proofs/FusedChecks.lean) | Rust's fused path accepts the rectangles of an admitted pointer | hand-written |
 | [`Piop/Bigint/Proofs/GatherWeight.lean`](BinaryJoltQed/Piop/Bigint/Proofs/GatherWeight.lean) | The registered gather weight is the membership weight's extension | hand-written |
 | [`Piop/Bigint/Proofs/Masses.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Masses.lean) | Rust's loops compute the two live masses | hand-written |
 | [`Piop/Bigint/Proofs/MembershipDraw.lean`](BinaryJoltQed/Piop/Bigint/Proofs/MembershipDraw.lean) | The Xbigint membership draws are checked | hand-written |
+| [`Piop/Bigint/Proofs/PhaseDraws.lean`](BinaryJoltQed/Piop/Bigint/Proofs/PhaseDraws.lean) | The Xbigint membership draws in Rust's draw shape | hand-written |
 | [`Piop/Bigint/Proofs/Records.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Records.lean) | The claims of an Xbigint record reduction hold exactly on the honest reads | hand-written |
 | [`Piop/Bigint/Proofs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Rectangles.lean) | The layout facts of the packed pointer rectangles | hand-written |
 | [`Piop/Bigint/Proofs/RegisteredTerminal.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RegisteredTerminal.lean) | The record member's terminal with the registered gather weight | hand-written |
