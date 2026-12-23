@@ -579,6 +579,11 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Host
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
+import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Certificate
+import BinaryJoltQed.Piop.Composition.Full.AdviceStage.HostEntry
+import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Ledger
+import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Sites
+import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Soundness
 import BinaryJoltQed.Piop.Composition.Full.Defs.CommittedRecords
 import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables

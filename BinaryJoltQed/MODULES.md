@@ -599,6 +599,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean) | The reserved price of the sparse draw | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Separation.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Separation.lean) | Read separation on the selected store branch | hand-written |
 | [`Piop/Composition/Epoch1/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Statements.lean) | Completeness and knowledge soundness of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
+| [`Piop/Composition/Full/AdviceStage/Certificate.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Certificate.lean) | The advice stage's certificate and its use in the genesis term | hand-written |
+| [`Piop/Composition/Full/AdviceStage/HostEntry.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/HostEntry.lean) | How the advice and image stages should enter the host | hand-written |
+| [`Piop/Composition/Full/AdviceStage/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Ledger.lean) | The advice stage's error against the full ledger | hand-written |
+| [`Piop/Composition/Full/AdviceStage/Sites.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Sites.lean) | Where the Rust verifier runs, opens and prices the advice batch | hand-written |
+| [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/DecodedRun.lean) | The decoded run follows the program of the relation | hand-written |
 | [`Piop/Composition/Full/Defs/PortedTables.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortedTables.lean) | The port tables of a run, read from the full composition's committed data | hand-written |
