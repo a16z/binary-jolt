@@ -2078,10 +2078,15 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlanLayout
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLevels
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.ClosingCost
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PlanningChecks
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.PricedPlanner
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.Pricing
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.PrimeChoice
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.RankedSelection
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.RequestCosts
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.SamplerCharge
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.Score
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.TabledBucket
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.TailCounts
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.XbigintFrontier
 import BinaryJoltQed.Spec.Full.Epoch1.PlannerLaws
 import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
