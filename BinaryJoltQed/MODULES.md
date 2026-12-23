@@ -1669,6 +1669,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/CrossingTerms.lean) | The terminals of a crossing family agree with their summands | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Degrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Degrees.lean) | The scoped degrees fit a ported family's members | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DescriptorLawful.lean) | The members of a descriptor's family read the draws with low degree | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/DuplicateParity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DuplicateParity.lean) | What an unweighted count member gives at each cycle: the parity of the record count | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean) | On columns that encode pointers, the layout geometry is the number-based one | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean) | A reader of the endpoint plan reads its key's value | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean) | One path per head: Rust's count of the scoped degrees | hand-written |
@@ -1701,8 +1702,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean) | What the pointer products of a ported family read on honest pointers | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PrecedingTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PrecedingTerms.lean) | The record members before the port families agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ProviderLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ProviderLaws.lean) | The descriptor laws of the port exit's providers | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/ProviderPadding.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ProviderPadding.lean) | The providers' true increments, with Keccak rows that set no flag | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean) | The terminals of a ported family agree, from honest reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/RunInventory.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/RunInventory.lean) | The port inventory of a run, from the committed record tables | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean) | The degree laws of a descriptor with scopes, and what the ledger charges | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/SentReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/SentReads.lean) | The terminals of a ported family need only the reads Rust sends | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Terminals.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Terminals.lean) | The terminals of a ported family's members agree with their summands | hand-written |

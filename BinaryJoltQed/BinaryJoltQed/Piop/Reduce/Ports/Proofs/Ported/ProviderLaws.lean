@@ -211,9 +211,19 @@ end Bigint
 
 /-! ## Every provider at once -/
 
-/-- **The record tables of a run's ported families.** `keccak sponge` holds the active records of
-a Keccak partition. `bigint flavour` holds the table of an Xbigint class, whose first
-`live flavour` rows are live. -/
+/-- **A provider is not a crossing family**: a crossing family has no output port, so it sends no
+increment claim. -/
+theorem providerId_notCrossing (inventory : PortInventory O) (k : Fin inventory.providerCount) :
+    (inventory.providerId k).straddle? = none :=
+  ((inventory.mem_providerIds _).mp (List.getElem_mem k.isLt)).2
+
+/-- **The record tables of a run's ported families.** `keccak sponge` holds the committed table
+of a Keccak partition. `bigint flavour` holds the table of an Xbigint class, whose first
+`live flavour` rows are live.
+
+The laws in this file ask every Keccak row to set one flag (`oneFlag`). A padded table has rows
+with no flag, and Rust lets those hold any words. `cubeSum_providers_of_exclusive` drops
+`oneFlag` for that case. -/
 structure PortedTables (O : OracleBundle) where
   /-- The active records of each Keccak partition. -/
   keccak : Bool → O.Data → List KeccakPortRecord
@@ -269,28 +279,29 @@ variable (capacity : PortId → ℕ) (router : RouterPrefix)
 
 /-- **The descriptor of a provider family.** A Keccak partition takes the key's plan
 `keccakKeyCalls`; an Xbigint class takes its live count. Both read the router's word-bit point,
-and their endpoints are the router's endpoints for the family. A crossing family is never a
-provider (`PortInventory.mem_providerIds`). Its entry is the short partition's descriptor and is
-never read. -/
-def descriptor : PortId → PortedDescriptor O S
-  | .keccak sponge => keccakDescriptor sponge keccakKeyCalls (capacity (.keccak sponge))
+and their endpoints are the router's endpoints for the family.
+
+Why `notCrossing` is there: a crossing family has no output port, so it is never a provider
+(`PortInventory.mem_providerIds`) and has no descriptor here. -/
+def descriptor : (id : PortId) → id.straddle? = none → PortedDescriptor O S
+  | .keccak sponge, _ => keccakDescriptor sponge keccakKeyCalls (capacity (.keccak sponge))
       (tables.keccak sponge) router.point (fun _ => router.endpoints (.keccak sponge))
       (keccakGeometry sponge)
-  | .bigint flavour => bigintDescriptor flavour (capacity (.bigint flavour)) (tables.live flavour)
-      (tables.bigint flavour) router.point (fun _ => router.endpoints (.bigint flavour))
-      (bigintGeometry flavour)
-  | .straddleLoad | .straddleStore => keccakDescriptor false keccakKeyCalls
-      (capacity (.keccak false)) (tables.keccak false) router.point
-      (fun _ => router.endpoints (.keccak false)) (keccakGeometry false)
+  | .bigint flavour, _ => bigintDescriptor flavour (capacity (.bigint flavour))
+      (tables.live flavour) (tables.bigint flavour) router.point
+      (fun _ => router.endpoints (.bigint flavour)) (bigintGeometry flavour)
+  | .straddleLoad, notCrossing => absurd notCrossing (by simp [PortId.straddle?])
+  | .straddleStore, notCrossing => absurd notCrossing (by simp [PortId.straddle?])
 
 /-- **The flavour of each row of a provider's reads.** A Keccak row takes the flag index of its
 record; an Xbigint class has one flavour. -/
 def flavourOf (data : O.Data) (reads : FamilyReads) :
-    (id : PortId) → Fin reads.records.length →
-      Fin (tables.descriptor capacity router keccakGeometry bigintGeometry id).flavours
-  | .keccak sponge => keccakProviderFlavour (tables.keccak sponge data) reads
-  | .bigint _ => fun _ => (0 : Fin 1)
-  | .straddleLoad | .straddleStore => keccakProviderFlavour (tables.keccak false data) reads
+    (id : PortId) → (notCrossing : id.straddle? = none) → Fin reads.records.length →
+      Fin (tables.descriptor capacity router keccakGeometry bigintGeometry id notCrossing).flavours
+  | .keccak sponge, _ => keccakProviderFlavour (tables.keccak sponge data) reads
+  | .bigint _, _ => fun _ => (0 : Fin 1)
+  | .straddleLoad, notCrossing => absurd notCrossing (by simp [PortId.straddle?])
+  | .straddleStore, notCrossing => absurd notCrossing (by simp [PortId.straddle?])
 
 /-- **A family's increment laws from the tables.** Take a Keccak partition or an Xbigint class,
 and the reads of the records an inventory commits for it. When those records are the tables'
@@ -309,10 +320,10 @@ theorem family_incrementLaws (data : O.Data) (statement : S) (id : PortId)
       record.flags = #v[true, false] ∨ record.flags = #v[false, true])
     (bigintFits : ∀ flavour, tables.live flavour ≤ capacity (.bigint flavour))
     (bigintTable : ∀ flavour, tables.live flavour ≤ (tables.bigint flavour data).length) :
-    (tables.descriptor capacity router keccakGeometry bigintGeometry id).IncrementLaws statement
-      data (router.familyReads id records) router.point
+    (tables.descriptor capacity router keccakGeometry bigintGeometry id notCrossing).IncrementLaws
+      statement data (router.familyReads id records) router.point
       (tables.flavourOf capacity router keccakGeometry bigintGeometry data
-        (router.familyReads id records) id) := by
+        (router.familyReads id records) id notCrossing) := by
   subst committed
   rcases id with _ | _ | sponge | flavour
   · simp [PortId.straddle?] at notCrossing
@@ -351,14 +362,15 @@ theorem provider_incrementLaws (inventory : PortInventory O)
     (bigintFits : ∀ flavour, tables.live flavour ≤ capacity (.bigint flavour))
     (bigintTable : ∀ flavour, tables.live flavour ≤ (tables.bigint flavour data).length)
     (k : Fin inventory.providerCount) :
-    (tables.descriptor capacity router keccakGeometry bigintGeometry
-        (inventory.providerId k)).IncrementLaws statement data (inventory.provider router k data)
-      router.point (tables.flavourOf capacity router keccakGeometry bigintGeometry data
-        (inventory.provider router k data) (inventory.providerId k)) :=
-  have notCrossing := ((inventory.mem_providerIds _).mp (List.getElem_mem k.isLt)).2
+    (tables.descriptor capacity router keccakGeometry bigintGeometry (inventory.providerId k)
+        (providerId_notCrossing inventory k)).IncrementLaws statement data
+      (inventory.provider router k data) router.point
+      (tables.flavourOf capacity router keccakGeometry bigintGeometry data
+        (inventory.provider router k data) (inventory.providerId k)
+        (providerId_notCrossing inventory k)) :=
   tables.family_incrementLaws capacity router keccakGeometry bigintGeometry data statement
-    (inventory.providerId k) notCrossing _ (committedBy _ notCrossing data) fits oneFlag
-    bigintFits bigintTable
+    (inventory.providerId k) (providerId_notCrossing inventory k) _
+    (committedBy _ (providerId_notCrossing inventory k) data) fits oneFlag bigintFits bigintTable
 
 /-- **Every provider's family sums to its true increment.** This is the premise `trueIncrement`
 of `PortInventory.incrementsChecked_of_ports` for all providers at once. The premises are those
@@ -366,7 +378,8 @@ of `provider_incrementLaws`, and `degreeLaws` builds each provider's family. -/
 theorem cubeSum_providers (inventory : PortInventory O)
     (committedBy : tables.CommittedBy inventory) (data : O.Data) (statement : S)
     (degreeLaws : ∀ k : Fin inventory.providerCount, (tables.descriptor capacity router
-      keccakGeometry bigintGeometry (inventory.providerId k)).DegreeLaws)
+      keccakGeometry bigintGeometry (inventory.providerId k)
+      (providerId_notCrossing inventory k)).DegreeLaws)
     (fits : ∀ sponge, (tables.keccak sponge data).length ≤ capacity (.keccak sponge))
     (oneFlag : ∀ sponge, ∀ record ∈ tables.keccak sponge data,
       record.flags = #v[true, false] ∨ record.flags = #v[false, true])
