@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured.CycleResiduals
 open Interactive Router Reduce.Ports Verifier.Transcript Integer Integer.Bridge MvPolynomial
 open LinkProof CertificateProofs OneHotMirror
 open private mass test entries read_eq mirror_eval coeff draw draw_inj mass_eq narrow wide
-  coordinates chunk_eq test_zero from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Certificate
+  coordinates chunk_eq test_zero from BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 
 variable {B : OracleBundle} {v : BridgeView B} (cert : PointerCertificateView v)
   (d : B.Data) (live : ℕ) (r : Fin (2 ^ v.logRecords))
@@ -33,8 +33,9 @@ def maskedResidual : F128 :=
 private theorem padding_read :
     cert.readTable d y m (Fin.last cert.mirrorCount) r =
       ∑ k, cert.coefficient m k true * mass d r k := by
-  rw [read_eq]
-  simp only [PointerCertificateView.valueWeight, ite_true, mass, Finset.mul_sum,
+  rw [PointerCertificateView.readTable, read_eq]
+  simp only [PointerLayout.valueWeight, PointerCertificateView.coefficient, ite_true, mass,
+    Finset.mul_sum,
     ite_mul, zero_mul, mul_ite, mul_zero]
 
 /-- Only the padding term changes when the live prefix changes. Its independence
@@ -44,8 +45,11 @@ private theorem split_mask :
       (1 + (if r.val < live then 1 else 0)) * (∑ k, cert.coefficient m k true * mass d r k) +
       ∑ j : Fin cert.mirrored.length, cert.coefficient m (cert.mirrored.get j) false *
         eval (cert.chunkPoint y (cert.mirrored.get j)) (test d r (cert.mirrored.get j)) := by
-  simp only [maskedResidual, PointerCertificateView.residual, map_add, map_mul, map_sum,
-    map_one, eval_X, eval_C, Option.elim, padding_read, mirror_eval]
+  simp only [maskedResidual, PointerCertificateView.residual_eq, map_add, map_mul, map_sum,
+    map_one, eval_X, eval_C, Option.elim, padding_read]
+  simp only [PointerCertificateView.readTable, PointerCertificateView.chunkPoint,
+    PointerCertificateView.coefficient, PointerCertificateView.digit,
+    PointerCertificateView.reflected, PointerCertificateView.mirrored, mirror_eval]
 
 /-- The cycle degree bound in M step 3 holds for every mask, rank and coefficient
 vector, including all padding. The original bound comes from `pointer_residual_degrees`. -/
@@ -74,14 +78,14 @@ private theorem isolated (vanish : ∀ draws, maskedResidual cert d live r y dra
     Sum.elim (fun i => (1 + (if r.val < live then 1 else 0)) * mass d r i)
       (fun j => eval (cert.chunkPoint y (cert.mirrored.get j))
         (test d r (cert.mirrored.get j)))
-  have dot (z) : (∑ i, checks i * z (draw cert i)) = maskedResidual cert d live r y z := by
+  have dot (z) : (∑ i, checks i * z (draw v.pointer i)) = maskedResidual cert d live r y z := by
     rw [split_mask, Fintype.sum_sum_type, Finset.mul_sum]
-    simp only [coeff, checks, draw, Sum.elim_inl, Sum.elim_inr]
+    simp only [PointerCertificateView.coefficient, coeff, checks, draw, Sum.elim_inl, Sum.elim_inr]
     apply congrArg₂ (· + ·)
     · exact Finset.sum_congr rfl fun _ _ => by rw [mul_comm, mul_left_comm]
     · exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
-  have eq := (dot (fun i => if i = draw cert k then 1 else 0)).trans (vanish _)
-  simpa only [mul_ite, mul_one, mul_zero, (draw_inj cert).eq_iff, Finset.sum_ite_eq',
+  have eq := (dot (fun i => if i = draw v.pointer k then 1 else 0)).trans (vanish _)
+  simpa only [mul_ite, mul_one, mul_zero, (draw_inj v.pointer).eq_iff, Finset.sum_ite_eq',
     Finset.mem_univ, ite_true] using eq
 
 /-- Every wide digit has zero mirror polynomial. `isolated` supplies the sampled
@@ -89,7 +93,7 @@ identity, and the pointer layout embeds all local coordinates into the cycle. -/
 private theorem mirror_zero
     (vanish : ∀ point draws, maskedResidual cert d live r point draws = 0)
     (i : Fin cert.digitCount) (hw : v.pointer.width i ≠ 1) : test d r i = 0 := by
-  obtain ⟨j, hj⟩ := List.mem_iff_get.mp ((wide cert i).mpr hw)
+  obtain ⟨j, hj⟩ := List.mem_iff_get.mp ((wide v.pointer i).mpr hw)
   subst i
   apply eq_zero_of_degreeOf_lt_card_of_eval_eq_zero_of_fin (fun _ => Finset.univ)
   · intro k
@@ -98,12 +102,12 @@ private theorem mirror_zero
     decide
   intro q _
   let f := fun k : Fin (v.pointer.width (cert.mirrored.get j)) =>
-    coordinates (v := v) ⟨cert.mirrored.get j, k⟩
+    coordinates (c := v.pointer) ⟨cert.mirrored.get j, k⟩
   have inj : Function.Injective f := fun _ _ he =>
-    eq_of_heq (Sigma.mk.inj ((coordinates (v := v)).injective he)).2
+    eq_of_heq (Sigma.mk.inj ((coordinates (c := v.pointer)).injective he)).2
   let x := Function.extend f q 0
   have point : cert.chunkPoint x (cert.mirrored.get j) = q :=
-    funext fun k => (chunk_eq cert _ _ k).trans (inj.extend_apply q 0 k)
+    funext fun k => (chunk_eq v.pointer _ _ k).trans (inj.extend_apply q 0 k)
   have eq := isolated cert d live r x (vanish x) (.inr j)
   simpa only [Sum.elim_inr, point] using eq
 
@@ -120,13 +124,13 @@ theorem one_hot (vanish : ∀ point draws rank, maskedResidual cert d live rank 
       intro k
       unfold PointerLayout.stored
       split <;> (try split_ifs) <;> simp
-    exact (test_zero cert d rank i).mp (mirror_zero cert d live rank
+    exact (test_zero v.pointer d rank i).mp (mirror_zero cert d live rank
       (fun x z => vanish x z rank) i hw)
   obtain ⟨u, hu⟩ := hot
   refine ⟨u, fun dead => ?_, hu⟩
   by_contra ne
   have eq := isolated cert d live rank 0 (fun z => vanish 0 z rank) (.inl i)
-  simp [not_lt.mpr dead, mass_eq cert d rank i hu, ne] at eq
+  simp [not_lt.mpr dead, mass_eq v.pointer d rank i hu, ne] at eq
 
 /-- Conversely, valid digits pass for every choice of cycle point and coefficients.
 `one_hot` supplies the premise on verified data. Even at zero live count the
@@ -140,10 +144,10 @@ theorem certificate (hot : v.pointer.OneHot live d) :
     · simp [active, CharTwo.add_self_eq_zero]
     refine mul_eq_zero_of_right _ (Finset.sum_eq_zero fun k _ => ?_)
     obtain ⟨u, dead, entry⟩ := hot r k
-    rw [mass_eq cert d r k entry, ite_eq_left (dead (Nat.le_of_not_lt active)), mul_zero]
+    rw [mass_eq v.pointer d r k entry, ite_eq_left (dead (Nat.le_of_not_lt active)), mul_zero]
   · refine Finset.sum_eq_zero fun j _ => ?_
     obtain ⟨u, _, entry⟩ := hot r (cert.mirrored.get j)
-    rw [(test_zero cert d r _).mpr ⟨u, entry⟩, map_zero, mul_zero]
+    rw [(test_zero v.pointer d r _).mpr ⟨u, entry⟩, map_zero, mul_zero]
 
 /-- With no live records the certificate is equivalent to zero stored indicators,
 including on a singleton table. M step 3 obtains the left side by restricting the

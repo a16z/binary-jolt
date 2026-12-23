@@ -187,11 +187,16 @@ def PackedReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
 
 /-- **The layout facts of the packed pointer**.
 
-Why each fact: `disjoint` says no cell lies in two rectangles, so a stored indicator has one
-home. `rank_span` says rectangle `k` holds the rank span that Rust pairs with it. `aligned`
+Why each fact: `disjoint` says no cell lies in two rectangles, so a stored indicator has at
+most one home. `rank_span` says rectangle `k` holds the rank span that Rust pairs with it. `aligned`
 says a rank span starts at a multiple of its size, so its scale and low point give the equality
 weight of each rank. `fits` says the ranks lie in the record space. `RecordRects::new` builds
 the rectangles this way from the capacity.
+
+What the facts leave out: they do not say that every cell has a rectangle. A cell outside every
+rectangle reads zero, so the packed and logical claims still agree. Accepted placement supplies
+the rest. `RecordRects::new` checks the rectangle count, each rectangle's exponent and its row
+bound. It also pairs the rectangles with an exact partition of the record cells.
 `crates/binary-jolt-arith/src/family/pointer/packed.rs:166` (`RecordRects::new`) -/
 structure PackedSpans : Prop where
   /-- No two rectangles hold the same rank and offset. -/

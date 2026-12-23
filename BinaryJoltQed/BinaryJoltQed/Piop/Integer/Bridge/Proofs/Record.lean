@@ -70,11 +70,11 @@ private lemma direct_read (mirror : Fin certificate.mirrorCount → F128)
   have hne : certificate.digit u ≠ Fin.last certificate.mirrorCount := by
     intro heq
     have h := congrArg Fin.val heq
-    simp only [PointerCertificateView.digit, Fin.val_castAdd, Fin.val_last,
+    simp only [PointerCertificateView.digit_eq, Fin.val_castAdd, Fin.val_last,
       PointerCertificateView.mirrorCount] at h
     omega
-  simp only [PointerCertificateView.readTable, PointerCertificateView.readConstant,
-    PointerCertificateView.readWeight, PointerCertificateView.valueWeight, ite_eq_right hne]
+  simp only [PointerCertificateView.readTable_eq, PointerCertificateView.readConstant_eq,
+    PointerCertificateView.readWeight_eq, PointerCertificateView.valueWeight_eq, ite_eq_right hne]
 
 /-- On certified records only the weighted digit product contributes to the sum. -/
 private lemma record_vertex (certified : PointerCertified certificate data cycles)
@@ -84,8 +84,8 @@ private lemma record_vertex (certified : PointerCertified certificate data cycle
         coverageCoefficient draws * (if i.val < view.live then 1 else 0)) *
         digitProduct certificate data cycles i := by
   have hres := certified (mirrorCoefficients draws) i
-  unfold pointerResidual PointerCertificateView.residual at hres
-  simp only [recordSummand, PointerCertificateView.residual, map_add, map_mul, map_prod,
+  unfold pointerResidual at hres
+  simp only [recordSummand, PointerCertificateView.residual_eq, map_add, map_mul, map_prod,
     map_one, map_sum, aeval_X, aeval_C, algebraMap_eq, eval_C, eval_X, Option.elim,
     eval_tableExtension_vertex, liveMask_vertex _ view.live_le] at hres ⊢
   rw [hres, mul_zero, add_zero]
@@ -112,7 +112,7 @@ private lemma residual_degree (mirror : Fin certificate.mirrorCount → F128)
     (g : Option (Fin certificate.readCount) → MvPolynomial (Fin view.logRecords) F128)
     (i : Fin view.logRecords) (hg : ∀ j, (g j).degreeOf i ≤ 1) :
     (aeval g (certificate.residual cycles mirror)).degreeOf i ≤ 2 := by
-  simp only [PointerCertificateView.residual, map_add, map_mul, map_one, map_sum,
+  simp only [PointerCertificateView.residual_eq, map_add, map_mul, map_one, map_sum,
     aeval_C, algebraMap_eq, aeval_X]
   refine (degreeOf_add_le i _ _).trans (max_le ?_ ?_)
   · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add

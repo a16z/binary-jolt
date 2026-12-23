@@ -186,6 +186,7 @@ import BinaryJoltQed.Piop.Bigint.Defs.Registration
 import BinaryJoltQed.Piop.Bigint.Defs.Spans
 import BinaryJoltQed.Piop.Bigint.Defs.Terminal
 import BinaryJoltQed.Piop.Bigint.Proofs.Bounds
+import BinaryJoltQed.Piop.Bigint.Proofs.Certificate
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
 import BinaryJoltQed.Piop.Bigint.Proofs.Fused
 import BinaryJoltQed.Piop.Bigint.Proofs.FusedChecks
@@ -1002,6 +1003,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Gather.Join
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Gather
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Hosted.Openings
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Pointer
+import BinaryJoltQed.Piop.Integer.Bridge.Defs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Records
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Reduction
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Replay
@@ -1032,6 +1034,8 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Members
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Registration
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Weights
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MirrorWindow
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RegisteredFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SlotTransfer

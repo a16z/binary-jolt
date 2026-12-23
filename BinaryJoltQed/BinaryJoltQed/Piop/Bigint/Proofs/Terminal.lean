@@ -18,6 +18,8 @@ weighted digit product plus the equality weight times the folded residual
 * `RecordReduction.terminalClaim_ofReads`: the mirror constant cancels on honest reads.
 * `RecordReduction.membershipWeight_eq`: Rust's weight formula is the extension of the weights.
 * `RecordReduction.terminal_eq_eval_summand`: the terminal is the summand at the final point.
+* `RecordReduction.degreeOf_summand_le`: the summand has degree at most $\max(d + 1, 3)$.
+* `RecordReduction.terminal_eq_eval_memberSummand`: the same for the member's capped summand.
 * `RecordReduction.readsHold_honestValues`: the honest prover's values satisfy the claims.
 * `RecordReduction.recordRelation_of_encode`: records from Rust's encoder satisfy the record
   relation.
@@ -106,10 +108,16 @@ private theorem eval_residual (data : O.Data) (cycle : Fin R.logT → F128)
   | none => exact eval_liveMask point R.live
   | some k => exact eval_tableExtension point _
 
-/-- **The terminal is the member's summand at the final point**, given honest opened values.
+/-- **The terminal is the raw record summand at the final point**, given honest opened values.
 
 How to read it: `ReadsHold` says the opened values are the honest folded reads. Then the
 expected final claim that Rust computes equals the summand's value at $\rho$.
+
+The raw polynomial is `summand`, before the degree cap of `member`. It is
+$w(X) \prod_u D_u(X) + \mathrm{eq}(\tau, X)\, \mathrm{res}(X)$ over the record variables $X$.
+Here $w$, each $D_u$ and each read in $\mathrm{res}$ are multilinear extensions of their tables.
+The live mask replaces the live indicator in $\mathrm{res}$. The cap never cuts this polynomial
+(`member_summand`), so `terminal_eq_eval_memberSummand` states the same for the member.
 
 Why the premise: the terminal reads the opened values, while the summand reads the committed
 tables. `ReadsHold` ties the two.
@@ -127,6 +135,70 @@ theorem terminal_eq_eval_summand (data : O.Data) (cycle : Fin R.logT → F128)
     (eval_tableExtension point _).symm.trans (eval_equality_table draws.tau point)
   simp only [map_add, map_mul, map_prod, eval_tableExtension, R.eval_residual, digitProduct,
     R.membershipWeight_eq, hReads.1, honestDigit, hEq]
+
+/-- The lifted residual is quadratic in each record variable when every read is linear in it. -/
+private theorem degreeOf_aeval_residual (cycle : Fin R.logT → F128)
+    (mirror : Fin R.mirrorCount → F128)
+    (g : Option (Fin R.certificateReadCount) → MvPolynomial (Fin R.logRecords) F128)
+    (i : Fin R.logRecords) (hg : ∀ j, (g j).degreeOf i ≤ 1) :
+    (aeval g (R.residual cycle mirror)).degreeOf i ≤ 2 := by
+  simp only [residual_eq, map_add, map_mul, map_one, map_sum, aeval_C, algebraMap_eq, aeval_X]
+  refine (degreeOf_add_le i _ _).trans (max_le ?_ ?_)
+  · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add
+      ((degreeOf_add_le i _ _).trans (max_le (by simp) (hg _))) (hg _))
+  · refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j _ => ?_)
+    refine (degreeOf_C_mul_le _ _ _).trans ((degreeOf_add_le i _ _).trans (max_le ?_ ?_))
+    · simp
+    · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add (hg _) (hg _))
+
+/-- **The record summand has degree at most $\max(d + 1, 3)$ in each record variable**, for $d$
+digits. The weight and the $d$ direct reads are linear, so their product has degree $d + 1$. The
+equality weight is linear and the residual is quadratic, which gives degree $3$.
+
+How to read it: this is the degree premise of the hosted record member, in the member's own
+bound `degree`. Binary's counterpart is `Integer.Bridge.record_degree`.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:89` (`degrees_for`) -/
+theorem degreeOf_summand_le (cycle : Fin R.logT → F128) (draws : ClassDraws R)
+    (membership : List (MembershipTensor R.logRecords)) (data : O.Data)
+    (coordinate : Fin R.logRecords) :
+    (R.summand cycle draws membership data).degreeOf coordinate ≤ R.degree := by
+  have hLive : R.live ≤ 2 ^ R.logRecords := R.live_le.trans (Full.le_two_pow_clog2 _)
+  unfold summand degree
+  refine (degreeOf_add_le coordinate _ _).trans (max_le_max ?_ ?_)
+  · rw [Nat.add_comm]
+    refine (degreeOf_mul_le coordinate _ _).trans
+      (Nat.add_le_add (Integer.Bridge.degreeOf_tableExtension _ _) ?_)
+    refine (degreeOf_prod_le coordinate _ _).trans ?_
+    simpa using Finset.sum_le_sum (s := Finset.univ) (fun u _ =>
+      Integer.Bridge.degreeOf_tableExtension
+        (R.readTable data cycle draws.mirror (R.digit u)) coordinate)
+  · refine (degreeOf_mul_le coordinate _ _).trans
+      (Nat.add_le_add (Integer.Bridge.degreeOf_tableExtension _ _) (show _ ≤ 2 from ?_))
+    refine R.degreeOf_aeval_residual cycle draws.mirror _ coordinate ?_
+    rintro (_ | j)
+    · exact Integer.Bridge.degreeOf_liveMask hLive coordinate
+    · exact Integer.Bridge.degreeOf_tableExtension _ _
+
+/-- **The degree cap never cuts the record summand**: the member's summand is the raw one. -/
+theorem member_summand (cycle : Fin R.logT → F128) (draws : ClassDraws R)
+    (membership : List (MembershipTensor R.logRecords)) (data : O.Data) :
+    (R.member cycle draws membership).summand data = R.summand cycle draws membership data :=
+  ite_eq_left fun coordinate => R.degreeOf_summand_le cycle draws membership data coordinate
+
+/-- **The terminal is the member's summand at the final point** on the honest reads. This is
+`terminal_eq_eval_summand` with the degree cap removed by `member_summand`.
+
+Why the premise: `hReads` says the opened values are the honest folded reads at `point`.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
+(`BigintRecordCheck::expected_final_claim`) -/
+theorem terminal_eq_eval_memberSummand (data : O.Data) (cycle : Fin R.logT → F128)
+    (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
+    (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
+    (hReads : R.ReadsHold data cycle draws.mirror point values) :
+    R.terminal cycle draws membership point values =
+      eval point ((R.member cycle draws membership).summand data) := by
+  rw [R.member_summand]
+  exact R.terminal_eq_eval_summand data cycle draws membership point values hReads
 
 /-- **The honest prover's values hold**: they are the honest folded reads, so the verifier's
 claims on them hold too.

@@ -27,7 +27,7 @@ private lemma vertex (i : Fin (2 ^ v.logRecords)) :
       (recordWeightTable w b (gatherCoefficients d) i +
         coverageCoefficient d * (if i.val < v.live then 1 else 0)) * digitProduct c data p i +
       cubeWeight (certificatePoint d) i * pointerResidual c data p (mirrorCoefficients d) i := by
-  simp only [recordSummand, pointerResidual, PointerCertificateView.residual, map_add, map_mul,
+  simp only [recordSummand, pointerResidual, PointerCertificateView.residual_eq, map_add, map_mul,
     map_prod, map_one, map_sum, aeval_X, aeval_C, algebraMap_eq, eval_C, eval_X, Option.elim,
     eval_tableExtension_vertex, liveMask_vertex _ v.live_le, digitProduct,
     direct_read v c p data (mirrorCoefficients d)]

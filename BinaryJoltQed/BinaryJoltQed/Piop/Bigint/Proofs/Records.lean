@@ -37,7 +37,8 @@ theorem multilinearAt_readTable (data : O.Data) (cycle : Fin R.logT → F128)
       R.readConstant cycle draws read +
         multilinearAt point (R.linearRead data (R.readWeight cycle draws read)) := by
   have hOne := Integer.Bridge.sum_cubeWeight point
-  unfold multilinearAt readTable
+  unfold multilinearAt
+  simp only [readTable_eq]
   rw [Finset.sum_congr rfl fun (index : Fin (2 ^ R.logRecords)) _ => mul_add (cubeWeight point (index : ℕ))
       (R.readConstant cycle draws read) (R.linearRead data (R.readWeight cycle draws read) index),
     Finset.sum_add_distrib, ← Finset.sum_mul, hOne, one_mul]
@@ -166,7 +167,7 @@ theorem honestCombined_eq (data : O.Data) (cycle : Fin R.logT → F128)
                 (R.linearRead data (R.readWeight cycle draws (R.reflected mirror)))) := by
   simp only [honestDigit] at hDigits
   have h2 : (2 : F128) = 0 := CharTwo.two_eq_zero
-  simp only [honestCombined, foldedResidual, residual, mirrorConstant, deadMass, map_add,
+  simp only [honestCombined, foldedResidual, residual_eq, mirrorConstant_eq, deadMass, map_add,
     map_mul, map_sum, map_one, MvPolynomial.eval_X, MvPolynomial.eval_C, Option.elim_some, Option.elim_none,
     ← hDigits, ← multilinearAt_readTable]
   simp only [mul_add, Finset.sum_add_distrib, mul_assoc]

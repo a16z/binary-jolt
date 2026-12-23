@@ -190,6 +190,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Defs/Spans.lean`](BinaryJoltQed/Piop/Bigint/Defs/Spans.lean) | Xbigint record claims on the packed rank spans | hand-written |
 | [`Piop/Bigint/Defs/Terminal.lean`](BinaryJoltQed/Piop/Bigint/Defs/Terminal.lean) | The terminal claim of an Xbigint record member | hand-written |
 | [`Piop/Bigint/Proofs/Bounds.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Bounds.lean) | Size bounds of the Xbigint record reads | hand-written |
+| [`Piop/Bigint/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Certificate.lean) | Soundness and completeness of an Xbigint class's pointer certificate | hand-written |
 | [`Piop/Bigint/Proofs/Class.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Class.lean) | The Xbigint class equations hold exactly on the correct results | hand-written |
 | [`Piop/Bigint/Proofs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Fused.lean) | The fused Xbigint record claims agree with the aligned-block ones | hand-written |
 | [`Piop/Bigint/Proofs/FusedChecks.lean`](BinaryJoltQed/Piop/Bigint/Proofs/FusedChecks.lean) | Rust's fused path accepts the rectangles of an admitted pointer | hand-written |
@@ -989,7 +990,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Hosted/Statements.lean`](BinaryJoltQed/Piop/Hosted/Statements.lean) | Statements about host batches and the prefix | hand-written |
 | [`Piop/Integer/Bridge/ConfiguredStatements.lean`](BinaryJoltQed/Piop/Integer/Bridge/ConfiguredStatements.lean) | Security and composition of the configured bridge | hand-written |
 | [`Piop/Integer/Bridge/Defs/Arithmetic/Plan.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Arithmetic/Plan.lean) | The arithmetic plan of a committed front | hand-written |
-| [`Piop/Integer/Bridge/Defs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Certificate.lean) | The affine pointer certificate | hand-written |
+| [`Piop/Integer/Bridge/Defs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Certificate.lean) | The M table's affine pointer certificate | hand-written |
 | [`Piop/Integer/Bridge/Defs/CommittedFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/CommittedFront.lean) | Reading the arithmetic front and the bridge from one commitment | hand-written |
 | [`Piop/Integer/Bridge/Defs/Composition.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Composition.lean) | Claims shared by the router batches | hand-written |
 | [`Piop/Integer/Bridge/Defs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Configured.lean) | The bridge in the configured router batches | hand-written |
@@ -1006,6 +1007,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Defs/Gather/Join.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Gather/Join.lean) | M as a provider of the epoch-1 cycle join | hand-written |
 | [`Piop/Integer/Bridge/Defs/Hosted/Openings.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Hosted/Openings.lean) | Opening the integer members of the outer batch | hand-written |
 | [`Piop/Integer/Bridge/Defs/Pointer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Pointer.lean) | Packed cycle pointers | hand-written |
+| [`Piop/Integer/Bridge/Defs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/PointerRelation.lean) | The affine pointer certificate of one pointer layout | hand-written |
 | [`Piop/Integer/Bridge/Defs/Records.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Records.lean) | Record preparation and the record member | hand-written |
 | [`Piop/Integer/Bridge/Defs/Reduction.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Reduction.lean) | The bridge claims sent to the final cycle reduction | hand-written |
 | [`Piop/Integer/Bridge/Defs/Replay.lean`](BinaryJoltQed/Piop/Integer/Bridge/Defs/Replay.lean) | Replay of the integer bridge | hand-written |
@@ -1025,7 +1027,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Bridge/Host.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Host.lean) | The joint bytecode batch and its late port draws | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Machine.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Machine.lean) | From the integer placement to the configured machine | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Replay.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Replay.lean) | Replay of the configured bridge | hand-written |
-| [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | Direct digits, reflected digits and padding in the pointer certificate | hand-written |
+| [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | The M table's pointer certificate | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CommittedFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CommittedFront.lean) | The logical vector of the committed arithmetic front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Configured.lean) | Proofs for the bridge on the configured trace | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Cube.lean) | Integer-indexed bridge tables and ArkLib's multilinear extensions | hand-written |
@@ -1036,6 +1038,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Hosted/Registration.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Registration.lean) | Registering the actual output of the hosted sparse checks | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Weights.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Weights.lean) | Matching the weights of the sparse reports | hand-written |
 | [`Piop/Integer/Bridge/Proofs/MirrorWindow.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/MirrorWindow.lean) | Polynomial windows of a scheduled Sum-check | hand-written |
+| [`Piop/Integer/Bridge/Proofs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerRelation.lean) | The affine pointer certificate characterizes one-hot pointers | hand-written |
+| [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Record.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Record.lean) | Evaluation and degree of the record member | hand-written |
 | [`Piop/Integer/Bridge/Proofs/RegisteredFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RegisteredFront.lean) | Registering the claims of a committed front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SlotTransfer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SlotTransfer.lean) | Transport of the configured slot verifier to the full oracle bundle | hand-written |

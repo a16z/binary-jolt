@@ -11,7 +11,7 @@ value, so they hold together.
 
 The proof undoes the packing in three steps. The aligned blocks of a rectangle cover its offsets
 exactly once. A rank span's scale times its low equality weight is the equality weight of the
-rank. Disjoint rectangles give each stored indicator one home.
+rank. Disjoint rectangles give each stored indicator at most one home.
 
 ## Main statements
 
@@ -268,8 +268,8 @@ theorem spanRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRe
 /-- **A packed read is a read of the logical table**: the sum, over the records, of the
 equality weight at $\rho$ times the weighted stored indicators in the read's range.
 
-Why the premise: `PackedSpans` gives each stored indicator one rectangle, and each rank one
-equality weight.
+Why the premise: `PackedSpans` gives each stored indicator at most one rectangle, and each rank
+one equality weight. An indicator outside every rectangle reads zero on both sides.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:198` (`linear_claims`) -/
 theorem packedRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (first len : ℕ) (table : ℕ → F128) :

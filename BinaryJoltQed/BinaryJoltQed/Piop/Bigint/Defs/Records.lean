@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Registration
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Records
+import BinaryJoltQed.Piop.Integer.Bridge.Defs.PointerRelation
 
 /-!
 # The record reduction of one Xbigint class
@@ -18,7 +19,8 @@ Rust items and their Lean names:
 * `BigintClassPlacement`, `BigintPointer`: `RecordReduction`, with `capacity`, `live`,
   `pointer`.
 * `BigintRecordReduction::record_log`: `RecordReduction.logRecords`.
-* `PointerRelation::new`, `PointerLayout::affine_digits`: `mirrored`, `readTable`, `residual`.
+* `PointerRelation::new`: the shared certificate `Integer.Bridge.PointerLayout` at `pointer`,
+  named here `mirrored`, `readTable`, `residual`.
 * `MirrorCertificate::constant`: `mirrorConstant`.
 * `BigintRecordReduction::claim_count_for`: `outputCount`, one per digit plus one.
 * `PhaseSite::BigintRecord` draws: `ClassDraws`.
@@ -79,11 +81,9 @@ abbrev logRecords : ℕ := Full.clog2 R.capacity
 /-- The number of pointer digits. -/
 abbrev digitCount : ℕ := R.pointer.digitCount
 
-/-- **The digits that need a mirror**: those wider than one bit. A one-bit indicator and its
-affine complement already form a one-hot pair.
-`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
-def mirrored : List (Fin R.digitCount) :=
-  (List.finRange R.digitCount).filter fun digit => R.pointer.width digit != 1
+/-- **The digits that need a mirror**: `PointerLayout.mirrored` of the class pointer.
+`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+def mirrored : List (Fin R.digitCount) := R.pointer.mirrored
 
 /-- **The number of mirror coefficients**: a padding coefficient per digit and a mirror
 coefficient per mirrored digit.
@@ -93,37 +93,35 @@ abbrev mirrorCount : ℕ := R.digitCount + R.mirrored.length
 /-- The certificate's reads: the direct digits, the mirrored digits and the padding read. -/
 abbrev certificateReadCount : ℕ := R.mirrorCount + 1
 
-/-- The direct read of a digit. -/
-def digit (index : Fin R.digitCount) : Fin R.certificateReadCount :=
-  Fin.castAdd 1 (Fin.castAdd R.mirrored.length index)
+/-- The direct read of a digit: `PointerLayout.digit`. -/
+def digit (index : Fin R.digitCount) : Fin R.certificateReadCount := R.pointer.digit index
 
-/-- The mirrored read of the mirrored digit at position `index`. -/
+/-- The mirrored read of the mirrored digit at position `index`: `PointerLayout.reflected`. -/
 def reflected (index : Fin R.mirrored.length) : Fin R.certificateReadCount :=
-  Fin.castAdd 1 (Fin.natAdd R.digitCount index)
+  R.pointer.reflected index
 
-/-- The padding read, the last certificate read. -/
-def padding : Fin R.certificateReadCount := Fin.last R.mirrorCount
+/-- The padding read, the last certificate read: `PointerLayout.padding`. -/
+def padding : Fin R.certificateReadCount := R.pointer.padding
 
-/-- **A mirror coefficient by digit**: the padding coefficient when `isPadding`, else the
-mirror coefficient. A digit's draws follow those of the earlier digits.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
+/-- **A mirror coefficient by digit**, in Rust's draw order: `PointerLayout.coefficient`.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
 def coefficient (draws : Fin R.mirrorCount → F128) (index : Fin R.digitCount)
     (isPadding : Bool) : F128 :=
-  let before := (R.mirrored.filter fun earlier => earlier < index).length
-  let position := index.val + before +
-    if isPadding && R.pointer.width index != 1 then 1 else 0
-  ∑ draw, if draw.val = position then draws draw else 0
+  R.pointer.coefficient draws index isPadding
 
-/-- The coordinates of the cycle point that a digit reads. -/
+/-- The coordinates of the cycle point that a digit reads: `PointerLayout.chunkPoint`. -/
 def chunkPoint (point : Fin R.logT → F128) (index : Fin R.digitCount) :
     Fin (R.pointer.width index) → F128 :=
-  Integer.Records.subPoint point (R.pointer.start index) (R.pointer.width index)
+  R.pointer.chunkPoint point index
 
 /-- **The weight of a digit value in a read**, before digit zero is eliminated. The direct read
 weighs value $v$ by $\mathrm{eq}(r_u, v)$. The mirrored read weighs it by
 $\mathrm{eq}(r_u, 2^w - 1 - v)$. The padding read weighs every nonzero value by the padding
 coefficient.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
+
+How to read it: this is `PointerLayout.valueWeight` of the class pointer, written in the class
+names (`valueWeight_eq_pointer`). The packed-span proofs unfold it with `simp only`.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:467` (`MirrorCertificate::new_with_tables`) -/
 def valueWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (index : Fin R.digitCount) (value : ℕ) : F128 :=
   let chunk := R.chunkPoint point index
@@ -135,52 +133,83 @@ def valueWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F12
       cubeWeight chunk (2 ^ R.pointer.width index - 1 - value)
     else 0
 
-/-- **The public constant of a read**: the weights of the eliminated zero values.
+/-- **The class weight is the shared weight**: both name the same formula. -/
+theorem valueWeight_eq_pointer : R.valueWeight = R.pointer.valueWeight := rfl
+
+/-- **The public constant of a read**: `PointerLayout.readConstant`.
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:190` (`AuxRead::constant`) -/
 def readConstant (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) : F128 :=
-  ∑ index, R.valueWeight point draws read index 0
+  R.pointer.readConstant point draws read
 
 /-- **The weight of a stored indicator in a read**: its value's weight plus the weight of the
-eliminated zero value.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
+eliminated zero value. This is `PointerLayout.readWeight` (`readWeight_eq_pointer`).
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
 def readWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (index : Fin R.digitCount)
     (entry : Fin (2 ^ R.pointer.width index - 1)) : F128 :=
   R.valueWeight point draws read index (entry.val + 1) +
     R.valueWeight point draws read index 0
 
+/-- **The class indicator weight is the shared weight.** -/
+theorem readWeight_eq_pointer : R.readWeight = R.pointer.readWeight := rfl
+
 /-- **A linear read of the stored indicators** of one record: $\sum_{u, v} w_{u,v} s_{u,v}$.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:208` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
 def linearRead (data : O.Data) (weight : ∀ index : Fin R.digitCount,
     Fin (2 ^ R.pointer.width index - 1) → F128) (record : Fin (2 ^ R.logRecords)) : F128 :=
   ∑ index, ∑ entry, weight index entry * R.pointer.stored data record index entry
 
-/-- **A certificate read of one record**: its constant plus its linear read.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:208` (`AuxRead::evaluate`) -/
+/-- **A certificate read of one record**: its constant plus its linear read,
+`PointerLayout.readTable`.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
 def readTable (data : O.Data) (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (record : Fin (2 ^ R.logRecords)) : F128 :=
-  R.readConstant point draws read + R.linearRead data (R.readWeight point draws read) record
+  R.pointer.readTable data point draws read record
 
 /-- **The certificate residual** as a polynomial in the reads and the live indicator `none`:
-$\sum_u \beta_u (c_u + D_u M_u) + (1 + \ell) P$. Each mirrored digit times its mirror must
-meet the target $c_u$, and a dead record must read zero padding.
+`PointerLayout.residual`.
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
 def residual (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) :
     MvPolynomial (Option (Fin R.certificateReadCount)) F128 :=
-  (1 + MvPolynomial.X none) * MvPolynomial.X (some R.padding) +
-    ∑ mirror : Fin R.mirrored.length,
-      let index := R.mirrored.get mirror
-      MvPolynomial.C (R.coefficient draws index false) *
-        (MvPolynomial.C (Protocol.mirrorTarget (R.chunkPoint point index)) +
-          MvPolynomial.X (some (R.digit index)) * MvPolynomial.X (some (R.reflected mirror)))
+  R.pointer.residual point draws
 
-/-- **The mirror constant** $c = \sum_u \beta_u c_u$, the residual's constant term.
+/-- **The mirror constant** $c = \sum_u \beta_u c_u$, the residual's constant term:
+`PointerLayout.mirrorConstant`.
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:596` (`MirrorCertificate::constant`) -/
 def mirrorConstant (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) : F128 :=
-  ∑ mirror : Fin R.mirrored.length,
-    R.coefficient draws (R.mirrored.get mirror) false *
-      Protocol.mirrorTarget (R.chunkPoint point (R.mirrored.get mirror))
+  R.pointer.mirrorConstant point draws
+
+/-! ### Unfolding in the class names
+
+Proofs about the class rewrite with these lemmas to see the shared formula in the class names.
+Each holds by `rfl`. -/
+
+/-- **A certificate read** is its constant plus its linear read. -/
+theorem readTable_eq (data : O.Data) (point : Fin R.logT → F128)
+    (draws : Fin R.mirrorCount → F128) (read : Fin R.certificateReadCount)
+    (record : Fin (2 ^ R.logRecords)) :
+    R.readTable data point draws read record =
+      R.readConstant point draws read + R.linearRead data (R.readWeight point draws read) record :=
+  rfl
+
+/-- **The certificate residual** in the class names. -/
+theorem residual_eq (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) :
+    R.residual point draws =
+      (1 + MvPolynomial.X none) * MvPolynomial.X (some R.padding) +
+        ∑ mirror : Fin R.mirrored.length,
+          let index := R.mirrored.get mirror
+          MvPolynomial.C (R.coefficient draws index false) *
+            (MvPolynomial.C (Protocol.mirrorTarget (R.chunkPoint point index)) +
+              MvPolynomial.X (some (R.digit index)) *
+                MvPolynomial.X (some (R.reflected mirror))) := rfl
+
+/-- **The mirror constant** in the class names. -/
+theorem mirrorConstant_eq (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) :
+    R.mirrorConstant point draws =
+      ∑ mirror : Fin R.mirrored.length,
+        R.coefficient draws (R.mirrored.get mirror) false *
+          Protocol.mirrorTarget (R.chunkPoint point (R.mirrored.get mirror)) := rfl
 
 /-- **The number of opened values**: one per digit and one combined value.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:54` (`claim_count_for`) -/

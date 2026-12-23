@@ -169,24 +169,30 @@ residual of degree at most two in each cycle coordinate. -/
 def certificateError : ℚ := 2 * R.logT / 2 ^ 128
 
 /-- **Completeness of the certificate**: a one-hot pointer, zero on dead records, passes the
-certificate at every cycle point. This is stated, not proved, in this file. -/
+certificate at every cycle point. `certificateComplete` proves it. -/
 def CertificateComplete : Prop :=
   ∀ data cycle, R.pointer.OneHot R.live data → R.PointerCertified data cycle
 
 /-- **Soundness of the certificate**: if the pointer is not one-hot, at most a
-`certificateError` fraction of the cycle points pass the certificate. This is stated, not
-proved, in this file. -/
+`certificateError` fraction of the cycle points pass the certificate. `certificateSound`
+proves it. -/
 def CertificateSound : Prop :=
   ∀ data, ¬ R.pointer.OneHot R.live data →
     (({cycle | R.PointerCertified data cycle} : Set (Fin R.logT → F128)).ncard : ℚ) ≤
       R.certificateError * (2 ^ 128 : ℚ) ^ R.logT
 
-/-- **The record relation that the integer front checks**: every live record fits the class's
-widths and satisfies its rank-one equations.
+/-- **The record relation is the live arithmetic predicate of one class**: every live record
+fits the widths of its views and satisfies the class's rank-one equations over $\mathbb{Z}$.
 
-How to read it: `records i` holds the five views of record `i`, read at the call that its
-pointer names. A one-hot pointer names exactly one call per live record.
-`crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::new` -/
+How to read it: `records i` holds the view values of record `i`. The views depend on the
+operation (`viewKinds`). `MULMOD` has five views: $A$, $B$, $C$, the slack and the quotient.
+`INVMOD` has four views: $B$, $C$, the slack and the quotient. Its field `a` is no view, so the
+relation ignores it. Records at index `live` or above are dead and unconstrained.
+
+What it leaves out: the relation takes the values as given. Recovering them is a separate
+obligation. Record `i`'s values must be read from the ports at the call that its pointer names.
+A one-hot pointer names exactly one call per live record. That step is not proved here.
+`crates/binary-jolt-arith/src/integer/bigint.rs:287` (`BigintClass::new`) -/
 def RecordRelation (call : Ext.Bigint.Call) (records : Fin (2 ^ R.logRecords) → RecordValues) :
     Prop :=
   ∀ record : Fin (2 ^ R.logRecords), record.val < R.live →
