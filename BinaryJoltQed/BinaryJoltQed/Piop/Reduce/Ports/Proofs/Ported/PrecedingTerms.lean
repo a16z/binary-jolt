@@ -68,7 +68,8 @@ theorem claimTermAgrees_of_own {c : HostedClaim O} (law : OwnTerminalLaw c) (dat
     ClaimTermAgrees data point nativeValues blocks c :=
   fun defers => law defers data _ rfl
 
-/-- **The earlier claims agree when each has the own-terminal law.**
+/-- **The earlier claims agree when each has the own-terminal law.** It applies when no earlier
+claim is an early Keccak link member; otherwise use `precedingTermsAgree_of_early`.
 
 Why the premise is there: `laws` gives each earlier claim's law, from its member's terminal
 theorem.
