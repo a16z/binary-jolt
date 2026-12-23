@@ -1611,6 +1611,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Proofs/Rounds.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Rounds.lean) | Round-by-round soundness of the Keccak GKR layers | hand-written |
 | [`Piop/Keccak/Proofs/Sumcheck.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Sumcheck.lean) | Single rounds of the Keccak layer sum-check | hand-written |
 | [`Piop/Keccak/Proofs/Terminal.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Terminal.lean) | The terminal claim of a Keccak GKR layer | hand-written |
+| [`Piop/Keccak/Stages/Certificates.lean`](BinaryJoltQed/Piop/Keccak/Stages/Certificates.lean) | The Xkeccak verifier stages in Rust's order, and their certificates | hand-written |
+| [`Piop/Keccak/Stages/GroupFlagsChain.lean`](BinaryJoltQed/Piop/Keccak/Stages/GroupFlagsChain.lean) | The Keccak group-flags check, composed from the record point to the bytecode reduction | hand-written |
 | [`Piop/Ledger/Defs.lean`](BinaryJoltQed/Piop/Ledger/Defs.lean) | The protocol soundness ledger | hand-written |
 | [`Piop/Ledger/Defs/Epoch1/Coverage.lean`](BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Coverage.lean) | Rust's BitZ coverage rows and the schedule | hand-written |
 | [`Piop/Ledger/Defs/Epoch1/Events.lean`](BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Events.lean) | Events of the epoch-1 transcript | hand-written |

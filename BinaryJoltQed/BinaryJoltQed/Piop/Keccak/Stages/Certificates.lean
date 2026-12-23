@@ -1,0 +1,141 @@
+/-!
+# The Xkeccak verifier stages in Rust's order, and their certificates
+
+This module lists every verifier stage of the Xkeccak add-on in the order Rust runs it. For each
+stage it names the Lean certificate, if one exists. It shows how far the add-on is from one
+`Checked` certificate of its whole verifier, the input of `ExtensionProof.sound_of_checked`.
+
+All Rust paths are under `crates/`. The verifier crate is `binary-jolt-verifier/src`, written `V/`.
+
+## The stages in Rust's order
+
+**Front, before `spartan.outer`** (`V/verifier/commitments/stream.rs:157`, in `read_body`).
+Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
+(`V/stages/link/keccak/framework.rs:137`). Then `KeccakChain::register_ram` runs stage 5
+(`V/stages/link/keccak/framework.rs:151`). With shared ticks, stages 1 to 4 run inside the
+integer front instead (`V/verifier/commitments/stream.rs:104`, `V/bitz/front.rs:430`
+`verify_exponent`, routing at `V/bitz/front.rs:505`, head at `V/bitz/front.rs:514`).
+
+1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
+   `V/stages/link/keccak.rs:490` (`Routing::joint`).
+2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
+   partition coordinate (`KeccakTop`) when both partitions are occupied.
+   `V/stages/link/keccak/stream.rs:132` (`Routing::read_statement`),
+   `V/stages/link/keccak.rs:170` (`Routing::native_statement`).
+3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
+   layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
+   and checks its terminals and draws its coefficient. The tail runs the middle and input slot
+   rounds, checks the middle word and the slices, and draws the slice vector.
+   `V/stages/link/keccak/stream.rs:100` (`verify_reduction_stream`),
+   `binary-jolt-keccak/src/wrapper.rs:376` (`verify_stream`),
+   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378` (`layer_prologue`),
+   `:404` (`layer_term`), `:459` (`verify_tail`).
+4. **Finish.** The prover sends the middle and input boundary targets and, with a short
+   partition, the input short flags. The verifier absorbs them and checks each boundary split.
+   It makes no draw. `V/stages/link/keccak/stream.rs:158` (`NativeStatement::finish`),
+   `V/stages/link/keccak.rs:330` (`Routing::finish`), check at `V/stages/link/keccak.rs:425`.
+5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
+   partition. It registers the two RAM gathers. `V/stages/link/keccak.rs:106`
+   (`RoutedClaims::register_ram`), `V/bitz/bridge/ports.rs:167` (`register_port_gathers`).
+
+**Router.** These are host stages that carry Xkeccak terms.
+
+6. **Slot stage.** The plain mix draws its multiplier, the gather prefix runs, and the memory
+   exit reads the providers. The router's gather sum must close, which tests stage 5.
+   `V/bitz/bridge/slots.rs:43` (`draw_mix`).
+7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
+   then its record point `r_link` (`V/stages/router/cycles/ports.rs:161`,
+   `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
+   batch runs. `V/verifier/lanes.rs:430` (`RouterSession::read_cycles`).
+
+**Memory.**
+
+8. **Read stage.** A port family puts the protection coefficient in the `RamProtect` phase.
+   `V/stages/memory/read/verify.rs:116` (`finish_read`), draw at `:142`.
+9. **Bytecode record phases.** After the native bytecode challenges, each occupied partition
+   draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
+   sends its address, which is absorbed. The block feeds the early link members, among them
+   `GroupFlags`. `V/stages/link/keccak_port/link.rs:333` (`draw_link`).
+   `V/verifier/memory/stream.rs:100` (`keccak_port_link`), `:106` (`KeccakChain::draw_records`),
+   `V/stages/link/keccak/framework.rs:194` (`draw_records`).
+10. **Port reduction.** The ports phase draws the port parameters. Then the bytecode reduction
+    runs with the early members first among its hosted inputs, then the integer, product and
+    Xbigint records and the port families. It checks the Keccak residual against the increments
+    and the early members' sums. The early members' values are read after the batch.
+    `V/verifier/memory/stream.rs:161` (`prepare_ports_stream`), `:171` (the early inputs), `:191`
+    (`reduce_stream`), `:201` (`read_records`).
+
+**Cycle reduction and openings.**
+
+11. **Family claims.** `KeccakChain::finish` hands the Keccak claims to the port join, and they
+    join the cycle reduction (`V/verifier/reduce.rs:101`, `:118`, `extend_keccak`). Their family
+    coefficients are drawn in kind order, Keccak second.
+    `V/stages/reduce/cycles/family/claims.rs:186` (`FamilyClaims::split_ordered`).
+12. **Openings.** The Keccak claims become tensor claims of the cycle reduction. No opening
+    is specific to Xkeccak.
+
+## The certificates
+
+A certificate here is a `Router.Slots.Checked` tree, or a round-by-round soundness statement
+that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certificate exists.
+
+| Stage | Certificate | Start state | End state | Error |
+|---|---|---|---|---|
+| 1 routing | none | | | |
+| 2 statement | none | | | |
+| 3 GKR, alone | `Piop.Keccak.keccakGkr_rbrSound` (`Piop/Keccak/ArkLib/Sound/Reduction.lean`) | `inputLanguage params shape` | `outputLanguage shape F` | `keccakGkrRoundError` |
+| 3 GKR, shared ticks | `Piop.Keccak.chains_keccak_round_by_round_sound` (`Piop/Keccak/Chains/Proofs/Paired.lean`) | `pairLanguage` at layer 0 | `pairLanguage` at the last layers | `alignedErrorRev` |
+| 4 finish | none (the split facts `CheckedSplit` are deterministic) | | | |
+| 5 RAM gathers | `Piop.Keccak.Link.ramGathers_checked` (`Piop/Keccak/Link/Proofs/RamDraw.lean`) | every RAM endpoint closes | `RamGathersClose` for the continuation | `1/q` at the draw |
+| 5 RAM gathers | `Piop.Keccak.Link.baseInputs_checked` (same file) | segment 0 of the GKR start is the RAM input words | `RamGathersClose` | `1/q` at the draw |
+| 6 slot stage | none for Xkeccak | | | |
+| 7 cycle link | `Reduce.Ports.Ported.groupFlags_checked` (`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlagsDraw.lean`) | `KeccakFlagsClear` | the `GroupFlags` sum is zero | `(m + 1)/q` |
+| 7 cycle link | `groupFlagsPoint_checked` (same file), the draw of `r_link` | `KeccakFlagsClear` | `KeccakFlagsVanishAt` | `m/q` |
+| 7 cycle stage | `cycleJoinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`), host step | `JoinStart` | the join output and `PortExitHolds` | its ledger rows |
+| 8 read stage | none for Xkeccak | | | |
+| 9 record phases | `groupFlagsBlock_checked` (`GroupFlagsDraw.lean`), the block's prefix only | `KeccakFlagsVanishAt` | the `GroupFlags` sum is zero | `1/q` |
+| 10 group-flags test | none: `Stages.PortBatchTestsGroupFlags` (`Piop/Keccak/Stages/GroupFlagsChain.lean`) | the sum is zero | the caller's `post` | |
+| 10 port reduction | `Reduce.Ports.Ported.keccak_checked_residual` (`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`) | the residual claim is the increment part | the caller's `post` | `drawErrors`, then `hostRbrError` |
+| 11 family claims | none | | | |
+| 12 openings | none for Xkeccak | | | |
+
+## What composes
+
+Stages 7 to 10 compose for the group-flags check: `Stages.groupFlagsChain_checked`
+(`Piop/Keccak/Stages/GroupFlagsChain.lean`). The record point (stage 7) and the block (stage 9)
+are joined through the steps between them, which keep the oracle data. The bytecode reduction's
+test of the member stays the named `Prop` `Stages.PortBatchTestsGroupFlags`. The steps between and the
+rest are parameters: they are not yet the host's concrete scripts.
+
+## What does not compose yet
+
+* Stages 3 and 5 are separated by stage 4, which has no certificate. Stage 3's certificate is
+  over the GKR tables `keccakTables`, while stage 5's is over the host bundle. Composing them
+  needs a lift of the GKR certificate to the host bundle, which does not exist.
+* Stage 5's certificate needs its rest to test `RamGathersClose`. That test is stage 6, which
+  has no Xkeccak certificate. So stage 5 composes with nothing yet.
+* Stage 5's draw has one coefficient per endpoint of `ramEndpoints`. The endpoints depend on the
+  output of stages 1 to 4, so the draw's type depends on that output. `ramEndpoints_length`
+  fixes the length at `2 + partitions`, but only propositionally.
+* The add-on's verifier is not one concrete value. There is no Xkeccak `SlotContents` or
+  `ExtensionSlots` value, so `ExtensionProof.sound_of_checked` has no Xkeccak script to certify.
+## Errors against the ledger
+
+The full ledger prices a phase at `phaseLoss / |F|`: the largest sum of group losses in one
+relation. For the group-flags chain of one partition with `m` record bits:
+
+* Record point. The chain charges $m/|F|$. The ledger's link phase (`FullShape.linkGroups`, one
+  phase for every port family) puts the partition's coefficients (loss 1) and its point (loss
+  `m`) in one relation, so it charges at least $(m + 1)/|F|$. The ledger charges more. Its extra
+  $1/|F|$ is for the link coefficients, which the chain does not use.
+* Link block. The chain charges $1/|F|$ for the prefix coefficient. The ledger's record phase of
+  the partition (`KeccakShape.recordEvents`) has three relations of loss 1, so it charges
+  $1/|F|$. The two are equal.
+* With both partitions occupied, Rust draws both record points in the one link phase, each
+  family in its own relation (`V/stages/router/cycles/ports.rs:161`, `PortLinks::push_groups`).
+  The ledger charges the largest relation once. The chain certifies one partition's point as a
+  draw of its own, so two chains would charge both points. A certificate of the shared link phase
+  is missing.
+* The ledger charges the bytecode reduction's rounds. The chain charges nothing for them: they
+  are inside the unproved `Stages.PortBatchTestsGroupFlags`.
+-/
