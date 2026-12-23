@@ -7,7 +7,9 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.
 The joint outer batch hosts the sparse members with the native lane check. Its input claims are
 zero for the native check and the claims of the sparse batch for the members. If a member claim
 is not the sum of its summand, the host rejects unless some output is false. The equality draw
-also tests the lane residuals, as in `OuterHost.joint_checked`.
+also tests the lane residuals, as in `OuterHost.joint_checked`. Both tests can fail on a bad
+challenge. The equality draw is bad with probability at most `nodeError (6 + t)`. The host
+rounds are bad with probability at most their round-by-round error `hostRbrError`.
 
 ## Main results
 

@@ -6,10 +6,11 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.LaneRecovery
 /-!
 # The joint outer batch tests the lane residuals
 
-The joint outer batch draws an equality point and then hosts the native lane check with the
-sparse members. The native claim is zero. If some lane residual is nonzero, the draw makes the
-multilinear extension of the residuals nonzero, except with the price of the draw. The host
-then rejects unless some output is false. The members may be replaced by members with the same
+The joint outer batch draws an equality point and then hosts the native lane check with the sparse
+members. The native claim is zero. If some lane residual is nonzero, the draw makes the multilinear
+extension of the residuals nonzero, except with the price of the draw. The host then rejects unless
+some output is false, except on a bad host challenge. The host rounds are bad with probability at
+most their round-by-round error `hostRbrError`. The members may be replaced by members with the same
 final claims. A member output can therefore be tested against physical columns.
 
 ## Main results
