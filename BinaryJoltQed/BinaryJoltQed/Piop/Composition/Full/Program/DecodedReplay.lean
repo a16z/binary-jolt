@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
+import BinaryJoltQed.Piop.Composition.Full.Program.HeaderAtFrame
 import BinaryJoltQed.Piop.Composition.Full.Program.LoweredRows
 import BinaryJoltQed.Piop.Composition.Full.Program.RowSourceReplay
 
@@ -21,7 +22,8 @@ Under a base configuration (masks 0 to 3) that run is an admissible run of `full
 ## What acceptance must still give
 
 Two facts are not yet read off the scheduled verifier's acceptance. `IdentitiesOnAccept` names
-them at the rows that the bytecode batch reads.
+them at the rows that the bytecode batch reads, at the placed header the message fixes
+(`HeaderAtFrame`). No statement here takes the projection's placement check `s.core.Placed`.
 
 * The sheet identities `CommittedIdentities` at the frame's rows and window. The core stages of
   the scheduled host check them: the bytecode batch, the RAM checks and the BitZ bridge. The
@@ -131,53 +133,49 @@ theorem familyStepsFollowed_of_admissibleRun {frame : Frame}
 
 /-! ### The base family from the identities -/
 
-/-- The placed header of shape `s` at the frame's final PC. Its sheets are the message's
-trace sheets. -/
-abbrev placedAt (s : Shape) (placed : s.core.Placed) (frame : Frame) : PlacedHeader :=
-  s.core.frame placed frame.finalPc
-
 /-- **The identities give the base family's steps on the decoded run.** Take a base
-configuration and a source that `table` encodes. Let `pub` be rows the bytecode batch reads for
-it. Let the sheet identities hold at the frame's rows and window. Let the decoded run follow
-Sail from the frame's initial state, with the sheets' step count. Then every step of every
-present member follows its family.
+configuration, a placed header `f` at the frame, and a source that `table` encodes. Let `pub`
+be rows the bytecode batch reads for it. Let the sheet identities hold at the frame's rows and
+window. Let the decoded run follow Sail from the frame's initial state, with the sheets' step
+count. Then every step of every present member follows its family.
 
 Why each premise is there:
 * `base`: a run of `fullSet` is then a Sail run of the base part. With an add-on on, other
   words decode.
+* `atFrame`: the header has the shape's registration and the frame's final PC.
 * `encodes`: the base part is aligned (`EncodesSource.baseProgram_aligned`).
-* `names`, `extent`, `ram`, `bytecode`, `reads`, `rows`, `dims`, `checked`, `admissible`,
-  `scope`: the premises of `replayOfBaseSource`.
+* `names`, `extent`, `ram`, `bytecode`, `reads`, `rows`, `dims`, `scope`: the premises of
+  `replayOfBaseSource`. The header's own admission gives its width checks.
 * `length`, `follows`: they make the replayed states the decoded run's (`ReplayedRun.onRun`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
 `crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
 theorem baseStepsFollowed_of_identities (base : BaseConfiguration s.configuration)
-    (scope : s.configuration.InScope = true) (placed : s.core.Placed) (frame : Frame)
+    (scope : s.configuration.InScope = true) {f : PlacedHeader} {frame : Frame}
+    (atFrame : HeaderAtFrame s frame f)
     {key : ValidMetadata s.configuration} {table : CommittedTable (StaticShape.ofKey key)}
     {source : CommittedSource (fullSet s.configuration)} {pub : PublicRows 0 key.logKBytecode}
     (memory : ℕ → BitVec 64) (names : key.toProgramMetadata = frame.metadata)
     (extent : key.extent.toNat = frame.extent)
-    (ram : frame.logKRam = logKRam (placedAt s placed frame).widths)
-    (bytecode : frame.logKBytecode = logKBytecode (placedAt s placed frame).widths)
+    (ram : frame.logKRam = logKRam f.widths)
+    (bytecode : frame.logKBytecode = logKBytecode f.widths)
     (encodes : EncodesSource key table source)
     (reads : ReadsCommittedRows key table source.code pub)
     (rows : ReadRowsLower (fullSet s.configuration) s.configuration key.lowestAddress pub
       (frame.ramImage memory) source.code)
-    (dims : Protocol.ExponentRange s.logT (placedAt s placed frame).widths)
-    (checked : Exec.WidthsChecked (placedAt s placed frame).widths)
-    (admissible : Protocol.Layout.Admissible (placedAt s placed frame).widths)
-    (sheets : (placedAt s placed frame).Sheets)
-    (holds : CommittedIdentities (placedAt s placed frame)
-      (selectedFrameRows frame names ram bytecode pub memory)
+    (dims : Protocol.ExponentRange f.logT f.widths) (sheets : f.Sheets)
+    (holds : CommittedIdentities f (selectedFrameRows frame names ram bytecode pub memory)
       (selectedFrameWindow frame s.configuration ram) frame.panic frame.protectedWords sheets)
     (run : RunView s)
-    (length : run.length = stepsOfSheets (placedAt s placed frame) (baseProgram source.code)
+    (length : run.length = stepsOfSheets f (baseProgram source.code)
       (selectedFrameRows frame names ram bytecode pub memory) sheets)
     (follows : run.FollowsSail (frame.initial memory)) (member : PresentMember s.configuration) :
     FamilyStepsFollowed member frame source.code run := by
+  obtain ⟨registration, logT, logKBytecode, header, placement, records, admitted⟩ := f
+  obtain ⟨same, -, -, -, finalPc⟩ := atFrame
+  subst same
   have only : BaseInstructionsOnly source.code := fun _ i _ => (base.present_iff i.1.1).mp i.1.2
-  have replayed := replayOfBaseSource (placedAt s placed frame) frame memory names extent ram
-    bytecode rfl reads rows only dims checked admissible scope sheets holds
+  have replayed := replayOfBaseSource _ frame memory names extent ram bytecode finalPc.symm
+    reads rows only dims admitted.2.1.1 admitted.2.1.2.1 scope sheets holds
   obtain ⟨-, sailRun, -, -⟩ := replayed.onRun run length follows
   obtain ⟨-, kept⟩ := selectedFrameRows_start (names := names) (ram := ram)
     (bytecode := bytecode) (memory := memory) extent reads rows only
@@ -187,34 +185,38 @@ theorem baseStepsFollowed_of_identities (base : BaseConfiguration s.configuratio
 
 /-! ### What acceptance must give -/
 
-/-- **Acceptance gives the sheet identities and the decoded run, at each source.** Take a source
-that `table` encodes, and rows `pub` that the bytecode batch reads for it. If the run accepts,
-three facts hold at the source's initial memory.
+/-- **Acceptance gives a header, the sheet identities and the decoded run.** If the run accepts,
+there is a placed header `f` at the frame, with the frame's exponents as the sums of its widths,
+and sheets for it. Then three facts hold at each source that `table` encodes, with rows `pub`
+that the bytecode batch reads for it, at the source's initial memory.
 
 * The sheet identities hold at the frame's rows and window (`CommittedIdentities`).
 * The decoded run has the sheets' step count for the base part of the source.
 * The decoded run follows Sail from the frame's initial state.
 
-This is a statement, not a theorem. The first fact is what the core stages of the scheduled
-host check. No lemma yet projects their checks to it. The last two are facts about the host's
-decoder, which is abstract.
+This is a statement, not a theorem. The header and the sheets are the message's. The first
+fact is what the core stages of the scheduled host check. No lemma yet projects their checks
+to it. The last two are facts about the host's decoder, which is abstract.
+
+Why the header is existential: the replay needs an epoch-1 placed header, and only the message
+fixes one. The projection's placement check `s.core.Placed` can fail for an admitted shape
+(`HeaderAtFrame`), so the statement does not take it.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`),
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
-def IdentitiesOnAccept (placed : s.core.Placed) (frame : Frame)
-    (bytes : AdviceBytes s.adviceRegion) (run : RunView s) (key : ValidMetadata s.configuration)
-    (names : key.toProgramMetadata = frame.metadata)
-    (ram : frame.logKRam = logKRam (placedAt s placed frame).widths)
-    (bytecode : frame.logKBytecode = logKBytecode (placedAt s placed frame).widths)
-    (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)
-    (sheets : (placedAt s placed frame).Sheets) : Prop :=
+def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
+    (key : ValidMetadata s.configuration) (names : key.toProgramMetadata = frame.metadata)
+    (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop) : Prop :=
+  Accepts → ∃ (f : PlacedHeader) (_ : HeaderAtFrame s frame f)
+    (ram : frame.logKRam = logKRam f.widths)
+    (bytecode : frame.logKBytecode = logKBytecode f.widths) (sheets : f.Sheets),
   ∀ (source : CommittedSource (fullSet s.configuration)) (pub : PublicRows 0 key.logKBytecode),
-    EncodesSource key table source → ReadsCommittedRows key table source.code pub → Accepts →
-    CommittedIdentities (placedAt s placed frame)
+    EncodesSource key table source → ReadsCommittedRows key table source.code pub →
+    CommittedIdentities f
         (selectedFrameRows frame names ram bytecode pub
           (memoryOf s.adviceRegion source.imageWord bytes))
         (selectedFrameWindow frame s.configuration ram) frame.panic frame.protectedWords
         sheets ∧
-      run.length = stepsOfSheets (placedAt s placed frame) (baseProgram source.code)
+      run.length = stepsOfSheets f (baseProgram source.code)
         (selectedFrameRows frame names ram bytecode pub
           (memoryOf s.adviceRegion source.imageWord bytes)) sheets ∧
       run.FollowsSail (frame.initial (memoryOf s.adviceRegion source.imageWord bytes))
@@ -223,34 +225,30 @@ def IdentitiesOnAccept (placed : s.core.Placed) (frame : Frame)
 `IdentitiesOnAccept` gives `FamilyReplayedOnAccept` at the base member, for any image input.
 
 Why each premise is there:
+* `admitted`: the shape's admission bounds the trace and RAM exponents
+  (`HeaderAtFrame.exponentRange`).
 * `codeBytes`: the bytes of each encoded source decode at the frame's initial RAM. It gives the
   rows of `EncodesSource.readRowsLower`.
 * The others are those of `baseStepsFollowed_of_identities`.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
 theorem familyReplayedOnAccept_of_identities (base : BaseConfiguration s.configuration)
-    (scope : s.configuration.InScope = true) (placed : s.core.Placed) {frame : Frame}
+    (scope : s.configuration.InScope = true) (admitted : s.Admitted) {frame : Frame}
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}
     {ramExponent : ℕ} {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ ramExponent}
     {table : CommittedTable (StaticShape.ofKey key)} {Accepts : Prop}
     {imageInput : ImagePoint (committedImageShape key ramExponent fits) × F128}
     (names : key.toProgramMetadata = frame.metadata) (extent : key.extent.toNat = frame.extent)
-    (ram : frame.logKRam = logKRam (placedAt s placed frame).widths)
-    (bytecode : frame.logKBytecode = logKBytecode (placedAt s placed frame).widths)
-    (dims : Protocol.ExponentRange s.logT (placedAt s placed frame).widths)
-    (checked : Exec.WidthsChecked (placedAt s placed frame).widths)
-    (admissible : Protocol.Layout.Admissible (placedAt s placed frame).widths)
     (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
       EncodesSource key table source → ∀ pc i, source.code pc = some i →
         CodeAt (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
-    (sheets : (placedAt s placed frame).Sheets)
-    (onAccept : IdentitiesOnAccept placed frame bytes run key names ram bytecode table Accepts
-      sheets) :
+    (onAccept : IdentitiesOnAccept frame bytes run key names table Accepts) :
     FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key ramExponent fits table Accepts
       imageInput := by
   intro source facts accepts
   obtain ⟨pub, reads, rows⟩ := facts.1.readRowsLower (codeBytes source facts.1)
-  obtain ⟨holds, length, follows⟩ := onAccept source pub facts.1 reads accepts
-  exact baseStepsFollowed_of_identities base scope placed frame _ names extent ram bytecode
-    facts.1 reads rows dims checked admissible sheets holds run length follows _
+  obtain ⟨f, atFrame, ram, bytecode, sheets, identities⟩ := onAccept accepts
+  obtain ⟨holds, length, follows⟩ := identities source pub facts.1 reads
+  exact baseStepsFollowed_of_identities base scope atFrame _ names extent ram bytecode facts.1
+    reads rows (atFrame.exponentRange admitted) sheets holds run length follows _
 
 end BinaryJoltQed.Piop.Composition.Full.Program

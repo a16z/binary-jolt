@@ -613,6 +613,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.FamilyReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.FrameRows
 import BinaryJoltQed.Piop.Composition.Full.Program.FrameStart
 import BinaryJoltQed.Piop.Composition.Full.Program.FullRelation
+import BinaryJoltQed.Piop.Composition.Full.Program.HeaderAtFrame
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageLink
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageStage
 import BinaryJoltQed.Piop.Composition.Full.Program.LoweredRows
@@ -624,9 +625,9 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.HaltInversion
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.HandoffStage
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageAboveIo
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageCertified
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.InstanceReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LoweredCodec
-import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.PlacedWidths
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
 import BinaryJoltQed.Piop.Composition.Full.Program.Relation

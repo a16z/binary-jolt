@@ -619,6 +619,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/FrameRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FrameRows.lean) | The committed rows with the frame's RAM columns | hand-written |
 | [`Piop/Composition/Full/Program/FrameStart.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FrameStart.lean) | The start and code-protection facts of a frame | hand-written |
 | [`Piop/Composition/Full/Program/FullRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FullRelation.lean) | The full halting relation | hand-written |
+| [`Piop/Composition/Full/Program/HeaderAtFrame.lean`](BinaryJoltQed/Piop/Composition/Full/Program/HeaderAtFrame.lean) | A placed header at a frame | hand-written |
 | [`Piop/Composition/Full/Program/ImageLink.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageLink.lean) | From the image batch to the source words | hand-written |
 | [`Piop/Composition/Full/Program/ImageStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageStage.lean) | The image claim that `memory.value` receives from a committed key | hand-written |
 | [`Piop/Composition/Full/Program/LoweredRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/LoweredRows.lean) | Two row facts that a public program gets from admission | hand-written |
@@ -630,9 +631,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/Proofs/HandoffStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/HandoffStage.lean) | The image batch followed by the consumer of its hand-off | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageAboveIo.lean) | No input or advice word lies above the RAM start | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/ImageCertified.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/ImageCertified.lean) | The image stage's premises and the image batch's security | hand-written |
+| [`Piop/Composition/Full/Program/Proofs/InstanceReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/InstanceReplay.lean) | The base family's replay premise at an admitted instance | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/LayoutBounds.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/LayoutBounds.lean) | Three bounds of the memory layout and the code | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/LoweredCodec.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/LoweredCodec.lean) | The lowered rows of the full instruction set pass the codec checks | hand-written |
-| [`Piop/Composition/Full/Program/Proofs/PlacedWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/PlacedWidths.lean) | The placed widths of an admitted instance | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/RowsEncoded.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/RowsEncoded.lean) | The rows of a committed `fullSet` table are encoded rows | hand-written |
 | [`Piop/Composition/Full/Program/Proofs/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Proofs/Run.lean) | What the relation's run of a committed program reads | hand-written |
 | [`Piop/Composition/Full/Program/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Relation.lean) | The halting relation at the committed oracle | hand-written |
