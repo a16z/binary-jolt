@@ -149,7 +149,8 @@ error of its own segment.
 How to read it. The output test reads the pair `(a, b)` of the two outputs. It asks that `a`
 passes `s`'s output test `checkedOut` on `data`, and that `b` passes the port reduction's
 output test `portPost a`. So it ties `s`'s output to the statement the port reduction ran on.
-Rust's port batch also reads the memory read output and hands both on.
+Rust's port batch also reads the memory outputs: the verifier's `prepare_ports_stream` takes the
+read and value outputs.
 
 Why each premise is there. `keeps` says `s` returns the data it starts from. The pair read
 batch does (`pairBatch_keeps`), and `memoryHolds_checked` gives `memory` for it. So the port
@@ -158,7 +159,8 @@ reduction runs on `data`, and every later premise speaks of `data` and of the ou
 are those of `incrementsChecked_of_ports` at the statement `statement a`.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
+(`prepare_ports_stream`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:161` -/
 theorem holds_checked_of_ports (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

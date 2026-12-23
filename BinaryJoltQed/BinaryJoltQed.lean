@@ -265,6 +265,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Committed
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.CommittedExit
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Deferral
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
@@ -274,6 +275,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Providers
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ReadPlan
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Reshaped
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.UnlistedFamilies
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ValueStage
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
