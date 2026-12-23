@@ -11,7 +11,7 @@ that form. It discharges the plan laws that the construction proves.
 ## Main statements
 
 * `keccakRoutes_words_pos`, `bigintRoutes_words_pos`: a routed port has words.
-* `PortInventory.holds_checked_of_read_plans`: the exit of `holds_checked_of_keccak_bigint`,
+* `PortInventory.portChecked_of_read_plans`: the exit of `portChecked_of_keccak_bigint`,
   with the Keccak plan built from flag selectors and the Xbigint plan from the live tile.
 
 ## What the read plan discharges
@@ -84,7 +84,7 @@ variable {O : OracleBundle} {S A : Type}
   {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
 
 /-- **The two-family port exit with plans built from read plans.** It is
-`holds_checked_of_keccak_bigint`, where each family's endpoint plan and `LinkAddr` address plans
+`portChecked_of_keccak_bigint`, where each family's endpoint plan and `LinkAddr` address plans
 come from one read plan, as in Rust.
 
 How to read it. The Keccak plan is `PortedPlan.ofReadPlan` with flag selectors, since a Keccak
@@ -102,25 +102,17 @@ Why each new premise is there:
   the Xbigint class no flag is sent, so its terms read the live tile.
 * `bigintLinked`: the batch has a class link, since the class has one.
 
-The other premises read as in `holds_checked_of_keccak_bigint`.
+The other premises read as in `portChecked_of_keccak_bigint`.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
-theorem holds_checked_of_read_plans (link : host.CycleJoin stage) (inventory : PortInventory O)
-    (sent : link.Pre → PortedClaims inventory.providerCount)
-    (reported : host.Joined → PortedClaims inventory.providerCount)
-    (reported_after : ∀ u out (data : O.Data) tr,
-      reported ((link.after u out).eval data tr).2.1 = sent u)
-    (claims : PortedClaims inventory.providerCount) (data : O.Data)
-    {s : Choreo .oracle (.base O) O Unit Unit A p} {checkedOut : A → O.Data → Prop}
-    {readErr : Errors p}
-    (memory : Checked s data (inventory.MemoryHolds claims data) checkedOut readErr)
-    (keeps : ∀ tr, (s.eval data tr).2.2 = data) (statement : A → S)
+theorem portChecked_of_read_plans (inventory : PortInventory O)
+    (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : O.Data → BitTable admitted)
     (nativeConfig : NativeConfiguration admitted) (occupancy : Occupancy)
-    (points : A → Points admitted)
-    (coefficients : A → Fin (17 + addedDraws nativeConfig occupancy) → F128)
-    (nativeTargets : A → Fin (bytecodeShape admitted).claimCount → F128)
+    (points : Points admitted)
+    (coefficients : Fin (17 + addedDraws nativeConfig occupancy) → F128)
+    (nativeTargets : Fin (bytecodeShape admitted).claimCount → F128)
     (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (sponge : Bool) (keccakCapacity : ℕ)
@@ -236,10 +228,10 @@ theorem holds_checked_of_read_plans (link : host.CycleJoin stage) (inventory : P
     (bigintCommitted : inventory.records (.bigint flavour) data =
       ((bigintRecords data).take live).map fun record =>
         CommittedRecord.ofPort (.bigint flavour record))
-    (keccakRegistered : ∀ a, checkedOut a data →
-      keccakEndpoints (statement a) = claims.router.endpoints (.keccak sponge))
-    (bigintRegistered : ∀ a, checkedOut a data →
-      bigintEndpoints (statement a) = claims.router.endpoints (.bigint flavour))
+    (keccakRegistered :
+      keccakEndpoints statement = claims.router.endpoints (.keccak sponge))
+    (bigintRegistered :
+      bigintEndpoints statement = claims.router.endpoints (.bigint flavour))
     (entries : Full.Epoch1.RecordEntries) {keccakShape : KeccakShape}
     (corner : O.Data → CornerRecords keccakShape entries)
     (keccakTable : keccakRecords = fun data => cornerTableOf (corner data) sponge)
@@ -248,24 +240,19 @@ theorem holds_checked_of_read_plans (link : host.CycleJoin stage) (inventory : P
     (bigintCounts : bigintCapacity = Bigint.capacitiesOf entries flavour ∧
       live = Bigint.livesOf entries flavour)
     (entriesValid : entries.valid = true) (bigintTable : live ≤ (bigintRecords data).length)
-    {portPost : A → PortOutput contracts ids ×
+    {portPost : PortOutput contracts ids ×
       Hosted.HostOutput (bytecodeShape admitted)
         (claimShapes preceding ++ portShapes contracts ids) → O.Data → Prop}
-    (finish : ∀ a draws result e, result.2.2.2.2.isNone = true →
-      portPost a (portOutput contracts ids draws preceding result, result) e →
+    (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
+      portPost (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage
-        (bytecodeNative (bundle := O) trace nativeConfig occupancy (points a) (coefficients a))
-        (membersAt contracts ids preceding (statement a) draws)) :
-    Checked (bindPair s fun a => portProtocol contracts ids
-        (bytecodeNative (bundle := O) trace nativeConfig occupancy (points a) (coefficients a))
-        preceding (nativeTargets a) (statement a)) data
-      ((link.portedExit inventory sent reported reported_after).Holds claims data)
-      (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
-      (pairErrors readErr (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
-        (Hosted.hostRbrError (bytecodeShape admitted)
-          (claimShapes preceding ++ portShapes contracts ids)) (fun _ => 0)))) :=
-  holds_checked_of_keccak_bigint link inventory sent reported reported_after claims data memory
-    keeps statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
+        (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
+        (membersAt contracts ids preceding statement draws)) :
+    Checked (portProtocol contracts ids
+        (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
+        preceding nativeTargets statement) data (inventory.IncrementsHold claims data) portPost
+      (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) :=
+  portChecked_of_keccak_bigint inventory claims data statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
     sponge keccakCapacity keccakRecords keccakEndpoints _ keccakLaws _ flavour bigintCapacity live
     bigintRecords bigintEndpoints _ bigintLaws _ bigintWeights crossing portedPoints keccakLayouts
     keccakIndicator _ keccakPointBits keccakMemberClaims keccakDegrees rfl keccakLists

@@ -9,7 +9,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 The full verifier reads every Keccak and Xbigint record from the committed trace sheets. Lean
 gathers those tables in `committedTables` and the run's port inventory in `committedInventory`.
 This file states the two-family port exit at that inventory. The table premises of
-`holds_checked_of_read_plans` then hold by definition.
+`portChecked_of_read_plans` then hold by definition.
 
 ## Main statements
 
@@ -18,7 +18,9 @@ This file states the two-family port exit at that inventory. The table premises 
 * `GroupFlagsAccepted`: the Keccak link's `GroupFlags` check accepts every corner at a good
   draw. It is the certificate that the Keccak link stage would give.
 * `corners_of_groupFlagsAccepted`: that acceptance gives at most one flag per corner row.
-* `PortInventory.holds_checked_of_committed_tables`: the exit at the run's inventory.
+* `PortInventory.portChecked_of_committed_tables`: the exit at the run's inventory, at one
+  memory output. `PortInventory.holds_checked_of_reshaped_ports` composes it with the memory
+  segment.
 
 ## What the committed tables discharge
 
@@ -143,8 +145,8 @@ variable {S A : Type}
   (compatible : shape.IndexCompatible) {keccakShape : KeccakShape}
   (hlogs : LocalLogsOf keccakShape shape.records) (inputs : UnreadInputs shape)
 
-/-- **The two-family port exit over the run's committed tables.** It is
-`holds_checked_of_read_plans` at the run's inventory `committedInventory`. The Keccak records
+/-- **The two-family port exit over the run's committed tables, at one memory output.** It is
+`portChecked_of_read_plans` at the run's inventory `committedInventory`. The Keccak records
 are partition `sponge`'s padded table in the run's corners. The Xbigint records are class
 `flavour`'s table, with the header's capacity and live count.
 
@@ -162,29 +164,17 @@ Why each new premise is there:
 * `occupied`: among the families that are not crossings, the run occupies exactly the two
   families of the exit. The inventory's occupied families are `Composition.Full.occupied shape`.
 
-The other premises read as in `holds_checked_of_read_plans`.
+The other premises read as in `portChecked_of_read_plans`.
 
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
-theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
-    (sent : link.Pre → PortedClaims (committedInventory placed pc geometry compatible hlogs
-      mirrors inputs).providerCount)
-    (reported : host.Joined → PortedClaims (committedInventory placed pc geometry
-      compatible hlogs mirrors inputs).providerCount)
-    (reported_after : ∀ u out (data : (committedBundle shape).Data) tr,
-      reported ((link.after u out).eval data tr).2.1 = sent u)
+theorem portChecked_of_committed_tables
     (claims : PortedClaims (committedInventory placed pc geometry compatible hlogs mirrors
-      inputs).providerCount) (data : (committedBundle shape).Data)
-    {s : Choreo .oracle (.base (committedBundle shape)) (committedBundle shape) Unit Unit A p}
-      {checkedOut : A → (committedBundle shape).Data → Prop}
-    {readErr : Errors p}
-    (memory : Checked s data ((committedInventory placed pc geometry compatible hlogs
-      mirrors inputs).MemoryHolds claims data) checkedOut readErr)
-    (keeps : ∀ tr, (s.eval data tr).2.2 = data) (statement : A → S)
+      inputs).providerCount) (data : (committedBundle shape).Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : (committedBundle shape).Data → BitTable admitted)
     (nativeConfig : NativeConfiguration admitted) (occupancy : Occupancy)
-    (points : A → Points admitted)
-    (coefficients : A → Fin (17 + addedDraws nativeConfig occupancy) → F128)
-    (nativeTargets : A → Fin (bytecodeShape admitted).claimCount → F128)
+    (points : Points admitted)
+    (coefficients : Fin (17 + addedDraws nativeConfig occupancy) → F128)
+    (nativeTargets : Fin (bytecodeShape admitted).claimCount → F128)
     (frame : PlacedHeader) (bits : (committedBundle shape).Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (sponge : Bool) (keccakEndpoints : S → List Endpoint)
@@ -314,35 +304,32 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
           bigintWeights.linkPoint bigintWeights.tile bigintWeights.weight))).contract)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (Composition.Full.occupied shape id = true ↔ id = .bigint flavour ∨ id = .keccak sponge))
-    (keccakRegistered : ∀ a, checkedOut a data →
-      keccakEndpoints (statement a) = claims.router.endpoints (.keccak sponge))
-    (bigintRegistered : ∀ a, checkedOut a data →
-      bigintEndpoints (statement a) = claims.router.endpoints (.bigint flavour))
+    (keccakRegistered :
+      keccakEndpoints statement = claims.router.endpoints (.keccak sponge))
+    (bigintRegistered :
+      bigintEndpoints statement = claims.router.endpoints (.bigint flavour))
     (groupFlags : GroupFlagsAccepted (committedCorners compatible hlogs committedKeccakRecords)
       data)
     (bigintCells : (classCells shape mirrors flavour).isSome = true)
-    {portPost : A → PortOutput contracts ids ×
+    {portPost : PortOutput contracts ids ×
       Hosted.HostOutput (bytecodeShape admitted)
         (claimShapes preceding ++ portShapes contracts ids) → (committedBundle shape).Data → Prop}
-    (finish : ∀ a draws result e, result.2.2.2.2.isNone = true →
-      portPost a (portOutput contracts ids draws preceding result, result) e →
+    (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
+      portPost (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage
-        (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy (points a)
-          (coefficients a))
-        (membersAt contracts ids preceding (statement a) draws)) :
-    Checked (bindPair s fun a => portProtocol contracts ids
-        (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy (points a)
-          (coefficients a))
-        preceding (nativeTargets a) (statement a)) data
-      ((link.portedExit (committedInventory placed pc geometry compatible hlogs mirrors
-        inputs) sent reported reported_after).Holds claims data)
-      (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
-      (pairErrors readErr (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
-        (Hosted.hostRbrError (bytecodeShape admitted)
-          (claimShapes preceding ++ portShapes contracts ids)) (fun _ => 0)))) :=
-  holds_checked_of_read_plans link
-    (committedInventory placed pc geometry compatible hlogs mirrors inputs) sent reported
-    reported_after claims data memory keeps statement trace nativeConfig occupancy points
+        (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy points
+          coefficients)
+        (membersAt contracts ids preceding statement draws)) :
+    Checked (portProtocol contracts ids
+        (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy points
+          coefficients)
+        preceding nativeTargets statement) data
+      ((committedInventory placed pc geometry compatible hlogs mirrors inputs).IncrementsHold
+        claims data) portPost
+      (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) :=
+  portChecked_of_read_plans
+    (committedInventory placed pc geometry compatible hlogs mirrors inputs) claims data
+    statement trace nativeConfig occupancy points
     coefficients nativeTargets frame bits input sponge _ _ keccakEndpoints flavour _ _ _
     bigintEndpoints bigintWeights crossing portedPoints keccakLayouts keccakIndicator keccakReads
     keccakConstant keccakAliasClass keccakRouter keccakTerms keccakPointBits keccakMemberClaims

@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Reshaped
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Providers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.NativeTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
@@ -20,13 +20,13 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ZicclsmPorts
 
 The port reduction closes the host of `memory.bytecode`. Its batch lists the crossing families,
 one Keccak partition and one Xbigint flavour, each with its link members. The two last are the
-exit's providers. This file proves that the memory read batch and this port reduction, run in
-order, check the whole ported exit (`PortInventory.holds_checked_of_keccak_bigint`).
+exit's providers. This file proves that this port reduction, built from one memory output,
+checks the increment claims (`PortInventory.portChecked_of_keccak_bigint`).
+`PortInventory.holds_checked_of_reshaped_ports` composes it with the memory segment.
 
 ## How the pieces fit
 
-* `holds_checked_of_port_continuation` composes the memory segment and the port reduction. The
-  bytecode host's points, coefficients and native targets are built from the memory output.
+* `incrementsChecked_of_ports` turns the port reduction's soundness into the increment claims.
 * `portProtocol_checked_of_lawful` gives the port reduction's soundness for a true host input.
   Its term premise comes from the bytecode host (`termsAgree_of_bytecode_host`).
 * Every family is lawful: the two ported families by `withLinks_contract_lawful`, the crossing
@@ -133,84 +133,69 @@ private theorem batch_lawful {sponge : Bool} {flavour : Fin 10} {keccak bigint :
   exact zicclsmContract_lawful geometry tables family (input statement) first data slice affine
     index
 
-/-- **The memory segment and a port reduction whose two providers are two families.** This is
-`holds_checked_of_port_continuation` with the two provider families named, and the port
-reduction's soundness from `portProtocol_checked_of_lawful`. -/
-private theorem holds_checked_of_two_families (link : host.CycleJoin stage)
-    (inventory : PortInventory O)
-    (sent : link.Pre → PortedClaims inventory.providerCount)
-    (reported : host.Joined → PortedClaims inventory.providerCount)
-    (reported_after : ∀ u out (data : O.Data) tr,
-      reported ((link.after u out).eval data tr).2.1 = sent u)
-    (claims : PortedClaims inventory.providerCount) (data : O.Data)
-    {s : Choreo .oracle (.base O) O Unit Unit A p} {checkedOut : A → O.Data → Prop}
-    {readErr : Errors p}
-    (memory : Checked s data (inventory.MemoryHolds claims data) checkedOut readErr)
-    (keeps : ∀ tr, (s.eval data tr).2.2 = data) (statement : A → S)
-    {shape : Hosted.NativeShape} (native : A → Hosted.NativePart O shape)
-    (nativeTargets : A → Fin shape.claimCount → F128) (first second : PortedFamily O S)
+/-- **A port reduction whose two providers are two families checks the increment claims.** This
+is `incrementsChecked_of_ports` with the two provider families named, and the port reduction's
+soundness from `portProtocol_checked_of_lawful`. -/
+private theorem portChecked_of_two_families (inventory : PortInventory O)
+    (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
+    {shape : Hosted.NativeShape} (native : Hosted.NativePart O shape)
+    (nativeTargets : Fin shape.claimCount → F128) (first second : PortedFamily O S)
     {firstSlot secondSlot : Fin inventory.providerCount}
     (slots : ∀ k, k = firstSlot ∨ k = secondSlot) (distinct : firstSlot ≠ secondSlot)
     (firstListed : inventory.providerId firstSlot ∈ ids)
     (secondListed : inventory.providerId secondSlot ∈ ids)
     (firstNamed : contracts (inventory.providerId firstSlot) = first.contract)
     (secondNamed : contracts (inventory.providerId secondSlot) = second.contract)
-    (firstSent : ∀ a, first.residual (statement a) = claims.increments firstSlot)
-    (secondSent : ∀ a, second.residual (statement a) = claims.increments secondSlot)
-    (firstTrue : ∀ a, checkedOut a data →
-      Hosted.cubeSum (first.incrementSummand (statement a) data) =
-        (inventory.provider claims.router firstSlot data).incrementPart claims.router.point)
-    (secondTrue : ∀ a, checkedOut a data →
-      Hosted.cubeSum (second.incrementSummand (statement a) data) =
-        (inventory.provider claims.router secondSlot data).incrementPart claims.router.point)
+    (firstSent : first.residual statement = claims.increments firstSlot)
+    (secondSent : second.residual statement = claims.increments secondSlot)
+    (firstTrue : Hosted.cubeSum (first.incrementSummand statement data) =
+      (inventory.provider claims.router firstSlot data).incrementPart claims.router.point)
+    (secondTrue : Hosted.cubeSum (second.incrementSummand statement data) =
+      (inventory.provider claims.router secondSlot data).incrementPart claims.router.point)
     (lawful : ∀ id ∈ ids, (contracts id).Lawful)
-    (agree : ∀ a draws,
-      Hosted.TermsAgree (native a) (membersAt contracts ids preceding (statement a) draws))
-    {portPost : A → PortOutput contracts ids ×
+    (agree : ∀ draws,
+      Hosted.TermsAgree native (membersAt contracts ids preceding statement draws))
+    {portPost : PortOutput contracts ids ×
       Hosted.HostOutput shape (claimShapes preceding ++ portShapes contracts ids) → O.Data → Prop}
-    (finish : ∀ a draws result e, result.2.2.2.2.isNone = true →
-      portPost a (portOutput contracts ids draws preceding result, result) e →
-      (result, e) ∈ Hosted.hostOutputLanguage (native a)
-        (membersAt contracts ids preceding (statement a) draws)) :
-    Checked (bindPair s fun a => portProtocol contracts ids (native a) preceding (nativeTargets a)
-        (statement a)) data
-      ((link.portedExit inventory sent reported reported_after).Holds claims data)
-      (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
-      (pairErrors readErr (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
-        (Hosted.hostRbrError shape (claimShapes preceding ++ portShapes contracts ids))
-        (fun _ => 0)))) :=
-  holds_checked_of_port_continuation link inventory sent reported reported_after claims data
-    memory keeps native preceding nativeTargets statement (slotFamily firstSlot first second)
+    (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
+      portPost (portOutput contracts ids draws preceding result, result) e →
+      (result, e) ∈ Hosted.hostOutputLanguage native
+        (membersAt contracts ids preceding statement draws)) :
+    Checked (portProtocol contracts ids native preceding nativeTargets statement) data
+      (inventory.IncrementsHold claims data) portPost
+      (portErrors contracts ids shape (claimShapes preceding)) :=
+  incrementsChecked_of_ports inventory claims data statement (slotFamily firstSlot first second)
     (fun k => slotFamily_cases slots distinct first second
       (fun k _ => inventory.providerId k ∈ ids) firstListed secondListed k)
     (fun k => slotFamily_cases slots distinct first second
       (fun k f => contracts (inventory.providerId k) = f.contract) firstNamed secondNamed k)
-    (fun a k => slotFamily_cases slots distinct first second
-      (fun k f => f.residual (statement a) = claims.increments k) (firstSent a) (secondSent a) k)
-    (fun a hOut k => slotFamily_cases slots distinct first second
-      (fun k f => Hosted.cubeSum (f.incrementSummand (statement a) data) =
+    (fun k => slotFamily_cases slots distinct first second
+      (fun k f => f.residual statement = claims.increments k) firstSent secondSent k)
+    (fun k => slotFamily_cases slots distinct first second
+      (fun k f => Hosted.cubeSum (f.incrementSummand statement data) =
         (inventory.provider claims.router k data).incrementPart claims.router.point)
-      (firstTrue a hOut) (secondTrue a hOut) k)
-    fun a => portProtocol_checked_of_lawful contracts ids (native a) preceding (nativeTargets a)
-      (statement a) data lawful (agree a) (finish a)
+      firstTrue secondTrue k)
+    (portProtocol_checked_of_lawful contracts ids native preceding nativeTargets statement data
+      lawful agree finish)
 
-/-- **The memory read batch and a port reduction with a Keccak and an Xbigint family check the
-whole ported exit.** The port reduction closes the bytecode host. Its batch lists the crossing
+/-- **A port reduction with a Keccak and an Xbigint family checks the increment claims at one
+memory output.** The port reduction closes the bytecode host. Its batch lists the crossing
 families over the placed sheets, the Keccak partition `sponge` and the Xbigint flavour
-`flavour`, each with its link members. The two last are the exit's providers. If the port
-exit's claims are false, the memory segment and the port reduction pass their checks with both
-output tests true only on a bad draw.
+`flavour`, each with its link members. The two last are the exit's providers. If an increment
+claim is false, the port reduction passes its checks with its output test true only on a bad
+draw.
 
-How to read it. The output test reads the pair `(a, b)` of the two outputs, as in
-`holds_checked_of_ports`. The bytecode host is built from the memory output `a`: its points
-`points a`, its batching coefficients `coefficients a` and its native targets `nativeTargets a`.
+How to read it. Every value here is the one built from one memory output `a`: the statement,
+the bytecode host's points `points`, its batching coefficients `coefficients` and its native
+targets `nativeTargets`, the ported points, the contracts and the earlier claims.
+`holds_checked_of_reshaped_ports` composes this certificate, taken at each output, with the
+memory segment into the whole exit.
 Both descriptors read the bit point $r_{\mathrm{bit}}$ of the claims'
 router, `claims.router.point`. The Keccak descriptor lowers the flavours of a key's port plan,
 `keccakKeyCalls`. The Xbigint descriptor reads the first `live` rows of its table. Any geometry
 serves, such as `keccakGeometry` built from the endpoint plan.
 
 Why each premise is there, and what would discharge each one that remains.
-* `memory`, `keeps`: the memory segment, as in `holds_checked_of_ports`.
 * `frame` to `crossing`: every family other than the two ported ones is a straddle family over
   the placed sheets. This is the shape of the batch, so it stays a premise.
 * `portedPoints` to `bigintRouted`: each family's geometry is the layout geometry
@@ -274,21 +259,13 @@ Why each premise is there, and what would discharge each one that remains.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
 (`with_port_members`) -/
-theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory : PortInventory O)
-    (sent : link.Pre → PortedClaims inventory.providerCount)
-    (reported : host.Joined → PortedClaims inventory.providerCount)
-    (reported_after : ∀ u out (data : O.Data) tr,
-      reported ((link.after u out).eval data tr).2.1 = sent u)
-    (claims : PortedClaims inventory.providerCount) (data : O.Data)
-    {s : Choreo .oracle (.base O) O Unit Unit A p} {checkedOut : A → O.Data → Prop}
-    {readErr : Errors p}
-    (memory : Checked s data (inventory.MemoryHolds claims data) checkedOut readErr)
-    (keeps : ∀ tr, (s.eval data tr).2.2 = data) (statement : A → S)
+theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
+    (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : O.Data → BitTable admitted)
     (nativeConfig : NativeConfiguration admitted) (occupancy : Occupancy)
-    (points : A → Points admitted)
-    (coefficients : A → Fin (17 + addedDraws nativeConfig occupancy) → F128)
-    (nativeTargets : A → Fin (bytecodeShape admitted).claimCount → F128)
+    (points : Points admitted)
+    (coefficients : Fin (17 + addedDraws nativeConfig occupancy) → F128)
+    (nativeTargets : Fin (bytecodeShape admitted).claimCount → F128)
     (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (sponge : Bool) (keccakCapacity : ℕ)
@@ -390,10 +367,10 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
     (bigintCommitted : inventory.records (.bigint flavour) data =
       ((bigintRecords data).take live).map fun record =>
         CommittedRecord.ofPort (.bigint flavour record))
-    (keccakRegistered : ∀ a, checkedOut a data →
-      keccakEndpoints (statement a) = claims.router.endpoints (.keccak sponge))
-    (bigintRegistered : ∀ a, checkedOut a data →
-      bigintEndpoints (statement a) = claims.router.endpoints (.bigint flavour))
+    (keccakRegistered :
+      keccakEndpoints statement = claims.router.endpoints (.keccak sponge))
+    (bigintRegistered :
+      bigintEndpoints statement = claims.router.endpoints (.bigint flavour))
     (entries : Full.Epoch1.RecordEntries) {keccakShape : KeccakShape}
     (corner : O.Data → CornerRecords keccakShape entries)
     (keccakTable : keccakRecords = fun data => cornerTableOf (corner data) sponge)
@@ -402,22 +379,18 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
     (bigintCounts : bigintCapacity = Bigint.capacitiesOf entries flavour ∧
       live = Bigint.livesOf entries flavour)
     (entriesValid : entries.valid = true) (bigintTable : live ≤ (bigintRecords data).length)
-    {portPost : A → PortOutput contracts ids ×
+    {portPost : PortOutput contracts ids ×
       Hosted.HostOutput (bytecodeShape admitted)
         (claimShapes preceding ++ portShapes contracts ids) → O.Data → Prop}
-    (finish : ∀ a draws result e, result.2.2.2.2.isNone = true →
-      portPost a (portOutput contracts ids draws preceding result, result) e →
+    (finish : ∀ draws result e, result.2.2.2.2.isNone = true →
+      portPost (portOutput contracts ids draws preceding result, result) e →
       (result, e) ∈ Hosted.hostOutputLanguage
-        (bytecodeNative (bundle := O) trace nativeConfig occupancy (points a) (coefficients a))
-        (membersAt contracts ids preceding (statement a) draws)) :
-    Checked (bindPair s fun a => portProtocol contracts ids
-        (bytecodeNative (bundle := O) trace nativeConfig occupancy (points a) (coefficients a))
-        preceding (nativeTargets a) (statement a)) data
-      ((link.portedExit inventory sent reported reported_after).Holds claims data)
-      (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
-      (pairErrors readErr (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
-        (Hosted.hostRbrError (bytecodeShape admitted)
-          (claimShapes preceding ++ portShapes contracts ids)) (fun _ => 0)))) := by
+        (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
+        (membersAt contracts ids preceding statement draws)) :
+    Checked (portProtocol contracts ids
+        (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
+        preceding nativeTargets statement) data (inventory.IncrementsHold claims data) portPost
+      (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) := by
   subst keccakLayout bigintLayout
   let keccakClaims := inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims
   let bigintClaims := inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims
@@ -444,9 +417,8 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
     subst same
     have clash := keccakId.symm.trans bigintId
     cases clash
-  refine holds_checked_of_two_families link inventory sent reported reported_after claims data
-    memory keeps statement
-    (fun a => bytecodeNative (bundle := O) trace nativeConfig occupancy (points a) (coefficients a))
+  refine portChecked_of_two_families inventory claims data statement
+    (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
     nativeTargets
     ((PortedFamily.ofDescriptor _ keccakPort.laws).withLinks
       (keccakAddressLinks keccakPort.address))
@@ -455,14 +427,12 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
     slots distinct (by rw [keccakId]; exact keccakListed) (by rw [bigintId]; exact bigintListed)
     (by rw [keccakId]; exact keccakNamed)
     (by rw [bigintId]; exact bigintNamed)
-    (fun a => inventory.layoutClaims_residual claims keccakId keccakMemberClaims (statement a))
-    (fun a => inventory.layoutClaims_residual claims bigintId bigintMemberClaims (statement a))
-    (fun a hOut => ?_)
-    (fun a hOut => ?_)
+    (inventory.layoutClaims_residual claims keccakId keccakMemberClaims statement)
+    (inventory.layoutClaims_residual claims bigintId bigintMemberClaims statement) ?_ ?_
     (batch_lawful keccakNamed bigintNamed (PortedDescriptor.withLinks_contract_lawful keccakLaws _)
       (PortedDescriptor.withLinks_contract_lawful bigintLaws _) crossing)
-    (fun a draws => termsAgree_of_bytecode_host contracts ids trace nativeConfig occupancy
-      (points a) (coefficients a) preceding (statement a) keccakPort keccakReaders keccakNamed
+    (fun draws => termsAgree_of_bytecode_host contracts ids trace nativeConfig occupancy
+      points coefficients preceding statement keccakPort keccakReaders keccakNamed
       bigintPort bigintReaders bigintNamed frame bits input crossing earlyPartitions recordClaims
       split recordLaws draws) finish
   · have keccakFits : (keccakRecords data).length ≤ keccakCapacity := by
@@ -473,14 +443,14 @@ theorem holds_checked_of_keccak_bigint (link : host.CycleJoin stage) (inventory 
       exact Reduce.Ports.Ported.PortedTables.ofCorners_exclusive (O := O) corner (fun _ _ => [])
         (fun _ => 0) data corners sponge
     exact cubeSum_keccakProvider_of_exclusive inventory claims.router keccakSlot sponge
-      keccakCapacity keccakRecords keccakEndpoints _ data (statement a) keccakLaws keccakId
-      keccakCommitted (keccakRegistered a hOut) keccakFits keccakExclusive
+      keccakCapacity keccakRecords keccakEndpoints _ data statement keccakLaws keccakId
+      keccakCommitted keccakRegistered keccakFits keccakExclusive
   · have bigintFits : live ≤ bigintCapacity := by
       rw [bigintCounts.1, bigintCounts.2]
       exact Bigint.liveWithin_of_valid entriesValid flavour
     exact cubeSum_bigintProvider inventory claims.router bigintSlot flavour bigintCapacity live
-      bigintRecords bigintEndpoints _ data (statement a) bigintLaws bigintId
-      bigintCommitted (bigintRegistered a hOut) bigintFits bigintTable
+      bigintRecords bigintEndpoints _ data statement bigintLaws bigintId
+      bigintCommitted bigintRegistered bigintFits bigintTable
 
 end PortInventory
 

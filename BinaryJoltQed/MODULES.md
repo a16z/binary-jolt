@@ -279,6 +279,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PortExit/Points.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Points.lean) | The port reduction's round shape does not read the ported points | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Providers.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Providers.lean) | The providers of a port exit and the residual each one reads | hand-written |
 | [`Piop/Binary/Proofs/PortExit/ReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ReadPlan.lean) | The two-family port exit with plans built from read plans | hand-written |
+| [`Piop/Binary/Proofs/PortExit/Reshaped.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Reshaped.lean) | The port exit with families and earlier claims chosen from the memory output | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Residual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Residual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |
 | [`Piop/Binary/Proofs/Product.lean`](BinaryJoltQed/Piop/Binary/Proofs/Product.lean) | The product zero-check: degree, terminal and sum | hand-written |
