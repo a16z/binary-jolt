@@ -243,6 +243,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.Ledger
 import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
+import BinaryJoltQed.Piop.Binary.Proofs.OpenedExit
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
