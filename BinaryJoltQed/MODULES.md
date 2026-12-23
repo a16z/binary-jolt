@@ -115,8 +115,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/PlacementValid.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementValid.lean) | Today's placement checks as full placement checks | hand-written |
 | [`Spec/Full/Epoch1/PlanLayout.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLayout.lean) | The plan agrees with the integer layout that Rust builds from it | hand-written |
 | [`Spec/Full/Epoch1/PlanLevels.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLevels.lean) | The levels of the selected plan | hand-written |
+| [`Spec/Full/Epoch1/Planner/BadPrimeSearch.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/BadPrimeSearch.lean) | Rust's binary search for the bad-prime count | hand-written |
 | [`Spec/Full/Epoch1/Planner/ClosingCost.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/ClosingCost.lean) | The auxiliary closing cost | hand-written |
+| [`Spec/Full/Epoch1/Planner/LateBatch.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/LateBatch.lean) | The late batch of sparse checks from the class catalogue | hand-written |
 | [`Spec/Full/Epoch1/Planner/PlanningChecks.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PlanningChecks.lean) | The planner's checks before planning | hand-written |
+| [`Spec/Full/Epoch1/Planner/PresentClasses.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PresentClasses.lean) | The planner's present classes agree with the placement's count | hand-written |
 | [`Spec/Full/Epoch1/Planner/PricedPlanner.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PricedPlanner.lean) | The planner's prices from the header | hand-written |
 | [`Spec/Full/Epoch1/Planner/Pricing.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/Pricing.lean) | The score of one candidate schedule | hand-written |
 | [`Spec/Full/Epoch1/Planner/PrimeChoice.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PrimeChoice.lean) | The planner's prime choice and its expected grind | hand-written |
@@ -124,8 +127,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Planner/RequestCosts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/RequestCosts.lean) | The fixed counts of a schedule request | hand-written |
 | [`Spec/Full/Epoch1/Planner/SamplerCharge.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SamplerCharge.lean) | The expected charge of the prime sampler | hand-written |
 | [`Spec/Full/Epoch1/Planner/Score.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/Score.lean) | The planner's score and its order | hand-written |
+| [`Spec/Full/Epoch1/Planner/SharedProducts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SharedProducts.lean) | The `F_q` multiplications of a shared-record plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/TabledBucket.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/TabledBucket.lean) | The planner's frontier buckets, read from the frontier tables | hand-written |
 | [`Spec/Full/Epoch1/Planner/TailCounts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/TailCounts.lean) | The counts of one candidate chain | hand-written |
+| [`Spec/Full/Epoch1/Planner/TailGeometry.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/TailGeometry.lean) | The geometry failure of a priced row chain | hand-written |
 | [`Spec/Full/Epoch1/Planner/XbigintFrontier.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/XbigintFrontier.lean) | Rust's frontier table for the Xbigint configuration | hand-written |
 | [`Spec/Full/Epoch1/PlannerLaws.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlannerLaws.lean) | The planner laws hold for Rust's planner | hand-written |
 | [`Spec/Full/Epoch1/PlannerModel.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlannerModel.lean) | A concrete model of Rust's BitZ planner | hand-written |
