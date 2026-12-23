@@ -1,5 +1,7 @@
+import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
 import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
+import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Spec.Full.Defs.Header
 
 /-!
@@ -7,22 +9,28 @@ import BinaryJoltQed.Spec.Full.Defs.Header
 
 At each `HostPosition` the full host exposes the values it has drawn or received so far. Add-ons
 read them there. This file gives one record per position. Each record holds the shared host
-fields, then one optional component per binary product.
+fields, then one component per add-on that draws there. An add-on's component is gated on the
+add-on.
 
 * `outer`: the point $\tau$ of `spartan.outer`, then one point per product.
 * `beforeSlots`: the outer endpoint and lane values, then each product's outer report.
-* `afterCycles`: the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$.
-* `bytecode`: $r_{\mathrm{bit}}$, $r_3$, the write point $r_5$, then each product's record input.
-* `reduce`: the cycle point $r_3$.
-* `beforeOuter`: the output of the exponent and Keccak ticks, when Xkeccak or Xbigint is on.
+* `afterCycles`: the word-bit point $r_{\mathrm{bit}}$, the cycle point $r_3$, then Xbigint's cycle
+  values.
+* `bytecode`: $r_{\mathrm{bit}}$, $r_3$, the write point $r_5$, each product's record input, then
+  each Keccak partition's link draw and address.
+* `reduce`: the cycle point $r_3$, then Xbigint's record endpoints of `memory.bytecode`.
+* `beforeOuter`: the output of the exponent and Keccak ticks, when Xkeccak or Xbigint is on, and
+  the Keccak RAM endpoints with their coefficients, when Xkeccak is on.
 
 A product's component is `none` when the shape has no capacity for its family.
 
 ## Main definitions
 
 * `productLogRecords`: the record exponent of a product family.
-* `OuterDraws`, `SlotsDraws`, `CycleDraws`, `BytecodeDraws`, `ReduceDraws`: the records.
+* `FrontDraws`, `OuterDraws`, `SlotsDraws`, `CycleDraws`, `BytecodeDraws`, `ReduceDraws`: the
+  records.
 * `HostDraws`: the record at each position.
+* `hostBigintLanes`: the Xbigint lane claims that `memory.bytecode` reads.
 -/
 
 noncomputable section
@@ -33,12 +41,28 @@ open Spec.Full.Epoch1 (Shape)
 open Verifier.Transcript (F128)
 open Integer.Bridge (wordBits)
 open BinaryJoltQed.Piop.Binary (RecordInput)
+open Schedule (Addon)
+open Router.Cycles.Join.Registered (BigintCycle)
 
 /-- **The record exponent of a product family**: the bit width of its capacity minus one. It is
 the number of rounds of the product's zero-check in `spartan.outer`.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
 abbrev productLogRecords (s : Shape) (kind : _root_.BinaryJoltQed.Full.FamilyKind) : ℕ :=
   _root_.BinaryJoltQed.Full.clog2 (_root_.BinaryJoltQed.Full.Epoch1.familyCapacity s.records kind)
+
+/-- **The host values before `spartan.outer`**: the joint tick output, then Xkeccak's RAM
+endpoints with their coefficients.
+
+Why the Keccak part is an `Option` inside its gate: Rust runs the Keccak chain only when the
+shape has Keccak partitions. With Xkeccak on and no partition, the part is `none`.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:98` (the chain exists),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:157` (`verify_native_stream`,
+`register_ram`) -/
+structure FrontDraws (s : Shape) : Type where
+  /-- The output of the exponent and Keccak ticks. -/
+  tick : Gate (jointTickLive s) JointTickOutput
+  /-- The Keccak RAM endpoints and their coefficients. -/
+  keccakRam : Gate (Addon.xkeccak.enabled s.configuration) (Option KeccakRamDraw)
 
 /-- **The draws of `spartan.outer`**: the lane point $\tau$, then each product's point.
 
@@ -68,18 +92,27 @@ structure SlotsDraws (s : Shape) : Type where
   carryless : Option (OuterReport (productLogRecords s .carrylessMultiply))
 
 /-- **The host values after `router.cycles`**: the word-bit point $r_{\mathrm{bit}}$, the first
-six coordinates of the slot point, and the cycle point $r_3$.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:452` (`r_bit`, `r_3`) -/
+six coordinates of the slot point, the cycle point $r_3$, then Xbigint's cycle values.
+
+Why Xbigint's values are an `Option` inside its gate: Rust decodes them only when the shape has
+Xbigint records.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:452` (`r_bit`, `r_3`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:295` (`bigint_values`) -/
 structure CycleDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128
   /-- The cycle point $r_3$. -/
   cyclePoint : Fin s.core.logT → F128
+  /-- Xbigint's decoded cycle values. -/
+  bigint : Gate (Addon.xbigint.enabled s.configuration) (Option BigintCycle)
 
 /-- **The host values at `memory.bytecode`**: $r_{\mathrm{bit}}$, $r_3$, the write point $r_5$,
-then each product's record input. A record input is the pushed weights, the count and the high
-increment: five weights for the carry-less product, nine for Xgf128.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:87` (`from_upstream`) -/
+each product's record input, then each Keccak partition's link. A record input is the pushed
+weights, the count and the high increment: five weights for the carry-less product, nine for
+Xgf128. A Keccak link is the partition's record link draw and the address the prover sends.
+The Keccak list follows the partitions, so it is empty when the shape has none.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:87` (`from_upstream`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106` (`draw_records`) -/
 structure BytecodeDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128
@@ -91,23 +124,40 @@ structure BytecodeDraws (s : Shape) : Type where
   gf : Option (RecordInput 9)
   /-- The carry-less product's record input. -/
   carryless : Option (RecordInput 5)
+  /-- Each Keccak partition's link draw and address, in partition order. -/
+  keccakLinks : Gate (Addon.xkeccak.enabled s.configuration) (List (KeccakPartitionLink s))
 
-/-- **The host values at `reduce.cycles`**: the cycle point $r_3$ of the cycle output.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:29` (`verify_stream`) -/
+/-- **The host values at `reduce.cycles`**: the cycle point $r_3$ of the cycle output, then
+Xbigint's record endpoints of `memory.bytecode`, one per record reduction.
+`crates/binary-jolt-verifier/src/verifier/reduce.rs:29` (`verify_stream`),
+`crates/binary-jolt-verifier/src/verifier/reduce.rs:47` (`bigint_claims`) -/
 structure ReduceDraws (s : Shape) : Type where
   /-- The cycle point $r_3$. -/
   cyclePoint : Fin s.core.logT → F128
+  /-- Xbigint's record endpoints, one per record reduction. -/
+  bigintEndpoints : Gate (Addon.xbigint.enabled s.configuration) (List BigintBytecodeEndpoint)
 
 /-- **The values that the full host exposes at each position.** Before `spartan.outer` it
-exposes the output of the exponent and Keccak ticks when Xkeccak or Xbigint is on, and nothing
-otherwise.
+exposes the output of the exponent and Keccak ticks and Xkeccak's RAM coefficients, each where
+its add-ons are on.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 def HostDraws (s : Shape) : HostPosition → Type
-  | .beforeOuter => Gate (jointTickLive s) JointTickOutput
+  | .beforeOuter => FrontDraws s
   | .outer => OuterDraws s
   | .beforeSlots => SlotsDraws s
   | .afterCycles => CycleDraws s
   | .bytecode => BytecodeDraws s
   | .reduce => ReduceDraws s
+
+/-- **The Xbigint lane claims that `memory.bytecode` reads**, from the cycle values after
+`router.cycles`. They are `none` where Xbigint is off or has no records, as in Rust.
+
+How to read the Lean: `Gate.get` opens the gate where Xbigint is on.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:93` (`lane_claims`) -/
+def hostBigintLanes (s : Shape) (d : HostDraws s .afterCycles) : Option BigintLaneClaims :=
+  let c : CycleDraws s := d
+  if h : Addon.xbigint.enabled s.configuration = true then
+    (Gate.get _ h c.bigint).map bigintLaneClaims
+  else none
 
 end BinaryJoltQed.Piop.Composition.Full.Spine
