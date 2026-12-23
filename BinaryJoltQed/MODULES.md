@@ -1862,6 +1862,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean) | The chunks of an affine pointer are disjoint | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean) | The early reads built from Rust's block weights | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean) | The flag columns of the Keccak early link are the flags of the committed corner table | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean) | The Keccak early link over the committed table | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's input claims hold | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
@@ -1875,6 +1877,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean) | The early members' registered degrees do not depend on the draws | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RoutedClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RoutedClaims.lean) | The Keccak link stage's routed claims, and the early opening they give | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/RoutedFamily.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RoutedFamily.lean) | The cycle stage's family claims from Rust's groups | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean) | The terms of a port batch agree when each family runs its linked contract | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
