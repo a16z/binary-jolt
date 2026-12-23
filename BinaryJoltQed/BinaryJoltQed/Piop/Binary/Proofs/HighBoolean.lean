@@ -95,8 +95,12 @@ theorem digitProduct_bits {data : O.Data} {logRecords : ℕ} {cycle : ℕ → �
 
 end DigitPointer
 
-/-- A sum of bits is a bit in characteristic two. -/
-private theorem isBit_sum {ι : Type} (s : Finset ι) (f : ι → F128)
+/-- **A sum of bits is a bit in characteristic two.** If every term is 0 or 1, so is the sum,
+since $1 + 1 = 0$ in a binary field.
+
+How to read it: `IsBit x` says `x = 0 ∨ x = 1`. A record stage that reads a scattered table
+sums the committed bits of the records at one cycle; this lemma keeps that sum a bit. -/
+theorem isBit_sum {ι : Type} (s : Finset ι) (f : ι → F128)
     (h : ∀ x ∈ s, IsBit (f x)) : IsBit (∑ x ∈ s, f x) := by
   refine Finset.sum_induction f IsBit (fun a b ha hb => ?_) (Or.inl rfl) h
   rcases ha with rfl | rfl <;> rcases hb with rfl | rfl

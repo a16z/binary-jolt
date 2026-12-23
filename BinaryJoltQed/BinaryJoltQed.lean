@@ -304,6 +304,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.RecordMember
 import BinaryJoltQed.Piop.Binary.Proofs.RecordReads
 import BinaryJoltQed.Piop.Binary.Proofs.Records
 import BinaryJoltQed.Piop.Binary.Proofs.ReflectedWords
+import BinaryJoltQed.Piop.Binary.Proofs.ScatteredDraws
+import BinaryJoltQed.Piop.Binary.Proofs.ScatteredHigh
 import BinaryJoltQed.Piop.Binary.Proofs.Sound
 import BinaryJoltQed.Piop.Binary.Proofs.SpanScales
 import BinaryJoltQed.Piop.Binary.Proofs.StoredBytecode

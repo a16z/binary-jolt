@@ -1,5 +1,4 @@
 import BinaryJoltQed.Piop.Binary.Proofs.HighBoolean
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # The high increment holds bits from the record stage's claim on the cube
@@ -10,26 +9,18 @@ Boolean points of each bit and cycle, and nowhere else. A run's certificate give
 one point: the run's $(r_{\mathrm{bit}}, r_5)$ (`checked_recordPhase_highCertified`). One point
 does not give a table entry, so the run's point does not suffice for that user.
 
-This file restates the user on the Boolean cube and names the missing step from the run's point
-to the cube.
+This file restates the user on the Boolean cube. The step from the run's point to the cube is a
+certificate over the rounds that draw the point (`BinaryView.highCertifiedOnCube_checked`).
 
 ## Main definitions
 
 * `BinaryView.HighCertifiedOnCube`: the record stage's claim at every Boolean point.
-* `BinaryView.HighCubeFromPoint`: the missing step. Off the cube's identity, the claim holds at
-  few points.
 
 ## Main statements
 
 * `TraceSources.highCertifiedOnCube_of_highAsRust`: `HighAsRust` gives the claim on the cube.
 * `BinaryView.highBoolean_of_certifiedOnCube`, `TraceSources.highBoolean_of_certifiedOnCube`:
   the claim on the cube gives a Boolean high increment.
-
-## What is not proved here
-
-`HighCubeFromPoint` is a Schwartz-Zippel statement. Turning it into a certificate also needs the
-run's point to be uniform and drawn after the tables are fixed. Rust absorbs the commitment
-before every challenge (`commitment.rs:379`), but no certificate here yet charges that error.
 -/
 
 noncomputable section
@@ -39,8 +30,6 @@ namespace BinaryJoltQed.Piop.Binary
 open Interactive Verifier.Transcript
 open Protocol.Tables (IsBit)
 open Integer.Bridge (wordBits)
-
-open private isBit_sum from BinaryJoltQed.Piop.Binary.Proofs.HighBoolean
 
 namespace BinaryView
 
@@ -54,25 +43,6 @@ How to read it: `Protocol.bits i` is the Boolean point of index `i`, low bit fir
 def HighCertifiedOnCube (data : O.Data) (high : Fin 64 → Fin (2 ^ view.logT) → F128) : Prop :=
   ∀ (i : Fin 64) (j : Fin (2 ^ view.logT)),
     view.HighCertified digits data high (Protocol.bits (n := wordBits) i) (Protocol.bits j)
-
-open Classical in
-/-- **The missing step from the run's point to the cube.** If the record stage's claim fails at
-some Boolean point, it holds at no more than `degree` times $q^{n-1}$ of the $q^n$ points
-$(p, r)$, with $n = 6 + t$ and $q$ the field size.
-
-How to read it: the claim is a polynomial identity in $(p, r)$. Failing on the cube makes the
-difference a nonzero polynomial. Schwartz-Zippel bounds its zeros by its total degree. So this
-holds once `degree` bounds the total degree of $\mathrm{IncHi}(p, r) - \sum_i P_i(r)\,W_i(p)$.
-
-Why it is a named statement: no lemma here bounds the degree of the pointer factor $P_i$, and
-the probability that a uniform run's point lands among those zeros is not charged.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:220` (`RecordReduction::new`) -/
-def HighCubeFromPoint (data : O.Data) (high : Fin 64 → Fin (2 ^ view.logT) → F128)
-    (degree : ℕ) : Prop :=
-  ¬ view.HighCertifiedOnCube digits data high →
-    (Finset.univ.filter fun x : (Fin wordBits → F128) × (Fin view.logT → F128) =>
-        view.HighCertified digits data high x.1 x.2).card ≤
-      degree * Fintype.card F128 ^ (wordBits + view.logT - 1)
 
 /-- **The claim on the cube gives a Boolean high increment.** If the record stage certifies the
 table `high` at every Boolean point, every entry of `high` is 0 or 1.

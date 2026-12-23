@@ -329,6 +329,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/RecordReads.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordReads.lean) | The record reduction's packed claims are the verifier's tensor claims | hand-written |
 | [`Piop/Binary/Proofs/Records.lean`](BinaryJoltQed/Piop/Binary/Proofs/Records.lean) | Completeness and soundness of the binary record reduction | hand-written |
 | [`Piop/Binary/Proofs/ReflectedWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReflectedWords.lean) | The register reads with register pairs hold bits | hand-written |
+| [`Piop/Binary/Proofs/ScatteredDraws.lean`](BinaryJoltQed/Piop/Binary/Proofs/ScatteredDraws.lean) | The draws of the high increment's point, charged in the rounds that draw them | hand-written |
+| [`Piop/Binary/Proofs/ScatteredHigh.lean`](BinaryJoltQed/Piop/Binary/Proofs/ScatteredHigh.lean) | The two sides of the high increment's identity | hand-written |
 | [`Piop/Binary/Proofs/Sound.lean`](BinaryJoltQed/Piop/Binary/Proofs/Sound.lean) | Soundness of the binary component, one challenge at a time | hand-written |
 | [`Piop/Binary/Proofs/SpanScales.lean`](BinaryJoltQed/Piop/Binary/Proofs/SpanScales.lean) | The span scales and the suffix correction agree with the mass past the capacity | hand-written |
 | [`Piop/Binary/Proofs/StoredBytecode.lean`](BinaryJoltQed/Piop/Binary/Proofs/StoredBytecode.lean) | The bytecode batch's record reads as the stored pointer's tensor claims | hand-written |
