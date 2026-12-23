@@ -67,8 +67,9 @@ variable {O : OracleBundle} (k : MemberClass O)
 /-- **The honest pushed weight, record by record**: each live record's word-bit read, times the
 equality weight of its cycle at the cycle point.
 
-Why the premise: `hValid` says every live record points inside the trace. Rust's record shape
-check enforces it (`RecordTable.Valid`). -/
+Why the premise: `hValid` says every live record points inside the trace. Rust enforces it: the
+record shape requires the pointer digits to cover exactly the $\log T$ cycle coordinates.
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:119` (`RecordShape::new`) -/
 theorem pushedAt_eq {logT : ℕ} (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128)
     (weight : Weight F128) (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ logT) :
     k.pushedAt logT bitPoint cyclePoint weight =

@@ -182,7 +182,6 @@ import BinaryJoltQed.Piop.Bigint.Defs.CycleMember
 import BinaryJoltQed.Piop.Bigint.Defs.Fused
 import BinaryJoltQed.Piop.Bigint.Defs.FusedChecks
 import BinaryJoltQed.Piop.Bigint.Defs.GatherWeight
-import BinaryJoltQed.Piop.Bigint.Defs.HostGather
 import BinaryJoltQed.Piop.Bigint.Defs.Masses
 import BinaryJoltQed.Piop.Bigint.Defs.MembershipDraw
 import BinaryJoltQed.Piop.Bigint.Defs.Records
@@ -2241,6 +2240,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.DefaultLayout
 import BinaryJoltQed.Spec.Full.Epoch1.Frame
 import BinaryJoltQed.Spec.Full.Epoch1.Instance
 import BinaryJoltQed.Spec.Full.Epoch1.IntegerRects
+import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 import BinaryJoltQed.Spec.Full.Epoch1.MirrorChoice
 import BinaryJoltQed.Spec.Full.Epoch1.MirrorLaws
 import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
@@ -2274,7 +2274,6 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
 import BinaryJoltQed.Spec.Full.Epoch1.PointerChunks
 import BinaryJoltQed.Spec.Full.Epoch1.ProgramIndex
 import BinaryJoltQed.Spec.Full.Epoch1.ProjectedPlacement
-import BinaryJoltQed.Spec.Full.Epoch1.ProjectedSelection
 import BinaryJoltQed.Spec.Full.Epoch1.Relation
 import BinaryJoltQed.Spec.Full.Epoch1.Release
 import BinaryJoltQed.Spec.Full.Epoch1.SearchedPlacement

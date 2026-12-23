@@ -43,7 +43,7 @@ Read `SearchedIntegerLayout logT capacities layout`. The padded form changes onl
 Rust's `AdviceLayout::padded` does.
 
 `crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`),
-`crates/binary-jolt-arith/src/integer/placement.rs:169` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
 def SearchedIntegerLayout (logT : ℕ) (capacities : Fin mClassCount → ℕ)
     (layout : Spec.IntegerPlacement) : Prop :=
   ∃ interleave, ∃ chunks ∈ Spec.pointerFrontier logT,
@@ -148,7 +148,7 @@ today's advice layout at a frontier pointer, with the reserved or the padded ran
 Read `selectPlacement_searched h`.
 
 `crates/binary-jolt-arith/src/integer/placement.rs:313` (`RecordPlacement::with_native_entries`),
-`crates/binary-jolt-arith/src/integer/placement.rs:169` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
 theorem selectPlacement_searched {logT logKRam logKBytecode : ℕ} {pre : Spec.Epoch1.Prefix}
     {capacities : Fin mClassCount → ℕ} {placement : Spec.Placement}
     (h : Spec.Epoch1.selectPlacement logT pre capacities logKBytecode logKRam = some placement) :

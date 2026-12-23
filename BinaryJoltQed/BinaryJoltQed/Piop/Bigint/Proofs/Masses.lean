@@ -259,7 +259,7 @@ theorem RecordReduction.membershipWeight_eq_loops {O : OracleBundle} (R : Record
         (membership.map fun t => t.scalar * weightedPrefixMassLoop t.point point R.live).sum := by
   simp only [RecordReduction.membershipWeight, R.liveMass_eq_loop, R.weightedPrefixMass_eq_loop]
 
-/-- **A registered class's registration mass is Rust's loop** at the class's own draw $	au$ and
+/-- **A registered class's registration mass is Rust's loop** at the class's own draw $\tau$ and
 live count. Rust pushes this value for the `Advice` source, and the class code times it for
 the `Imm` source.
 

@@ -83,8 +83,9 @@ def decodedTable : RecordTable :=
 /-- **The decoded record table fits the trace**: the record space is no larger than the trace,
 the live records fit the record space, and every live pointer lies inside the trace.
 
-Why it holds: the pointer layout requires $m \le \log T$. The capacity bounds the live count.
-`crates/binary-jolt-verifier/src/bitz/bigint.rs:46` (`BigintClassPlacement`) -/
+Why it holds: the pointer layout requires $m \le \log T$, as Rust's record shape does. The
+capacity bounds the live count.
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:119` (`RecordShape::new`) -/
 theorem decodedTable_valid : (R.decodedTable data).Valid R.logT :=
   ⟨R.pointer.records_le, R.live_le_records, fun record _ => R.decodedPointer_lt data record⟩
 

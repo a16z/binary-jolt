@@ -1,6 +1,7 @@
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SharedProducts
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PresentClasses
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.BadPrimeSearch
+import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 
 /-!
 # The shared count agrees with the integer model's count
@@ -31,6 +32,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 open BinaryJoltQed.Piop.Integer (Planner.layoutProducts Planner.rectangleCost Planner.tileLogs
   Planner.presentOpcodes)
 open BinaryJoltQed.Piop.Integer.Records (MOpcode MLayout Block liveBlocks canonicalTiles)
+open BinaryJoltQed.ListFacts (mapM_eq_some_map mapM_map_congr foldl_max_eq one_le_foldr_max)
 
 /-! ### The shared layout of a header -/
 
@@ -56,43 +58,11 @@ def sharedLayoutOf (entries : Full.Epoch1.RecordEntries) (width logRecords : ℕ
   let caps := headerMCapacities entries
   ⟨caps, liveBlocks caps, logRecords, logRecords + width, .shared width (canonicalTiles caps), []⟩
 
-/-! ### List facts -/
+/-! ### Catalogue facts -/
 
 /-- **The thirteen opcodes are `mOpcodeAt` over the catalogue positions.** -/
 theorem mOpcode_all_eq : MOpcode.all = (List.finRange 13).map mOpcodeAt := by
   decide
-
-/-- **A mapped list is mapped through `mapM` when each step succeeds.** -/
-theorem mapM_eq_some_map {α β : Type} (f : α → Option β) (g : α → β) :
-    ∀ l : List α, (∀ a ∈ l, f a = some (g a)) → l.mapM f = some (l.map g)
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.mapM_cons, h a List.mem_cons_self,
-      mapM_eq_some_map f g l fun b hb => h b (List.mem_cons_of_mem a hb)]
-    rfl
-
-/-- **`mapM` over a mapped list is `mapM` of the composite.** -/
-theorem mapM_map_congr {α β γ : Type} (f : α → Option γ) (g : β → Option γ) (h : α → β) :
-    ∀ l : List α, (∀ a ∈ l, f a = g (h a)) → l.mapM f = (l.map h).mapM g
-  | [], _ => rfl
-  | a :: l, hfg => by
-    rw [List.map_cons, List.mapM_cons, List.mapM_cons, hfg a List.mem_cons_self,
-      mapM_map_congr f g h l fun b hb => hfg b (List.mem_cons_of_mem a hb)]
-
-/-- **A left fold of `max` is the start or the right fold, whichever is larger.** -/
-theorem foldl_max_eq (a : ℕ) (l : List ℕ) : l.foldl max a = max a (l.foldr max 0) := by
-  induction l generalizing a with
-  | nil => simp
-  | cons x l ih => simp [ih, max_assoc]
-
-/-- **The right fold of `max` is at least one when some entry is.** -/
-theorem one_le_foldr_max {l : List ℕ} {x : ℕ} (hx : x ∈ l) (h1 : 1 ≤ x) : 1 ≤ l.foldr max 0 := by
-  induction l with
-  | nil => simp at hx
-  | cons y l ih =>
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact le_max_of_le_left h1
-    · exact le_max_of_le_right (ih hx)
 
 /-! ### Agreement of the parts -/
 

@@ -5,15 +5,25 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
 
 `basePlacement` projects a full placement to today's placement. It rebuilds the M layout from the
 reservation and keeps the physical ranks, padded or not, as Rust's `AdviceLayout::padded` does.
-This module proves that the projection of `fullPlacement core` is today's placement, for every
-admitted instance, including one whose M ranks are padded.
+This module proves that the projection of `fullPlacement core` is today's placement, including
+when the M ranks are padded. The proof reads one fact: today's placement search, at the header of
+some final PC, returns the shape's placement (`PlacementSelected`). An admitted instance gives
+that fact. A statement about a shape without an instance can use today's placement, given the
+search. The M capacities of a header do not depend on its final PC (`integerReserved_eq_sum`),
+so any PC works.
+
+## Main definitions
+
+* `PlacementSelected`: today's search returns the shape's placement at some final PC.
 
 ## Main results
 
 * `adviceLayout_inWord`: today's advice layout rebuilt from its own advice choice is unchanged.
 * `reservation_ranks`: the full reservation has today's physical ranks.
 * `projectedLayout_eq`: the projected M layout is the searched one.
-* `basePlacement_fullPlacement`: the projection of the full placement is today's placement.
+* `placementSelected_of_instance`: an admitted instance gives the search fact.
+* `basePlacement_fullPlacement_of_selected`: the search fact gives the projection.
+* `basePlacement_fullPlacement`: the projection, for an admitted instance.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
@@ -104,38 +114,69 @@ theorem projectedLayout_eq {logT reserved : ℕ} {capacities : Fin mClassCount �
     rw [adviceLayout_inWord]
     rfl
 
-/-- The projected M layout of the full placement is today's M layout. -/
-private theorem integer_basePlacement {core : Spec.Epoch1.Shape}
-    (i : Spec.Epoch1.Instance core) :
+/-- **Today's placement search returns the shape's placement.** At the header of some final PC,
+the search over chunk choices and M layouts gives `core.placement`.
+
+This is the first clause of the placement admission of an instance. A shape alone does not carry
+it: a shape names a placement, and only admission checks that the search chose it.
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+def PlacementSelected (core : Spec.Epoch1.Shape) : Prop :=
+  ∃ pc : UInt64,
+    Spec.Epoch1.selectedPlacement (core.header pc) core.logKBytecode = some core.placement
+
+/-- **An admitted instance gives the search fact**, at its own final PC. -/
+theorem placementSelected_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
+    PlacementSelected core :=
+  ⟨i.finalPc, i.placement.1⟩
+
+/-- The M part of the search result. -/
+private theorem integer_of_selected {core : Spec.Epoch1.Shape} {pc : UInt64}
+    (selected : Spec.Epoch1.selectedPlacement (core.header pc) core.logKBytecode =
+      some core.placement) :
+    match core.placement.integer with
+    | none => Full.Epoch1.integerReserved core.records = 0
+    | some layout => Full.Epoch1.integerReserved core.records ≠ 0 ∧
+        SearchedIntegerLayout core.logT (core.header pc).integerCapacity layout := by
+  unfold Spec.Epoch1.selectedPlacement at selected
+  have searched := (selectPlacement_searched selected).2
+  rw [← integerReserved_eq_sum core pc] at searched
+  exact searched
+
+/-- The projected M layout of the full placement is the searched M layout. -/
+private theorem integer_basePlacement_of_selected {core : Spec.Epoch1.Shape} {pc : UInt64}
+    (selected : Spec.Epoch1.selectedPlacement (core.header pc) core.logKBytecode =
+      some core.placement) :
     (basePlacement (fullPlacement core)).integer = core.placement.integer := by
-  have selected := (selected_of_instance i).2
+  have chosen := integer_of_selected selected
   cases hI : core.placement.integer with
   | none => simp [basePlacement, fullPlacement, fullInteger, hI]
   | some integer =>
-    rw [hI] at selected
-    obtain ⟨nonzero, searched⟩ := selected
+    rw [hI] at chosen
+    obtain ⟨nonzero, searched⟩ := chosen
     have nz : ((List.finRange 13).map fun opcode =>
         core.records.capacityOf (.m opcode)).sum ≠ 0 := nonzero
     simp only [basePlacement, fullPlacement, fullInteger, hI, Option.bind_some,
       Full.Epoch1.integerReservation, nz, ↓reduceIte]
-    exact congrArg some (projectedLayout_eq (integerReserved_eq_sum core i.finalPc) searched)
+    exact congrArg some (projectedLayout_eq (integerReserved_eq_sum core pc) searched)
 
-/-- **The projection of the full placement is today's placement.** The chunk counts, sheets and
-rectangles are today's by construction. The M layout is today's, including padded ranks.
+/-- **The projection of the full placement is today's placement, given the search.** The chunk
+counts, sheets and rectangles are today's by construction. The M layout is today's, including
+padded ranks.
 
-Read `basePlacement_fullPlacement i`. It holds for every admitted instance. A statement about
-`(shapeOf core (fullPlacement core) plan).core` may therefore use today's placement.
-
+Why `PlacementSelected`: the M layout of today's placement is the searched one. Without the
+search, a shape may name an M layout that the projection does not rebuild.
 `crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`),
 `crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
-theorem basePlacement_fullPlacement {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
-    basePlacement (fullPlacement core) = core.placement := by
+theorem basePlacement_fullPlacement_of_selected {core : Spec.Epoch1.Shape}
+    (selected : PlacementSelected core) : basePlacement (fullPlacement core) = core.placement := by
+  obtain ⟨pc, selected⟩ := selected
   have rects : ((fullPlacement core).rects ++ (fullPlacement core).integerRects).map baseRect =
       core.placement.rects := by
     have back : ∀ rect, baseRect (fullRect rect) = rect := fun _ => rfl
     simp only [fullPlacement, ← List.map_append, List.take_append_drop, List.map_map,
       Function.comp_def, back, List.map_id']
-  have integer := integer_basePlacement i
+  have integer := integer_basePlacement_of_selected selected
+  clear selected
   revert integer rects
   generalize hp : core.placement = p
   intro integer rects
@@ -143,5 +184,15 @@ theorem basePlacement_fullPlacement {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.
   simp only [basePlacement] at integer rects ⊢
   rw [integer, rects]
   simp [fullPlacement, hp]
+
+/-- **The projection of the full placement is today's placement**, for every admitted instance.
+The instance gives the search fact (`placementSelected_of_instance`).
+
+Read `basePlacement_fullPlacement i`. A statement about `(shapeOf core (fullPlacement core)
+plan).core` may therefore use today's placement.
+`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+theorem basePlacement_fullPlacement {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
+    basePlacement (fullPlacement core) = core.placement :=
+  basePlacement_fullPlacement_of_selected (placementSelected_of_instance i)
 
 end BinaryJoltQed.Spec.Full.Epoch1

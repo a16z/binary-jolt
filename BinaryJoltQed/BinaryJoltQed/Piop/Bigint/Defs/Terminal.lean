@@ -67,7 +67,7 @@ tensor, its scalar times its weighted live mass.
 
 How to read it: `membership` lists the class's gather tensors, each already scaled by its pushed
 coefficient. Rust rejects tensors that are not over the full record space.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:59` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
 def membershipWeight (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) : F128 :=
   draws.coverage * liveMass point R.live +

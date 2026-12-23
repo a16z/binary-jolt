@@ -109,6 +109,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Frame.lean`](BinaryJoltQed/Spec/Full/Epoch1/Frame.lean) | The admitted statement of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Instance.lean`](BinaryJoltQed/Spec/Full/Epoch1/Instance.lean) | The public input of a full shape | hand-written |
 | [`Spec/Full/Epoch1/IntegerRects.lean`](BinaryJoltQed/Spec/Full/Epoch1/IntegerRects.lean) | The M rectangles of today's placement have the full M segment sizes | hand-written |
+| [`Spec/Full/Epoch1/ListFacts.lean`](BinaryJoltQed/Spec/Full/Epoch1/ListFacts.lean) | List facts for the planner and the ledger | hand-written |
 | [`Spec/Full/Epoch1/MirrorChoice.lean`](BinaryJoltQed/Spec/Full/Epoch1/MirrorChoice.lean) | The placement mirror chooses today's full placement | hand-written |
 | [`Spec/Full/Epoch1/MirrorLaws.lean`](BinaryJoltQed/Spec/Full/Epoch1/MirrorLaws.lean) | The planner presence law for the epoch-1 mirrors | hand-written |
 | [`Spec/Full/Epoch1/PlacementAdmitted.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementAdmitted.lean) | Today's placement passes the full placement check | hand-written |
@@ -142,7 +143,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/PointerChunks.lean`](BinaryJoltQed/Spec/Full/Epoch1/PointerChunks.lean) | The pointer chunk check of the joint plan | hand-written |
 | [`Spec/Full/Epoch1/ProgramIndex.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProgramIndex.lean) | The program index of an epoch-1 statement | hand-written |
 | [`Spec/Full/Epoch1/ProjectedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProjectedPlacement.lean) | The projection of the full placement gives back today's placement | hand-written |
-| [`Spec/Full/Epoch1/ProjectedSelection.lean`](BinaryJoltQed/Spec/Full/Epoch1/ProjectedSelection.lean) | The projection of the full placement, from the placement search alone | hand-written |
 | [`Spec/Full/Epoch1/Relation.lean`](BinaryJoltQed/Spec/Full/Epoch1/Relation.lean) | The halting relation of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Release.lean`](BinaryJoltQed/Spec/Full/Epoch1/Release.lean) | Release admission of an epoch-1 registration | hand-written |
 | [`Spec/Full/Epoch1/SearchedPlacement.lean`](BinaryJoltQed/Spec/Full/Epoch1/SearchedPlacement.lean) | What today's placement search returns | hand-written |
@@ -208,7 +208,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Defs/Fused.lean`](BinaryJoltQed/Piop/Bigint/Defs/Fused.lean) | Xbigint record claims on the fused path | hand-written |
 | [`Piop/Bigint/Defs/FusedChecks.lean`](BinaryJoltQed/Piop/Bigint/Defs/FusedChecks.lean) | Where Rust's fused path fails | hand-written |
 | [`Piop/Bigint/Defs/GatherWeight.lean`](BinaryJoltQed/Piop/Bigint/Defs/GatherWeight.lean) | The registered gather weight of an Xbigint class | hand-written |
-| [`Piop/Bigint/Defs/HostGather.lean`](BinaryJoltQed/Piop/Bigint/Defs/HostGather.lean) | Reading the Xbigint gather draws from a host record | hand-written |
 | [`Piop/Bigint/Defs/Masses.lean`](BinaryJoltQed/Piop/Bigint/Defs/Masses.lean) | Rust's loops for the two live masses | hand-written |
 | [`Piop/Bigint/Defs/MembershipDraw.lean`](BinaryJoltQed/Piop/Bigint/Defs/MembershipDraw.lean) | The draws behind the Xbigint membership gathers | hand-written |
 | [`Piop/Bigint/Defs/Records.lean`](BinaryJoltQed/Piop/Bigint/Defs/Records.lean) | The record reduction of one Xbigint class | hand-written |
@@ -227,7 +226,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Proofs/FusedChecks.lean`](BinaryJoltQed/Piop/Bigint/Proofs/FusedChecks.lean) | Rust's fused path accepts the rectangles of an admitted pointer | hand-written |
 | [`Piop/Bigint/Proofs/GatherWeight.lean`](BinaryJoltQed/Piop/Bigint/Proofs/GatherWeight.lean) | The registered gather weight is the membership weight's extension | hand-written |
 | [`Piop/Bigint/Proofs/Masses.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Masses.lean) | Rust's loops compute the two live masses | hand-written |
-| [`Piop/Bigint/Proofs/MembershipDraw.lean`](BinaryJoltQed/Piop/Bigint/Proofs/MembershipDraw.lean) | The Xbigint membership draws are checked | hand-written |
+| [`Piop/Bigint/Proofs/MembershipDraw.lean`](BinaryJoltQed/Piop/Bigint/Proofs/MembershipDraw.lean) | The probability bounds behind the Xbigint membership draws | hand-written |
 | [`Piop/Bigint/Proofs/PhaseDraws.lean`](BinaryJoltQed/Piop/Bigint/Proofs/PhaseDraws.lean) | The Xbigint membership draws in Rust's draw shape | hand-written |
 | [`Piop/Bigint/Proofs/Records.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Records.lean) | The claims of an Xbigint record reduction hold exactly on the honest reads | hand-written |
 | [`Piop/Bigint/Proofs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Rectangles.lean) | The layout facts of the packed pointer rectangles | hand-written |

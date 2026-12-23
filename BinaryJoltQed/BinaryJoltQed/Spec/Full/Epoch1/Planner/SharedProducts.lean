@@ -11,8 +11,10 @@ counts them in `frontend::multiplications` for a per-class layout and in
 count from the capacity header. It reuses the M weight plans `Planner.rectangleCost` of the
 integer model.
 
-The per-class count stays a parameter. It reads the rectangles of Rust's `Layout::new` and, with
-Xbigint, the limb plans of the Xbigint classes. The model computes neither from the header.
+The per-class count reads the rectangles of Rust's `Layout::new` and, with Xbigint, the limb
+plans of the Xbigint classes. Here it stays a parameter. `Planner/PerClassProducts.lean`
+computes it for headers without Xbigint classes. For headers with an Xbigint class it stays a
+parameter, since the model does not compute the Xbigint limb plans.
 
 ## Main definitions
 

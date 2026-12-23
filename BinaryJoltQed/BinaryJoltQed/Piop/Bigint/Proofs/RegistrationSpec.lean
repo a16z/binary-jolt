@@ -12,9 +12,9 @@ certificates of `Proofs/DecodedCertificates.lean` draw a point vector of `pointC
 a coefficient vector of `endpoints + 2 * n`, for $n$ classes. This file proves the two sizes
 agree for the classes that the shape registers.
 
-The classes are the registered classes of the header's capacities, in flavour order. Each
-class's record reduction must have the class's capacity. `RegisteredClass.recordReduction`
-gives it that capacity (`recordReduction_capacity` in `Proofs/Registration.lean`).
+The classes are the registered classes of the header's capacities, in flavour order.
+`decodedClasses` builds each class's record reduction with `RegisteredClass.recordReduction`,
+which gives it the class's capacity.
 
 ## Main definitions
 
@@ -32,6 +32,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Bigint
 
 open Interactive Verifier.Transcript
+open Integer.Bridge (PointerLayout)
 open Ledger (ChallengeGroup GroupKind group)
 open Ledger.Epoch1 (coordinates)
 open Composition.Full (bigintPointGroups coordinates_group)
@@ -69,7 +70,7 @@ abbrev shapeRegistration : List RegisteredClass :=
 
 /-- **The registered classes are the ledger's classes, one for one.** This is the second size
 of `bigintRegistrationProtocolSpec`: two coefficients per class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
 theorem shapeRegistration_length (parts : Spec.Full.Epoch1.BigintRecordParts) :
     (shapeRegistration s).length = (s.bigintRecords parts).classes.length := by
   rw [s.bigintRecords_classes parts, List.length_map]
@@ -85,22 +86,23 @@ private theorem ledger_logRecords (parts : Spec.Full.Epoch1.BigintRecordParts) :
 /-- **The point vectors of the certificate and of the spec agree.** For the registered classes
 with their decoded records, `pointCoordinates` is `coordinates (bigintPointGroups records)`.
 
-How to read it: class $j$ is entry $j$ of `shapeRegistration s`. Its record reduction is
-`reductions j`. The equality holds for any committed data.
-
-Why the premise: `capacity` says each record reduction has its class's capacity. Its record
-exponent is then the class's. `recordReduction_capacity` discharges it for
-`RegisteredClass.recordReduction`.
+How to read it: class $j$ is entry $j$ of `shapeRegistration s`. `decodedClasses` builds its
+record reduction from the class, so its record exponent is the class's. The equality holds for
+any live counts, pointer layouts and committed data.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
 theorem decoded_pointCoordinates {O : OracleBundle} (parts : Spec.Full.Epoch1.BigintRecordParts)
-    (reductions : Fin (shapeRegistration s).length → RecordReduction O)
-    (capacity : ∀ j, (reductions j).capacity = ((shapeRegistration s)[j.1]).capacity)
+    (lives : Fin 10 → ℕ) (hPos : ∀ j : Fin (shapeRegistration s).length,
+      0 < ((shapeRegistration s)[j.1]).capacity)
+    (hLive : ∀ j : Fin (shapeRegistration s).length,
+      ((shapeRegistration s)[j.1]).live lives ≤ ((shapeRegistration s)[j.1]).capacity)
+    {logT : ℕ}
+    (pointers : ∀ j : Fin (shapeRegistration s).length,
+      PointerLayout O logT ((shapeRegistration s)[j.1]).logRecords)
     (data : O.Data) :
-    pointCoordinates (decodedClasses (fun j => (shapeRegistration s)[j.1]) reductions data) =
+    pointCoordinates (decodedClasses (fun j => (shapeRegistration s)[j.1]) lives hPos hLive
+        pointers data) =
       coordinates (bigintPointGroups (s.bigintRecords parts)) := by
   rw [coordinates_bigintPointGroups, ledger_logRecords, ← Fin.sum_univ_fun_getElem]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  change Full.clog2 (reductions j).capacity = _
-  rw [capacity j]
+  rfl
 
 end BinaryJoltQed.Piop.Bigint

@@ -10,14 +10,17 @@ This module puts the price inputs together. The chain counts come from `tailCost
 choice, its grind and its sampler charge come from the request's defect bound, records, bits and
 guards. The request's fixed counts come from `requestCostsOf`.
 
-Two inputs stay parameters, in `FrontendFacts`: the `F_q` multiplications of the integer
-verifier (Rust's `frontend::multiplications` and `frontend::shared_multiplications`), and the
-dimensions of the late batch of sparse checks (Rust's `Placement::of`). The class catalogue of
-the model does not record the word widths and the sparse-check flags that the second one reads.
+`FrontendFacts` collects two inputs: the `F_q` multiplications of the integer verifier (Rust's
+`frontend::multiplications` and `frontend::shared_multiplications`), and the dimensions of the
+late batch of sparse checks (Rust's `Placement::of`). This module takes them as parameters.
+Later modules compute them: `requestLate` (`Planner/LateBatch.lean`) the late batch,
+`frontendFactsOf` (`Planner/SharedProducts.lean`) the shared count, and `frontendFactsWith`
+(`Planner/PerClassProducts.lean`) the per-class count of a header without Xbigint classes.
+Only the per-class count of a header with an Xbigint class stays a parameter.
 
 ## Main definitions
 
-* `FrontendFacts`: the two inputs that stay parameters.
+* `FrontendFacts`: the two inputs, taken as parameters here.
 * `requestPrime`, `requestSampler`, `requestGrind`: the prime part, the sampler charge and the
   grind of a request.
 * `FrontendFacts.priceInputs`: a concrete `PriceInputs`.
@@ -33,7 +36,8 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Bytecode
 
-/-- **The inputs of the price that stay parameters.**
+/-- **The two frontend inputs of the price.** `frontendFactsWith` computes both, except the
+per-class count of a header with an Xbigint class.
 
 Read a value `facts`.
 

@@ -4,29 +4,27 @@ import BinaryJoltQed.Piop.Memory.Read.Proofs.DrawBounds
 import BinaryJoltQed.Spec.Full.Proofs.Registration
 
 /-!
-# The Xbigint membership draws are checked
+# The probability bounds behind the Xbigint membership draws
 
-This file gives the two membership draws round-by-round certificates (`Router.Slots.Checked`).
+This file proves the two bounds that the membership certificates of `Proofs/PhaseDraws.lean`
+use. That file states the certificates in Rust's draw shape.
 
 The registration point $\tau$ of a class goes from "the class's membership holds" to "both of
 its membership sums close at $\tau$". If the membership fails, the two sums close for at most
-$m q^{m-1}$ of the $q^m$ points (`ClassRecords.card_sumsClose_le`). So the error is $m/q$.
+$m q^{m-1}$ of the $q^m$ points (`ClassRecords.card_sumsClose_le`). So the error is $m/q$
+(`ClassRecords.prob_sumsClose_le`).
 
 The coefficients $\gamma_A$, $\gamma_I$ of all classes go from "every class's sums close" to
-"the router's sum closes" (`membershipGathers_checked`). The router's sum is affine in the
-coefficients, with the classes' defects as slopes (`membershipGathersClose_iff`). So the error
-is $1/q$.
-
-Rust draws the points of all classes in one phase, and each coefficient by its own draw. Here
-each class's point is one challenge, and the coefficients of all classes are one challenge, as
-for the Keccak RAM gathers.
+"the router's sum closes". The router's sum is affine in the coefficients, with the classes'
+defects as slopes (`membershipGathersClose_iff`). So the error is $1/q$
+(`prob_membershipGathersClose_le`).
 
 ## Main statements
 
 * `ClassRecords.card_sumsClose_le`: the count of bad registration points for one class.
-* `ClassRecords.sumsClose_checked`: the certificate of one class's registration point.
+* `ClassRecords.prob_sumsClose_le`: the bound for one class's registration point.
 * `membershipGathersClose_iff`: the router's sum as an affine function of the coefficients.
-* `membershipGathers_checked`: the certificate of the gather coefficients.
+* `prob_membershipGathersClose_le`: the bound for the class coefficients.
 -/
 
 noncomputable section
@@ -38,7 +36,6 @@ open scoped ENNReal
 open Integer (cubeWeight)
 open Integer.Bridge (rawField liveMass)
 open VirtualOperands (Weight RecordTable pair)
-open Router.Slots (Checked Errors)
 open Router.Slots.Virtual (RoutedGather Product)
 
 /-- **Pairing a pushed weight, record by record**: each live record's weight against the
@@ -190,28 +187,6 @@ theorem prob_sumsClose_le (logT : ℕ) (advice imm : Weight F128)
     (c.card_sumsClose_le logT advice imm hValid hFalse)) id
   exact Finset.card_le_card fun tau h => by simpa using h
 
-/-- **The draw of one class's registration point is checked.** The verifier draws $\tau$, then
-runs the rest `k`. Suppose each continuation is checked from "both sums close at $\tau$". Then
-the whole is checked from "the class's membership holds". The error at the draw is $m/q$.
-
-How to read it: `price` names that error. `children` is the certificate of the rest.
-
-Why the premise: `hValid` says every live record points inside the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
-theorem sumsClose_checked (logT : ℕ) (advice imm : Weight F128)
-    (hValid : ∀ record < c.reduction.live, c.pointer record < 2 ^ logT)
-    {M : OracleBundle} {A : Type} {tail : OracleProtocolSpec} [Choreo.HasUniformChallenges tail]
-    {k : (Fin c.reduction.logRecords → F128) → Choreo .oracle (.base O) M Unit Unit A tail}
-    {data : O.Data} {post : A → M.Data → Prop}
-    {err : Errors (OracleProtocolSpec.challenge (Fin c.reduction.logRecords → F128) tail)}
-    (price : err ⟨.inl ⟨⟩, rfl⟩ = (c.reduction.logRecords : ℝ≥0∞) / Fintype.card F128)
-    (children : ∀ tau, Checked (k tau) data (c.SumsClose logT advice imm tau) post
-      (errChild oracleRoles err tau)) :
-    Checked (.challenge _ k) data (c.MembershipHolds advice imm) post err := by
-  refine Checked.draw _ (fun bad => ?_) children
-  rw [price]
-  exact c.prob_sumsClose_le logT advice imm hValid bad
-
 /-- **The defects vanish exactly when the sums close.** -/
 theorem defects_eq_zero_iff (logT : ℕ) (advice imm : Weight F128)
     (tau : Fin c.reduction.logRecords → F128) :
@@ -323,31 +298,5 @@ theorem prob_membershipGathersClose_le {n : ℕ} (logT : ℕ) (classes : Fin n �
         simp only [f, h0, add_zero] at h1
         rw [hSum] at h1
         exact hs h1
-
-/-- **The draw of the membership gather coefficients is checked.** The verifier draws
-$\gamma_A$ and $\gamma_I$ for every class, then runs the rest `k`. Suppose each continuation
-is checked from `MembershipGathersClose` at its coefficients. Then the whole is checked from
-the state that every class's membership sums close. The error at the draw is $1/q$.
-
-How to read it: `price` names that error. `children` is the certificate of the rest, which must
-test the router's sum. `other` is the residual of the rest of the router.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`) -/
-theorem membershipGathers_checked {n : ℕ} (logT : ℕ) (classes : Fin n → ClassRecords O)
-    (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)
-    (data : O.Data) (other : F128)
-    {M : OracleBundle} {A : Type} {tail : OracleProtocolSpec} [Choreo.HasUniformChallenges tail]
-    {k : (Fin n → Fin 2 → F128) → Choreo .oracle (.base O) M Unit Unit A tail}
-    {post : A → M.Data → Prop}
-    {err : Errors (OracleProtocolSpec.challenge (Fin n → Fin 2 → F128) tail)}
-    (price : err ⟨.inl ⟨⟩, rfl⟩ = (Fintype.card F128 : ℝ≥0∞)⁻¹)
-    (children : ∀ gammas, Checked (k gammas) data
-      (MembershipGathersClose logT classes taus advice imm data other gammas) post
-      (errChild oracleRoles err gammas)) :
-    Checked (.challenge _ k) data
-      (∀ j, (classes j).SumsClose logT (advice data) (imm data) (taus j)) post err := by
-  refine Checked.draw _ (fun bad => ?_) children
-  rw [price]
-  push Not at bad
-  exact prob_membershipGathersClose_le logT classes taus advice imm data other bad
 
 end BinaryJoltQed.Piop.Bigint

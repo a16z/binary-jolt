@@ -61,7 +61,7 @@ private theorem sum_range_eq_sum_fin (f : ℕ → F128) :
 
 /-- **Rust's membership weight is the extension of the record weights** at $\rho$: the coverage
 coefficient on the live mass, plus each tensor's weighted live mass.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:59` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
 theorem membershipWeight_eq (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (point : Fin R.logRecords → F128) :
     R.membershipWeight draws membership point =

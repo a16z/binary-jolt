@@ -164,7 +164,7 @@ How to read it: the left side is what `bigint_terminal` computes from the regist
 The right side is the multilinear extension at $\rho$ of $\beta$ on live records plus the
 registered gather weight at the word-bit point. This is the analogue for Xbigint of
 `Binary.BinaryView.multilinearAt_gatherWeight`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:59` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
 theorem membershipWeight_registered (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) (point : Fin R.logRecords → F128) :
     R.membershipWeight draws (R.registeredMembership gather draws bitPoint) point =

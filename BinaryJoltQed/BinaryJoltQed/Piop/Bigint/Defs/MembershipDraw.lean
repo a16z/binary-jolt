@@ -14,7 +14,7 @@ Then, after the RAM endpoint coefficients, Rust draws $\gamma_A$ and $\gamma_I$ 
 class order. The router's sum closes at those coefficients when every class's sums close. When
 one does not, it closes for few coefficients.
 
-`Proofs/MembershipDraw.lean` gives both draws a certificate.
+`Proofs/PhaseDraws.lean` gives both draws a certificate, in Rust's draw shape.
 
 ## Main definitions
 
