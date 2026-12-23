@@ -11,7 +11,7 @@ sheets, and an honest encoding in the sheets. This file links the two at the sha
 
 ## What the full honest input gives, and what it does not
 
-At a `shapeOf` shape the program is public. There `HonestRun` is the relation's run, and the
+At a `shapeOf` shape the program is public. There `HonestRun` gives the relation's run, and the
 relation is today's `HaltingSailRun` (`fullRelation_shapeOf_iff`). The rest of
 `HonestProverInput` speaks about the sheets and the ladder header. The full honest input fixes
 neither. So the parts' sheets must be today's honest sheets (`SheetsAreTodays`), and the ladder
@@ -76,7 +76,7 @@ theorem honestProverInput_of_honestRun (baseCfg : BaseConfiguration core.configu
       (todayStatement admitted i, data) ((n, ()) : ℕ × Unit))) :=
   have run : Spec.Epoch1.HaltingSailRun i n :=
     (fullRelation_shapeOf_iff fullTyping baseCfg (fullTyping_baseTyped core.configuration) i
-      admitted data n).mp honest
+      admitted data n).mp (runsTo_of_honestProgramRun_publicProgram honest)
   ⟨⟨n, run, header, (todays i data n run header).1, (todays i data n run header).2⟩⟩
 
 end FullProtocolParts

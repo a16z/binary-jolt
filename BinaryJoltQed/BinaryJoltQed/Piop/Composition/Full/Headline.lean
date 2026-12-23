@@ -13,7 +13,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
 The full configuration covers all 64 add-on masks, public and committed programs, and advice.
 This file states what its proof will give, as three named propositions. It proves none of them.
 
-* `FullComplete`: the honest prover always convinces the verifier.
+* `FullComplete`: at a header Rust selects, the honest prover always convinces the verifier.
 * `FullRbrKnowledgeSound`: the verifier is round-by-round knowledge sound for `FullRelation`.
 * `FullPathErrorLe`: on every path the challenge errors sum to at most the ledger total.
 
@@ -160,28 +160,41 @@ later challenge takes the error of the ledger node at its position on the wire.
 def nodeError : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
   withMessageError s (ledgerError (P.ledger s).schedule (P.wire s))
 
-/-- **The ledger total of the shape**: the sum of the errors of every ledger node. The verifier
-sets the grinding of the statement from it.
+/-- **The ledger total of the shape**: the sum of the errors of every ledger node. It is the
+mathematical budget of a path through the protocol.
+
+Rust does not set grinding from this sum. It computes a loss and a grinding for each phase of
+the ledger. The total is what those phases bound together on one path.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 def total : ENNReal :=
   (P.ledger s).ledgerError
 
 end FullProtocolParts
 
-/-- **Completeness of the full protocol.** For every supported shape, the honest prover succeeds
-with probability one on every honest input.
+/-- **Completeness of the full protocol.** For every supported shape whose header Rust selects,
+the honest prover succeeds with probability one on every honest input.
 
 Read the statement as ArkLib completeness with error zero for every stateful challenge oracle.
-An input is the statement, the input oracle data and the witness. It is honest when `HonestRun`
-holds at the semantic instance of the statement and the data. For a public program, that is a
-halting run of the program. For a committed table, it names a program that the table encodes
-and its halting run. `Set.univ` imposes no condition on the output.
+The shape must pass `Shape.HeaderAdmitted mirrors`. An input is the statement, the input oracle
+data and the witness. It is honest when `HonestRun` holds at the semantic instance of the
+statement and the data. For a public program, that is a halting run of the program. For a
+committed table, it names a program that the table encodes and its halting run. In both cases
+each declared live count is the run's count. `Set.univ` imposes no condition on the output.
 
 Why `HonestRun` and not the relation: for a committed table the relation holds when the table
-encodes no program. No prover can run such a table.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
-def FullComplete (P : FullProtocolParts) (support : SupportFlags) : Prop :=
-  ∀ s : Shape, SupportedShape support s →
+encodes no program. No prover can run such a table. The relation also lets a run use fewer
+records than declared, and the coverage check rejects that.
+
+Why `HeaderAdmitted`: the statement's admission (`Shape.IndexCompatible`) leaves the placement
+and the plan free. The honest prover takes them from Rust's selection, which `mirrors` gives.
+A shape with another plan, such as no plan at an occupied Xbigint class, is not one the prover
+writes. The statement is for ordinary verification. Replay-bound preprocessing also checks the
+replayed counts and trace mask (`Shape.ReplayBoundAdmitted`), which this statement does not.
+`crates/binary-jolt-prover/src/prover.rs:527` (`prove`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+def FullComplete (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s → s.HeaderAdmitted mirrors →
     ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
       (P.reduction s).completeness oracle
         {input | HonestRun (Program.committedSupplement fullTyping)
