@@ -732,6 +732,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/Arithmetic.lean) | The front premise at the BitZ front from the joint plan | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean) | The stage table's facts at the ledger's inputs from the shape | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean) | The ledger's Xbigint records follow the catalogue | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Inputs/MFormSchedule.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/MFormSchedule.lean) | An admitted joint plan has an M-form exponent schedule | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean) | The languages between the body's pieces | hand-written |
@@ -2298,6 +2299,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Verifier/Commitment/Whir/CodecBytes.lean`](BinaryJoltQed/Verifier/Commitment/Whir/CodecBytes.lean) | Byte intervals for WHIR | hand-written |
 | [`Verifier/Commitment/Whir/Consumption.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Consumption.lean) | Consumption of WHIR message sequences | hand-written |
 | [`Verifier/Commitment/Whir/Counted.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Counted.lean) | Counted opening sections | hand-written |
+| [`Verifier/Commitment/Whir/Defs/AuxiliaryTables.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Defs/AuxiliaryTables.lean) | Public WHIR schedules of the auxiliary parameter sets | hand-written |
 | [`Verifier/Commitment/Whir/Defs/Basis.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Defs/Basis.lean) | Coordinates, query weights and low-first folds | hand-written |
 | [`Verifier/Commitment/Whir/Defs/Batch.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Defs/Batch.lean) | Batched claims and weights | hand-written |
 | [`Verifier/Commitment/Whir/Defs/Bound.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Defs/Bound.lean) | The WHIR opening wire bound | hand-written |

@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.AdviceOpening
+import BinaryJoltQed.Verifier.Commitment.Whir.Defs.AuxiliaryTables
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 
 /-!
@@ -25,9 +26,10 @@ does for the M front.
 
 ## The auxiliary opening
 
-Rust opens the auxiliary root with the public trace schedule at its row exponent and rate. Lean
-holds the schedule tables of parameter sets 1 to 6 only. Rates 1 to 4 use sets 1 to 4. Rates 5
-to 8 use the auxiliary sets 7 to 10, which Lean does not hold, so their opening is empty here.
+Rust opens the auxiliary root with the public schedule of its parameter set at its row
+exponent. Rates 1 to 4 use the trace sets 1 to 4, and rates 5 to 8 the auxiliary sets 7 to 10.
+`publicSchedule` reads both tables. Rust has no record for the largest row exponents of sets 7
+to 10, and rejects them. The opening is empty there.
 
 ## Main definitions
 
@@ -39,11 +41,11 @@ to 8 use the auxiliary sets 7 to 10, which Lean does not hold, so their opening 
 namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Piop.Ledger.Epoch1 (FrontShape SamplerRun WhirDraw)
-open Verifier.Whir (Schedule publicTrace)
+open Verifier.Whir (Schedule publicSchedule)
 
 /-- **The row of the prime tables for a largest row exponent `rMax`**: `rMax - 1`. The tables
 have twelve rows, for `rMax` from 1 to 12. Admission keeps `rMax` in that range, so the bound
-never binds on an admitted plan.
+never binds on an admitted plan (`JointPlan.mFormRecovers_of_levelsAdmitted`).
 
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:37` (`PrimeSource`) -/
 def primeRank (rMax : ℕ) : Fin 12 :=
@@ -107,11 +109,12 @@ def auxiliaryParameterSet (rate : ℕ) : UInt8 :=
   UInt8.ofNat (if rate ≤ 4 then rate else rate + 2)
 
 /-- **The WHIR schedule of the auxiliary opening**, present for a plan with an auxiliary root.
-It is the public trace schedule of the rate's parameter set, at the row exponent of the
-auxiliary table. The row exponent is the table's variables less its eight column variables.
+It is the public schedule of the rate's parameter set, at the row exponent of the auxiliary
+table. The row exponent is the table's variables less its eight column variables, and at
+least one.
 
-Read `plan.auxiliarySchedule`. It is `none` for one level. It is also `none` for rates 5 to 8,
-whose sets Lean's schedule tables do not hold.
+Read `plan.auxiliarySchedule`. It is `none` for one level. It is also `none` where Rust has no
+record for the set and row exponent, which Rust rejects.
 
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:99` (`AuxSource::new`, the geometry),
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:143` (`AuxSource::schedule`) -/
@@ -119,7 +122,7 @@ def _root_.BinaryJoltQed.Spec.BitzPlan.auxiliarySchedule (plan : Spec.BitzPlan) 
     Option Schedule := do
   let width ← Piop.Ledger.auxiliaryVariables plan
   let rate ← plan.auxiliaryRate
-  publicTrace (auxiliaryParameterSet rate) ⟨width - auxiliarySheetColumnLog⟩
+  publicSchedule (auxiliaryParameterSet rate) ⟨max (width - auxiliarySheetColumnLog) 1⟩
 
 /-- **The BitZ front of a joint plan** at the M capacities `capacities`.
 

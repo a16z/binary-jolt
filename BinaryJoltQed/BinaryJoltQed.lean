@@ -712,6 +712,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceLanguages
@@ -2324,6 +2325,7 @@ import BinaryJoltQed.Verifier.Commitment.Whir.Code
 import BinaryJoltQed.Verifier.Commitment.Whir.CodecBytes
 import BinaryJoltQed.Verifier.Commitment.Whir.Consumption
 import BinaryJoltQed.Verifier.Commitment.Whir.Counted
+import BinaryJoltQed.Verifier.Commitment.Whir.Defs.AuxiliaryTables
 import BinaryJoltQed.Verifier.Commitment.Whir.Defs.Basis
 import BinaryJoltQed.Verifier.Commitment.Whir.Defs.Batch
 import BinaryJoltQed.Verifier.Commitment.Whir.Defs.Bound

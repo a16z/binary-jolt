@@ -9,10 +9,10 @@ things of the Xbigint front: its exponent forest has the joint plan's layers, an
 auxiliary commitment exactly when the joint plan has several levels. This file proves both for
 `Shape.arithmeticInput`.
 
-The auxiliary fact holds outright. The layer fact needs one named fact, `MFormRecovers`: the
-joint plan's levels pass the M version's level check, and its largest row exponent lies in the
-prime tables' range. Admission checks the same chain rule on the joint plan, but no Lean proof
-yet ties the two checks together.
+The auxiliary fact holds outright. The layer fact needs `MFormRecovers`: the joint plan's
+levels pass the M version's level check, and its largest row exponent lies in the prime tables'
+range. `MFormSchedule.lean` proves it from admission
+(`JointPlan.mFormRecovers_of_levelsAdmitted`).
 
 ## Main results
 
@@ -43,9 +43,9 @@ theorem toExponentSchedule_eq_some {plan : Spec.BitzPlan} {schedule : ExponentSc
 /-- **The M-form plan of a joint plan has an exponent schedule.** The joint plan's levels pass
 the M version's level check, and its largest row exponent lies in 1 to 12.
 
-Why it is a named fact: admission checks the chain rule on the joint plan
-(`JointPlan.levelsAdmitted`), and the M version checks it again in `toExponentSchedule`. The two
-checks state the same Rust rule, but no Lean proof yet shows that the first implies the second.
+Admission checks the chain rule on the joint plan (`JointPlan.levelsAdmitted`), and the M
+version checks it again in `toExponentSchedule`. `JointPlan.mFormRecovers_of_levelsAdmitted`
+proves that the first check gives this fact.
 
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:37` (`Level`) -/
 structure _root_.BinaryJoltQed.Full.JointPlan.MFormRecovers
