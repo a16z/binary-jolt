@@ -573,6 +573,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
+import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
 import BinaryJoltQed.Piop.Composition.Full.Interface.Decomposition

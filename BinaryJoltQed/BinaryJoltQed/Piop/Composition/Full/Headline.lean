@@ -1,0 +1,283 @@
+import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Support
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
+import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
+
+/-!
+# The top statements of the full configuration
+
+The full configuration covers all 64 add-on masks, public and committed programs, and advice.
+This file states what its proof will give, as three named propositions. It proves none of them.
+
+* `FullComplete`: the honest prover always convinces the verifier.
+* `FullRbrKnowledgeSound`: the verifier is round-by-round knowledge sound for `FullRelation`.
+* `FullPathErrorLe`: on every path the challenge errors sum to at most the ledger total.
+
+They have the shape of the epoch-1 statements in `Configured/Epoch1/Statements.lean`. The
+protocol is the witness message, then the scheduled verifier `Schedule.fullRemaining`.
+
+## What the statements fix
+
+* The relation is `FullRelation fullTyping s`. For a committed program it is conditional: a
+  table that encodes no program is satisfied by every witness.
+* Completeness starts from `HonestRun`. For a committed program it names an encoded program
+  and its halting run.
+* A committed table lives only in the input oracle data, `programBundle s`.
+* The extracted witness is the step count and the advice bytes.
+* Each challenge takes its error from the full ledger, by position on the wire.
+* A proof covers the shapes that `SupportedShape support` allows. The final theorem takes
+  `SupportFlags.all`, which allows every shape.
+
+## What the statements take as parameters
+
+No module defines the host batches, the extension stages, the routes, the honest sheets or the
+ledger dimensions of a full shape yet. `FullProtocolParts` collects them. Each field says what
+it must be. The statements hold for the parts that later packages supply.
+
+## Main definitions
+
+* `FullProtocolParts`: the parts of the full protocol that no module defines yet.
+* `FullProtocolParts.spec`, `verifier`, `prover`, `reduction`: the full protocol.
+* `FullProtocolParts.nodeError`, `total`: the error of each challenge and the ledger total.
+* `FullComplete`, `FullRbrKnowledgeSound`, `FullPathErrorLe`: the three top statements.
+
+## Main results
+
+* `FullProtocolParts.total_of_plain`: at a plain shape the ledger total is today's.
+* `FullProtocolParts.relation_and_total_shapeOf`: at today's shapes the relation and the ledger
+  total are the epoch-1 ones, for any parts.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Full
+
+open Interactive Interaction PFunctor.FreeM
+open Spec.Full.Epoch1 (Shape LedgerInputs)
+open Schedule (HostBatches Extensions fullWire fullRemaining)
+
+/-- **The parts of the full protocol that no module defines yet.** The top statements hold for
+the parts that later packages supply. Each field says what it must be.
+
+Read the fields in four groups.
+* The prover's hidden choices: `Route`, `defaultRoute` and `honestRoute`.
+* The stages of the verifier: `Carried`, `batches` and `extensions`. They feed the stage table
+  `Schedule.fullRemaining`, whose order is Rust's.
+* The honest sheets: `sheets`.
+* The ledger: `ledgerInputs`.
+
+The laws that tie the parts together are not fields. They are proof obligations: the route
+changes no public step, and the ledger prices every challenge of the wire.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+structure FullProtocolParts where
+  /-- The prover's choices that the verifier does not see, such as record pointers. The spine
+  supplies them. -/
+  Route : Shape → Type
+  /-- The route at which the verifier runs. It must change no public step of the verifier. -/
+  defaultRoute : (s : Shape) → Route s
+  /-- The route of the honest prover, read from the relation input and the witness. -/
+  honestRoute : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → Route s
+  /-- The value that each stage hands to the next. -/
+  Carried : Shape → Type
+  /-- The host batches: `spartan.outer`, the router, memory and the openings. Each must be the
+  epoch-1 batch with the add-ons' typed slots filled in. The spine supplies them. -/
+  batches : (s : Shape) →
+    HostBatches (Route s × PublicStatement s) (committedBundle s) (Carried s)
+  /-- The extension stages: Xkeccak, Xbigint, the binary products, the committed image and the
+  advice. Each must be the stage that Rust runs there. The add-ons supply them. -/
+  extensions : (s : Shape) →
+    Extensions (Route s × PublicStatement s) (committedBundle s) (Carried s)
+  /-- The honest trace sheets of a halting run. They must encode the run's records in the
+  placement of the shape. The prover supplies them. -/
+  sheets : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → TraceSheets s
+  /-- The ledger dimensions that no module derives from the shape yet. They must be the values
+  that Rust reads from the statement: the Keccak partitions, the Xbigint classes, the advice
+  opening and the Xbigint front. -/
+  ledgerInputs : Shape → LedgerInputs
+
+namespace FullProtocolParts
+
+variable (P : FullProtocolParts) (s : Shape)
+
+/-- **The wire after the witness message**: the stage table at the shape's derived facts. -/
+abbrev wire : OracleProtocolSpec :=
+  fullWire s.derivedFacts s (P.batches s) (P.extensions s)
+
+/-- **The messages and challenges of the full protocol**: the witness message, then the wire. -/
+abbrev spec : OracleProtocolSpec :=
+  withMessageSpec s (P.wire s)
+
+/-- **The full verifier after the witness message**, at the route `r`. It runs the stage table on
+the committed data: the input oracle and the message. -/
+abbrev remainingAt (r : P.Route s) :
+    AfterMessage (PublicStatement s) (programBundle s) s (P.wire s) :=
+  fun i => fullRemaining s.derivedFacts s (P.batches s) (P.extensions s) (r, i)
+
+/-- **The full verifier.** The prover sends the trace sheets and the advice table as one message.
+The verifier then runs the stage table at the default route.
+
+Read the script's input as the public statement with the program's input oracle. A committed
+table is that oracle's data. The script's witness is the message.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+def verifier :
+    Choreo.OracleScript (PublicStatement s) (programBundle s) Unit .empty (P.spec s)
+      (WitnessMessage s) Unit :=
+  withMessage (P.remainingAt s (P.defaultRoute s))
+
+/-- **The honest full prover.** On the statement `i`, the input oracle data `d` and the witness
+`w`, it sends the honest sheets and the advice table of the bytes `w.2`. It then follows the
+honest strategy of the verifier at the honest route.
+`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+def prover :
+    OracleProver (P.spec s) (PublicStatement s) (programBundle s)
+      (Spec.Full.Epoch1.Witness s) Unit .empty Unit :=
+  fun i d w =>
+    Choreo.oracleProver (withMessage (P.remainingAt s (P.honestRoute s (i, d) w))) i d
+      (honestMessage s (P.sheets s (i, d) w) w.2)
+
+/-- **The full oracle reduction.** It pairs the honest prover with the oracle verifier of the
+full verifier. The verifier sees no witness.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+def reduction :
+    OracleReduction (P.spec s) (PublicStatement s) (programBundle s)
+      (Spec.Full.Epoch1.Witness s) Unit .empty Unit where
+  prover := P.prover s
+  verifier := Choreo.oracleVerifier (P.verifier s)
+
+/-- **The full ledger of the shape**, in transcript order.
+`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+abbrev ledger : Ledger.Full.FullShape :=
+  s.ledgerShape (P.ledgerInputs s)
+
+/-- **The error of each challenge of the full protocol.** The witness message draws nothing. A
+later challenge takes the error of the ledger node at its position on the wire.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def nodeError : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
+  withMessageError s (ledgerError (P.ledger s).schedule (P.wire s))
+
+/-- **The ledger total of the shape**: the sum of the errors of every ledger node. The verifier
+sets the grinding of the statement from it.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def total : ENNReal :=
+  (P.ledger s).ledgerError
+
+end FullProtocolParts
+
+/-- **Completeness of the full protocol.** For every supported shape, the honest prover succeeds
+with probability one on every honest input.
+
+Read the statement as ArkLib completeness with error zero for every stateful challenge oracle.
+An input is the statement, the input oracle data and the witness. It is honest when `HonestRun`
+holds at the semantic instance of the statement and the data. For a public program, that is a
+halting run of the program. For a committed table, it names a program that the table encodes
+and its halting run. `Set.univ` imposes no condition on the output.
+
+Why `HonestRun` and not the relation: for a committed table the relation holds when the table
+encodes no program. No prover can run such a table.
+`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+def FullComplete (P : FullProtocolParts) (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s →
+    ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
+      (P.reduction s).completeness oracle
+        {input | HonestRun (Program.committedSupplement fullTyping)
+          (semanticInstance input.1.1 input.1.2) input.2} Set.univ 0
+
+/-- **Round-by-round knowledge soundness of the full protocol.** For every supported shape, the
+extractor recovers a witness of `FullRelation`: a step count and the advice bytes. They form a
+halting run of the program that the statement and the input oracle give.
+
+Read the statement as ArkLib's variant of round-by-round knowledge soundness ([BCFW25],
+Definition 4.2). The error depends on the challenge node and is `P.nodeError s`. The output
+relation accepts every output. For a committed table the relation is conditional. If the table
+encodes no program, every witness satisfies it. The theorem that proves this statement will
+assume `Integer.PublishedPrimeCountBound`, as the epoch-1 theorem does.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+def FullRbrKnowledgeSound (P : FullProtocolParts) (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s →
+    (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
+      (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
+
+/-- **The path bound of the full protocol.** For every supported shape, on every path through
+the protocol, the challenge errors sum to at most the ledger total.
+
+Read `path` as one path through the protocol tree, with every prover message chosen
+adaptively. The sum runs over the challenge nodes on that path.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def FullPathErrorLe (P : FullProtocolParts) (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s →
+    ∀ path : Path (P.spec s),
+      ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.nodeError s node ≤ P.total s
+
+/-! ### Today's shapes
+
+A plain shape has add-on mask 0 to 3, a public program and no advice (`Schedule.PlainShape`).
+There the relation and the ledger total are those of the epoch-1 statements, whatever the parts.
+The verifier is today's only for parts whose batches are today's script
+(`Schedule.fullRemaining_of_plain`). -/
+
+namespace FullProtocolParts
+
+open Spec.Full.Epoch1 (shapeOf schedule_logImageWords ofShape_committed ledgerBase_eq_ofShape)
+
+/-- **At a plain shape the ledger total is today's.** Take a plain full shape `s` whose core has
+an admitted epoch-1 instance. Then the total is `Epoch1.binaryJoltError s.core`, for any parts.
+
+Why the instance: today's ledger shape reads the M table of an admitted instance. Without one
+it falls back to a shape with no M table.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem total_of_plain (P : FullProtocolParts) {s : Shape} (plain : Schedule.PlainShape s)
+    (admitted : Nonempty (Spec.Epoch1.Instance s.core)) :
+    P.total s = Epoch1.binaryJoltError s.core := by
+  have plainLedger : (P.ledger s).Plain := by
+    have keccak := Schedule.occupied_eq_false (k := .keccak) plain.enabled plain.xkeccak
+    have bigint := Schedule.occupied_eq_false (k := .bigint) plain.enabled plain.xbigint
+    have gf := Schedule.occupied_eq_false (k := .gfMultiply) plain.enabled plain.xgf128
+    have cl := Schedule.occupied_eq_false (k := .carrylessMultiply) plain.enabled plain.zbc
+    exact ⟨plain.xkeccak, plain.xbigint, by simp [Shape.ledgerShape, keccak],
+      by simp [Shape.ledgerShape, bigint], by simp [Shape.ledgerShape, plain.noAdvice],
+      by simp [Shape.ledgerShape, Shape.ledgerBase, Shape.product, gf],
+      by simp [Shape.ledgerShape, Shape.ledgerBase, Shape.product, cl]⟩
+  rw [total, Ledger.Full.FullShape.ledgerError_eq_of_plain plainLedger]
+  show s.ledgerBase.ledgerError = _
+  rw [ledgerBase_eq_ofShape plain admitted, Epoch1.binaryJoltError,
+    Ledger.Epoch1.ReplayShape.ledgerError, Ledger.Epoch1.ReplayShape.nodes,
+    schedule_logImageWords _ (ofShape_committed _)]
+  rfl
+
+variable {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Placement}
+  {plan : Option _root_.BinaryJoltQed.Full.JointPlan}
+
+/-- **At today's shapes the relation and the ledger total are the epoch-1 ones.** Take today's
+shape `core` as the full shape `shapeOf core placement plan`, with a plain configuration. Take
+an admitted epoch-1 instance `i`. Then, for any parts:
+
+* the full relation at the public statement of `i` holds of `(n, ())` exactly when
+  `HaltingSailRun i n` holds;
+* the ledger total is `Epoch1.binaryJoltError` of the shape's core.
+
+The core is `core` itself when the full placement projects to today's (`shapeOf_core`).
+`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+theorem relation_and_total_shapeOf (P : FullProtocolParts)
+    (plain : Schedule.PlainShape (shapeOf core placement plan))
+    (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)
+    (admitted : (shapeOf core placement plan).Admitted)
+    (data : (programBundle (shapeOf core placement plan)).Data) (n : ℕ) :
+    (FullRelation fullTyping (shapeOf core placement plan)
+        (publicStatementOf (Spec.Full.Epoch1.Instance.ofEpoch1
+          (core := (shapeOf core placement plan).core) (placement := placement) (plan := plan)
+          (Program.committedOracle (_root_.BinaryJoltQed.Full.fullSet core.configuration))
+          i admitted), data)
+        ((n, ()) : ℕ × Unit) ↔ Spec.Epoch1.HaltingSailRun i n) ∧
+      P.total (shapeOf core placement plan) =
+        Epoch1.binaryJoltError (shapeOf core placement plan).core :=
+  ⟨fullRelation_shapeOf_iff fullTyping ⟨plain.zbc, plain.xgf128, plain.xkeccak, plain.xbigint⟩
+      (fullTyping_baseTyped core.configuration) i admitted data n,
+    P.total_of_plain plain ⟨i⟩⟩
+
+end FullProtocolParts
+
+end BinaryJoltQed.Piop.Composition.Full
