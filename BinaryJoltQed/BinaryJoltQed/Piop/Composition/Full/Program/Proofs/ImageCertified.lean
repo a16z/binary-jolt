@@ -27,23 +27,25 @@ The committed-program argument uses the image stage only through the premises of
 prove this. It is the batch's output language `imagePartialOutput`: an obligation that the batch
 passes to the static opening. No theorem here proves it.
 
-`ImageClaimChecked` asks more than the protocol gives. Side by side, for a hand-off `h` on `table`:
+A deterministic truth premise on the scalar would ask more than the protocol gives. Side by
+side, for a hand-off `h` on `table`:
 
-* the premise: `Accepts → ((h.readPoint, h.scalar), table) ∈ imageClaimLanguage view`, a
+* such a premise: `Accepts → ((h.readPoint, h.scalar), table) ∈ imageClaimLanguage view`, a
   deterministic implication;
 * the protocol: from every read point, the verifier with uniform challenges ends in
   `imageForgedOutput view` only after a bad challenge. The errors are those of `imageBatchError`
   (`committedImageBatch_forgery_round_by_round_sound`).
 
 A forged output has true partials and a false claim. Given `ImageStageVerified`, the premise holds
-exactly when no accepting run ends in a forged output (`imageClaimChecked_iff`). So the premise
+exactly when no accepting run ends in a forged output (`ImageHandoff.scalarTrue_iff_unforged`).
+So the premise
 would have to read `Accepts → (h.output, table) ∉ imageForgedOutput view`.
 
 The protocol does not give this implication. It bounds the probability of the bad event over the
 challenge draw. The bad event is acceptance together with a false scalar and true partials. The
 protocol does not exclude that event.
 
-`imageClaimChecked_iff` is about one fixed hand-off `h` and one fixed proposition `Accepts`. It
+`ImageHandoff.scalarTrue_iff_unforged` is about one fixed hand-off `h` and one fixed `Accepts`. It
 does not say that `h` is the hand-off of the executed stages. A scheduled theorem still has to
 identify that hand-off with the run of the image batch and the stages around it.
 
@@ -59,7 +61,8 @@ On the completeness side, an honest run meets both premises for every `Accepts`
 
 * `imageBatch_forgery_round_by_round_sound`, `committedImageBatch_forgery_round_by_round_sound`:
   a forged output needs a bad challenge.
-* `imageClaimChecked_iff`: the truth premise is the absence of forgery on accepting runs.
+* `ImageHandoff.scalarTrue_iff_unforged`: a true scalar on accepting runs is the absence of
+  forgery on them.
 * `committedImageBatch_complete`, `ImageHandoff.premises_of_honest`: an honest run meets both
   premises.
 -/
@@ -127,7 +130,7 @@ theorem imageBatch_forgery_round_by_round_sound {O : OracleBundle} {shape : Imag
 the image face of the committed table. From every read point, it ends with true partials and a
 false image claim only after a bad challenge. The errors are those of `imageBatchError`.
 
-This is the probabilistic form of `ImageClaimChecked` (see `imageClaimChecked_iff`).
+This is the probabilistic form of a true scalar (see `ImageHandoff.scalarTrue_iff_unforged`).
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
 theorem committedImageBatch_forgery_round_by_round_sound {key : ValidMetadata cfg} {logKRam : ℕ}
     {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam} :
@@ -197,15 +200,16 @@ variable {key : ValidMetadata cfg} {logKRam : ℕ}
 static opening confirm the output's partials on accepting runs. Then the reported scalar is true
 on accepting runs exactly when no accepting run ends in a forged output.
 
-How to read the Lean: the right side is what `ImageClaimChecked` would have to say for the image
+How to read the Lean: the right side is what a truth premise would have to say for the image
 batch's soundness to bound it. That soundness bounds the forgery's probability
 (`committedImageBatch_forgery_round_by_round_sound`). It does not exclude the forgery.
 
 Why `verified` is there: without true partials, a false scalar is not a forgery, and the right side
 holds trivially. -/
-theorem imageClaimChecked_iff {handoff : ImageHandoff key logKRam fits}
+theorem ImageHandoff.scalarTrue_iff_unforged {handoff : ImageHandoff key logKRam fits}
     (verified : ImageStageVerified key logKRam fits table Accepts handoff) :
-    ImageClaimChecked key logKRam fits table Accepts handoff ↔
+    (Accepts → ((handoff.readPoint, handoff.scalar), table) ∈
+      imageClaimLanguage (committedImageView key logKRam fits)) ↔
       (Accepts →
         (handoff.output, table) ∉ imageForgedOutput (committedImageView key logKRam fits)) := by
   have same : ((handoff.output.point, handoff.output.claim), table) =
@@ -239,17 +243,18 @@ theorem imageCarriedHonest_true {O : OracleBundle} {shape : ImageShape} {view : 
     congrArg (fun values => Memory.Fold.columnPartials values (output.1.columnPoint 7)) columns⟩
 
 /-- **An honest hand-off meets both premises.** Let the hand-off's output on `table` be an honest
-output of the image batch: true claim, true column values. Then `ImageStageVerified` and
-`ImageClaimChecked` hold, for every notion of acceptance `Accepts`.
+output of the image batch: true claim, true column values. Then `ImageStageVerified` holds for
+every notion of acceptance `Accepts`, and the reported scalar is true at the read point.
 
 Why the honest output is the premise: `committedImageBatch_complete` gives it for the honest run. -/
 theorem ImageHandoff.premises_of_honest {handoff : ImageHandoff key logKRam fits}
     (honest : (handoff.output, table) ∈
       imageCarriedHonest (committedImageView key logKRam fits) fun _ _ _ => True) :
     ImageStageVerified key logKRam fits table Accepts handoff ∧
-      ImageClaimChecked key logKRam fits table Accepts handoff := by
+      ((handoff.readPoint, handoff.scalar), table) ∈
+        imageClaimLanguage (committedImageView key logKRam fits) := by
   have h := imageCarriedHonest_true honest
-  refine ⟨fun _ => h.2, fun _ => ?_⟩
+  refine ⟨fun _ => h.2, ?_⟩
   rw [← handoff.outputPoint, ← handoff.outputClaim]
   exact h.1
 

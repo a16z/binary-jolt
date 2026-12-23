@@ -107,10 +107,8 @@ witness is a witness of `FullRelation` at `semanticInstance x.1 x.2`.
 Why each premise is there:
 * `instanceOf` and `dataOf` give the host's view of the statement and the message. For the full
   verifier's host they are `semanticInstance x.1 x.2` and `(x.2, message)`.
-* `handoffOf` is the image stage's data in this run, at the frame's RAM size (`ImageHandoff`).
 * `length` ties the decoded run to the extracted step count.
-* `premises` is what the run needs at the program index: the image claim and the replay of each
-  source.
+* `premises` is what the run needs at the program index: the replay of each encoded source.
 * `accepts` is the scheduled verifier's acceptance.
 
 `crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
@@ -121,10 +119,6 @@ theorem fullRelation_of_scheduledSourcePremises
     (instanceOf : PublicStatement s × (programBundle s).Data → H.Instance s)
     (dataOf : PublicStatement s × (programBundle s).Data → WitnessMessage s → (H.Bundle s).Data)
     (x : PublicStatement s × (programBundle s).Data) (message : WitnessMessage s)
-    (handoffOf : (key : ValidMetadata s.configuration) →
-      (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
-        2 ^ Protocol.Tables.logKRam x.1.frame.widths) →
-      ImageHandoff key (Protocol.Tables.logKRam x.1.frame.widths) fits)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s)))
     (length : (decodeRun (semanticInstance x.1 x.2) (x.2, message)).length = steps x message.1)
     (premises : SourcePremises (typing s.configuration) x.1.frame.panic
@@ -132,7 +126,7 @@ theorem fullRelation_of_scheduledSourcePremises
       (decodeRun (semanticInstance x.1 x.2) (x.2, message))
       (ScheduledAccepts H σ facts batches ext priced hostFree extFree s (instanceOf x)
         (dataOf x message) tr)
-      handoffOf s.index (semanticInstance x.1 x.2).program)
+      s.index (semanticInstance x.1 x.2).program)
     (accepts : ScheduledAccepts H σ facts batches ext priced hostFree extFree s (instanceOf x)
       (dataOf x message) tr) :
     FullRelation typing s x (extractWith steps x message) := by
@@ -146,22 +140,19 @@ theorem fullRelation_of_scheduledSourcePremises
 configuration be one of masks 0 to 3 (`BaseConfiguration`). Let the scheduled verifier accept the
 instance `i`, the committed data `data` and the transcript `tr`. Then the decoded run executes
 the base RV64IM steps of each committed source correctly: `FamilyReplayedOnAccept` at the base
-member. The RAM size is the frame's, and `handoff` is the image stage's data in the run.
+member.
 
 `baseFamilyReplayedOnScheduledAccept_of_identities` (`ScheduledReplay.lean`) proves it from
 `IdentitiesOnScheduledAccept`: acceptance gives the sheet identities and the decoded run.
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def BaseFamilyReplayedOnScheduledAccept {s : Shape} (frame : Frame) (run : RunView s)
     (key : ValidMetadata s.configuration)
-    (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤
-      2 ^ Protocol.Tables.logKRam frame.widths)
     (table : CommittedTable (StaticShape.ofKey key)) (i : H.Instance s)
-    (data : (H.Bundle s).Data) (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s)))
-    (handoff : ImageHandoff key (Protocol.Tables.logKRam frame.widths) fits) : Prop :=
+    (data : (H.Bundle s).Data)
+    (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) : Prop :=
   BaseConfiguration s.configuration →
-    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key _ fits table
+    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key table
       (ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr)
-      handoff.valueInput
 
 end Scheduled
 

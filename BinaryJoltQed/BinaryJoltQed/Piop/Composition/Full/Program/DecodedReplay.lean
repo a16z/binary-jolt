@@ -58,13 +58,11 @@ open BinaryJoltQed.Constraints.Run.Epoch1 (stepsOfSheets)
 open BinaryJoltQed.Machine.Run (AdmissibleSailRun SailPcIs)
 open BinaryJoltQed.Protocol (ProtectedWord)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKBytecode logKRam)
-open BinaryJoltQed.Piop.Memory.Image (ImagePoint)
 open BinaryJoltQed.Rv64i (Program Window)
 open BinaryJoltQed.Spec (sailPc selectedPlan)
 open BinaryJoltQed.Spec.Epoch1 (FitsCapacity PlacedHeader)
 open BinaryJoltQed.Spec.Full.Epoch1 (Frame ValidMetadata Shape CommittedSource AdviceBytes
   memoryOf)
-open BinaryJoltQed.Verifier.Transcript (F128)
 
 variable {s : Shape}
 
@@ -222,7 +220,7 @@ def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run
       run.FollowsSail (frame.initial (memoryOf s.adviceRegion source.imageWord bytes))
 
 /-- **What acceptance must give yields the base family's premise.** Under a base configuration,
-`IdentitiesOnAccept` gives `FamilyReplayedOnAccept` at the base member, for any image input.
+`IdentitiesOnAccept` gives `FamilyReplayedOnAccept` at the base member.
 
 Why each premise is there:
 * `admitted`: the shape's admission bounds the trace and RAM exponents
@@ -234,21 +232,18 @@ Why each premise is there:
 theorem familyReplayedOnAccept_of_identities (base : BaseConfiguration s.configuration)
     (scope : s.configuration.InScope = true) (admitted : s.Admitted) {frame : Frame}
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}
-    {ramExponent : ℕ} {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ ramExponent}
     {table : CommittedTable (StaticShape.ofKey key)} {Accepts : Prop}
-    {imageInput : ImagePoint (committedImageShape key ramExponent fits) × F128}
     (names : key.toProgramMetadata = frame.metadata) (extent : key.extent.toNat = frame.extent)
     (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
       EncodesSource key table source → ∀ pc i, source.code pc = some i →
         CodeAt (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
     (onAccept : IdentitiesOnAccept frame bytes run key names table Accepts) :
-    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key ramExponent fits table Accepts
-      imageInput := by
-  intro source facts accepts
-  obtain ⟨pub, reads, rows⟩ := facts.1.readRowsLower (codeBytes source facts.1)
+    FamilyReplayedOnAccept ⟨.base, rfl⟩ frame run key table Accepts := by
+  intro source enc accepts
+  obtain ⟨pub, reads, rows⟩ := enc.readRowsLower (codeBytes source enc)
   obtain ⟨f, atFrame, ram, bytecode, sheets, identities⟩ := onAccept accepts
-  obtain ⟨holds, length, follows⟩ := identities source pub facts.1 reads
-  exact baseStepsFollowed_of_identities base scope atFrame _ names extent ram bytecode facts.1
+  obtain ⟨holds, length, follows⟩ := identities source pub enc reads
+  exact baseStepsFollowed_of_identities base scope atFrame _ names extent ram bytecode enc
     reads rows (atFrame.exponentRange admitted) sheets holds run length follows _
 
 end BinaryJoltQed.Piop.Composition.Full.Program

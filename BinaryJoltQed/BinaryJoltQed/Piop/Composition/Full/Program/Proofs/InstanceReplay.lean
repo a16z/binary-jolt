@@ -22,10 +22,8 @@ namespace BinaryJoltQed.Piop.Composition.Full.Program
 
 open BinaryJoltQed.Full (fullSet BaseConfiguration InstructionSet)
 open BinaryJoltQed.Full.InstructionSet (CodeAt)
-open BinaryJoltQed.Piop.Memory.Image (ImagePoint)
 open BinaryJoltQed.Spec.Full.Epoch1 (ValidMetadata Shape CommittedSource AdviceBytes
   memoryOf Instance CommittedOracle)
-open BinaryJoltQed.Verifier.Transcript (F128)
 
 variable {s : Shape}
 
@@ -42,16 +40,13 @@ theorem familyReplayedOnAccept_of_instance {I : InstructionSet} {oracle : Commit
     (scope : s.configuration.InScope = true)
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}
     (committed : s.index = .committed key)
-    {ramExponent : ℕ} {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ ramExponent}
     {table : CommittedTable (StaticShape.ofKey key)} {Accepts : Prop}
-    {imageInput : ImagePoint (committedImageShape key ramExponent fits) × F128}
     (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
       EncodesSource key table source → ∀ pc i, source.code pc = some i →
         CodeAt (inst.frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
     (onAccept : IdentitiesOnAccept inst.frame bytes run key (inst.keyMatches key committed).1
       table Accepts) :
-    FamilyReplayedOnAccept ⟨.base, rfl⟩ inst.frame run key ramExponent fits table Accepts
-      imageInput :=
+    FamilyReplayedOnAccept ⟨.base, rfl⟩ inst.frame run key table Accepts :=
   familyReplayedOnAccept_of_identities base scope inst.admitted (inst.keyMatches key committed).1
     (inst.keyMatches key committed).2 codeBytes onAccept
 

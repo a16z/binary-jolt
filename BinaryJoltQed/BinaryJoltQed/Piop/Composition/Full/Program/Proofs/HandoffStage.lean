@@ -3,8 +3,8 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ImageCertified
 /-!
 # The image batch followed by the consumer of its hand-off
 
-`ImageClaimChecked` is a deterministic premise: on accepting runs, the reported image claim is
-true. The image batch does not give it. It only bounds the probability of reaching a forged output
+A deterministic premise that the reported image claim is true on accepting runs would be false.
+The image batch does not give it. It only bounds the probability of reaching a forged output
 (`committedImageBatch_forgery_round_by_round_sound`). This module states the form that a composed
 soundness argument uses instead: the image batch is one stage of a longer verifier.
 
@@ -165,8 +165,8 @@ output is not forged, the consumer reaches `checked` only after a bad challenge.
 read point, the image batch followed by the consumer reaches `checked` only after a bad challenge.
 
 How to read the Lean: the input language is empty, so the bound holds at every read point. This
-is the composed form of `committedImageBatch_forgery_round_by_round_sound`. It replaces the
-deterministic premise `ImageClaimChecked` by a bounded error, `imageBatchError`.
+is the composed form of `committedImageBatch_forgery_round_by_round_sound`. It bounds the
+image batch's part of the error by `imageBatchError`.
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
 theorem imageBatchThen_forgery_round_by_round_sound
     (consumer : Choreo.OracleScript (ImageHandoff key logKRam fits)
