@@ -55,8 +55,11 @@ abbrev digitCount (_certificate : PointerCertificateView view) := view.pointer.d
 /-- Indices of the digits needing a mirror, in pointer order: `PointerLayout.mirrored` of the
 M pointer.
 `crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
-abbrev mirrored (certificate : PointerCertificateView view) : List (Fin certificate.digitCount) :=
+def mirrored (certificate : PointerCertificateView view) : List (Fin certificate.digitCount) :=
   view.pointer.mirrored
+
+/-- The M certificate's mirrored digits are those of the M pointer, by definition. -/
+@[simp] theorem mirrored_eq : certificate.mirrored = view.pointer.mirrored := rfl
 
 /-- Each digit has a padding coefficient, preceded by a mirror coefficient for a wide digit.
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:258` (`MirrorCoefficients::affine_draws`) -/

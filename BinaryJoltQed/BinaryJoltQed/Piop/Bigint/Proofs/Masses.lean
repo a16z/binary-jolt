@@ -18,6 +18,9 @@ pair's low factors add up to the coordinate's full sum.
 * `prefixMassLoop_eq`: Rust's live-mass loop is the live mass.
 * `weightedPrefixMassLoop_eq`: Rust's weighted-mass loop is the weighted live mass.
 * `RecordReduction.weightedPrefixMass_eq_loop`: a reduction's weighted live mass is Rust's loop.
+* `RecordReduction.membershipWeight_eq_loops`: the membership weight is Rust's formula with loops.
+* `RegisteredClass.recordReduction_registrationMass_eq_loop`: a registered class's registration
+  mass is Rust's loop.
 -/
 
 noncomputable section
@@ -241,5 +244,34 @@ theorem RecordReduction.liveMass_eq_loop {O : OracleBundle} (R : RecordReduction
     (point : Fin R.logRecords → F128) :
     liveMass point R.live = prefixMassLoop point R.live :=
   (prefixMassLoop_eq point (R.live_le.trans (Full.le_two_pow_clog2 _))).symm
+
+/-- **The membership weight is Rust's formula with both loops**: the coverage coefficient times
+the live-mass loop, plus each tensor's scalar times the weighted-mass loop.
+
+How to read it: this is `membershipWeight` with each mass replaced by the loop Rust runs. Rust's
+full-domain check on each tensor is the type of `membership`.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:62` (`bigint_terminal`) -/
+theorem RecordReduction.membershipWeight_eq_loops {O : OracleBundle} (R : RecordReduction O)
+    (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
+    (point : Fin R.logRecords → F128) :
+    R.membershipWeight draws membership point =
+      draws.coverage * prefixMassLoop point R.live +
+        (membership.map fun t => t.scalar * weightedPrefixMassLoop t.point point R.live).sum := by
+  simp only [RecordReduction.membershipWeight, R.liveMass_eq_loop, R.weightedPrefixMass_eq_loop]
+
+/-- **A registered class's registration mass is Rust's loop** at the class's own draw $	au$ and
+live count. Rust pushes this value for the `Advice` source, and the class code times it for
+the `Imm` source.
+
+Why the premises: they are those of `RegisteredClass.recordReduction`.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+theorem RegisteredClass.recordReduction_registrationMass_eq_loop {O : OracleBundle}
+    (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos : 0 < c.capacity)
+    (hLive : c.live lives ≤ c.capacity) {logT : ℕ}
+    (pointer : Integer.Bridge.PointerLayout O logT c.logRecords)
+    (tau : Fin c.logRecords → F128) :
+    (c.recordReduction lives hPos hLive pointer).registrationMass tau =
+      prefixMassLoop tau (c.live lives) :=
+  (c.recordReduction lives hPos hLive pointer).liveMass_eq_loop tau
 
 end BinaryJoltQed.Piop.Bigint
