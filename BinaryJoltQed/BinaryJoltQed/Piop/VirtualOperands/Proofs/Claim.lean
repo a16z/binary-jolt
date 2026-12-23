@@ -67,6 +67,7 @@ theorem RecordTable.pair_push {T : RecordTable} {logT : ℕ}
   refine Finset.sum_congr rfl fun i hi => ?_
   rw [Finset.sum_ite_eq, ite_eq_left (Finset.mem_range.mpr (inside i (Finset.mem_range.mp hi)))]
 
+omit [CommRing F] in
 /-- A tensor that fits a table of $2^d$ records lies inside it. -/
 theorem Tensor.window_le {τ : Tensor F} {d : ℕ} (fits : τ.fits d = true) :
     τ.start + 2 ^ τ.localLog ≤ 2 ^ d := by

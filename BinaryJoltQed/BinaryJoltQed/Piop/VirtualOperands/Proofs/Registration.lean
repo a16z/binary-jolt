@@ -42,6 +42,7 @@ private theorem forM_ok {α : Type} (xs : List α) (check : α → Except Failur
     rw [List.forall_mem_cons, ← ih, List.forM_eq_forM, List.forM_cons]
     cases check x <;> simp [bind, Except.bind]
 
+omit [CommRing F] in
 /-- Validation passes exactly when every claim is valid. -/
 theorem validate_eq_ok_iff (d : ℕ) (claims : List (MixedClaim F)) :
     validate d claims = .ok () ↔ ∀ c ∈ claims, c.Valid d := by
@@ -95,6 +96,7 @@ theorem register_committed {d : ℕ} (checked : Checked F d)
     (register checked lambdas).2 = checked.1.flatMap (·.committed) :=
   rfl
 
+omit [CommRing F] in
 /-- The gathers strictly increase by source code. -/
 theorem sources_sorted (scaled : List (MixedClaim F × F)) :
     (sources scaled).Pairwise (fun a b => a.code < b.code) :=

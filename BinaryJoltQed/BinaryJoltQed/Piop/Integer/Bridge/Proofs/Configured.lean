@@ -551,7 +551,7 @@ theorem positive_bridge_selection : PositiveBridgeSelection := by
   refine ⟨live_count, rfl, ?_, rfl, ?_, rfl, rfl, rfl, rfl, ?_⟩
   · intro unused phase
     rw [FS.runReplay_bind, replayCoverage, FS.runReplay_bind, phase]
-    simp only [List.append_assoc, FS.runReplay_bind, replay_vector, pure, FS.runReplay] <;> rfl
+    simp only [List.append_assoc, FS.runReplay_bind, replay_vector, pure, FS.runReplay]; rfl
   · have hne : view.registration.adviceSource ≠ view.registration.immSource := by
       intro h
       have eq := congrArg view.registration.source h

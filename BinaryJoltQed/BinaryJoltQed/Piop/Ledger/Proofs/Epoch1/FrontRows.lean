@@ -113,13 +113,13 @@ theorem front_covered (fr : FrontShape) : Covers fr.events fr.coverageRows := by
     · refine Covers.append (Covers.right (Covers.left ?_ ?_) ?_) ?_
       · rfl
       · by_cases h : ex.maxColumnLog = 0 <;>
-          simp [Covers, List.filter_cons, List.filterMap_cons, draw, fieldDraw,
+          simp [Covers, List.filter_cons, draw, fieldDraw,
             group_coordinates, GroupKind.len, h, Event.coverage?,
             Site.coverage?, Squeeze.coordinates, Squeeze.groups, CoverageRow.live, drawRow,
             merge_plain, query]
       · split <;> rfl
       · by_cases h : ex.slotLog = 0 <;>
-          simp [Covers, List.filter_cons, List.filterMap_cons, draw, fieldDraw,
+          simp [Covers, List.filter_cons, draw, fieldDraw,
             group_coordinates, GroupKind.len, h, Event.coverage?,
             Site.coverage?, Squeeze.coordinates, Squeeze.groups, CoverageRow.live, drawRow,
             merge_plain, query]
@@ -130,7 +130,8 @@ theorem front_covered (fr : FrontShape) : Covers fr.events fr.coverageRows := by
           Event.coverage?, Site.coverage?, Squeeze.coordinates, Squeeze.groups, CoverageRow.live,
           drawRow, merge_plain, query]
     · rfl
-    · simp [Covers, List.filter_cons, List.filterMap_cons, draw, fieldDraw, group_coordinates, GroupKind.len, Event.coverage?,
+    · simp [Covers, List.filter_cons, draw, fieldDraw, group_coordinates, GroupKind.len,
+        Event.coverage?,
         Site.coverage?, Squeeze.coordinates, Squeeze.groups, CoverageRow.live, drawRow,
         merge_plain, query]
     · rfl

@@ -197,9 +197,9 @@ def reserved (family : Family) (stop : Script bundle out Result OracleProtocolSp
     Script bundle out Result (reservedSpec placed.frame family tail) := by
   unfold reservedSpec
   by_cases h : (portGeometry placed.frame).occupied family = true
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact one placed sources family stop fun sample => next ⟨some sample, h.symm⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact next ⟨none, (Bool.eq_false_iff.mpr h).symm⟩
 
 /-- The two reservations in stream order. -/

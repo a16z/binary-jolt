@@ -225,7 +225,7 @@ before any message. Its host supplies this bridge view.
 The packed input reads no record pointer. The bridge therefore does not depend on `π`. The
 parameter stays so that the certificates below keep their form.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-def readerBridge (on : s.placement.integer ≠ none) (i : Instance s) (π : ℕ → ℕ) :
+def readerBridge (on : s.placement.integer ≠ none) (i : Instance s) (_π : ℕ → ℕ) :
     BridgeView (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle :=
   (PublicVerifier.input on i).host.bridge
 

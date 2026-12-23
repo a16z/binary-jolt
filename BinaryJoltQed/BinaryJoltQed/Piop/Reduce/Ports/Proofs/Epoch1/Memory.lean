@@ -198,7 +198,7 @@ private theorem increment_lanes (r : Fin geometry.ports.logCycles → F128) :
   refine Fintype.sum_equiv (finCongr (live_length geometry .store decoded)) _ _ fun i => ?_
   unfold records at factors
   simp only [factors, live_get, ofCrossing, rankPair_store, ite_true, finCongr_apply,
-    Fin.val_cast, atBit, wordLift, Protocol.lift, Straddle.wordBits, Straddle.boolF,
+    Fin.val_cast, wordLift, Protocol.lift, Straddle.wordBits, Straddle.boolF,
     Finset.mul_sum, mul_assoc]
   rw [singleAccess, Finset.sum_range]
   all_goals first | rfl | rw [live_get]; rfl

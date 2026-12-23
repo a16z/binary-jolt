@@ -568,7 +568,7 @@ private theorem gather_sources (bridge : BridgeView bundle) (record : SlotRecord
 /-- The gather reads the shared native values. The bridge read plan supplies only
 the additional openings and the straddle families contribute no advice count. -/
 theorem gather_openings (live : LivePlan inst) {read : bundle.Data → Witness shape}
-    (bridge : BridgeView bundle) (matched : live.Matches read bridge)
+    (bridge : BridgeView bundle) (_matched : live.Matches read bridge)
     (placement : PortPlacement (portGeometry inst bridge.straddleLoad bridge.straddleStore)
       (committedTable bridge))
     (coverage : CoverageOutput bridge.logRecords bridge.sourceCount bridge.registration.endpointCount)

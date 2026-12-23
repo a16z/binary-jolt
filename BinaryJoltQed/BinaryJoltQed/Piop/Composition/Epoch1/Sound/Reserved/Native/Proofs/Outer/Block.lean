@@ -108,8 +108,9 @@ local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 original cells of one-hot sheets. The sparse draw keeps the datum. The joint batch then tests
 the lane residuals of its witness, and the continuation fixes every output of the batch.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
-theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bundle.Data)
-    (original : (reader).queries.original.f e = k.read w) (result : (stage).Stage × (stage).Split) :
+theorem joint_report (w : s.Sheets) (_chunks : ChunksHold i w) (e : (reader).bundle.Data)
+    (_original : (reader).queries.original.f e = k.read w)
+    (result : (stage).Stage × (stage).Split) :
     let plan := k.u.sparse k.a.levels
     let steps := SparseReport.splitMoves setup plan
     let r := replay i a

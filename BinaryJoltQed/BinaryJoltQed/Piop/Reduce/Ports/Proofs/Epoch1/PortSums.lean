@@ -53,7 +53,7 @@ theorem portWrite_sum :
             (tables family g).headAt input.shared.address lane := by
   rw [portWriteMember, laneMember_sum]
   cases h : params.protectionWeight <;>
-    simp only [h, Option.map, Option.getD, ← vertexPoint_cons, map_sum, map_add, map_mul,
+    simp only [Option.map, Option.getD, ← vertexPoint_cons, map_sum, map_add, map_mul,
       map_zero, map_prod, eval_C, publicFactor, eval_rename, Sum.elim_comp_inr, eval_liftRecord,
       eval_column, readVariable, eval_X, Sum.elim_inl, RecordRead.atLane, Row.cycleAt,
       Row.headAt, Fin.isLt, dite_true, Fin.eta, Finset.mul_sum, zero_mul]

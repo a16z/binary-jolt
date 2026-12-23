@@ -97,7 +97,6 @@ theorem linkMembers_degrees (kind : MemberKind)
       · rw [liftRecord, degreeOf_rename_of_injective (Fin.succ_injective _)]
         exact dAdd dRow (dMul dC dRow)
   · expandCrossing
-    change _ ≤ geometry.cycleChunks family + 1
     rw [Nat.add_comm (geometry.cycleChunks family) 1]
     exact dMul dRow (dOne fun _ => dRow)
   · expandCrossing

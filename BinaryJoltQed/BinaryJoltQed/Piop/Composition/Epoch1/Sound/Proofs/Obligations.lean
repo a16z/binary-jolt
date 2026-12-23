@@ -305,7 +305,7 @@ entry and final row. The statement makes no draw and reads no transcript.
 `crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane`,
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 theorem lanesHold_of_residual (i : Instance s) (d : (Bundle s).Data)
-    (residual : LaneResidualZero i d) (chunks : ChunksHold i d.2) (bytecode : BytecodeHolds i d.2)
+    (residual : LaneResidualZero i d) (chunks : ChunksHold i d.2) (_bytecode : BytecodeHolds i d.2)
     (slots : SlotCycleHolds i d.2) :
     LanesHold i d.2 := by
   let f := i.frame

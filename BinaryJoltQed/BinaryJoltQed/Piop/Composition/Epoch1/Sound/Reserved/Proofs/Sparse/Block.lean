@@ -115,7 +115,7 @@ tests the member sums. The continuation fixes the member outputs, the sign-exten
 the remaining claims of the front.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVerifier.Route)
-    (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bundle.Data)
+    (w : s.Sheets) (_chunks : ChunksHold i w) (e : (reader).bundle.Data)
     (bits : SparseEndpoints.RecordBitsAgree k w e)
     (original : (reader).queries.original.f e = k.read w)
     (result : (stage).Stage × (stage).Split) :

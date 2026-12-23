@@ -89,7 +89,7 @@ theorem ramProtect_price (hcross : shape.crossings ≠ []) :
       phaseLoss shape.protectGroups = if shape.store.isSome then shape.logKRam + 2 else 1 := by
     cases hw : shape.store.isSome <;> cases ha : shape.logKRam <;>
       simp [protectGroups, ramProtectGroups, hw, ha, coordinates, group, GroupKind.len,
-        phaseLoss, relationBit, GroupKind.loss] <;> omega
+        phaseLoss, relationBit, GroupKind.loss]
   refine ⟨_, shape.squeezeAt_of_draw (.phase 1) [shape.protectGroups]
     [] ?_
     (by simpa using hp.1.ne'), ?_⟩
@@ -123,7 +123,7 @@ theorem binaryRecords_price {product : Product} {dims : ProductShape}
         ReplayShape.exit, Epoch1.exit, mem_draw, not_in_sumcheck, in_branch, List.mem_flatMap]
   · cases hr : dims.recordBits <;>
       simp [Squeeze.loss, Squeeze.groups, recordGroups, group, GroupKind.len, hcoeff.ne',
-        hr, hmirrors.ne', phaseLoss, relationBit, GroupKind.loss] <;> omega
+        hr, hmirrors.ne', phaseLoss, relationBit, GroupKind.loss]; omega
   · simpa only [Squeeze.coordinates, Squeeze.groups, List.flatten_singleton] using hc
 
 /-- The port parameters cost the largest of $m + 3$ over load families and $m + 4$ over store
@@ -141,7 +141,8 @@ theorem ports_price (hcross : shape.crossings ≠ []) (hcycle : 0 < shape.cycleM
       simp [crossings, hl, hs] at hcross
     all_goals
       simp [portGroups, crossings, hl, hs, coordinates, group, GroupKind.len,
-        hcycle.ne', hbase.ne', phaseLoss, relationBit, GroupKind.loss] <;> omega
+        hcycle.ne', hbase.ne', phaseLoss, relationBit, GroupKind.loss]
+    all_goals omega
   refine ⟨_, shape.squeezeAt_of_draw (.phase 1) [shape.portGroups]
     [] ?_
     (by simpa using hp.1.ne'), ?_⟩
@@ -173,7 +174,7 @@ private theorem hosted_tail (n k : ℕ) (fits : k ≤ n) :
       simp [hostedDegrees, Hosted.paddedDegree, max_eq_right fits, show ¬ n ≤ i + k by omega]
     · rw [List.getElem_append_right (by simpa using Nat.le_of_not_gt hp)]
       simp [hostedDegrees, Hosted.paddedDegree, max_eq_right fits, show n ≤ i + k by omega,
-        List.get_eq_getElem] <;> decide
+        List.get_eq_getElem]
 
 /-- **The read rounds**: $a + t$ cubic rounds, except that GF pair reads raise the register
 relation, and with it the last $5 + t$ rounds, to degree 4.

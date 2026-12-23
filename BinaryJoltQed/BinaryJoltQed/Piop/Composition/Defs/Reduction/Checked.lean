@@ -134,7 +134,7 @@ theorem empty (h : host.registered.gathers = []) : host.exit.fieldCount = 0 := b
   unfold memoryExitShape
   cases hl : (portGeometry placement.frame).occupied .load <;>
     cases hs : (portGeometry placement.frame).occupied .store <;>
-      simp [occupiedFamilies, List.filter_cons, hl, hs] at ho <;> rfl
+      simp [occupiedFamilies, hl, hs] at ho; rfl
 
 /-- Read the links at the host phase. In particular, the target is the very field
 that the prover sent before the cycle batch.

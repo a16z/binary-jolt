@@ -330,7 +330,7 @@ theorem block_weight (h : p.Admitted) {rs : List Rectangle}
     have get := List.getElem?_eq_getElem hk
     simp only [Function.comp_apply]
     by_cases same : p.layout.blocks[k].opcode = op
-    · rw [if_pos same]
+    · rw [ite_eq_left same]
       subst op
       simp only [blockWindow, window, hb, and_true]
       refine Eq.trans ?_ (select_record _ _ _ (fun j =>
@@ -341,7 +341,7 @@ theorem block_weight (h : p.Admitted) {rs : List Rectangle}
       intro j hj
       simp only [g, slot_block hp h.1 get (Finset.mem_range.mp hj), Option.some.injEq,
         Prod.mk.injEq, true_and]
-    · rw [if_neg same]
+    · rw [ite_eq_right same]
       apply Finset.sum_eq_zero
       intro j hj
       simp [g, slot_block hp h.1 get (Finset.mem_range.mp hj), same]
@@ -361,7 +361,7 @@ private theorem decoder_columns {op : MOpcode} (hd : SparseShape.hasDecoder op)
       [.tagged .rs1, .tagged .rs2, .tagged .rd, .quotient, .gapWithZero] := by
     rcases op with a | a <;> cases a <;> first | rfl | contradiction
   have mem := hr.2
-  rw [reads, ViewKind.sourceReads, if_pos fit] at mem
+  rw [reads, ViewKind.sourceReads, ite_eq_left fit] at mem
   rw [views] at hv get
   change v < 5 at hv
   rw [IntegerClass.viewOffset, views, class_width_eq] at eq

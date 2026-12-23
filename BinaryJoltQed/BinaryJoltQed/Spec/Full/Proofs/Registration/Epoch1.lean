@@ -106,7 +106,7 @@ theorem RecordType.hasCount_not_isInteger (type : RecordType) :
 /-- A key covers exactly the types whose key it is. -/
 theorem DomainKey.mem_recordTypes {type : RecordType} {key : DomainKey} :
     type ∈ key.recordTypes ↔ type.domainKey = key := by
-  cases type <;> cases key <;> simp [DomainKey.recordTypes, RecordType.domainKey, Bool.dichotomy]
+  cases type <;> cases key <;> simp [DomainKey.recordTypes, RecordType.domainKey]
 
 /-- The two partitions of the Keccak key increase by ID, and every other key has one type. -/
 theorem DomainKey.recordTypes_sorted (key : DomainKey) :
