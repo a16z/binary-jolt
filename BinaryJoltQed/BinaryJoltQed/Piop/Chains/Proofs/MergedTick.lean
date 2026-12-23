@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Chains.Defs.MergedTick
 import BinaryJoltQed.Piop.Chains.Proofs.Tick
 
@@ -26,8 +25,6 @@ open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor CoreDefinitions Verifier.Transcript
   MvPolynomial
 open BinaryJoltQed.Piop.Hosted
-
-open private sumcheckSecure from BinaryJoltQed.Piop.Chains.Proofs.Tick
 
 variable {O : OracleBundle} {X Y : Type}
 
@@ -148,20 +145,20 @@ private theorem mergedDrawSecure {u : Layer O X} {v : Layer O Y} {w : SplitOpeni
   · exact fun c d hc => combineWith_le u v c d hc
 
 /-- The batched rounds, the reports and the closings, from a right combined claim. -/
-private theorem tailSecure {u : Layer O X} {v : Layer O Y} {inX outX : Set (X × O.Data)}
-    {inY outY : Set (Y × O.Data)} (hu : u.Sound inX outX) (hv : v.Sound inY outY) :
+private theorem tailSecure {u : Layer O X} {v : Layer O Y} {outX : Set (X × O.Data)}
+    {outY : Set (Y × O.Data)} (hu : u.TailSound outX) (hv : v.TailSound outY) :
     Secure True (fun z : u.Claim × v.Claim × Combined => tickSumcheck u v z.1 z.2.1 z.2.2)
       (combinedLanguage u v) (pairLanguage outX outY) (pairLanguage outX outY)
       (tickSumcheckError u v) :=
   Secure.specialize (s := fun z : u.Claim × v.Claim × Combined => tickSumcheck u v z.1 z.2.1)
     (mid := fun z => {x | x.1.1 = x.1.2.1 ⬝ᵥ
       ![cubeSum (u.summand z.1 x.2), cubeSum (v.summand z.2.1 x.2)]})
-    (fun z => z.2.2) (fun _ _ => Iff.rfl) fun z => sumcheckSecure hu hv z.1 z.2.1
+    (fun z => z.2.2) (fun _ _ => Iff.rfl) fun z => tickSumcheck_secure hu hv z.1 z.2.1
 
 /-- The merged draw and everything after it. -/
 private theorem mergedBatchSecure {u : Layer O X} {v : Layer O Y} {w : SplitOpening O Y v.Claim}
-    {inX outX : Set (X × O.Data)} {inY outY : Set (Y × O.Data)} {mid : Set (w.Mid × O.Data)}
-    (hu : u.Sound inX outX) (hv : v.Sound inY outY) (hw : w.Sound inY mid v.claimLanguage) :
+    {outX : Set (X × O.Data)} {inY outY : Set (Y × O.Data)} {mid : Set (w.Mid × O.Data)}
+    (hu : u.TailSound outX) (hv : v.TailSound outY) (hw : w.Sound inY mid v.claimLanguage) :
     Secure True (mergedBatch u v w) (pairLanguage u.claimLanguage mid)
       (pairLanguage outX outY) (pairLanguage outX outY)
       (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (oneDrawSpec (MergedChallenge w))
@@ -171,18 +168,20 @@ private theorem mergedBatchSecure {u : Layer O X} {v : Layer O Y} {w : SplitOpen
   (mergedDrawSecure hw).bind (tailSecure hu hv)
 
 /-- **The merged tick is complete and round-by-round sound.** The first layer is sound from `inX`
-to `outX`. The second is sound from `inY` to `outY`, and its opening splits as `w`. The body
-of `w` reduces `inY` to `mid`, and its point reaches true claims with error `pointError`. Then
-the merged tick reduces `inX` and `inY` to `outX` and `outY` with the error `mergedTickError`.
+to `outX`. The second layer's opening is replaced by the split opening `w`. The body of `w`
+reduces `inY` to `mid`, and its point reaches true claims with error `pointError`. After its
+opening, the second layer reaches `outY` (`Layer.TailSound`). Then the merged tick reduces `inX`
+and `inY` to `outX` and `outY` with the error `mergedTickError`.
 
-The second layer's own opening is not used: `w` takes its place. -/
+The premises say nothing of the second layer's own opening or lone form. A sound layer gives
+`hv` through `Layer.Sound.tail`. -/
 theorem mergedTick_secure {u : Layer O X} {v : Layer O Y} {w : SplitOpening O Y v.Claim}
     {inX outX : Set (X × O.Data)} {inY outY : Set (Y × O.Data)} {mid : Set (w.Mid × O.Data)}
-    (hu : u.Sound inX outX) (hv : v.Sound inY outY) (hw : w.Sound inY mid v.claimLanguage) :
+    (hu : u.Sound inX outX) (hv : v.TailSound outY) (hw : w.Sound inY mid v.claimLanguage) :
     Secure True (mergedTick u v w) (pairLanguage inX inY) (pairLanguage outX outY)
       (pairLanguage outX outY) (mergedTickError u v w) :=
   secureSeqFirst
     (t := fun z : u.Claim × Y => (w.body z.2).bind fun m => mergedBatch u v w (z.1, m))
-    hu.opening (secureSeqSecond hw.body (mergedBatchSecure hu hv hw))
+    hu.opening (secureSeqSecond hw.body (mergedBatchSecure hu.tail hv hw))
 
 end BinaryJoltQed.Piop.Chains

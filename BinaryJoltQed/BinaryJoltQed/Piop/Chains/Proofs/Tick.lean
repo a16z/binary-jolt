@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Chains.Proofs.Algebra
 import BinaryJoltQed.Piop.Chains.Proofs.Composition
+import BinaryJoltQed.Piop.Chains.Defs.TailSound
 
 /-!
 # Security of a shared tick
@@ -11,6 +12,7 @@ as the intermediate claim; each closing must catch a dishonest report.
 
 ## Main statements
 
+* `tickSumcheck_secure`: the batched rounds, the reports and the closings, from the combined claim.
 * `tick_secure`: a shared tick is complete and sound.
 -/
 
@@ -87,8 +89,8 @@ private theorem reportsSecure {u : Layer O X} {v : Layer O Y}
     rw [tickExpected, hru, hrv, hu, hv, tickPolynomial_eval, tickPoint]
 
 /-- The reports, the terminal check and the closings. -/
-private theorem afterSecure {u : Layer O X} {v : Layer O Y} {inX outX : Set (X × O.Data)}
-    {inY outY : Set (Y × O.Data)} (hu : u.Sound inX outX) (hv : v.Sound inY outY)
+private theorem afterSecure {u : Layer O X} {v : Layer O Y} {outX : Set (X × O.Data)}
+    {outY : Set (Y × O.Data)} (hu : u.TailSound outX) (hv : v.TailSound outY)
     (cu : u.Claim) (cv : v.Claim) (coefficients : Fin 2 → F128) :
     Secure True (tickAfterRounds u v cu cv coefficients)
       (finalLanguage (O := O) (tickBound u v) (tickPolynomial u v cu cv coefficients)
@@ -101,9 +103,19 @@ private theorem afterSecure {u : Layer O X} {v : Layer O Y} {inX outX : Set (X �
   (reportsSecure hu.report_term hv.report_term cu cv coefficients).bind
     (secureSeqFirst (t := frameSecond v.closing) hu.closing (secureFrameSecond hv.closing))
 
-/-- The batched rounds, from the combined claim. -/
-private theorem sumcheckSecure {u : Layer O X} {v : Layer O Y} {inX outX : Set (X × O.Data)}
-    {inY outY : Set (Y × O.Data)} (hu : u.Sound inX outX) (hv : v.Sound inY outY)
+/-- **The batched rounds, the reports and the closings are secure.** Start from the claims `cu`
+and `cv` of the two layers and a combined claim. The combined claim is right when its value is
+the coefficients against the two sums over the cube. From a right combined claim the tick
+reaches `outX` and `outY`. The error is that of the rounds, then the two closings.
+
+Read the input language as the combined claims `x.1` whose value `x.1.1` equals the coefficients
+`x.1.2.1` against the two cube sums.
+
+The premises `hu` and `hv` are the facts about each layer after its opening
+(`Layer.TailSound`). The openings are not used, so a tick with another opening reuses this.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+theorem tickSumcheck_secure {u : Layer O X} {v : Layer O Y} {outX : Set (X × O.Data)}
+    {outY : Set (Y × O.Data)} (hu : u.TailSound outX) (hv : v.TailSound outY)
     (cu : u.Claim) (cv : v.Claim) :
     Secure True (tickSumcheck u v cu cv)
       {x | x.1.1 = x.1.2.1 ⬝ᵥ ![cubeSum (u.summand cu x.2), cubeSum (v.summand cv x.2)]}
@@ -157,7 +169,7 @@ private theorem batchSecure {u : Layer O X} {v : Layer O Y} {inX outX : Set (X �
       (drawCoefficients claims).bind (tickSumcheck u v c.1 c.2))
     (mid := fun c => {x | ∀ i, x.1 i = value c x.2 i})
     (fun c => ![u.claimedSum c.1, v.claimedSum c.2]) (fun c d => ?_)
-    fun c => (drawSecure (value c)).bind (sumcheckSecure hu hv c.1 c.2)
+    fun c => (drawSecure (value c)).bind (tickSumcheck_secure hu.tail hv.tail c.1 c.2)
   simp [value, Fin.forall_fin_two, pairLanguage, Layer.claimLanguage]
 
 /-- **A shared tick is complete and round-by-round sound.** If the first layer is sound from

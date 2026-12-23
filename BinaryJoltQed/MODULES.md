@@ -319,6 +319,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Defs.lean`](BinaryJoltQed/Piop/Chains/Defs.lean) | End-aligned chains of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Layer.lean`](BinaryJoltQed/Piop/Chains/Defs/Layer.lean) | Layers and streams of layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Defs/MergedTick.lean) | A shared tick whose product point and coefficients are one challenge | hand-written |
+| [`Piop/Chains/Defs/TailSound.lean`](BinaryJoltQed/Piop/Chains/Defs/TailSound.lean) | The part of a layer's soundness that a tick uses after the openings | hand-written |
 | [`Piop/Chains/Defs/Tick.lean`](BinaryJoltQed/Piop/Chains/Defs/Tick.lean) | One shared tick of two layer sum-checks | hand-written |
 | [`Piop/Chains/Defs/Widen.lean`](BinaryJoltQed/Piop/Chains/Defs/Widen.lean) | A layer stream on a larger oracle bundle | hand-written |
 | [`Piop/Chains/Example.lean`](BinaryJoltQed/Piop/Chains/Example.lean) | Example: a product layer | hand-written |
@@ -327,6 +328,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Proofs/Algebra.lean`](BinaryJoltQed/Piop/Chains/Proofs/Algebra.lean) | The batched summand of a shared tick | hand-written |
 | [`Piop/Chains/Proofs/Composition.lean`](BinaryJoltQed/Piop/Chains/Proofs/Composition.lean) | Composition of steps on pairs of statements | hand-written |
 | [`Piop/Chains/Proofs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Proofs/MergedTick.lean) | Security of the shared tick with a merged draw | hand-written |
+| [`Piop/Chains/Proofs/MergedTickPath.lean`](BinaryJoltQed/Piop/Chains/Proofs/MergedTickPath.lean) | The error of the merged tick along a path | hand-written |
 | [`Piop/Chains/Proofs/Tick.lean`](BinaryJoltQed/Piop/Chains/Proofs/Tick.lean) | Security of a shared tick | hand-written |
 | [`Piop/Chains/Proofs/Widen.lean`](BinaryJoltQed/Piop/Chains/Proofs/Widen.lean) | The layers of a layer stream on a larger oracle bundle | hand-written |
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
@@ -1468,12 +1470,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Chains/Proofs/ErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/ErrorBound.lean) | The errors of the Keccak chain layers as explicit numbers | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Keeps.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Keeps.lean) | Every step of a Keccak layer returns its input data | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Member.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Member.lean) | The member form of a Keccak GKR layer | hand-written |
+| [`Piop/Keccak/Chains/Proofs/MergedTickPrice.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/MergedTickPrice.lean) | The price of a Keccak shared tick with the merged draw | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Paired.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Paired.lean) | The Keccak stream next to another stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/PairedErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/PairedErrorBound.lean) | The total error of the Keccak stream beside another stream | hand-written |
+| [`Piop/Keccak/Chains/Proofs/SplitOpening.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/SplitOpening.lean) | Soundness of the split opening of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Stream.lean) | The Keccak GKR stream | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Summand.lean) | Facts about the summand of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Chains/Proofs/TickPrice.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/TickPrice.lean) | The Keccak shared tick charged round by round | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Widen.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Widen.lean) | The Keccak layers on a larger oracle bundle | hand-written |
+| [`Piop/Keccak/Chains/SplitOpening.lean`](BinaryJoltQed/Piop/Keccak/Chains/SplitOpening.lean) | The opening of a Keccak GKR layer, split at its product point | hand-written |
 | [`Piop/Keccak/Chains/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Stream.lean) | The Keccak GKR layers as a stream of the chain combinator | hand-written |
 | [`Piop/Keccak/Chains/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Summand.lean) | The summand of a Keccak GKR layer as a polynomial | hand-written |
 | [`Piop/Keccak/Chains/Widen.lean`](BinaryJoltQed/Piop/Keccak/Chains/Widen.lean) | The Keccak stream on a larger oracle bundle | hand-written |
