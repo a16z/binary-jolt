@@ -4,9 +4,10 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 /-!
 # A schedule that runs the port batch at `memory.bytecode`
 
-The full schedule reads the `memory.bytecode` stage from `HostBatches.step .memoryBytecode`
-through `stageStep`. That field is any `Step` the host supplies. `RunsPortBatch` says that the
-step is the scheduled port batch, for a given statement map and merge.
+The full schedule reads the `memory.bytecode` stage from the host's `bytecode` field through
+`stageStep`. That field is the port batch (`BytecodeStage.ports`) or a plain step.
+`RunsPortBatch` says that the stage is the scheduled port batch, for a given statement map and
+merge. A host built with the port batch has it by construction (`runsPortBatch_of_ports`).
 
 This file names the property without fixing those two maps: `HostBatches.RunsPortBatchAt`. A
 host with it runs the port batch at `memory.bytecode` in the schedule itself (`stageStep`). Its
@@ -19,6 +20,10 @@ batch satisfies the laws `portBatchLaws` when the families are lawful and the ho
 ## Main results
 
 * `HostBatches.runsPortBatchAt_of_runs`: `RunsPortBatch` at any two maps gives the property.
+* `HostBatches.runsPortBatch_of_ports`, `HostBatches.runsPortBatchAt_of_ports`: a host built
+  with the port batch runs it.
+* `HostBatches.stageStep_eq_of_ports`: the schedule of such a host runs the port batch at
+  `memory.bytecode`, with no premise on its steps.
 * `HostBatches.RunsPortBatchAt.stageStep_eq`: the schedule runs the port batch at
   `memory.bytecode`, whatever the extensions are.
 -/
@@ -80,5 +85,36 @@ theorem HostBatches.RunsPortBatchAt.stageStep_eq {hb : HostBatches I O σ}
   simp only [stageStep, show Stage.memoryBytecode.isExtension = false from rfl,
     Bool.false_eq_true, ↓reduceIte]
   exact step
+
+/-- **A host built with the port batch runs it at `memory.bytecode`.** If the host's `bytecode`
+field is `BytecodeStage.ports d`, its stage there is the port batch of `d`, at the statement map
+and merge of `d`. This holds by construction.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`prepare_ports_stream` call) -/
+theorem HostBatches.runsPortBatch_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
+    (h : hb.bytecode = .ports d) :
+    RunsPortBatch d.addons d.contracts d.ids d.native d.nativeTargets hb d.stmtOf d.merge := by
+  show hb.bytecode.toStep = _
+  rw [h]
+  rfl
+
+/-- **A host built with the port batch has `RunsPortBatchAt`** for the batch of its data. -/
+theorem HostBatches.runsPortBatchAt_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
+    (h : hb.bytecode = .ports d) :
+    hb.RunsPortBatchAt d.addons d.contracts d.ids d.native d.nativeTargets :=
+  runsPortBatchAt_of_runs _ _ _ _ _ (runsPortBatch_of_ports h)
+
+/-- **The schedule of a host built with the port batch runs it at `memory.bytecode`.** The
+stage is `portBatchScript` at the statement `d.stmtOf i v`, merged by `d.merge`, whatever the
+extensions `ext` are. No premise on the host's steps is needed.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+theorem HostBatches.stageStep_eq_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
+    (h : hb.bytecode = .ports d) (ext : Extensions I O σ) :
+    stageStep hb ext .memoryBytecode =
+      Step.ofScript (portBatchSpec d.addons d.contracts d.ids (shape := d.shape))
+        (fun i v => portBatchScript d.addons d.contracts d.ids d.native d.nativeTargets
+          (d.stmtOf i v)) d.merge := by
+  rw [stageStep_memoryBytecode, h]
+  rfl
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

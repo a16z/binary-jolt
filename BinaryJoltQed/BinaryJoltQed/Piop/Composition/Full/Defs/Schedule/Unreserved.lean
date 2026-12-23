@@ -129,6 +129,7 @@ empty. The slot exchange closes the verifier.
 def host (off : s.placement.integer = none) (route : UnreservedVerifier.Route) :
     HostBatches (Instance s) (Bundle s) (OuterResult s) where
   start _ := startValue s
+  bytecode := .plain Step.pass
   step
     | .mFront => frontStep
     | .spartanOuter => outerStep off
@@ -185,7 +186,7 @@ theorem chain_unreserved :
     rw [guardedStep, stageStep]
     cases hx : st.isExtension
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      have empty : (host off route).step st = Step.pass := by
+      have empty : (host off route).hostStep st = Step.pass := by
         cases st <;> first | rfl | exact absurd rfl h1 | exact absurd rfl h2
       rw [empty]
       exact Step.when_pass _

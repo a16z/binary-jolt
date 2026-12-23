@@ -4,18 +4,17 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 /-!
 # A schedule whose `memory.bytecode` stage is the port batch
 
-The full schedule takes the `memory.bytecode` stage from `HostBatches.step .memoryBytecode`.
-That field is any `Step` the host supplies (`Schedule/Compose.lean`). This file names the case
-where that step is the scheduled port batch, `portBatchScript`.
+The full schedule takes the `memory.bytecode` stage from the host's `bytecode` field
+(`HostBatches.hostStep`, `Schedule/Compose.lean`). That field is the port batch or a plain step.
+This file names the case where the stage is the scheduled port batch, `portBatchScript`.
 
 The hosted output of that batch is `ScheduledBytecodeOutput.toHostedOutput` of
 `portBatchScheduled`. Its module imports the binary segment's hosted split, which does not build
 on this head. So the hosted output is stated here as a named proposition.
 
-The schedule's step and the binary host's bytecode step are separate objects today. No schedule
-definition says that `HostBatches.step .memoryBytecode` is `BinaryHost.bytecode` of some host.
-For the schedule to carry the batch, the field `HostBatches.step` would have to take
-`portBatchScript` at `.memoryBytecode` instead of an arbitrary `Step`.
+A host built with `BytecodeStage.ports` runs the port batch by construction
+(`Schedule/PortBatchStage.lean`). The schedule's step and the binary host's bytecode step are
+still separate objects: no definition says that the stage is `BinaryHost.bytecode` of some host.
 
 ## Main definitions
 
@@ -49,11 +48,14 @@ It merges the batch's output into the value with `merge`.
 
 How to read it: `hb` is the host's choice of steps for the full schedule. `Step.ofScript` makes
 a script that keeps the oracles into a stage.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`prepare_ports_stream` call),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
+(`prepare_ports_stream`) -/
 def RunsPortBatch {I σ : Type} (hb : HostBatches I O σ)
     (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → PortBatchOutput A contracts ids (shape := shape) → σ) : Prop :=
-  hb.step .memoryBytecode = Step.ofScript (portBatchSpec A contracts ids (shape := shape))
+  hb.hostStep .memoryBytecode = Step.ofScript (portBatchSpec A contracts ids (shape := shape))
     (fun i v => portBatchScript A contracts ids native nativeTargets (stmtOf i v)) merge
 
 /-- **The port batch has the hosted output language.** The batch's output language is the
@@ -70,9 +72,8 @@ def PortBatchHostedOutput
 /-- **A schedule that runs the port batch has its hosted output.** If the schedule's
 `memory.bytecode` step is the port batch, the batch has the hosted output language.
 
-The premise is not used by `PortBatchHostedOutput`. The schedule does not tie its step to a
-binary host. Closing that gap needs `HostBatches.step` to take the port batch at
-`.memoryBytecode`. -/
+The premise is not used by `PortBatchHostedOutput`, which is a fact about the batch alone. A
+host built with `BytecodeStage.ports` meets the premise by construction. -/
 def RunsPortBatchHosted
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=

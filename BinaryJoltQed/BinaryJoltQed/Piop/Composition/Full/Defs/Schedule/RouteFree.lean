@@ -89,7 +89,7 @@ structure HostBatches.RouteFree (host : HostBatches (R × J) B σ) : Prop where
   /-- The start value does not read the route. -/
   start : ∀ (r r' : R) (j : J), host.start (r, j) = host.start (r', j)
   /-- Every host stage is route-free. -/
-  step : ∀ st, (host.step st).RouteFree
+  step : ∀ st, (host.hostStep st).RouteFree
   /-- The closing script has the same public part at every route. -/
   close : ∀ (r r' : R) (j : J) (x : σ),
     (host.close (r, j) x).toPublic = (host.close (r', j) x).toPublic

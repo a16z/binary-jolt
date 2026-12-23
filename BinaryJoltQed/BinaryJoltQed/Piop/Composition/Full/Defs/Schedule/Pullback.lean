@@ -81,10 +81,25 @@ theorem comap_chain (steps : List (Step I B σ)) :
 
 end Step
 
+/-- **The port batch read along the map `f`.** Its statement map reads the instance `f i`. -/
+def PortBatchStage.comap (d : PortBatchStage I B σ) : PortBatchStage I' B σ :=
+  { d with stmtOf := fun i => d.stmtOf (f i) }
+
+/-- **The `memory.bytecode` stage read along the map `f`.** -/
+def BytecodeStage.comap : BytecodeStage I B σ → BytecodeStage I' B σ
+  | .plain step => .plain (step.comap f)
+  | .ports batch => .ports (batch.comap f)
+
+/-- Reading the `memory.bytecode` stage along `f` reads its step along `f`. -/
+theorem BytecodeStage.toStep_comap (b : BytecodeStage I B σ) :
+    (b.comap f).toStep = b.toStep.comap f := by
+  cases b <;> rfl
+
 /-- **The host read along the map `f`.** Each host stage, the start value and the closing script
 read the instance `f i`. The closing wire is unchanged. -/
 def HostBatches.comap (host : HostBatches I B σ) : HostBatches I' B σ where
   start i := host.start (f i)
+  bytecode := host.bytecode.comap f
   step st := (host.step st).comap f
   closeWire := host.closeWire
   closeUniform := host.closeUniform
@@ -93,6 +108,11 @@ def HostBatches.comap (host : HostBatches I B σ) : HostBatches I' B σ where
 /-- **The extensions read along the map `f`.** Each extension stage reads the instance `f i`. -/
 def Extensions.comap (ext : Extensions I B σ) : Extensions I' B σ :=
   fun st => (ext st).comap f
+
+/-- Each host stage of the pulled-back host is the pullback of the host stage. -/
+theorem HostBatches.hostStep_comap (host : HostBatches I B σ) (st : Stage) :
+    (host.comap f).hostStep st = (host.hostStep st).comap f := by
+  cases st <;> first | rfl | exact host.bytecode.toStep_comap f
 
 variable (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ) (ext : Extensions I B σ)
 
@@ -105,7 +125,9 @@ theorem fullStep_comap :
   congr 1
   refine List.map_congr_left fun st _ => ?_
   simp only [Function.comp_apply, guardedStep, Step.comap_when, stageStep]
-  cases st.isExtension <;> rfl
+  cases st.isExtension
+  · simp only [Bool.false_eq_true, ↓reduceIte, HostBatches.hostStep_comap]
+  · rfl
 
 /-- **Pulling back keeps the full wire.** -/
 theorem fullWire_comap :

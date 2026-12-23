@@ -586,6 +586,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/LedgerBase.lean) | The base of the full ledger shape, from the shape alone | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Order.lean) | The stages of the full verifier, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Parity.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Parity.lean) | The full verifier on plain shapes is today's verifier | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/PortBatchStage.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/PortBatchStage.lean) | The `memory.bytecode` stage of the schedule | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Pullback.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Pullback.lean) | Stages read along a map of instances | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/RouteFree.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/RouteFree.lean) | The route changes no public step of the full verifier | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/SharedTicks.lean) | The Keccak chain inside the integer front | hand-written |

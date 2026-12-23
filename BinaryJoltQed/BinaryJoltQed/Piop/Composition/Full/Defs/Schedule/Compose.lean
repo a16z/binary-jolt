@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
-import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Step
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.PortBatchStage
 
 /-!
 # The full verifier as its stages in table order
@@ -91,8 +91,13 @@ end Stage
 type `I` and passes values of type `σ` between stages.
 
 * `start i` is the value before the first stage, at the instance `i`.
-* `step st` is the protocol of the host stage `st`. The schedule never reads it at an
-  extension stage or at `finish`.
+* `bytecode` is the stage `memory.bytecode`. A host with ported families gives the port batch
+  (`BytecodeStage.ports`), so the schedule runs that batch by construction. Today's epoch-1
+  hosts give the empty step (`BytecodeStage.plain`). They run the bytecode batch inside their
+  closing script. The port batch with no ports is not that step: it still runs the native and
+  add-on claims, and it needs an enabled binary product add-on (`Schedule/PortBatchStage.lean`).
+* `step st` is the protocol of every other host stage `st`. The schedule never reads it at an
+  extension stage, at `memory.bytecode` or at `finish`.
 * `closeWire` and `close` are the stage `finish`: the end of the proof stream and the public
   output checks, with everything before them that the host fuses into its last script.
 
@@ -101,7 +106,9 @@ type `I` and passes values of type `σ` between stages.
 structure HostBatches (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The value before the first stage. -/
   start : I → σ
-  /-- The protocol of each host stage. -/
+  /-- The stage `memory.bytecode`: the port batch or a plain step. -/
+  bytecode : BytecodeStage I B σ
+  /-- The protocol of each other host stage. -/
   step : Stage → Step I B σ
   /-- The wire of the closing script. -/
   closeWire : OracleProtocolSpec
@@ -119,10 +126,23 @@ abbrev Extensions (I : Type) (B : OracleBundle) (σ : Type) : Type 1 :=
 
 variable {I : Type} {B : OracleBundle} {σ : Type}
 
+/-- **The protocol of a host stage.** At `memory.bytecode` it is the host's `bytecode` stage,
+at every other stage the host's `step`. -/
+def HostBatches.hostStep (host : HostBatches I B σ) : Stage → Step I B σ
+  | .memoryBytecode => host.bytecode.toStep
+  | st => host.step st
+
 /-- **The protocol of one stage**, before its condition is applied. An extension stage takes it
 from the extensions, any other stage from the host. -/
 def stageStep (host : HostBatches I B σ) (ext : Extensions I B σ) (st : Stage) : Step I B σ :=
-  if st.isExtension then ext st else host.step st
+  if st.isExtension then ext st else host.hostStep st
+
+/-- **The schedule runs the host's `bytecode` stage at `memory.bytecode`**, whatever the
+extensions are. For a host built with the port batch, that stage is the port batch.
+`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+theorem stageStep_memoryBytecode (host : HostBatches I B σ) (ext : Extensions I B σ) :
+    stageStep host ext .memoryBytecode = host.bytecode.toStep :=
+  rfl
 
 /-- **One stage at the shape `s`.** It runs when its condition holds there, and is the empty
 step otherwise.

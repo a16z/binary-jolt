@@ -61,6 +61,7 @@ both.
 def plainHost (core : Spec.Epoch1.Shape) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance core) (SheetBundle core) Unit where
   start _ := ()
+  bytecode := .plain Step.pass
   step _ := Step.pass
   closeWire := PublicVerifier.rest core
   closeUniform := PublicVerifier.restUniform core
@@ -80,7 +81,10 @@ theorem fullStep_of_plain : fullStep facts s (plainHost core π ρ) ext = Step.p
   obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
   rw [guardedStep, stageStep]
   cases h : st.isExtension
-  · exact Step.when_pass _
+  · have empty : (plainHost core π ρ).hostStep st = Step.pass := by
+      cases st <;> rfl
+    simp only [Bool.false_eq_true, ↓reduceIte, empty]
+    exact Step.when_pass _
   · simp only [↓reduceIte]
     rw [Stage.runs_of_plain plain facts st ((Stage.isExtension_iff st).1 h)]
     rfl

@@ -576,6 +576,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Parity
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.PortBatchStage
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Pullback
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.RouteFree
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.SharedTicks
