@@ -769,11 +769,14 @@ import BinaryJoltQed.Piop.Composition.Full.ScheduledParts
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.ReservedInstance
+import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessProof
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
+import BinaryJoltQed.Piop.Composition.Full.Spine.EndCounts
+import BinaryJoltQed.Piop.Composition.Full.Spine.EndReaders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Exports
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
 import BinaryJoltQed.Piop.Composition.Full.Spine.GfReaders

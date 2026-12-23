@@ -15,7 +15,7 @@ Add-ons hand three kinds of typed value to the host. This file fixes their types
 ## Main definitions
 
 * `ClosingDraw`: the four scalars of the closing gather.
-* `traceWidth`: the number of trace columns of a full shape.
+* `traceWidth`: the number of trace columns of a full shape, from its native sheets.
 * `BigintLaneClaims`: the Xbigint lane value and its optional tag.
 * `CycleExport`: one value the host reads after `router.cycles`.
 * `PortAddress`: an early port address.
@@ -45,10 +45,18 @@ structure ClosingDraw : Type where
   /-- The multiplier of the gathers. Rust draws it once and repeats it per gather. -/
   alpha : F128
 
-/-- **The number of trace columns of a full shape**: 256 per committed trace sheet.
-`crates/binary-jolt-verifier/src/claims/bits_reduction.rs:87` (`BitsColumnClaim`) -/
+/-- **The number of trace columns of a full shape**: 256 per trace sheet. The trace sheets are
+the native sheets, which the native read addresses fix. A growing table commits more sheets.
+
+Why trace and not committed columns: a column claim weights the bits reduction's columns. Rust
+sizes that vector by the layout's sheets, which are the hosted member's trace sheets.
+`crates/binary-jolt-verifier/src/claims/bits_reduction.rs:87` (`BitsColumnClaim`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:481` (`dimensions`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:304` (the column vector),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:217` (`layout().log_sheets()`),
+`crates/binary-jolt-arith/src/layout.rs:756` (`Layout::columns`) -/
 abbrev traceWidth (s : Shape) : ℕ :=
-  256 * 2 ^ s.core.placement.logSheets
+  256 * 2 ^ s.core.placement.nativeLogSheets s.core.logKBytecode s.core.logKRam.toNat
 
 /-- **The Xbigint lane claims that `memory.bytecode` reads**: the lane value at the router's
 cycle point, and the tag when Xbigint owns the wire.

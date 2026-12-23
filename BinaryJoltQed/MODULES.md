@@ -794,11 +794,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/BlockChain.lean) | A chain of soundness blocks certifies all its claims | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean) | The reserved certificates of epoch 1 form a block chain | hand-written |
+| [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records after `router.cycles` and at `reduce.cycles`, with the add-on values | hand-written |
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessProof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessProof.lean) | The proofs of the carry-less product, as far as they exist | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessSlots.lean) | The carry-less product in the add-on slots | hand-written |
 | [`Piop/Composition/Full/Spine/Draws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Draws.lean) | The host values exposed at each position | hand-written |
+| [`Piop/Composition/Full/Spine/EndCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndCounts.lean) | How many values each `reduce.cycles` endpoint carries | hand-written |
+| [`Piop/Composition/Full/Spine/EndReaders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndReaders.lean) | The `reduce.cycles` endpoints as the inputs of the add-on stages | hand-written |
 | [`Piop/Composition/Full/Spine/Exports.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Exports.lean) | The values that add-ons hand to the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Gated.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gated.lean) | Slot contents that a configuration flag turns on | hand-written |
 | [`Piop/Composition/Full/Spine/GfReaders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/GfReaders.lean) | The Xgf128 product's readers of the host values | hand-written |
