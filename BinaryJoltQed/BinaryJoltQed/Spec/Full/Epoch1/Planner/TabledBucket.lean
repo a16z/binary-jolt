@@ -1,5 +1,7 @@
 import BinaryJoltQed.Spec.Full.Epoch1.PlannerLaws
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.XbigintFrontier
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.PlanningChecks
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.ClosingCost
 
 /-!
 # The planner's frontier buckets, read from the frontier tables
@@ -160,40 +162,38 @@ theorem sharedTablesFitOf_of_le_five (entries : Full.Epoch1.RecordEntries) {lowR
     _ = 2048 := by decide
 
 /-- **The parts of Rust's planner that stay abstract once the table is fixed.** The bucket is
-`tabledBucket` and the table-width gate is `sharedTablesFitOf`.
+`tabledBucket`, the table-width gate is `sharedTablesFitOf`, the checks before planning are
+`plannerAdmits`, and the closing cost is `closingKey`.
 
 Read a value `parts`. The fields mean what they mean in `PlannerParts`.
 
-* `admits` holds Rust's checks before planning.
 * `prime` is Rust's prime choice for a row cap.
 * `price` passes the terminal bound and the work budget and gives the score.
-* `closing` is the order key of the auxiliary closing cost.
 * `extras` gives the plan fields that the laws do not read.
 
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`) -/
 structure TabledParts where
-  /-- Rust's checks before planning. -/
-  admits : Configuration → ℕ → Full.Epoch1.RecordEntries → Bool
   /-- The prime choice for a row cap. -/
   prime : Bool → ScheduleRequest → ℕ →
     Option (Option _root_.BinaryJoltQed.Full.PrimeSource)
   /-- The bound checks and the score of a candidate. -/
   price : Bool → ScheduleRequest → ℕ → List ℕ → Option ℕ
-  /-- The order key of the auxiliary closing cost. -/
-  closing : ℕ → ℕ → ℕ
   /-- The plan fields that the laws do not read. -/
   extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras
 
-/-- **The planner parts with Rust's buckets and table-width gate.**
+/-- **The planner parts with Rust's buckets, table-width gate, checks before planning and
+closing cost.**
 
 `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:478` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:478` (`plan_shared`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:150` (`plan`),
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:118` (`closing`) -/
 def TabledParts.toParts (parts : TabledParts) : PlannerParts where
-  admits := parts.admits
+  admits := plannerAdmits
   bucket := tabledBucket
   prime := parts.prime
   price := parts.price
-  closing := parts.closing
+  closing := closingKey
   sharedTablesFit := sharedTablesFitOf
   extras := parts.extras
 

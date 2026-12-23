@@ -1,0 +1,123 @@
+import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
+import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
+
+/-!
+# The planner's checks before planning
+
+`PlannerParts.admits` is abstract in `PlannerModel.lean`. This module defines it as the checks
+that Rust makes before it plans, and proves that today's instance passes them.
+
+Rust reaches the planner on two paths, both under `crates/binary-jolt-verifier/src/bitz/`.
+
+* Without Xbigint, `select_records` (`prepared.rs:308`) calls `plan_m` (`plan/mod.rs:162`) on
+  the M counts. `plan_m` rejects bigint counts, but its input has none. Then `plan`
+  (`plan/mod.rs:150`) runs `plan_selected` (`plan/mod.rs:271`). That checks the trace length,
+  the execution model, and builds the present classes with `present_for` (`plan/mod.rs:339`).
+* With Xbigint, `plan_bigint_with_frontier` (`plan/mod.rs:242`) checks the trace length and the
+  execution model. It builds the present M classes, then each present Xbigint class, whose count
+  must be at most `2^logT`.
+
+The execution model check (`plan/version.rs:217`) compares the version with its own default.
+The planner always passes the default, so the check always holds. The model leaves it out.
+
+A present M class passes `Present::new` (`plan/layout.rs:65`) when its capacity has a next power
+of two in `u64`, that is, when it is at most `2^63`. An Xbigint class passes `Present::bigint`
+(`plan/layout.rs:74`) always, since Rust draws it from `IntegerClass::BIGINT`.
+
+## Main definitions
+
+* `mCapacitiesFit`: each M capacity is at most `2^63`.
+* `bigintWithinTrace`: each Xbigint capacity is at most `2^logT`.
+* `plannerAdmits`: Rust's checks before planning.
+
+## Main results
+
+* `plannerAdmits_of_instance`: today's instance passes the checks.
+-/
+
+namespace BinaryJoltQed.Spec.Full.Epoch1
+
+open Bytecode
+
+/-- **Each M capacity has a next power of two in a 64-bit word.** Rust computes that power for
+each present M class. It fails with `Overflow` above `2^63`.
+
+Read `mCapacitiesFit entries`. An absent class has capacity 0 and passes.
+
+`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:65` (`Present::new`) -/
+def mCapacitiesFit (entries : Full.Epoch1.RecordEntries) : Bool :=
+  (List.finRange 13).all fun opcode => decide (entries.capacityOf (.m opcode) ≤ 2 ^ 63)
+
+/-- **Each Xbigint capacity is at most the trace length.** Rust rejects a larger count with
+`BigintRecordShape`.
+
+Read `bigintWithinTrace logT entries`. The trace has `2^logT` cycles.
+
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+def bigintWithinTrace (logT : ℕ) (entries : Full.Epoch1.RecordEntries) : Bool :=
+  (List.finRange 10).all fun flavour => decide (entries.capacityOf (.bigint flavour) ≤ 2 ^ logT)
+
+/-- **Rust's checks before planning.** The trace exponent lies between 1 and `logTMax`. Each M
+capacity fits the power-of-two computation. With Xbigint, each Xbigint capacity is at most the
+trace length.
+
+Read `plannerAdmits cfg logT entries`. It is the value of `PlannerParts.admits` that Rust uses.
+The Xbigint check applies only when `cfg.xbigint` holds, since only that path reads Xbigint
+counts.
+
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:329` (`check_trace_length`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:339` (`present_for`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+def plannerAdmits (cfg : Configuration) (logT : ℕ) (entries : Full.Epoch1.RecordEntries) : Bool :=
+  decide (1 ≤ logT) && decide (logT ≤ Full.logTMax) && mCapacitiesFit entries &&
+    (!cfg.xbigint || bigintWithinTrace logT entries)
+
+/-! ### Today's instance passes the checks -/
+
+/-- A record type's capacity is a capacity of some entry, or zero. -/
+private theorem capacityOf_lt_of_forall {entries : Full.Epoch1.RecordEntries} {bound : ℕ}
+    (pos : 0 < bound) (each : ∀ entry ∈ entries, entry.capacity < bound)
+    (type : Full.Epoch1.RecordType) : entries.capacityOf type < bound := by
+  unfold Full.Epoch1.RecordEntries.capacityOf Full.Epoch1.RecordEntries.get
+  cases found : entries.find? (·.type == type) with
+  | none => exact pos
+  | some entry => exact each entry (List.mem_of_find?_eq_some found)
+
+/-- **A valid header's reserved capacities are below `2^32`.** Raising the counts to the
+capacities keeps every capacity.
+
+Read `capacityOf_reserved_lt valid type`. `valid` is the header's record check. -/
+theorem capacityOf_reserved_lt {entries : Full.Epoch1.RecordEntries}
+    (valid : entries.valid = true) (type : Full.Epoch1.RecordType) :
+    entries.reserved.capacityOf type < 2 ^ 32 := by
+  refine capacityOf_lt_of_forall (by decide) ?_ type
+  intro entry mem
+  simp only [Full.Epoch1.RecordEntries.reserved, List.mem_map] at mem
+  obtain ⟨source, member, rfl⟩ := mem
+  have ok := List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).1 source member
+  simp only [Full.Epoch1.RecordEntry.valid, Bool.and_eq_true, decide_eq_true_eq] at ok
+  split <;> exact ok.1.2
+
+/-- **Today's instance passes Rust's checks before planning.** Its trace exponent is admitted,
+its capacities are below `2^32`, and it has no Xbigint.
+
+Read `plannerAdmits_of_instance i`. The planner reads the reserved header, as in
+`PlannerPresenceLaw`.
+
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:150` (`plan`) -/
+theorem plannerAdmits_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
+    plannerAdmits core.configuration core.logT core.records.reserved = true := by
+  have trace := trace_of_instance i
+  have scope := i.scope
+  simp only [Configuration.InScope, Bool.and_eq_true, Bool.not_eq_true'] at scope
+  have caps : mCapacitiesFit core.records.reserved = true := by
+    simp only [mCapacitiesFit, List.all_eq_true, decide_eq_true_eq]
+    intro opcode _
+    have below := capacityOf_reserved_lt i.records (.m opcode)
+    have wide : (2 : ℕ) ^ 32 ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by decide)
+    omega
+  simp only [plannerAdmits, caps, scope.2, Bool.not_false, Bool.true_or, Bool.and_true,
+    Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨trace.1, trace.2⟩
+
+end BinaryJoltQed.Spec.Full.Epoch1
