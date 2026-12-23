@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer (draft for review) |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -138,14 +138,16 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
   public instance and seed. Require identical bytes, draws, ordered obligations
   and final states, and reject a changed opening request. This checks the
   simulator interface without establishing the hiding bound.
-- [ ] **(d) Compatibility.** Run the clear golden suite and compare proof, key,
-  descriptor, registration and first-challenge digests against the frozen clear
-  compatibility baseline imported at M2.
-  Account for every intentional change in [S7, Compatibility](zk-formats.md#compatibility).
-- [ ] **(a) Build boundaries.** Check normal, build and dev edges with
-  `cargo metadata --locked --format-version 1`. Build the downstream driver and
-  the isolated verifier for host and guest. Fail CI on a reverse dependency or
-  a prover dependency in the verifier build.
+- [ ] **(d) Compatibility.** Run the clear golden suite and the compatibility
+  baseline `crates/binary-jolt-prover/tests/proof_golden/compatibility.rs::registered_bytes`,
+  which the pull-request wire selection already runs. Follow
+  [S7, Compatibility](zk-formats.md#compatibility) for what it pins and for every
+  intentional change.
+- [ ] **(a) Build boundaries.** Keep the existing dependency-direction check
+  (`scripts/ci/check_zk_dependency_direction.py`), which fails on a reverse
+  dependency or a prover-side crate in the ZK verifier's graph, and the downstream
+  driver test in `crates/binary-jolt-prover/tests/downstream/`. Check that the
+  isolated verifier still builds for host and guest as the ZK crates grow.
 
 ### Testing Strategy
 
@@ -155,10 +157,9 @@ and `crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_ma
 Run the clear wire fixtures with
 `cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils --test proof_golden`.
 The helper `crates/binary-jolt-prover/tests/proof_golden/fixtures.rs::golden`
-checks the existing path. A separate clear baseline, measured outside this branch,
-pins 13 epoch-1 proofs from 11 fixtures and checks program binding, keys,
-descriptor bytes, registration digests, transcript prefixes and the first two
-recorded challenges. Its digest coverage extends beyond this helper.
+checks the existing path. The compatibility baseline `registered_bytes` pins
+more digests than this helper. [S7, Compatibility](zk-formats.md#compatibility)
+specifies it.
 
 ZK changes proof bytes. Add separate fixtures for ZK proofs and their admitted
 descriptors and keys. S2 requires no specific edit to a clear encoding. The owner permits
@@ -195,8 +196,8 @@ Measure cold and warm layout caches separately. Report median ratios, peak memor
 recording time, weight construction time and bytes by section. Use unchanged
 paired runs of `binary-jolt-bench-prod` to set the clear-path noise tolerance.
 
-The [residual zero-check](#one-residual-zero-check) takes an estimated 8–9 rounds. The residual estimate is about
-0.6 KiB and 35 private cells (decision 4, from an unreviewed outside security review).
+The [residual zero-check](#one-residual-zero-check) takes an estimated 8–9 rounds, which
+gives 39–43 private cells and 576–640 bytes under the cost formula below.
 Count pairs after lowering before using that estimate. Use the exact cost
 formula below for allocation. Report pad and mask cells as a fraction of
 the main trace and flag every change in the number of sheets.
@@ -316,10 +317,36 @@ this census even when their byte width equals that of an element of `F`.
 A census of the clear wire format counted the following **clear stage sends**.
 It measured six verified proofs and accounted for every byte, and it computed the
 larger exponents from the source formulas. In each row the counts follow
-the listed trace exponents in order. The full route uses committed advice and
-all families. The smaller committed route uses RV64IM with Keccak, Zbc and Xgf128
-without advice. Capacity means records per present type. Scaled projections set
-both capacity and the clear live count to one record per 64 cycles.
+the listed trace exponents in order. Capacity means records per present type.
+
+The census ran the optimized CPU prover with clear WHIR under experimental
+admission, one chunk per proof, on three fixtures:
+
+- **Public RV64I** (configuration mask 0): an add-immediate and success in two
+  cycles, RAM exponent 5, no records.
+- **Committed** (mask 29): RV64IM with Keccak, Zbc and Xgf128, no advice. Eight
+  cycles with MUL, a carryless multiply, a GF multiply and SHA3-256 on 64 bytes,
+  RAM exponent 11, one record each of M, CarrylessMultiply, GfMultiply and
+  Keccak Short.
+- **Full** (mask 63): adds Zicclsm and Xbigint and uses committed advice. Sixteen
+  cycles that also load an eight-byte advice word, cross word boundaries on a load
+  and a store, run one MulMod and use KeccakFXor. RAM exponent 11, advice word
+  exponent 5, and extra records StraddleLoad, StraddleStore, Bigint (MulMod) and
+  Keccak Sponge.
+
+The small measured runs use the first power of two that fits each program. The
+census reached `log_T = 12` by extending each trace with stalls while keeping the
+program and live work fixed. It counted values sent to the verifier and excluded
+locally derived claims and challenges. For the larger exponents it evaluated the
+verifier's dimensions from source without generating proofs, keeping the program,
+RAM and advice dimensions fixed. Unit-capacity rows keep the measured record
+entries. Scaled rows set every present capacity and encoded live count to
+`2^(log_T − 6)`, one record per 64 cycles. For the public route the formulas
+reduce to `363 + 18 log_T` binary sends. Advice alone contributes
+`1 + 256 + 2 log_words` binary sends. The census added an assumed 70-cell
+residual as a planning input when it compared these counts with candidate
+regions. The cost formula in [One residual zero-check](#one-residual-zero-check)
+gives 39–43 cells instead.
 
 | Route | Capacity | `log_T` | Sends over F | Evidence |
 |---|---|---|---|---|
@@ -335,7 +362,8 @@ both capacity and the clear live count to one record per 64 cycles.
 These counts exclude the new endpoint fields, intermediate sends and residual.
 The largest projection already exceeds the smaller candidate region of
 4,096 cells. The [pad sizing example](zk-hidden-shape.md#pad-region-sizing) gives an estimated 8,192-cell region for large rows.
-Neither figure is an admission rule.
+Neither figure is an admission rule. [Intermediate products](#intermediate-products)
+gives the endpoint fields and intermediate sends of selected checks.
 
 #### Order of events
 
@@ -655,12 +683,12 @@ Two cases fix the traversal and the endpoint encoding.
 A hand trace of selected products computed the following example from source, assuming public capacity weights
 and no product reuse. The comparisons use the same host equalities.
 
-| Check | Extra endpoint sends | Intermediates with sums | Intermediates with one pair per row |
-|---|---:|---:|---:|
-| Spartan outer lane | 0 | 0 | 0 |
-| Protected KeccakF port and address link | 0 | 13 | 25 |
-| Xbigint record with 8 digits | 8 | 6 | 14 |
-| Total | 8 | 19 | 39 |
+| Check | Endpoint fields | Extra endpoint sends | Intermediates with sums | Intermediates with one pair per row |
+|---|---:|---:|---:|---:|
+| Spartan outer lane | 3 | 0 | 0 | 0 |
+| Protected KeccakF port and address link | 25 | 0 | 13 | 25 |
+| Xbigint record with 8 digits, including mirror checks | 17 | 8 | 6 | 14 |
+| Total | 45 | 8 | 19 | 39 |
 
 Thus the trace computes **27 added sends versus 47** including the split reads. These
 checks use different example geometries. Their sum is not a whole-proof count.
@@ -748,7 +776,7 @@ original order. For each pair allocate one position in four tables.
 
 For `n` pairs set `k = ceil(log2(max(4,n)))` and zero-fill all tables to
 `2^k`, including the empty case. Use least-significant-bit first throughout.
-The minimum supplies distinct cover coordinates (from the outside security review, unverified). Use the same letters for the
+The minimum supplies distinct cover coordinates (from an unreviewed outside security review, unverified). Use the same letters for the
 multilinear extensions.
 The claimed Boolean sum of `W (A B − C)` is zero. On the cube it is exactly
 `Σ_i w_i (Σ_j L_ij R_ij − O_i)`. In particular there is no independent weight
@@ -813,7 +841,6 @@ For this uniform-width encoding, count `d(k + 1) + 3` private cells and
 [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains)
 for the field encoding. At the [estimated 8–9 rounds](#performance), the counts
 computed with the 16-byte field width of the clear wire are 39–43 cells and 576–640 bytes.
-This exceeds the 35-cell estimate (decision 4, from the outside security review, unverified).
 
 #### Opening contract
 
@@ -941,7 +968,7 @@ supply the following inputs to the versioned bound.
   weight to the whole equality.
 - **A second sum-check as in MORPS.** MORPS pads the system rounds and reduces
   the endpoint claims over columns in another sum-check. The estimate for
-  this option is about 1 KiB (decision 4, from the outside security review, unverified).
+  this option is about 1 KiB (from the outside security review, unverified).
   The general linear functional in S3 lets the verifier compute the endpoint
   weights directly and use one sum-check with covers.
 - **Commit the pads separately.** A planner experiment, run with code outside
@@ -960,7 +987,7 @@ supply the following inputs to the versioned bound.
   the S4 capacity schedules and S5 endpoint definitions to publish base sends,
   intermediate sends, affine rows, product rows, pairs and residual widths for
   each admitted route. Reconcile these counts with the serialized ZK fixtures.
-- **S3 layout and opening (P03, X07, X18).** Generate schedule records
+- **S3 layout and opening.** Generate schedule records
   with the measured counts under [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection).
   Sweep every level and capacity change, including small traces. Report
   the smallest fit, rank, failures, work, bytes, peak memory and private
@@ -972,7 +999,7 @@ supply the following inputs to the versioned bound.
   weights, draws, fixed-query lengths and final states. Reject malformed
   spans and exhaustive private levels. Include the separate cut-certificate
   layout before enabling flat proofs.
-- **Cross-spec fixtures (X06, X09, X16, X17).** Freeze independent full
+- **Cross-spec fixtures.** Freeze independent full
   transcripts for concrete capacities under [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding).
   Include aliases, Keccak observations, shared ticks, intermediate blocks,
   S4's mixed advised case, cuts, fixed and sampled primes, retries and
@@ -980,7 +1007,7 @@ supply the following inputs to the versioned bound.
   every nonce and final state.
   Price the specified grind sites in the schedule certificate and compare
   CPU and device least-nonce results before enabling the device.
-- **Proofs and combined budget (X14).** Review P1 against the actual
+- **Proofs and combined budget.** Review P1 against the actual
   row layout, mask polynomial and simulated opening. Require independent
   review of [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1),
   including P2 and P9 for the rounded seeds and sample masks (unverified)
@@ -1007,32 +1034,40 @@ in [Soundness proofs](../docs/book/src/security/proofs.md).
 
 ## Execution
 
-1. **Expose the generic verifier (M2-1 and M2-7).** Separate decoding from
-   arithmetic in the stream channel. Start with the outer batch, slots and a
-   memory batch with a hosted member. Extend the same interface to all remaining
-   stage checks, including links, ports and both circuit verifiers. Keep the
+The shared components of M2 have landed on main. No end-to-end ZK mode exists
+yet. Steps 1–4 below are checks of the existing code. Steps 5 and 6 are new work.
+
+1. **Check the generic verifier (M2).** The first stage checks already run over
+   the value domain `crates/binary-jolt-verifier/src/domain.rs::StageDomain`,
+   which separates decoding from arithmetic in the stream channel. Check that
+   every remaining stage check, including links, ports and both circuit
+   verifiers, uses that interface, and extend it where one does not. Keep the
    clear entry point working after each step.
-2. **Unify sends (M2-2 and M2-3).** Parameterize stage drivers over
-   `SumcheckRecorder<F128>` through
-   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. Extend
-   `crates/binary-jolt-prover/src/recorder.rs::ClaimLayout` to the common
-   event contract. Give direct writers, Keccak and BitZ the same sink.
-   Preserve Binary Jolt's scheduled widths. Accept a seed by value in the ZK
-   prover. The clear path consumes no randomness.
-3. **Separate driver from scheme (M2-8 and M2-9).** Split the prover driver
-   from the scheme identity in
+2. **Check the send contract (M2).** Stage drivers pass sent elements through
+   the typed contract `crates/binary-jolt-transcript/src/event.rs::Sends`, with
+   `crates/binary-jolt-transcript/src/event.rs::ClearSends` on the clear path and
+   `crates/binary-jolt-transcript/src/event.rs::Checked` against an event tape.
+   The prover records through `crates/binary-jolt-prover/src/recorder.rs::ClaimLayout`
+   and drives stages through
+   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. Check that
+   direct writers, Keccak and BitZ use the same contract, preserve Binary Jolt's
+   scheduled widths, and consume no randomness on the clear path. The ZK
+   prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
+3. **Check the driver split (M2).** The prover driver
+   `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`
+   has an associated verifier scheme, separate from
    `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`.
-   A downstream prover can implement the driver for a local type with an
-   associated verifier scheme. An experiment with code outside this branch
-   built a working downstream driver this way, and the compiler rejected
-   implementing the existing trait for a scheme defined in another crate. Add the crates to
-   workspace CI, including feature, dependency and isolated guest checks.
-4. **Extend the opening and encoder (M2-4 and M2-5).** Pair
-   `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with a
-   checked, ordered list of linear equations. Give S3's finalizer sole
-   responsibility for batching them. The clear adapter supplies an empty list.
-   Distinguish logical coordinates, extra inputs per lane, transform span,
-   domain offset and code size. Preserve the existing zero-extra case.
+   The downstream test in `crates/binary-jolt-prover/tests/downstream/`
+   implements it for a local type, and the three ZK crates are workspace members
+   under CI. Keep the feature, dependency and isolated guest checks passing.
+4. **Check the opening and encoder (M2).**
+   `crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest` pairs
+   `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with checked
+   linear equations (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`),
+   and `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
+   encoder with extra coefficients. Check that S3's finalizer alone batches the
+   equations, that the clear adapter supplies an empty list, and that the
+   zero-extra case is unchanged.
 5. **Integrate on CPU.** First compare resolved rows with the clear verifier
    in a test-only finalizer. Then verify the residual and discharge the list
    through S3. Keep the public ZK entry closed until that finalization works.

@@ -31,10 +31,10 @@ Binary Jolt proofs are not zero knowledge: their sum-check messages, claimed eva
 Merkle leaves and several header fields depend on the execution and the untrusted advice. The
 proposed mode hides the execution, the live record counts and the advice, while the statement and
 the declared capacities stay public. The prover pads every stage message with a committed one-time
-pad, proves the products of hidden values in one residual zero-check and opens all claims with a
-hiding WHIR opening. BitZ gets integer pads committed before the prime is drawn. The targets are at
-most 10% more proof bytes and proving time and 20% more verification time, and nothing is measured
-yet. [Zero knowledge](zero-knowledge.md) gives the design.
+pad, proves the products of hidden binary-field values in one residual zero-check and opens all
+claims with a hiding WHIR opening. BitZ gets integer pads committed before the prime is drawn and
+its own prime-field residual. The targets are at most 10% more proof bytes and proving time and 20%
+more verification time, and no paired end-to-end ZK measurement at the target size exists yet. [Zero knowledge](zero-knowledge.md) gives the design.
 
 ### More precompiles
 

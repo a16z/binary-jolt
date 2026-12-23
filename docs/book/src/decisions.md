@@ -100,7 +100,7 @@ Every record costs one cycle, so the capacities sum to at most \\(T\\). Placemen
 into aligned power-of-two spans, so no table pads to a power of two. This rules out records indexed
 by cycle, which would cost \\(T\\) rows per table, and one shared pool, where every slot costs the
 widest class. Capacities are public. The proposed [zero-knowledge mode](future/zero-knowledge.md)
-keeps them public and hides only the live counts.
+keeps capacities public and hides live counts.
 
 **One format per build.** A verifier build reads exactly one proof format, and within a format a
 code change must keep every proof and key byte. The verifier then has one decoding path per object,

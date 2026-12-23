@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -157,7 +157,7 @@ Run the affected crates with `cargo nextest run --locked --cargo-quiet` and thei
 ZK proof bytes and transcript inputs change. Generate separate wire fixtures. S4 requires no change to
 existing clear keys or descriptors. The formats specification (S7) lists any small changes to existing proofs,
 keys or descriptors that simplify integration, and regenerates affected fixtures, registration digests
-and Lean tables. The clear compatibility baseline pins 13 epoch-1 WHIR proofs from 11 fixtures, written as a test outside this branch. Start with CPU proofs. When CUDA
+and Lean tables. [S7, Compatibility](zk-formats.md#compatibility) defines the clear compatibility baseline. Start with CPU proofs. When CUDA
 supports the route, add **(d)** fixed-seed CPU/device parity for bytes, roots and challenges, and
 **(e)** mock-device rejection of unsupported shapes.
 
@@ -167,7 +167,7 @@ For paired clear and ZK runs use the same machine, program, capacities and workl
 by section, prover and verifier time, pad cells relative to trace cells, and the number of trace sheets
 before and after adding masks. Include public RV64I, committed production and all-family runs. At
 `log_T = 22` the estimated planning limits for the whole proof are 10% more bytes, 10% more prover time
-and 20% more verifier time ([S1, Performance](zk-overview.md#performance)). These are targets. The clear compatibility baseline supplies no
+and 20% more verifier time ([S1, Performance](zk-overview.md#performance)). These are targets. The clear compatibility baseline fixes bytes only and supplies no
 paired ZK timing. Measure empty and full reservations separately. For each flat role price
 the boundary hash and WHIR state variants separately, including both Middle sides, the cut
 certificate and the incremental trace bits, binary sends and opening work.
@@ -838,7 +838,8 @@ transcript spacing. No private summand gets a separate clear opening.
   The hiding assumptions for grinding, nonces and covers come from an **unverified outside
   analysis** (P1, P4, P6 and P9).
 
-The following **binary stage pad counts are computed from source** by a census of the clear wire format for the current
+The following **binary stage pad counts are computed from source** by the census of the clear wire format in
+[S2, Send inventory](zk-pads-and-residual.md#send-inventory), which gives its fixtures and method, for the current
 stage sends. Each row is a separate projection. The full configuration uses a committed program with
 advice and selected classes of every family.
 
@@ -855,8 +856,8 @@ Keccak encodes no live count. ZK sizing never takes an actual live count as inpu
 
 The census **measured** 3,317 and 3,250 binary sends on full clear proofs at `log_T = 4` and `12`
 respectively. Placement can remove a column reduction as the trace grows. Do not interpolate or use the
-projections as ZK bounds. The census **estimated** 70 residual cells for planning. The scaled full cases
-already exceed 4,096 cells and fit 8,192 with that estimate (computed from source by the census, before
+projections as ZK bounds. The census used an **assumed allowance** of 70 residual cells for planning, not a count. The scaled full cases
+already exceed 4,096 cells and fit 8,192 with that allowance (computed from source by the census, before
 intermediates and alignment). Recount the actual ZK events, intermediates, residual and alignment for
 every shape before selecting a region.
 
@@ -961,5 +962,5 @@ sections. Recompute ZK bounds separately. Keep unsupported shapes out of release
   give the counting and consumption interfaces.
 - [S1, Components](zk-overview.md#components) records the protocol choices of 2026-12-22.
 - The [P6 and P9 requirements](zk-overview.md#proof-obligations) start from an initial
-  hiding-error account, an **unverified outside analysis**. [S3](zk-whir.md#sizing-and-schedule-selection)
+  hiding-error account, an **unverified outside analysis**. [S3](zk-whir.md#lane-geometry-and-encoding)
   owns the rounded seed rule, which also comes from an **unverified outside analysis**.

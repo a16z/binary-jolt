@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer (draft for review) |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -88,7 +88,7 @@ underlying value. The table includes values that the verifier derives locally.
 | The prover binds exactly the masked values that it writes. Both parties use the same challenges and account for every equation once. | S2's event cursor, S5's field-specific checks and S3's checked finalizer reject missing, duplicated or pending work. Replay the slot exit and the challenge shared by BitZ and Keccak, where an unreviewed CPU experiment measured prover and verifier agreement on all 959 binary-field and 11 prime-field challenges. |
 | Keep private coordinates in the trace encoding. Permit a doubled one-sheet trace only for an explicitly approved rare exception. | S3 checks fit and the private fraction for each candidate. The exception list starts empty. The encoder floor is separate from sheet count. |
 | Every private level must meet S3's minimum fold width and sample fewer positions than the leaf count. Tag private leaves without salts. | Apply [S3, Lane geometry and encoding](zk-whir.md#lane-geometry-and-encoding) to each private source, transition and join, including repeated uses. Reject exhaustive or underseeded private levels. [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves) defines the identity binding. |
-| A clear proof retains its meaning and encoding. The verifier never retries another grammar. | S7's typed route checks, existing wire fixtures and the clear compatibility baseline, a golden test built outside this branch that pins 13 epoch-1 WHIR proofs from 11 fixtures, with their keys, registration digests, transcript prefixes and first two challenges. |
+| A clear proof retains its meaning and encoding. The verifier never retries another grammar. | S7's typed route checks, existing wire fixtures and the clear compatibility baseline in [S7, Compatibility](zk-formats.md#compatibility). |
 
 ### Non-Goals
 
@@ -131,8 +131,9 @@ primary keep class from the [test policy](../.claude/skills/test-policy/SKILL.md
   declarations and incomplete verification. Test every release gate with a failing input.
 
 Inspect normal, build and development edges with `cargo metadata --locked --format-version 1`.
-Compile the downstream driver against both program modes and the verifier alone for
-the recursion guest, as a downstream driver experiment did on the host and guest targets. CPU checks suffice for initial ZK proving. Keep existing
+Keep the existing downstream driver test
+(`crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i`), which proves
+both program modes, passing, and build the verifier alone for the recursion guest. CPU checks suffice for initial ZK proving. Keep existing
 CUDA checks on shared code. Simulator fixtures test implementation agreement only.
 
 ### Performance
@@ -144,17 +145,17 @@ measurement establishes any of them.
 
 | Quantity | Evidence relative to clear | Measurement required |
 |---|---|---|
-| Whole proof | A census of the clear wire format **measured** 183,928 bytes for the full advised clear route at exponent 12. At 22 the census **computed from source** 3,523 binary stage sends with one slot per active class and 4,381 with one slot per 64 cycles per active class. At 22 the historical estimates for the `2^-128` comparison are **+5.8–11.0 KiB** for the core and **+5.8–11.1 KiB** total with unsalted leaves and a transcript nonce, per the unreviewed hiding-error account. That account treats the nonce as optional, and S7 makes the proof nonce mandatory. Both predate the revised opening and omit full BitZ pricing. | At M5-9 and M8-5 reconcile every section to the actual serialized proof, including paths, framing and all auxiliary sources. Compare the complete totals. |
+| Whole proof | A census of the clear wire format **measured** 183,928 bytes for the full advised clear route at exponent 12. At 22 the census **computed from source** 3,523 binary stage sends with one slot per active class and 4,381 with one slot per 64 cycles per active class ([S2, Send inventory](zk-pads-and-residual.md#send-inventory) gives the fixtures and method). No current estimate covers the whole ZK proof. | At M5-9 and M8 reconcile every section to the actual serialized proof, including paths, framing and all auxiliary sources. Compare the complete totals. |
 | Trace opening at 22 | A planner comparison of fold rules **computed from source** 672 bytes of affine data already in clear. A planner estimate of mask placement gave +796 bytes for the first degree change alone. A planner recertification of the opening **estimated** 265,079 clear versus 268,753 ZK bytes on the execution stream, a 3,674-byte increase. That includes 1,896 fixed bytes, which the recertification **computed from source** for the construction in the unreviewed affine-combiner argument. | Measure the integrated M5 opening separately. The recertification's estimate exceeds its 3 KiB allowance by 602 bytes, **computed** from the same estimate. Do not add these overlapping estimates. |
-| Prover time | **Estimated** below 1% extra transform work and below 2% extra Merkle time in the earlier model, per the unreviewed hiding-error account. Neither predicts the total with recording, joins and grinding. | Time encoding, hashing, recording, residuals, BitZ, opening and total proving. Compare paired elapsed times at M8-5. |
+| Prover time | No current estimate. | Time encoding, hashing, recording, residuals, BitZ, opening and total proving. Compare paired elapsed times at M8. |
 | Prover memory | S3, Performance, **computed from source and the recertification's dimensions** 376,832 extra lane-input bytes across levels and 534,272 bytes for a retained final mask and encoding in the ordinary example at 22. These are storage amounts with different lifetimes. | Measure peak resident memory, scratch and retained trees, then device peaks at M10. Enforce registered ceilings. [S3, Performance](zk-whir.md#performance) sets no percentage memory cap. |
-| Verifier work | **Estimated** below 0.5 ms extra for residuals and packing per the unreviewed hiding-error account. The recertification **computed from source** three extra position draws at 22 for the ordinary example. A BitZ planner sweep **computed from measured selections and source** that 24 of 28 mixed vectors fit the old one-column work budget, with an **estimated** sampler charge. | Count field operations, permutations, paths and retries. Reprice S5's full frontier and measure total verification at M8-5. Planner units do not measure time. |
+| Verifier work | The recertification **computed from source** three extra position draws at 22 for the ordinary example. A BitZ planner sweep **computed from measured selections and source** that 24 of 28 mixed vectors fit the old one-column work budget, with an **estimated** sampler charge. | Count field operations, permutations, paths and retries. Reprice S5's full frontier and measure total verification at M8. Planner units do not measure time. |
 
 Use a downstream paired benchmark with the `binary-jolt-bench-prod` fixtures on one
 quiet host. Fix inputs, capacities, suite, worker count and seed set. Declare the
 per-proof or distribution comparison before running. Measure unchanged clear code
-first to set separate prove and verify tolerances at M2. The clear compatibility baseline measured byte fixtures
-only. Measure flat packages and roots against their matching clear modes separately.
+first to set separate prove and verify tolerances at M2. The clear compatibility baseline in
+[S7, Compatibility](zk-formats.md#compatibility) fixes bytes only. Measure flat packages and roots against their matching clear modes separately.
 
 ## Design
 
@@ -299,22 +300,31 @@ on the verifier side. Enable `masking-prover` only for proving.
 
 - **Verifier.** Generalize stage code over a value domain as in the pinned
   [Jolt claim interface](https://github.com/a16z/jolt/blob/853ab6046d25580d841d7cd7e934d0b0322ebd94/crates/jolt-transcript/src/claim_domain.rs#L9-L94).
+  The first stage checks already run over
+  `crates/binary-jolt-verifier/src/domain.rs::StageDomain`. Extend it to the other stages.
   The same checks run on concrete fields, count operations for a public candidate,
   or record expressions in hidden values. Challenges, lengths and public weights
   stay concrete during verification. Reject unsupported operations. Expose checked
   stage and opening operations without a way to accept an unfinished proof.
-- **Prover.** A downstream driver experiment measured a working driver and a compiler rejection
-  when implementing the foreign trait
+- **Prover.** Implementing the foreign trait
   `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`
-  for a scheme defined in another crate. Split the driver from its associated
-  scheme and keep a clear adapter. Drive stages through
-  `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend` and transform
-  each scheduled send once before writing or absorbing it. Keep the seed unused on the clear path.
-- **Commitment implementation.** Extend `binary-jolt-pcs` with checked general
-  linear requests, explicit lane lengths, extra coefficients, shifted domains,
-  projection and overflow handling, source joins and mask-aware closing.
-  Keep the existing request as the empty-extension adapter. The clear encoder
-  uses its original geometry.
+  for a scheme defined in another crate fails to compile. The driver split has landed:
+  `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver` takes the
+  scheme as an associated type, and the downstream test drives it with a clear WHIR
+  delegate. Check that the ZK driver implements it and that the clear adapter stays.
+  Drive stages through
+  `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. Every sent stage
+  element already passes through `crates/binary-jolt-transcript/src/event.rs::Sends`.
+  Transform each scheduled send once there before writing or absorbing it. Keep the
+  seed unused on the clear path.
+- **Commitment implementation.** Checked general linear requests
+  (`crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest` over
+  `crates/binary-jolt-arith/src/linear.rs::LinearEquations`) and an encoder geometry with
+  extra coefficients and a domain offset
+  (`crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry`) have landed. Extend
+  `binary-jolt-pcs` with explicit lane lengths, projection and overflow handling, source
+  joins and mask-aware closing. Keep the existing request for the clear path. The clear
+  encoder uses its original geometry.
 - **CUDA later.** The device must receive pads before absorbing the message or
   return the draw to the host. Replaying a clear device draw afterwards cannot
   implement S2. Cover shifted encoding, joins and least-nonce selection as well.
@@ -323,8 +333,8 @@ on the verifier side. Enable `masking-prover` only for proving.
 
 The owner permits additive kinds and sets inside epoch 1. Use the ZK backend and
 proof kind assigned in [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership).
-Keep the ZK catalogue separate. The downstream driver experiment measured generator and verifier failures when
-extending the clear catalogue even though the old committed selections stayed fixed.
+Keep the ZK catalogue separate. An experiment that added one trace set to the clear catalogue
+broke generator and verifier checks even though the old committed selections stayed fixed.
 Pass explicit candidate lists to searches and project checked ZK records into the
 base verifier without a reverse dependency.
 
@@ -528,8 +538,9 @@ trusted reviewer's approval of the exact proof revision and profile under
 - **Covering stage messages individually.** Some terminal checks multiply several
   hidden values. Recording their equations lets the verifier check sums of products
   in one binary residual while retaining the clear arithmetic kernels. A source analysis counted
-  19 intermediate sends beyond 45 endpoint fields for the Spartan outer lane, the protected KeccakF
-  port family and one 8-digit Xbigint class, so the prover must also budget for intermediate sends.
+  19 intermediate sends beyond 45 endpoint fields in three examples
+  ([S2, Intermediate products](zk-pads-and-residual.md#intermediate-products)), so the prover
+  must also budget for intermediate sends.
 - **Separate mask commitment or routine sheet doubling.** At `log_T = 22` the current planner
   priced the cheapest tested join of a 4,096-cell mask table at 56,573 extra bytes, against
   27,671 bytes for an independent opening, and that join opened every leaf of the tail. A
@@ -566,8 +577,8 @@ trusted reviewer's approval of the exact proof revision and profile under
   concrete profiles, especially shape equivalence, adaptive joins, correlated
   packing, conditioned closing and the unsalted leaf argument. S3's planner
   must reject missing phase inputs pending those reviews.
-- **Measurements.** The implementation team must import the frozen clear baseline,
-  measure timing variation, reconcile seeded transcripts, sweep capacities with
+- **Measurements.** The implementation team must check the clear baseline of
+  [S7, Compatibility](zk-formats.md#compatibility), measure timing variation, reconcile seeded transcripts, sweep capacities with
   actual counts and measure whole proofs, including the 602-byte overrun of the estimated trace opening. The owner
   sets the private fraction ceilings, any rare sheet exceptions and the final
   raised BitZ cap from that evidence.
@@ -602,12 +613,29 @@ in [Introduction](../docs/book/src/00-scope.md) and update the roadmap and guide
 
 ## Execution
 
+The shared components of the first M2 wave have landed on main: the seed and its labelled
+streams (`crates/binary-jolt-zk-prover/src/seed.rs::Streams`), the tag framing
+(`crates/binary-jolt-zk-verifier/src/tag.rs::tag`), the send contract
+(`crates/binary-jolt-transcript/src/event.rs::Sends`), checked linear requests
+(`crates/binary-jolt-arith/src/linear.rs::LinearEquations`), the driver split
+(`crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`), the three
+ZK crates with their dependency check (`scripts/ci/check_zk_dependency_direction.py`) and
+the clear compatibility baseline of [S7, Compatibility](zk-formats.md#compatibility). No
+end-to-end ZK mode exists. The specs describe the rest as work to do and the landed parts
+as code to check.
+
 Version 1 targets CPU single proofs for every legal configuration. Public and
 committed programs support bare executions. The advised single route requires
 a committed program. Cover RV64I, M, Xbigint, Zbc, Xgf128, Zicclsm and Xkeccak,
 including legal combinations. Coverage of a configuration never implies admission
 of every capacity vector. Flat private continuations are the first multi-chunk
 release. Recursion and device proving have separate gates.
+
+Three subtasks have their own exit criteria. **M1-8** records the proof review
+sequence: an outside model reviewer checks P1–P9 first and the project owner next.
+**M5-9** integrates the first public RV64I proof under the experimental policy and exits
+when the test-only envelope and final PC binding pass. **M6-7** replaces that envelope
+with the private halt and exits when the hidden-halt tests pass.
 
 At M5-9 the first integrated public RV64I proof runs only under the experimental
 policy. The verifier receives the public final PC through a test-only envelope
@@ -620,7 +648,7 @@ and [S7, Policy and certification](zk-formats.md#policy-and-certification).
 |---|---|---|
 | M0 · Development baseline | S1, S7 | Verify the source sync against the approved exceptions, CI coverage and protected development branch. |
 | M1 · Design | S1–S7 | Review the proposed specs, decisions, wire census, experiments and obligation registry. Record the M1-8 proof review sequence, an outside model reviewer first and the project owner next. Resolve shared interfaces before code relies on them. The clear compatibility baseline may run in parallel. |
-| M2 · Shared code | S2, S3, S7 | Before M2-1, import the clear compatibility test and frozen table and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver, dependency and guest checks. |
+| M2 · Shared code | S2, S3, S7 | The first wave has landed (see above). Before ZK code changes shared paths, check that the clear compatibility test runs in CI and matches its frozen table hash, and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver, dependency and guest checks. |
 | M3 · Recorded stages | S2, S3, S4, S7 | Exercise public RV64I through an experimental row and test-only opening. Compare revealed test rows with clear checks and count every send. |
 | M4 · Residual | S2, S3 | Match clear verdicts with the binary residual and deferred equations. Run simulator fixtures without a production clear check. |
 | M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9 and test the experimental envelope and final PC binding. Report remaining shape leaks. |

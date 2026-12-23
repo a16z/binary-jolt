@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -76,7 +76,7 @@ states the proof obligation P4 and does not discharge it.
   and an independent integer calculation through every reduction level. Both
   sides derive identical public weights, challenge order and opening sources.
 - [ ] Under the clear planner's pricing, the planner test reproduces each minimum
-  in the offline replay below and rejects one unit below it. Separately,
+  of the [offline replay population](#offline-replay-population) and rejects one unit below it. Separately,
   the ZK generator and an independent enumerator agree on the full winning
   tuple, charge vector and all rejections at the cap and one unit below.
 - [ ] Each negative fixture returns the failure specified below. Removing
@@ -251,8 +251,9 @@ and `crates/binary-jolt-prover/src/bitz/exponent/batch.rs::forest_head`.
 | B, computed from source | 22, 26 | 65,536 and 1,048,576 respectively | by formula | 84, 100 | 32, 32 |
 | C, computed from source | 22, 26 | 65,536 and 1,048,576 respectively | by formula | 95, 111 | 4, 1 |
 
-A census of serialized clear proofs at unit capacity, which accounted for
-every byte, measured B with MUL, carryless multiplication, binary-field multiplication
+The census of the clear wire format in
+[S2, Send inventory](zk-pads-and-residual.md#send-inventory) gives the fixture dimensions
+and method. At unit capacity it accounted for every byte and measured B with MUL, carryless multiplication, binary-field multiplication
 and short Keccak. C adds crossing loads and stores, slot-zero MulMod and
 the Keccak sponge. At unit capacity the source projection for B and C at
 both larger sizes keeps the measured counts. Size pads from the formula even
@@ -553,9 +554,8 @@ the width and authenticates these bits. It never receives `T` or `k`.
 Use `g` with raw value 2 from
 `crates/binary-jolt-verifier/src/bitz/generator.rs::GENERATOR`. Its order
 in the multiplicative group of `H` is `M = 2^128 - 1`.
-Use the following terminal product and parity checks from the committed-quotient
-construction in the earlier ZK specification. The sums in the parity line
-are in the binary subfield.
+Use the following terminal product and parity checks. The sums in the parity
+line are in the binary subfield.
 
 ```text
 prod_i (1 + (g^lift(a_i) + 1) y_i)
@@ -744,44 +744,16 @@ the challenges under S7.
 #### Planner and admission
 
 Use one provisional ZK Xbigint cap of **160,000** binary-field product
-equivalents. This is an estimate: the offline replay below needs at least
-136,682 units before ZK costs, and 160,000 also covers two single-class stress
-vectors at `log_N = 36`. Retain **262,144**, the clear RV64IM budget, for ZK RV64IM
+equivalents. This is an estimate: the [offline replay](#offline-replay-population)
+needs at least 136,682 units before ZK costs. Two Xbigint-only vectors at
+`log_N = 36` have one-column work estimates of 150,752 (InvMod) and 150,780
+(MulMod) units, below 160,000. Both fail the record law before planning, so
+they are work estimates only and outside the replay population. Retain **262,144**, the clear RV64IM budget, for ZK RV64IM
 without Xbigint (computed from source). Apply the configuration's cap
 even if only M classes have reservations. Freeze the provisional value
 only after the full pricing run below. Require one matching label and
 parameter set for that model in
 [S7, BitZ execution model](zk-formats.md#bitz-execution-model).
-
-**Offline replay only.** An offline sweep of the clear planner measured
-selections for a one-column terminal on clear arithmetic geometry. The sweep
-computed all the following counts from those selections and source, with an estimated sampler charge. All
-85 RV64IM vectors and 132 of 136 Xbigint vectors fit the old budgets. The
-latter comprise 57 of 57 M-only reservations, 51 of 51 Xbigint-only and
-24 of 28 mixed vectors. Empty, sparse and full bindings agreed. Filtering
-the existing frontier gave only 62 feasible cases out of 221. The minima
-below exclude ZK costs and joint placement. Replay each minimum and reject
-one unit below it in an offline selector with the sweep's charges.
-
-| Mixed vector | log_N | Minimum work | Excess over 131,072 |
-|---|---:|---:|---:|
-| Split | 32 | 134,255 | 3,183 |
-| Near | 33 | 136,682 | 5,610 |
-| Dense | 35 | 133,367 | 2,295 |
-| Tiles | 35 | 135,179 | 4,107 |
-
-For reproducible boundary tests, use the sweep's input vectors in
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::ALL`
-order. Use committed SHA3-256 and the smallest positive trace exponent
-covering the total reserved records. These numbers are fixture inputs.
-
-- **Split** assigns `2^k - 1` in order for
-  `k = [18,18,18,18,19,20,19,20,20,21,21,20,21,18,16,18,16,18,16,18,16,18,16]`.
-- **Near** assigns `2^17 - 1` to each M class, `2^20 - 1` to each MulMod
-  and `2^18 - 1` to each InvMod, with secp256k1 MulMod set to 1,177,918.
-- **Dense** assigns 511 everywhere and adds `2^24 - 2^20` to secp256k1 MulMod.
-- **Tiles** assigns 1,023 to the first eleven M classes and 511 elsewhere,
-  with secp256k1 MulMod set to `2^24 - 2^15 - 1`.
 
 **ZK candidate generation.** For each registration, role and capacity
 vector, check the record law first. Derive the complete request, including
@@ -946,6 +918,59 @@ from the formulas above before adding the synthetic sampler estimate.
   missing coverage before scoring. Run the full sweep with real prices
   and no injected inputs before publishing any frontier.
 
+#### Offline replay population
+
+The offline replay reruns an unreviewed sweep of the clear planner that used code outside this
+branch. The sweep measured one-column terminal selections on clear arithmetic geometry and
+computed the work below from those selections and source, with an estimated sampler charge. The
+minima exclude ZK costs and joint placement. The replay covers every generated vector that passes
+the record law, 221 in all. Write `n = log_N`. Unlisted classes have zero capacity, and lists
+follow `crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::ALL` order (13 M
+opcodes, then 10 Xbigint flavours).
+
+| Configuration | Capacity vectors | Vectors in law |
+|---|---|---:|
+| RV64IM | MULW alone at `2^(n-7)` for n 7–34, MUL at `2^(n-8)` for 8–35, REM at `2^(n-9)` for 9–36, and DM at 34: each M opcode `2^22 - 1`, with another `2^23` for REM | 85 |
+| M and Xbigint enabled, only M reserved | The MULW and MUL rules with the same ranges, and DM's vector at 34 | 57 |
+| Xbigint only | secp256k1 InvMod at `2^(n-10)` for n 10–35, MulMod at `2^(n-11)` for 11–35 | 51 |
+| Mixed M and Xbigint | All, Split, Near, Dense, Tiles, Mix, P25 and P26 below | 28 |
+
+- **All** gives every class `2^k - 1`, with `k = 1` at n 14 and `k = 2` to 18 at n 16–32.
+  The law rejects `k = 19` to 21 (n 33–35).
+- **Split** gives `2^(k - s) - 1` with `s = 32 - n` for n 30–32, in order for
+  `k = [18,18,18,18,19,20,19,20,20,21,21,20,21,18,16,18,16,18,16,18,16,18,16]`.
+- **Near** at 32 gives every class `2^18 - 1` and secp256k1 MulMod 685,145. At 33 it gives
+  each M class `2^17 - 1`, each MulMod `2^20 - 1` and each InvMod `2^18 - 1`, with
+  secp256k1 MulMod 1,177,918.
+- **Dense**, **Tiles** and **Mix** have n 35. Dense gives 511 everywhere and adds
+  `2^24 - 2^20` to secp256k1 MulMod. Tiles gives 1,023 to the first eleven M classes and
+  511 elsewhere, with secp256k1 MulMod `2^24 - 2^15 - 1`. Mix gives REM `2^24` and
+  secp256k1 MulMod `3 * 2^22`.
+- **P25** and **P26** take the integer capacities of the two distinct vectors in
+  `crates/binary-jolt-prover/src/continuation/run_profiles_generated.rs::RUN_PROFILES`
+  (by `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id`) at trace
+  exponents 23 and 24.
+
+Use committed SHA3-256 descriptors and the smallest positive trace exponent covering the total
+reserved records. Bind each vector three ways: empty, sparse (one live record per reserved class)
+and full. Check each binding with
+`crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs::RegistrationDescriptor::check_capacities`
+and require identical planner requests and schedules for all three.
+
+Run two clear selections with the same selector, prime rules, row tiers and auxiliary limits,
+varying only the work cap. The first keeps the best feasible one-column entry of the checked-in
+frontier and finds one for 62 vectors. The second restricts generated candidates to one terminal
+column before final pruning and finds one for 217. The least one-column work is the minimum. All
+85 RV64IM vectors and 132 of 136 Xbigint vectors fit the old budgets (57 of 57, 51 of 51 and 24 of
+28 mixed). Replay each minimum and reject one unit below it.
+
+| Mixed vector | log_N | Minimum work | Excess over 131,072 |
+|---|---:|---:|---:|
+| Split | 32 | 134,255 | 3,183 |
+| Near | 33 | 136,682 | 5,610 |
+| Dense | 35 | 133,367 | 2,295 |
+| Tiles | 35 | 135,179 | 4,107 |
+
 #### P4 theorem required for release
 
 For every admitted shape and valid public statement, assume binding and
@@ -1021,8 +1046,9 @@ replay, discarded branches and adaptive transcript simulation.
 Count shared terms once. Require S1's versioned combined
 bound before enabling the horizon. A simulator test cannot certify it.
 
-Adapt the integer-pad and quotient statements from the earlier ZK spec's
-BitZ section, the book's *Integer query* and *Parity CRT* arguments,
+Adapt the statements of [Integer pads](#integer-pads) and
+[Committed quotient and binary opening](#committed-quotient-and-binary-opening),
+the book's *Integer query* and *Parity CRT* arguments,
 and MORPS `docs/zk-pads.md` §§5.1–5.2 and 13 (Lemma Z, Theorem Z and
 soundness). Use MORPS `docs/zk-lincheck.md` §4.5 for the joint-view
 argument. Those sources do not supply an adaptive proof for this combination
@@ -1072,7 +1098,8 @@ of a transcript-selected prime and a binary WHIR opening.
 - **Production pricing.** With the generated records and S7 event fixtures,
   regenerate the full frontier using actual permutation counts. Compare
   independent winners, charges and first rejection reasons at the cap
-  and one unit below for every offline replay vector and each enabled role. Use that
+  and one unit below for every vector of the
+  [offline replay population](#offline-replay-population) and each enabled role. Use that
   sweep to finalize the provisional cap before S7 allocates the model.
 - **Measured costs.** Reconcile the counts with S2's event inventory
   and run the paired benchmarks. Report the auxiliary commitment, joint

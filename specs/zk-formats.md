@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -192,8 +192,9 @@ tables for the base verifier. Compare that projection with the catalogue in down
 The base verifier needs no dependency on the generator or the ZK implementation.
 `binary-jolt-zk-verifier` implements
 `crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for ZkWhir.
-`binary-jolt-zk-prover` supplies its own driver with that associated scheme. The caller
-chooses the appropriate entry point. No feature flag or untrusted byte switches drivers.
+`binary-jolt-zk-prover` supplies its own driver with that associated scheme, through the
+driver trait `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver` that
+main already has. The caller chooses the appropriate entry point. No feature flag or untrusted byte switches drivers.
 
 #### Admission matrix
 
@@ -562,10 +563,12 @@ The rate is two raised to minus the first coordinate.
 | `7, 8, 9, 10` | `(5,1), (6,1), (7,1), (8,1)` | Auxiliary only |
 
 A global candidate list can change a clear join even when its configured set stays fixed.
-An experiment that added a duplicate rate to the global list measured no change to the 5,376
-committed selections, yet Lean generation and 10 of 42 planner tests failed. The same probe
-measured four failing verifier executions across three distinct tests. Both selections ran the role test.
-Separate the inputs before search. Filtering finished rows cannot undo a different
+An unreviewed experiment appended trace set ID 11 with set 5's pair `(1,2)` to the global
+list and left the checked-in tables unchanged. The drift checks against those tables failed:
+the Lean generator and its two table tests, 10 of 42 planner tests and the schedule check of
+the old manifest. A separate fresh generation and certification succeeded, and its output
+left all 320 old trace slots and 5,376 committed selections unchanged. Verifier tests that
+hard-code the trace-set roles, manifest rows and session ID list also failed. Separate the inputs before search. Filtering finished rows cannot undo a different
 choice of tail.
 
 Pass an immutable ordered catalogue explicitly to every generator, checker and search.
@@ -643,6 +646,8 @@ have no length or padding. Booleans are words 0 or 1. `F` is the raw 16-byte
 little-endian polynomial-basis field encoding. Use `H` for the admitted suite's
 32-byte digest. `D(x)` is the literal ASCII `binary-jolt/zk/` followed by the
 listed suffix `x` and `/v1`, with no length or terminator. `Tag(x) = P(D(x))`.
+Main implements this framing as `crates/binary-jolt-zk-verifier/src/tag.rs::tag` over
+`crates/binary-jolt-zk-common/src/codes.rs::domain`.
 Compare a derived value against any copy on the wire before using it. Reject any
 range error, unknown discriminant, unexpected field or noncanonical fill.
 
@@ -761,8 +766,8 @@ repeating the sample draws in the consuming session.
 #### BitZ execution model
 
 Use the cap and terminal rule of [S5, Planner and admission](zk-bitz.md#planner-and-admission)
-for the selected configuration. There is one provisional Xbigint cap. Finish S5's
-pricing sweep before enabling that model on set 128. Reserve `D(bitz/m)` for M
+for the selected configuration. There is one provisional Xbigint cap. Reprice S5's
+[offline replay population](zk-bitz.md#offline-replay-population) before enabling that model on set 128. Reserve `D(bitz/m)` for M
 without Xbigint and `D(bitz/xbigint)` whenever Xbigint is enabled. A changed
 released cap or terminal rule requires a new label and set. The same rules apply
 to a future role's own set. Do not allocate an alternative model for the one-column minimum below.
@@ -810,11 +815,10 @@ registration and exact named model in every pinned recipe and cache key.
   size limit alone cannot account for the separate spans priced by
   `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`.
 
-Use the minimum of 136,682 work units only in the offline selector replay in
-[S5, Planner and admission](zk-bitz.md#planner-and-admission). An unreviewed planner sweep
-computed it as the cheapest one-column work for the hardest failing mixed M and Xbigint
-capacity vector ("Near", at `log_N = 33`), using the old geometry and an estimated sampler charge. Reject one unit below
-it in that replay. Do not use it in the production registry or transcript.
+Use the one-column minimum of 136,682 work units only in the offline selector replay.
+[S5, Offline replay population](zk-bitz.md#offline-replay-population) defines the replayed
+capacity vectors and the minimum's basis. Reject one unit below it in that replay. Do not
+use it in the production registry or transcript.
 
 #### Events, randomness and grinding
 
@@ -1029,6 +1033,7 @@ For output of length l bytes take the first l bytes of SHAKE256 on
 
 `Tag(seed) || seed || R || W(role,index,side,object,lane,level,event,slot) || Tag(stream)`.
 
+Main implements these streams as `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 Use the session role code above, zero-based chunk index or positive cut
 index, and the side and object codes under Root spacing and private leaves.
 Use zero for inapplicable indices. Count from zero within each session.
@@ -1154,9 +1159,8 @@ of each J in that expression. Check the trusted directory index,
 extent and variant. For the state hash, use
 `Keccak-256(Tag(state) || E || W(i) || salt || W(pc,x0,...,x31))` under either
 suite. Price the same fresh secret 32-byte salt in both adjacent proofs first.
-An unreviewed outside analysis found that opening one boundary commitment in several
-proofs lets an observer subtract the masked evaluations. S6 must measure this
-candidate before selection. This is a state commitment salt,
+S6 must measure this candidate before selection. Hiding both uses of a boundary
+commitment is part of [S6, P7](zk-continuations.md#p7-proof-owed-for-flat-private-continuations). This is a state commitment salt,
 independent of the unsalted leaf construction. The salt and state stay private.
 
 - Boundary instance = `commitment_nonce || R || K || E || T_i ||
@@ -1463,25 +1467,28 @@ The clear compatibility baseline is the byte gate. It measured 13 clear SHA3-256
 Zicclsm, Xkeccak, M, Xbigint, the node registration and a first, middle and last chunk.
 The node fixture checks the registration with a small guest. It does not verify a tree.
 
-Bring the baseline test (`compatibility::registered_bytes`) and its frozen `compatibility.golden` into the `proof_golden` target
-before changing shared code. This checkout lacks that test. The measured SHA-256 of the table
-is
+Main already carries the baseline test
+`crates/binary-jolt-prover/tests/proof_golden/compatibility.rs::registered_bytes` and its frozen
+table `compatibility.golden` in the `proof_golden` target. The SHA-256 of the table is
 `7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4`.
-Recreate each proof from the fixed inputs. Check SHA-256 of the complete proof,
-serialized key when present and canonical descriptor, plus the program or key binding
-and registration digest. Check SHA-256 of the recorded transcript prefix through the
-last absorb before the first nonempty squeeze, and of the first two recorded binary
-field challenges in order as little-endian 16-byte values. Leave
-`UPDATE_REGISTERED_GOLDEN` unset. Never update the expected table in the compatibility job.
+The test regenerates each proof and key from the fixed inputs and compares digests with
+the table, not archived bytes. It checks SHA-256 of the complete proof, serialized key
+when present and canonical descriptor, plus the program or key binding and registration
+digest. It also checks SHA-256 of the recorded transcript prefix through the last absorb
+before the first nonempty squeeze, and of the first two recorded binary field challenges
+in order as little-endian 16-byte values. Leave `UPDATE_REGISTERED_GOLDEN` unset. Never
+update the expected table in the compatibility job.
 
-Make the `wire` leg of `binary-proof-tests` in
-[the PR workflow](../.github/workflows/rust-binary-jolt-pr.yml) run it. Add
-`test(=compatibility::registered_bytes)` as a disjunct to the existing `proof_golden`
-filter in [the suite manifest](../ci/proof-selections.json). The current filter selects
-only the public input loop and Keccak family. Require a passing test result in the job
-output. Check the table hash before invoking nextest in CI too. Fail on a missing
-file, a mismatch, zero selected tests or a skipped result. [Extended CI](../.github/workflows/rust.yml) also runs the target through
-`test-binary-jolt-prover` from the archive and `binary-jolt-arch` on native golden runs.
+The `wire` leg of `binary-proof-tests` in
+[the PR workflow](../.github/workflows/rust-binary-jolt-pr.yml) already selects the test:
+the `proof_golden` filter in [the suite manifest](../ci/proof-selections.json) includes
+`test(=compatibility::registered_bytes)`. Before each shared-code change, check that this
+filter still selects the test. CI does not yet check the table hash, so check it before
+invoking nextest, and require a passing result for this test in the job output. Fail on a
+missing file, a mismatch, zero selected tests or a skipped result. [Extended CI](../.github/workflows/rust.yml)
+also runs the target through `test-binary-jolt-prover` from the archive and
+`binary-jolt-arch` on native golden runs. The test prints the elapsed time of each fixture
+but sets no tolerance. Measure timing variation separately, as under Performance.
 
 Keep clear vectors and rendered artifacts byte-identical. Refresh only the
 affected source hashes as specified under Catalogue and generators. Compare
@@ -1524,7 +1531,7 @@ together can conceal drift.
 
 ### Open points
 
-- **S3, schedules and openings (X07, X18, J12).** Keep every ZK row disabled
+- **S3, schedules and openings.** Keep every ZK row disabled
   until the generator publishes its component map and checked records under
   [Catalogue and certification](zk-whir.md#catalogue-and-certification).
   Compare measured bytes, permutations, work and memory against the recorded
@@ -1534,7 +1541,7 @@ together can conceal drift.
   transcript and final-state vectors. Review the affine, packing and leaf
   arguments under [S3, Proof obligations and inputs to S1](zk-whir.md#proof-obligations-and-inputs-to-s1).
   Reject phases missing reviewed P2 or P3 inputs. Require P9 before release.
-- **S2, S4 and S5, full transcript fixtures (X09, X18).** The codec vectors
+- **S2, S4 and S5, full transcript fixtures.** The codec vectors
   fix the preamble and isolated draws. Full seeded vectors require the S3
   schedules and concrete capacity tapes. Freeze each event's action, offset,
   bytes, absorb and squeeze windows, selected nonce and final state. Include
@@ -1544,11 +1551,12 @@ together can conceal drift.
   the inner-first case. Exercise discarded trials, rejected draws and every
   exhaustion limit. Require independent encoder, prover and stream verifier
   agreement before accepting the corresponding route. These tests are pending.
-- **S5, production pricing (X04).** Run the full capacity sweep in S5 with
+- **S5, production pricing.** Reprice S5's
+  [offline replay population](zk-bitz.md#offline-replay-population) with
   S3 closing costs and the actual permutation trace. Confirm or revise the
   provisional cap before allocation. Recompute the affected provisional
   vectors if it changes. Publish the covered domain and frontier together.
-- **S6, later profiles (X10, X11, X13, X18).** Price both boundary variants
+- **S6, later profiles.** Price both boundary variants
   and settle the state salt length with binding and hiding arguments. Require
   S3's independent certificate layout, joint treatment of both uses of each
   boundary and measured aggregate bounds. Freeze seeded byte and draw vectors
@@ -1556,7 +1564,7 @@ together can conceal drift.
   both private root branches, caps and the approved guest before enabling
   the root. Keep Later cells closed in V1. A public or unadvised flat
   profile needs a separate program binding, role rules and fixtures.
-- **S1, combined bound (X14).** The calculation and approvals for each horizon
+- **S1, combined bound.** The calculation and approvals for each horizon
   under [S1, Combined hiding statement](zk-overview.md#combined-hiding-statement)
   remain pending. Require the review
   records under Policy and certification before release. The provisional inputs
@@ -1576,8 +1584,8 @@ encodings. Retain exact byte layouts and test vectors in code and rustdoc.
 
 ## Execution
 
-1. Land the unchanged clear compatibility fixture and PR selection. Record clear generator outputs
-   before refactoring. Pass explicit candidate lists through the legacy generators.
+1. Confirm that the clear compatibility test and its PR selection on main pass unchanged and
+   that the table hash matches. Record clear generator outputs before refactoring. Pass explicit candidate lists through the legacy generators.
 2. Add the downstream catalogue, global checks and generated projection together.
    Extend `crates/binary-jolt-verifier/src/format_tests.rs::registered_kinds_keep_their_numbers`
    with the new discriminant. Move the unknown-kind assertion for `8` in

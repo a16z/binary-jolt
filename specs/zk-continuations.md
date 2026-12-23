@@ -5,7 +5,7 @@
 | Author(s)   | An engineering reviewer (draft for the project owner)    |
 | Created     | 2026-12-22                     |
 | Status | proposed |
-| PR          | Pending                        |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -157,12 +157,8 @@ prover and verifier time, peak resident memory and bytes retained while waiting 
 the next seal. Vary the RAM exponent and include the smallest admitted boundary table.
 Report the additional encoding and opening work of the candidate below separately.
 
-An unverified outside security analysis estimates the ZK overhead for flat
-continuations at **20 to 35 KiB per chunk**, linear in the chunk count. It made that estimate for an
-earlier draft with salted leaves and a separate pad commitment, which this design no longer uses,
-and it does not price the specific equality check below. An earlier unverified comparison of the two continuation modes **estimates 35 to
-60 percent more proving work** from node rows for recursion over flat proving.
-Measure elapsed time separately. Neither estimate sets a pass threshold. For Part B measure the full tree, including root
+No current estimate prices the ZK overhead per chunk or compares the proving work of
+recursion with flat proving. Measure bytes and elapsed time for both. For Part B measure the full tree, including root
 padding, against the same base execution. Report published bytes and verification time
 at fixed public capacity separately from total prover work.
 
@@ -952,7 +948,7 @@ committed base key and advice. It has no public-program or unadvised route.
 The book's [recursive bound](../docs/book/src/07-soundness.md) assumes knowledge
 soundness of the instantiated recursive Fiat–Shamir protocol. Its loss factor
 is $2N-1$ (computed from the bound on tree nodes). Apply the worst
-case at $B$. Account separately for the proving overhead estimated in Performance.
+case at $B$. Account separately for the proving overhead measured under Performance.
 To authorize release, justify the instantiation, verify that the pinned node
 program implements the receipt and admission checks, and certify the child,
 intermediate and ZK root schedules together. Include all allowed tree shapes,

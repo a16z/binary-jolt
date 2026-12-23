@@ -55,7 +55,7 @@ The alternatives cost more. On a corpus of continuation runs, rounding each clas
 added about half again to the integer records. Indexing records by cycle removes the pointer but
 costs `T` rows of the record's width. A shared pool with a committed class selector makes every
 record as wide as the widest class. Capacities are public. The proposed
-[zero-knowledge mode](future/zero-knowledge.md) keeps them public and hides only the live counts.
+[zero-knowledge mode](future/zero-knowledge.md) keeps capacities public and hides live counts.
 
 **Span rule.** A capacity splits at its set bits into aligned power-of-two spans, largest first: a
 table of 13 records occupies spans of 8, 4 and 1. Nothing is padded to a power of two. The table's

@@ -5,7 +5,7 @@
 | Author(s) | An engineering reviewer (draft for review) |
 | Created | 2026-12-22 |
 | Status | proposed |
-| PR | Pending |
+| PR | [#12](https://github.com/a16z/binary-jolt/pull/12) |
 
 ## Summary
 
@@ -66,8 +66,11 @@ in version 1.
 
 ### Acceptance Criteria
 
-- [ ] **(a, d) Downstream driver.** Build the verifier alone for host and guest,
-  and run a public and a committed counting loop through a downstream driver.
+- [ ] **(a, d) Downstream driver.** Keep
+  `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i` passing.
+  It already proves a public and a committed counting loop through a downstream
+  driver whose scheme delegates to clear WHIR. Run the same loop through the
+  `ZkWhir` driver and build that verifier alone for host and guest.
   Check the dependency graph on normal, build and dev edges. Compare the
   zero-extra adapter with the clear prover byte for byte, from key generation
   through the last squeeze.
@@ -144,11 +147,13 @@ Class (a) covers the public contract, (c) a ground-truth invariant, (d)
 wire compatibility and (e) soundness rejection. Keep the clear verifier,
 wire, tamper, planner and Lean drift suites green. Run the focused clear
 baseline with `cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils --test proof_golden`.
-A compatibility experiment on the sync branch added a golden test that pins
-13 epoch-1 WHIR proofs from 11 fixtures, with their program binding, any
-serialized key, descriptor bytes, registration digest, transcript prefix and
-first two field challenges. Compare against its archived bytes and digests
-when integrating that branch.
+`crates/binary-jolt-prover/tests/proof_golden/compatibility.rs::registered_bytes`
+already pins 13 epoch-1 WHIR proofs from 11 fixtures by digest, with their
+program binding, any serialized key, descriptor bytes, registration digest,
+transcript prefix and first two field challenges. It regenerates the proofs
+and keys and stores digests, not bytes, and the pull-request wire suite
+selects it. Follow [S7, Compatibility](zk-formats.md#compatibility) for the
+table hash, the check that the test actually runs and the timing variation.
 Add separate ZK proof, key, descriptor and session fixtures. Never refresh a
 clear digest to accommodate a new row.
 
@@ -182,7 +187,7 @@ bytes. Before comparing revisions, pin separate clear proving and
 verification tolerances from unchanged paired runs under
 [S7, Performance](zk-formats.md#performance). Fail the timing gate if
 either tolerance is missing or exceeded. M5 measures the encoder and opening,
-M5-9 the integrated first route and M8-5 the complete fixtures.
+M5-9 the integrated first route and M8 the complete fixtures.
 
 **Expected execution-stream bytes.** An unreviewed planner recertification
 experiment, run on code outside this branch, computed the fixed sizes from
@@ -216,7 +221,11 @@ mask-placement experiment).
 **Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
-793, 829 and 865 public pads respectively, or 4,830 full-profile pads.
+793, 829 and 865 public pads at `log_T` 20, 22 and 24. Each count is
+`363 + 18 log_T + 70`, where 70 is an assumed allowance for residual cells.
+The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
+that allowance (4,760 + 70), reused as a proxy at every size. The census
+inputs are in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).
 The experiment computed the same first seed offset through 7,166 carried fields at
 entry. These examples exclude the complete S4 and S5 recount, packing,
 additional sources and proof framing.
@@ -286,15 +295,20 @@ public shape + candidate geometry
   The verifier builds for the guest without the prover, PCS or CUDA.
 - `binary-jolt-zk-prover` supplies a local driver with associated
   `Scheme = ZkWhir`, witnesses, seed streams, encoding and opening.
-  An integration experiment on code outside this branch proved a counting
-  loop with a downstream driver under the proposed ZK backend, and a
-  downstream verifier accepted the public and committed proofs. There Rust rejected the foreign implementation of
+  An integration experiment on code outside this branch tested a downstream
+  driver whose scheme delegated to clear WHIR under the test-only backend
+  ID 3. Public and committed counting-loop proofs verified under test
+  admission, and both release admissions failed. There Rust rejected the
+  foreign implementation of
   `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`.
-  In M2-8 split the driver from scheme identity in the existing prover.
-  Move setup, state, static and trace commits and opening methods to that
-  driver. Parameterize preprocessing and the staged runner over it. Preserve
-  a clear adapter. Expose the shared row and backend operations through
-  `binary-jolt-pcs`. No existing crate depends on a ZK crate.
+  The existing prover now separates the driver from scheme identity through
+  `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`,
+  and the seed streams exist as
+  `crates/binary-jolt-zk-prover/src/seed.rs::Streams`. Check that the
+  `ZkWhir` driver implements that trait without changes to preprocessing or
+  the staged runner, keep the clear adapter, and expose any further shared
+  row and backend operations through `binary-jolt-pcs`. No existing crate
+  depends on a ZK crate.
 
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
@@ -502,7 +516,8 @@ A census of the clear wire format **measured** 3,317 and 3,250 binary sends on f
 `log_T` 4 and 12. It **computed from source** 759 on public RV64I at 22
 and 4,381 and 4,760 for scaled full profiles at 22 and 26. With the
 **estimated** 70 residual cells, 4,096 fails and 8,192 holds all its
-examples. Neither is a bound. Sweep the actual ZK counts including
+examples. [S2, Send inventory](zk-pads-and-residual.md#send-inventory)
+gives the census fixtures and method. Neither is a bound. Sweep the actual ZK counts including
 intermediates, S4 columns, BitZ bits, bridge, rounded seeds and all folds
 over small traces, every placement transition and maximal capacities.
 Publish the ratios, rejected shapes and least fitting schedules by role.
@@ -743,8 +758,14 @@ Finish the binary residual before the one opening.
 
 #### Checked equations and packing
 
-Extend `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest`
-with an ordered list of equations. Each has an obligation ID, typed
+`crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest`
+already pairs `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest`
+with an ordered list of equations,
+`crates/binary-jolt-arith/src/linear.rs::LinearEquations`. Each equation has
+a public target, and each term names a commitment, its domain and dense,
+sparse or tensor weights. The clear scheme rejects a nonempty list. Check
+that list against the following requirements and extend it where it falls
+short. Each equation has an obligation ID, typed
 terms and a public target in `F`. A term gives the commitment instance,
 logical domain, coefficient layout (packed bits or native fields), span
 and public weight evaluator. The evaluator supplies individual weights
@@ -1043,7 +1064,7 @@ Use one running claim from packing through closing. The current
 `crates/binary-jolt-verifier/src/whir/verify/join.rs::WhirBits::verify_committed`
 selects between a two-source join and two recursions. Neither selection
 defines this many-source reduction. The following is a proposed
-synchronized entrance for M5-5, subject to P2 and fresh certification.
+synchronized entrance for M5, subject to P2 and fresh certification.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1189,11 +1210,14 @@ Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).
 Keep ZK rows disjoint inside the current epoch and leave reserved
 sets disabled until certified. Pass explicit, disjoint ordered lists to
-generators, searches, checkers and the auxiliary selector. In an
-integration experiment, adding one trace set to the clear catalogue broke
-Lean generation, planner drift checks and verifier tests, including a
-repeated role-test failure, although a fresh search left all 5,376
-committed selections unchanged.
+generators, searches, checkers and the auxiliary selector. An integration
+experiment appended trace set 11 to the clear catalogue with set 5's rate
+and shrink pair (1, 2) and left the checked-in tables unchanged. Lean
+generation then failed on the unknown set, 10 of 42 planner tests failed,
+and the schedule drift check rejected the old manifest. A fresh generation
+into separate outputs succeeded and left all 5,376 committed selections
+and every old trace slot unchanged. Verifier tests that compare against
+hard-coded sets also failed.
 Keep clear unkeyed static and snapshot tables separate too. Project only
 checked ZK definitions into base admission and compare the projection
 with the downstream catalogue. Keep source freshness hashes current.
@@ -1369,7 +1393,12 @@ interpolation witness in the search for 229 at 20. At 24 it found
 a feasible 217-draw row. The corresponding first-level `A0` values
 are 93,461, 371,748 and 1,484,745. The experiment computed `B=K+512` at level
 zero and `A_used=24` instead of 16 at level one for all three sizes.
-Later aligned lengths and query counts stay fixed.
+Level zero also changes its site bits: at 20 it uses five 8-bit folds
+instead of five 9-bit folds, and at 24 it uses five 10-bit folds and a
+10-bit entry instead of five 9-bit folds and a 9-bit entry. All other
+site bits, including those at 22, stay as in the ordinary table. Later
+aligned lengths and query counts stay fixed. The byte totals alone cannot
+distinguish the two controls.
 
 **Production planner work.** The experiment assembled the calls outside the
 production schedule. Replace the power-of-two length assumption in
@@ -1591,8 +1620,9 @@ and check the owner's adaptive `2^-128` target in the book's model.
   The invertible matrix covers every full-field sample pair, including
   duplicates. Neither change replaces the other (unreviewed outside analysis).
 - **Leaf salts.** The design uses unsalted tagged leaves. The
-  unreviewed outside analysis estimated 15.9–24.3 KiB for 32-byte salts
-  across the full configuration at 22. Require P9 before admission.
+  unreviewed outside analysis estimated 15.5–23.7 KiB for 32-byte salts
+  across the full configuration at 22, from 496.7 to 758.6 expected
+  distinct opened leaves over the trace, advice and BitZ auxiliary trees. Require P9 before admission.
 
 ### Open points
 
@@ -1649,12 +1679,16 @@ Remove this spec and its index row after integration.
 
 ## Execution
 
-First split the prover driver at
+The shared components have landed, and no end-to-end ZK mode exists yet.
 `crates/binary-jolt-prover/src/prover.rs::prove_in_execution_with` and
-`crates/binary-jolt-prover/src/prover/batches.rs::prove_from_outer`.
-Expose the checked replay underlying
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` without a
-public unchecked acceptance path. Preserve the existing clear adapters.
+`crates/binary-jolt-prover/src/prover/batches.rs::prove_from_outer`
+already run over
+`crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` runs over
+`crates/binary-jolt-verifier/src/domain.rs::StageDomain`, and
+`crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
+encoder with extra coefficients. Check that the ZK driver and verifier use
+these without a public unchecked acceptance path. Preserve the existing clear adapters.
 Implement the following changes behind mode-neutral interfaces.
 
 | Change | Existing implementation to generalize |
