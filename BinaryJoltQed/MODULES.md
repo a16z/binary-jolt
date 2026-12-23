@@ -758,6 +758,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Exports.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Exports.lean) | The values that add-ons hand to the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Gated.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gated.lean) | Slot contents that a configuration flag turns on | hand-written |
 | [`Piop/Composition/Full/Spine/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Host.lean) | The host of the full configuration | hand-written |
+| [`Piop/Composition/Full/Spine/JointTick.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/JointTick.lean) | What the shared exponent and Keccak ticks leave for later stages | hand-written |
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Readers.lean) | The carry-less product's readers of the host values | hand-written |
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |

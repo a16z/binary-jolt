@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
+import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
 import BinaryJoltQed.Spec.Full.Defs.Header
 
 /-!
@@ -13,7 +14,7 @@ fields, then one optional component per binary product.
 * `afterCycles`: the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$.
 * `bytecode`: $r_{\mathrm{bit}}$, $r_3$, the write point $r_5$, then each product's record input.
 * `reduce`: the cycle point $r_3$.
-* `beforeOuter`: nothing yet.
+* `beforeOuter`: the output of the exponent and Keccak ticks, when Xkeccak or Xbigint is on.
 
 A product's component is `none` when the shape has no capacity for its family.
 
@@ -98,10 +99,11 @@ structure ReduceDraws (s : Shape) : Type where
   cyclePoint : Fin s.core.logT → F128
 
 /-- **The values that the full host exposes at each position.** Before `spartan.outer` it
-exposes nothing yet.
+exposes the output of the exponent and Keccak ticks when Xkeccak or Xbigint is on, and nothing
+otherwise.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 def HostDraws (s : Shape) : HostPosition → Type
-  | .beforeOuter => Unit
+  | .beforeOuter => Gate (jointTickLive s) JointTickOutput
   | .outer => OuterDraws s
   | .beforeSlots => SlotsDraws s
   | .afterCycles => CycleDraws s

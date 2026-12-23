@@ -738,6 +738,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Exports
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
 import BinaryJoltQed.Piop.Composition.Full.Spine.Host
+import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
