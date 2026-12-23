@@ -23,7 +23,8 @@ layout. This file proves three things about it.
 * Rust's Xbigint records, encoded or padding, satisfy their class equations on their view values.
   `Piop/Integer/Proofs/Bigint/RecordBits.lean` shows that a slot's projected bits decode to those
   view values when they are the record's logical bits. That the honest bit vector carries each
-  record at its slot's positions is not proved here: it is the premise `hbits` there.
+  record at its slot's positions is the premise `hbits` there.
+  `Piop/Integer/Proofs/Bigint/RecordVector.lean` proves it for layouts that place bits apart.
 
 ## Main statements
 
@@ -148,9 +149,7 @@ theorem toClassLayout_toIntegerSystem (hBound : layout.ResidualBounded)
   congr 1
   all_goals
     first
-    | exact hE
     | exact toClassLayout_logBound layout
-    | exact hForm
     | exact proof_irrel_heq _ _
 
 end Records.MLayout
