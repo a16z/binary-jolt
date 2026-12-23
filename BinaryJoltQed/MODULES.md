@@ -1767,6 +1767,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean) | A layout geometry's readers give the link cycle digits | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean) | The sent early outputs are the record columns | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/PlannedLists.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/PlannedLists.lean) | A plan built from one read plan lists the members' reads | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/PlannedReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/PlannedReaders.lean) | The reader laws of a linked family whose plan comes from one read plan | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean) | A plan built from one read plan lists every read of `LinkAddr` | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean) | The reader laws of a linked family over its layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean) | The early members' registered degrees do not depend on the draws | hand-written |

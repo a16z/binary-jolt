@@ -1757,6 +1757,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutAddress
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutCycle
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Opening
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedLists
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.ReadPlan
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Readers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RegisteredDegrees

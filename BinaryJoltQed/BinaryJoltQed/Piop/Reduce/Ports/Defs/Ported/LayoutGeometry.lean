@@ -136,13 +136,28 @@ the hot value is the digit of the record's pointer. It covers the cycle pointer 
 
 What Rust checks. The family's `PortOneHot` member checks the mirror certificate of each base
 against the committed digit columns. It walks the bases only, so it covers no digit of the cycle
-pointer. In a straddle family the straddle members certify the cycle pointer instead. For a
-non-straddle family this development has not located the check of the cycle pointer's digits.
+pointer. Another stage certifies the cycle pointer, and which one depends on the family.
+* A Keccak partition: the Keccak link stage builds the cycle pointer's certificate at the link
+  point $r_3$. Its `OneHot` record member checks the committed cycle digits against it.
+* An Xbigint class: the family's cycle layout is the class's record pointer. The bigint record
+  reduction certifies that pointer at $r_3$ with the shared pointer certificate. In Lean this is
+  `Bigint.RecordReduction.certificateSound`.
+* A straddle family: the straddle members certify the cycle pointer.
+
 `RecordCheck::one_hot` is the same certificate for one pointer; only tests call it. This
 development does not yet state these checks for a ported family, so the law is a premise of the
 honest specialization only.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:276` (`PortFamily::one_hot`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:247` (`cycle_certificate`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:136` (its use),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202` (the `OneHot`
+member),
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:157` (in
+`BigintRecordReduction::prepare`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:14`
+(`PointerCertificate::bigint`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:108` (the cycle
 certificate of a straddle family),
 `crates/binary-jolt-verifier/src/stages/link/record.rs:315` (`RecordCheck::one_hot`),
