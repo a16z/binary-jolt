@@ -270,6 +270,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Providers
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ReadPlan
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Reshaped
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ValueStage
 import BinaryJoltQed.Piop.Binary.Proofs.PortedExit
 import BinaryJoltQed.Piop.Binary.Proofs.Product
 import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims

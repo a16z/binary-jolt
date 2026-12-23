@@ -169,7 +169,11 @@ no member defers. The port reduction's final check makes the residual absent.
 Why each premise is there. `noDeferral` makes the language ask for no residual. `undeferred` is
 the port reduction's final check on the host output.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+Rust makes no such check. A port endpoint holds a residual only when its family defers
+(`EndpointField::deferred` is an `Option`). The cycle reduction's family terminal evaluates it.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:97` (`EndpointField`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:64`
+(`evaluate_deferred_ports`) -/
 theorem residual_of_undeferred {shape : NativeShape} {shapes : List MemberShape}
     (members : HostedMembers O shapes) (data : O.Data) (out : HostOutput shape shapes)
     (noDeferral : deferredMember shapes = none) (undeferred : out.2.2.2.2.isNone = true) :
@@ -316,7 +320,11 @@ rejects a host output with a residual.
 
 How to read it. `r.2.1.2` is the host output of the run `r`, and `r.2.1.2.2.2.2.2` its residual.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+Rust makes no such check: `prepare_ports` does not test the residual. A port endpoint holds a
+residual only when its family defers, and the cycle reduction's family terminal evaluates it.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:97` (`EndpointField`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:64`
+(`evaluate_deferred_ports`) -/
 theorem portProtocol_undeferred {shape : NativeShape} (native : NativePart O shape)
     (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
     (statement : S) (d : O.Data) (tr : OracleTranscript

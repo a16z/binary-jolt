@@ -285,6 +285,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PortExit/ReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ReadPlan.lean) | The two-family port exit with plans built from read plans | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Reshaped.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Reshaped.lean) | The port exit with families and earlier claims chosen from the memory output | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Residual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Residual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
+| [`Piop/Binary/Proofs/PortExit/ValueStage.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ValueStage.lean) | The memory read batch followed by the value stage | hand-written |
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |
 | [`Piop/Binary/Proofs/Product.lean`](BinaryJoltQed/Piop/Binary/Proofs/Product.lean) | The product zero-check: degree, terminal and sum | hand-written |
 | [`Piop/Binary/Proofs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReadClaims.lean) | The tensor claim of a pointer read holds exactly when the reported value is the logical read | hand-written |
