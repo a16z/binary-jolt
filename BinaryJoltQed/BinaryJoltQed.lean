@@ -2228,6 +2228,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Planner.Pricing
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PrimeChoice
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.RankedSelection
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.RequestCosts
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.SamplerBound
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SamplerCharge
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.Score
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SharedAgreement

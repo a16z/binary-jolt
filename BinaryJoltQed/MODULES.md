@@ -128,6 +128,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Planner/PrimeChoice.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PrimeChoice.lean) | The planner's prime choice and its expected grind | hand-written |
 | [`Spec/Full/Epoch1/Planner/RankedSelection.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/RankedSelection.lean) | The schedule search over any ordered score | hand-written |
 | [`Spec/Full/Epoch1/Planner/RequestCosts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/RequestCosts.lean) | The fixed counts of a schedule request | hand-written |
+| [`Spec/Full/Epoch1/Planner/SamplerBound.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SamplerBound.lean) | The fixed-point sampler charge against its exact value | hand-written |
 | [`Spec/Full/Epoch1/Planner/SamplerCharge.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SamplerCharge.lean) | The expected charge of the prime sampler | hand-written |
 | [`Spec/Full/Epoch1/Planner/Score.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/Score.lean) | The planner's score and its order | hand-written |
 | [`Spec/Full/Epoch1/Planner/SharedAgreement.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SharedAgreement.lean) | The shared count agrees with the integer model's count | hand-written |
