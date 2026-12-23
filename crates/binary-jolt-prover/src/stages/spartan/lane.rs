@@ -7,7 +7,7 @@ use crate::backend::delegate_kernels;
 use crate::error::BinaryJoltProverError;
 use crate::optimized::lane::SpartanOuterLanePrepare;
 use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::hosted::gf::TakeForms;
 use crate::stages::hosted::{HostedProver, HostedRecorder};
 use crate::stages::StageProver;
@@ -17,6 +17,7 @@ use binary_jolt_arith::column::CONTROL_RESIDUAL;
 use binary_jolt_arith::decode::CrossingControl;
 use binary_jolt_kernels::outer::lane_rows::LaneSplit;
 use binary_jolt_kernels::router::cycle::CycleSupport;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -140,11 +141,9 @@ pub fn prove_drawn_stream<B: ?Sized, D: DigitWord, T: FieldTranscript<F128> + Pr
 where
     SpartanLaneBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
+    let mut steps = Steps::skip_inputs(STAGE, 1);
     let (_, output) = run(batch, challenges, kernels, transcript, |members| {
-        HostedRecorder::stream(
-            StreamRecorder::new(wire, "spartan.outer").derived_inputs(),
-            members,
-        )
+        HostedRecorder::new(StreamRecorder::new(wire, &mut steps, ClearSends), members)
     })?;
     Ok(output)
 }
@@ -180,17 +179,19 @@ where
     SpartanLaneBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
     let (rounds, output) = run(batch, challenges, kernels, transcript, |members| {
-        HostedRecorder::new(ClaimRecorder::derived_inputs(), members)
+        HostedRecorder::new(ClaimRecorder::new(Steps::skip_inputs(STAGE, 1)), members)
     })?;
     let values = output.claims.spartan_outer.clone();
     Ok((BatchProof { rounds, values }, output))
 }
 
+const STAGE: &str = "spartan.outer";
+
 fn run<
     B: ?Sized,
     D: DigitWord,
     T: FieldTranscript<F128> + ProverTranscript,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
 >(
     batch: &SpartanLaneBatchSumchecks<F128>,
     challenges: &SpartanLaneBatchChallenges<F128>,

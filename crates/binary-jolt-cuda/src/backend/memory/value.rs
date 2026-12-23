@@ -4,9 +4,10 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::MemoryValueInputs;
 use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_prover::recorder::{ClaimRecorder, StreamRecorder};
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps, StreamRecorder};
 use binary_jolt_prover::stages::memory::value::evaluate_words;
 use binary_jolt_prover::stages::StageProver;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{EndState, Schedule, Values};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -819,16 +820,14 @@ where
     }
     session.allow_host(BATCH)?;
     let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
-    let after_ra = 4 + 2 * usize::from(admitted.batch.registers_val_evaluation.has_pair_writes());
+    let mut steps = Steps::skip_inputs(BATCH, 2);
     let proved = admitted.batch.prove(
         kernels,
         &mut SequentialRounds,
         &admitted.claims,
         &admitted.points,
         &challenges,
-        StreamRecorder::new(out, BATCH)
-            .derived_inputs()
-            .derived_outputs(after_ra..after_ra + 2),
+        StreamRecorder::new(out, &mut steps, ClearSends),
         transcript,
     )?;
     out.fields(

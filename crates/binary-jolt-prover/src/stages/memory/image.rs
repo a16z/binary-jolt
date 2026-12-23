@@ -1,5 +1,6 @@
 //! Degree-two committed-image reduction over the image region, without a trace pass.
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{claims, ClaimRecorder, StepRecorder, Steps, StreamRecorder};
+use binary_jolt_transcript::event::{Action, ClearSends, Message};
 use binary_jolt_transcript::schedule::Output as Wire;
 
 use crate::backend::delegate_kernels;
@@ -111,7 +112,9 @@ pub fn prove_stream<
 where
     MemoryImageBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
-    let recorder = StreamRecorder::new(wire, "memory.image").send_inputs(0..1);
+    const STAGE: &str = "memory.image";
+    let mut steps = Steps::new(STAGE, [(Action::Send, claims(STAGE, Message::Input, 0, 1))]);
+    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
     let (_, _, output) = run(
         checked,
         kernels,
@@ -125,7 +128,7 @@ where
 
 fn run<
     B: ?Sized,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,

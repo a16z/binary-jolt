@@ -4,11 +4,12 @@ use crate::error::BinaryJoltProverError;
 use crate::optimized::address::BytecodeReadAddressPrepare;
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::prover::backend::MemoryBytecodeInputs;
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{claims, ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::StageProver;
 use crate::state::Host;
 use crate::state::BinaryProofState;
 use binary_jolt_arith::SHEET_COLUMNS;
+use binary_jolt_transcript::event::{Action, ClearSends, Message};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::stages::memory::bytecode::{
@@ -183,12 +184,7 @@ pub fn prove_hosting_with_bigint<
         inputs,
         |transcript, kernels, committed| {
             host(transcript, kernels)?;
-            let recorder = ClaimRecorder::derived_inputs();
-            Ok(if committed {
-                recorder
-            } else {
-                recorder.skip_outputs(1..1 + SHEET_COLUMNS)
-            })
+            Ok(ClaimRecorder::new(steps(committed)))
         },
     )?;
     let values = BytecodeAddressValues {
@@ -224,6 +220,8 @@ where
         inputs.memory_value,
         inputs.bigint_lanes,
     )?;
+    let mut held = Steps::default();
+    let slot = &mut held;
     let (_, output) = run(
         checked,
         kernels,
@@ -231,15 +229,24 @@ where
         inputs,
         move |transcript, kernels, committed| {
             host(transcript, kernels, wire)?;
-            let recorder = StreamRecorder::new(wire, "memory.bytecode").derived_inputs();
-            Ok(if committed {
-                recorder
-            } else {
-                recorder.skip_outputs(1..1 + SHEET_COLUMNS)
-            })
+            *slot = steps(committed);
+            Ok(StreamRecorder::new(wire, slot, ClearSends))
         },
     )?;
     Ok(output)
+}
+
+const STAGE: &str = "memory.bytecode";
+
+/// The derived native input; for a public program the verifier also derives
+/// the static columns after the address claim.
+pub fn steps(committed: bool) -> Steps {
+    let mut steps = vec![(Action::Skip, claims(STAGE, Message::Input, 0, 1))];
+    if !committed {
+        steps.push((Action::Send, claims(STAGE, Message::Output, 0, 1)));
+        steps.push((Action::Skip, claims(STAGE, Message::Output, 1, SHEET_COLUMNS)));
+    }
+    Steps::new(STAGE, steps)
 }
 
 fn run<
@@ -247,7 +254,7 @@ fn run<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: PreparedTranscript,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,

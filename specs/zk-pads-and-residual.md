@@ -1050,7 +1050,7 @@ remains. Steps 5 and 6 are new work.
    `crates/binary-jolt-transcript/src/event.rs::Sends` exists, with
    `crates/binary-jolt-transcript/src/event.rs::ClearSends` on the clear path and
    `crates/binary-jolt-transcript/src/event.rs::Checked` against an event tape.
-   The prover records through `crates/binary-jolt-prover/src/recorder.rs::ClaimLayout`
+   The prover records through `crates/binary-jolt-prover/src/recorder.rs::Steps`
    and drives stages through
    `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main
    the claim recorder, the stream recorder, the hosted recorder over it and the slot and cycle routers

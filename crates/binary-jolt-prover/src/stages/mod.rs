@@ -5,7 +5,7 @@
 // takes the members queued for its host, records through a
 // `HostedRecorder` and publishes their outcomes. With no member queued the
 // recorder forwards every call and the transcript is the upstream driver's.
-use crate::recorder::StreamRecorder;
+use crate::recorder::{StepRecorder, StreamRecorder};
 use binary_jolt_transcript::event::Sends;
 use hosted::{HostedProver, HostedRecorder};
 use jolt_field::{JoltField, F128};
@@ -47,7 +47,7 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         transcript: &mut T,
     ) -> Result<Proved<F, Self, Rec::Proof>, ProverError<F>>
     where
-        Rec: SumcheckRecorder<F>,
+        Rec: SumcheckRecorder<F> + StepRecorder,
         T: FieldTranscript<F> + ProverTranscript,
     {
         self.prove_with_self_checks(
@@ -78,7 +78,7 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         self_checks: bool,
     ) -> Result<Proved<F, Self, Rec::Proof>, ProverError<F>>
     where
-        Rec: SumcheckRecorder<F>,
+        Rec: SumcheckRecorder<F> + StepRecorder,
         T: FieldTranscript<F> + ProverTranscript,
     {
         self.prove_with_recorder(
@@ -150,7 +150,7 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
             inputs,
             input_points,
             challenges,
-            |members| HostedRecorder::stream(recorder, members),
+            |members| HostedRecorder::new(recorder, members),
             transcript,
             self_checks,
         )?;
@@ -173,7 +173,7 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         self_checks: bool,
     ) -> Result<Proved<F, Self, Rec::Proof>, ProverError<F>>
     where
-        Rec: SumcheckRecorder<F>,
+        Rec: SumcheckRecorder<F> + StepRecorder,
         T: FieldTranscript<F> + ProverTranscript;
 }
 
@@ -190,8 +190,6 @@ macro_rules! impl_binary_stage_prover {
         hosting = $hosting:expr,
         driver = {
             plane = $plane:ty,
-            $(native_inc = |$inc_claims:ident| $inc:expr,)?
-            $(output_aliases = |$alias_claims:ident| $aliases:expr,)?
         },
         batch = $batch:ident,
         label = $generated_label:literal,
@@ -205,8 +203,6 @@ macro_rules! impl_binary_stage_prover {
                 curate = |__batch, __claims, __points| {
                     ::core::result::Result::Ok(__batch.opening_values(__claims))
                 },
-                $(native_inc = |$inc_claims| $inc,)?
-                $(output_aliases = |$alias_claims| $aliases,)?
             },
             batch = $batch,
             label = $generated_label,
@@ -219,8 +215,6 @@ macro_rules! impl_binary_stage_prover {
         driver = {
             plane = $plane:ty,
             curate = |$curate_batch:ident, $curate_claims:ident, $curate_points:ident| $curate_body:block,
-            $(native_inc = |$inc_claims:ident| $inc:expr,)?
-            $(output_aliases = |$alias_claims:ident| $aliases:expr,)?
         },
         batch = $batch:ident,
         label = $generated_label:literal,
@@ -291,7 +285,8 @@ macro_rules! impl_binary_stage_prover {
                 ::jolt_prover::ProverError<::jolt_field::F128>,
             >
             where
-                Rec: ::jolt_sumcheck::SumcheckRecorder<::jolt_field::F128>,
+                Rec: ::jolt_sumcheck::SumcheckRecorder<::jolt_field::F128>
+                    + $crate::recorder::StepRecorder,
                 T: ::jolt_transcript::FieldTranscript<::jolt_field::F128>
                     + ::jolt_transcript::ProverTranscript,
             {
@@ -402,16 +397,8 @@ macro_rules! impl_binary_stage_prover {
                     }
                 }
 
-                let __native_inc = None$(.or_else(|| {
-                    let $inc_claims = &__output_claims;
-                    $inc
-                }))?;
-                $(recorder.alias_outputs({
-                    let $alias_claims = &__output_claims;
-                    $aliases
-                });)?
                 let (__recorded, __outcomes) =
-                    recorder.finish_hosted(&__opening_values, __native_inc, transcript)?;
+                    recorder.finish_hosted(&__opening_values, transcript)?;
                 if let Some(batch) = $hosting {
                     kernels.apply_state($crate::state::PublishHosted {
                         batch,

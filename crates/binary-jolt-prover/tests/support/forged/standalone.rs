@@ -20,9 +20,10 @@ use binary_jolt_prover::prover::backend::{
     ProvingBackend,
 };
 use binary_jolt_prover::prover::{CpuBackend, ProverPreprocessing};
-use binary_jolt_prover::recorder::StreamRecorder;
+use binary_jolt_prover::recorder::{Steps, StreamRecorder};
 use binary_jolt_prover::stages::{memory, spartan};
 use binary_jolt_prover::state::{BinaryProofState, WithState};
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::advice::CheckedAdvisedExecution;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
@@ -443,7 +444,8 @@ fn outer_with_loads<S: BitsCommitmentProver, D: DigitWord>(
     let inputs = SpartanLaneBatchInputClaims {
         spartan_outer: Default::default(),
     };
-    let mut recorder = StreamRecorder::new(wire, "spartan.outer").derived_inputs();
+    let mut steps = Steps::skip_inputs("spartan.outer", 1);
+    let mut recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
     let (prelude, _) = batch
         .begin_batch(&inputs, &challenges, &mut recorder, transcript)
         .unwrap();
@@ -494,7 +496,8 @@ pub(super) fn emit_forged_memory_read<
         )?
     };
     let batch = prepared.batch;
-    let mut recorder = StreamRecorder::new(wire, "memory.read").derived_inputs();
+    let mut steps = memory::read::steps(&batch);
+    let mut recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
     let (prelude, _) = batch
         .begin_batch(
             &prepared.claims,

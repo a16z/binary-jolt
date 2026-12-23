@@ -3,7 +3,7 @@ pub(crate) mod links;
 pub(crate) mod ports;
 #[cfg(not(target_os = "zkvm"))]
 pub mod straddle;
-use crate::recorder::{ClaimLayout, ClaimRecorder, StreamRecorder};
+use crate::recorder::{claims, push_run, ClaimRecorder, Step, Steps, StreamRecorder};
 use crate::state::Host;
 pub use links::PortLinkRecord;
 use links::{LinkCells, LinkOutput, LinkSource};
@@ -21,7 +21,7 @@ use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::PortRecord;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
-use binary_jolt_transcript::event::{ClearSends, Sends};
+use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
@@ -38,11 +38,13 @@ use binary_jolt_verifier::stages::router::cycles::{
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::stages::spartan::lane::Output as SpartanOuterBatchOutput;
 use binary_jolt_verifier::statement::CheckedInputs;
-use jolt_field::{JoltField, F128};
+use jolt_field::{JoltField, Zero, F128};
+use jolt_protocol_traits::claims::OutputClaims;
 use jolt_kernels::KernelContext;
 use jolt_kernels::{KernelSlots, PrepareKernelWithPlane};
 use jolt_sumcheck::{CompressedSumcheckProof, SequentialRounds};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_verifier::stages::relations::{ConcreteSumcheck, OpeningIdOf, SumcheckOutputClaims};
 use std::sync::Arc;
 
 pub use binary_jolt_verifier::stages::router::cycles::RouterCyclesBatchSumchecks;
@@ -77,7 +79,57 @@ impl<D: DigitWord> Default for RouterCyclesBatchKernels<F128, D> {
     }
 }
 
-binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, native_inc=|claims| claims.memory.inc, output_aliases=|claims| RouterCyclesBatchSumchecks::output_aliases(claims),},);
+binary_jolt_verifier::router_cycles_batch_sumchecks_members!(impl_binary_stage_prover label="router.cycles", hosting=Some(Host::Cycles), driver={plane=BinaryJoltPlane, curate=|_batch, claims, _points| { Ok(native_cells(claims)) },},);
+
+/// Every native cell in canonical member order, aliased cells included.
+fn native_cells<F: JoltField>(claims: &RouterCyclesBatchOutputClaims<F>) -> Vec<F> {
+    [
+        claims.variant.opening_values(),
+        claims.shift.opening_values(),
+        claims.memory.opening_values(),
+        claims.compare.opening_values(),
+        claims.branch.opening_values(),
+    ]
+    .concat()
+}
+
+/// The action at each of [`native_cells`]: a cell that reuses another
+/// member's opening is skipped, and the rest are sent.
+pub fn native_actions(
+    batch: &RouterCyclesBatchSumchecks<F128>,
+) -> Result<Vec<Action>, BinaryJoltProverError> {
+    let mut actions = Vec::new();
+    member_actions(&batch.variant, &mut actions)?;
+    member_actions(&batch.shift, &mut actions)?;
+    member_actions(&batch.memory, &mut actions)?;
+    member_actions(&batch.compare, &mut actions)?;
+    member_actions(&batch.branch, &mut actions)?;
+    Ok(actions)
+}
+
+fn member_actions<S>(member: &S, actions: &mut Vec<Action>) -> Result<(), BinaryJoltProverError>
+where
+    S: ConcreteSumcheck<F128>,
+    SumcheckOutputClaims<F128, S>: OutputClaims<F128, OpeningIdOf<F128, S>>,
+{
+    let aliased: Vec<_> = (S::aliased_output_openings().into_iter())
+        .map(|(id, _)| id)
+        .collect();
+    let wire = member.wire_output_openings();
+    let present = |id: &OpeningIdOf<F128, S>| wire.contains(id) || aliased.contains(id);
+    let cells = SumcheckOutputClaims::<F128, S>::from_opening_values(|id| {
+        present(id).then(F128::zero)
+    })
+    .map_err(|_| straddle::shape())?;
+    actions.extend(cells.canonical_order().iter().map(|id| {
+        if aliased.contains(id) {
+            Action::Skip
+        } else {
+            Action::Send
+        }
+    }));
+    Ok(())
+}
 
 /// Proves this batch from checked dimensions and verified upstream cells in low-variable-first order.
 /// Concrete input conversion is shared with verification; invalid points or equations return a typed error.
@@ -215,8 +267,11 @@ pub fn prove_with_ports_stream_with<
 }
 
 impl PreparedRouterCycles {
-    /// Claim order for host recording and device replay.
-    pub fn layout<S: BitsCommitmentScheme>(&self, checked: &CheckedInputs<'_, S>) -> ClaimLayout {
+    /// The batch's steps for host recording and device replay.
+    pub fn steps<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+    ) -> Result<Vec<Step>, BinaryJoltProverError> {
         let families = checked.families();
         let gather = families.has_integer_records()
             || families.has_bigint_records()
@@ -260,8 +315,8 @@ impl PreparedRouterCycles {
         wire: &mut Wire,
         sends: E,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
-        let recorder = StreamRecorder::with_sends(wire, "router.cycles", sends)
-            .with_layout(self.layout(checked));
+        let mut steps = Steps::new(STAGE, self.steps(checked)?);
+        let recorder = StreamRecorder::new(wire, &mut steps, sends);
         let self_checks = kernels.session().prover_self_checks();
         let (claims, points) = self.batch.prove_stream_with(
             kernels,
@@ -375,41 +430,45 @@ pub fn prepare_router_cycles<
     })
 }
 
-pub(crate) fn cycle_layout(
+const STAGE: &str = "router.cycles";
+
+/// Skips the five native inputs, the folds sent by `router.slots`, and
+/// sends the link and straddle inputs around a joined gather's derived
+/// input. Port registers, Advice and Imm reuse the native cells; flag counts
+/// are weights in the port relation and are sent at their slots.
+pub fn cycle_layout(
     batch: &RouterCyclesBatchSumchecks<F128>,
     links: &PortLinks,
     gather: bool,
     straddles: usize,
-) -> ClaimLayout {
-    // The five native router inputs are the folds sent by router.slots.
-    let links_end = 5 + links.flags.len() + links.classes.len();
-    let start = links_end + usize::from(gather);
-    let mut recorder = ClaimLayout::derived_inputs()
-        .send_inputs(5..links_end)
-        .send_inputs(start..start + straddles);
-
-    let native = batch.output_claim_count();
+) -> Result<Vec<Step>, BinaryJoltProverError> {
+    let mut steps = vec![(Action::Skip, claims(STAGE, Message::Input, 0, 5))];
+    let (mut hosted, mut at) = (Vec::new(), 5);
+    let ports = links.flags.len() + links.classes.len();
+    for (action, width) in [
+        (Action::Send, ports),
+        (Action::Skip, usize::from(gather)),
+        (Action::Send, straddles),
+    ] {
+        push_run(&mut hosted, STAGE, Message::Input, at, action, width);
+        at += width;
+    }
+    steps.append(&mut hosted);
     let mut owns_inc = batch.memory.sends_inc();
-    // Port registers, Advice and Imm reuse the native cells. Flag counts
-    // are weights in the port relation and are transmitted at their slots.
-    let slots = links
-        .flags
-        .iter()
-        .flat_map(|link| link.output_slots())
-        .chain(links.classes.iter().flat_map(|link| link.output_slots()));
-    for (index, slot) in slots.enumerate() {
-        match slot {
-            LinkOutput::Weight(_) => continue,
+    let slots = (links.flags.iter().flat_map(|link| link.output_slots()))
+        .chain(links.classes.iter().flat_map(|link| link.output_slots()))
+        .map(|slot| match slot {
+            LinkOutput::Weight(_) => Action::Send,
             LinkOutput::Source(LinkSource::Inc) if !owns_inc => {
                 owns_inc = true;
-                continue;
+                Action::Send
             }
-            LinkOutput::Source(_) => {}
-        }
-        let at = native + index;
-        recorder = recorder.skip_outputs(at..at + 1);
+            LinkOutput::Source(_) => Action::Skip,
+        });
+    for (at, action) in native_actions(batch)?.into_iter().chain(slots).enumerate() {
+        push_run(&mut steps, STAGE, Message::Output, at, action, 1);
     }
-    recorder
+    Ok(steps)
 }
 
 impl PreparedRouterCycles {
@@ -437,7 +496,7 @@ impl PreparedRouterCycles {
             &self.inputs,
             &self.points,
             &self.challenges,
-            ClaimRecorder::with_layout(self.layout(checked)),
+            ClaimRecorder::new(Steps::new(STAGE, self.steps(checked)?)),
             transcript,
             self_checks,
         )?;
@@ -532,8 +591,9 @@ mod tests {
         };
         let layout = Layout::new(8, 10, 0)?;
         let batch = RouterCyclesBatchSumchecks::for_geometry(3, &layout)?;
+        let actions = native_actions(&batch)?;
+        let native = actions.len();
         for joined in [false, true] {
-            let native = batch.output_claim_count();
             let gather = 6;
             let inputs: Vec<_> = (0..gather + usize::from(joined) + 2)
                 .map(|i| F128::from_raw(i as u128))
@@ -543,14 +603,18 @@ mod tests {
                 .collect();
             let mut transcript = recorded_fixture(b"cycle-cell-order");
             let mut wire = Wire::default();
-            let mut recorder = StreamRecorder::new(&mut wire, "router.cycles")
-                .with_layout(cycle_layout(&batch, &links, joined, 2));
+            let mut steps = Steps::new(STAGE, cycle_layout(&batch, &links, joined, 2)?);
+            let mut recorder = StreamRecorder::new(&mut wire, &mut steps, ClearSends);
             recorder.absorb_input_claims(&inputs, &mut transcript);
             let _ = recorder.finish(&outputs, &mut transcript)?;
+            let sent: Vec<_> = (outputs.iter().zip(&actions))
+                .filter_map(|(cell, action)| (*action == Action::Send).then_some(*cell))
+                .collect();
             let mut expected = Wire::default();
             expected.fields("links", &inputs[5..gather]);
             expected.fields("straddles", &inputs[gather + usize::from(joined)..]);
-            expected.fields("native, class weight and Inc", &outputs[..native + 2]);
+            expected.fields("native", &sent);
+            expected.fields("class weight and Inc", &outputs[native..native + 2]);
             expected.fields("gather and straddles", &outputs[native + 3..]);
             assert_eq!(wire.into_bytes(), expected.into_bytes());
         }
