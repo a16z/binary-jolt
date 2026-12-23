@@ -228,6 +228,7 @@ import BinaryJoltQed.Piop.Binary.Defs.SuccinctWeight
 import BinaryJoltQed.Piop.Binary.Defs.TiledView
 import BinaryJoltQed.Piop.Binary.Defs.Typed
 import BinaryJoltQed.Piop.Binary.Defs.WordClaim
+import BinaryJoltQed.Piop.Binary.Proofs.BooleanIncrement
 import BinaryJoltQed.Piop.Binary.Proofs.Canonical
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalPlaced
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
@@ -247,10 +248,12 @@ import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
+import BinaryJoltQed.Piop.Binary.Proofs.GfHighWords
 import BinaryJoltQed.Piop.Binary.Proofs.HighBoolean
 import BinaryJoltQed.Piop.Binary.Proofs.HighIncrement
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Binary.Proofs.HostedSplit
+import BinaryJoltQed.Piop.Binary.Proofs.IncrementHandOver
 import BinaryJoltQed.Piop.Binary.Proofs.Ledger
 import BinaryJoltQed.Piop.Binary.Proofs.LedgerRecordCounts
 import BinaryJoltQed.Piop.Binary.Proofs.Membership
@@ -1666,6 +1669,7 @@ import BinaryJoltQed.Piop.Memory.Value.Proofs.Epoch1
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Genesis
 import BinaryJoltQed.Piop.Memory.Value.Proofs.GenesisRecord
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Pair
+import BinaryJoltQed.Piop.Memory.Value.Proofs.PairOutput
 import BinaryJoltQed.Piop.Memory.Value.Proofs.ProtocolSpec
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Record
 import BinaryJoltQed.Piop.Memory.Value.Proofs.Refinement

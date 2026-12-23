@@ -248,6 +248,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/TiledView.lean`](BinaryJoltQed/Piop/Binary/Defs/TiledView.lean) | The view of a placed binary family with its class tiles | hand-written |
 | [`Piop/Binary/Defs/Typed.lean`](BinaryJoltQed/Piop/Binary/Defs/Typed.lean) | Typed records in the binary view | hand-written |
 | [`Piop/Binary/Defs/WordClaim.lean`](BinaryJoltQed/Piop/Binary/Defs/WordClaim.lean) | The Xgf128 word read of a stored record table | hand-written |
+| [`Piop/Binary/Proofs/BooleanIncrement.lean`](BinaryJoltQed/Piop/Binary/Proofs/BooleanIncrement.lean) | The high increment holds bits from the record stage's claim on the cube | hand-written |
 | [`Piop/Binary/Proofs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Proofs/Canonical.lean) | The canonical record reduction: agreement, completeness and soundness | hand-written |
 | [`Piop/Binary/Proofs/CanonicalPlaced.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalPlaced.lean) | The canonical segments on the placement | hand-written |
 | [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
@@ -267,10 +268,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
 | [`Piop/Binary/Proofs/Gather.lean`](BinaryJoltQed/Piop/Binary/Proofs/Gather.lean) | The binary gather: provider contract, honest claims and soundness | hand-written |
+| [`Piop/Binary/Proofs/GfHighWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/GfHighWords.lean) | The committed Xgf128 high words are bits | hand-written |
 | [`Piop/Binary/Proofs/HighBoolean.lean`](BinaryJoltQed/Piop/Binary/Proofs/HighBoolean.lean) | The certified high increment holds bits | hand-written |
 | [`Piop/Binary/Proofs/HighIncrement.lean`](BinaryJoltQed/Piop/Binary/Proofs/HighIncrement.lean) | Where the high increment comes from | hand-written |
 | [`Piop/Binary/Proofs/HostSteps.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostSteps.lean) | The host's steps around the binary segment | hand-written |
 | [`Piop/Binary/Proofs/HostedSplit.lean`](BinaryJoltQed/Piop/Binary/Proofs/HostedSplit.lean) | The hosted bytecode batch splits off the record member's reads | hand-written |
+| [`Piop/Binary/Proofs/IncrementHandOver.lean`](BinaryJoltQed/Piop/Binary/Proofs/IncrementHandOver.lean) | The value stage hands the high increment to the Xgf128 record reduction | hand-written |
 | [`Piop/Binary/Proofs/Ledger.lean`](BinaryJoltQed/Piop/Binary/Proofs/Ledger.lean) | The binary draws against the ledger | hand-written |
 | [`Piop/Binary/Proofs/LedgerRecordCounts.lean`](BinaryJoltQed/Piop/Binary/Proofs/LedgerRecordCounts.lean) | The full ledger's binary record counts match the record reduction | hand-written |
 | [`Piop/Binary/Proofs/Membership.lean`](BinaryJoltQed/Piop/Binary/Proofs/Membership.lean) | The membership point of the binary gather | hand-written |
@@ -1686,6 +1689,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Memory/Value/Proofs/Genesis.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Genesis.lean) | The genesis term is the evaluation of the starting RAM | hand-written |
 | [`Piop/Memory/Value/Proofs/GenesisRecord.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/GenesisRecord.lean) | Security of the value evaluation with a general genesis term | hand-written |
 | [`Piop/Memory/Value/Proofs/Pair.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Pair.lean) | Proofs of completeness and soundness of the value evaluation with pair writes | hand-written |
+| [`Piop/Memory/Value/Proofs/PairOutput.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/PairOutput.lean) | The high increment opening of the pair value stage | hand-written |
 | [`Piop/Memory/Value/Proofs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/ProtocolSpec.lean) | Proof of the error bound of the value evaluation | hand-written |
 | [`Piop/Memory/Value/Proofs/Record.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Record.lean) | Proofs about the value evaluation on interface records | hand-written |
 | [`Piop/Memory/Value/Proofs/Refinement.lean`](BinaryJoltQed/Piop/Memory/Value/Proofs/Refinement.lean) | Proofs of agreement with the executable verifier of the value evaluation | hand-written |
