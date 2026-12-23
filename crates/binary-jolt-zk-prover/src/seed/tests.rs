@@ -288,14 +288,8 @@ fn misuse_is_refused() {
         let refused = advice.standalone(object).err();
         assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
     }
-    assert_eq!(
-        advice
-            .standalone(Object::Advice)
-            .unwrap()
-            .commitment()
-            .get(),
-        0
-    );
+    let root = advice.standalone(Object::Advice).unwrap();
+    assert_eq!(root.commitment().get(), 0);
     let mut equality = streams.session(Role::CutEquality, 1).unwrap();
     let bare = equality.event(EventOrdinal::new(0)).err();
     assert_eq!(bare, Some(StreamError::EqualityNeedsObject));

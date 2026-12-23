@@ -310,11 +310,14 @@ mod tests {
     #[test]
     fn checked_tape_rejects_send_widths() {
         let (tape, declared) = ([(Action::Send, INPUT)], INPUT.width);
+        let width = |actual| Err(EventError::Width { declared, actual });
+        let mut narrow = Checked::new(ClearSends, &tape);
+        assert_eq!(narrow.send(&INPUT, &[1_u8]).len(), 1);
+        assert_eq!(narrow.finish().map(drop), width(1));
         for (fields, actual) in [(&[1_u8, 2, 3][..], 3), (&[1, 2], 1)] {
             let mut checked = Checked::new(First, &tape);
             assert_eq!(checked.send(&INPUT, fields).as_ref(), &[1]);
-            let width = EventError::Width { declared, actual };
-            assert_eq!(checked.finish().map(drop), Err(width));
+            assert_eq!(checked.finish().map(drop), width(actual));
         }
     }
 }
