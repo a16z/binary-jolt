@@ -756,6 +756,8 @@ import BinaryJoltQed.Piop.Composition.Full.Program.StageLift
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Bigint.StageChain
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.SegmentLift
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.StageOrder
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
