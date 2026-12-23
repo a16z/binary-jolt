@@ -79,7 +79,6 @@ private theorem stopping_cut (pending passed : Bool) {batch full : List Ledger.E
     | false => exact ⟨batchCount, post⟩
     | true => exact ⟨fullCount, [], (List.append_nil full).symm⟩
 
-set_option maxHeartbeats 600000 in
 /-- Count challenges on the transcript of the checked batch up to its first
 failed check. Passing the batch reaches the whole fragment, even if the later
 coverage check fails. Each nonempty crossing vector contributes one node. -/

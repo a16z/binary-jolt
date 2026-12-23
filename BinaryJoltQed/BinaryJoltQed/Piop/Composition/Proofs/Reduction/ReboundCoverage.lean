@@ -195,7 +195,6 @@ private theorem batch_eval (xs : Selections p.frame) (d : B.Data)
   rewrite [same]
   rfl
 
-set_option maxHeartbeats 600000 in
 private theorem last_eval (d : B.Data) (tr : OracleTranscript (closingSpec p.frame f q)) :
     (closingReply p n c h (Batches.discard B ()) (resume p n c occ k)).eval d tr =
       continueAt p n c k d (readLast p n c h occ tr) := by
@@ -350,7 +349,6 @@ private theorem prefix_eq (before : List Choreo.VerifierCheck) {x y : Outcome} (
     (before ++ x.1, x.2) = (before ++ y.1, y.2) :=
   congrArg (fun z : Outcome => (before ++ z.1, z.2)) eq
 
-set_option maxHeartbeats 1000000 in
 private theorem through_eval (d : B.Data)
     (path : Cut p b.bytecode (CoveredCycles.closing front pointer route cov)
       (CoveredCycles.localTail front).spec) :
@@ -396,7 +394,6 @@ private theorem cut_eval (d : B.Data)
   | none => exact ⟨rfl, rfl⟩
   | some path => exact through_eval front fit pointer route cert access seed cov d path
 
-set_option maxHeartbeats 800000 in
 theorem child_eval (d : B.Data) (tr : OracleTranscript (CoveredCycles.moves front).spec) :
     ExchangeResult front fit pointer route cert access seed cov d tr
       ((CoveredCycles.afterCoverage front fit pointer route cov cert access seed).eval d tr) := by
@@ -442,7 +439,6 @@ private theorem empty_prefix (checks : List Choreo.VerifierCheck) (x y : Outcome
   rewrite [empty, List.nil_append] at eq
   exact eq
 
-set_option maxHeartbeats 800000 in
 theorem evaluated (d : B.Data) (tr : OracleTranscript (actualSpec front)) :
     Evaluated front fit pointer route cert access seed d tr
       ((bindCoverage front fit pointer route cert access seed).eval d tr) := by
@@ -475,8 +471,6 @@ def moves : Moves :=
   plannedMoves setup.bridge.admitted setup.placed.frame setup.reservation
     committed.stage.plan.layout committed.stage.levels.nonterminalCount
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- The post-report continuation on the original or extended bundle. -/
 def afterReport : Script B .empty Unit (moves setup).spec :=
   let r := setup.rebind split sparse output
@@ -484,8 +478,6 @@ def afterReport : Script B .empty Unit (moves setup).spec :=
   CoverageJoin.align (schedule r.layout seed)
     (bindCoverage r.layout fit pointer route r.certificate r.access seed)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The source comparison and the slot statement refer to one joint report.
 Transport the transcript only across the derived public dimensions. -/
 def AtReport (d : B.Data) (tr : OracleTranscript (moves setup).spec) (out : Outcome) : Prop :=
@@ -505,8 +497,6 @@ def AtReport (d : B.Data) (tr : OracleTranscript (moves setup).spec) (out : Outc
       (shapes := batch.batch.shapes) output ∧
     Evaluated r.layout fit pointer route r.certificate r.access seed d wire out
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 theorem afterReport_eval (d : B.Data) (tr : OracleTranscript (moves setup).spec) :
     AtReport setup configuration pointer route seed split sparse output d tr
       ((afterReport setup configuration pointer route seed split sparse output).eval d tr) := by
@@ -523,8 +513,6 @@ theorem afterReport_eval (d : B.Data) (tr : OracleTranscript (moves setup).spec)
 
 end Report
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- The compatible host supplies configuration agreement. The actual datum
 at this cut suffices for the dimension proof, including on rejected wires. -/
 theorem at_host {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.Arithmetic}

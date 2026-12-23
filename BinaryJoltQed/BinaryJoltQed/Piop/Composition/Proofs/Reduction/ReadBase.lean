@@ -74,7 +74,6 @@ def AtValue : Prop :=
       (fun _ _ => True)
       (errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports)) later)
 
-set_option maxHeartbeats 1000000 in
 /-- Bind the occupied read to its dependent value continuation on original sheets.
 The empty prefix at the root protects every address at the read's existing price.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`,

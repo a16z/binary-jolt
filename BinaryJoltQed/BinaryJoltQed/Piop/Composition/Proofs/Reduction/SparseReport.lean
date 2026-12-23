@@ -83,8 +83,6 @@ def afterSplit (result : front.stage.Stage × front.stage.Split) :
   let draw := sparseDraw front.stage.Stage B (front.stage.sparseShape result.2).drawCount result.1
   (CoverageJoin.align same draw).bind (afterDraw setup configuration pointer route seed pinned result.2)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Split the actual wire twice. The coverage child receives the joint output,
 its returned datum and exactly the unread tail, even on rejecting transcripts. -/
 def Evaluated (result : front.stage.Stage × front.stage.Split) (d : B.Data)
@@ -109,8 +107,6 @@ def Evaluated (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     out = (a.1 ++ (j.1 ++ z.1), z.2) ∧
     ReboundCoverage.AtReport setup configuration pointer route seed result.2 x j.2.1 j.2.2 parts.2 z
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- No reachability, acceptance or route agreement is required. -/
 theorem afterSplit_eval (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     (tr : OracleTranscript (splitMoves setup plan).spec) :
@@ -147,8 +143,6 @@ def Reader.ofFront {stage : IntegerStage} (queries : FrontOracles B stage)
     [Choreo.HasUniformChallenges s] : Reader stage :=
   ⟨B, queries, Moves.batch s, first⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
 /-- The nonterminal count controls the auxiliary oracle, even for an idle
 reservation. The selected prime plan independently controls the first draw.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
@@ -185,8 +179,6 @@ def run : Script (input.front valid arithmetic).stage.bundle .empty Unit (moves 
     (afterSplit host.setup (FrontPacking.Host.bytecode_configuration host) pointer route seed
       (input.pinned valid arithmetic))
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Retain the arithmetic checks before the sparse and joint checks and the
 entire grouped child, using the split and datum from this transcript. -/
 theorem run_eval (d : (input.front valid arithmetic).stage.bundle.Data)

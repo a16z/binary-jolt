@@ -114,7 +114,6 @@ private theorem reports_of_before
   exact ⟨⟨parts.1.2.1.1, h.2.1, writer_of_members source y data m (dec .store) parts.2⟩,
     (CycleSource.claim_endpoints source y m data dec parts.2).1, h.2.2⟩
 
-set_option maxHeartbeats 800000 in
 /-- Bind the value batch at the evaluated read. The continuation protects
 the pre-coefficient claims, the canonical witness and any fixed restrictions
 in `C`. The read openings are returned at the original datum and word point.
@@ -173,11 +172,17 @@ theorem checked_value_bind (C : Prop)
     exact binary
   let endpoints := report.endpoints = Read.portEndpoints (readConfig source.native)
     (readHooks (geometry := g) source.native src) data r.p report.draws r.aRam r.r₄
-  refine Checked.weaken (RecordValueChecked.checked_return_bind source y data trRead
-    (endpoints ∧ C) rest runs later cells ?_ h) ?_ (fun _ _ ok => ok)
-  · intro tr result m passed kept same
+  refine Checked.weaken (RecordValueChecked.value_step _ v r rd.2.2 _ (fun u => rest (attach u))
+    (fun u => runs (attach u)) later
+    (fun u => RecordValueChecked.Reports source y rd.2.2 (attach u) ∧ endpoints ∧ C)
+    (RecordValueChecked.checked_return source y data trRead (endpoints ∧ C) cells) ?_ h) ?_
+    (fun _ _ ok => ok)
+  · intro tr
+    dsimp only
+    intro passed
+    obtain ⟨kept, same⟩ := RecordValueChecked.kept _ v r rd.2.2 tr
     exact (next tr passed kept (same.trans stable)).weaken
-      (reports_of_before source y data m dec stable C) (fun _ _ ok => ok)
+      (reports_of_before source y data _ dec stable C) (fun _ _ ok => ok)
   · rintro ⟨values, vector, fixed⟩
     unfold endpoints at vector
     rw [stable, point] at values

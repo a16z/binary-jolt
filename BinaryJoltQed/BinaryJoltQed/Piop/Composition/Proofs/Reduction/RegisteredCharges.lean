@@ -178,7 +178,6 @@ private theorem two_steps {bundle : OracleBundle} {X Y : Type}
   simp only [Generic.Transcript.split_append] at second
   exact first.trans (and_congr_right fun _ => second)
 
-set_option maxHeartbeats 800000 in
 private theorem staged {placed : Placement view} (p : Native oracles placed)
     (i : Router.Slots.Input ⟨admitted.logT⟩) (data : oracles.bundle.Data)
     (ts : OracleTranscript (Router.Slots.Virtual.configuredProtocolSpec p.host.exit
@@ -212,6 +211,8 @@ private theorem staged {placed : Placement view} (p : Native oracles placed)
         (fun node => node.val.elim)))
     (withoutInteger p.source p.absent access) runs data ts tc tt
 
+-- TODO(budget): tried a staged form with the slot result as a parameter and unfolding the goal's
+-- lets before matching; matching the staged iff against the goal still needs about 250k.
 set_option maxHeartbeats 1600000 in
 /-- For every successful selection, construct the native no-M host from the
 sampled point, response and coefficients. Evaluate its slots on the actual

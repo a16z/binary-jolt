@@ -127,7 +127,6 @@ private theorem resultParts {X D : Type} (r : List VerifierCheck × X × D) :
 
 -- Reduce the two binds with a concrete transcript. Keep the loop result abstract
 -- while projecting the opening and selecting the lead oracle.
-set_option maxHeartbeats 1200000 in
 private theorem core_at (b : MemberBatch a B S) (lead : Fin b.count) (x : S)
     (fits members : Bool) (d : B.Data) (w : Fin b.count → F128)
     (body : OracleTranscript (quinticCodec.sumcheckProtocolSpec a.logT))
@@ -161,7 +160,6 @@ private theorem core_at (b : MemberBatch a B S) (lead : Fin b.count) (x : S)
   erw [Choreo.eval_bind, Choreo.eval_mapBundle, actual]
   rfl
 
-set_option maxHeartbeats 1200000 in
 private theorem core_read (b : NativeBatch a o S phase) (x : S) (f : b.Out → CycleReport a)
     (fits members : Bool) (l : LinkData phase) (d : o.bundle.Data)
     (tr : OracleTranscript (configuredCoreSpec a.logT b.count b.Opening)) :
@@ -193,7 +191,6 @@ private def protocolRead (B : OracleBundle) (fits members : Bool) :
         (fun _ => configuredCoreSpec a.logT v.n v.Opening) tr
       coreRead (B := B) v fits members (t.1.1, t.1.2.1) d t.2⟩
 
-set_option maxHeartbeats 800000 in
 private theorem protocol_read (c : NativeConfiguration a o S phase) (x : S)
     (f : c.batch.Out → CycleReport a) (fits members : Bool) :
     projectEval (checkedProtocol a fits members phase c none x) f =
@@ -299,7 +296,6 @@ private def withSplit (pending : Bool) (e : Evaluation B (CycleReport a)) :
 private def checkedRead (s : CycleSource h p) (x : h.Statement) :=
   projectEval (h.runWith s.checkedBatch x) (cycleReport h (keyBatch h s.links))
 
-set_option maxHeartbeats 1200000 in
 private theorem checked_read (s : CycleSource h p) (x : h.Statement) :
     checkedRead s x =
       withSplit (h.registered.splits (h.slots x))
@@ -401,15 +397,12 @@ private def assembleWire (w : WireInputs a) (joins : Bool) (width : ℕ)
       report := fun d point z => w.report d point z.1.1 z.1.2 z.2
         (List.ofFn fun _ : Fin width => 0) }
 
-set_option maxHeartbeats 800000 in
 private theorem wire_factor (h : JoinHost a o) (k : CycleKeys h) (x : h.Statement)
     (joins : Bool) (width : ℕ) (claim : F128) (term : List F128 → List F128 → F128) :
     wirePlan h k x joins width (fun _ => claim) (fun _ => term) =
       assembleWire (wireInputs h k x) joins width claim term := by
   cases joins <;> rfl
 
-set_option maxHeartbeats 1600000 in
-set_option maxRecDepth 16384 in
 private theorem common_inputs {g : JoinHost a o} (s : CycleSource h p) (t : CycleSource g p)
     (x : h.Statement) (y : g.Statement) (fam : h.families = g.families)
     (stmt : h.Statement = g.Statement) (input : HEq x y)
@@ -433,8 +426,6 @@ private theorem common_inputs {g : JoinHost a o} (s : CycleSource h p) (t : Cycl
         JoinHost.portCells, JoinHost.values, JoinHost.nativeCells, KeyLinks.terminal,
         CycleSource.links]
 
-set_option maxHeartbeats 1600000 in
-set_option maxRecDepth 16384 in
 private theorem common_wire {g : JoinHost a o} (s : CycleSource h p) (t : CycleSource g p)
     (x : h.Statement) (y : g.Statement) (fam : h.families = g.families)
     (stmt : h.Statement = g.Statement) (input : HEq x y)
@@ -453,8 +444,6 @@ private theorem common_wire {g : JoinHost a o} (s : CycleSource h p) (t : CycleS
     protocolRead o.bundle fits w.members w.phase (assembleWire w joins width claim term)) same
   exact left.trans (middle.trans right.symm)
 
-set_option maxHeartbeats 1600000 in
-set_option maxRecDepth 16384 in
 private theorem common_checked {g : JoinHost a o} (s : CycleSource h p) (t : CycleSource g p)
     (x : h.Statement) (y : g.Statement) (fam : h.families = g.families)
     (stmt : h.Statement = g.Statement) (input : HEq x y)
@@ -515,7 +504,6 @@ private def finishRead (n : ℕ) (integer : Bool) (weights : List F128 → List 
       ⟨r, List.ofFn bs.2.1, weights r.values, none, typed ()⟩, bs.2.2)⟩
 
 -- Isolate the two script binds before specializing the optional post-batch stages.
-set_option maxHeartbeats 1200000 in
 private theorem run_at (s : CycleSource h p) (x : h.Statement) (d : o.bundle.Data)
     (body : OracleTranscript (h.runSpec s.checkedBatch)) (post : OracleTranscript h.afterBatchSpec) :
     let tail := FreeM.append h.afterBatchSpec fun _ => OracleProtocolSpec.done
@@ -544,8 +532,6 @@ private theorem run_at (s : CycleSource h p) (x : h.Statement) (d : o.bundle.Dat
   erw [Choreo.eval_bind, second]
   rfl
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 private theorem run_read (s : CycleSource h p) (x : h.Statement)
     (prod : h.registered.products = []) (big : h.registered.bigint = none) :
     projectEval (s.run x) (continuationReport s) =
@@ -588,10 +574,27 @@ private theorem compare_reads {Z : Type 1} (l r : Evaluation B Z) (same : l = r)
   subst r e
   exact ⟨rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩
 
+private theorem compare_runs {p q : OracleProtocolSpec} {X Y : Type} {Z : Type 1}
+    (sx : Choreo .oracle (.base B) B Unit Unit X p) (sy : Choreo .oracle (.base B) B Unit Unit Y q)
+    (f : X → Z) (g : Y → Z) (same : projectEval sx f = projectEval sy g)
+    (d e : B.Data) (data : d = e) :
+    ∃ spec : p = q, ∀ tr : OracleTranscript p,
+      let x := sx.eval d tr
+      let y := sy.eval e (cast (congrArg (fun t => OracleTranscript t) spec) tr)
+      x.1 = y.1 ∧ x.2.2 = y.2.2 ∧ f x.2.1 = g y.2.1 :=
+  compare_reads _ _ same d e data
+
 private def memoryReads (prog : Memory.Bytecode.NativeConfiguration a) (r : ContinuationReport a) :
     Memory.Read.ReadSources (readConfig prog) :=
   let b := r.batch
   ⟨b.slotPoint, b.cyclePoint, b.base.rs1, b.base.rs2, b.base.rdPre, b.base.ramRead⟩
+
+private theorem report_cyclePoint (s : CycleSource h p) (r : CycleResult h s.links p) :
+    (continuationReport s r).batch.cyclePoint = h.cyclePoint r.after.output := rfl
+
+private theorem report_reads (s : CycleSource h p) (r : CycleResult h s.links p)
+    (prog : Memory.Bytecode.NativeConfiguration a) :
+    memoryReads prog (continuationReport s r) = r.reads prog := rfl
 
 /-- The complete cycle transcript includes the crossing draws after the shared
 opening. No acceptance hypothesis is imposed on either evaluation. -/
@@ -613,7 +616,6 @@ private theorem cast_input {X Y : Type} (same : X = Y) (x : X) (y : Y)
   subst Y
   exact heq_of_eq eq
 
-set_option maxHeartbeats 1200000 in
 private theorem common_run {g : JoinHost a o} (s : CycleSource h p) (t : CycleSource g p)
     (x : h.Statement) (y : g.Statement) (d e : o.bundle.Data) (data : d = e)
     (prod : h.registered.products = []) (prod' : g.registered.products = [])
@@ -628,13 +630,13 @@ private theorem common_run {g : JoinHost a o} (s : CycleSource h p) (t : CycleSo
   have run : projectEval (s.run x) (continuationReport s) =
       projectEval (t.run y) (continuationReport t) := by
     rw [run_read s x prod big, run_read t y prod' big', checked, count, integer, weights]
-  obtain ⟨spec, eq⟩ := compare_reads _ _ run d e data
+  obtain ⟨spec, eq⟩ := compare_runs _ _ _ _ run d e data
   refine ⟨spec, ?_⟩
   intro tr l r
   obtain ⟨checks, returned, report⟩ := eq tr
-  refine ⟨checks, returned, report, ?_, ?_⟩
-  · exact congrArg (fun z : ContinuationReport a => z.batch.cyclePoint) report
-  · exact fun prog => congrArg (memoryReads prog) report
+  refine ⟨checks, returned, report, ?_, fun prog => ?_⟩
+  · rw [← report_cyclePoint, ← report_cyclePoint, report]
+  · rw [← report_reads, ← report_reads, report]
 
 /-- Actual slot checks, returned data and cycle observations for one typed
 slot transcript followed by any typed cycle transcript. -/
@@ -657,8 +659,6 @@ def SlotCycleAgreement {g : JoinHost a o} (frame : PlacedHeader)
         SlotProjections a frame l r u.2.1 w.2.1 ∧
         RunAgreement s t (left u.2.1) (right w.2.1) u.2.2 w.2.2
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- One builder at the fixed placement, earlier provider (including the M pointer)
 and checked selections suffices for any two crossing routes. The slot evaluation
 supplies both the statement and the data to the checked run, with or without a

@@ -174,7 +174,6 @@ private theorem split_sum (host : JoinHost a oracles)
   | nil => simp [Join.claimValue, Join.joinSummand, Join.joinTerms, Hosted.cubeSum]
   | cons => exact (present rfl).elim
 
-set_option maxHeartbeats 800000 in
 /-- The final coverage check is available to the continuation even though the
 cycle soundness bound only needs the configured output and pending links. -/
 private theorem cycle_coverage (source : CycleSource host p) (stmt : host.Statement)
@@ -269,7 +268,6 @@ theorem cycle_weight_price (linkError : ℝ≥0∞) (path : Path source.checkedS
 
 end Weights
 
-set_option maxHeartbeats 1000000 in
 /-- Bind the checked terminal to the actual crossing vector. Passing checks
 give the output, datum, coverage and RAM order independently of the weight
 claims. Only the pre-draw representation step uses both individual sums.
@@ -323,7 +321,6 @@ private theorem carry_checked {B : OracleBundle} {X : Type} {s : OracleProtocolS
   · exact first.weaken (fun h => ⟨h, holds⟩) (fun _ _ h => h.1)
   · exact Router.Slots.Checked.impossible fun _ h => holds h.2
 
-set_option maxHeartbeats 1000000 in
 /-- Discharge the staged certificate at the evaluated virtual output. The
 native sums must imply the reported folds. The split and the join sum then
 recover the scaled residual using the port fields. Their equality is part

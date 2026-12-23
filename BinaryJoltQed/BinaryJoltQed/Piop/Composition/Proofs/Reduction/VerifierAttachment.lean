@@ -169,8 +169,6 @@ theorem first_joint (w : s.Sheets)
 end Original
 
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Split the pulled transcript once at the selected arithmetic reader. The
 remaining evaluation uses the returned split and datum. Its report records
 the prepared source order, slot input and the stopped or continued exchange.

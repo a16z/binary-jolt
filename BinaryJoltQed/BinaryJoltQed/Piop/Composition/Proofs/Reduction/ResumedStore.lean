@@ -45,7 +45,6 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 
 variable {s : Shape}
 
-set_option maxHeartbeats 800000 in
 /-- The host checks use the reported terminal values. With no hosted members
 the native terminal function is the only part needed across bundles. -/
 private theorem same_host {A B : OracleBundle} {sh : NativeShape}
@@ -214,8 +213,6 @@ private theorem cancel {p q : OracleProtocolSpec} (e : p = q) (t : OracleTranscr
   subst q
   rfl
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem exchange_eval (store : OracleTranscript
     (Commitment.closingSpec i.frame .store (localTail i).spec)) :
     let input := OuterBind.forward i ((IndexedOuter.run off i).eval D tr).2.1
@@ -270,7 +267,6 @@ private theorem pack_twice {A B C : Type} (ab : A = B) (bc : B = C) (v : A) :
   subst B C
   rfl
 
-set_option maxHeartbeats 1000000 in
 /-- The two dependent casts in the public callback carry the same entire
 slot return as the occupied cast. In particular no pending field is rebuilt. -/
 theorem resume_eq (xs : Selections i.frame) (v : Result (placement i)) :
@@ -305,6 +301,8 @@ def LiveInputs (xs : Selections i.frame) (v : Result (placement i)) : Prop :=
       let r := (plan.source.run (NoM.statement plan (NoM.occupied h) v)).eval d t
       (∀ chk ∈ r.1, chk.holds = true) → MemoryCarry.Separated plan r.2.1 d
 
+-- TODO(budget): tried unfolding the statement's lets before matching and splitting the two
+-- branches; the selections from `checked_at_sheets` match the reply only after about 200k.
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 private theorem memory (z : Five) (v : Result (placement i)) :
@@ -334,7 +332,6 @@ private theorem memory (z : Five) (v : Result (placement i)) :
   · have cert := GuardBases.checked_bases base.source y base.absent d
     exact Router.Slots.Checked.weaken cert (fun all => (good all).elim) (fun _ _ yes => yes)
 
-set_option maxHeartbeats 1000000 in
 /-- Invalid cycle indicators use the original-sheet failure certificate at
 the very same callback price, without a live read or slot truth premise. -/
 theorem invalid (xs : Selections i.frame) (v : Result (placement i))
@@ -347,7 +344,6 @@ theorem invalid (xs : Selections i.frame) (v : Result (placement i))
   exact bad_cycle_staged_original base (NoM.statement base (NoM.occupied h) v) D.2 bad
     (memoryRows i aux) (OpeningRows.aligned i aux off route xs)
 
-set_option maxHeartbeats 1200000 in
 private theorem selected_checked (z : Five) (v : Result (placement i)) :
     let u := reply off i D tr h x msg sent ok
     let xs := u.selections (triple z)
@@ -435,8 +431,6 @@ private theorem same_suffix {B : OracleBundle} {V : Type} {q : OracleProtocolSpe
   rw [kept, ← eq]
   exact ⟨first, second⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- Evaluation of the successful branch on the appended transcript. Both
 the retained play and the closing message use the actual reader return.
 Checks before the callback are preserved even on a failing suffix. -/
@@ -504,8 +498,6 @@ theorem grouped_price (w : Choreo.UniformChallenges
 open private CrossingRegistration.ActualGather.NoM.bind_draw from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 /-- Bind at the grouped return. The prior sum, all three discrepancies,
 the independent increment opening and the sampled store equation are
 protected together. The remaining hypotheses apply only under passing

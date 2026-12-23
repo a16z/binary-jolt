@@ -91,7 +91,6 @@ private def Slice (out : ComparisonOutcome (portComparisons plan)) : Prop :=
     (¬ plan.any PortFamily.writes = true →
       Memory.Read.kept c O b h d r ∧ ∀ z, Memory.Read.det c O b h d r m out z = 0)
 
-set_option maxHeartbeats 600000 in
 private theorem bad_overlap {f : PortFamily} {fs : PortPlan}
     (hooks : PortHooks c O (f :: fs)) (memory : Fin (memoryReads (f :: fs)) → F128)
     (out : ComparisonOutcome (portComparisons (f :: fs)))
@@ -248,7 +247,6 @@ private theorem protection_step (present : plan ≠ []) (τ : Fin c.logKRam → 
   refine RBRSoundnessTree.weaken ?_ (fun _ => id) (next z β).sound.some
   exact fun bad hp => bad ⟨(Memory.Read.actual_initial_iff c O b h d r.p r.r₃ τ γ (out, z) β _).mp hp.1, hp.2⟩
 
-set_option maxHeartbeats 800000 in
 private theorem checked_port (present : plan ≠ []) (cmp : portComparisons plan = [])
     (carry : CarriesThroughRounds M) :
     Memory.Read.Projects (portProtocol c O b plan h (r, m)) d
@@ -356,7 +354,6 @@ def Returned (M : List F128 → Prop) (u : Memory.Read.ConfiguredOutput c rp.toP
     report.endpoints = portEndpoints c h d r.p report.draws n.aRam n.r₄ ∧
     M (List.ofFn (Fin.append n.aRam n.r₄))
 
-set_option maxHeartbeats 800000 in
 /-- A missing or unexpected target rejects even when its numerical default
 would happen to pass. The read uses the original protection coefficient,
 writer address and folds on the very transcript passed to the continuation.
@@ -510,7 +507,6 @@ private theorem idle_overlap
   rw [plan.source.records_eq d, Reduce.Ports.Epoch1.live_length]
   exact idle family member
 
-set_option maxHeartbeats 800000 in
 /-- On an occupied plan the target is always present. A store reservation
 or an entirely idle plan gives the uncorrected reads, including for a
 single rank. Live loads without a writer retain the corrected equation. -/
@@ -554,7 +550,24 @@ variable (plan : Native o p) (y : CycleResult plan.host plan.source.links p)
     (m : MemoryClaims (geometry := portGeometry p.frame) plan.source.native view
       ((Crossings.fromRouter y.after).sources plan.source.records))
 
-set_option maxHeartbeats 1500000 in
+/-- The kind-factor openings at the bytecode point, with each factor point as a slice. -/
+private theorem opening_kinds (native : Memory.Bytecode.NativeConfiguration a)
+    (points : Memory.Bytecode.Points a) (bits : BitTable a) :
+    let o := Memory.Bytecode.configuredOpeningsAt a native points bits
+    let x := (Memory.Bytecode.bytecodeContext a points (fun _ => 0) (fun _ => 0)).x
+    let t := fieldTable bits
+    o.variant = tableAt a (Tables.variant a.widths t native.pub) (slice x 10 6) points.r₃ ∧
+    o.shiftKind = tableAt a (Tables.shiftKind a.widths t native.pub) (slice x 12 3) points.r₃ ∧
+    o.accessKind = tableAt a (Tables.accessKind a.widths t native.pub) (slice x 11 4) points.r₃ ∧
+    o.keyKind = tableAt a (Tables.keyKind a.widths t native.pub) (slice x 14 3) points.r₃ := by
+  intro o x t
+  obtain ⟨variant, shift, access, key⟩ :=
+    factorPoint_eq_slice (Memory.Bytecode.bytecodeContext a points (fun _ => 0) (fun _ => 0))
+  exact ⟨congrArg (fun z => tableAt a (Tables.variant a.widths t native.pub) z points.r₃) variant,
+    congrArg (fun z => tableAt a (Tables.shiftKind a.widths t native.pub) z points.r₃) shift,
+    congrArg (fun z => tableAt a (Tables.accessKind a.widths t native.pub) z points.r₃) access,
+    congrArg (fun z => tableAt a (Tables.keyKind a.widths t native.pub) z points.r₃) key⟩
+
 private theorem base_opening
     (read : Reads (readConfig plan.program) o.bundle plan.trace
       (readHooks (geometry := portGeometry p.frame) plan.program
@@ -596,12 +609,12 @@ private theorem base_opening
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
   · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.variant) bc.1
-  · exact congrArg (fun c => c.shiftKind) bc.1
+  · exact (congrArg (fun c => c.variant) bc.1).trans (opening_kinds _ _ _).1
+  · exact (congrArg (fun c => c.shiftKind) bc.1).trans (opening_kinds _ _ _).2.1
   · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
   · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.accessKind) bc.1
-  · exact congrArg (fun c => c.keyKind) bc.1
+  · exact (congrArg (fun c => c.accessKind) bc.1).trans (opening_kinds _ _ _).2.2.1
+  · exact (congrArg (fun c => c.keyKind) bc.1).trans (opening_kinds _ _ _).2.2.2
   · exact congrArg (fun c => c.branch) bc.1
 
 end Cells
@@ -612,7 +625,6 @@ variable (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (d : f.Sheets)
 
-set_option maxHeartbeats 1500000 in
 /-- Both reports are attached to this same cycle return. The projected input
 is needed only for the native cells. The link and count equations use the
 live mask and retain the physical openings. -/
@@ -682,7 +694,6 @@ variable (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (d : f.Sheets)
 
-set_option maxHeartbeats 1500000 in
 /-- Use the earlier implication as a fixed prior of the existing value bind.
 The extra implication out of the full input is unused. Only the projected
 input is available when closing the read. -/
@@ -752,7 +763,6 @@ variable (base : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (x : Point f .store) (msg : Message .store) (sent : ValueFields F128)
     (ok : decode .store msg = some sent) (coeff : Triple)
 
-set_option maxHeartbeats 1500000 in
 /-- The checked store continuation on the actual original sheets. Both the
 store-only and load-then-store histories use their reserved plan even with
 no live entries. Only the scan argument still needs the hot chunks.
@@ -799,7 +809,6 @@ open CrossingRegistration.ResumeCycles (placement)
 
 variable {s : Spec.Epoch1.Shape} (off : s.placement.integer = none) (i : Spec.Epoch1.Instance s)
 
-set_option maxHeartbeats 1000000 in
 /-- Specialize the registration to the pointers read from the original
 sheets. The reference selection supplies the reader only. Both registrations
 of the cycle plan are rebuilt using the closing history and this triple. -/

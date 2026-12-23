@@ -36,7 +36,6 @@ private theorem no_classes (m : MJoin b) (s : IntegerSource m p) (values : List 
   have absent : m.toJoinHost.registered.bigint = none := by simpa using kind
   simp [Join.Registered.classCounts, Join.Registered.bigintCycle, absent]
 
-set_option maxHeartbeats 800000 in
 private theorem input_of_report (m n : MJoin b) (s : IntegerSource m p) (t : IntegerSource n p)
     (y : CycleResult m.toJoinHost s.checked.links p)
     (z : CycleResult n.toJoinHost t.checked.links p)
@@ -95,6 +94,8 @@ private theorem prepared_claims (m n : MJoin b) (x : m.toJoinHost.AfterBatch)
       List.ofFn (pointerClaims b certificate cycle (mirrorCoefficients u.pointerDraws)
         (tailPoint b.logRecords out.1) (out.2.2.2.1 ⟨0, Nat.zero_lt_succ _⟩))) point
 
+-- TODO(budget): tried unfolding the cycle result names before matching, with and without zeta,
+-- and passing the reports implicitly; the record certificate still needs about 360k.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 2000000 in
 /-- Keep M's pointer, coverage and certificate fixed and transport only the

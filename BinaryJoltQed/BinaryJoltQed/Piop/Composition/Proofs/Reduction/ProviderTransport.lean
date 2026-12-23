@@ -22,7 +22,8 @@ open private mProducts from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.
 open private slot_cases optional_checks bind_projection from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherObservables
 open private project_result from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RouteTransport
-open private projectEval checkedRead common_checked cast_input run_read compare_reads memoryReads from
+open private projectEval checkedRead common_checked cast_input run_read compare_runs
+  report_cyclePoint report_reads from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedCycle
 open private input_of_report CrossingRegistration.prepared_claims from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PreparedReads
@@ -73,7 +74,6 @@ private theorem alphas (b : BridgeView B) (cov : Coverage b) (π : ℕ → ℕ) 
   intro i a
   rfl
 
-set_option maxHeartbeats 600000 in
 /-- The same terminal on every reported vector, including short vectors.
 The read offset is the number of sources, regardless of the number of live rows.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
@@ -115,7 +115,6 @@ section Registration
 variable (front : IntegerLayout p) (cov : Coverage b) (xs : Selections p.frame)
     (src : Sources B) (π π' : ℕ → ℕ)
 
-set_option maxHeartbeats 600000 in
 /-- The M block is followed by the very same crossing pairs. Project the
 crossing weights after both the pushed weights and the complete M read plan. -/
 theorem registration :
@@ -156,7 +155,6 @@ theorem registration :
   · unfold jointValue
     rw [shares]
 
-set_option maxHeartbeats 600000 in
 /-- Compare the option itself after projection. Missing M, extra product
 parts and inconsistent scalar occupancy all remain failures. -/
 theorem pending (pending : PendingClaim F128) (ports : PortExit F128) :
@@ -196,8 +194,6 @@ theorem pending (pending : PendingClaim F128) (ports : PortExit F128) :
         size, term]
     · simp [len]
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- Also available at the carried statement of the linked cycle output. -/
 theorem slot_views :
     let l := register (fromM front π cov) src xs
@@ -228,8 +224,6 @@ theorem slot_views :
   obtain ⟨split, parts, claim, count, terminal⟩ := projected
   exact ⟨slot, congrArg (Join.cycleInput b.admitted) slot, pre, split, parts, claim, count, terminal⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- The cast between slot statements preserves both the pending decision and
 the joined claim, width and terminal on the results of the slot evaluations. -/
 theorem slots (routing : Router.Slots.NativeRouting ⟨b.logT⟩ B) :
@@ -249,7 +243,6 @@ end Registration
 
 -- After the checked batch only presence and the crossing slice are needed
 -- from the M provider. Equality of the registered providers would be stronger.
-set_option maxHeartbeats 1200000 in
 private theorem run_agreement {a : Admitted} {o : ConfiguredOracles a}
     {v : Reduce.Cycles.TableView a o.bundle} {placed : Placement v} {h g : JoinHost a o}
     (s : CycleSource h placed) (t : CycleSource g placed)
@@ -263,13 +256,13 @@ private theorem run_agreement {a : Admitted} {o : ConfiguredOracles a}
   have run : projectEval (s.run x) (continuationReport s) =
       projectEval (t.run y) (continuationReport t) := by
     rw [run_read s x prod big, run_read t y prod' big', checked, count, present, weights]
-  obtain ⟨spec, eq⟩ := compare_reads _ _ run d e data
+  obtain ⟨spec, eq⟩ := compare_runs _ _ _ _ run d e data
   refine ⟨spec, ?_⟩
   intro tr l r
   obtain ⟨checks, returned, report⟩ := eq tr
-  exact ⟨checks, returned, report,
-    congrArg (fun z : ContinuationReport a => z.batch.cyclePoint) report,
-    fun prog => congrArg (memoryReads prog) report⟩
+  refine ⟨checks, returned, report, ?_, fun prog => ?_⟩
+  · rw [← report_cyclePoint, ← report_cyclePoint, report]
+  · rw [← report_reads, ← report_reads, report]
 
 section Runtime
 
@@ -282,8 +275,6 @@ section
 -- does not determine the trace projection needed by the slot binding.
 local notation "binding" => CrossingRegistration.binding (oracles := cycleOracles b)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- Run each concrete builder on its own gathers. The same sampled crossing
 entries follow both M blocks. A failed pending check stays in the check list.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
@@ -322,6 +313,8 @@ theorem cycles :
 
 end
 
+-- TODO(budget): tried unfolding the cycle result names before matching, with and without zeta,
+-- and passing the reports implicitly; the record certificate still needs about 230k.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 2000000 in
 /-- Compare the records prepared from the actual slot and checked cycle results.
