@@ -744,6 +744,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.StageLift
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Bigint.StageChain
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch

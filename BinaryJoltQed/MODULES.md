@@ -769,6 +769,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
 | [`Piop/Composition/Full/Program/StageLift.lean`](BinaryJoltQed/Piop/Composition/Full/Program/StageLift.lean) | Lifting one stage's certificate for a fixed claim to the full verifier | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
+| [`Piop/Composition/Full/Proofs/Bigint/StageChain.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Bigint/StageChain.lean) | The Xbigint add-on's verifier, part by part, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BodyRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BodyRows.lean) | The host's ledger as the rows of the body's pieces | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
