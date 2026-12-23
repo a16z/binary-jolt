@@ -1052,8 +1052,8 @@ remains. Steps 5 and 6 are new work.
    `crates/binary-jolt-transcript/src/event.rs::Checked` against an event tape.
    The prover records through `crates/binary-jolt-prover/src/recorder.rs::ClaimLayout`
    and drives stages through
-   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main only
-   the stream recorder, the hosted recorder over it and the slot and cycle routers
+   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main
+   the claim recorder, the stream recorder, the hosted recorder over it and the slot and cycle routers
    send through `Sends`. The remaining direct writers still need connecting. They
    include the shared BitZ and Keccak tick in [Order of events](#order-of-events),
    which writes through
@@ -1071,7 +1071,7 @@ remains. Steps 5 and 6 are new work.
    under CI. Keep the feature, dependency and isolated guest checks passing.
 4. **Check the opening and encoder (M2).**
    `crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest` pairs
-   `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with checked
+   `crates/binary-jolt-verifier/src/commitment.rs::OpeningRequest` with a list of
    linear equations (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`),
    and `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
    encoder with extra coefficients. The request holds unchecked equations, and

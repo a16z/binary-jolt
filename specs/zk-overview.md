@@ -282,10 +282,10 @@ switch verifiers. The table lists allowed direct project dependencies for each n
 | `binary-jolt-zk-prover` | Local driver, seed and its labelled streams, seeded proving entry, padding recorder, witnesses, residual prover, commitments and openings | `binary-jolt-zk-common`, `binary-jolt-zk-verifier`, `binary-jolt-prover`, `binary-jolt-pcs`, `binary-jolt-verifier`, `jolt-field` |
 
 Two groups of types that the clear crates' own traits name live in existing crates,
-because no existing crate may depend on a ZK crate. The checked linear equations
-(`crates/binary-jolt-arith/src/linear.rs::LinearEquations`, `CheckedEquations`) are in
-`binary-jolt-arith`, since the verifier's commitment trait carries them in its opening
-request. The send contract (`crates/binary-jolt-transcript/src/event.rs::Sends`,
+because no existing crate may depend on a ZK crate. The linear equations
+(`crates/binary-jolt-arith/src/linear.rs::LinearEquations`, and `CheckedEquations`,
+which validation produces) are in `binary-jolt-arith`, since the verifier's commitment
+trait carries the list in its opening request. The send contract (`crates/binary-jolt-transcript/src/event.rs::Sends`,
 `EventId`) is in `binary-jolt-transcript`, since the clear prover's recorder calls it.
 On main only some send paths use it (see the Prover item below). The ZK prover depends
 directly on `binary-jolt-verifier` and `jolt-field`, as the clear prover does. Today it
