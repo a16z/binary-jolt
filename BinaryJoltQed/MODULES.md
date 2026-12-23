@@ -215,6 +215,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/CommittedPointer.lean`](BinaryJoltQed/Piop/Binary/Defs/CommittedPointer.lean) | The record pointer read from the Boolean commitment | hand-written |
 | [`Piop/Binary/Defs/Component.lean`](BinaryJoltQed/Piop/Binary/Defs/Component.lean) | The composed binary component: its segment of the verifier | hand-written |
 | [`Piop/Binary/Defs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Defs/CoreTable.lean) | What a binary product reads from the core's committed table | hand-written |
+| [`Piop/Binary/Defs/CycleProjection.lean`](BinaryJoltQed/Piop/Binary/Defs/CycleProjection.lean) | The cycle reduction's input built from the hosted bytecode output | hand-written |
 | [`Piop/Binary/Defs/Gather.lean`](BinaryJoltQed/Piop/Binary/Defs/Gather.lean) | The binary gather: from record claims to trace sources | hand-written |
 | [`Piop/Binary/Defs/HostedBytecode.lean`](BinaryJoltQed/Piop/Binary/Defs/HostedBytecode.lean) | The output language of the bytecode batch with hosted members | hand-written |
 | [`Piop/Binary/Defs/Packed.lean`](BinaryJoltQed/Piop/Binary/Defs/Packed.lean) | The packed claim: opening the committed part of the product | hand-written |
@@ -246,6 +247,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Component.lean`](BinaryJoltQed/Piop/Binary/Proofs/Component.lean) | Soundness of the composed binary component | hand-written |
 | [`Piop/Binary/Proofs/CoreSegments.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreSegments.lean) | The segments of a placed family over the core's table | hand-written |
 | [`Piop/Binary/Proofs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreTable.lean) | The binary product's reading of the core table holds bits | hand-written |
+| [`Piop/Binary/Proofs/CycleCover.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleCover.lean) | True cycle input claims cover the port exit's output test | hand-written |
 | [`Piop/Binary/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleResidual.lean) | Carrying the binary mirror certificate through the cycle join | hand-written |
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
