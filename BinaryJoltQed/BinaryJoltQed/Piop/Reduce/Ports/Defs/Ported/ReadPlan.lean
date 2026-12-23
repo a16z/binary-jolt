@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Address
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.PointerSegments
 
 /-!
 # A family's read plan: the endpoint shape and the address plans from one source
@@ -18,8 +19,8 @@ reads a propagate carry.
 Each digit's head entries and its direct head are computed as `PointerFactorPlan::new` computes
 them, from the base's widths and the port's lane bits. The family writes exactly when a used
 port has an output view, as `FamilyLowering::writes` says. The selector is one choice for the
-whole family, flags or tiles, as Rust's `Selector` is. The padded ports stay inputs: they come
-from the segments of the RAM, which this file does not model.
+whole family, flags or tiles, as Rust's `Selector` is. A port is padded when its base's
+committed segments hold a padding block (`PointerSegments.padded`).
 
 ## Main definitions
 
@@ -154,8 +155,9 @@ def ScalarDigit.addressReads (digit : ScalarDigit) : List Bool :=
 /-- **The inputs of a family's read plan** that this file does not derive.
 
 How to read it. `lowest` is the RAM's lowest byte address. `straddle` says it is a
-straddle family. `padded π` says port `π` has non-empty
-padding blocks. `linked` is the batch's class-link flag, which Rust stores in the read plan.
+straddle family. `segments π` is the committed geometry of base `π`, from which its
+padding blocks follow. `linked` is the batch's class-link flag, which Rust stores in the read
+plan.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
 structure FamilyReadPlan (ports : ℕ) where
@@ -163,8 +165,8 @@ structure FamilyReadPlan (ports : ℕ) where
   lowest : ℕ
   /-- Whether the family is a straddle family. -/
   straddle : Bool
-  /-- Whether each port has non-empty padding blocks. -/
-  padded : Fin ports → Bool
+  /-- The committed segments of each port's base. -/
+  segments : Fin ports → PointerSegments
   /-- Whether the batch has a class link. -/
   linked : Bool
 
@@ -172,6 +174,12 @@ namespace FamilyReadPlan
 
 variable {flavours ports : ℕ} (reads : FamilyReadPlan ports) (layouts : PortedLayouts ports)
   (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
+
+/-- **Whether port `π` has a padding block**, by the family's overlap test on an affine base.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:606` (`base_padding_blocks`) -/
+def padded (π : Fin ports) : Bool :=
+  (reads.segments π).padded true
 
 /-- **The byte-address scalar of port `π`**: the scalar of the RAM's word origin, with address
 reads, when the port has words; no digits otherwise.

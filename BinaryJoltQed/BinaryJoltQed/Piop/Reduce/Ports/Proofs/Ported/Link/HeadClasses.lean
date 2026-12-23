@@ -82,6 +82,12 @@ is every column. With one, it is every column when the entry matches on the zero
 it starts at $r + 1 - c_{\rm in} - L$, for $L$ lane values. The test reads only the interval's
 length, so the numbering does not matter.
 
+Why only the affine branch. A head reads its base's layout (`endpoint.rs:320`), and every family
+Rust builds has affine bases. Keccak bases are `PointerLayout::affine_digits`
+(`statement/ports.rs:24`, `keccak_port/shape.rs:103`), and Xbigint bases are too
+(`statement/bigint/ports.rs:403`). A straddle family rejects a base that is not affine
+(`straddle/geometry.rs:25`).
+
 `crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`) -/
 def headSupportEmpty (radix lanes : ℕ) (carryIn carryOut : Bool) : Bool :=
   let first :=

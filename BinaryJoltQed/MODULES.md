@@ -1864,6 +1864,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/Link/Opening.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/Opening.lean) | The opening of a Keccak partition's early outputs | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean) | The link members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean) | The `LinkWeights` member of an Xbigint class | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/PointerSegments.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/PointerSegments.lean) | The committed segments of a base pointer, and which bases have a padding read | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/ReadPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/ReadPlan.lean) | A family's read plan: the endpoint shape and the address plans from one source | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Scopes.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Scopes.lean) | The scopes of a ported family's columns and its round degrees | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
@@ -1969,6 +1970,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean) | The native terms of the port batch's host agree | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/PaddedBases.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PaddedBases.lean) | The endpoint and the family agree on which bases have a padding read | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean) | Crossing tables read from the placed sheets leave the ranks past capacity unused | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean) | The pointer products of a ported family read the honest values | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean) | What the pointer products of a ported family read on honest pointers | hand-written |

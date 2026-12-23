@@ -1838,6 +1838,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Opening
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LinkWeights
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.PointerSegments
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.ReadPlan
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Scopes
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Protocol
@@ -1943,6 +1944,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.TestedReaders
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkWeights
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.NativeTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PaddedBases
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PlacedCapacity
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerHonest
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PointerProducts
