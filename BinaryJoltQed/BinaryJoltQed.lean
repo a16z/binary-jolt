@@ -556,6 +556,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostedEntries
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
@@ -631,10 +632,13 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodePorts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain

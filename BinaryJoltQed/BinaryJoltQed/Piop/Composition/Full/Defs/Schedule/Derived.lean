@@ -148,7 +148,27 @@ them from the shape. The shape decides which of them the ledger uses.
 * `short`, `sponge`: the two Keccak partitions.
 * `keccakClaims`: the Keccak family group's claims in the cycle reduction.
 * `bigint`: the occupied Xbigint classes and their counts.
-* `adviceOpening`: the draws of the advice WHIR opening, from the WHIR schedule. -/
+* `adviceOpening`: the draws of the advice WHIR opening, from the WHIR schedule.
+
+## What replaces each input
+
+No module on this head computes any of these from the shape. So this record stays. Each field
+is to be replaced by a function of the shape, as follows.
+
+* `arithmetic`: a map from the joint plan `s.plan` to the front's inputs. It needs the plan in
+  the M version's form, the sampler run of the joint plan, and the auxiliary opening's draws
+  from the WHIR schedule. Rust builds them in
+  `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`).
+* `short`, `sponge`: each partition from the header's Keccak capacity. The local exponent comes
+  from the capacity, `crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`).
+  The mirrors, the early members and the port family come from the Keccak link's record phase
+  and the port placement.
+* `keccakClaims`: the claim count of the Keccak family group in the cycle reduction.
+* `bigint`: the classes are `Integer.occupiedBigint` of the header's counts, mapped to their
+  ledger shapes. `Integer.LedgerFollowsCatalogue` (`Piop/Integer/Defs/Catalogue.lean`) states that
+  order. The endpoints, the pushed weights, the increment and the family claims come from
+  Xbigint's record phase.
+* `adviceOpening`: the WHIR schedule of the advice commitment at the shape's advice size. -/
 structure LedgerInputs where
   /-- The plan, sampler run and auxiliary opening of the BitZ front under Xbigint. -/
   arithmetic : FrontShape
