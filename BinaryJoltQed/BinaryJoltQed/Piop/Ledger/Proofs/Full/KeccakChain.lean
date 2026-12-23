@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Routing
 import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
 import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
+import BinaryJoltQed.Piop.Ledger.Defs.Full.KeccakStream
 
 /-!
 # The Keccak chain's error as the ledger's sum
@@ -27,7 +28,8 @@ error along every execution by the ledger's error of its tick schedule.
 * `keccakPaired_pathError_le_tickSchedule`: the chain's error against the ledger's ticks.
 * `eventsError_tickPartner`, `eventsError_loneLayer`, `exponentLayer_pathError_le`.
 * `BitzChainCosts`, `bitzChainCosts_bitzStream`.
-* `fullKeccakStream`, `keccakChain_pathError_le_tickSchedule`.
+* `keccakChain_pathError_le_tickSchedule`, for `fullKeccakStream` of
+  `Piop/Ledger/Defs/Full/KeccakStream.lean`.
 
 The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`.
 -/
@@ -347,15 +349,6 @@ theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     (fun bitz => (eventsError_loneLayer schedule bitz).ge)
     (fun bitz => le_of_eq (by simp [eventsError_tickPartner]))
     path
-
-/-- **The full configuration's Keccak stream**: the Keccak GKR layers at shape `gkrShape keccak`,
-with Rust's parameters `ghashParams`. The full configuration runs this stream in its chain.
-Each layer draws its product point uniformly outside the subfield (`uniformProductPoint`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
-def fullKeccakStream (keccak : KeccakShape) :
-    LayerStream (keccakTables (gkrShape keccak) F128)
-      (BinaryJoltQed.Piop.Keccak.LayerState (gkrShape keccak) F128) :=
-  keccakStream ghashParams packing_correct
 
 /-- **The full configuration's chain error is at most the ledger's tick schedule.** The chain
 runs the BitZ stream `Integer.bitzStream` beside `fullKeccakStream keccak`. Along every

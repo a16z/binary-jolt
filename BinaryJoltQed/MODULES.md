@@ -696,8 +696,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean) | The languages between the body's pieces | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean) | The body's languages, one part per owner | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean) | The scheduled port batch satisfies its laws | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean) | A schedule whose `memory.bytecode` stage is the port batch | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PositionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PositionRows.lean) | The rows reserved at a position, add-on by add-on | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean) | The ledger error of two protocols in sequence | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
@@ -1472,6 +1474,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ledger/Defs/Full/Arithmetic.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Arithmetic.lean) | The BitZ front under Xbigint | hand-written |
 | [`Piop/Ledger/Defs/Full/BinaryRecords.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/BinaryRecords.lean) | The binary record counts of the full ledger | hand-written |
 | [`Piop/Ledger/Defs/Full/Events.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Events.lean) | Events of the full epoch-1 transcript | hand-written |
+| [`Piop/Ledger/Defs/Full/KeccakStream.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/KeccakStream.lean) | The full configuration's Keccak stream | hand-written |
 | [`Piop/Ledger/Defs/Full/Schedule.lean`](BinaryJoltQed/Piop/Ledger/Defs/Full/Schedule.lean) | The full epoch-1 replay schedule | hand-written |
 | [`Piop/Ledger/Defs/Ports.lean`](BinaryJoltQed/Piop/Ledger/Defs/Ports.lean) | The lane degree of the hosted port members | hand-written |
 | [`Piop/Ledger/Defs/Protocol.lean`](BinaryJoltQed/Piop/Ledger/Defs/Protocol.lean) | Record preparation with a single verifier challenge | hand-written |
