@@ -60,7 +60,7 @@
     "package": "binary-jolt-prover",
     "targets": ["--test", "proof_golden"],
     "features": "test-utils",
-    "filter": "test(=input_loop_whir_public) | test(/^keccak_family::/)"
+    "filter": "test(=input_loop_whir_public) | test(/^keccak_family::/) | test(=compatibility::registered_bytes)"
   },
   {
     "suite": "tamper",

@@ -13,9 +13,9 @@
 //! were absorbed when they were registered, and after their last round the
 //! recorder sends the native running claim `c_native`.
 
-use crate::recorder::StreamRecorder;
+use crate::recorder::{runs, ClaimBinding, StreamRecorder};
 use binary_jolt_kernels::link::{PendingFolds, SharedFolds};
-use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
+use binary_jolt_transcript::{event::Sends, sumcheck::BINARY_ROUND_ENCODING};
 use binary_jolt_verifier::stages::hosted::{boolean_rounds, HostSchedule, PrefixExit};
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
@@ -26,6 +26,7 @@ use jolt_sumcheck::{
 use jolt_transcript::{FieldTranscript, ProverTranscript, Transcript};
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 pub(crate) mod gf;
@@ -207,17 +208,39 @@ impl Hosted {
     }
 }
 
-enum HostedMessage {
-    Input(usize, F128),
-    Exit(F128),
+/// Hosted fields on their way to the transcript; the callback returns the
+/// fields to bind.
+enum HostedSend<'a> {
+    /// Inputs from this batch index that one step sends.
+    Inputs(usize, &'a [F128]),
+    Exit(&'a [F128]),
 }
 
-impl<'a> HostedRecorder<StreamRecorder<'a>> {
-    pub fn stream(recorder: StreamRecorder<'a>, members: Vec<Box<dyn HostedProver>>) -> Self {
+/// A hosted event that sends nothing.
+enum HostedNote {
+    /// Inputs the host binds without sending: first index and width.
+    Absorb(usize, usize),
+    /// Inputs that reuse earlier claims: first index and width.
+    Alias(usize, usize),
+    /// Canonical output positions of the native openings bound elsewhere.
+    OutputAliases(Vec<usize>),
+}
+
+impl<'a, E: Sends<F128>> HostedRecorder<StreamRecorder<'a, E>> {
+    /// Records into the caller's wire and, through the recorder calls, the
+    /// caller's transcript. A failed recording leaves both partly written, so
+    /// the caller must discard both.
+    pub fn stream(recorder: StreamRecorder<'a, E>, members: Vec<Box<dyn HostedProver>>) -> Self {
         let mut hosted = Self::new(recorder, members);
-        hosted.on_message = |recorder, message| match message {
-            HostedMessage::Input(index, value) => recorder.send_input(index, value),
-            HostedMessage::Exit(value) => recorder.send_exit(value),
+        hosted.input_binding = StreamRecorder::hosted_binding;
+        hosted.on_send = |recorder, message| match message {
+            HostedSend::Inputs(index, fields) => recorder.send_inputs_at(index, fields),
+            HostedSend::Exit(fields) => recorder.send_exit(fields),
+        };
+        hosted.on_note = |recorder, note| match note {
+            HostedNote::Absorb(index, width) => recorder.absorb_inputs_at(index, width),
+            HostedNote::Alias(index, width) => recorder.alias_inputs_at(index, width),
+            HostedNote::OutputAliases(positions) => recorder.alias_outputs(positions),
         };
         hosted
     }
@@ -228,7 +251,10 @@ impl<'a> HostedRecorder<StreamRecorder<'a>> {
 /// [`Self::finish_hosted`] in place of `finish`.
 pub struct HostedRecorder<R> {
     inner: R,
-    on_message: fn(&mut R, HostedMessage),
+    on_send: for<'m> fn(&mut R, HostedSend<'m>) -> Cow<'m, [F128]>,
+    on_note: fn(&mut R, HostedNote),
+    /// How the inner recorder binds a hosted input the host binds.
+    input_binding: fn(&R, usize) -> ClaimBinding,
     hosted: Vec<Hosted>,
     /// The [`SerialGroups`] of `hosted`, fixed for the batch.
     serial: Option<SerialGroups>,
@@ -267,7 +293,11 @@ impl<R> HostedRecorder<R> {
             .collect();
         Self {
             inner,
-            on_message: |_, _| {},
+            on_send: |_, message| match message {
+                HostedSend::Inputs(_, fields) | HostedSend::Exit(fields) => Cow::Borrowed(fields),
+            },
+            on_note: |_, _| {},
+            input_binding: |_, _| ClaimBinding::Absorb,
             serial: SerialGroups::of(&hosted),
             prepared: (0..hosted.len()).map(|_| Ok(None)).collect(),
             messages: Vec::with_capacity(hosted.len()),
@@ -362,6 +392,12 @@ impl<R: SumcheckRecorder<F128>> HostedRecorder<R> {
             self.head_scale *= F128::one() - challenge;
         }
         Ok(())
+    }
+
+    /// Places skips for the native openings at `positions` of the canonical
+    /// output order, which the output claims omit.
+    pub(crate) fn alias_outputs(&mut self, positions: Vec<usize>) {
+        (self.on_note)(&mut self.inner, HostedNote::OutputAliases(positions));
     }
 
     /// Absorbs the hosted output claims after the native ones.
@@ -525,16 +561,45 @@ impl<R: SumcheckRecorder<F128>> SumcheckRecorder<F128> for HostedRecorder<R> {
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
         self.inner.absorb_input_claims(claims, transcript);
-        // Prefix members use the previously bound source endpoints.
-        if !self.prefix {
-            for (i, hosted) in self.hosted.iter().enumerate() {
-                if hosted.member.absorbs_input() {
-                    let claim = hosted.member.input_claim();
-                    (self.on_message)(
-                        &mut self.inner,
-                        HostedMessage::Input(claims.len() + i, claim),
-                    );
-                    transcript.append(&claim);
+        if self.hosted.is_empty() {
+            return;
+        }
+        // Prefix members use the previously bound source endpoints. Adjacent
+        // inputs with one binding are one step.
+        let first = claims.len();
+        let bindings: Vec<_> = (self.hosted.iter().enumerate())
+            .map(|(i, hosted)| {
+                if self.prefix || !hosted.member.absorbs_input() {
+                    ClaimBinding::Skip
+                } else {
+                    (self.input_binding)(&self.inner, first + i)
+                }
+            })
+            .collect();
+        let values: Vec<_> = (self.hosted.iter().zip(&bindings))
+            .map(|(hosted, &binding)| match binding {
+                ClaimBinding::Skip => F128::zero(),
+                ClaimBinding::Absorb | ClaimBinding::Send => hosted.member.input_claim(),
+            })
+            .collect();
+        for (binding, range) in runs(bindings.len(), |i| bindings[i]) {
+            let (index, width) = (first + range.start, range.len());
+            let fields = values.get(range).unwrap_or_default();
+            match binding {
+                ClaimBinding::Send => {
+                    let message = HostedSend::Inputs(index, fields);
+                    for field in (self.on_send)(&mut self.inner, message).iter() {
+                        transcript.append(field);
+                    }
+                }
+                ClaimBinding::Absorb => {
+                    (self.on_note)(&mut self.inner, HostedNote::Absorb(index, width));
+                    for field in fields {
+                        transcript.append(field);
+                    }
+                }
+                ClaimBinding::Skip => {
+                    (self.on_note)(&mut self.inner, HostedNote::Alias(index, width));
                 }
             }
         }
@@ -573,22 +638,26 @@ impl<R: SumcheckRecorder<F128>> SumcheckRecorder<F128> for HostedRecorder<R> {
         }
         let challenge = self.record(native.coefficients(), encoding, transcript)?;
         if self.exit == Some(self.round) {
-            // `c_native`, absorbed before the next round.
+            // `c_native` and the weighted shares, one vector absorbed before
+            // the next round. A failed share leaves no exit on the wire.
             let exit_claim = native.evaluate(challenge);
-            (self.on_message)(&mut self.inner, HostedMessage::Exit(exit_claim));
-            transcript.append(&exit_claim);
             self.exit_claim = Some(exit_claim);
             #[cfg(not(target_os = "zkvm"))]
-            {
+            let fields = {
                 let shares = (self.hosted.iter())
                     .map(|hosted| hosted.member.exit_share(&hosted.point))
                     .collect::<Result<Vec<_>, _>>()?;
                 let weights = (self.hosted.iter()).map(|hosted| hosted.coefficient * hosted.scale);
                 self.exit_fields = exit_fields(weights.zip(&shares));
-                for field in &self.exit_fields {
-                    (self.on_message)(&mut self.inner, HostedMessage::Exit(*field));
-                    transcript.append(field);
-                }
+                let mut fields = Vec::with_capacity(1 + self.exit_fields.len());
+                fields.push(exit_claim);
+                fields.extend_from_slice(&self.exit_fields);
+                fields
+            };
+            #[cfg(target_os = "zkvm")]
+            let fields = [exit_claim];
+            for field in (self.on_send)(&mut self.inner, HostedSend::Exit(&fields)).iter() {
+                transcript.append(field);
             }
         }
         Ok(challenge)

@@ -49,13 +49,13 @@ use setup::OuterSetup;
     reason = "the committed proof's inputs and the registered outer setup"
 )]
 fn prove_from_outer<
-    S: BitsCommitmentProver,
+    S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    B: ProvingBackend,
+    B: DriverBackend<S>,
 >(
     preprocessing: &ProverPreprocessing<S>,
-    checked: &CheckedInputs<'_, S>,
+    checked: &CheckedInputs<'_, S::Scheme>,
     kernels: &mut KernelContext<
         '_,
         F128,
@@ -64,7 +64,7 @@ fn prove_from_outer<
         BinaryProofState<D>,
     >,
     mut transcript: T,
-    state: B::Oracle<S>,
+    state: B::Oracle,
     geometry: BitsGeometry,
     (mut wire, initial_ram, final_ram): (Wire, InitialRam<'_>, &[u64]),
     observe: &mut impl FnMut(&'static str),
@@ -82,8 +82,9 @@ fn prove_from_outer<
     }: OuterSetup<'_>,
     witness: BinaryWitnessView<'_>,
     advice: impl ProverAdvice,
-    proving: &B,
+    dispatch: B,
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
+    let proving = dispatch.backend();
     let family_tables = family.as_ref().map(FamilyInput::tables);
     let coverage_slot = execution.coverage();
     let integer_slot = coverage_slot.and_then(|slot| slot.integer.as_ref());
@@ -418,7 +419,7 @@ fn prove_from_outer<
         step!("memory.read");
         observe("memory.read");
         tracing::info_span!("rv64i.memory.read").in_scope(|| {
-            let stage = proving.memory_read_stream(
+            let stage = dispatch.read(
                 checked,
                 kernels,
                 (&mut transcript, &mut vectors, &mut wire),
@@ -487,7 +488,7 @@ fn prove_from_outer<
         step!("memory.value");
         observe("memory.value");
         let result = tracing::info_span!("rv64i.memory.value").in_scope(|| {
-            let stage = proving.memory_value_stream(
+            let stage = dispatch.value(
                 checked,
                 kernels,
                 (&mut transcript, &mut wire),
@@ -945,11 +946,11 @@ fn prove_from_outer<
     };
     kernels.session().proof_scope().open_all(|| {
         tracing::info_span!("rv64i.open").in_scope(|| {
-            proving
-                .open_trace_stream(
+            dispatch
+                .open(
                     &preprocessing.scheme,
                     state,
-                    opening,
+                    opening.into(),
                     &mut transcript,
                     &mut wire,
                 )

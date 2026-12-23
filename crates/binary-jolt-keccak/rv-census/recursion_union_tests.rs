@@ -224,7 +224,7 @@ fn canonical_upper_rejects_a_foreign_key() {
     assert_eq!(child_admission(NodeKind::Upper, &foreign), Err(ADMISSION));
 }
 
-// keep: (a) the child loader admits a Group under the scoped Group row
+// keep: (a) the child loader admits a Group under the advice fixture row
 #[test]
 fn counted_group_admits_its_own_row() {
     let row = rows::advice_fixture(CONFIGURATION).unwrap();

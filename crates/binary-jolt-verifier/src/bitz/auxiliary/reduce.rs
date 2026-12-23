@@ -21,15 +21,16 @@ use crate::{
         leaves::AuxiliaryEndpoint,
         plan::{AuxLayout, AuxTable},
     },
+    domain::StageDomain,
     points::{eq, fold_high, PointsError},
     stages::{
         hosted::HostedMember,
-        reduce::cycles::columns::{bits_at, ColumnsClaim, PARTIALS},
+        reduce::cycles::columns::{bits_at_in, ColumnsClaim, PARTIALS},
     },
 };
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 /// Both the claim weight and the payload are multilinear in each coordinate.
@@ -114,8 +115,8 @@ fn term_weight_with_scratch(
     Ok(rows * eq(&term.columns, column_point)? * position)
 }
 
-pub struct AuxDraw<'a> {
-    claims: &'a [AuxiliaryEndpoint],
+pub struct AuxDraw<'a, V = F128> {
+    claims: &'a [AuxiliaryEndpoint<V>],
     degrees: Vec<usize>,
     tables: Vec<Vec<AuxTable>>,
     gammas: Vec<F128>,
@@ -137,10 +138,10 @@ impl<'a> AuxMember<'a> {
     }
 }
 
-impl<'a> AuxDraw<'a> {
+impl<'a, V: Clone> AuxDraw<'a, V> {
     pub fn new<T: FieldTranscript<F128>>(
         source: &AuxSource,
-        claims: &'a [AuxiliaryEndpoint],
+        claims: &'a [AuxiliaryEndpoint<V>],
         transcript: &mut T,
     ) -> Result<Self, AuxError> {
         let variables = source.variables();
@@ -163,14 +164,12 @@ impl<'a> AuxDraw<'a> {
         })
     }
 
-    pub fn bind(self, partials: &'a [F128; PARTIALS]) -> AuxMember<'a> {
-        AuxMember {
-            draw: self,
-            partials,
-        }
-    }
-
-    fn terminal(&self, point: &[F128], partials: &[F128; PARTIALS]) -> Result<F128, AuxError> {
+    pub(crate) fn terminal_in(
+        &self,
+        domain: &impl StageDomain<Value = V>,
+        point: &[F128],
+        partials: &[V; PARTIALS],
+    ) -> Result<V, AuxError> {
         let mut weight = F128::zero();
         let mut scratch = Vec::new();
         for ((&gamma, claim), tables) in self.gammas.iter().zip(self.claims).zip(&self.tables) {
@@ -178,19 +177,37 @@ impl<'a> AuxDraw<'a> {
                 weight += gamma * term_weight_with_scratch(table, term, point, &mut scratch)?;
             }
         }
-        let bits = bits_at(point, partials).map_err(|_| AuxError::Term)?;
-        Ok(weight * bits)
+        let bits = bits_at_in(domain, point, partials).map_err(|_| AuxError::Term)?;
+        Ok(domain.scale(&bits, weight))
     }
     pub fn degrees(&self) -> &[usize] {
         &self.degrees
     }
 
-    pub fn input_claim(&self) -> F128 {
+    pub(crate) fn input_in(&self, domain: &impl StageDomain<Value = V>) -> V {
         self.gammas
             .iter()
             .zip(self.claims)
-            .map(|(&gamma, claim)| gamma * claim.value)
-            .sum()
+            .fold(domain.constant(F128::zero()), |sum, (&gamma, claim)| {
+                domain.add(&sum, &domain.scale(&claim.value, gamma))
+            })
+    }
+}
+
+impl<'a> AuxDraw<'a> {
+    pub fn bind(self, partials: &'a [F128; PARTIALS]) -> AuxMember<'a> {
+        AuxMember {
+            draw: self,
+            partials,
+        }
+    }
+
+    pub fn input_claim(&self) -> F128 {
+        self.input_in(&ClearDomain)
+    }
+
+    fn terminal(&self, point: &[F128], partials: &[F128; PARTIALS]) -> Result<F128, AuxError> {
+        self.terminal_in(&ClearDomain, point, partials)
     }
 }
 

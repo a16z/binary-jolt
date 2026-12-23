@@ -1,4 +1,4 @@
-use super::{Encoder, FusedPart, FusedShape, FusedSpan, FUSED_PIECES_PER_THREAD};
+use super::{Encoder, EncoderGeometry, FusedPart, FusedShape, FusedSpan, FUSED_PIECES_PER_THREAD};
 use crate::merkle::{MerkleBuilder, MerkleTree};
 use crate::open::test_support::{eq_e, on_threads, packed, packed_rows, Words};
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -514,6 +514,24 @@ fn encoding_linearity_and_lane_fold_commutation() {
     );
 }
 
+// keep: (c) Both transposes return exactly the shifted basis weights, excluding padding.
+#[test]
+fn shifted_transpose_omits_transform_padding() {
+    let offset = F128::from_raw(1 << 20);
+    let geometry = EncoderGeometry::new(4, 3, 1, offset, 16).unwrap();
+    let table = DomainTable::new(3, 4).unwrap();
+    let encoder = Encoder::for_geometry(&table, geometry, HashSuite::default()).unwrap();
+    let mut data = vec![F128::zero(); 16];
+    data[11] = F128::one();
+    let coordinates = subspace_values(3, &[(1usize << 20) + 11]);
+    let expected: Vec<_> = (0..7).map(|i| basis_value(&coordinates[0], i)).collect();
+    assert_eq!(
+        encoder.transpose_sparse(data.clone(), &[11]).unwrap(),
+        expected
+    );
+    assert_eq!(encoder.transpose(&mut data).unwrap(), expected);
+}
+
 // keep: (c) transpose satisfies the inner-product identity
 #[test]
 fn transpose_inner_product_identity_dense_and_sparse() {
@@ -616,8 +634,21 @@ fn bad_transform_dimensions_are_typed_errors() {
     }
     assert!(matches!(
         Encoder::new(&table, 2, 3, 1usize << (usize::BITS - 1)),
-        Err(WhirError::LengthOverflow { .. })
+        Err(WhirError::LengthOverflow {
+            part: WhirPart::FinalValues
+        })
     ));
+    #[cfg(target_pointer_width = "64")]
+    {
+        let domain = DomainTable::<F128>::new(0, 32).unwrap();
+        assert_eq!(
+            Encoder::new(&domain, 0, 32, 1 << 28).unwrap().code_len(),
+            1 << 60
+        );
+    }
+    let extended = EncoderGeometry::new(2, 1, 2, F128::zero(), 8).unwrap();
+    let encoder = Encoder::for_geometry(&table, extended, HashSuite::default()).unwrap();
+    assert!(encoder.encode_rows(&[[0; 4]; 2]).is_err());
     let shape = |part, expected, actual| WhirError::Shape {
         part,
         expected,

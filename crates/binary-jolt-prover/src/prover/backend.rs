@@ -13,7 +13,10 @@ pub use crate::bitz::front::{
     IntegerRun, IntegerSlot,
 };
 use crate::bitz::piop::BigintRows;
-use crate::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use crate::commitment::{
+    driver::BitsCommitmentDriver, unsupported, BitsCommitmentProver, CommitExecution,
+    PcsDispatchError,
+};
 use crate::continuation::ContinuationSnapshots;
 use crate::error::BinaryJoltProverError;
 use crate::family::{FamilyWitness, ResidentBigintSource};
@@ -44,6 +47,7 @@ use crate::state::{BinaryProofState, ProofScope};
 pub use crate::state::{Host, HostMembers, MemberGroup, PublishHosted, RestoreHosted, TakeHosted};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::linear::{LinearEquations, Unsupported};
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_kernels::memory::RamPortEvents;
@@ -105,6 +109,7 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::io::{Error as IoError, ErrorKind};
 use std::sync::Arc;
 
+pub(crate) mod driver;
 mod inputs;
 pub use inputs::*;
 
@@ -639,16 +644,9 @@ pub trait ProvingBackend {
         execution: CommitExecution,
     ) -> Result<(S::Commitment, Self::Oracle<S>), PcsDispatchError> {
         let bits = rows.host();
-        S::commit_dispatched(
-            commit.setup,
-            commit.suite,
-            commit.parameters,
-            commit.geometry,
-            commit.trace_opening,
-            bits,
-            transcript,
-            execution,
-        )
+        match execution {
+            CommitExecution::Cpu => S::commit_trace(commit, bits, transcript),
+        }
         .map(|(commitment, state)| (commitment, Self::from_host_state::<S>(state)))
     }
 
@@ -674,24 +672,25 @@ pub trait ProvingBackend {
         wire: &mut Output,
     ) -> Result<(), PcsDispatchError> {
         let state = Self::host_state::<S>(oracle).map_err(|_| PcsDispatchError::DeviceOracle)?;
-        match request {
-            TraceOpeningRequest::Public(trace) => {
-                S::open_dispatched_stream(setup, state, trace, transcript, wire)
-            }
-            TraceOpeningRequest::Committed {
-                trace,
-                static_state,
-                statics,
-            } => S::open_committed_dispatched_stream(
-                setup,
-                state,
-                static_state,
-                trace,
-                statics,
-                transcript,
-                wire,
-            ),
+        S::open_trace(setup, state, request, transcript, wire)
+    }
+
+    /// [`Self::open_trace_stream`] proving the request's equations as well.
+    /// The empty list takes that path. Otherwise the default opens a CPU
+    /// oracle and rejects a device-resident one as unsupported.
+    fn open_linear_trace_stream<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: Self::Oracle<S>,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
+        if request.equations.is_empty() {
+            return self.open_trace_stream(setup, oracle, request.request, transcript, wire);
         }
+        let state = Self::host_state::<S>(oracle).map_err(|_| unsupported(Unsupported::Device))?;
+        S::open_linear_trace(setup, state, request, transcript, wire)
     }
 
     /// Proves batch `spartan.outer`: draws `tau` through `vectors`, then runs

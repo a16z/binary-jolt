@@ -25,8 +25,8 @@ use crate::proof::stream::Stream;
 use crate::transcript::{absorb, Digest256};
 use crate::{
     commitment::{
-        BitsCommitmentScheme, BitsGeometry, BitsOpening, CommittedInput, Face, OpeningInput,
-        OpeningRequest, StaticGeometry, StaticOpening,
+        BitsCommitmentScheme, BitsGeometry, BitsOpening, CommittedInput, Face,
+        LinearOpeningRequest, OpeningInput, OpeningRequest, StaticGeometry, StaticOpening,
     },
     grinding::check as check_pow,
     points::PointsError,
@@ -382,6 +382,30 @@ impl BitsCommitmentScheme for WhirBits {
                 .is_some()
         };
         Some(valid.then_some(()).ok_or(ProofDecodeError::Scheme))
+    }
+
+    fn verify_linear_trace_stream<T: FieldTranscript<F128>>(
+        setup: &(),
+        state: WhirVerifierState,
+        static_state: Option<&WhirStaticState>,
+        linear: &LinearOpeningRequest<'_>,
+        stream: &mut Stream<'_>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        state.clear_equations(linear)?;
+        Self::verify_trace_stream(setup, state, static_state, linear.request, stream, session)
+    }
+
+    fn verify_linear_trace_opening_in<T: FieldTranscript<F128>>(
+        setup: &(),
+        state: WhirVerifierState,
+        static_state: Option<&WhirStaticState>,
+        linear: &LinearOpeningRequest<'_>,
+        proof: OpeningInput<'_, Self>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        state.clear_equations(linear)?;
+        Self::verify_trace_opening_in(setup, state, static_state, linear.request, proof, session)
     }
 
     fn verify_opening<T: FieldTranscript<F128>>(
@@ -894,6 +918,7 @@ fn fold_multilinear(
 }
 
 mod body;
+mod equations;
 mod join;
 mod snapshot;
 

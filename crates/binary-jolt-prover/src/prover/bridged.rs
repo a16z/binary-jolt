@@ -50,13 +50,13 @@ pub fn prove_with_integer_transcript<S: BitsCommitmentProver, T: PreparedTranscr
     clippy::too_many_arguments,
     reason = "the CPU kernel registry and the proving backend are separate inputs"
 )]
-pub(crate) fn prove_integer_admitted<S: BitsCommitmentProver, T: PreparedTranscript>(
+pub(crate) fn prove_integer_admitted<S: BitsCommitmentDriver, T: PreparedTranscript>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
     admission: Option<&WitnessAdmission>,
     backend: &BinaryJoltBackend<F128>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
@@ -92,17 +92,17 @@ pub(crate) fn prove_integer_admitted<S: BitsCommitmentProver, T: PreparedTranscr
     reason = "checked execution inputs and the caller's phase observer"
 )]
 pub(in crate::prover) fn prove_integer_checked<
-    S: BitsCommitmentProver,
+    S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
 >(
     preprocessing: &ProverPreprocessing<S>,
-    checked: CheckedInputs<'_, S>,
+    checked: CheckedInputs<'_, S::Scheme>,
     witness: &BinaryJoltWitness,
     trace: TraceRef<'_, D>,
     family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
@@ -126,17 +126,17 @@ pub(in crate::prover) fn prove_integer_checked<
     reason = "checked CPU execution data and its observer"
 )]
 pub(in crate::prover) fn prove_integer_checked_in<
-    S: BitsCommitmentProver,
+    S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
 >(
     preprocessing: &ProverPreprocessing<S>,
-    checked: CheckedInputs<'_, S>,
+    checked: CheckedInputs<'_, S::Scheme>,
     witness: &BinaryJoltWitness,
     trace: TraceRef<'_, D>,
     family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     mut execution: ProofExecution,
     advice: impl ProverAdvice,
@@ -164,7 +164,7 @@ pub(in crate::prover) fn prove_integer_checked_in<
     })
 }
 
-fn install_integer_slot<S: BitsCommitmentProver>(
+fn install_integer_slot<S: BitsCommitmentScheme>(
     execution: &mut ProofExecution,
     checked: &CheckedInputs<'_, S>,
     witness: &BinaryJoltWitness,

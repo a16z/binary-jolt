@@ -99,7 +99,8 @@ the capacities alone.
 Every record costs one cycle, so the capacities sum to at most \\(T\\). Placement splits a capacity
 into aligned power-of-two spans, so no table pads to a power of two. This rules out records indexed
 by cycle, which would cost \\(T\\) rows per table, and one shared pool, where every slot costs the
-widest class. Capacities are public because Binary Jolt is not zero knowledge.
+widest class. Capacities are public. The proposed [zero-knowledge mode](future/zero-knowledge.md)
+keeps capacities public and hides live counts.
 
 **One format per build.** A verifier build reads exactly one proof format, and within a format a
 code change must keep every proof and key byte. The verifier then has one decoding path per object,
@@ -112,6 +113,15 @@ offline soundness certificate, as a function of the descriptor's fields. It refu
 unsupported descriptor before reading any statement, keeps the planner's search out of the
 verifier, and states in the descriptor's own terms what was certified. This rules out checking
 each declaration at statement time and lists of approved digests.
+
+**One size law for every row.** Every shipped registration row except the recursion node's admits
+traces of up to \\(2^{28}\\) cycles and RAM of up to \\(2^{31}\\) words, and each record class holds
+at most one record per cycle. For a fixed configuration and hash suite, the non-node rows differ
+only in program mode and continuation scope, so a new workload within these bounds needs no new row
+and no new certificate cell. A \\(2^{31}\\) trace bound, which the format
+allows, would leave the record segments of a full trace one doubling below the committed-row
+ceiling, where \\(2^{28}\\) leaves four. This rules out rows per program that lift limits one
+workload at a time. See [Configurations and proof profiles](guide/configurations.md).
 
 **Grinding to \\(2^{-128}\\) per query.** Before each challenge of error \\(\varepsilon_j\\), the
 prover grinds \\(g_j\\) bits so that \\(2^{-g_j}\varepsilon_j \le 2^{-128}\\). One rule prices every
