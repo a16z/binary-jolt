@@ -828,7 +828,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/BlockChain.lean) | A chain of soundness blocks certifies all its claims | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean) | The reserved certificates of epoch 1 form a block chain | hand-written |
-| [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records after `router.cycles` and at `reduce.cycles`, with the add-on values | hand-written |
+| [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records with the add-on values, and the record at each position | hand-written |
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessProof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessProof.lean) | The proofs of the carry-less product, as far as they exist | hand-written |
@@ -845,6 +845,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Readers.lean) | The carry-less product's readers of the host values | hand-written |
+| [`Piop/Composition/Full/Spine/StageInputs.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/StageInputs.lean) | The add-on stage inputs that the host records add | hand-written |
 | [`Piop/Composition/Full/Spine/TraceWidth.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/TraceWidth.lean) | The full shape's trace width against a committed table's column counts | hand-written |
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |
 | [`Piop/Composition/Proofs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Proofs/Auxiliary.lean) | Opening a partial of the original payload | hand-written |

@@ -22,15 +22,15 @@ add-on.
 * `beforeOuter`: the output of the exponent and Keccak ticks, when Xkeccak or Xbigint is on, and
   the Keccak RAM endpoints with their coefficients, when Xkeccak is on.
 
-A product's component is `none` when the shape has no capacity for its family.
+A product's component is `none` when the shape has no capacity for its family. `AddonDraws`
+extends four of these records with the values that the add-on stages read, and defines
+`HostDraws`, the record at each position.
 
 ## Main definitions
 
 * `productLogRecords`: the record exponent of a product family.
 * `FrontDraws`, `OuterDraws`, `SlotsDraws`, `CycleDraws`, `BytecodeDraws`, `ReduceDraws`: the
   records.
-* `HostDraws`: the record at each position.
-* `hostBigintLanes`: the Xbigint lane claims that `memory.bytecode` reads.
 -/
 
 noncomputable section
@@ -136,28 +136,5 @@ structure ReduceDraws (s : Shape) : Type where
   cyclePoint : Fin s.core.logT → F128
   /-- Xbigint's record endpoints, one per record reduction. -/
   bigintEndpoints : Gate (Addon.xbigint.enabled s.configuration) (List BigintBytecodeEndpoint)
-
-/-- **The values that the full host exposes at each position.** Before `spartan.outer` it
-exposes the output of the exponent and Keccak ticks and Xkeccak's RAM coefficients, each where
-its add-ons are on.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-def HostDraws (s : Shape) : HostPosition → Type
-  | .beforeOuter => FrontDraws s
-  | .outer => OuterDraws s
-  | .beforeSlots => SlotsDraws s
-  | .afterCycles => CycleDraws s
-  | .bytecode => BytecodeDraws s
-  | .reduce => ReduceDraws s
-
-/-- **The Xbigint lane claims that `memory.bytecode` reads**, from the cycle values after
-`router.cycles`. They are `none` where Xbigint is off or has no records, as in Rust.
-
-How to read the Lean: `Gate.get` opens the gate where Xbigint is on.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:93` (`lane_claims`) -/
-def hostBigintLanes (s : Shape) (d : HostDraws s .afterCycles) : Option BigintLaneClaims :=
-  let c : CycleDraws s := d
-  if h : Addon.xbigint.enabled s.configuration = true then
-    (Gate.get _ h c.bigint).map bigintLaneClaims
-  else none
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

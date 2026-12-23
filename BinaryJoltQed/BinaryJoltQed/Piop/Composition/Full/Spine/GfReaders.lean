@@ -56,7 +56,7 @@ Why $r_5$: the high increment is a claim at $(r_{\mathrm{bit}}, r_5)$.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, `reg.prepare`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
 def gfJoined (s : Shape) (d : HostDraws s .bytecode) : JoinedReport s.core.logT 9 :=
-  let b : BytecodeDraws s := d
+  let b : BytecodeDraws s := (show AddonBytecodeDraws s from d).toBytecodeDraws
   { bitPoint := b.bitPoint
     cyclePoint := b.cyclePoint
     writePoint := b.writePoint
@@ -112,7 +112,7 @@ theorem gfJoinedAt_rfl (s : Shape) (d : HostDraws s .bytecode) :
 /-- **The high increment of a present record input.** When the shape has Xgf128 records, the
 high increment is the one the record input carries. -/
 theorem gfHighIncrement_of_some (s : Shape) (d : HostDraws s .bytecode) (input : RecordInput 9)
-    (h : (show BytecodeDraws s from d).gf = some input) :
+    (h : (show AddonBytecodeDraws s from d).gf = some input) :
     gfHighIncrement s d = input.highIncrement := by
   simp only [gfHighIncrement, gfJoined]
   rw [h]

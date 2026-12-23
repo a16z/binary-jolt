@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
+import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 
 /-!
 # The carry-less product's readers of the host values
@@ -69,7 +69,7 @@ points $r_{\mathrm{bit}}$, $r_3$, $r_5$ and the product's record input. The inpu
 the shape has no carry-less records.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:87` (`from_upstream`) -/
 def carrylessJoined (s : Shape) (d : HostDraws s .bytecode) : JoinedReport s.core.logT 5 :=
-  let b : BytecodeDraws s := d
+  let b : BytecodeDraws s := (show AddonBytecodeDraws s from d).toBytecodeDraws
   { bitPoint := b.bitPoint
     cyclePoint := b.cyclePoint
     writePoint := b.writePoint

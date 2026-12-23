@@ -819,6 +819,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
+import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
 import BinaryJoltQed.Piop.Composition.Full.Spine.TraceWidth
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
 import BinaryJoltQed.Piop.Composition.Proofs.Auxiliary
