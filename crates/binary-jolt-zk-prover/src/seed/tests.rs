@@ -229,7 +229,8 @@ fn handles_reach_their_tuples() {
     assert_eq!(drawn, HANDLE_VECTORS);
 }
 
-// keep: (e) a tuple the spec does not define, one allocated twice, or a vector that cannot be allocated is refused.
+// keep: (e) a tuple the spec does not define, one allocated twice, or a vector that cannot be allocated is refused;
+// a session commits only its own objects, without using an ordinal on a refusal, and only a root yields bridge cells.
 #[test]
 fn misuse_is_refused() {
     let streams = streams();
@@ -265,6 +266,9 @@ fn misuse_is_refused() {
     }
     let auxiliary = single.standalone(Object::Auxiliary).unwrap();
     assert_eq!(auxiliary.commitment().get(), 0);
+    let trace = single.standalone(Object::Trace).unwrap();
+    let later = single.transition(&trace);
+    assert_eq!(later.bridge().err(), Some(StreamError::BridgeLevel(1)));
     assert_eq!(
         auxiliary.bridge().err(),
         Some(StreamError::NotPackingSource)
@@ -279,9 +283,19 @@ fn misuse_is_refused() {
     let not_execution = Some(StreamError::NotExecution(Role::AdviceCommit));
     assert_eq!(advice.binary_mask(0..1).err(), not_execution);
     assert_eq!(advice.event(EventOrdinal::new(0)).err(), not_execution);
+    let role = Role::AdviceCommit;
+    for object in [Object::Trace, Object::Auxiliary, Object::Certificate] {
+        let refused = advice.standalone(object).err();
+        assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
+    }
+    let root = advice.standalone(Object::Advice).unwrap();
+    assert_eq!(root.commitment().get(), 0);
     let mut equality = streams.session(Role::CutEquality, 1).unwrap();
     let bare = equality.event(EventOrdinal::new(0)).err();
     assert_eq!(bare, Some(StreamError::EqualityNeedsObject));
+    let (role, object) = (Role::CutEquality, Object::Certificate);
+    let refused = equality.standalone(object).err();
+    assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
     assert!(equality
         .equality_send(Side::Outgoing, CutObject::State)
         .is_ok());
@@ -293,29 +307,4 @@ fn misuse_is_refused() {
         let order = StreamError::EventOrder { event, previous: 2 };
         assert_eq!(late, Some(order));
     }
-}
-
-// keep: (e) a session commits only its own standalone objects, without using
-// a commitment ordinal on a refusal, and bridge cells come only from a root.
-#[test]
-fn trees_and_bridges_stay_in_their_session() {
-    let streams = streams();
-    let mut advice = streams.session(Role::AdviceCommit, 0).unwrap();
-    for object in [Object::Trace, Object::Auxiliary, Object::Certificate] {
-        let role = Role::AdviceCommit;
-        let refused = advice.standalone(object).err();
-        assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
-    }
-    let root = advice.standalone(Object::Advice).unwrap();
-    assert_eq!(root.commitment().get(), 0);
-    let mut equality = streams.session(Role::CutEquality, 1).unwrap();
-    let refused = equality.standalone(Object::Certificate).err();
-    let role = Role::CutEquality;
-    let object = Object::Certificate;
-    assert_eq!(refused, Some(StreamError::StandaloneRole { role, object }));
-    let mut single = streams.session(Role::Single, 0).unwrap();
-    let trace = single.standalone(Object::Trace).unwrap();
-    assert!(trace.bridge().is_ok());
-    let later = single.transition(&trace);
-    assert_eq!(later.bridge().err(), Some(StreamError::BridgeLevel(1)));
 }

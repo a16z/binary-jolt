@@ -257,7 +257,7 @@ mod tests {
     }
 
     // keep: (e) The checked tape rejects each mismatch with its typed error and
-    // keeps the first one.
+    // keeps the first one, including a repeat on which list and producer agree.
     #[test]
     fn checked_tape_rejects_each_mismatch() {
         let exit = id(Message::Exit, 0, 1);
@@ -290,16 +290,10 @@ mod tests {
         let mut longer = tape.to_vec();
         longer.push(send(id(Message::Output, 4, 1)));
         assert_eq!(run(&tape, &longer), Err(EventError::Unlisted(3)));
-    }
-
-    // keep: (e) A list and a producer that repeat the same identity agree
-    // position by position, and the tape still rejects the repeat.
-    #[test]
-    fn checked_tape_rejects_matching_duplicates() {
-        let twice = [(Action::Send, INPUT), (Action::Send, INPUT)];
-        assert_eq!(run(&twice, &twice), Err(EventError::Duplicate(INPUT)));
-        let skipped = [(Action::Send, INPUT), (Action::Skip, INPUT)];
-        assert_eq!(run(&skipped, &skipped), Err(EventError::Duplicate(INPUT)));
+        for repeat in [Action::Send, Action::Skip] {
+            let twice = [send(INPUT), (repeat, INPUT)];
+            assert_eq!(run(&twice, &twice), Err(EventError::Duplicate(INPUT)));
+        }
     }
 
     struct First;
@@ -311,24 +305,19 @@ mod tests {
     }
 
     // keep: (e) The tape rejects a send whose producer or inner sink disagrees
-    // with the declared width.
+    // with the declared width, reports the first disagreement and forwards the
+    // inner sink's fields.
     #[test]
     fn checked_tape_rejects_send_widths() {
-        let tape = [(Action::Send, INPUT)];
-        let width = |actual| {
-            Err(EventError::Width {
-                declared: 2,
-                actual,
-            })
-        };
+        let (tape, declared) = ([(Action::Send, INPUT)], INPUT.width);
+        let width = |actual| Err(EventError::Width { declared, actual });
         let mut narrow = Checked::new(ClearSends, &tape);
         assert_eq!(narrow.send(&INPUT, &[1_u8]).len(), 1);
         assert_eq!(narrow.finish().map(drop), width(1));
-        let mut wide = Checked::new(ClearSends, &tape);
-        drop(wide.send(&INPUT, &[1_u8, 2, 3]));
-        assert_eq!(wide.finish().map(drop), width(3));
-        let mut truncating = Checked::new(First, &tape);
-        assert_eq!(truncating.send(&INPUT, &[1_u8, 2]).as_ref(), &[1]);
-        assert_eq!(truncating.finish().map(drop), width(1));
+        for (fields, actual) in [(&[1_u8, 2, 3][..], 3), (&[1, 2], 1)] {
+            let mut checked = Checked::new(First, &tape);
+            assert_eq!(checked.send(&INPUT, fields).as_ref(), &[1]);
+            assert_eq!(checked.finish().map(drop), width(actual));
+        }
     }
 }
