@@ -262,11 +262,13 @@ import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ClassLink
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Committed
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.CommittedExit
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Deferral
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.GroupFlags
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Opened
@@ -1846,6 +1848,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.CornerTable
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.Flags
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.GroupFlags
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.GroupFlagsDraw
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.IdleRows
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.KeccakResidual
