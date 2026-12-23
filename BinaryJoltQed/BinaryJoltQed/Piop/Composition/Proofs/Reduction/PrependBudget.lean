@@ -23,13 +23,16 @@ open Classical
 
 variable {p q : OracleProtocolSpec} {rows : List (ℕ × Ledger.Epoch1.Node)}
 
-section Cut
+section ChallengeSplit
 
 open private width from BinaryJoltQed.Piop.Composition.Proofs.Position.Path
 
-/-- Locate the original node independently of any particular choice of errors.
-The second alternative shifts only the position, retaining the entire carrier. -/
-private def Cut (p q : OracleProtocolSpec) (k : ℕ) : Prop :=
+/-- Every challenge of `p` followed by `q` comes from one of the two parts. It either sits in `p`
+at the same position, or it sits in `q` with its position shifted by `k`. In both cases it keeps
+its sample type, and the joined errors take that part's error. A binary prefix with `k` rows
+splits its append in this way. The statement holds for every choice of errors. The second
+alternative shifts only the position and keeps the entire carrier. -/
+def ChallengeSplit (p q : OracleProtocolSpec) (k : ℕ) : Prop :=
   ∀ c : ChallengeNode oracleRoles (p.append fun _ => q),
     (∃ d : ChallengeNode oracleRoles p,
       before c = before d ∧
@@ -45,7 +48,8 @@ private def Cut (p q : OracleProtocolSpec) (k : ℕ) : Prop :=
         errors e f c = f d)
 
 private theorem cut_receiver {X : Type} {k : ℕ} (charged : ¬ Subsingleton X)
-    (next : Cut p q k) : Cut (OracleProtocolSpec.challenge X p) q (k + 1) := by
+    (next : ChallengeSplit p q k) :
+    ChallengeSplit (OracleProtocolSpec.challenge X p) q (k + 1) := by
   rintro ⟨⟨⟩ | ⟨⟨⟩, child⟩, hc⟩
   · exact .inl ⟨⟨.inl ⟨⟩, rfl⟩, rfl, rfl, fun _ _ => rfl⟩
   rcases next ⟨child, hc⟩ with ⟨d, pos, carrier, cost⟩ | ⟨d, pos, carrier, cost⟩
@@ -58,7 +62,7 @@ private theorem cut_receiver {X : Type} {k : ℕ} (charged : ¬ Subsingleton X)
     · exact fun e f => cost (fun z => e ⟨.inr ⟨⟨⟩, z.val⟩, z.property⟩) f
 
 private theorem binary_cut (draws : BinaryDraws p rows) (q : OracleProtocolSpec) :
-    Cut p q rows.length := by
+    ChallengeSplit p q rows.length := by
   induction draws with
   | done =>
     intro c
@@ -74,7 +78,7 @@ private theorem binary_cut (draws : BinaryDraws p rows) (q : OracleProtocolSpec)
   | scalar _ ih => exact cut_receiver BinarySample.scalar.charged ih
   | vector pos _ ih => exact cut_receiver (BinarySample.vector pos).charged ih
 
-end Cut
+end ChallengeSplit
 
 /-- Each node either samples the exact width at a prefix row, or comes from
 the continuation with its own carrier and price, shifted by the prefix length.
@@ -220,6 +224,8 @@ private theorem nil_degrees : nilWindow.degrees = List.replicate 17 2 := by
   unfold nilWindow
   decide
 
+/-- The nil window has nineteen rows. Their sample widths are two, then one, then seventeen ones.
+-/
 theorem nil_widths :
     nilRows.map Prod.fst = 2 :: 1 :: List.replicate 17 1 ∧ nilRows.length = 19 := by
   rw [nilRows, Ledger.Epoch1.Window.nodes, nil_degrees]

@@ -3,7 +3,7 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Reports
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.PostReport
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.ReadingTransfer
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Advice
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.AdviceReads
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.FlagWeights
 
 /-!
@@ -35,13 +35,6 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open Obligations (ChunksHold)
 open Spec.Epoch1 (Instance)
 open Reduce.Ports (PortClaimsHold)
-open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
-open private MachineProofs.source_eq from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Machine
-open private adviceSupport adviceEvaluation from BinaryJoltQed.Piop.Integer.Proofs.Physical
-open private ReservedCompleteness.LocalAdvice.reads_advice from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Advice
-open private Configured.PhysicalSparse.last from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Sparse.Host
 
 section Generic
 
@@ -135,12 +128,11 @@ theorem advice_hold
   intro claim mem
   have tensor := tensors _ (List.mem_map.mpr ⟨claim, mem, rfl⟩)
   rw [physical] at tensor
-  have support := adviceSupport (stage) split _ (sparse).draws (sparse).batch
-    (nativeShape := outerShape (setup).bridge.logT) output claim mem
   have reads := ReservedCompleteness.LocalAdvice.reads_advice k.u k.v (view := v)
     (read := (reader).queries.original.f) k.host.commitment.traceLength sheets k.selected.flat e
   rw [original] at reads
-  exact tensor.symm.trans (adviceEvaluation reads claim support)
+  exact tensor.symm.trans (advice_endpoint_tensor_eq reads (stage) split _ (sparse).draws
+    (sparse).batch (nativeShape := outerShape (setup).bridge.logT) output claim mem)
 
 include bits original in
 /-- **The reports give every registered endpoint.** Coverage gives the native endpoints and the
@@ -193,11 +185,11 @@ theorem hosted_outputs (facts : PostReport.Facts k split x output e) :
   · exact (report_parts split x output bits original facts).2.1 j inside
   let reb := (setup).rebind split x output
   let physical := physicalAt (setup).placed.frame (setup).reservation (stage).plan
-  refine Configured.PhysicalSparse.last (stage) split ((reader).queries.extend e)
+  refine Configured.PhysicalSparse.auxiliary_output_eq (stage) split ((reader).queries.extend e)
     (sparse).draws (sparse).batch (sparse).represents
     (Configured.PhysicalSparse.columns (setup).bridge physical e)
-    (s := outerShape (setup).bridge.logT) output
-    ⟨?_, ReservedNative.OuterReports.pending_opening_holds (setup) split x output e facts.2.2.2⟩
+    (s := outerShape (setup).bridge.logT) output ?_
+    (ReservedNative.OuterReports.pending_opening_holds (setup) split x output e facts.2.2.2)
     j inside
   refine Configured.PhysicalSparse.endpoints (setup).bridge physical e reb.order facts.2.1
     ?_ (Configured.PhysicalSparse.unrouted (stage) split (sparse).draws (sparse).batch output)
@@ -240,10 +232,10 @@ theorem record_bits (r : ReaderReading on π i w) (pointers : r.1.Pointers)
     unfold Bridge.RecordPlacement.recordAt readerBridge at found
     rw [k.host.bridge.registration.placement.admitted.2.2.2, k.host.commitment.counts] at found
     exact found
-  have live := (record_rank k.u.packing.placement atRank).1.trans_eq (k.u.live op)
+  have live := (index_lt_counts_of_atRank k.u.packing.placement atRank).trans_eq (k.u.live op)
   have record := reading_record k.host.commitment (k.u.admitted k.v) r.1.witness r.1.data
     pointers positions selected member advice op index live
-  rw [MachineProofs.source_eq r.1.witness pointers positions lookup source allowed bit]
+  rw [MachineProofs.recordBit_eq_sourceBit r.1.witness pointers positions lookup source allowed bit]
   exact congrArg (fun x => MachineProofs.sourceBit x source bit)
     (record.trans (congrArg (fun d => (packedPlan k.u.packing).recordsOf d op index) r.2.1))
 

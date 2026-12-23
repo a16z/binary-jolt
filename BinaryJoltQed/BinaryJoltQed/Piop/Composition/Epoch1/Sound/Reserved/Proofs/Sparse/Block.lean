@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Reading
@@ -44,8 +43,6 @@ open Router.Slots (Checked Errors)
 open PathBudget (atNode)
 open Spec.Epoch1 (Instance)
 open Obligations (ChunksHold)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -56,7 +53,7 @@ variable {s : Spec.Epoch1.Shape} {i : Instance s} (k : PackedInput.Input i)
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 /-- **The joint batch tests the sparse claims and the remaining claims of the front.** Its host
 tests the member sums. If a sign-extension claim or a front claim fails, the reports after the

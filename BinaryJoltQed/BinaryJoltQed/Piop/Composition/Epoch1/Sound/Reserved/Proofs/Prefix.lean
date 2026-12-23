@@ -22,19 +22,17 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open Router.Slots (Checked)
 open Memory.Bytecode.HostComposition (errors)
 open PathBudget (atNode onDraw)
-open private PathBudget.Cut PathBudget.cut_receiver from
+open private PathBudget.cut_receiver from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
 open private width from BinaryJoltQed.Piop.Composition.Proofs.Position.Path
 open private countVector countHost from BinaryJoltQed.Piop.Composition.Proofs.Position.Native
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 variable {p q : OracleProtocolSpec}
 
 /-- Locate a challenge on either side of a prefix with public phase identifiers.
 Oracle messages extend the datum and singleton draws leave the position fixed. -/
 theorem cut_at_spelled_phase {names : PhaseMap p} {ids : List PhaseId}
-    (h : Spells names ids) (q : OracleProtocolSpec) : PathBudget.Cut p q ids.length := by
+    (h : Spells names ids) (q : OracleProtocolSpec) : PathBudget.ChallengeSplit p q ids.length := by
   induction h with
   | done =>
     intro c
@@ -72,7 +70,7 @@ theorem cut_at_spelled_phase {names : PhaseMap p} {ids : List PhaseId}
 the ordinary count, which skips singleton draws. Then every challenge node of `p` followed by
 `q` lies in `p`, or lies in `q` shifted by `n` positions. The premise `h` is that count. -/
 theorem cut_of_count {n : ℕ} (h : Count p n) (q : OracleProtocolSpec) :
-    PathBudget.Cut p q n := by
+    PathBudget.ChallengeSplit p q n := by
   let name : PhaseId := ⟨.bitzArithmetic, 0, .draw 0⟩
   have names := h.spells (fun _ => some name) (fun _ => name) (fun _ _ => rfl)
   simpa only [List.length_map, List.length_range] using cut_at_spelled_phase names q
@@ -81,7 +79,7 @@ theorem cut_of_count {n : ℕ} (h : Count p n) (q : OracleProtocolSpec) :
 positions. The ledger prices of the appended schedule then combine the prefix prices from `ns`
 with the continuation prices from `ns.drop n`. The equality also covers a continuation whose
 draws outnumber the remaining rows. The premise `cut` locates every node in one of the parts. -/
-theorem atNode_append_eq {n : ℕ} (cut : PathBudget.Cut p q n)
+theorem atNode_append_eq {n : ℕ} (cut : PathBudget.ChallengeSplit p q n)
     (u : Choreo.UniformChallenges p) (v : Choreo.UniformChallenges q)
     (w : Choreo.UniformChallenges (p.append fun _ => q)) (ns : List Ledger.Epoch1.Node) :
     atNode w ns = errors (atNode u ns) (atNode v (ns.drop n)) := by
@@ -98,7 +96,7 @@ variable {B C : OracleBundle}
 and the reported value are the ones produced on that very transcript. -/
 theorem carry_evaluated {X : Type} (a b : Moves) (first : Script B C X a.spec)
     (next : X → Script C .empty Unit b.spec) (d : B.Data) (state : Prop)
-    (ns : List Ledger.Epoch1.Node) {n : ℕ} (cut : PathBudget.Cut a.spec b.spec n)
+    (ns : List Ledger.Epoch1.Node) {n : ℕ} (cut : PathBudget.ChallengeSplit a.spec b.spec n)
     (later : ∀ tr, let r := first.eval d tr
       @Checked C .empty Unit b.spec ⟨b.uniform⟩ (next r.2.1) r.2.2 state
         (fun _ _ => True) (atNode b.uniform (ns.drop n))) :
@@ -111,7 +109,7 @@ theorem carry_evaluated {X : Type} (a b : Moves) (first : Script B C X a.spec)
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform (ns.drop n)) start (fun tr _ => later tr)
   erw [atNode_append_eq cut a.uniform b.uniform (a.followedBy b).uniform ns]
-  exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
+  exact CrossingRegistration.rbrTree_change_sampler (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert
 

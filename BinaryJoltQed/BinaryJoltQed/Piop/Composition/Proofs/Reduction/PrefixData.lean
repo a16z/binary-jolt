@@ -29,12 +29,8 @@ open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Che
 
 namespace IntegerHost
 
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 namespace SparseReport
-
-open private reader from BinaryJoltQed.Piop.Composition.Proofs.Reduction.SparseReport
 
 section Prefix
 
@@ -79,7 +75,7 @@ variable [Choreo.HasUniformChallenges s]
 
 private def singleLaw (one : st.levels.nonterminalCount = 0)
     (kept : ∀ (d : st.bundle.Data) (t : OracleTranscript s), (pre.eval d t).2.2 = d) :
-    DataLaw (reader (s := st.singleProtocolSpec s) (FrontOracles.single st one)
+    DataLaw (Reader.ofFront (s := st.singleProtocolSpec s) (FrontOracles.single st one)
       (pre.bind (st.singleChecks one))) := by
   refine ⟨fun many => (many one).elim, ?_, fun many => (many one).elim⟩
   intro d t
@@ -92,7 +88,7 @@ private def singleLaw (one : st.levels.nonterminalCount = 0)
 
 private def multipleLaw
     (kept : ∀ (d : st.bundle.Data) (t : OracleTranscript s), (pre.eval d t).2.2 = d) :
-    DataLaw (reader (s := configuredProtocolSpec st.levels st.sources s)
+    DataLaw (Reader.ofFront (s := configuredProtocolSpec st.levels st.sources s)
       (FrontOracles.multiple st) (pre.bind st.finishFront)) := by
   have pair (d : st.bundle.Data)
       (t : OracleTranscript (configuredProtocolSpec st.levels st.sources s)) :
@@ -221,6 +217,9 @@ theorem afterSplit_data (result : front.stage.Stage × front.stage.Split) (d : B
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1000000 in
+/-- After the sparse split, arbitrary crossing routes give the same checks and return. Here `ρ`
+and `σ` are two route assignments, and the other inputs stay fixed. The two continuations
+evaluate equally at every split result, datum and transcript. -/
 theorem afterSplit_routes (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     (tr : OracleTranscript (splitMoves setup plan).spec) :
     (afterSplit setup configuration pointer ρ seed pinned result).eval d tr =
@@ -293,7 +292,7 @@ theorem run_data (d : (input.front valid arithmetic).stage.bundle.Data)
     let tail := splitMoves host.setup (input.sparse arithmetic.levels)
     let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) tr
     let q := start.first.eval d cut.1
-    let fit := CoverageJoin.host_configuration host
+    let fit := FrontPacking.Host.bytecode_configuration host
     let pinned := input.pinned valid arithmetic
     let last := (afterSplit host.setup fit pointer ρ seed pinned q.2.1).eval q.2.2 cut.2
     start.queries.original.f q.2.2 = d ∧
@@ -317,7 +316,7 @@ theorem run_routes (d : (input.front valid arithmetic).stage.bundle.Data)
   let tail := splitMoves host.setup (input.sparse arithmetic.levels)
   let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) tr
   let q := start.first.eval d cut.1
-  have same := afterSplit_routes host.setup (CoverageJoin.host_configuration host)
+  have same := afterSplit_routes host.setup (FrontPacking.Host.bytecode_configuration host)
     pointer ρ σ seed (input.pinned valid arithmetic) q.2.1 q.2.2 cut.2
   exact (run_eval host pointer ρ seed d tr).1.trans
     ((prepend_eq q.1 same).trans (run_eval host pointer σ seed d tr).1.symm)

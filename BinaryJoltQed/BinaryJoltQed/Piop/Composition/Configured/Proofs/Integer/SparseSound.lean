@@ -21,7 +21,6 @@ open private bridge_tiles original_table from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Completion
 open private counts_eq from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.PackingRows
 open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
-open private MachineProofs.source_eq from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Machine
 open private MachineProofs.native_record MachineProofs.native_record_eq MachineProofs.packed_native
   from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 open private LivePlan.members_represent from
@@ -79,7 +78,7 @@ private theorem source (matched : live.Matches read view) (d : B.Data)
   have eq : w.live d op i = plan.recordsOf (read d) op i :=
     native.trans (transfer.trans (MachineProofs.packed_native live.front.packing (read d) op i
       (bound.trans_eq (live.front.packing.live op))).symm)
-  rw [MachineProofs.source_eq w hot positions lookup src allowed bit, eq]
+  rw [MachineProofs.recordBit_eq_sourceBit w hot positions lookup src allowed bit, eq]
 
 private theorem endpoints (matched : live.Matches read view) (d : B.Data)
     (split : live.front.stage.Split)
@@ -253,8 +252,6 @@ theorem sparse_outer (view : BridgeView B) (matched : live.Matches read view)
   · rintro ⟨_, sums, remaining, signs, covered⟩
     exact ⟨⟨rfl, remaining, SparseSound.member_claims_hold rep x sums, signs⟩, covered⟩
 
-open private pending_of_answers from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Front
 open private sparse_sound from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.FrontSound
 

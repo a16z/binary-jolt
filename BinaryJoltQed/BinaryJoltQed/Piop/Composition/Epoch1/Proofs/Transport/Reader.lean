@@ -24,7 +24,7 @@ open Spec.Epoch1 (Shape Instance)
 open UnreservedVerifier (Route)
 open CrossingRegistration
 open CrossingRegistration.IntegerHost
-open private CoverageJoin.bind_eval CoverageJoin.host_configuration from
+open private CoverageJoin.bind_eval from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 private theorem bind_congr {B C : OracleBundle} {X : Type} {s t : OracleProtocolSpec}
@@ -71,7 +71,7 @@ private theorem sparse_eq {input : FrontPacking} {valid : input.ReaderValid}
   refine bind_congr _ _ _ ?_
   intro cov data tail
   let r := host.setup.rebind result.2 sparse output
-  let fit := CoverageJoin.reboundShape host.setup (CoverageJoin.host_configuration host)
+  let fit := CoverageJoin.reboundShape host.setup (FrontPacking.Host.bytecode_configuration host)
     result.2 sparse output
   exact CoveredCycles.afterCoverage_eval_pointers r.layout fit cov r.certificate r.access seed
     (π, ρ) (π', σ) data tail

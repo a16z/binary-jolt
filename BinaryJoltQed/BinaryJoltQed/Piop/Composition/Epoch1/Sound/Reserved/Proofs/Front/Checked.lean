@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.PrimePrice
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Front.Prices
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Draw
@@ -32,16 +31,6 @@ open CrossingRegistration.AdmittedShape (Auxiliary)
 open Configured.PrimePrice (Priced)
 open Router.Slots (Checked)
 open PathBudget (atNode)
-open private Integer.Bridge.selected_price from
-  BinaryJoltQed.Piop.Integer.Bridge.Proofs.Arithmetic.Prime
-open private Integer.front_sound_of_large from BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
-open private Ledger.Indexed.nodup Ledger.Indexed.append Ledger.indexed_batch
-  Ledger.indexed_exponent from
-  BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.IntegerHost.SparseReport.reader from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.SparseReport
 
 /-- The arithmetic and exponent phases of a plan have distinct identifiers, at any capacities. -/
 private theorem front_nodup (caps : Fin Verifier.mClassCount → ℕ) (plan : Spec.BitzPlan) :
@@ -76,7 +65,7 @@ private theorem lifts (branch : k.a.plan.prime = .fixed) :
       2 ^ (st).plan.system.logBound ≤ q := by
   have valid : Spec.bitzPlanAdmitted s.integerCapacity (some k.a.plan) = true :=
     decide_eq_true (k.plan : Spec.selectedPlan s.integerCapacity = some k.a.plan)
-  obtain ⟨_, prime⟩ := Integer.Bridge.selected_price valid
+  have prime := Integer.Bridge.fixed_prime_iff_of_admitted valid
   have bound : (st).plan.system.logBound = (k.a.plan.toMLayout s.integerCapacity).logBound := by
     rw [← k.a.plan.bound_logBound s.integerCapacity i.header.integerCount, ← k.layout]
     rfl
@@ -133,7 +122,7 @@ private theorem script_checked {B : OracleBundle} {p : OracleProtocolSpec}
     (prices : Priced (phases) names e) (d : (st).bundle.Data)
     (finish : ∀ result data, (result, queries.extend data) ∈ (st).outputLanguage →
       (result, data) ∈ R) :
-    ReaderTests k d (CrossingRegistration.IntegerHost.SparseReport.reader queries (script ())) := by
+    ReaderTests k d (SparseReport.Reader.ofFront queries (script ())) := by
   rw [← List.map_append] at spells
   have cert : Checked (script ()) d (((), d) ∈ (st).inputLanguage)
       (fun result e => (result, queries.extend e) ∈ (st).outputLanguage)
@@ -141,7 +130,7 @@ private theorem script_checked {B : OracleBundle} {p : OracleProtocolSpec}
     SparseDraw.checked_raise (Checked.of_sound sound id fun _ => finish _ _)
       (FrontPrice.le_atNode (Moves.batch p).uniform spells prices (front_nodup _ _) _
         (FrontPrice.front_cover k))
-  exact CrossingRegistration.uniform_tree cert
+  exact CrossingRegistration.rbrTree_change_sampler cert
 
 /-- With one level, an output claim of the single front is a claim of its single language. -/
 private theorem single_finish (one : k.a.levels.nonterminalCount = 0) :
@@ -189,7 +178,7 @@ private theorem single_sampled (primeCount : PublishedPrimeCountBound) (d : (st)
 private theorem multiple_fixed (d : (st).bundle.Data) (many : ¬k.a.levels.nonterminalCount = 0)
     (h : k.a.plan.prime = .fixed) : ReaderTests k d (reader) := by
   simp only [SparseReport.selected, dite_eq_right many, h]
-  exact script_checked k _ _ (Integer.front_sound_of_large (st) _ (lifts k h))
+  exact script_checked k _ _ (Integer.bitzFront_sound_of_large_prime (st) _ (lifts k h))
     ((ReservedExtraction.FrontCount.fixed_prime_spells k h).append
       ((payload_spells k).append (ReservedExtraction.FrontCount.exponent_phase_spells k)))
     (priced_multiple k (Configured.PrimePrice.fixed (recovered k) h)) d (multiple_finish k many)

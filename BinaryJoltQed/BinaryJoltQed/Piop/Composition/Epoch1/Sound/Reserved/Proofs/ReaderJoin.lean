@@ -25,9 +25,6 @@ open Ledger Ledger.Epoch1
 open Router.Slots (Checked)
 open Spec.Epoch1 (Shape Instance)
 open PathBudget (atNode)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private PathBudget.Cut from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
 open private membership_iff from BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
 
 variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i)
@@ -36,7 +33,7 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 /-- **The ledger after the sparse report.** The first position after the outer terminal
 message is the membership point. At zero dimension it is the vector of gather
@@ -57,7 +54,8 @@ theorem report_nodes_cut :
 /-- **The arithmetic front has a fixed ledger cut.** Every arithmetic branch uses the same
 number of charged positions. -/
 theorem front_nodes_cut (q : OracleProtocolSpec) :
-    PathBudget.Cut (reader).moves.spec q ((CrossingRegistration.AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).length := by
+    PathBudget.ChallengeSplit (reader).moves.spec q
+      ((CrossingRegistration.AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).length := by
   obtain ⟨_, names⟩ := FrontCount.selected_identifiers k
   rw [FrontCount.front_charged_length k a]
   exact Prefix.cut_at_spelled_phase names q

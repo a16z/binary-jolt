@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CompressedBudget
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RouteCycles
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
@@ -29,8 +28,6 @@ open SheetExtraction (selectedRows)
 open UnreservedVerifier (Route)
 local notation "identitiesRelation" => SheetExtraction.identitiesRelation
 local notation "remaining" => UnreservedVerifier.remaining
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 /-- Reindex a certificate along the wire used for the transcript. After
 eliminating the cast, change the uniform witness and transfer both parts
@@ -45,7 +42,7 @@ theorem checked_transport {O M : OracleBundle} {X : Type} {p q : OracleProtocolS
   subst q
   change @Checked O M X p u target d state post rate
   have changed : @Checked O M X p u source d state post rate :=
-    CrossingRegistration.uniform_tree (u := v) (v := u) cert
+    CrossingRegistration.rbrTree_change_sampler (u := v) (v := u) cert
   obtain ⟨tree⟩ := changed
   refine ⟨tree.weaken (fun hn => hn) ?_⟩
   intro tr h
@@ -75,6 +72,8 @@ theorem remaining_at (i : Instance s) (d : (Bundle s).Data)
   obtain ⟨same, live⟩ := RouteCycles.run_at off i route d (WireShape.pull i tr)
   exact ⟨(UnreservedVerifier.remaining_eval off route i d tr).trans same, live⟩
 
+/-- A checked tree for the local run at the local rate gives a checked tree for the remaining
+verifier at the public rate. -/
 theorem checked_remaining (aux : Auxiliary) (i : Instance s) (d : (Bundle s).Data)
     (cert : @Checked (Bundle s) .empty Unit (RunSlots.localWire i) (RunSlots.uniform i)
       (RunSlots.run off i (RunSlots.routeAt i d.2)) d
@@ -105,6 +104,8 @@ theorem extract_run (aux : Auxiliary) (cert : LocalIdentities off aux) :
         some (stepsOfSheets input.1.frame input.1.source (selectedRows input.1) tr.1) :=
   SheetExtraction.extract_run (remaining off route) (publicRate s) (remaining_sound off route aux cert)
 
+/-- With a local certificate for the sheet identities, the unreserved verifier is round-by-round
+knowledge sound at the sheet rate. -/
 theorem knowledge_sound (aux : Auxiliary) (cert : LocalIdentities off aux) :
     (Choreo.oracleVerifier (UnreservedVerifier.run off route)).rbrKnowledgeSoundness
       (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True) (sheetRate s) := by
@@ -118,6 +119,8 @@ theorem empty_local (h : ¬ Nonempty (Instance s)) (aux : Auxiliary) :
     LocalIdentities off aux :=
   fun i => (h ⟨i⟩).elim
 
+/-- When the shape has no instance, the unreserved verifier is round-by-round knowledge sound at
+the sheet rate. -/
 theorem empty_knowledge (h : ¬ Nonempty (Instance s)) :
     (Choreo.oracleVerifier (UnreservedVerifier.run off route)).rbrKnowledgeSoundness
       (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True) (sheetRate s) :=
@@ -132,6 +135,7 @@ theorem empty_challenges (h : ¬ Nonempty (Instance s)) :
   · exact nomatch hc
   · exact child.elim
 
+/-- When the shape has no instance, the sheet rate sums to zero along every path. -/
 theorem empty_path (h : ¬ Nonempty (Instance s)) (path : Path (UnreservedVerifier.spec s)) :
     (∑ c ∈ challengeNodesOn oracleRoles _ path, sheetRate s c) = 0 :=
   Finset.sum_eq_zero fun c _ => ((empty_challenges h).false c).elim

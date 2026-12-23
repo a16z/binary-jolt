@@ -452,6 +452,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Arithmetic
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Complete
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Front
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Advice
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.AdviceReads
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Bridge
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Bytecode
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Cells

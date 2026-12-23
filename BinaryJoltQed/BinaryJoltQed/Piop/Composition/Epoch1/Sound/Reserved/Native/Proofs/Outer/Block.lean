@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Host
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Reports
@@ -37,12 +36,6 @@ open PathBudget (atNode)
 open Spec.Epoch1 (Instance Shape)
 open Obligations (ChunksHold LaneResidualZero)
 open OuterPrice (jointRows)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private PublicVerifier.reindex from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.VerifierAttachment
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -86,7 +79,7 @@ theorem aligned_joint_bind_checked {X : Type} {t : ℕ} {shapes shapes' : List M
     omega
   obtain ⟨root, child⟩ := OuterPrice.joint_rate t shapes a.uniform ns later prices
   have begin : Checked first d state mid (atNode a.uniform (ns ++ later)) :=
-    CrossingRegistration.uniform_tree (start _ root child)
+    CrossingRegistration.rbrTree_change_sampler (start _ root child)
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform ((ns ++ later).drop (2 + hostRounds (outerShape t) shapes))) begin
     (fun tr _ => by
@@ -95,7 +88,7 @@ theorem aligned_joint_bind_checked {X : Type} {t : ℕ} {shapes shapes' : List M
   erw [ReservedExtraction.Prefix.atNode_append_eq (ReservedExtraction.Prefix.cut_of_count
     (ReservedExtraction.Prefix.count_outerMoves t shapes) b.spec) a.uniform b.uniform
     (a.followedBy b).uniform (ns ++ later)]
-  exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
+  exact CrossingRegistration.rbrTree_change_sampler (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert
 
@@ -109,7 +102,7 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 /-- **The run after the exponent split tests the lane residuals.** Take a datum with the
 original cells of one-hot sheets. The sparse draw keeps the datum. The joint batch then tests
@@ -216,7 +209,7 @@ private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none) (
   let k := PublicVerifier.input on i
   have back : FrontPacking.originalSheets (u := k.u) (v := k.v) (a := k.a) i k.frame
       (SparseReport.selected k.u k.v k.a).queries e = d.2 :=
-    PublicVerifier.reindex
+    PublicVerifier.sheets_cast_eq
       (k.u.sheets.trans (congrArg (fun f : Spec.Epoch1.PlacedHeader => f.placement.logSheets)
         k.frame))
       (k.u.time.trans (congrArg Spec.Epoch1.PlacedHeader.logT k.frame))

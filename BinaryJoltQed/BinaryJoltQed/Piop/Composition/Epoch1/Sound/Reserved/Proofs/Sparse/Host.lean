@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Host
 
 /-!
@@ -24,8 +23,6 @@ open Interactive Interaction Hosted Integer Integer.Bridge Verifier Verifier.Tra
 open CrossingRegistration.IntegerHost
 open Router.Slots (Checked Errors)
 open Ledger (nodeError)
-open private Composition.Configured.host_last from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
 
 variable {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
   (setup : FrontSetup front queries) (sparse : Prologue B) (d : B.Data)
@@ -94,6 +91,6 @@ theorem sums_checked (terms : ∀ tau, MemberTermsAgree (native tau) hosted)
   · rw [data]
     exact outputs
   · rw [absent]
-    exact Composition.Configured.host_last (native tau) hosted claims d tr absent
+    exact Composition.Configured.hostProtocol_deferred_none (native tau) hosted claims d tr absent
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.SparseHost

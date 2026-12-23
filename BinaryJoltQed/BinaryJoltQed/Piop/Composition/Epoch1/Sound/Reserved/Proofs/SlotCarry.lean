@@ -24,8 +24,6 @@ open Commitment (Closing decodedReply afterClosing closingReply closingUniform b
 open BudgetSlots (closingRate closingPrice earlierRate earlierPrice along)
 open Straddle (Family ValueFields)
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 
@@ -42,7 +40,7 @@ theorem checked_align_wire {u v : OracleProtocolSpec} [hu : Choreo.HasUniformCha
     (rate : Errors v) (ok : Checked script d state (fun _ _ => True) rate) :
     Checked (GroupedSlots.align eq script) d state (fun _ _ => True) (along eq rate) := by
   subst v
-  exact CrossingRegistration.uniform_tree (u := hv) (v := hu) ok
+  exact CrossingRegistration.rbrTree_change_sampler (u := hv) (v := hu) ok
 
 /-- **Reindexing the bare slot prefix leaves the continuation price unchanged.** -/
 theorem bare_wire_price {u v w : OracleProtocolSpec} (eq : u = v)

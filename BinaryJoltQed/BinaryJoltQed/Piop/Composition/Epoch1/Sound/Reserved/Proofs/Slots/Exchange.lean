@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Virtual.Algebra
@@ -28,8 +27,6 @@ open BudgetSlots (closingPrice earlierPrice along)
 open Straddle (Family)
 open Memory.Bytecode.HostComposition (errors)
 open GroupedSlots (Gs)
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -74,7 +71,7 @@ private theorem aligned {u v : OracleProtocolSpec} [hu : Choreo.HasUniformChalle
     (ok : Checked script d state (fun _ _ => True) rate) :
     Checked (GroupedSlots.align eq script) d state (fun _ _ => True) (along eq rate) := by
   subst v
-  exact CrossingRegistration.uniform_tree (u := hv) (v := hu) ok
+  exact CrossingRegistration.rbrTree_change_sampler (u := hv) (v := hu) ok
 
 omit [Choreo.HasUniformChallenges q] in
 /-- Reindexing the bare slot prefix leaves the continuation price unchanged. -/

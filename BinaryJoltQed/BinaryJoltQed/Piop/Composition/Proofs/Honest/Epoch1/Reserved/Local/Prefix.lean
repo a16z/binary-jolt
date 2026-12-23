@@ -24,8 +24,6 @@ open private WireShape.cast_support from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.AlignedSupport
 open private PublicVerifier.Branch PublicVerifier.Branch.scripts PublicVerifier.branch_on from
   BinaryJoltQed.Piop.Composition.Defs.Epoch1.PublicVerifier
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 section Support
 
@@ -122,12 +120,12 @@ private theorem reader_passes (aux : (SparseReport.selected u v a).bundle.Data)
     (input : ((), data) ∈ (u.front v a).stage.inputLanguage)
     (resume : ∀ result d, (SparseReport.selected u v a).queries.original.f d = data →
       (result, (SparseReport.selected u v a).queries.extend d) ∈ (u.front v a).stage.outputLanguage →
-      ∀ tail ∈ support ((SparseReport.afterSplit host.setup (CoverageJoin.host_configuration host)
+      ∀ tail ∈ support ((SparseReport.afterSplit host.setup host.bytecode_configuration
         π ρ aux (u.pinned v a) result).jointRunAux () d true), tail.2.2 = some tail.2.1.1) :
     ∀ obs ∈ support ((SparseReport.run host π ρ aux).jointRunAux () data true),
       obs.2.2 = some obs.2.1.1 := by
   refine pass_then (SparseReport.selected u v a).first
-    (SparseReport.afterSplit host.setup (CoverageJoin.host_configuration host)
+    (SparseReport.afterSplit host.setup host.bytecode_configuration
       π ρ aux (u.pinned v a)) data ?_
   intro m hm
   obtain ⟨ok, original, output⟩ := front_passes u v a data input m hm

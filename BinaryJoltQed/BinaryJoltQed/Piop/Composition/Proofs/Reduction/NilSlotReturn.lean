@@ -31,7 +31,7 @@ open ResumeCycles (localTail)
 open GroupedSlots (absentSelections)
 open private MemoryCarry.Finish MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private checked_members checked_step carry_checked uniform_tree from
+open private checked_members checked_step carry_checked from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private live_cycle from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
 open private Native.reported_folds from BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
@@ -269,7 +269,7 @@ private theorem checked_align {B : OracleBundle} {r t : OracleProtocolSpec}
     Checked (GroupedSlots.align eq script) d root (fun _ _ => True)
       (BudgetSlots.along eq rate) := by
   subst t
-  exact uniform_tree (u := v) (v := u) cert
+  exact rbrTree_change_sampler (u := v) (v := u) cert
 
 private theorem nil_input {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     (r : Router.Slots.NativeRouting domain B)

@@ -31,8 +31,6 @@ open Router.Slots (Checked)
 open PathBudget (atNode)
 open Spec.Epoch1 (Instance)
 open Obligations (ChunksHold)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 section Generic
 
@@ -41,7 +39,7 @@ variable {s : Spec.Epoch1.Shape} {i : Instance s} (k : PackedInput.Input i)
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 /-- **The selected run tests the packed integer equations.** The front tests them. The run
 after the exponent split rejects false front claims. Any claim that follows from the packed

@@ -27,16 +27,12 @@ open CrossingRegistration.AdmittedShape (Auxiliary)
 open Router.Slots (Checked Errors)
 open BinaryDraws (price)
 open private eval_vertex from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Host
-open private Composition.Configured.host_last from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
 open private OuterSupport.cubic OuterSupport.projected from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private IndexedOuter.batch IndexedOuter.reindex from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IndexedOuter
 open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
 open private OuterBind.front_eval from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BindOuter
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -162,7 +158,8 @@ private theorem batch_checked (s : Shape) (time : s.logT = t)
   refine ⟨?_, fun j => j.elim0, ?_⟩
   · rw [Reduce.Cycles.host_data]
     exact factors tau _ valid
-  · exact Composition.Configured.host_last (native tau) (ss := []) noMembers ![0] d tr rfl
+  · exact Composition.Configured.hostProtocol_deferred_none (native tau) (ss := []) noMembers
+      ![0] d tr rfl
 
 private theorem factors_of_input (i : Instance s) (d : (Bundle s).Data)
     (tau : Fin (6 + (reader i).admitted.logT) → F128)
@@ -278,7 +275,7 @@ private theorem align_checked {p q : OracleProtocolSpec}
     Checked (GroupedSlots.align eq script) data state (fun _ _ => True)
       (BudgetSlots.along eq err) := by
   cases eq
-  exact CrossingRegistration.uniform_tree (u := v) (v := u) cert
+  exact CrossingRegistration.rbrTree_change_sampler (u := v) (v := u) cert
 
 /-- The actual shape-indexed verifier after the first message, priced at
 each public challenge node, on arbitrary original sheets. -/

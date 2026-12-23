@@ -29,8 +29,6 @@ open Classical
 open Integer.Bridge Ledger CrossingRegistration CrossingRegistration.IntegerHost
 open Spec.Epoch1 (Shape Instance)
 open Router.Slots (Checked Errors)
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 variable {B : OracleBundle} {v : BridgeView B}
 
@@ -172,7 +170,7 @@ theorem checked_of_wire_eq {A C : OracleBundle} {p q : OracleProtocolSpec}
   rw [(PathBudget.uniform_independent u.uniform w.uniform nodes).2]
   have moved : @Checked C .empty Unit p u source e state (fun _ _ => True)
       (PathBudget.atNode w.uniform nodes) :=
-    CrossingRegistration.uniform_tree (u := w) (v := u) cert
+    CrossingRegistration.rbrTree_change_sampler (u := w) (v := u) cert
   obtain ⟨tree⟩ := moved
   refine ⟨tree.weaken (fun h => h) ?_⟩
   intro tr h
@@ -394,7 +392,7 @@ theorem checked_split_at_batch {C : OracleBundle} {X : Type} {a b wire : OracleP
       run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
         (fun _ => runs) (fun _ => h) () tr
     rw [bind, prices]
-    exact CrossingRegistration.uniform_tree (u := @Choreo.HasUniformChallenges.append a
+    exact CrossingRegistration.rbrTree_change_sampler (u := @Choreo.HasUniformChallenges.append a
       (fun _ => b) ua (fun _ => ub)) (v := uw) bound
   · exact ⟨Router.Slots.Checked.rejected fun tr _ => available ⟨tr⟩⟩
 

@@ -27,8 +27,6 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.OuterReports
 open Interactive Interaction Hosted Integer Integer.Bridge Integer.Records Verifier
   Verifier.Transcript Reduce.Ports
 open CrossingRegistration CrossingRegistration.IntegerHost
-open private Composition.Configured.LivePlan.pending_of_answers from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Front
 
 variable {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
   (setup : FrontSetup front queries) (split : front.stage.Split)

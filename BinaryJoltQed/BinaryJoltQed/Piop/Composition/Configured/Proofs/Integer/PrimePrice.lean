@@ -17,7 +17,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured.PrimePrice
 
 open Interactive Interaction Integer Integer.Records Integer.Bridge Ledger
 open scoped ENNReal
-open private front_sound_of_large from BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
 open private pinned split_shape layout_eq auxiliary_variables from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
@@ -193,7 +192,7 @@ theorem multiple_fixed (h : PublishedPrimeCountBound) (selected : shape.bitzPlan
       front.stage.inputLanguage front.stage.outputLanguage
       (bridgeCharge shape ∘ PhaseMap.multiple front.stage
         (PhaseMap.fixed front.stage.plan.system plan.rank)) :=
-  at_charge (front_sound_of_large front.stage _ (fixed_lifts h agree branch))
+  at_charge (bitzFront_sound_of_large_prime front.stage _ (fixed_lifts h agree branch))
     (Priced.multiple selected recovered (fixed recovered branch))
 
 /-- The one-level ledger covers `published_single` with the count from `BatchesSound`.

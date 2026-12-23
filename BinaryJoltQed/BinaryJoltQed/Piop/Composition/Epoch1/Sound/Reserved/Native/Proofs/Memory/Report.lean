@@ -37,8 +37,6 @@ open PathBudget (atNode coverageUniform)
 open Spec.Epoch1 (Instance Shape)
 open Obligations (ChunksHold SlotCycleHolds LanesHold MemoryHolds)
 open Composition.Configured.BaseResiduals (AtPoint)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 open private CrossingObligations.MemoryProof.linked CrossingObligations.MemoryProof.initial from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Memory
 
@@ -52,7 +50,7 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 set_option maxHeartbeats 1600000 in
 /-- **The continuation after the sparse report tests a memory polynomial.** The continuation
