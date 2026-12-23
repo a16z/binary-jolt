@@ -752,6 +752,8 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinSteps
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.OccupiedShape
