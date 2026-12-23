@@ -368,8 +368,11 @@ call blocks, adapted proving rows, complete call counts in flavour order,
 exact chunk cuts, and checked output. Run census with `--chunks 256` as an upper
 bound, then use its returned `chunks` value with `--complete` for the CPU proof.
 The adapter retains bounded source batches and delivers each batch's complete
-records before its facts. Keccak runs use the retained family protocol on the CPU
-under an explicit scope for provisional benchmark rows.
+records before its facts. The default configuration has M, so a Keccak stream
+needs `--family-protocol staged`, or `bitz` with `--sample-chunks` at log T 20 or
+below. Without `--scoped-row` it registers the configuration's fixture row, or
+its advised continuation row with `--untrusted-advice`, under experimental
+admission.
 Keccak streaming accepts `--parallel-trace`; the parallel tracer ends each
 chunk after a whole call, so a batch never splits one.
 
