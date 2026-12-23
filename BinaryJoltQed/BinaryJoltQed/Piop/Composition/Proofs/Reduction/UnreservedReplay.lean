@@ -68,6 +68,10 @@ private def AddressIdentities {f : PlacedHeader} {a : Admitted}
 
 variable {dimensions : Dims} {scheme : CommitmentScheme}
 
+-- TODO(budget): unifying `native_checks` with the goal takes about 45 s (1.2M
+-- `Native.registered` unfolds), all in the slot-suffix conjunct. Applying it piecewise,
+-- unfolding the goal lets and `clear_value` were tried; the statements elaborate the
+-- native plan in different defeq forms.
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 3000000 in
 /-- The selected unreserved route runs the checked outer protocol on the original

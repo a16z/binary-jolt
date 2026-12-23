@@ -60,7 +60,6 @@ end BadCycle
 
 open BadCycle (LateFor)
 
-set_option maxHeartbeats 1000000 in
 /-- Use the failure tree in place of the semantic cycle tree. The post-batch
 draw retains its ordinary price, even when the reservation is idle.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
@@ -126,7 +125,6 @@ private theorem stable_bind {I J O : OracleBundle} {X Y : Type} {s t : OraclePro
 private theorem trivialCarry : CarriesThroughRounds (fun _ => True) :=
   ⟨fun _ _ _ => trivial, fun _ h => (h trivial).elim⟩
 
-set_option maxHeartbeats 800000 in
 private theorem nonempty_read (c : ReadConfig) (B : OracleBundle) (bits : B.Data → ReadBits c)
     (family : PortFamily) (rest : PortPlan) (hooks : PortHooks c B (family :: rest))
     (input : ReadInput c × Option F128) (d : B.Data)
@@ -166,7 +164,6 @@ private theorem nonempty_read (c : ReadConfig) (B : OracleBundle) (bits : B.Data
   rintro _ ⟨⟩
   rfl
 
-set_option maxHeartbeats 600000 in
 /-- The checked read preserves the commitment on every transcript. -/
 theorem read_data (c : ReadConfig) (B : OracleBundle) (bits : B.Data → ReadBits c)
     (plan : ReadPlan) (hooks : PortHooks c B plan.toPortPlan)
@@ -252,6 +249,9 @@ def AtMemory (d : o.bundle.Data) (cost : Errors (remaining s).spec) : Prop :=
       (CycleSlice.AllLate (y.ports s.records claims) (placedRows p.frame (p.bit d)))
       (fun _ _ => True) cost
 
+-- TODO(budget): the two `checked_step` refines (about 13 s) and the final `exact` (about
+-- 22 s) reduce `Eq.rec` through the read and value scripts. Elaborating `next` and its
+-- weakening without an expected type was tried.
 set_option maxHeartbeats 1200000 in
 /-- Transport the failure obligation through the two memory batches. Their
 guards gate the continuation even though their semantic trees are unnecessary
@@ -419,6 +419,9 @@ open private checked_step cycle_coverage from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
+-- TODO(budget): the `congrArg` price rewrite takes about 10 s (`Native.registered`
+-- unfolds); `rw [split]` and `split ▸` fail with motive errors, and stating
+-- `memory_checked` first does not remove the cost.
 set_option maxHeartbeats 1200000 in
 /-- Alternative to the ordinary staged tree when the original cycle indicators
 fail. The choice depends only on the committed datum. The same single cycle

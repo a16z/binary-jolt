@@ -148,6 +148,7 @@ namespace IntegerHost
 open private integer_finish finishMoves integerMoves follows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 
+-- TODO(budget): not reduced; profiled only together with the main theorem below.
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 1400000 in
 private theorem finish_at_outputs (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSource n p)
@@ -257,6 +258,8 @@ private theorem finish_at_outputs (m n : MJoin b) (i : IntegerSource m p) (j : I
   exact ⟨aligned, memData, ordered, data, hp, pointers, extras, native, added, packets, families,
     scripts, fl, fr, finish_run L R wire scripts fl fr ordered data⟩
 
+-- TODO(budget): the final `exact` (about 51 s) has the `HostedPointers` obstacle: the
+-- `transported_ports` facts and `after_preparation` state the cycle results in two forms.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 3200000 in
 /-- The concrete reserved-M finishes agree on corresponding checked paths.

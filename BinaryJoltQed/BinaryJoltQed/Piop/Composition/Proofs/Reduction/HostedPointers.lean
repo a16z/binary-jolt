@@ -172,6 +172,9 @@ private theorem after_preparation (m n : MJoin b) (i : IntegerSource m p) (j : I
     member_zero m n y.after z.after certificate prepared prepared' shapes out out' shared column
       (tensors out) advice⟩
 
+-- TODO(budget): the final `exact` (about 58 s) compares the `transported_ports` facts with
+-- `after_preparation`; the two forms of the cycle results recompute the `register`,
+-- `fromM` and `cycleHost` gathers. Earlier restructuring kept the step.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 3200000 in
 /-- Transport crossing routes with a fixed M pointer and coverage. Each route
