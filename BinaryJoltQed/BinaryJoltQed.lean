@@ -291,6 +291,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.ZbcComponent
 import BinaryJoltQed.Piop.Chains.Defs.Layer
 import BinaryJoltQed.Piop.Chains.Defs.MergedTick
 import BinaryJoltQed.Piop.Chains.Defs.Tick
+import BinaryJoltQed.Piop.Chains.Defs.Widen
 import BinaryJoltQed.Piop.Chains.Defs
 import BinaryJoltQed.Piop.Chains.Example
 import BinaryJoltQed.Piop.Chains.Indexed
@@ -298,6 +299,7 @@ import BinaryJoltQed.Piop.Chains.Proofs.Algebra
 import BinaryJoltQed.Piop.Chains.Proofs.Composition
 import BinaryJoltQed.Piop.Chains.Proofs.MergedTick
 import BinaryJoltQed.Piop.Chains.Proofs.Tick
+import BinaryJoltQed.Piop.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Chains.Proofs
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Bridge
@@ -1174,6 +1176,7 @@ import BinaryJoltQed.Piop.Integer.Defs.StageReplay
 import BinaryJoltQed.Piop.Integer.Defs.Version
 import BinaryJoltQed.Piop.Integer.EndpointStatements
 import BinaryJoltQed.Piop.Integer.ExecutionStatements
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Joint
 import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
 import BinaryJoltQed.Piop.Integer.Exponent.Chains.Tagged
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Advice
@@ -1425,14 +1428,17 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.TailAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.VerifierAgreement
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Alone
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.ErrorBound
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Keeps
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Member
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Paired
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.PairedErrorBound
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Summand
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.TickPrice
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Keccak.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Summand
+import BinaryJoltQed.Piop.Keccak.Chains.Widen
 import BinaryJoltQed.Piop.Keccak.Concrete.Params
 import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe

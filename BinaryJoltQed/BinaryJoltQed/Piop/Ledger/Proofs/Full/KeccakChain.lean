@@ -1,6 +1,8 @@
 import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
 import BinaryJoltQed.Piop.Keccak.Link.Routing
-import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Joint
+import BinaryJoltQed.Piop.Integer.Exponent.Chains.Tagged
+import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
 import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 import BinaryJoltQed.Piop.Ledger.Defs.Full.KeccakStream
@@ -12,15 +14,17 @@ The BitZ forest and the Keccak GKR run as one chain of ticks. This file bounds t
 error along every execution by the ledger's error of its tick schedule.
 
 1. `keccakPaired_pathError_le_tickSchedule` bounds the chain by `eventsError (tickSchedule ..)`.
+   Both streams read one bundle `J`; the Keccak stream reads its tables through a map `route`.
    Its BitZ premises are bounds for each layer position, since BitZ layers differ in rounds.
 2. The ledger prices a lone BitZ layer at `bitzLoneBound` (`eventsError_loneLayer`). The BitZ
    layer's own protocol has that error (`exponentLayer_pathError_le`). The ledger prices the
    BitZ child draw of a shared tick at `bitzSelectorBound` (`eventsError_tickPartner`).
 3. `BitzChainCosts` names what the chain needs from its BitZ layers. The BitZ stream
    `Integer.bitzStream` meets it (`bitzChainCosts_bitzStream`).
-4. The full configuration runs the Keccak stream at `gkrShape` with Rust's parameters
-   (`fullKeccakStream`). Its rounds and depth are the ledger's (`gkrShape_layerRounds`,
-   `gkrShape_depth`). `keccakChain_pathError_le_tickSchedule` combines everything.
+4. The full configuration runs the Keccak stream at `gkrShape` with Rust's parameters, on the
+   joint oracles `Integer.jointOracles` (`fullKeccakStream`). Its rounds and depth are the
+   ledger's (`gkrShape_layerRounds`, `gkrShape_depth`). `keccakChain_pathError_le_tickSchedule`
+   combines everything for the BitZ stream `Integer.taggedBitzStream` on the same oracles.
 
 ## Main statements
 
@@ -42,10 +46,10 @@ open scoped ENNReal NNReal
 open Interactive Interaction PFunctor FreeM Choreo
 open BinaryJoltQed.Verifier.Transcript
 open BinaryJoltQed.Piop.Chains (Layer LayerStream chainsSpec chainsError)
-open BinaryJoltQed.Piop.Keccak (Params keccakTables keccakStream keccakStream_layers
-  keccakStream_length chainLayer layer_pathError_le layerError_ghash_le keccakLayerBound
-  keccakTick_pathError_le_rounds alignedPositionBound alignedErrorRev_pathError_le_sum
-  mem_of_mem_zipIdx pairedTickRoundsBound draw_pathError)
+open BinaryJoltQed.Piop.Keccak (Params keccakTables widenedKeccakStream
+  widenedKeccakStream_layers widenedKeccakStream_length chainLayer widenedTick_pathError_le_rounds
+  layer_pathError_le layerError_ghash_le keccakLayerBound alignedPositionBound
+  alignedErrorRev_pathError_le_sum mem_of_mem_zipIdx pairedTickRoundsBound draw_pathError)
 open BinaryJoltQed.Piop.Keccak.Concrete (ghashParams packing_correct)
 open BinaryJoltQed.Piop.Keccak.Link (gkrShape)
 
@@ -84,8 +88,9 @@ theorem alignedPositionBound_eq_sum_alignedLayer (m n : ℕ)
 /-! ### The chain against the ledger's tick schedule -/
 
 /-- **The Keccak chain's error is at most the ledger's error of its tick schedule.** The chain
-runs a BitZ stream `first` beside the Keccak stream, with Rust's parameters. Along every
-execution its errors sum to at most `eventsError (tickSchedule schedule keccak)`.
+runs a BitZ stream `first` beside the Keccak stream, with Rust's parameters. Both run on one
+bundle `J`, and the Keccak stream reads its tables through `route` (`widenedKeccakStream`). Along
+every execution the chain's errors sum to at most `eventsError (tickSchedule schedule keccak)`.
 
 Premises on the shapes:
 * the chain's Keccak layers have the ledger's rounds, and the chain has the ledger's depth;
@@ -106,8 +111,8 @@ theorem keccakPaired_pathError_le_tickSchedule {bits : ℕ}
     {shape : BinaryJoltQed.Piop.Keccak.Shape} (params : Params F128)
     [SampleableType params.productPoints] (hcorrect : params.rmfe.Correct)
     (hparams : params = ghashParams) (hrounds : shape.layerRounds = keccak.layerRounds)
-    (hdepth : shape.depth = keccakDepth) {X : Type}
-    (first : LayerStream (keccakTables shape F128) X)
+    (hdepth : shape.depth = keccakDepth) {J : OracleBundle}
+    (route : OracleMap J (keccakTables shape F128)) {X : Type} (first : LayerStream J X)
     (hcount : first.layers.length = schedule.layerCount)
     {alone opening closing : ℕ → ℝ≥0∞} {D : ℕ} (hD : D ≤ 5)
     (halone : ∀ u i, (u, i) ∈ first.layers.zipIdx → ∀ path,
@@ -120,23 +125,23 @@ theorem keccakPaired_pathError_le_tickSchedule {bits : ℕ}
     (hdegrees : ∀ u ∈ first.layers, ∀ j, u.degrees j ≤ D)
     (hloneLedger : ∀ bitz, alone bitz ≤ eventsError (loneLayerEvents schedule bitz))
     (hpartner : ∀ bitz, opening bitz + closing bitz ≤ eventsError (tickPartnerEvents bitz))
-    (path : Path (chainsSpec (some first) (some (keccakStream params hcorrect)))) :
+    (path : Path (chainsSpec (some first) (some (widenedKeccakStream params hcorrect route)))) :
     ∑ node ∈ challengeNodesOn oracleRoles
-        (chainsSpec (some first) (some (keccakStream params hcorrect))) path,
-      chainsError (some first) (some (keccakStream params hcorrect)) node ≤
+        (chainsSpec (some first) (some (widenedKeccakStream params hcorrect route))) path,
+      chainsError (some first) (some (widenedKeccakStream params hcorrect route)) node ≤
         eventsError (tickSchedule schedule keccak) := by
   have hkeccak : ∀ {v j}, (v, j) ∈
-      (keccakStream params hcorrect (shape := shape)).layers.reverse.reverse.zipIdx →
-      ∃ k, chainLayer params k = v := by
+      (widenedKeccakStream params hcorrect route).layers.reverse.reverse.zipIdx →
+      ∃ k, (chainLayer params k).widen route = v := by
     intro v j hv
     have hv' := mem_of_mem_zipIdx hv
-    rw [List.reverse_reverse, keccakStream_layers] at hv'
+    rw [List.reverse_reverse, widenedKeccakStream_layers] at hv'
     exact List.mem_ofFn.mp hv'
   refine (alignedErrorRev_pathError_le_sum
     (fun i => chainTickBound schedule keccak shape alone opening closing D (some i) none)
     (fun j => chainTickBound schedule keccak shape alone opening closing D none (some j))
     (fun i j => chainTickBound schedule keccak shape alone opening closing D (some i) (some j))
-    first.layers.reverse (keccakStream params hcorrect).layers.reverse
+    first.layers.reverse (widenedKeccakStream params hcorrect route).layers.reverse
     (fun u i h => halone u i (by rwa [List.reverse_reverse] at h))
     (fun v j h path => by
       obtain ⟨k, rfl⟩ := hkeccak h
@@ -145,11 +150,11 @@ theorem keccakPaired_pathError_le_tickSchedule {bits : ℕ}
     (fun u i hu v j hv path => by
       rw [List.reverse_reverse] at hu
       obtain ⟨k, rfl⟩ := hkeccak hv
-      calc _ ≤ _ := keccakTick_pathError_le_rounds params hparams u (hopen u i hu)
+      calc _ ≤ _ := widenedTick_pathError_le_rounds params route hparams u (hopen u i hu)
             (hclose u i hu) (hbitzRounds u i hu) (hdegrees u (mem_of_mem_zipIdx hu)) k path
         _ = pairedTickRoundsBound keccak.layerRounds (opening i) (closing i)
             (schedule.parentVars i) D := by rw [hrounds]) path).trans ?_
-  rw [List.length_reverse, List.length_reverse, hcount, keccakStream_length, hdepth,
+  rw [List.length_reverse, List.length_reverse, hcount, widenedKeccakStream_length, hdepth,
     alignedPositionBound_eq_sum_alignedLayer schedule.layerCount keccakDepth
       (chainTickBound schedule keccak shape alone opening closing D)]
   exact tickSchedule_error_le schedule keccak shape hrounds alone opening closing hD hloneLedger
@@ -326,23 +331,25 @@ theorem gkrShape_depth (keccak : KeccakShape) : (gkrShape keccak).depth = keccak
 
 /-- **The Keccak chain's error against the ledger, for any BitZ stream with the needed costs.**
 The Keccak stream has shape `gkrShape keccak` and Rust's parameters. The BitZ stream satisfies
-`BitzChainCosts`. Then along every execution the chain's errors sum to at most the ledger's
-error of its tick schedule.
+`BitzChainCosts`. Both run on one bundle `J`, and the Keccak stream reads its tables through
+`route`. Then along every execution the chain's errors sum to at most the ledger's error of its
+tick schedule.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
 theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     (params : Params F128) [SampleableType params.productPoints] (hcorrect : params.rmfe.Correct)
-    (hparams : params = ghashParams) {X : Type}
-    (first : LayerStream (keccakTables (gkrShape keccak) F128) X)
+    (hparams : params = ghashParams) {J : OracleBundle}
+    (route : OracleMap J (keccakTables (gkrShape keccak) F128)) {X : Type}
+    (first : LayerStream J X)
     (hbitz : BitzChainCosts schedule first)
-    (path : Path (chainsSpec (some first) (some (keccakStream params hcorrect)))) :
+    (path : Path (chainsSpec (some first) (some (widenedKeccakStream params hcorrect route)))) :
     ∑ node ∈ challengeNodesOn oracleRoles
-        (chainsSpec (some first) (some (keccakStream params hcorrect))) path,
-      chainsError (some first) (some (keccakStream params hcorrect)) node ≤
+        (chainsSpec (some first) (some (widenedKeccakStream params hcorrect route))) path,
+      chainsError (some first) (some (widenedKeccakStream params hcorrect route)) node ≤
         eventsError (tickSchedule schedule keccak) :=
   keccakPaired_pathError_le_tickSchedule schedule keccak params hcorrect hparams
-    (gkrShape_layerRounds keccak) (gkrShape_depth keccak) first hbitz.count le_rfl hbitz.alone
+    (gkrShape_layerRounds keccak) (gkrShape_depth keccak) route first hbitz.count le_rfl hbitz.alone
     (opening := fun _ => 0) (closing := fun _ => bitzSelectorBound)
     (fun u _ hu => hbitz.opening u (mem_of_mem_zipIdx hu))
     (fun u _ hu => hbitz.closing u (mem_of_mem_zipIdx hu)) hbitz.rounds hbitz.degrees
@@ -351,29 +358,30 @@ theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     path
 
 /-- **The full configuration's chain error is at most the ledger's tick schedule.** The chain
-runs the BitZ stream `Integer.bitzStream` beside `fullKeccakStream keccak`. Along every
-execution its errors sum to at most `eventsError (tickSchedule schedule keccak)`.
+runs the BitZ stream `Integer.taggedBitzStream s a p` beside `fullKeccakStream s a keccak`, both
+on the joint oracles. Along every execution its errors sum to at most
+`eventsError (tickSchedule a keccak)`.
 
-The BitZ steps and the soundness of each BitZ layer are inputs: the bound holds for any.
+Read the inputs as follows. The sources `s` and the schedule `a` fix the BitZ forest. The point
+`p` is the integer protocol's query point, which fixes the claims of the BitZ layers. The shape
+`keccak` fixes the Keccak GKR. The bound holds for every choice.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
-theorem keccakChain_pathError_le_tickSchedule {bits : ℕ}
-    (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
-    {X : Type}
-    (steps : ∀ layer, Integer.BitzLayerSteps (keccakTables (gkrShape keccak) F128) X schedule
-      layer)
-    (language : ℕ → Set (X × (keccakTables (gkrShape keccak) F128).Data))
-    (sound : ∀ i, i < schedule.layerCount →
-      (Integer.bitzLayer schedule (steps i)).Sound (language i) (language (i + 1)))
-    (path : Path (chainsSpec (some (Integer.bitzStream schedule steps language sound))
-      (some (fullKeccakStream keccak)))) :
-    ∑ node ∈ challengeNodesOn oracleRoles
-        (chainsSpec (some (Integer.bitzStream schedule steps language sound))
-          (some (fullKeccakStream keccak))) path,
-      chainsError (some (Integer.bitzStream schedule steps language sound))
-        (some (fullKeccakStream keccak)) node ≤
-        eventsError (tickSchedule schedule keccak) :=
-  keccakChain_pathError_le_tickSchedule_of_costs schedule keccak ghashParams packing_correct
-    rfl _ (bitzChainCosts_bitzStream schedule steps language sound) path
+theorem keccakChain_pathError_le_tickSchedule (s : Integer.LeafSources)
+    (a : Integer.ExponentSchedule s.system.logBits) {q : ℕ} (p : Fin s.system.logBits → ZMod q)
+    (keccak : KeccakShape)
+    (path : Path (chainsSpec
+      (some (Integer.taggedBitzStream s a p (Integer.exponentRoute s a (gkrShape keccak))))
+      (some (fullKeccakStream s a keccak)))) :
+    ∑ node ∈ challengeNodesOn oracleRoles (chainsSpec
+        (some (Integer.taggedBitzStream s a p (Integer.exponentRoute s a (gkrShape keccak))))
+        (some (fullKeccakStream s a keccak))) path,
+      chainsError
+        (some (Integer.taggedBitzStream s a p (Integer.exponentRoute s a (gkrShape keccak))))
+        (some (fullKeccakStream s a keccak)) node ≤
+        eventsError (tickSchedule a keccak) :=
+  keccakChain_pathError_le_tickSchedule_of_costs a keccak ghashParams packing_correct rfl
+    (Integer.keccakRoute s a (gkrShape keccak)) _
+    (bitzChainCosts_bitzStream a _ _ fun l hl => Integer.taggedLayer_sound s a p _ l hl) path
 
 end BinaryJoltQed.Piop.Ledger.Full

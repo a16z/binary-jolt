@@ -5,8 +5,9 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakChain
 # The shared ticks step with the full Keccak stream
 
 The schedule runs the integer and Keccak chains as one step, `sharedTicksStep`. In the full
-configuration its Keccak stream is `fullKeccakStream keccak`. This file bounds the error of that
-step's chain by the ledger's tick schedule, for any BitZ stream with the costs the chain needs.
+configuration its Keccak stream is `fullKeccakStream s a keccak`, on the joint oracles. This file
+bounds the error of that step's chain by the ledger's tick schedule, for any BitZ stream with the
+costs the chain needs.
 
 ## Main results
 
@@ -27,31 +28,33 @@ open Keccak.Link (gkrShape)
 
 /-- **The shared ticks step at the full Keccak stream has the ledger's tick error.**
 
-Run the step with the BitZ stream `first` and the Keccak stream `fullKeccakStream keccak`.
+Run the step with the BitZ stream `first` and the Keccak stream `fullKeccakStream s a keccak`.
 Its wire is the joint chain's wire followed by the rest of the verifier. Along every execution
-of the chain, the errors sum to at most `eventsError (tickSchedule schedule keccak)`.
+of the chain, the errors sum to at most `eventsError (tickSchedule a keccak)`.
 
 Read the premises as follows.
-* `first` runs over the Keccak tables at `gkrShape keccak`, as the chain needs one bundle.
-* `hbitz` gives the BitZ costs the chain needs (`BitzChainCosts`).
+* `first` runs over the joint oracles `Integer.jointOracles s a (gkrShape keccak)`: the integer
+  protocol's oracles beside the Keccak tables, as the chain needs one bundle.
+* `hbitz` gives the BitZ costs the chain needs (`BitzChainCosts`), for the schedule `a`.
 * `get` and `put` read and store the two chains' statements, as in `sharedTicksStep`.
 
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
-theorem sharedTicksStep_fullKeccak_pathError_le {I σ X : Type} {bits : ℕ}
-    (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
-    (first : LayerStream (Keccak.keccakTables (gkrShape keccak) F128) X)
-    (hbitz : BitzChainCosts schedule first)
+theorem sharedTicksStep_fullKeccak_pathError_le {I σ X : Type} (s : Integer.LeafSources)
+    (a : Integer.ExponentSchedule s.system.logBits) (keccak : KeccakShape)
+    (first : LayerStream (Integer.jointOracles s a (gkrShape keccak)) X)
+    (hbitz : BitzChainCosts a first)
     (get : σ → X × Keccak.LayerState (gkrShape keccak) F128)
     (put : σ → X × Keccak.LayerState (gkrShape keccak) F128 → σ) (q : OracleProtocolSpec) :
-    (sharedTicksStep (I := I) (some first) (some (fullKeccakStream keccak)) get put).wire q =
-        FreeM.append (chainsSpec (some first) (some (fullKeccakStream keccak))) (fun _ => q) ∧
-      ∀ path : Path (chainsSpec (some first) (some (fullKeccakStream keccak))),
+    (sharedTicksStep (I := I) (some first) (some (fullKeccakStream s a keccak)) get put).wire q =
+        FreeM.append (chainsSpec (some first) (some (fullKeccakStream s a keccak))) (fun _ => q) ∧
+      ∀ path : Path (chainsSpec (some first) (some (fullKeccakStream s a keccak))),
         ∑ node ∈ challengeNodesOn oracleRoles
-            (chainsSpec (some first) (some (fullKeccakStream keccak))) path,
-          chainsError (some first) (some (fullKeccakStream keccak)) node ≤
-            eventsError (tickSchedule schedule keccak) :=
+            (chainsSpec (some first) (some (fullKeccakStream s a keccak))) path,
+          chainsError (some first) (some (fullKeccakStream s a keccak)) node ≤
+            eventsError (tickSchedule a keccak) :=
   ⟨sharedTicksStep_wire _ _ get put q, fun path =>
-    Ledger.Full.keccakChain_pathError_le_tickSchedule_of_costs schedule keccak
-      Keccak.Concrete.ghashParams Keccak.Concrete.packing_correct rfl first hbitz path⟩
+    Ledger.Full.keccakChain_pathError_le_tickSchedule_of_costs a keccak
+      Keccak.Concrete.ghashParams Keccak.Concrete.packing_correct rfl
+      (Integer.keccakRoute s a (gkrShape keccak)) first hbitz path⟩
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

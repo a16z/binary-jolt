@@ -13,6 +13,8 @@ bound, round by round, and shows that it is at most the uniform one.
 * `scheduledRounds_pathError_le_sum`: a run of batched rounds charges the sum of its degrees.
 * `tick_pathError_le_rounds`: one shared tick, with each round charged its own degree.
 * `sharedRoundDegree`, `sharedRoundsTotal`: Rust's degree of one round and their sum.
+* `sum_tickSchedule_le_of_degrees`: a tick's round degrees against Rust's.
+* `tick_pathError_le_pairedTickRoundsBound`: the closed bound of a tick with a Keccak-priced layer.
 * `pairedTickRoundsBound`, `keccakTick_pathError_le_rounds`: the closed bound of a Keccak tick.
 * `pairedTickRoundsBound_le_pairedTickBound`: the new bound is at most the uniform one.
 
@@ -148,40 +150,88 @@ theorem pairedTickRoundsBound_le_pairedTickBound (shape : Shape) (opening closin
 
 variable {shape : Shape} (params : Params F128) [SampleableType params.productPoints]
 
-/-- **A Keccak tick's round degrees are Rust's.** The partner layer has at most `R` rounds of
-degree at most `D`, and the Keccak layer `layerRounds` rounds of degree three. Then the tick's
-degrees sum to at most `sharedRoundsTotal R shape.layerRounds (max D 3)`.
+/-- **A tick's round degrees against Rust's.** The partner layer `u` has at most `R` rounds of
+degree at most `D`. The layer `v` has at most `K` rounds of degree at most `3`, as a Keccak layer
+has. Then the tick's degrees sum to at most `sharedRoundsTotal R K (max D 3)`.
 
 Round `j < R` has degree at most `max D 3`. Round `j ≥ R` is past the partner's last round, so
-the partner pads it with degree `1`, and the Keccak layer's degree `3` is the larger. -/
-theorem sum_tickSchedule_le (u : Layer (keccakTables shape F128) X) {R D : ℕ}
-    (hrounds : u.rounds ≤ R) (hdegrees : ∀ j, u.degrees j ≤ D) (k : Fin shape.depth) :
-    ∑ j, tickSchedule u (chainLayer params k) j ≤
-      sharedRoundsTotal R shape.layerRounds (max D 3) := by
-  have hkeccak (j : ℕ) : headDegree (chainLayer params k).degrees j ≤ 3 :=
-    (headDegree_le_max (D := 3) _ (fun _ => le_rfl) _).trans (by norm_num)
-  have hround (j : ℕ) (hj : j < tickRounds u (chainLayer params k)) :
-      tickSchedule u (chainLayer params k) ⟨j, hj⟩ ≤ sharedRoundDegree R (max D 3) j := by
+the partner pads it with degree `1`, and the degree of `v` is at most `3`.
+`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+theorem sum_tickSchedule_le_of_degrees (u : Layer O X)
+    (v : Layer O Y) {R D K : ℕ} (hrounds : u.rounds ≤ R) (hdegrees : ∀ j, u.degrees j ≤ D)
+    (hvRounds : v.rounds ≤ K) (hvDegrees : ∀ j, v.degrees j ≤ 3) :
+    ∑ j, tickSchedule u v j ≤ sharedRoundsTotal R K (max D 3) := by
+  have hv (j : ℕ) : headDegree v.degrees j ≤ 3 :=
+    (headDegree_le_max (D := 3) _ hvDegrees _).trans (by norm_num)
+  have hround (j : ℕ) (hj : j < tickRounds u v) :
+      tickSchedule u v ⟨j, hj⟩ ≤ sharedRoundDegree R (max D 3) j := by
     unfold tickSchedule sharedRoundDegree
     dsimp only
     split_ifs with hR
     · exact max_le ((headDegree_le_max _ hdegrees _).trans (max_le_max le_rfl (by norm_num)))
-        ((hkeccak _).trans (le_max_right _ _))
+        ((hv _).trans (le_max_right _ _))
     · have hpad : headDegree u.degrees j = 1 := by
         unfold headDegree
         rw [dite_eq_right_of_eq_false (eq_false (by omega))]
       rw [hpad]
-      exact max_le (by norm_num) (hkeccak _)
-  have hticks : tickRounds u (chainLayer params k) ≤ max R shape.layerRounds :=
-    max_le_max hrounds le_rfl
-  calc ∑ j, tickSchedule u (chainLayer params k) j
-      ≤ ∑ j : Fin (tickRounds u (chainLayer params k)), sharedRoundDegree R (max D 3) j :=
+      exact max_le (by norm_num) (hv _)
+  have hticks : tickRounds u v ≤ max R K := max_le_max hrounds hvRounds
+  calc ∑ j, tickSchedule u v j
+      ≤ ∑ j : Fin (tickRounds u v), sharedRoundDegree R (max D 3) j :=
         Finset.sum_le_sum fun j _ => hround j j.isLt
-    _ = ∑ j ∈ Finset.range (tickRounds u (chainLayer params k)),
-          sharedRoundDegree R (max D 3) j :=
+    _ = ∑ j ∈ Finset.range (tickRounds u v), sharedRoundDegree R (max D 3) j :=
         Fin.sum_univ_eq_sum_range (sharedRoundDegree R (max D 3)) _
-    _ ≤ sharedRoundsTotal R shape.layerRounds (max D 3) :=
+    _ ≤ sharedRoundsTotal R K (max D 3) :=
         Finset.sum_le_sum_of_subset (Finset.range_mono hticks)
+
+/-- **A Keccak tick's round degrees are Rust's.** The partner layer has at most `R` rounds of
+degree at most `D`, and the Keccak layer `layerRounds` rounds of degree three. Then the tick's
+degrees sum to at most `sharedRoundsTotal R shape.layerRounds (max D 3)`. This is
+`sum_tickSchedule_le_of_degrees` for the Keccak layer `k`. -/
+theorem sum_tickSchedule_le (u : Layer (keccakTables shape F128) X) {R D : ℕ}
+    (hrounds : u.rounds ≤ R) (hdegrees : ∀ j, u.degrees j ≤ D) (k : Fin shape.depth) :
+    ∑ j, tickSchedule u (chainLayer params k) j ≤
+      sharedRoundsTotal R shape.layerRounds (max D 3) :=
+  sum_tickSchedule_le_of_degrees u (chainLayer params k) hrounds hdegrees le_rfl fun _ => le_rfl
+
+/-- **The cost of one shared tick whose second layer is priced as a Keccak layer.** The partner
+layer `u` has opening and closing costs at most `opening` and `closing`, at most `R` rounds, and
+degrees at most `D`. The layer `v` costs what a Keccak layer with Rust's parameters costs:
+* its opening at most `46 / (2 ^ 128 - 2 ^ 64)`, the draw of the product point;
+* its closing at most `2 / 2 ^ 128`, the draw of `β`;
+* at most `K` rounds, each of degree at most `3`.
+
+Then the tick costs at most `pairedTickRoundsBound K opening closing R D`. Each batched round is
+charged its own degree, as in Rust. A Keccak layer meets the premises on `v` on its own bundle
+and on a larger one.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+theorem tick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
+    {opening closing : ℝ≥0∞} {R D K : ℕ}
+    (hopen : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
+      u.openError node ≤ opening)
+    (hclose : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.closeSpec path,
+      u.closeError node ≤ closing)
+    (hrounds : u.rounds ≤ R) (hdegrees : ∀ j, u.degrees j ≤ D)
+    (hvOpen : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles v.openSpec path,
+      v.openError node ≤ ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞))
+    (hvClose : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles v.closeSpec path,
+      v.closeError node ≤ fieldShare F128 2)
+    (hvRounds : v.rounds ≤ K) (hvDegrees : ∀ j, v.degrees j ≤ 3) (path : Path (tickSpec u v)) :
+    ∑ node ∈ challengeNodesOn oracleRoles (tickSpec u v) path, tickError u v node ≤
+      pairedTickRoundsBound K opening closing R D := by
+  refine (tick_pathError_le_rounds u v hopen hvOpen hclose hvClose path).trans ?_
+  rw [sum_fieldShare]
+  calc _ ≤ opening + ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞) + fieldShare F128 1 +
+        fieldShare F128 (sharedRoundsTotal R K (max D 3)) + closing + fieldShare F128 2 :=
+      add_le_add (add_le_add (add_le_add le_rfl (ENNReal.div_le_div_right (Nat.cast_le.mpr
+        (sum_tickSchedule_le_of_degrees u v hrounds hdegrees hvRounds hvDegrees)) _)) le_rfl)
+        le_rfl
+    _ = pairedTickRoundsBound K opening closing R D := by
+      rw [fieldShare_ghash, fieldShare_ghash, fieldShare_ghash, pairedTickRoundsBound]
+      simp only [div_eq_mul_inv]
+      push_cast
+      ring
 
 /-- **The cost of one shared tick with a Keccak layer, round by round, with Rust's parameters.**
 The partner layer `u` has opening and closing costs at most `opening` and `closing`, at most `R`
@@ -201,20 +251,8 @@ theorem keccakTick_pathError_le_rounds (hparams : params = ghashParams)
       tickError u (chainLayer params k) node ≤
         pairedTickRoundsBound shape.layerRounds opening closing R D := by
   subst hparams
-  refine (tick_pathError_le_rounds u (chainLayer ghashParams k)
-    (openV := ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞)) (closeV := fieldShare F128 2)
-    hopen (fun path => (messageDraw_pathError _ _ _ path).le.trans ghash_productError_le) hclose
-    (fun path => (draw_pathError _ _ path).le) path).trans ?_
-  rw [sum_fieldShare]
-  calc _ ≤ opening + ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞) + fieldShare F128 1 +
-        fieldShare F128 (sharedRoundsTotal R shape.layerRounds (max D 3)) + closing +
-        fieldShare F128 2 :=
-      add_le_add (add_le_add (add_le_add le_rfl (ENNReal.div_le_div_right
-        (Nat.cast_le.mpr (sum_tickSchedule_le ghashParams u hrounds hdegrees k)) _)) le_rfl) le_rfl
-    _ = pairedTickRoundsBound shape.layerRounds opening closing R D := by
-      rw [fieldShare_ghash, fieldShare_ghash, fieldShare_ghash, pairedTickRoundsBound]
-      simp only [div_eq_mul_inv]
-      push_cast
-      ring
+  exact tick_pathError_le_pairedTickRoundsBound u (chainLayer ghashParams k) hopen hclose hrounds
+    hdegrees (fun path => (messageDraw_pathError _ _ _ path).le.trans ghash_productError_le)
+    (fun path => (draw_pathError _ _ path).le) le_rfl (fun _ => le_rfl) path
 
 end BinaryJoltQed.Piop.Keccak
