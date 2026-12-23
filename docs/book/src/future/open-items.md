@@ -58,8 +58,9 @@ it refuses a statement that none of its plans admits ([CUDA backend](../implemen
   but it proves the chunk proofs of a recursive run on the CPU
   ([Recursion and signature aggregation](recursion.md)).
 - **CPU prover work.** A lane evaluator that computes only the outer sum-check's inputs, a cheaper
-  Keccak port reduction and witness encoding, and Keccak tables that are not a power of two. In one
-  run, 37% of the Keccak records for 1,300 leanXMSS signatures were padding.
+  Keccak port reduction and witness encoding, and Keccak tables that are not a power of two. By
+  calculation, 1,300 leanXMSS signatures need about 164,600 Keccak calls, 126.6 each, and a table
+  padded to \\(2^{18}\\) records leaves 37% of its records as padding.
 
 ## Formal verification
 

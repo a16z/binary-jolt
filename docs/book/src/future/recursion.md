@@ -121,9 +121,10 @@ The Node row uses a committed program, SHA3-256 Merkle trees and all six add-ons
 covers every instruction the guest might execute. The CUDA backend proves this configuration
 entirely on the device, and the recursion prover can prove Nodes with it.
 
-The aggregation statement is a strictly sorted list of claims, each a public key and a message,
-and the signatures are untrusted advice, as in leanVM. The verifier reads 80 bytes per claim
-instead of every signature, which would be 3.5 MB for 1,300 leanXMSS signatures.
+The aggregation statement holds one strictly sorted list of claims per scheme, each claim a public
+key and a message, and the signatures are untrusted advice, as in leanVM. The verifier reads 80
+bytes per claim instead of the signatures, which for 1,300 leanXMSS signatures are 3.5 MB of
+untrusted advice.
 
 ## Proposed work
 
@@ -201,14 +202,16 @@ adds two thirds or one seventh to the proving work of large chunks.
 
 | Scheme | Keccak-f calls per signature | Cycles per signature | Signatures per \\(2^{26}\\)-row proof |
 |---|---:|---:|---:|
-| leanXMSS | 126.6 | 8,950 | about 7,500 |
-| leanSPHINCS | 920.6 | 52,400 | about 1,280 |
+| leanXMSS | 126.6 | about 9,000 | about 7,500 |
+| leanSPHINCS | 920.6 | about 52,400 | about 1,280 |
 | SLH-DSA-SHAKE-128s | 2,193 | 77,600 | about 860 |
 | SLH-DSA-SHA2-128s | none | over 7.0M | at most 9 |
 
-Signatures per proof are upper bounds from rows alone. leanVM merges two 1,300-signature leaves in
-0.158 s into a 321.4 KiB proof on an M4 Max, and Binary Jolt's aggregation leaf is 15 to 23 times
-slower than leanVM's ([Benchmarks](../guide/benchmarks.md)).
+The leanXMSS and leanSPHINCS cycle counts are the approximate figures of
+[Benchmarks](../guide/benchmarks.md). Signatures per proof are estimates, \\(2^{26}\\) rows divided
+by the cycles per signature, and so upper bounds from rows alone. leanVM
+[merges two 1,300-signature leaves](https://github.com/leanEthereum/leanVM/blob/652b0d5b70044988073c5ebb1ae542adae741809/README.md#L144-L157)
+in 0.158 s into a 321.4 KiB proof on an M4 Max.
 
 ## Open questions
 
