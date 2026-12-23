@@ -496,6 +496,33 @@ private def levelChains (logBits : ℕ) : List (ExponentSchedule logBits) :=
       if digit ≤ '9' then digit.toNat - '0'.toNat else digit.toNat - 'a'.toNat + 10
     checkedSchedule logBits digits
 
+/-- **The row exponents of one frontier word.** Each hexadecimal digit is the row exponent of one
+level, first level first. Rust stores the same digits in the top nibbles of a `u128`.
+
+Read `frontierWordRows word`. The digits `a`, `b` and `c` stand for 10, 11 and 12.
+
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:256` (`Rows::exponents`) -/
+def frontierWordRows (word : String) : List ℕ :=
+  word.toList.map fun digit =>
+    if digit ≤ '9' then digit.toNat - '0'.toNat else digit.toNat - 'a'.toNat + 10
+
+/-- **The row chains of Rust's Default frontier for `2^logBits` bits.** They come in the table's
+order: by largest row exponent, then in Rust's order within each bucket.
+
+Read `frontierChains logBits`. It parses every word of the private table `frontier`.
+
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:250` (`ROWS`),
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:5` (`START`) -/
+def frontierChains (logBits : ℕ) : List (List ℕ) :=
+  ((frontier logBits).flatMap fun line => line.splitOn " ").map frontierWordRows
+
+/-- **The schedules the planner prices are the checked chains of `frontierChains`.** So
+`frontierChains` is the table that `selectedPlan` reads. -/
+theorem levelChains_eq_frontierChains (logBits : ℕ) :
+    levelChains logBits = (frontierChains logBits).filterMap (checkedSchedule logBits) := by
+  simp only [levelChains, frontierChains, List.filterMap_map]
+  rfl
+
 /-- Work in units of $1/25$. The four counts are binary-field products, prime-field
 products, exponentiations and permutations.
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT` -/

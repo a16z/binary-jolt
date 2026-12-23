@@ -114,6 +114,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/PlacementValid.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementValid.lean) | Today's placement checks as full placement checks | hand-written |
 | [`Spec/Full/Epoch1/PlanLayout.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLayout.lean) | The plan agrees with the integer layout that Rust builds from it | hand-written |
 | [`Spec/Full/Epoch1/PlanLevels.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLevels.lean) | The levels of the selected plan | hand-written |
+| [`Spec/Full/Epoch1/Planner/TabledBucket.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/TabledBucket.lean) | The planner's frontier buckets, read from the frontier tables | hand-written |
+| [`Spec/Full/Epoch1/Planner/XbigintFrontier.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/XbigintFrontier.lean) | Rust's frontier table for the Xbigint configuration | hand-written |
 | [`Spec/Full/Epoch1/PlannerLaws.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlannerLaws.lean) | The planner laws hold for Rust's planner | hand-written |
 | [`Spec/Full/Epoch1/PlannerModel.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlannerModel.lean) | A concrete model of Rust's BitZ planner | hand-written |
 | [`Spec/Full/Epoch1/PointerChunks.lean`](BinaryJoltQed/Spec/Full/Epoch1/PointerChunks.lean) | The pointer chunk check of the joint plan | hand-written |

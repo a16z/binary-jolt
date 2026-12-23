@@ -1984,6 +1984,8 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlacementAdmitted
 import BinaryJoltQed.Spec.Full.Epoch1.PlacementValid
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLayout
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLevels
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.TabledBucket
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.XbigintFrontier
 import BinaryJoltQed.Spec.Full.Epoch1.PlannerLaws
 import BinaryJoltQed.Spec.Full.Epoch1.PlannerModel
 import BinaryJoltQed.Spec.Full.Epoch1.PointerChunks
