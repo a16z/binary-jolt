@@ -1,4 +1,5 @@
 use super::*;
+use crate::ntt::EncoderGeometry;
 
 /// Level-zero commit geometry after the schedule and initial-lane checks.
 #[derive(Clone, Debug)]
@@ -104,10 +105,7 @@ impl CommitPlan {
         &self,
         table: &'a DomainTable,
     ) -> Result<Encoder<'a, F128>, WhirError> {
-        Ok(
-            Encoder::new(table, self.message_log, self.code_log, self.lanes)?
-                .with_hash_suite(self.hash_suite),
-        )
+        Encoder::for_geometry(table, self.encoding()?, self.hash_suite)
     }
 
     /// The opening context this commitment is made for.
@@ -130,6 +128,11 @@ impl CommitPlan {
             OracleContext::Trace(_) => Some(self.context.parameters()),
             OracleContext::Geometry(_) => None,
         }
+    }
+
+    /// The clear, unshifted level-zero code for this plan.
+    pub fn encoding(&self) -> Result<EncoderGeometry, WhirError> {
+        EncoderGeometry::clear(self.message_log, self.code_log, self.lanes)
     }
 
     /// `c`: the message has `2^c` positions per lane.

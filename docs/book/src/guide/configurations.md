@@ -65,6 +65,12 @@ per proof, including unused slots. The verifier crate ships these rows, under ei
 | Production block rows | The advised continuation row with all six add-ons | Ethereum blocks |
 | Node row | All six add-ons, committed, SHA3-256, up to \\(2^{26}\\) cycles | The node program of recursive aggregation |
 
+For a fixed configuration and hash suite, the non-node rows differ only in program mode and in
+whether they admit advice and continuations, so a new workload within these bounds needs no new row
+and no new certificate cell. A committed Xbigint fixture also accepts untrusted advice. The node row keeps smaller bounds because
+the node program fixes its own sizes. The limits state what the verifier accepts, not what every
+machine can prove: a single proof of \\(2^{28}\\) cycles needs far more memory than a laptop has.
+
 A deployment that needs another shape can build its own row from the public row fields. Start from a
 shipped row and change only what you need. The release policy admits the result only if the
 soundness certificate covers it.
@@ -98,7 +104,8 @@ Use **continuations** when a run is longer than one proof of the row can cover, 
 cannot hold the whole run's witness in memory. The prover cuts the run into chunks and commits a RAM
 snapshot at each cut. The verifier checks every chunk proof and the joins, or one proof of a
 recursion tree that aggregated them ([Continuations and recursion](../06-continuations.md)). Under
-`release`, the certified continuation profiles cover the two production block rows.
+`release`, the certified continuation profiles cover the advised continuation row of every
+configuration with Zicclsm, which includes the production block rows.
 
 ## What the verifier needs
 

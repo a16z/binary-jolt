@@ -2,8 +2,8 @@ use std::borrow::{Borrow, Cow};
 use std::ops::Range;
 
 use jolt_field::{Field, Ring, Zero, F128};
-use jolt_poly::{eval_round_wire, WireFormat};
-use jolt_transcript::{FieldTranscript, PrivateChannel, ProverTranscript};
+use jolt_poly::WireFormat;
+use jolt_transcript::{ClearDomain, FieldTranscript, PrivateChannel, ProverTranscript};
 use spongefish::{DuplexSpongeInit, ProverState};
 
 use super::{
@@ -12,6 +12,9 @@ use super::{
     Run, RunRecords, Schedule, ValueRange, Values,
 };
 use crate::{prepare_public_grind, LaneKeccak};
+
+#[path = "round.rs"]
+mod round;
 
 /// Execute the schedule on the host and record every output needed for replay.
 /// The transcript must use the native word-aligned lane protocol. An error may leave
@@ -582,12 +585,10 @@ impl Reduction {
         if let Some((format, claim)) = self.pending.take() {
             let message = exchange.last_round().ok_or(Failure::MissingRecord)?;
             self.point.push(challenge);
-            self.claim = Some(eval_round_wire(
-                format,
-                &message.compressed,
-                claim,
-                challenge,
-            ));
+            self.claim = Some(
+                round::evaluate(&ClearDomain, format, &message.compressed, &claim, challenge)
+                    .ok_or(Failure::RoundWidth)?,
+            );
         }
         Ok(())
     }
@@ -595,17 +596,9 @@ impl Reduction {
 
 impl RoundMessage {
     fn check_claim(&self, format: WireFormat<F128>, claim: F128) -> Result<(), Failure> {
-        let sum = match format {
-            WireFormat::Compressed => {
-                let (_, higher) = self.compressed.split_first().ok_or(Failure::RoundWidth)?;
-                // In characteristic two, the constant cancels in p(0) + p(1).
-                self.omitted + higher.iter().copied().sum::<F128>()
-            }
-            WireFormat::EqFactored { tau } => {
-                self.omitted + tau * self.compressed.iter().copied().sum::<F128>()
-            }
-        };
-        if sum == claim {
+        let expected = round::omitted(&ClearDomain, format, &self.compressed, &claim)
+            .ok_or(Failure::RoundWidth)?;
+        if self.omitted == expected {
             Ok(())
         } else {
             Err(Failure::RoundSum)

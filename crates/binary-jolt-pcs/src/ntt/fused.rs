@@ -245,7 +245,7 @@ impl<F: OpeningField> Encoder<'_, F> {
             let half = 1usize << (l - layers.start);
             let groups = rows / (2 * half);
             for group in 0..groups {
-                twiddles[groups + group] = self.table.w_hat(l, (base + (group << (l + 1))) as u32);
+                twiddles[groups + group] = self.twiddle(l, (base + (group << (l + 1))) as u32);
             }
         }
         twiddles
@@ -322,7 +322,7 @@ impl<F: OpeningField> Encoder<'_, F> {
         }
     }
 
-    /// Fuses coset replication of `message` with the first top pass (`layers.end == self.c`),
+    /// Fuses coset replication of `message` with the first top pass,
     /// writing `coset_count` cosets starting at `coset_start` directly into `out`.
     pub(super) fn fused_first_pass_from_slice(
         &self,
@@ -333,11 +333,17 @@ impl<F: OpeningField> Encoder<'_, F> {
         layers: Range<usize>,
     ) -> Result<Vec<F>, WhirError> {
         let num_rows = 1usize << layers.len();
-        let row_len = self.lanes << layers.start;
+        let row_len = self.lanes() << layers.start;
         let tile = (FUSED_TILE_BYTES / (num_rows * std::mem::size_of::<F>())).clamp(1, row_len);
 
         let twiddles: Vec<[F; FUSED_ROWS]> = (0..coset_count)
-            .map(|q| self.fused_twiddles(num_rows, &layers, (coset_start + q) << self.c))
+            .map(|q| {
+                self.fused_twiddles(
+                    num_rows,
+                    &layers,
+                    (coset_start + q) << self.geometry.transform_log(),
+                )
+            })
             .collect();
         #[cfg(feature = "arch")]
         let prepared: Option<Vec<[PreparedTwiddle; FUSED_ROWS]>> =
@@ -572,10 +578,10 @@ impl<F: OpeningField> Encoder<'_, F> {
                     ));
                 }
                 let mut t0 = FullTwiddle::from_f128(F128::from_raw(
-                    self.table.w_hat(l0, base as u32).raw_bits(),
+                    self.twiddle(l0, base as u32).raw_bits(),
                 ));
                 let mut t1 = FullTwiddle::from_f128(F128::from_raw(
-                    self.table.w_hat(l1, base as u32).raw_bits(),
+                    self.twiddle(l1, base as u32).raw_bits(),
                 ));
                 for (run, block) in data.chunks_exact_mut(block_elems).enumerate() {
                     if run > 0 {
@@ -594,12 +600,10 @@ impl<F: OpeningField> Encoder<'_, F> {
             } else {
                 for (run, block) in data.chunks_exact_mut(block_elems).enumerate() {
                     let pos = (base + run * block_pos) as u32;
-                    let t0 = FullTwiddle::from_f128(F128::from_raw(
-                        self.table.w_hat(l0, pos).raw_bits(),
-                    ));
-                    let t1 = FullTwiddle::from_f128(F128::from_raw(
-                        self.table.w_hat(l1, pos).raw_bits(),
-                    ));
+                    let t0 =
+                        FullTwiddle::from_f128(F128::from_raw(self.twiddle(l0, pos).raw_bits()));
+                    let t1 =
+                        FullTwiddle::from_f128(F128::from_raw(self.twiddle(l1, pos).raw_bits()));
                     PreparedTwiddle::butterfly_radix4(
                         block,
                         stride,
@@ -629,9 +633,8 @@ impl<F: OpeningField> Encoder<'_, F> {
                         self.table.w_hat(l, mask).raw_bits(),
                     ));
                 }
-                let mut twiddle = FullTwiddle::from_f128(F128::from_raw(
-                    self.table.w_hat(l, base as u32).raw_bits(),
-                ));
+                let mut twiddle =
+                    FullTwiddle::from_f128(F128::from_raw(self.twiddle(l, base as u32).raw_bits()));
                 for (run, block) in data.chunks_exact_mut(run_elems).enumerate() {
                     if run > 0 {
                         twiddle = twiddle.xor(steps[run.trailing_zeros() as usize]);
@@ -643,7 +646,7 @@ impl<F: OpeningField> Encoder<'_, F> {
                 for (run, block) in data.chunks_exact_mut(run_elems).enumerate() {
                     let pos = (base + run * run_positions) as u32;
                     let twiddle =
-                        PreparedTwiddle::new(F128::from_raw(self.table.w_hat(l, pos).raw_bits()));
+                        PreparedTwiddle::new(F128::from_raw(self.twiddle(l, pos).raw_bits()));
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     twiddle.butterfly(top, bot);
                 }
@@ -703,7 +706,7 @@ impl<F: OpeningField> Encoder<'_, F> {
 }
 
 impl Encoder<'_, F128> {
-    /// Fuses row unpacking, coset replication, and the first top pass (`layers.end == self.c`),
+    /// Fuses row unpacking, coset replication, and the first top pass,
     /// reading `rows` once for all `coset_count` cosets starting at `coset_start`.
     pub(super) fn fused_first_pass_from_rows(
         &self,
@@ -714,7 +717,7 @@ impl Encoder<'_, F128> {
         layers: Range<usize>,
     ) -> Result<Vec<F128>, WhirError> {
         let num_rows = 1usize << layers.len();
-        let row_len = self.lanes << layers.start;
+        let row_len = self.lanes() << layers.start;
         debug_assert!(row_len.is_multiple_of(2));
         // A streaming commit has no second coset tile. Use that space to
         // double the contiguous read from each of the power-of-two-strided rows.
@@ -727,7 +730,13 @@ impl Encoder<'_, F128> {
         let tile = (raw_tile & !1).max(2).min(row_len);
 
         let twiddles: Vec<[F128; FUSED_ROWS]> = (0..coset_count)
-            .map(|q| self.fused_twiddles(num_rows, &layers, (coset_start + q) << self.c))
+            .map(|q| {
+                self.fused_twiddles(
+                    num_rows,
+                    &layers,
+                    (coset_start + q) << self.geometry.transform_log(),
+                )
+            })
             .collect();
         #[cfg(feature = "arch")]
         let prepared: Vec<[PreparedTwiddle; FUSED_ROWS]> = twiddles

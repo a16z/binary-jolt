@@ -19,9 +19,11 @@ use crate::{
         params::TraceOpening,
     },
 };
+pub use binary_jolt_arith::linear;
 use binary_jolt_arith::{Configuration, LOG_ROW_WORDS, LOG_SHEET_COLUMNS, SHEET_COLUMNS};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{FieldTranscript, VerificationError};
+use linear::{EquationError, LinearEquations, Unsupported};
 use std::error::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +208,26 @@ impl StaticGeometry {
 pub struct OpeningRequest<'a> {
     pub trace: BitsOpening<'a>,
     pub statics: Option<StaticOpening<'a>>,
+}
+
+/// An opening request and the linear equations its opening proves with it.
+/// An empty list is today's request. The opening does not bind the terms:
+/// the caller must derive every term, with its order, layout, start, indices,
+/// weights, point and scale, from data the transcript binds before the opening.
+pub struct LinearOpeningRequest<'a> {
+    pub request: &'a OpeningRequest<'a>,
+    pub equations: LinearEquations<'a>,
+}
+
+/// Rejects a non-empty list for a scheme that proves no equation.
+fn clear_only(equations: &LinearEquations<'_>) -> Result<(), BinaryJoltVerifierError> {
+    if equations.is_empty() {
+        Ok(())
+    } else {
+        Err(BinaryJoltVerifierError::Opening(Box::new(
+            EquationError::Unsupported(Unsupported::Scheme),
+        )))
+    }
 }
 
 /// Proof evidence for the main trace opening.
@@ -405,6 +427,20 @@ pub trait BitsCommitmentScheme {
         Err(stream.error(ProofDecodeError::Scheme))
     }
 
+    /// [`Self::verify_trace_stream`] with the equations of `request`. A scheme
+    /// that proves no equation accepts only the empty list.
+    fn verify_linear_trace_stream<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        state: Self::VerifierState,
+        static_state: Option<&Self::StaticState>,
+        request: &LinearOpeningRequest<'_>,
+        stream: &mut Stream<'_>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        clear_only(&request.equations)?;
+        Self::verify_trace_stream(setup, state, static_state, request.request, stream, session)
+    }
+
     /// Dimension-derived planned-proof ceilings, also used for in-memory proofs.
     fn planned_backend_bound(
         _geometry: BitsGeometry,
@@ -517,6 +553,21 @@ pub trait BitsCommitmentScheme {
         (transcript, _scratch): (&mut T, &mut MerkleScratch),
     ) -> Result<(), BinaryJoltVerifierError> {
         Self::verify_trace_opening(setup, state, static_state, request, proof, transcript)
+    }
+
+    /// [`Self::verify_trace_opening_in`] with the equations of `request`. A
+    /// scheme that proves no equation accepts only the empty list.
+    #[doc(hidden)]
+    fn verify_linear_trace_opening_in<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        state: Self::VerifierState,
+        static_state: Option<&Self::StaticState>,
+        request: &LinearOpeningRequest<'_>,
+        proof: OpeningInput<'_, Self>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        clear_only(&request.equations)?;
+        Self::verify_trace_opening_in(setup, state, static_state, request.request, proof, session)
     }
 
     /// Decodes the trace opening using its already decoded public commitment.

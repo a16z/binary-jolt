@@ -10,6 +10,7 @@ use crate::{
 };
 use jolt_sumcheck::grind_round;
 use jolt_transcript::Transcript;
+use std::cell::Cell;
 
 const LABEL: &[u8] = b"native-round-stream";
 
@@ -37,7 +38,8 @@ fn round(
     (challenge, value)
 }
 
-// keep: (d) the shared router exit and optional port fields interrupt the rounds exactly once.
+// keep: (d) the shared router exit and optional port fields interrupt the rounds exactly once;
+// (b) a truncated exit returns before the caller's shape conversion runs.
 #[test]
 fn prefix_stream_binds_exit_before_the_tail() {
     let schedule = PrefixExit::new(4, 1, &[&[3, 2]]).unwrap();
@@ -50,8 +52,10 @@ fn prefix_stream_binds_exit_before_the_tail() {
         let mut point = Vec::new();
         let mut claim = F128::default();
         let mut residual = F128::default();
+        let mut head = 0;
         for (index, width) in [3, 2, 1, 1].into_iter().enumerate() {
             if index == 2 {
+                head = bytes.len();
                 residual = claim - exit;
                 claim = exit;
                 for value in [exit, memory, deltas[0], deltas[1]]
@@ -82,6 +86,30 @@ fn prefix_stream_binds_exit_before_the_tail() {
         assert_eq!(reduced.port_exit.memory, (providers > 0).then_some(memory));
         assert_eq!(reduced.port_exit.deltas, deltas.split_at(providers).0);
         assert_eq!(channel.transcript.events(), prover.events());
+        let converted = Cell::new(false);
+        let mut cut = Channel {
+            stream: Stream::new(bytes.split_at(head).0, 56),
+            transcript: recorded_fixture(LABEL),
+        };
+        let shape = Converted(&converted);
+        let failed = cut.reduce_prefix("router.slots", &schedule, F128::default(), shape);
+        assert!(matches!(
+            failed,
+            Err(BinaryJoltVerifierError::Wire {
+                at,
+                error: ProofDecodeError::Truncated
+            }) if at == 56 + head
+        ));
+        assert!(!converted.get());
+    }
+}
+
+struct Converted<'a>(&'a Cell<bool>);
+
+impl From<Converted<'_>> for ExitShape {
+    fn from(converted: Converted<'_>) -> Self {
+        converted.0.set(true);
+        Self::default()
     }
 }
 

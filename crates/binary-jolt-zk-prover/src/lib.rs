@@ -1,0 +1,13 @@
+//! The Binary Jolt zero-knowledge prover. It drives the existing prover stages
+//! with a seed, adds a one-time pad to every element it sends, proves the
+//! recorded checks on hidden values, and commits and opens with the hiding
+//! commitment through `binary-jolt-pcs`.
+
+#![forbid(unsafe_code)]
+
+mod seed;
+
+pub use seed::{
+    Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,
+    Streams, TreeLevel, BRIDGE_CELLS,
+};

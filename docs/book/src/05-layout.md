@@ -54,8 +54,8 @@ Capacities, not counts, fix the layout for three reasons:
 The alternatives cost more. On a corpus of continuation runs, rounding each class to a power of two
 added about half again to the integer records. Indexing records by cycle removes the pointer but
 costs `T` rows of the record's width. A shared pool with a committed class selector makes every
-record as wide as the widest class. Capacities are public, which is acceptable because Binary Jolt
-is not zero knowledge.
+record as wide as the widest class. Capacities are public. The proposed
+[zero-knowledge mode](future/zero-knowledge.md) keeps capacities public and hides live counts.
 
 **Span rule.** A capacity splits at its set bits into aligned power-of-two spans, largest first: a
 table of 13 records occupies spans of 8, 4 and 1. Nothing is padded to a power of two. The table's
@@ -238,14 +238,17 @@ Either way the opening receives one claim on `Bits`.
 The format admits traces of up to \\(2^{31}\\) cycles and committed tables of up to \\(2^{32}\\) rows of
 256 bits, which is the paper's \\(t + w_C \le 40\\). The shipped rows admit traces of up to
 \\(2^{28}\\) cycles and committed tables up to the format ceiling, because the record segments of a
-full trace can double the committed sheets more than once. A static table uses one extra
+full trace can double the committed sheets more than once. A trace bound of \\(2^{31}\\) would leave
+the record segments of a full trace one doubling below the committed ceiling, where \\(2^{28}\\)
+leaves four, and the target workloads need \\(2^{28}\\). A static table uses one extra
 coordinate to select the bytecode or image face. The largest scheduled static table has
 \\(2^{29}\\) rows, which allows up to \\(2^{28}\\) bytecode rows.
 
 The M opcodes share a budget of \\(2^{27}\\) reserved records. A remainder record takes 320
-logical bits, and a full trace of them would exceed the BitZ limit of \\(2^{36}\\) bits.
-When the configuration enables Xbigint, the verifier checks the joint integer plan before
-accepting the header.
+logical bits, and a full trace of them would exceed the BitZ limit of \\(2^{36}\\) bits. The
+budget bounds the sum over all M opcodes because separate limits per opcode would still admit
+mixtures that exceed it. When the configuration enables Xbigint, the verifier checks the joint
+integer record law of [BitZ integer arithmetic](protocol/bitz.md) before accepting the header.
 
 ## Where the results are proved
 
