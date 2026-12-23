@@ -314,7 +314,8 @@ theorem cycles :
 end
 
 -- TODO(budget): tried unfolding the cycle result names before matching, with and without zeta,
--- and passing the reports implicitly; the record certificate still needs about 230k.
+-- and passing the reports implicitly; the record certificate still needs about 230k. A lemma
+-- for the record step over the cycle results made the theorem 284k.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 2000000 in
 /-- Compare the records prepared from the actual slot and checked cycle results.

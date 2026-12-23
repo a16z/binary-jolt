@@ -95,7 +95,12 @@ private theorem prepared_claims (m n : MJoin b) (x : m.toJoinHost.AfterBatch)
         (tailPoint b.logRecords out.1) (out.2.2.2.1 ⟨0, Nat.zero_lt_succ _⟩))) point
 
 -- TODO(budget): tried unfolding the cycle result names before matching, with and without zeta,
--- and passing the reports implicitly; the record certificate still needs about 360k.
+-- and passing the reports implicitly; the record certificate still needs about 360k. Also tried:
+-- the record step as a lemma over the cycle results (1.8k alone, the theorem still 332k);
+-- `dsimp` of `s, t, i, j, IntegerSource.checked` (343k) or of all lets (634k) before matching;
+-- the transported facts as a lemma at this statement's names (fits alone, the theorem still
+-- times out). The cost is matching each fact from `transported_memory` against the let-bound
+-- names, 4k to 65k per fact; the memory continuation is the largest.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 2000000 in
 /-- Keep M's pointer, coverage and certificate fixed and transport only the
