@@ -17,7 +17,7 @@ This file builds the same input from the exit's output.
   Rust computes them after the batch in `finish`
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:349`).
 * The seven other native claims, the points, the added column claims and the tensor claims come
-  from earlier stages and from the port packet. They enter as parameters.
+  from earlier stages, the port packet and the host members' outputs. They enter as parameters.
 
 The epoch-1 model builds the same record in `Composition.MemoryClaims.nativeInput`.
 
@@ -107,14 +107,16 @@ earlier output `x.1`, the port packet `x.2.1` and the bytecode host output `x.2.
 
 How to read it. The RV64I record reads the bytecode host output and the earlier claims. The added
 column claims come from the earlier stages: the increment link, the bridge and the straddle
-address. The tensor claims come from the earlier stages and the port packet.
+address. The tensor claims come from the earlier stages, the port packet and the host output.
 
 Why each parameter is there.
 * `points`, `coefficients`: the bytecode batch's points and coefficients. The same points are the
   cycle reduction's upstream points, since both stages read them from the same earlier outputs.
 * `upstream`: the seven native claims made before `memory.bytecode`.
 * `added`: the added column claims, from `router.cycles` and the integer bridge.
-* `family`: the tensor claims, in the order of `FamilyClaims::ordered`.
+* `family`: the tensor claims, in the order of `FamilyClaims::ordered`. They read the port packet
+  and the host output. Rust builds the record claims from the host members' outputs at the host
+  endpoint (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`),
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:19` (`verify_stream`) -/
@@ -124,11 +126,12 @@ def exitCycleInput {O : OracleBundle} {A P : Type} {shapes : List MemberShape}
     (coefficients : A → Fin (17 + addedDraws native occupancy) → F128)
     (upstream : A → UpstreamCycleClaims)
     (added : A → Fin sh.addedCount → AddedColumnClaim view.traceColumns)
-    (family : A → P → Fin (familySize sh) → TensorClaim view)
+    (family : A → P → HostOutput (bytecodeShape admitted) shapes → Fin (familySize sh) →
+      TensorClaim view)
     (x : A × (P × HostOutput (bytecodeShape admitted) shapes)) : ConfiguredInput view sh where
   base := hostedCycleRecord (upstream x.1)
     (hostedBytecodeOutput native occupancy (points x.1) (coefficients x.1) x.2.2)
   added := added x.1
-  family := family x.1 x.2.1
+  family := family x.1 x.2.1 x.2.2
 
 end BinaryJoltQed.Piop.Binary

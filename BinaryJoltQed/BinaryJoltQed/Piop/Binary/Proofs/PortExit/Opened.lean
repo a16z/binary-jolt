@@ -134,7 +134,9 @@ theorem checked_ported_through_opening {p : OracleProtocolSpec} [Choreo.HasUnifo
     (view : TableView admitted O) (sh : BatchShape admitted) {access : ColumnAccess view}
     (agree : access.Agrees) (upstream : A → UpstreamCycleClaims)
     (added : A → Fin sh.addedCount → AddedColumnClaim view.traceColumns)
-    (family : A → PortOutput contracts ids → Fin (familySize sh) → TensorClaim view)
+    (family : A → PortOutput contracts ids →
+      HostOutput (bytecodeShape admitted) (claimShapes preceding ++ portShapes contracts ids) →
+      Fin (familySize sh) → TensorClaim view)
     (rows : (fun j => sheetZero (view.traceRow data j)) = fieldTable (trace data))
     (noDeferral : deferredMember (claimShapes preceding ++ portShapes contracts ids) = none)
     (memory : CyclesCoverExit

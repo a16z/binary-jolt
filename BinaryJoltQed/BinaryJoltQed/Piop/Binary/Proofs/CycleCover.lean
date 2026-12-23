@@ -131,7 +131,8 @@ theorem nativeValues_of_cycleClaims {A P : Type} {shapes : List MemberShape}
     (coefficients : A → Fin (17 + addedDraws native occupancy) → F128)
     (upstream : A → UpstreamCycleClaims)
     (added : A → Fin sh.addedCount → AddedColumnClaim view.traceColumns)
-    (family : A → P → Fin (familySize sh) → TensorClaim view) (data : O.Data)
+    (family : A → P → HostOutput (bytecodeShape admitted) shapes → Fin (familySize sh) →
+      TensorClaim view) (data : O.Data)
     (rows : (fun j => sheetZero (view.traceRow data j)) = fieldTable (trace data))
     (x : A × (P × HostOutput (bytecodeShape admitted) shapes))
     (holds : InputClaimsHold view sh
@@ -238,7 +239,9 @@ theorem cyclesCoverExit_hosted (view : TableView admitted O) (sh : BatchShape ad
     (coefficients : A → Fin (17 + addedDraws native occupancy) → F128)
     (upstream : A → UpstreamCycleClaims)
     (added : A → Fin sh.addedCount → AddedColumnClaim view.traceColumns)
-    (family : A → PortOutput contracts ids → Fin (familySize sh) → TensorClaim view)
+    (family : A → PortOutput contracts ids →
+      HostOutput (bytecodeShape admitted) (claimShapes preceding ++ portShapes contracts ids) →
+      Fin (familySize sh) → TensorClaim view)
     (statement : A → S) (checkedOut : A → O.Data → Prop) (data : O.Data)
     (rows : (fun j => sheetZero (view.traceRow data j)) = fieldTable (trace data))
     (noDeferral : deferredMember (claimShapes preceding ++ portShapes contracts ids) = none)
