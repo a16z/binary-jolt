@@ -162,7 +162,6 @@ variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     (plan : Native oracles placement)
 
 -- Comparing the crossing registration with its host projects the dependent slot statement.
-set_option maxHeartbeats 450000 in
 /-- At the actual slot output the split succeeds, and the scalar claim is the sum over
 the registered trace products. The proof uses both the honest residual and the RAM field.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
@@ -182,7 +181,7 @@ theorem slot_claims (routing : Router.Slots.NativeRouting ⟨admitted.logT⟩ or
     routing plan.registered.gathers output data honest
   obtain ⟨joins, owner, providers, fits⟩ :=
     crossing_shape admitted.logT plan.load plan.store plan.loadKind plan.storeKind
-  exact ⟨folds, split_sum (exit := plan.host.exit) plan.registered routing output data
-    count prefixTruth rfl joins owner providers fits⟩
+  exact ⟨folds, split_sum (domain := ⟨admitted.logT⟩) (exit := plan.host.exit) plan.registered
+    routing output data count prefixTruth rfl joins owner providers fits⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.Native

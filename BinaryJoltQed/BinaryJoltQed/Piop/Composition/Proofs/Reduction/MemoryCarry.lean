@@ -119,6 +119,7 @@ private theorem reports
   exact ⟨⟨parts.1.2.1.1, BytecodeFinish.retained_canonical plan.source y m d kept,
     endpoints.1⟩, endpoints.2.1⟩
 
+-- TODO(budget): not attempted; times out at the declaration
 set_option maxHeartbeats 1000000 in
 private theorem value_step {W O G : Prop}
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
@@ -208,7 +209,6 @@ def Protects (state : Prop) : Prop :=
     @Checked (Original.bundle f) .empty Unit (moves plan).spec ⟨(moves plan).uniform⟩
       (rest.run (moves plan).spec h) d state (fun _ _ => True) (cost plan)
 
-set_option maxHeartbeats 1200000 in
 private theorem read_step {W O G : Prop}
     (occ : occupiedFamilies (portGeometry f) ≠ []) (separated : Separated plan y d)
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
@@ -286,7 +286,6 @@ abbrev selection :=
 abbrev storePlan :=
   selected base route (selection base route history d outer x msg sent ok coeff)
 
-set_option maxHeartbeats 800000 in
 private theorem store_finish :
     let p := Original.placement f a ht hr hw
     let plan := storePlan base route history d outer x msg sent ok coeff
@@ -299,7 +298,6 @@ private theorem store_finish :
     base route history d outer x msg sent ok coeff y m)
     (fun root => ⟨root.1, root.2.2.2⟩) (fun _ _ h => h)
 
-set_option maxHeartbeats 800000 in
 /-- Carry any fixed prior through the checked read and value. For the selected
 store the deterministic continuation receives the original fourth field
 along with the retained witness, on exactly the two passing returns.
@@ -315,6 +313,7 @@ theorem checked_store (O G : Prop) :
   exact read_step plan y d (occupied history) separated valid good
     (store_finish base route history d outer x msg sent ok coeff y) bridge
 
+-- TODO(budget): not attempted; times out at the declaration
 set_option maxHeartbeats 800000 in
 /-- The two projections use the same configured input. In particular the
 port equation is not used to establish that input. -/
@@ -335,7 +334,6 @@ private theorem live_bridge
       routeOk valid good before kept
   exact ⟨prior, fun input => ⟨post input, recover input⟩⟩
 
-set_option maxHeartbeats 1000000 in
 /-- The memory continuation of an evaluated selected cycle. A store may
 follow the load registration or stand alone. Both cases retain the original
 delta at the registered point and the complete slot port vector.
@@ -417,7 +415,6 @@ open MemoryBudget (readSpec valueSpec ram time)
 
 variable {s : Spec.Epoch1.Shape} (off : s.placement.integer = none) (i : Spec.Epoch1.Instance s)
 
-set_option maxHeartbeats 1000000 in
 /-- Specialize the registration to the pointers read from the original
 sheets. The reference selection supplies the reader only. Both registrations
 of the cycle plan are rebuilt using the closing history and this triple. -/

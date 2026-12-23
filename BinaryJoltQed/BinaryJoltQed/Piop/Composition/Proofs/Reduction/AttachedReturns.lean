@@ -93,6 +93,7 @@ variable (base : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (x : Point f .store) (msg : Message .store) (sent : ValueFields F128)
     (ok : decode .store msg = some sent)
 
+-- TODO(budget): not attempted; times out in whnf at the declaration
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 /-- Use the passing cycle evaluation of this very slot statement. The retained
@@ -164,6 +165,7 @@ private theorem outer_keeps {o : Router.Cycles.ConfiguredOracles a}
     (routedPart (bundle := o.bundle) (outerWitness (oracles := o) placed plan.program)) data t
 
 -- Keep the cycle proof independent of the evaluation that produced the slot.
+-- TODO(budget): not attempted; times out in whnf at the declaration
 set_option maxHeartbeats 1200000 in
 private theorem cycle_returns
     (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
@@ -197,6 +199,7 @@ private theorem cycle_returns
     cycle_coverage plan.source stmt d t passed rfl, plan.host.crossingPrefix_ram y.after,
     later t passed⟩
 
+-- TODO(budget): not attempted; times out in whnf at the declaration
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1200000 in
 /-- Specialize to the selected store alone or after the earlier load. The

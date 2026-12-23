@@ -48,7 +48,6 @@ private theorem pieces_ext {gs : List (RoutedGather B)}
 
 -- On the nonempty branch the slot projection is always VirtualOutput.toOutput.
 -- Split the optional link phase separately from the gather list.
-set_option maxHeartbeats 800000 in
 private theorem transport_gathers (b : BridgeView B) (p : Placement (committedTable b))
     {gs hs : List (RoutedGather B)} (len : gs.length = hs.length) :
     (forGathers b p gs).transport len = forGathers b p hs := by
@@ -66,8 +65,6 @@ private theorem transport_gathers (b : BridgeView B) (p : Placement (committedTa
     exact pieces_ext (p := p) ((forGathers b p (g :: gs)).transport len)
       (forGathers b p (h :: hs)) native rfl rfl
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem concrete_aligned (front : IntegerLayout p) (fit : BridgeShape p)
     (pointer : ℕ → ℕ) (certificate : PointerCertificateView b) (access : FrontAccess front)
     (cov : Coverage b) (xs : Selections p.frame) (ρ σ : Family → ℕ → ℕ) (d : B.Data) :
@@ -88,7 +85,6 @@ private theorem concrete_aligned (front : IntegerLayout p) (fit : BridgeShape p)
   exact (congrArg compareRight same).mp
     (paired_scripts front access fit pointer cov xs ρ σ left certificate d)
 
-set_option maxHeartbeats 800000 in
 /-- On the common five-router wire both routes use their own builder. The
 schedule witnesses work for every coverage return and selection. The evaluation
 includes all checks even when a prefix rejects. Only the crossing pointers vary.
@@ -154,8 +150,6 @@ private theorem m_first (front : IntegerLayout p) (pointer : ℕ → ℕ) (cov :
     (congrArg (fun gs => gs ++ (register first src xs).crossings.flatMap
       (fun c => [c.gather, c.ram])) prefixEq)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- Coverage uses the registered endpoints. Its return fixes the M gathers
 before load and store, independently of the crossing routes. A bad message
 stops before its coefficients. On success the two concrete builders run on

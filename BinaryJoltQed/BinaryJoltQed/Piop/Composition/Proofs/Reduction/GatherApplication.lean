@@ -286,7 +286,6 @@ private theorem bind_draw {B : OracleBundle} {V : Type} {e : VirtualOperands.Exi
   rw [result] at passed ⊢
   exact step z run.2.1 (later z t passed eq.2.2)
 
-set_option maxHeartbeats 800000 in
 /-- At each decoded history the grouped slot certificate feeds the selected
 occupied cycle host. The suffix obligation concerns only the actual slot
 return and passing cycle transcripts. It still covers false reports and

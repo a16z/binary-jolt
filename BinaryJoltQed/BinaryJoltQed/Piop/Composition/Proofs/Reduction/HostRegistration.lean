@@ -254,7 +254,6 @@ private theorem packedSpans (blocks : List Records.RecordSpan) (rects : List Spe
   simp only [spans, List.drop_drop, List.map_map]
   rfl
 
-set_option maxHeartbeats 1000000 in
 /-- Assemble the bridge at an abstract record placement. The certificate and
 the trace comparison use the same reader, before specializing to the header. -/
 private theorem prepareReader (p : Records.RecordPlacement) (admitted : p.Admitted)
@@ -291,7 +290,45 @@ private theorem prepareReader (p : Records.RecordPlacement) (admitted : p.Admitt
     ⟨program.traceLength, rfl, rfl, program.configuration, program.widths, program.publicRows,
       trace, indicators⟩, digits, sheets, rectangles, ⟨⟨p.ranks, rfl, bounds⟩⟩, flat⟩
 
-set_option maxHeartbeats 1000000 in
+/-- The packed record placement has at least one rank. -/
+private theorem packing_ranks_pos (input : FrontPacking) : 0 < input.packing.placement.ranks := by
+  rw [Records.RecordPlacement.ranks]
+  split
+  · exact Nat.two_pow_pos _
+  · change 0 < (Records.MOpcode.all.map input.layout.geometry.integerCapacity).sum
+    rw [input.layout.reservation]
+    exact input.layout.admitted.reserved
+
+/-- The bridge program of the native bytecode at the packed placement. -/
+private def nativeProgram (input : FrontPacking)
+    (read : bundle.Data → input.packing.placement.Witness)
+    {a : Verifier.Admitted} (program : Memory.Bytecode.NativeConfiguration a)
+    (time : input.frame.logT = a.logT) (widths : input.frame.widths = a.widths)
+    (cfg : program.configuration = input.layout.configuration)
+    (pub : HEq program.pub input.layout.pub) :
+    Records.BridgeProgram input.packing.placement bundle :=
+  have permission : ∀ f, (portGeometry input.frame).occupied f →
+      program.configuration.zicclsm := by
+    rw [cfg, input.configuration]
+    exact enabled input.frame
+  let order := Composition.sourceOrder input.layout.admitted
+  { admitted := a
+    bytecode := program
+    configured := by rw [cfg]; exact input.supported
+    traceLength := time.symm.trans input.time.symm
+    configuration := cfg
+    widths := widths.symm.trans input.widths.symm
+    publicRows := pub
+    sourceCount := (Records.preparedComposition input.layout.layout.capacities).length
+    order := order.val
+    planned := order.property.1.trans
+      (congrArg Records.preparedComposition input.layout.reservation.symm)
+    load := (portGeometry input.frame).occupied .load
+    store := (portGeometry input.frame).occupied .store
+    loadEnabled := permission .load
+    storeEnabled := permission .store
+    straddles := input.layout.geometry.decodeStraddle ∘ read }
+
 /-- The arithmetic decoder supplies both the native trace and the packed pointer.
 The original sheets are read through the projection selected by the front. -/
 private theorem prepare (input : FrontPacking) (valid : input.ReaderValid)
@@ -312,33 +349,8 @@ private theorem prepare (input : FrontPacking) (valid : input.ReaderValid)
       ∀ data cycle column, view.pointer.cell data cycle column =
         read data (Fin.ofNat _ (column.val / 256)) (Fin.ofNat _ cycle.val) (Fin.ofNat 256 column.val) := by
   let p := input.packing.placement
-  have positive : 0 < p.ranks := by
-    rw [Records.RecordPlacement.ranks]
-    split
-    · exact Nat.two_pow_pos _
-    · change 0 < (Records.MOpcode.all.map input.layout.geometry.integerCapacity).sum
-      rw [input.layout.reservation]
-      exact input.layout.admitted.reserved
-  have permission : ∀ f, (portGeometry input.frame).occupied f → program.configuration.zicclsm := by
-    rw [cfg, input.configuration]
-    exact enabled input.frame
-  let order := Composition.sourceOrder input.layout.admitted
-  let native : Records.BridgeProgram p bundle :=
-    { admitted := a
-      bytecode := program
-      configured := by rw [cfg]; exact input.supported
-      traceLength := time.symm.trans input.time.symm
-      configuration := cfg
-      widths := widths.symm.trans input.widths.symm
-      publicRows := pub
-      sourceCount := (Records.preparedComposition input.layout.layout.capacities).length
-      order := order.val
-      planned := order.property.1.trans (congrArg Records.preparedComposition input.layout.reservation.symm)
-      load := (portGeometry input.frame).occupied .load
-      store := (portGeometry input.frame).occupied .store
-      loadEnabled := permission .load
-      storeEnabled := permission .store
-      straddles := input.layout.geometry.decodeStraddle ∘ read }
+  have positive : 0 < p.ranks := packing_ranks_pos input
+  let native := nativeProgram input read program time widths cfg pub
   obtain ⟨view, ⟨context, bytecode, sources, load, store, _⟩, commitment, digits, sheets,
       rectangles, certificate, flat⟩ :=
     prepareReader p (input.admitted valid) positive read native
@@ -348,7 +360,8 @@ private theorem prepare (input : FrontPacking) (valid : input.ReaderValid)
     input.frame.admitted.2.1.2.2.1.symm.trans (congrArg Protocol.Tables.logKRam chunks)
   let placed : Placement (committedTable view) :=
     ⟨input.frame, trace, ram, chunks, sheets.trans input.sheets⟩
-  exact ⟨view, placed, rfl, context, bytecode, load, store, sources.trans order.property.1,
+  exact ⟨view, placed, rfl, context, bytecode, load, store, sources.trans
+    (native.planned.trans (congrArg Records.preparedComposition input.layout.reservation)),
     commitment, digits.trans (congrArg (fun t => Protocol.Layout.balancedWidths t
       input.integer.pointerChunks) input.time),
     rectangles.trans (packedSpans p.pointerSpans p.rectangles p.sharedSpans.length p.upperSpans.length),

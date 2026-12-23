@@ -117,8 +117,6 @@ private def resumeMemory (s : CycleSource h p) (y : CycleResult h s.links p)
 variable (s : CycleSource h p) (y : CycleResult h s.links p)
     (off : p.frame.placement.integer.isSome = false) (access : Openings.ColumnAccess v)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem finish_at (c : AtMemory p s.native (sourcesAt s y))
     (out : OpeningsAtHost p s.native []) :
     finishAt p s.native off access (carriedData s y off) (sourcesAt s y) c
@@ -127,8 +125,6 @@ private theorem finish_at (c : AtMemory p s.native (sourcesAt s y))
       (.original access) := by
   rfl
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem resume_eq :
     resumeMemory s y (finishAt p s.native off access (carriedData s y off)) =
       withoutInteger s off access y := by
@@ -194,8 +190,6 @@ variable (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
 
 -- Use the actual key casts of the two cycles. The load column and the
 -- shared address are selected by the same reservation predicates.
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 900000 in
 private theorem carried_eq :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ
@@ -223,8 +217,6 @@ private theorem carried_eq :
 
 -- First instantiate the joint transport on arbitrary typed cycle results.
 -- Only the checked evaluations in the public theorem supply these hypotheses.
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem concrete_tail :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ
@@ -250,8 +242,6 @@ private theorem concrete_tail :
     (wire_eq p prog) same (resume_eq s y off access) (resume_eq t z off access)
     (bind (finishMoves prog p).spec (suffix (carriedData s y off)) (finish_runs s y off access))
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem concrete_finish :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ
@@ -317,6 +307,7 @@ private theorem tail_of_ports :
   unfold resumeMemory
   exact run tail k fits
 
+-- TODO(budget): not attempted; times out in whnf at the declaration
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 2000000 in
 /-- With no integer reservation, both transported hosts follow the same

@@ -53,7 +53,6 @@ private theorem outer_data {B : OracleBundle} {n : ℕ}
   obtain ⟨tau, body⟩ := tr
   exact Reduce.Cycles.host_data (part tau) (ss := []) noMembers ![0] data body
 
-set_option maxHeartbeats 600000 in
 private theorem checked_data {S : Type} {phase : Option LinkPhase}
     (native : NativeConfiguration admitted oracles S phase) (fits members : Bool)
     (x : S) (data : oracles.bundle.Data)
@@ -78,7 +77,6 @@ private theorem checked_data {S : Type} {phase : Option LinkPhase}
     exact Configured.LinkProof.core_keeps (native.batch.withHosted admitted none)
       (native.batch.firstRouter admitted none) (LinkedInput.mk x draws targets) data body
 
-set_option maxHeartbeats 600000 in
 private theorem batch_data (batch : host.Batch) (x : host.Statement) (data : oracles.bundle.Data)
     (tr : OracleTranscript (host.runSpec batch)) :
     ((host.runWith batch x).eval data tr).2.2 = data := by
@@ -107,7 +105,6 @@ private theorem after_data (out : host.Output) (data : oracles.bundle.Data)
   intros
   rfl
 
-set_option maxHeartbeats 800000 in
 private theorem cycle_data (s : CycleSource host placed) (x : host.Statement)
     (data : oracles.bundle.Data) (tr : OracleTranscript s.checkedSpec) :
     ((s.run x).eval data tr).2.2 = data := by
@@ -139,6 +136,7 @@ private theorem same_tail_eval {B : OracleBundle} (start : Batches B)
   subst t
   exact ⟨rfl, rfl⟩
 
+-- TODO(budget): the combined step times out; rewriting evalClaim first did not help
 set_option maxHeartbeats 2000000 in
 /-- Apply to the reader, indices and schedule proof returned by `selected_native`.
 Every check is evaluated on the supplied sheets and transcript. Only a successful

@@ -189,7 +189,6 @@ def cycleReplay (metadata : Ledger.Epoch1.FrontShape) : Ledger.Epoch1.ReplayShap
     store := if frame.ranks .store != 0 then some (frame.logRecords .store) else none
     logCommittedSheets := frame.placement.logSheets }
 
-set_option maxHeartbeats 800000 in
 /-- Coverage and the sampled crossings determine one ordered slot batch. Its five
 folds feed the native routers, whose honest opening includes the bridge's Advice.
 For a compatible program and crossing flags the checked batch adds one joined

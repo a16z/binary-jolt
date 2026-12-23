@@ -150,8 +150,6 @@ private theorem planned_wire {m : MJoin b} (i : IntegerSource m p)
 
 -- Keep the cycle results abstract while opening the four binds. The memory
 -- claims stay indexed by their respective sources all the way to the finish.
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 900000 in
 private theorem join_steps (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSource n p)
     (front : IntegerLayout p) (access : FrontAccess front)
     (y : CycleResult m.toJoinHost i.checked.links p)
@@ -236,8 +234,6 @@ private theorem join_steps (m n : MJoin b) (i : IntegerSource m p) (j : IntegerS
     mc, prepare, prepare', a, a', rd, rd', val, val', x, x'] at h ⊢
   exact h
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 900000 in
 /-- With a fixed reserved M front, pointer and coverage, transporting the cycle
 parts along a change of crossing routes preserves the entire continuation.
 The slots and cycles use corresponding typed transcripts. Both continuations

@@ -49,7 +49,6 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
     {placed : Placement view} {host : JoinHost a o}
 
-set_option maxHeartbeats 1000000 in
 /-- The two separate equations are used at the configured batch return,
 before the vector draw. Its child retains only the combined equations. -/
 private theorem live_cycle (source : CycleSource host placed) (stmt : host.Statement)
@@ -92,7 +91,6 @@ private theorem live_cycle (source : CycleSource host placed) (stmt : host.State
 
 namespace ActualGather.NoM
 
-set_option maxHeartbeats 800000 in
 /-- A successful split identifies both the joined sum used at the root
 and the scalar that memory will use for every RAM registration. -/
 private theorem split_facts (p : Native o placed)
@@ -194,7 +192,6 @@ private theorem resume_memory (s : CycleSource host placed) (stmt : host.Stateme
   rw [kept]
   exact next tr passed kept wire parts (cycle_coverage s stmt d tr passed absent) scalar ram
 
-set_option maxHeartbeats 1000000 in
 private theorem live_step (p : Native o placed)
     (occ : occupiedFamilies (portGeometry placed.frame) ≠ [])
     (v : Result placed) (d : o.bundle.Data) (prior : Prop)
@@ -236,8 +233,10 @@ private theorem live_step (p : Native o placed)
       (p.source.run stmt) p.source.checkedPhases rest runs h d
       (mid := fun y data => prior ∧ LivePost p.source y data ∧ ports)
       (err := cycleWeightError p.source linkError) later cost prices root ?_
-    exact resume_memory p.source stmt rfl d v.alpha alpha split rest runs later
-      (fun y data => prior ∧ LivePost p.source y data ∧ ports) next
+    have resumed := resume_memory p.source stmt rfl d v.alpha alpha split rest runs later
+      (fun y data => prior ∧ LivePost p.source y data ∧ ports)
+    dsimp only [stmt, ports] at resumed ⊢
+    exact resumed next
   · exact ⟨Router.Slots.Checked.rejected fun tr success =>
       ok (staged_split p.source stmt rest h d tr success.1)⟩
 
@@ -255,7 +254,6 @@ def LiveSuffix (base : Native o placed) (rows : List (ℕ × Ledger.Epoch1.Node)
   AtLiveMemory p occ v d (StoreOpening placed d x sent)
     (withoutInteger p.source p.absent access) (q := suffix.spec) prices.1 (price rows)
 
-set_option maxHeartbeats 1000000 in
 /-- Bind the selected key batch, crossing vector and unread memory script.
 Failure of the pending split rejects. The common price includes the vector
 once even for two registrations or an idle reservation.
@@ -303,7 +301,6 @@ private theorem at_slot_return {B : OracleBundle} {V : Type} {e : VirtualOperand
   rw [eq.1]
   exact step z v (next eq.1 eq.2.1 eq.2.2)
 
-set_option maxHeartbeats 800000 in
 /-- Specialize at the actual virtual return, with the closing triple selecting
 the registrations and the remaining two coordinates selecting the lanes.
 Both store-only and load-then-store histories keep the original opening.

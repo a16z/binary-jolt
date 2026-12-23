@@ -107,7 +107,6 @@ def Reports (out : s.BytecodeResult []) (e : o.bundle.Data) : Prop :=
       out.ports.fields f = fieldOutputs input.shared (parameters g out.ports.draws f)
         (placedRows p.frame (p.bit e) f) (out.ports.point f)
 
-set_option maxHeartbeats 800000 in
 /-- The actual empty-prefix port protocol, including the terminal check. The
 packet and native claim are projected from the same returned pair.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
@@ -222,7 +221,6 @@ def bytecodeErrors : Errors (OracleProtocolSpec.challenge s.AddressCoefficients
     (fun _ => (Fintype.card F128 : ℝ≥0∞)⁻¹)
     (errors (q := OracleProtocolSpec.done) (portErrors (.ofPlaced p.frame) a) (fun _ => 0))
 
-set_option maxHeartbeats 800000 in
 /-- Restore the public halt check and coefficient draw. The exposed return
 retains the original host report together with its native and port projections.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges` -/
@@ -269,7 +267,6 @@ theorem port_facts {O : OracleBundle} {shape : NativeShape}
   intro passed
   exact of_decide_eq_true (passed _ (List.mem_append_right _ List.mem_cons_self))
 
-set_option maxHeartbeats 600000 in
 /-- The earlier vector in the return is the actual first challenge. The
 address and packet use the exposed host output on the original datum. -/
 theorem bytecode_facts (d : o.bundle.Data)

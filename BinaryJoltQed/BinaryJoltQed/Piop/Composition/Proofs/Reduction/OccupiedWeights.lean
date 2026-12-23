@@ -148,7 +148,6 @@ variable (plan : Native o p) (y : CycleResult plan.host plan.source.links p)
     (m : MemoryClaims (geometry := portGeometry p.frame) plan.source.native view
       ((Crossings.fromRouter y.after).sources plan.source.records))
 
-set_option maxHeartbeats 1500000 in
 private theorem base_opening
     (read : Memory.Read.ConfiguredReadsHold (readConfig plan.program) plan.trace
       (readHooks (geometry := portGeometry p.frame) plan.program
@@ -189,12 +188,24 @@ private theorem base_opening
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
   · exact canonical.2.2.2.1.trans (cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.variant) bc.1
-  · exact congrArg (fun c => c.shiftKind) bc.1
+  · have field := congrArg (fun c => c.variant) bc.1
+    dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
+    rw [(factorPoint_eq_slice _).1] at field
+    exact field
+  · have field := congrArg (fun c => c.shiftKind) bc.1
+    dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
+    rw [(factorPoint_eq_slice _).2.1] at field
+    exact field
   · exact canonical.2.2.2.2.1.trans (cycle_value (a := a) _ _ _)
   · exact canonical.2.2.2.2.2.1.trans (cycle_value (a := a) _ _ _)
-  · exact congrArg (fun c => c.accessKind) bc.1
-  · exact congrArg (fun c => c.keyKind) bc.1
+  · have field := congrArg (fun c => c.accessKind) bc.1
+    dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
+    rw [(factorPoint_eq_slice _).2.2.1] at field
+    exact field
+  · have field := congrArg (fun c => c.keyKind) bc.1
+    dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
+    rw [(factorPoint_eq_slice _).2.2.2] at field
+    exact field
   · exact congrArg (fun c => c.branch) bc.1
 
 private theorem cast_shared {advice l s l' s' : Bool} (hl : l = l') (hs : s = s')
@@ -212,7 +223,6 @@ private theorem cast_shared {advice l s l' s' : Bool} (hl : l = l') (hs : s = s'
   refine ⟨funext hi, funext fun h => ?_⟩
   exact (Straddle.RouterCells.mk.injEq _ _ _ _).mpr ⟨hc h, ha h⟩
 
-set_option maxHeartbeats 800000 in
 private theorem shared_columns
     (bc : Memory.Bytecode.ConfiguredClaimsHold a plan.source.native (bytecodeOccupancy p.frame)
       (plan.source.bytecode y m) (plan.trace d))
@@ -300,7 +310,6 @@ private theorem increment_table (out : plan.host.Output) :
       (fun _ => Router.Cycles.tableAt a (Tables.incTable (fieldTable (plan.trace d))) x r) := by
   rfl
 
-set_option maxHeartbeats 800000 in
 private theorem shared_opening
     (bc : Memory.Bytecode.ConfiguredClaimsHold a plan.source.native (bytecodeOccupancy p.frame)
       (plan.source.bytecode y m) (plan.trace d))
@@ -363,7 +372,6 @@ private theorem native_claims (out : plan.host.Output)
 
 end Openings
 
-set_option maxHeartbeats 1000000 in
 /-- The cycle fields from one common memory return. The canonical address
 witness can be retained existentially before the host draws. Only the two
 links and the count are projected from the late equations. -/
@@ -426,6 +434,7 @@ theorem weight_post_of_returns (plan : Native o p)
 
 variable {placed : Placement view}
 
+-- TODO(budget): read, before and canonical mention the intro'd lets; unfolding them did not help
 set_option maxHeartbeats 1200000 in
 /-- For the occupied continuation of `occupied_bind`, recover both protected
 claims on the same history. The cycle checks supply the split, the full read

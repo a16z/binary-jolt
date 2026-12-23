@@ -111,7 +111,6 @@ theorem defaultRun_complete_ladder
 
 section NoRanks
 
-set_option maxHeartbeats 800000 in
 /-- Follow the supported slot return to its own cycle opening and memory reports.
 Zero physical ranks remove the crossing members but retain the native finish.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/

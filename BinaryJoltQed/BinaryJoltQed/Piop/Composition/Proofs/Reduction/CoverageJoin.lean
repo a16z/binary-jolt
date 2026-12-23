@@ -121,7 +121,6 @@ abbrev actualSpec (layout : IntegerLayout p) :=
   FreeM.append (coverageProtocolSpec b.logRecords b.registration.endpointCount)
     fun _ => bothSpec p.frame (enclosingMoves layout 5).spec
 
-set_option maxHeartbeats 600000 in
 theorem actual_spec (seed : B.Data) :
     actualSpec layout = (scheduled b.admitted p.frame layout.reservation
       layout.front.stage.plan.layout layout.front.stage.levels.nonterminalCount).spec :=
@@ -152,7 +151,6 @@ theorem registered_bind (seed : B.Data) (ρ : Route) :
       (coverageProtocol b b.registration.endpointValues).bind
         (afterCoverage layout fit pointer certificate access seed ρ) := rfl
 
-set_option maxHeartbeats 800000 in
 private theorem registered_agree (seed d : B.Data) (ρ σ : Route)
     (tr : OracleTranscript (actualSpec layout)) :
     (registered layout fit pointer certificate access seed ρ).eval d tr =
@@ -160,7 +158,6 @@ private theorem registered_agree (seed d : B.Data) (ρ σ : Route)
   obtain ⟨_, h⟩ := registered_integer layout fit pointer certificate access d
   exact (h tr).2.2.2 ρ σ
 
-set_option maxHeartbeats 1200000 in
 /-- The split reader either stops at the offending message or gives the concrete
 five-router builder its checked selections and the unread slot wire. The M
 provider uses the point, coefficients and values of this very coverage draw.
@@ -238,15 +235,11 @@ theorem reboundShape :
   let h := shape setup configuration
   ⟨h.configuration, h.load, h.store⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 def afterReport : Joined B (afterOuterMoves setup).spec :=
   let r := setup.rebind split out output
   onLayout r.layout (reboundShape setup configuration split out output)
     pointer r.certificate r.access seed
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Undo only the public dimension transport. The registration script uses the
 actual joint endpoint values, and the eventual slot input projects that report. -/
 theorem afterReport_eval (ρ : Route) (d : B.Data)
@@ -291,8 +284,6 @@ def afterDraw (pinned : front.Pinned plan) (split : front.stage.Split)
   prepend (align same (joint setup (Prologue.ofSparse queries split out)))
     (afterReport setup configuration pointer seed split out)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- Split one transcript after the hosted reports. Every check of this joint
 batch precedes those of registration on its return, including failed checks. -/
 theorem afterDraw_eval (pinned : front.Pinned plan) (split : front.stage.Split)
@@ -308,8 +299,10 @@ theorem afterDraw_eval (pinned : front.Pinned plan) (split : front.stage.Split)
       q.2.2 cut.2
     ((afterDraw setup configuration pointer seed pinned split out).script ρ).eval d tr =
       (q.1 ++ last.1, last.2) := by
-  intro moves cut same q last
-  exact aligned_prepend_eval same (joint setup (Prologue.ofSparse queries split out))
+  exact aligned_prepend_eval
+    (congrArg (fun shapes => (outerMoves setup.bridge.logT shapes).spec)
+      (prologue_windows pinned queries split out))
+    (joint setup (Prologue.ofSparse queries split out))
     (afterReport setup configuration pointer seed split out) ρ d tr
 
 def splitMoves (plan : SparsePlan) : Moves :=
@@ -364,8 +357,6 @@ def attach (host : input.Host valid arithmetic queries) (pointer : ℕ → ℕ) 
   ⟨(Moves.batch s).followedBy moves, prepend first
     (afterSplit host.setup (host_configuration host) pointer seed (input.pinned valid arithmetic))⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- The prefix may have committed an auxiliary oracle. Both the split and that
 exact output bundle are supplied to the sparse draw. -/
 theorem attach_eval (host : input.Host valid arithmetic queries) (pointer : ℕ → ℕ) (seed : B.Data)
@@ -384,8 +375,6 @@ theorem attach_eval (host : input.Host valid arithmetic queries) (pointer : ℕ 
     (afterSplit host.setup (host_configuration host) pointer seed (input.pinned valid arithmetic))
     ρ d tr
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
 /-- Select once by reservation plan and exponent depth, before the first draw.
 The Boolean tables witness only that the two concrete oracle types are inhabited.
 The script takes its data from the caller and the actual auxiliary message.

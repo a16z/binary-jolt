@@ -104,7 +104,6 @@ private theorem reduce_follows (access : ColumnAccess view) (i : ConfiguredInput
   ⟨FreeM.append (openingProtocolSpec view (familyDeferred view sh)) (fun _ =>
     OracleProtocolSpec.done), rfl, fun out => opening_follows access out⟩
 
-set_option maxHeartbeats 800000 in
 /-- Authenticate all input claims on the supplied table. The reduction's
 output language is the opening's root at the returned datum, including the
 conditional residual. No endpoint or coefficient is assumed correct.
@@ -209,8 +208,6 @@ private theorem family_index (a : Admitted) (columns tensors : ℕ) :
   simp only [reductionShape, familySize]
   split <;> simp_all
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The actual final call in `withoutInteger`, for any returned bytecode and
 port reports. The original query reads the placed sheets. Only the lengths
 are transported to public counts, leaving all claims at their reported points.

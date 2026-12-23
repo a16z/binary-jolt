@@ -106,7 +106,6 @@ private theorem suffix_runs (p : Native oracles placed) (access : Openings.Colum
     (withoutInteger p.source p.absent access y).Follows (suffixSpec p) :=
   memory_follows_all p.source p.absent access y
 
-set_option maxHeartbeats 800000 in
 private theorem selected_lists (p : Native oracles placed) (access : Openings.ColumnAccess view)
     (i : Router.Slots.Input ⟨admitted.logT⟩) (data : oracles.bundle.Data)
     {tail : OracleProtocolSpec} (tr : OracleTranscript tail) (start : Batches oracles.bundle)
@@ -313,6 +312,7 @@ private theorem restrict_charges (p : Native oracles placed)
     rw [local_cut _ _ _ _ _ pos] at raw
     exact raw
 
+-- TODO(budget): the stages step matches charges to the split transcript; not split yet
 set_option maxHeartbeats 2000000 in
 /-- Split a full no-M transcript using the builder and schedule fixed before
 column access. Registration errors carry the rejected family response. For a

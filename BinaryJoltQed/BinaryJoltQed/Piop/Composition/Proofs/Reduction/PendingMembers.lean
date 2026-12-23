@@ -36,7 +36,6 @@ private theorem point_bind {I J O : OracleBundle} {X Y : Type} {p q : OracleProt
   rw [← Generic.Transcript.append_split p (fun _ => q) tr, Choreo.eval_bind]
   exact last _ _ _
 
-set_option maxHeartbeats 600000 in
 private theorem port_point (c : ReadConfig) (B : OracleBundle) (bits : B.Data → ReadBits c)
     (family : PortFamily) (rest : PortPlan) (hooks : PortHooks c B (family :: rest))
     (input : ReadInput c × Option F128) (data : B.Data)
@@ -65,7 +64,6 @@ private theorem port_point (c : ReadConfig) (B : OracleBundle) (bits : B.Data �
   rintro values final ⟨⟩
   rfl
 
-set_option maxHeartbeats 600000 in
 /-- Both the empty read plan and the port plan return the upstream bit point.
 This says nothing about which draws Rust consumes before an early rejection.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` -/

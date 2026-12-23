@@ -56,7 +56,6 @@ private def AtRead (d : f.Sheets)
   BaseRestriction f ((Original.placement f a ht hr hw).bit d)
     (List.ofFn (Fin.append r.aRam r.r₄))
 
-set_option maxHeartbeats 800000 in
 /-- Project the protected late equations at the claims supplied to this very
 continuation. Only the address from their read component is needed. -/
 private theorem checked_slice
@@ -79,8 +78,6 @@ private theorem checked_slice
     (data := (Original.placement f a ht hr hw).bit d) y s.records claims late
   exact restricted
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
 /-- The empty read prefix protects all addresses, even on malformed tables.
 Both continuations use the evaluated return and run only under passing guards.
 The schedule has no integer reservation. No positive live count is required.

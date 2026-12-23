@@ -62,7 +62,6 @@ private theorem folds (address : Bytecode.ConfiguredOutput a s.native (bytecodeO
   cases group <;> simp only [foldOf, CycleSource.nativeInput, bytecodeFolds,
     Vector.getElem_ofFn] <;> rfl
 
-set_option maxHeartbeats 600000 in
 /-- The address input of the final reduction uses the five configured folds.
 Only the bytecode chunks of the sampled mirror equations are needed here. -/
 theorem canonical_address (address : Bytecode.ConfiguredOutput a s.native (bytecodeOccupancy f))
@@ -182,8 +181,6 @@ private theorem added_none
   funext present
   exact (Bool.false_ne_true (off.symm.trans present)).elim
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 private theorem finish_checked (out : s.BytecodeResult []) (d : f.Sheets)
     (points : out.address.points = (s.bytecode y claims).base.points) :
     let last := lastWindow s
@@ -205,8 +202,6 @@ private theorem finish_checked (out : s.BytecodeResult []) (d : f.Sheets)
   exact ⟨⟨canonical_address s y claims out.address d points canonical, blocks⟩,
     columns, out, points, canonical, delta⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Check the last part of the no-integer memory script on the original
 commitment. Only a passing prefix needs a continuation. Its own address
 supplies the canonical witness, and its own fields are opened on the same
