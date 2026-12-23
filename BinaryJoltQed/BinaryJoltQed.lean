@@ -239,6 +239,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.PlacedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.PlacedRecords
 import BinaryJoltQed.Piop.Binary.Proofs.Pointer
 import BinaryJoltQed.Piop.Binary.Proofs.PointerCapacity
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Residual

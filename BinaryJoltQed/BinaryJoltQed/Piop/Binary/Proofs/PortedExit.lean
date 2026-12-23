@@ -191,10 +191,15 @@ theorem portsUse_flatMap {α : Type} (calls : List α) (ports : α → List Port
   exact ⟨any_eq_of_forall nonempty readsEach, any_eq_of_forall nonempty writesEach⟩
 
 /-- **A Keccak partition has the same use whichever flavours are active.** Rust reads the use
-from the partition's active flavours, the ones the program calls. The Lean reads it from
-flavour 1, which has every port. The two agree for every nonempty set of active flags.
+from the partition's active flavours. The port plan decides which flavours are active. A key's
+plan activates every flavour that the configuration admits. Only the port fixture's plan reads
+the calls of its own bytecode. The Lean reads the use from flavour 1, which has every port. The
+two agree for every nonempty set of active flags.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`),
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77`
+(`RamPortPlan::of_configuration`),
+`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`key_port_plan`) -/
 theorem portsUse_keccak (sponge : Bool) (flags : List (Fin 2)) (nonempty : flags ≠ []) :
     portsUse (flags.flatMap fun flag =>
         (keccakFlavour sponge flag).ports.map BinaryJoltQed.Ext.Port.span) =
