@@ -296,13 +296,13 @@ pub(crate) fn prove_cpu_owned<S: BitsCommitmentProver>(
     clippy::too_many_arguments,
     reason = "the statement, its witness and admission, and the proof's execution"
 )]
-pub(super) fn prove_inner<S: BitsCommitmentProver, T: PreparedTranscript>(
+pub(super) fn prove_inner<S: BitsCommitmentDriver, T: PreparedTranscript>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
     admission: Option<&WitnessAdmission>,
     backend: &BinaryJoltBackend,
-    proving: &impl ProvingBackend,
+    proving: impl DriverBackend<S>,
     parameters: &S::TraceParameters,
     preparation: SourcePreparation,
     mut observe: impl FnMut(&'static str),

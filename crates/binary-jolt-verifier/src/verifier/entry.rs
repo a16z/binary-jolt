@@ -2,6 +2,7 @@ use super::MerkleScratch;
 use crate::{
     advice::{AdviceError, AdvicePolicy, CheckedAdvisedExecution},
     commitment::BitsCommitmentScheme,
+    domain::StageDomain,
     error::BinaryJoltVerifierError,
     preprocessing::VerifierPreprocessing,
     proof::{admit_request, staged_stream, StreamAdmission},
@@ -10,6 +11,8 @@ use crate::{
     transcript::{BinaryJoltVerifierTranscript, SessionTranscript},
 };
 use core::marker::PhantomData;
+use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 use sealed::{SealedRole, Token, TOKEN};
 
 mod sealed {
@@ -199,11 +202,12 @@ impl<'a, S: BitsCommitmentScheme> VerifyRequest<S, Staged<'a, S>, Single> {
 impl<S: BitsCommitmentScheme> ProofSource<S, Single> for Staged<'_, S> {
     fn run(self, _: Single, _: Token) -> Result<(), BinaryJoltVerifierError> {
         let body = staged_stream(self.context, self.bytes)?;
-        super::verify_body::<S, BinaryJoltVerifierTranscript<'static>>(
+        super::verify_body::<S, BinaryJoltVerifierTranscript<'static>, _>(
             self.context,
             body,
             None,
             &mut MerkleScratch::default(),
+            &mut ClearDomain,
         )
         .map(drop)
     }
@@ -257,6 +261,16 @@ impl<S: BitsCommitmentScheme, A, O: FnOnce()> Encoded<'_, S, A, O> {
         common: Option<&CheckedAdvisedExecution>,
         route: impl FnOnce(A) -> StreamAdmission,
     ) -> Result<(T, VerifiedChunk, Option<u64>), BinaryJoltVerifierError> {
+        self.run_stream_in(policy, common, route, &mut ClearDomain)
+    }
+
+    fn run_stream_in<T: SessionTranscript, D: StageDomain<Value = F128>>(
+        self,
+        policy: AdvicePolicy,
+        common: Option<&CheckedAdvisedExecution>,
+        route: impl FnOnce(A) -> StreamAdmission,
+        slots: &mut D,
+    ) -> Result<(T, VerifiedChunk, Option<u64>), BinaryJoltVerifierError> {
         let (header, checked) = admit_request(
             self.bytes,
             self.preprocessing,
@@ -266,8 +280,13 @@ impl<S: BitsCommitmentScheme, A, O: FnOnce()> Encoded<'_, S, A, O> {
             route(self.admission),
         )?;
         (self.observer)();
-        let (transcript, receipt) =
-            super::verify_stream::<S, T>(&checked, &header, common, &mut MerkleScratch::default())?;
+        let (transcript, receipt) = super::verify_stream_in::<S, T, D>(
+            &checked,
+            &header,
+            common,
+            &mut MerkleScratch::default(),
+            slots,
+        )?;
         let length = header
             .advice()
             .map(|fields| fields.identity.region().byte_length());
@@ -295,6 +314,25 @@ pub fn replay_bytes<T: SessionTranscript, S: BitsCommitmentScheme>(
         request
             .source
             .run_stream::<T>(request.role.0, None, StreamAdmission::Single)?;
+    Ok(transcript)
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+/// [`replay_bytes`] with `slots` reading the sent elements of `router.slots`.
+pub fn replay_bytes_in<
+    T: SessionTranscript,
+    S: BitsCommitmentScheme,
+    D: StageDomain<Value = F128>,
+>(
+    request: VerifyRequest<S, Bytes<'_, S>, Single>,
+    slots: &mut D,
+) -> Result<T, BinaryJoltVerifierError> {
+    let (transcript, _, _) = request.source.run_stream_in::<T, D>(
+        request.role.0,
+        None,
+        StreamAdmission::Single,
+        slots,
+    )?;
     Ok(transcript)
 }
 

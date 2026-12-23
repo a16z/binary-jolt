@@ -10,6 +10,7 @@ use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::prover::backend::CpuKernels;
 use crate::stages::StageProver;
 use crate::state::BinaryProofState;
+use binary_jolt_transcript::event::{ClearSends, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -67,6 +68,8 @@ pub fn prove<
 }
 
 /// The recorder sends one native exit for all prefix members, before the tail.
+/// An error leaves `wire` and `transcript` partly written, so the caller must
+/// discard both.
 pub fn prove_stream<D: DigitWord, S: BitsCommitmentScheme, T: PreparedTranscript>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
@@ -74,9 +77,26 @@ pub fn prove_stream<D: DigitWord, S: BitsCommitmentScheme, T: PreparedTranscript
     spartan_outer: &SpartanOuterBatchOutput,
     wire: &mut Wire,
 ) -> Result<Output, BinaryJoltProverError> {
+    prove_stream_with(checked, kernels, transcript, spartan_outer, wire, ClearSends)
+}
+
+/// [`prove_stream`] with every sent element passed through `sends`.
+pub fn prove_stream_with<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: PreparedTranscript,
+    E: Sends<F128>,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    transcript: &mut T,
+    spartan_outer: &SpartanOuterBatchOutput,
+    wire: &mut Wire,
+    sends: E,
+) -> Result<Output, BinaryJoltProverError> {
     let (_, output) = run(checked, kernels, transcript, spartan_outer, |members| {
         HostedRecorder::stream(
-            StreamRecorder::new(wire, "router.slots").derived_inputs(),
+            StreamRecorder::with_sends(wire, "router.slots", sends).derived_inputs(),
             members,
         )
     })?;

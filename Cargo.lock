@@ -742,6 +742,33 @@ name = "binary-jolt-xbigint"
 version = "0.1.0"
 
 [[package]]
+name = "binary-jolt-zk-common"
+version = "0.1.0"
+
+[[package]]
+name = "binary-jolt-zk-prover"
+version = "0.1.0"
+dependencies = [
+ "binary-jolt-verifier",
+ "binary-jolt-zk-common",
+ "binary-jolt-zk-verifier",
+ "hex",
+ "jolt-field",
+ "sha2 0.11.0",
+ "shake",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "binary-jolt-zk-verifier"
+version = "0.1.0"
+dependencies = [
+ "binary-jolt-verifier",
+ "binary-jolt-zk-common",
+]
+
+[[package]]
 name = "bincode"
 version = "1.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

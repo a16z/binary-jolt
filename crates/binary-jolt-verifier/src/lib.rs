@@ -51,6 +51,7 @@ pub mod bitz;
 pub mod chains;
 pub mod claims;
 pub mod commitment;
+pub mod domain;
 pub mod error;
 mod field;
 pub mod format;

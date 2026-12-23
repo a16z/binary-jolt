@@ -4,12 +4,12 @@ use crate::recorder::{ClaimRecorder, StreamRecorder};
 use binary_jolt_transcript::schedule::Output as Wire;
 
 use crate::backend::{delegate_kernels, BinaryJoltBackend};
-use crate::commitment::BitsCommitmentProver;
 use crate::error::BinaryJoltProverError;
 use crate::optimized::val::{RamValEvaluationPrepare, RegistersValEvaluationPrepare};
 use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
 use crate::stages::StageProver;
 use crate::state::BinaryProofState;
+use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::PointsError;
 use binary_jolt_verifier::proof::{BatchProof, ValEvaluationValues};
@@ -65,7 +65,7 @@ binary_jolt_verifier::memory_value_batch_sumchecks_members!(impl_binary_stage_pr
 /// Evaluates public RAM words with shared weights and ordered chunk reduction.
 /// A one-thread pool and small inputs use the serial verifier-owned fold.
 #[inline]
-pub fn evaluate_words<S: BitsCommitmentProver>(
+pub fn evaluate_words<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     words: &[(u64, u64)],
     a_ram: &[F128],
@@ -89,7 +89,7 @@ pub fn evaluate_words<S: BitsCommitmentProver>(
 pub fn prove<
     B: ?Sized,
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
@@ -118,7 +118,7 @@ where
 pub fn prove_with_snapshots<
     B: ?Sized,
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
@@ -153,7 +153,7 @@ where
 pub fn prove_with_advice<
     B: ?Sized,
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
@@ -190,7 +190,7 @@ where
 /// The RAM member shares Store and Inc with the register member.
 pub fn prove_stream<
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
@@ -229,7 +229,7 @@ fn run<
     B: ?Sized,
     R: SumcheckRecorder<F128>,
     D: DigitWord,
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
 >(
     checked: &CheckedInputs<'_, S>,
