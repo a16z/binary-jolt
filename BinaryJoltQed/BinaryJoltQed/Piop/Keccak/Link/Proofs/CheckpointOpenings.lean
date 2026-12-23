@@ -2,7 +2,6 @@ import BinaryJoltQed.Piop.Keccak.Link.Endpoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitCheckpoint
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Proofs.PackedProduct
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # The checkpoint side of a split from the corner checkpoint openings
@@ -42,7 +41,6 @@ open Verifier.Transcript (F128)
 open Rv64i (Word)
 open Piop.Keccak (States eqAt bitValue position)
 open BinaryJoltQed.Full.Epoch1 (RecordEntries)
-open private sum_eqAt_one from BinaryJoltQed.Piop.Keccak.Proofs.PackedProduct
 
 variable {entries : RecordEntries}
 
@@ -59,7 +57,7 @@ abbrev CornerRecords.capacity {keccak : KeccakShape} (_g : CornerRecords keccak 
 /-- **The checkpoint word at record `j` of corner `c`, lane `l`.** Below the capacity it is the
 committed checkpoint of the record. From the capacity on it is the dead record's checkpoint, as
 the GKR pads with the dead state.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointWord {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (j : ℕ) (l : Fin 25) : Word :=
   if j < g.capacity c then (g.records c j).s12[l.val]'(by omega)
@@ -72,7 +70,7 @@ coordinates and `j < 2^ℓ`.
 Why it is a premise: no verifier check compares the GKR's states with the committed columns.
 The split check and the checkpoint claims together tie the opening to this layout. It is the
 layout of Rust's GKR witness.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CheckpointLayout {keccak : KeccakShape} (g : CornerRecords keccak entries) (start : States) :
     Prop :=
   ∀ (c : Fin keccak.partitions.length) (j : ℕ), j < 2 ^ keccak.low → ∀ (l : Fin 25) (z : Fin 64),
@@ -130,8 +128,26 @@ theorem eqAt_eq_eqIndex {n : ℕ} (r : Fin n → F128) (b : ℕ) : eqAt r b = eq
 /-- **The equality factors of a cube sum to one.** -/
 theorem sum_eqIndex {n : ℕ} (r : Fin n → F128) :
     ∑ j ∈ Finset.range (2 ^ n), eqIndex r j = 1 := by
-  rw [Finset.sum_range]
-  simpa only [eqAt_eq_eqIndex] using sum_eqAt_one r
+  have factors : ∀ f : Fin n → Bool → F128,
+      ∑ j ∈ Finset.range (2 ^ n), ∏ i : Fin n, f i (j.testBit i) =
+        ∏ i, (f i true + f i false) := by
+    intro f
+    rw [Finset.sum_range, ← Equiv.sum_comp (finFunctionFinEquiv (m := 2) (n := n))]
+    let g := fun (i : Fin n) (b : Fin 2) => f i (decide (b.val = 1))
+    calc
+      _ = ∑ v : Fin n → Fin 2, ∏ i, g i (v i) := by
+        refine Finset.sum_congr rfl fun v _ => Finset.prod_congr rfl fun i _ => ?_
+        have h := finFunctionFinEquiv_symm_apply_val (finFunctionFinEquiv v) i
+        rw [Equiv.symm_apply_apply] at h
+        rw [Nat.testBit_eq_decide_div_mod_eq, ← h]
+      _ = _ := by rw [← Fintype.prod_sum g]; simp [g, Fin.sum_univ_two, add_comm]
+  have h := factors fun i b => if b then r i else 1 + r i
+  beta_reduce at h
+  unfold eqIndex
+  rw [h]
+  refine Finset.prod_eq_one fun i _ => ?_
+  show r i + (1 + r i) = 1
+  rw [add_left_comm, CharTwo.add_self_eq_zero, add_zero]
 
 /-- **A low index below `2^k` splits off the zero-extension factor.** Its equality factor at the
 low point is the factor at the first `k` coordinates times `extensionFactor low k`. -/

@@ -43,7 +43,7 @@ variable {entries : RecordEntries}
 
 /-- **The state of corner `c`'s checkpoint at record `j`**: bit `z` of lane `l` is bit `z` of
 `CornerRecords.checkpointWord c j l`, at position $64 l + z$.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointState {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (j : ℕ) : Piop.Keccak.BitState := fun p =>
   if (g.checkpointWord c j ⟨p.val / 64, by omega⟩).getLsbD (p.val % 64) then 1 else 0
@@ -54,7 +54,7 @@ def CornerRecords.checkpointState {keccak : KeccakShape} (g : CornerRecords kecc
 other instance and segment comes from `base`.
 
 How to read it: the table depends only on the committed checkpoint columns and on `base`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointStates {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (base : States) : States := fun inst m =>
   if h : m = 1 ∧ inst / 2 ^ keccak.low < keccak.partitions.length then
@@ -89,7 +89,7 @@ private theorem CornerRecords.checkpointStates_corner {keccak : KeccakShape}
 
 How to read it: with `start := g.checkpointStates base`, the premise `CheckpointLayout` of
 `checkpointSideOpened_of_claims` holds by construction.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:325`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
 theorem CornerRecords.checkpointLayout_checkpointStates {keccak : KeccakShape}
     (g : CornerRecords keccak entries) (base : States) :
     CheckpointLayout g (g.checkpointStates base) := by

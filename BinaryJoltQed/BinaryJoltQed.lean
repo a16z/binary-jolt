@@ -226,6 +226,7 @@ import BinaryJoltQed.Piop.Binary.Defs.WordClaim
 import BinaryJoltQed.Piop.Binary.Proofs.Canonical
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalPlaced
 import BinaryJoltQed.Piop.Binary.Proofs.CanonicalStored
+import BinaryJoltQed.Piop.Binary.Proofs.CapacityRanges
 import BinaryJoltQed.Piop.Binary.Proofs.Certificate
 import BinaryJoltQed.Piop.Binary.Proofs.ClassTiles
 import BinaryJoltQed.Piop.Binary.Proofs.ColumnSegments
@@ -1327,9 +1328,11 @@ import BinaryJoltQed.Piop.Integer.SharedCycleStatements
 import BinaryJoltQed.Piop.Integer.SingleStatements
 import BinaryJoltQed.Piop.Integer.StageStatements
 import BinaryJoltQed.Piop.Integer.Statements
+import BinaryJoltQed.Piop.Keccak.ArkLib.AcceptedOutput
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Layer
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete
+import BinaryJoltQed.Piop.Keccak.ArkLib.LayerAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.LayerVerifier
 import BinaryJoltQed.Piop.Keccak.ArkLib.ProductPoint
 import BinaryJoltQed.Piop.Keccak.ArkLib.ProtocolSpec
@@ -1376,6 +1379,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.ExtensionFactor
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.FlaggedIncrements
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.GathersFeedPorts
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.HonestGathers
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.InputStates
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.LaneRegroup
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.MergedWeights
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun

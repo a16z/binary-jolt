@@ -233,6 +233,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Canonical.lean`](BinaryJoltQed/Piop/Binary/Proofs/Canonical.lean) | The canonical record reduction: agreement, completeness and soundness | hand-written |
 | [`Piop/Binary/Proofs/CanonicalPlaced.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalPlaced.lean) | The canonical segments on the placement | hand-written |
 | [`Piop/Binary/Proofs/CanonicalStored.lean`](BinaryJoltQed/Piop/Binary/Proofs/CanonicalStored.lean) | The canonical segments for a stored pointer | hand-written |
+| [`Piop/Binary/Proofs/CapacityRanges.lean`](BinaryJoltQed/Piop/Binary/Proofs/CapacityRanges.lean) | The capacity ranges as consecutive ranges | hand-written |
 | [`Piop/Binary/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Binary/Proofs/Certificate.lean) | Soundness of the mirror certificate | hand-written |
 | [`Piop/Binary/Proofs/ClassTiles.lean`](BinaryJoltQed/Piop/Binary/Proofs/ClassTiles.lean) | The live records of a binary family fit its record cube | hand-written |
 | [`Piop/Binary/Proofs/ColumnSegments.lean`](BinaryJoltQed/Piop/Binary/Proofs/ColumnSegments.lean) | The segments of a placed family, with the records read from its columns | hand-written |
@@ -1334,9 +1335,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/SingleStatements.lean`](BinaryJoltQed/Piop/Integer/SingleStatements.lean) | Erasing the empty commitment from a one-level front | hand-written |
 | [`Piop/Integer/StageStatements.lean`](BinaryJoltQed/Piop/Integer/StageStatements.lean) | Security of the configured front and its intermediate claims | hand-written |
 | [`Piop/Integer/Statements.lean`](BinaryJoltQed/Piop/Integer/Statements.lean) | Statements about the front of the integer argument | hand-written |
+| [`Piop/Keccak/ArkLib/AcceptedOutput.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/AcceptedOutput.lean) | Accepted outputs and the transcripts of a loop | hand-written |
 | [`Piop/Keccak/ArkLib/Complete.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete.lean) | Completeness of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Complete/Layer.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete/Layer.lean) | Completeness of one Keccak GKR layer | hand-written |
 | [`Piop/Keccak/ArkLib/Complete/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete/Steps.lean) | Completeness steps of the Keccak GKR | hand-written |
+| [`Piop/Keccak/ArkLib/LayerAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/LayerAgreement.lean) | One Keccak GKR layer of the oracle reduction against `verifyLayer` | hand-written |
 | [`Piop/Keccak/ArkLib/LayerVerifier.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/LayerVerifier.lean) | The verifier of a Keccak layer does not read the honest prover | hand-written |
 | [`Piop/Keccak/ArkLib/ProductPoint.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ProductPoint.lean) | The product point as Rust draws it | hand-written |
 | [`Piop/Keccak/ArkLib/ProtocolSpec.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ProtocolSpec.lean) | Message and challenge types of the Keccak GKR | hand-written |
@@ -1383,6 +1386,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/FlaggedIncrements.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/FlaggedIncrements.lean) | The Keccak gathers feed the port sums without the inactive-zero premise | hand-written |
 | [`Piop/Keccak/Link/Proofs/GathersFeedPorts.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/GathersFeedPorts.lean) | The Keccak RAM gathers equal the port sums | hand-written |
 | [`Piop/Keccak/Link/Proofs/HonestGathers.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/HonestGathers.lean) | The Keccak RAM gathers read only what the sources name | hand-written |
+| [`Piop/Keccak/Link/Proofs/InputStates.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/InputStates.lean) | The Keccak input states are read from the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/LaneRegroup.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/LaneRegroup.lean) | The endpoint lane weights, weight by weight | hand-written |
 | [`Piop/Keccak/Link/Proofs/MergedWeights.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/MergedWeights.lean) | Rust's merged gather weights give the same residual | hand-written |
 | [`Piop/Keccak/Link/Proofs/NativeRun.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeRun.lean) | A native tail from an accepting GKR run, and the input opening's point | hand-written |
