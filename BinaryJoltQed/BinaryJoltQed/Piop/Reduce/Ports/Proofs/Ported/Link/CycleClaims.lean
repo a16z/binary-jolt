@@ -23,6 +23,11 @@ partition's early claims before the GKR record claims
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:301`, in `finish`;
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:101`, `prepend_record_claims`).
 
+No Lean model of the link stage exposes those claims yet. The cycle stage's record projection
+takes its family claims as a free field (`Cycles.Upstream.family`). The one field it needs is the
+link stage's routed claims, each partition's early claims first, with the law that each routed
+claim is a family claim. `EarlyClaimsInFamily` then follows by membership.
+
 ## Main definitions
 
 * `EarlyTensorClaim.toCycles`: an early claim as a tensor claim of the cycle reduction.
@@ -59,7 +64,7 @@ def EarlyTensorClaim.toCycles {view : Cycles.TableView admitted O}
 Each claim of `claims` is, after `toCycles`, the family claim at some index of `input`. The Keccak
 link stage supplies this fact: it hands each partition's early claims to the cycle reduction.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:289` (`finish`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290` (`finish`),
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:101` (`prepend_record_claims`) -/
 def EarlyClaimsInFamily (view : Cycles.TableView admitted O) (shape : Cycles.BatchShape admitted)
     (input : Cycles.ConfiguredInput view shape)

@@ -221,7 +221,8 @@ def EarlyClaimsHold {cycles columns : ℕ} (cells : Fin cycles → Fin columns �
 
 `P.column data o` is the honest record column of output `o`. This premise says its value at the
 endpoint is what the verifier's read computes from the cells. It fixes which committed data the
-model's columns name: the flag cells and the cycle blocks.
+model's columns name: the flag cells and the cycle blocks. For a Keccak partition,
+`keccakEarlyPartition_columnsAreReads` proves it.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`) -/
 def EarlyPartition.ColumnsAreReads {cycles columns : ℕ} (P : EarlyPartition O) (data : O.Data)

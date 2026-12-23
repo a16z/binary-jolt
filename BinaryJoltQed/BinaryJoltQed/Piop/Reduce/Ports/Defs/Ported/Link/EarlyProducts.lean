@@ -6,6 +6,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Early
 `EarlyPartition` takes the product lists of a Keccak partition's five early members from its
 fields. This file builds those fields from the partition's shape and draws, as Rust does. It also
 models Rust's positional column lists, the degrees Rust registers, and what the sent outputs are.
+`Link/BlockReads.lean` assembles the partition (`keccakEarlyPartition`), because its record
+columns are the verifier's reads of the committed cells.
 
 ## What Rust does
 
@@ -37,9 +39,8 @@ Xbigint class has the link members `LinkAddr` and `LinkWeights` only
 
 ## Main definitions
 
-* `KeccakEarlyShape`, `KeccakEarlyDraws`, `KeccakEarlyLink`: the inputs of the early members.
+* `KeccakEarlyShape`, `KeccakEarlyDraws`: the shape and draws of the early members.
 * `KeccakEarlyShape.oneHotTerms`: the products of `OneHot`.
-* `keccakEarlyPartition`: the early partition with Rust's product lists.
 * `registerTerms`, `positionalValue`: Rust's column lists and positional evaluation.
 * `recordCallDegree`, `registeredDegrees`: the round degrees Rust registers.
 * `EarlyPartition.SentOutputsAreColumns`: the sent outputs are the record columns at a point.
@@ -162,57 +163,6 @@ structure KeccakEarlyDraws (shape : KeccakEarlyShape) where
   /-- The mirror certificate's public constant. -/
   mirrorConstant : F128
 
-/-- **The router's flag link and the early inputs of a Keccak partition**, over `wire` outputs.
-
-The fields are those of `EarlyPartition` that the shape and draws do not fix.
-
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:368` (`early_members`) -/
-structure KeccakEarlyLink (O : OracleBundle) (wire : ℕ) where
-  /-- The number of record bits of the partition. -/
-  recordBits : ℕ
-  /-- The record point $r_{\rm link}$ of the router's flag link. -/
-  linkPoint : Fin recordBits → F128
-  /-- The flag link's lane value. -/
-  lane : F128
-  /-- The honest record column of each early output. -/
-  column : O.Data → Fin wire → Vertex recordBits → F128
-  /-- The two weight values that `LinkWeights` combines with $\rho_0, \rho_1$. -/
-  weightInputs : Fin 2 → F128
-  /-- The count that `LinkCount` claims. -/
-  count : F128
-  /-- The router's link value $z_{\rm link}$. -/
-  linkValue : F128
-  /-- The bound address that the prover sends after the draws. -/
-  address : F128
-
-/-- **A Keccak partition's early members with Rust's product lists.**
-
-The flags sit at wire positions 0 and 1. Each cycle path reads its chunks' wire positions.
-`OneHot` takes the mirror certificate's products. The other three lists of `EarlyPartition`
-follow from these fields.
-
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:153` (`LinkWeights`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:164` (`LinkCount`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:172` (`LinkTable`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178` (`OneHot`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204` (`GroupFlags`) -/
-def keccakEarlyPartition (shape : KeccakEarlyShape) (draws : KeccakEarlyDraws shape)
-    (link : KeccakEarlyLink O shape.wire) : EarlyPartition O where
-  recordBits := link.recordBits
-  wire := shape.wire
-  flag := shape.flagPosition
-  paths := shape.paths.map (List.map shape.cyclePosition)
-  oneHotTerms := shape.oneHotTerms draws.mirror draws.mirrorConstant
-  linkPoint := link.linkPoint
-  rho := draws.rho
-  prefixCoefficient := draws.prefixCoefficient
-  lane := link.lane
-  column := link.column
-  weightInputs := link.weightInputs
-  count := link.count
-  linkValue := link.linkValue
-  address := link.address
-
 /-! ### Rust's positional column lists -/
 
 deriving instance DecidableEq for EarlyColumn
@@ -322,7 +272,7 @@ weight opens nothing; Rust checks that it equals minus the constant.
 checks Rust makes at once, the opening's soundness (`EarlyClaimsHold`), and
 `EarlyPartition.ColumnsAreReads`. The cycle reduction's input claims give the second
 (`earlyClaimsHold_of_inputClaimsHold`). `Link/BlockReads.lean` builds the reads from Rust's block
-weights. `ColumnsAreReads` stays a premise: nothing yet derives `column` from the reads.
+weights. For a Keccak partition, `keccakEarlyPartition_columnsAreReads` proves `ColumnsAreReads`.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:14` (`link_claims`),

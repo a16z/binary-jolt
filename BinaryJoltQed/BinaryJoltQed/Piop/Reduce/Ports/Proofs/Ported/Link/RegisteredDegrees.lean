@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 
 /-!
@@ -50,7 +51,8 @@ So the template Rust builds with zero draws and a zero lane has the factors of t
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:116` (`link_template`) -/
 theorem memberBuilds_factors (shape : KeccakEarlyShape) (draws draws' : KeccakEarlyDraws shape)
-    (link link' : KeccakEarlyLink O shape.wire) (columns : List (EarlyColumn shape.wire)) :
+    {rows cols rows' cols' : ℕ} (link : KeccakEarlyLink O shape.wire rows cols)
+    (link' : KeccakEarlyLink O shape.wire rows' cols') (columns : List (EarlyColumn shape.wire)) :
     (memberBuilds (keccakEarlyPartition shape draws link) columns).map
         (fun build => (build.1, build.2.map EarlyTerm.factors)) =
       (memberBuilds (keccakEarlyPartition shape draws' link') columns).map
@@ -79,7 +81,9 @@ point. This theorem says those are the degrees of the members built with the rea
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:192` (`link_degrees`),
 `crates/binary-jolt-verifier/src/hosting.rs:300` (`place_keccak_members`) -/
 theorem registeredDegrees_keccakEarlyPartition (shape : KeccakEarlyShape)
-    (draws draws' : KeccakEarlyDraws shape) (link link' : KeccakEarlyLink O shape.wire)
+    (draws draws' : KeccakEarlyDraws shape) {rows cols rows' cols' : ℕ}
+    (link : KeccakEarlyLink O shape.wire rows cols)
+    (link' : KeccakEarlyLink O shape.wire rows' cols')
     (bits : link.recordBits = link'.recordBits) (columns : List (EarlyColumn shape.wire)) :
     registeredDegrees (keccakEarlyPartition shape draws link) columns =
       registeredDegrees (keccakEarlyPartition shape draws' link') columns := by
