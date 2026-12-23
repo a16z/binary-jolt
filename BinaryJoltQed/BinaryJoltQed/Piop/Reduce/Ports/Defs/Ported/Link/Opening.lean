@@ -16,8 +16,10 @@ It then builds one check per sent output
 
 * A flag is claimed as one cell of the flag segment, with no constant.
 * A cycle, mirrored or padding output has a read with a public constant. Rust reads it on each
-  cycle block and keeps the blocks with a nonzero weight. The sent value plus the constant is
-  claimed as the sum of the kept blocks' reads.
+  cycle block and keeps the blocks with a nonzero local column weight. The sent value plus the
+  constant is claimed as the sum of the kept blocks' reads. The lift to the cells adds a public
+  correction to the claimed value
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117`).
 * If no block is kept, nothing is opened. Rust checks that the sent value plus the constant is
   zero (`claims.rs:57`). A tensor claim with no read is rejected
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:842`, `TensorClaim::check`).
@@ -28,17 +30,20 @@ committed table.
 ## How to read the model
 
 The committed table is a grid of cells, `cells cycle column`. For the cycle reduction it is
-`view.cells data` of a `Cycles.TableView`. Each read is given by its weight on every cell at the
-endpoint. That weight is the record equality at the endpoint times the read's column weight.
+`view.cells data` of a `Cycles.TableView`. A flag's read is its weight on every cell at the
+endpoint. A pointer read is given block by block: Rust's local column weights, their lift to the
+cells, and the lift's correction. `BlockReads.lean` computes these as Rust does.
 
 ## Main definitions
 
 * `EarlyTensorClaim`: a weight on each cell and a claimed value.
+* `EarlyBlockRead`: a pointer read on one cycle block.
 * `EarlyOutputRead`: how the verifier reads one early output from the cells.
 * `keptBlocks`, `outputCheck`, `earlyLinkChecks`: the check Rust makes for each sent output.
 * `earlyLinkClaims`: the tensor claims that go to the opening.
 * `ConstantChecksPass`: the checks Rust makes at once.
-* `EarlyClaimsHold`: the opening's soundness, as a premise.
+* `EarlyClaimsHold`: the opening's soundness. The cycle reduction's input claims give it
+  (`earlyClaimsHold_of_inputClaimsHold`).
 * `EarlyPartition.ColumnsAreReads`: the model's record columns are the reads of the cells.
 -/
 
@@ -72,11 +77,38 @@ def EarlyTensorClaim.Holds {cycles columns : ℕ} (claim : EarlyTensorClaim cycl
     (cells : Fin cycles → Fin columns → F128) : Prop :=
   cellSum claim.weight cells = claim.value
 
+/-- **A pointer read on one cycle block**, as Rust sends it to the opening.
+
+`columnWeights` are the read's weights on the block's local columns; Rust tests these for zero.
+`cellWeights` lifts them to the committed cells. `offset` is the public correction that the lift
+adds to the claimed value. `BlockReads.lean` builds these as Rust computes them.
+
+Why `lift_zero` is there. A block with zero local weights lifts to zero, so Rust may drop it.
+
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:52` (in `link_claims`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
+structure EarlyBlockRead (cycles columns : ℕ) where
+  /-- The number of local columns of the block. -/
+  width : ℕ
+  /-- The read's weight on each local column of the block. -/
+  columnWeights : Fin width → F128
+  /-- The read's weight on each committed cell. -/
+  cellWeights : Fin cycles → Fin columns → F128
+  /-- The public correction added to the claimed value. -/
+  offset : F128
+  /-- Zero local weights lift to zero cell weights and no correction. -/
+  lift_zero : columnWeights = 0 → cellWeights = 0 ∧ offset = 0
+
+/-- **A block's read on the cells**: the weighted sum of the cells, less the correction. -/
+def EarlyBlockRead.value {cycles columns : ℕ} (block : EarlyBlockRead cycles columns)
+    (cells : Fin cycles → Fin columns → F128) : F128 :=
+  cellSum block.cellWeights cells - block.offset
+
 /-- **How the verifier reads one early output from the committed cells.**
 
 How to read the constructors. `flag weight` is a flag: `weight` selects its cell of the flag
 segment. `pointer blocks constant` is a cycle, mirrored or padding output. Each entry of `blocks`
-is the read's weight on one cycle block. `constant` is the read's public constant.
+is the read on one cycle block. `constant` is the read's public constant.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:31` (`AuxRead`) -/
@@ -84,14 +116,14 @@ inductive EarlyOutputRead (cycles columns : ℕ) where
   /-- A flag, read as one cell of the flag segment. -/
   | flag (weight : Fin cycles → Fin columns → F128)
   /-- A pointer output, read on the cycle blocks, with a public constant. -/
-  | pointer (blocks : List (Fin cycles → Fin columns → F128)) (constant : F128)
+  | pointer (blocks : List (EarlyBlockRead cycles columns)) (constant : F128)
 
 /-- **The output a read describes**, on the cells: the flag's cell, or the sum of the block
 reads minus the constant. -/
 def EarlyOutputRead.value {cycles columns : ℕ} (cells : Fin cycles → Fin columns → F128) :
     EarlyOutputRead cycles columns → F128
   | .flag weight => cellSum weight cells
-  | .pointer blocks constant => (blocks.map fun weight => cellSum weight cells).sum - constant
+  | .pointer blocks constant => (blocks.map fun block => block.value cells).sum - constant
 
 /-- **The verifier's check on one sent output**: a tensor claim to open, or a value that must be
 zero. -/
@@ -114,22 +146,23 @@ def EarlyOutputCheck.claim? {cycles columns : ℕ} :
   | .constant _ => none
 
 open Classical in
-/-- **The blocks Rust keeps for a read**: those whose weight is not zero, in block order.
+/-- **The blocks Rust keeps for a read**: those with a nonzero local column weight, in block
+order. Rust tests the local column weights, not the lifted cell weights.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:53` (in `link_claims`) -/
-def keptBlocks {cycles columns : ℕ} (blocks : List (Fin cycles → Fin columns → F128)) :
-    List (Fin cycles → Fin columns → F128) :=
-  blocks.filter fun weight => weight ≠ 0
+def keptBlocks {cycles columns : ℕ} (blocks : List (EarlyBlockRead cycles columns)) :
+    List (EarlyBlockRead cycles columns) :=
+  blocks.filter fun block => block.columnWeights ≠ 0
 
 /-- **Rust's check on one sent output** with read `read` and sent value `value`.
 
-A flag opens the claim that its cell is `value`. A pointer output keeps the blocks whose weight
-is not zero. If some block is kept, it opens the claim that their reads sum to `value` plus the
-constant. If none is kept, the verifier checks that `value` plus the constant is zero.
+A flag opens the claim that its cell is `value`. A pointer output keeps the blocks with a nonzero
+local weight. If some block is kept, it opens one claim: the kept blocks' cell weights sum to
+`value` plus the constant plus their corrections. If none is kept, the verifier checks that
+`value` plus the constant is zero.
 
-Rust tests the block's column weights. A zero column weight gives a zero cell weight. The test
-only decides whether a claim is opened: both branches check the same equation
-(`outputCheck_holds_iff`).
+The test only decides whether a claim is opened. A dropped block lifts to zero. So both branches
+check the same equation (`outputCheck_holds_iff`).
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:37` (flag),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:46` (pointer output),
@@ -141,7 +174,8 @@ def outputCheck {cycles columns : ℕ} (read : EarlyOutputRead cycles columns) (
   | .pointer blocks constant =>
     match keptBlocks blocks with
     | [] => .constant (value + constant)
-    | _ :: _ => .opened ⟨(keptBlocks blocks).sum, value + constant⟩
+    | _ :: _ => .opened ⟨((keptBlocks blocks).map fun block => block.cellWeights).sum,
+        value + constant + ((keptBlocks blocks).map fun block => block.offset).sum⟩
 
 /-- **Rust's checks on the sent early outputs**, in wire order.
 
@@ -176,6 +210,7 @@ cells.
 Which check this stands for. The claims join the tensor claims of the cycle reduction. That
 stage proves each about the committed table: the family clause of `Cycles.InputClaimsHold`,
 with `cells` as `view.cells data`. `PortClaimsHold` states the same clause for the port claims.
+`earlyClaimsHold_of_inputClaimsHold` proves this from that clause.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
 def EarlyClaimsHold {cycles columns : ℕ} (cells : Fin cycles → Fin columns → F128)

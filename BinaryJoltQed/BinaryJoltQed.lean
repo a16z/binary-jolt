@@ -1672,6 +1672,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.KeccakLayouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Layouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Address
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Early
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Opening
@@ -1741,6 +1742,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutOpens
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Address
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BigintResidual
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockReads
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Early
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutAddress
