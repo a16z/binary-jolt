@@ -652,9 +652,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean) | The scheduled port batch satisfies its laws | hand-written |
-| [`Piop/Composition/Full/Proofs/Schedule/PortBatchRouteFree.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchRouteFree.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean) | A schedule whose `memory.bytecode` stage is the port batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean) | The ledger error of two protocols in sequence | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |

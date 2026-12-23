@@ -646,9 +646,9 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
-import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchRouteFree
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.RouteFreePortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
