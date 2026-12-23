@@ -1385,14 +1385,17 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/StageStatements.lean`](BinaryJoltQed/Piop/Integer/StageStatements.lean) | Security of the configured front and its intermediate claims | hand-written |
 | [`Piop/Integer/Statements.lean`](BinaryJoltQed/Piop/Integer/Statements.lean) | Statements about the front of the integer argument | hand-written |
 | [`Piop/Keccak/ArkLib/AcceptedOutput.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/AcceptedOutput.lean) | Accepted outputs and the transcripts of a loop | hand-written |
+| [`Piop/Keccak/ArkLib/ChainAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ChainAgreement.lean) | The loop of Keccak GKR layers against `verifyChain` | hand-written |
 | [`Piop/Keccak/ArkLib/Complete.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete.lean) | Completeness of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Complete/Layer.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete/Layer.lean) | Completeness of one Keccak GKR layer | hand-written |
 | [`Piop/Keccak/ArkLib/Complete/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Complete/Steps.lean) | Completeness steps of the Keccak GKR | hand-written |
+| [`Piop/Keccak/ArkLib/HeadAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/HeadAgreement.lean) | The head of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/LayerAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/LayerAgreement.lean) | One Keccak GKR layer of the oracle reduction against `verifyLayer` | hand-written |
 | [`Piop/Keccak/ArkLib/LayerVerifier.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/LayerVerifier.lean) | The verifier of a Keccak layer does not read the honest prover | hand-written |
 | [`Piop/Keccak/ArkLib/ProductPoint.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ProductPoint.lean) | The product point as Rust draws it | hand-written |
 | [`Piop/Keccak/ArkLib/ProtocolSpec.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ProtocolSpec.lean) | Message and challenge types of the Keccak GKR | hand-written |
 | [`Piop/Keccak/ArkLib/Reduction.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Reduction.lean) | The Keccak GKR as an ArkLib oracle reduction | hand-written |
+| [`Piop/Keccak/ArkLib/ReductionAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/ReductionAgreement.lean) | The Keccak GKR oracle reduction accepts as `verifyReduction` | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Layer.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Layer.lean) | Round-by-round soundness of one layer of the Keccak GKR | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/PathError.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/PathError.lean) | The errors of the Keccak GKR along one execution | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Quadratic.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Quadratic.lean) | One round of the quadratic sum-checks of the tail | hand-written |
@@ -1400,6 +1403,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/ArkLib/Sound/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Steps.lean) | Soundness of the steps of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Tail.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Tail.lean) | Round-by-round soundness of the tail of the Keccak GKR | hand-written |
 | [`Piop/Keccak/ArkLib/Statements.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Statements.lean) | Statements about the Keccak GKR oracle reduction | hand-written |
+| [`Piop/Keccak/ArkLib/TailAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/TailAgreement.lean) | The tail of the Keccak GKR oracle reduction against `verifyTail` | hand-written |
 | [`Piop/Keccak/ArkLib/VerifierAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/VerifierAgreement.lean) | The ArkLib Keccak GKR verifier against `verifyReduction` | hand-written |
 | [`Piop/Keccak/Chains/Proofs/Alone.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/Alone.lean) | The lone form of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Chains/Proofs/ErrorBound.lean`](BinaryJoltQed/Piop/Keccak/Chains/Proofs/ErrorBound.lean) | The errors of the Keccak chain layers as explicit numbers | hand-written |

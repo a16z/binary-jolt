@@ -1370,14 +1370,17 @@ import BinaryJoltQed.Piop.Integer.SingleStatements
 import BinaryJoltQed.Piop.Integer.StageStatements
 import BinaryJoltQed.Piop.Integer.Statements
 import BinaryJoltQed.Piop.Keccak.ArkLib.AcceptedOutput
+import BinaryJoltQed.Piop.Keccak.ArkLib.ChainAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Layer
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete
+import BinaryJoltQed.Piop.Keccak.ArkLib.HeadAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.LayerAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.LayerVerifier
 import BinaryJoltQed.Piop.Keccak.ArkLib.ProductPoint
 import BinaryJoltQed.Piop.Keccak.ArkLib.ProtocolSpec
 import BinaryJoltQed.Piop.Keccak.ArkLib.Reduction
+import BinaryJoltQed.Piop.Keccak.ArkLib.ReductionAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Layer
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.PathError
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Quadratic
@@ -1385,6 +1388,7 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Reduction
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Tail
 import BinaryJoltQed.Piop.Keccak.ArkLib.Statements
+import BinaryJoltQed.Piop.Keccak.ArkLib.TailAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.VerifierAgreement
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.Alone
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.ErrorBound
