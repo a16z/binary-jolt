@@ -10,6 +10,10 @@ It charges each round at degree two and the column point at loss one. This modul
 the charge is exactly the batch's total error `adviceBatchTotalError`. So the stage's error
 along any execution is at most what the ledger charges for it.
 
+The match is of totals, not of nodes. No theorem here bounds the error of one challenge by the
+ledger node at its position (`Composition.Full.ledgerError`). A round-by-round composition that
+reads each challenge's error from the ledger needs that bound.
+
 The ledger matches Rust here. Rust prices no advice draw in a coverage table. Its rounds grind
 by the plain round law, and its column point is a plain draw (`Sites.lean`). The ledger charges
 the same draws at the same losses. There is no difference to report.
@@ -22,6 +26,8 @@ them. The advice stage's error does not include them.
 
 * `eventsError_adviceReduction`: the ledger's charge for the batch is `adviceBatchTotalError`.
 * `advice_path_error_le_reductionEvents`: the stage's error is at most that charge.
+* `eventsError_le_ledgerError_of_infix`: a block of the full schedule is charged at most the
+  full ledger's error.
 * `eventsError_adviceEvents_le_ledgerError`: that charge is part of the full ledger.
 * `advice_path_error_le_ledgerError`: the stage's error is at most the full ledger's error.
 -/
@@ -84,24 +90,29 @@ theorem advice_path_error_le_reductionEvents (checked : CheckedConfig) (advice :
   rw [eventsError_adviceReduction, ← same]
   exact advice_path_error_le_total _ path
 
-/-- **The advice batch's charge is part of the full ledger.** The full schedule lists the advice
-events between the image and value batches. So their charge is at most the ledger's error.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
-theorem eventsError_adviceEvents_le_ledgerError (full : FullShape) :
-    eventsError full.adviceEvents ≤ full.ledgerError := by
-  have isInfix : full.adviceEvents <:+: full.schedule := by
-    unfold FullShape.schedule
-    exact ((((List.suffix_append _ _).isInfix.trans (List.prefix_append _ _).isInfix).trans
-      (List.prefix_append _ _).isInfix).trans (List.prefix_append _ _).isInfix).trans
-      (List.prefix_append _ _).isInfix
+/-- **A block of the full schedule is charged at most the full ledger's error.** The full
+ledger's error is the charge of the whole schedule, and charges add over concatenation. -/
+theorem eventsError_le_ledgerError_of_infix (full : FullShape) {events : List Event}
+    (isInfix : events <:+: full.schedule) : eventsError events ≤ full.ledgerError := by
   obtain ⟨before, after, split⟩ := isInfix
-  change eventsError full.adviceEvents ≤ eventsError full.schedule
+  change eventsError events ≤ eventsError full.schedule
   rw [← split, eventsError_append, eventsError_append]
   exact le_add_right le_add_self
 
+/-- **The advice batch's charge is part of the full ledger.** The full schedule lists the advice
+events between the image and value batches. So their charge is at most the ledger's error.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+theorem eventsError_adviceEvents_le_ledgerError (full : FullShape) :
+    eventsError full.adviceEvents ≤ full.ledgerError := by
+  refine eventsError_le_ledgerError_of_infix full ?_
+  unfold FullShape.schedule
+  exact ((((List.suffix_append _ _).isInfix.trans (List.prefix_append _ _).isInfix).trans
+    (List.prefix_append _ _).isInfix).trans (List.prefix_append _ _).isInfix).trans
+    (List.prefix_append _ _).isInfix
+
 /-- **The advice stage's error is at most the full ledger's error.** The full shape has advice,
 with the batch's number of word variables.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
 theorem advice_path_error_le_ledgerError (checked : CheckedConfig) (full : FullShape)
     (advice : AdviceShape) (present : full.advice = some advice)
     (words : advice.logWords = checked.shape.logWords)

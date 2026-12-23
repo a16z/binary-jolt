@@ -6,7 +6,9 @@ import BinaryJoltQed.Verifier.CodeCoverage.Ranges
 
 Three facts about the statement's memory layout, stated publicly for the full-configuration
 proofs. The epoch-1 files prove them as private lemmas. This module proves them again from
-public definitions, so no full-configuration module needs `open private`.
+public definitions, so the full-configuration proofs that use these three facts need no
+`open private`. Other full-configuration modules still open private lemmas of the epoch-1
+files.
 
 * A canonical layout's lowest address is at least `2^30`. Both advice segments start inside the
   I/O region, which ends below `RAM_START_ADDRESS`.

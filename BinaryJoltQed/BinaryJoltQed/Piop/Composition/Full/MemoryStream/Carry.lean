@@ -9,12 +9,11 @@ The earlier event is a fact that the step leaves unchanged.
 
 `Checked.carry` turns the step's certificate into one with that disjunction as its output test.
 Its start state is the carried fact before the step. Two small tools serve it. A true start state
-needs no bound (`Checked.of_state`). An output test may be strengthened using the run's transcript
-(`Checked.weaken_run`).
+needs no bound (`Checked.of_holds`, next to `Checked`). An output test may be strengthened using
+the run's transcript (`Checked.weaken_run`).
 
 ## Main results
 
-* `Checked.of_state`: a certificate whose start state holds.
 * `Checked.weaken_run`: weaken a certificate's output test on each run.
 * `Checked.carry`: a step's certificate, with a fact that the step carries.
 -/
@@ -26,25 +25,7 @@ namespace BinaryJoltQed.Piop.Router.Slots
 open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor Interaction.TwoParty.Lens
 
-/-- A tree whose root state is true. Each bound has a false state as its premise, so it is
-vacuous here. -/
-private def trueTree : {p : OracleProtocolSpec} → {accept : OracleTranscript p → Prop} →
-    {draw : QueryImpl (challengeSpec oracleRoles p) ProbComp} → {err : Errors p} →
-    RBRSoundnessTree oracleRoles p True accept draw err
-  | .pure _, _, _, _ => .done fun hn => (hn trivial).elim
-  | .liftBind pos _, _, _, _ => by
-    cases h : owner oracleRoles pos with
-    | sender => exact .proverMove h (fun _ => True) (fun hn => (hn trivial).elim) fun _ => trueTree
-    | receiver => exact .challenge h (fun _ => True) (fun hn => (hn trivial).elim) fun _ => trueTree
-
 variable {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
-
-/-- **A true start state needs no bound.** The certificate only bounds runs that start from a
-false state. -/
-theorem Checked.of_state {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
-    {state : Prop} {post : A → M.Data → Prop} {err : Errors p} (h : state) :
-    Checked s d state post err :=
-  ⟨trueTree.weaken (fun hn => (hn h).elim) fun _ accepts => accepts⟩
 
 /-- **Weaken the output test on each run.** As `Checked.weaken`, but the new output test need
 only imply the old one on what the script returns, transcript by transcript. -/
@@ -72,7 +53,7 @@ theorem Checked.carry {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data
     (carried : ∀ tr, fact (s.eval d tr).2.1 (s.eval d tr).2.2 → before) :
     Checked s d before (fun a data => fact a data ∨ bad a data) err := by
   by_cases h : before
-  · exact Checked.of_state h
+  · exact Checked.of_holds h
   · exact cert.weaken_run False.elim fun tr hor =>
       hor.resolve_left fun hf => h (carried tr hf)
 

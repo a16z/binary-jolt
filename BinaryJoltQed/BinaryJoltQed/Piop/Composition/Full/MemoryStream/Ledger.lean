@@ -12,7 +12,14 @@ bytecodeEvents`). So no reordering is needed.
 Their charge is the sum of the three batches' charges (`eventsError_streamEvents`). The advice
 part is the advice batch's total error, `adviceBatchTotalError` (`eventsError_adviceReduction`).
 The image and value parts are the epoch-1 rows. Without advice the advice part is zero. Without a
-committed image the image rows are empty (`ReplayShape.imageEvents`).
+committed image the image rows are empty (`ReplayShape.imageEvents`). With pair writes the value
+batch has the native batch's draws and rounds (`Memory.Value.pairValueRoundError`), so the same
+value rows price it.
+
+These are totals. No theorem here relates the certificate's error at one challenge
+(`streamErrors`) to the ledger node at that challenge's position (`Composition.Full.ledgerError`).
+A round-by-round composition that reads each challenge's error from the ledger needs that bound,
+and it is not proved yet.
 
 ## Main definitions
 
@@ -34,11 +41,11 @@ open scoped ENNReal
 open BinaryJoltQed.Piop.Ledger.Full (AdviceShape FullShape Event eventsError eventsError_append
   lift)
 open BinaryJoltQed.Piop.Composition.Full.AdviceStage (adviceBatchTotalError
-  eventsError_adviceReduction)
+  eventsError_adviceReduction eventsError_le_ledgerError_of_infix)
 
 /-- **The memory stream's events**, in schedule order: the image batch, the advice batch, then
 the value batch.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 def streamEvents (full : FullShape) : List Event :=
   lift full.base.imageEvents ++ full.adviceEvents ++ lift full.base.valueEvents
 
@@ -59,7 +66,7 @@ theorem eventsError_adviceEvents (full : FullShape) :
 
 /-- **The stream's charge is the sum of the three batches' charges.** The image rows, then the
 advice batch's total error, then the value rows.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 theorem eventsError_streamEvents (full : FullShape) :
     eventsError (streamEvents full) =
       eventsError (lift full.base.imageEvents) + adviceCharge full +
@@ -68,7 +75,7 @@ theorem eventsError_streamEvents (full : FullShape) :
 
 /-- **The stream's events are one block of the full schedule**, between the memory-read and
 bytecode batches.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 theorem streamEvents_infix_schedule (full : FullShape) :
     streamEvents full <:+: full.schedule := by
   refine ⟨full.frontEvents ++ full.registrationEvents ++ full.keccakEvents ++ full.outerEvents ++
@@ -77,12 +84,9 @@ theorem streamEvents_infix_schedule (full : FullShape) :
   simp only [streamEvents, FullShape.schedule, List.append_assoc]
 
 /-- **The stream's charge is part of the full ledger's error.**
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 theorem eventsError_streamEvents_le_ledgerError (full : FullShape) :
-    eventsError (streamEvents full) ≤ full.ledgerError := by
-  obtain ⟨before, after, split⟩ := streamEvents_infix_schedule full
-  change eventsError (streamEvents full) ≤ eventsError full.schedule
-  rw [← split, eventsError_append, eventsError_append]
-  exact le_add_right le_add_self
+    eventsError (streamEvents full) ≤ full.ledgerError :=
+  eventsError_le_ledgerError_of_infix full (streamEvents_infix_schedule full)
 
 end BinaryJoltQed.Piop.Composition.Full.MemoryStream

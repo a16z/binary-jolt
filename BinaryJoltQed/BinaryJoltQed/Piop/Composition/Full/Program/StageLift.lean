@@ -25,7 +25,6 @@ a bad challenge. Each challenge is bad with probability at most its error.
 
 ## Main statements
 
-* `Router.Slots.Checked.of_holds`: a true claim has a certificate at every error.
 * `Step.CheckedAt.mono`: a step certificate with a weaker start and a stronger end.
 * `Step.ofScript_checkedAt`: a script that keeps the data is a step certificate.
 * `Step.ofScript_carriesClaim`: such a script carries every fixed claim.
@@ -33,34 +32,6 @@ a bad challenge. Each challenge is bad with probability at most its error.
 -/
 
 noncomputable section
-
-namespace BinaryJoltQed.Piop.Router.Slots
-
-open scoped ENNReal
-open Interactive Interaction OracleComp PFunctor FreeM
-
-/-- A tree whose every state is true. -/
-private def trueTree : {p : OracleProtocolSpec} →
-    {accept : OracleTranscript p → Prop} →
-    {draw : QueryImpl (challengeSpec oracleRoles p) ProbComp} → {err : Errors p} →
-    RBRSoundnessTree oracleRoles p True accept draw err
-  | .pure _, _, _, _ => .done fun h => (h trivial).elim
-  | .liftBind (.message _) _, _, _, _ => .messageKeep fun _ => trueTree
-  | .liftBind (.oracle _ _) _, _, _, _ =>
-    .proverMove rfl (fun _ => True) (fun h => (h trivial).elim) fun _ => trueTree
-  | .liftBind (.challenge _) _, _, _, _ =>
-    .challenge rfl (fun _ => True) (fun h => (h trivial).elim) fun _ => trueTree
-
-variable {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
-
-/-- **A true claim has a certificate at every error.** A certificate only bounds the runs that
-start from a false claim. When the claim holds there is nothing to bound. -/
-theorem Checked.of_holds {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
-    {S : Prop} {post : A → M.Data → Prop} {err : Errors p} (holds : S) :
-    Checked s d S post err :=
-  ⟨trueTree.weaken (fun h => (h holds).elim) fun _ h => h⟩
-
-end BinaryJoltQed.Piop.Router.Slots
 
 namespace BinaryJoltQed.Piop.Composition.Full.Schedule
 

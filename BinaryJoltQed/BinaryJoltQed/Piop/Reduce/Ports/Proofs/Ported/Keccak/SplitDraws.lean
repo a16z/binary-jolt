@@ -31,7 +31,6 @@ no cost (`Checked.keeps`). No stage between the draws fails to keep it.
 
 ## Main statements
 
-* `Checked.of_holds`: a true state needs no draw to be bad.
 * `Checked.keeps`: any script keeps a state that does not depend on its run.
 * `groupFlagsDraws_checked`: the record point, the stages between, and the block, as one
   certificate.
@@ -45,30 +44,7 @@ namespace BinaryJoltQed.Piop.Router.Slots
 open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor FreeM
 
-namespace Checked
-
-/-- A tree whose every state is the root's state, which holds. -/
-private def heldTree : {p : OracleProtocolSpec} → {state : Prop} →
-    {accept : OracleTranscript p → Prop} →
-    {draw : QueryImpl (challengeSpec oracleRoles p) ProbComp} → {err : Errors p} →
-    state → RBRSoundnessTree oracleRoles p state accept draw err
-  | .pure _, _, _, _, _, h => .done fun hn => absurd h hn
-  | .liftBind (.message _) _, _, _, _, _, h => .messageKeep fun _ => heldTree h
-  | .liftBind (.oracle _ _) _, state, _, _, _, h =>
-    .proverMove rfl (fun _ => state) (fun hn => absurd h hn) fun _ => heldTree h
-  | .liftBind (.challenge _) _, state, _, _, _, h =>
-    .challenge rfl (fun _ => state) (fun hn => absurd h hn) fun _ => heldTree h
-
-end Checked
-
 variable {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
-
-/-- **A true state needs no bad draw.** A certificate says what happens when its state is
-false. So any script has a certificate from a state that holds, at any error. -/
-theorem Checked.of_holds {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
-    {state : Prop} {post : A → M.Data → Prop} {err : Errors p} (h : state) :
-    Checked s d state post err :=
-  ⟨Checked.heldTree h⟩
 
 /-- **Any script keeps a state that does not depend on its run.** The state `keep` mentions
 no message, draw or output of `s`. If it is false, no run ends with it true. If it is true, the

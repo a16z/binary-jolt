@@ -49,7 +49,7 @@ def valuePoint (view : UpstreamView s.value R) (record : StreamRecord s R) :
 
 /-- **The value stage reads the image batch.** The image batch's output point is the value
 stage's RAM point. The image part of the genesis term is the image batch's claim.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:72` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:74` (`verify`) -/
 def ValueReadsImage (output : ImageOutput s.imageShape)
     (point : (Fin s.value.logKRam → F128) × (Fin 6 → F128))
     (image : ImageSource s.value.logKRam) : Prop :=
@@ -57,7 +57,7 @@ def ValueReadsImage (output : ImageOutput s.imageShape)
 
 /-- **The advice step's output record.** With the advice batch on, the step returns the record
 with the advice batch's output, and that output's input is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
 theorem adviceStep_eval (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (adviceSpec s true)) :
     ∃ out : OutputStatement s.checked.toConfig Unit,
@@ -73,8 +73,8 @@ input point, and its advice part is `some e` for the batch's evaluation $e$.
 
 Why it holds: the advice step starts the batch at the read point (`adviceInput`), and the value
 stage reads its advice part from the record (`streamSource`). Rust passes both directly.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:54`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:75` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77` (`verify`) -/
 theorem adviceStep_valueReadsAdvice (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (adviceSpec s true)) :
     let after := ((adviceStep view true record).eval d tr).2.1
@@ -89,11 +89,11 @@ theorem adviceStep_valueReadsAdvice (view : UpstreamView s.value R) (record : St
 
 /-- **The image step's output record.** With the image batch on, the step returns the read
 record with the image batch's output, whose point is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
 theorem imageStep_eval (view : UpstreamView s.value R) (record : R) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (imageSpec s true)) :
     ∃ out : ImageOutput s.imageShape,
-      ((imageStep view true record).eval d tr).2.1 = ⟨record, some out, none⟩ ∧
+      ((imageStep view true record).eval d tr).2.1 = ⟨record, some out, none, none⟩ ∧
         out.point = readPoint view record := by
   obtain ⟨first, rest, rfl⟩ : ∃ first rest,
       tr = Generic.Transcript.append _ (fun _ => OracleProtocolSpec.done) first rest :=
@@ -106,8 +106,8 @@ theorem imageStep_eval (view : UpstreamView s.value R) (record : R) (d : s.value
 
 /-- **After the image step, the value stage reads the image batch.** The value stage's RAM point
 is the image batch's output point, and its image part is the image batch's claim.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:72` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:74` (`verify`) -/
 theorem imageStep_valueReadsImage (view : UpstreamView s.value R) (record : R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (imageSpec s true)) :
     let after := ((imageStep view true record).eval d tr).2.1

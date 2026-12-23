@@ -17,9 +17,36 @@ How the value batch uses it. The genesis term adds $e$ to the input and image ev
 $e = \tilde A(a, p)$, the genesis term is the evaluation of the RAM that holds all three
 (`genesisTerm_eq_mleAt`).
 
-What is still missing. The value batch must read $e$ and the same point from this stage's
-output. Rust passes them directly (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:75`).
-No Lean host composition states that wiring yet. `ValueReadsAdvice` names it.
+How the value batch reads $e$. The value batch must read $e$ and the same point from this
+stage's output. Rust passes them directly
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77`). `ValueReadsAdvice` names that
+wiring. The memory stream proves it for its advice step (`MemoryStream.adviceStep_valueReadsAdvice`)
+and uses it for the genesis term (`MemoryStream.genesisTerm_eq_of_streamRight`).
+
+## How the advice and image stages enter the host
+
+The advice batch and the image batch enter the host as host stages beside the add-ons, not as
+`Addon`-like values. The reason is the Rust control flow. Both batches run inside the memory
+stream, between `memory.read` and `memory.value` (`stream.rs:47`, `stream.rs:53`). None of the
+four add-on exchanges sits there: `beforeOuter`, `beforeSlots`, `afterCycles` and
+`beforeBytecode` (`ExtensionSlots`). The two batches put no members, gathers, providers or claims
+into a shared batch. The advice batch runs its own Sum-check with no batching coefficient
+(`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`). The image batch runs
+Rust's hosted batch with its one member
+(`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110`, `verify_stream`), and the
+hosted batch draws one batching coefficient for each member
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:373`, `reduce_stream`). The ledger charges that
+draw as the image batch's batching row. Their outputs go to the host's own value batch, as parts
+of the genesis term (`stream.rs:74`, `stream.rs:77`). No add-on reads them.
+
+Their gates also differ from an add-on's. An add-on is on when the configuration enables it. The
+image batch runs when the key has a static geometry and the role has no input. The advice batch
+runs when the proof has advice and starts from genesis. Both gates are facts of the shape.
+
+So each is a host step with its own error and its own `Router.Slots.Checked` certificate, as
+`adviceStage_checked` and `MemoryStream.imageStep_checked` give. The memory
+stream composes them (`MemoryStream.memoryStreamChecked`). The advice batch's error is the
+shape's charge (`advice_path_error_le_ledgerError`).
 
 ## Main definitions
 
@@ -104,7 +131,7 @@ advice evaluation only after a bad challenge. A challenge of `earlier` costs 0, 
 
 What it gives the value batch: outside this event, $e$ is the advice RAM's evaluation at the
 read point. `genesisTerm_eq_of_initialAdviceRight` turns that into the starting RAM.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
 theorem stagesThenAdvice_initialAdvice_round_by_round_sound (advice : ℕ → BitVec 64)
     {StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     (earlier : Choreo.OracleScript StmtIn In (InputStatement checked.toConfig R)
@@ -123,10 +150,10 @@ theorem stagesThenAdvice_initialAdvice_round_by_round_sound (advice : ℕ → Bi
 the value batch is the advice batch's input point. The advice part of its genesis term is
 `some e`, for $e$ the advice batch's evaluation.
 
-This is the wiring that is still missing in Lean. Rust passes the point and $e$ directly. No Lean
-host composition proves it yet, so later host work must supply it.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:54`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:75` (`verify`) -/
+Rust passes the point and $e$ directly. The memory stream's advice step satisfies it
+(`MemoryStream.adviceStep_valueReadsAdvice`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77` (`verify`) -/
 def ValueReadsAdvice (output : OutputStatement checked.toConfig R)
     (valuePoint : (Fin checked.toConfig.logKRam → F128) × (Fin 6 → F128))
     (genesisAdvice : Option F128) : Prop :=

@@ -25,8 +25,7 @@ open BinaryJoltQed.Spec (PointerIndicator pointerIndicators straddleWidths readD
   straddleSum)
 open BinaryJoltQed.Piop.Reduce.Ports (pointerWidth encodedPointer StraddleFamily)
 open BinaryJoltQed.Piop.Reduce.Ports.Epoch1 (Geometry Row RowDecodes placedIndicator
-  placedIndicator_bit)
-open private indicator_length from BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization
+  placedIndicator_bit indicator_length)
 
 /-- **Each indicator cell of a pointer tests the digit value it names.** The cell at index
 `cells.idxOf d` of the flattened indicator list holds the bit `d.bit x` of the encoded pointer.

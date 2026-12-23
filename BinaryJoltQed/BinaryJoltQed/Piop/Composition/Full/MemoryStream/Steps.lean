@@ -41,7 +41,7 @@ open BinaryJoltQed.Piop.Composition.Full.Program (imageForgedOutput
   imageBatch_forgery_round_by_round_sound)
 open BinaryJoltQed.Piop.Composition.Full.AdviceStage (InitialAdviceWrong adviceStage_checked)
 
-open private afterEvaluation sumcheck_data from BinaryJoltQed.Piop.Memory.Advice.Proofs.Security
+open BinaryJoltQed.Piop.Memory.Advice (afterEvaluation sumcheck_data)
 
 /-- **The advice batch keeps its oracle data.** On every input, data and transcript, the batch
 returns the committed data it started from.
@@ -112,7 +112,7 @@ theorem adviceStep_checked (view : UpstreamView s.value R) (hasAdvice : Bool)
 
 /-- **What the image step returns.** It keeps the oracle data and the read record, and gives no
 advice output. It gives an image output exactly when the image batch is on, at the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
 theorem imageStep_eval_facts (view : UpstreamView s.value R) (hasImage : Bool) (record : R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (imageSpec s hasImage)) :
     let out := (imageStep view hasImage record).eval d tr
@@ -136,7 +136,7 @@ theorem imageStep_eval_facts (view : UpstreamView s.value R) (hasImage : Bool) (
 /-- **What the advice step returns.** On a record without an advice output, it keeps the oracle
 data, the read record and the image output. It gives an advice output exactly when the advice
 batch is on, whose input is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
 theorem adviceStep_eval_facts (view : UpstreamView s.value R) (hasAdvice : Bool)
     (record : StreamRecord s R) (fresh : record.advice = none) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (adviceSpec s hasAdvice)) :
@@ -144,16 +144,16 @@ theorem adviceStep_eval_facts (view : UpstreamView s.value R) (hasAdvice : Bool)
     out.2.2 = d ∧ out.2.1.read = record.read ∧ out.2.1.image = record.image ∧
       out.2.1.advice.isSome = hasAdvice ∧
       ∀ a, out.2.1.advice = some a → a.input = adviceInput view record.read := by
-  obtain ⟨read, image, adv⟩ := record
+  obtain ⟨read, image, adv, pv⟩ := record
   subst fresh
   cases hasAdvice with
   | false => exact ⟨rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
   | true =>
-    have data : ((adviceStep view true ⟨read, image, none⟩).eval d tr).2.2 = d := by
+    have data : ((adviceStep view true ⟨read, image, none, pv⟩).eval d tr).2.2 = d := by
       rw [← Generic.Transcript.append_split _ (fun _ => OracleProtocolSpec.done) tr]
       erw [Choreo.eval_bind]
       exact adviceBatch_eval_data _ _ _ _
-    obtain ⟨out, after, input⟩ := adviceStep_eval view ⟨read, image, none⟩ d tr
+    obtain ⟨out, after, input⟩ := adviceStep_eval view ⟨read, image, none, pv⟩ d tr
     dsimp only
     rw [after]
     refine ⟨data, rfl, rfl, rfl, fun _ h => ?_⟩

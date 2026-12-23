@@ -41,7 +41,7 @@ open BinaryJoltQed.Piop.Memory.Bytecode (quadraticCodec)
 open BinaryJoltQed.Piop.Memory.Bytecode.HostComposition
 open BinaryJoltQed.Piop.Composition.Full.Program (oracleVerifier_rbrSoundnessUsing_empty)
 
-open private afterEvaluation from BinaryJoltQed.Piop.Memory.Advice.Proofs.Security
+open BinaryJoltQed.Piop.Memory.Advice (afterEvaluation)
 
 /-- **A forged advice evaluation.** The partials of `output` are the true partials of the
 committed table `data`. Yet the evaluation $e$ is not `adviceEvalAt` at the batch's input point.
@@ -106,7 +106,7 @@ Why it holds: the batch's bound holds from every input
 (`adviceBatch_evaluationForged_round_by_round_sound`). So `earlier` needs only the trivial bound
 into the empty language (`oracleVerifier_rbrSoundnessUsing_empty`).
 `Choreo.rbrSoundnessUsing_bind` composes the two.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`),
 `crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
 theorem stagesThenAdvice_evaluationForged_round_by_round_sound (checked : CheckedConfig)
     {R StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec}

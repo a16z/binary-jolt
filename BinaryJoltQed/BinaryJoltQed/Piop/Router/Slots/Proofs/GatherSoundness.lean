@@ -71,6 +71,18 @@ private def rejected : {p : OracleProtocolSpec} → {state : Prop} →
   | .liftBind (.challenge _) _, _, _, _, _, h =>
     .challenge rfl (fun _ => False) (by intro; simp) fun x => rejected fun tr => h ⟨x, tr⟩
 
+/-- A tree whose every state is true. Each bound has a false state as its premise, so it is
+vacuous here. -/
+private def trueTree : {p : OracleProtocolSpec} → {accept : OracleTranscript p → Prop} →
+    {draw : QueryImpl (challengeSpec oracleRoles p) ProbComp} → {err : Errors p} →
+    RBRSoundnessTree oracleRoles p True accept draw err
+  | .pure _, _, _, _ => .done fun h => (h trivial).elim
+  | .liftBind (.message _) _, _, _, _ => .messageKeep fun _ => trueTree
+  | .liftBind (.oracle _ _) _, _, _, _ =>
+    .proverMove rfl (fun _ => True) (fun h => (h trivial).elim) fun _ => trueTree
+  | .liftBind (.challenge _) _, _, _, _ =>
+    .challenge rfl (fun _ => True) (fun h => (h trivial).elim) fun _ => trueTree
+
 end Checked
 
 variable {O M N : OracleBundle} {A B : Type} {p q : OracleProtocolSpec}
@@ -99,29 +111,6 @@ theorem Checked.of_sound {s : Choreo.OracleScript A O B M p Unit Unit}
   refine ⟨tree.weaken (fun hn h => hn (start (F.extendToLanguage.emptyTranscript _ h))) ?_⟩
   exact fun tr h => (Choreo.oracleVerifier_validAcceptance_iff s a d tr R).mpr
     ⟨h.1, finish tr h.2⟩
-
-/-- Compose certificates, retaining the checks from both scripts. -/
-theorem Checked.bind {s : Choreo .oracle (.base O) M Unit Unit A p}
-    {k : A → Choreo .oracle (.base M) N Unit Unit B q} {d : O.Data} {state : Prop}
-    {mid : A → M.Data → Prop} {post : B → N.Data → Prop} {err : Errors p} {cost : Errors q}
-    (hs : Checked s d state mid err)
-    (hk : ∀ a data, Checked (k a) data (mid a data) post cost) :
-    Checked (s.bind k) d state post
-      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) := by
-  classical
-  unfold Checked
-  rw [Choreo.uniformDraw_append]
-  obtain ⟨tree⟩ := hs
-  refine ⟨graft (Choreo.uniformDraw q) cost tree _ (fun tr => ?_)⟩
-  by_cases ok : ∀ chk ∈ (s.eval d tr).1, chk.holds = true
-  · refine (Classical.choice (hk (s.eval d tr).2.1 (s.eval d tr).2.2)).weaken
-      (fun hn h => hn ⟨ok, h⟩) ?_
-    intro tail h
-    rw [Choreo.eval_bind] at h
-    exact ⟨fun chk hc => h.1 chk (List.mem_append_right _ hc), h.2⟩
-  · refine rejected fun tail h => ok ?_
-    rw [Choreo.eval_bind] at h
-    exact fun chk hc => h.1 chk (List.mem_append_left _ hc)
 
 /-- **Compose certificates, needing the rest only after an accepting run.** The first script
 `s` is sound from `state` to `mid`. Suppose that after each transcript `tr` on which every check
@@ -154,12 +143,31 @@ theorem Checked.bind_of_accepts {s : Choreo .oracle (.base O) M Unit Unit A p}
     rw [Choreo.eval_bind] at h
     exact fun chk hc => h.1 chk (List.mem_append_left _ hc)
 
+/-- Compose certificates, retaining the checks from both scripts. The rest needs a certificate
+at every output and data, so `Checked.bind_of_accepts` applies. -/
+theorem Checked.bind {s : Choreo .oracle (.base O) M Unit Unit A p}
+    {k : A → Choreo .oracle (.base M) N Unit Unit B q} {d : O.Data} {state : Prop}
+    {mid : A → M.Data → Prop} {post : B → N.Data → Prop} {err : Errors p} {cost : Errors q}
+    (hs : Checked s d state mid err)
+    (hk : ∀ a data, Checked (k a) data (mid a data) post cost) :
+    Checked (s.bind k) d state post
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p (fun _ => q) err fun _ => cost) :=
+  Checked.bind_of_accepts hs fun _ _ => hk _ _
+
 /-- An impossible output needs no challenge error. -/
 theorem Checked.impossible {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
     {state : Prop} {post : A → M.Data → Prop} {err : Errors p}
     (h : ∀ tr, ¬ post (s.eval d tr).2.1 (s.eval d tr).2.2) :
     Checked s d state post err :=
   ⟨rejected fun tr ha => h tr ha.2⟩
+
+/-- **A true state has a certificate at every error.** A certificate only bounds the runs that
+start from a false state. When the state holds there is nothing to bound, whatever the script,
+the output test and the error. -/
+theorem Checked.of_holds {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
+    {state : Prop} {post : A → M.Data → Prop} {err : Errors p} (holds : state) :
+    Checked s d state post err :=
+  ⟨trueTree.weaken (fun h => (h holds).elim) fun _ h => h⟩
 
 /-- Certificates at each input give round-by-round soundness of the verifier. -/
 theorem Checked.sound {s : Choreo.OracleScript A O B M p Unit Unit}

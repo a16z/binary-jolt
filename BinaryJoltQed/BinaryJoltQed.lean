@@ -612,7 +612,6 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Certificate
-import BinaryJoltQed.Piop.Composition.Full.AdviceStage.HostEntry
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Ledger
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Sites
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Soundness
@@ -714,6 +713,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carry
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Certificate
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Ledger
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.PairStep
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Protocol
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Soundness
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Steps

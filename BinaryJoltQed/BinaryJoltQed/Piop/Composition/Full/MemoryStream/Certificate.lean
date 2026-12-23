@@ -9,21 +9,26 @@ $X \oplus A \oplus I$: input, advice and image words, with $A = 0$ without advic
 public image without the image batch.
 
 The certificate's error is the image batch's error, then the advice batch's, then the value
-stage's (`streamErrors`). An empty step costs nothing.
+stage's (`streamErrors`). An empty step costs nothing. With pair writes the value stage is the
+pair batch, whose errors are those of the native batch: the pair term keeps the round degree at
+four (`Memory.Value.pairValueRoundError`).
 
 Why it should hold. Outside the image batch's bad event the image claim is right. Outside the
 advice batch's bad event the advice evaluation is right. Then the genesis term is the true one
 (`genesisTerm_eq_of_streamRight`), with no wiring premise. So the value stage starts outside its
-input language, and `genesis_round_by_round_sound` bounds the rest.
+input language, and `genesis_round_by_round_sound` bounds the rest. With pair writes,
+`pairValue_round_by_round_sound` does.
 
 `memoryStreamChecked` (in `MemoryStream.Soundness`) proves it.
 
 ## Main definitions
 
-* `imageErrors`, `adviceErrors`, `streamErrors`: the stream's errors at each challenge.
+* `imageErrors`, `adviceErrors`, `valueErrors`, `streamErrors`: the stream's errors at each
+  challenge.
 * `startingWords`: the true starting RAM, $X \oplus A \oplus I$.
+* `RegisterRight`: the register identity, with the pair term under pair writes.
 * `StartsRight`: the read claims satisfy the identities with the true starting RAM.
-* `StreamAccepts`: true value outputs and true partials of both batches.
+* `StreamAccepts`: true value outputs, true pair values and true partials of both batches.
 * `MemoryStreamChecked`: the stream's certificate.
 -/
 
@@ -39,8 +44,9 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Piop.Memory.Image (imageBatchProtocolSpec imageBatchError
   imagePartialOutput)
 open BinaryJoltQed.Piop.Memory.Advice (adviceProtocolSpec adviceRoundError truePartials)
-open BinaryJoltQed.Piop.Memory.Value (ImageEncodes UpstreamView projectInput genesisInputLanguage
-  recordOutputLanguage valueEvaluationProtocolSpec valueEvaluationRoundError)
+open BinaryJoltQed.Piop.Memory.Value (ImageEncodes UpstreamView ValueInput projectInput
+  pendingOutput recordOutputLanguage valueEvaluationRoundError valueProtocolSpec valueRoundError
+  RegisterIdentity PairRegisterIdentity RamValueIdentityWith RamFinalIdentityWith pairValuesAt)
 
 variable (s : StreamConfig) {R : Type}
 
@@ -61,17 +67,26 @@ def adviceErrors : (hasAdvice : Bool) → ChallengeNode oracleRoles (adviceSpec 
       fun _ _ => 0
   | false => fun _ => 0
 
-/-- **The stream's errors**: the image step's, then the advice step's, then the value stage's
-`valueEvaluationRoundError`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
-def streamErrors (hasImage hasAdvice : Bool) :
-    ChallengeNode oracleRoles (streamSpec s hasImage hasAdvice) → ℝ≥0∞ :=
+/-- **The value step's errors**: the native batch's `valueEvaluationRoundError`, or with pair
+writes the pair batch's `valueRoundError true`. Each is $1/q$ for a coefficient pair and $4/q$
+for a round challenge.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+def valueErrors : (pair : Bool) → ChallengeNode oracleRoles (valueSpec s pair) → ℝ≥0∞
+  | false => valueEvaluationRoundError s.value.logT s.value.portCount
+  | true => combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
+      (valueProtocolSpec true s.value.logT s.value.portCount) (fun _ => OracleProtocolSpec.done)
+      (valueRoundError true s.value.logT s.value.portCount) fun _ _ => 0
+
+/-- **The stream's errors**: the image step's, then the advice step's, then the value step's.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+def streamErrors (hasImage hasAdvice pair : Bool) :
+    ChallengeNode oracleRoles (streamSpec s hasImage hasAdvice pair) → ℝ≥0∞ :=
   combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
     (FreeM.append (imageSpec s hasImage) fun _ => adviceSpec s hasAdvice)
-    (fun _ => valueEvaluationProtocolSpec s.value.logT s.value.portCount)
+    (fun _ => valueSpec s pair)
     (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (imageSpec s hasImage)
       (fun _ => adviceSpec s hasAdvice) (imageErrors s hasImage) fun _ => adviceErrors s hasAdvice)
-    fun _ => valueEvaluationRoundError s.value.logT s.value.portCount
+    fun _ => valueErrors s pair
 
 /-- **The true starting RAM**, $X \oplus A \oplus I$. $A$ is the advice RAM with advice, else
 zero. $I$ is the committed image with the image batch, else the public image.
@@ -81,35 +96,54 @@ def startingWords (hasImage hasAdvice : Bool) (advice imageWords : ℕ → BitVe
   fun k => s.inputWords k ^^^ (if hasAdvice then advice k.val else 0) ^^^
     (if hasImage then imageWords k.val else s.publicImage k)
 
+/-- **The register identity of the value stage**: `RegisterIdentity` without pair writes, and
+with them `PairRegisterIdentity`, which adds the high half that a pair write stores in the
+partner register.
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:155` (`with_pair_writes`) -/
+def RegisterRight : (pair : Bool) → ValueInput s.value → s.value.Oracle.Data → Prop
+  | false => RegisterIdentity s.value
+  | true => PairRegisterIdentity s.value s.high
+
 variable {s}
 
-/-- **The read claims are right.** The read record satisfies the register identity and both RAM
-identities, with the genesis term the evaluation of `words` at the record's RAM point.
+/-- **The read claims are right.** The read record satisfies the register identity
+(`RegisterRight`) and both RAM identities, with the genesis term the evaluation of `words` at
+the record's RAM point.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251` (`input_expression`) -/
-def StartsRight (view : UpstreamView s.value R) (words : Fin (2 ^ s.value.logKRam) → BitVec 64)
-    (record : R) (data : s.value.Oracle.Data) : Prop :=
-  (record, data) ∈ genesisInputLanguage s.value view
-    (fun r => mleAt (projectInput view r).aRam fun k => lift (words k) (projectInput view r).p)
-    fun _ _ => True
+def StartsRight (view : UpstreamView s.value R) (pair : Bool)
+    (words : Fin (2 ^ s.value.logKRam) → BitVec 64) (record : R) (data : s.value.Oracle.Data) :
+    Prop :=
+  RegisterRight s pair (projectInput view record) data ∧
+    RamValueIdentityWith s.value
+      (mleAt (projectInput view record).aRam fun k => lift (words k) (projectInput view record).p)
+      (projectInput view record) data ∧
+    RamFinalIdentityWith s.value
+      (mleAt (projectInput view record).aRam fun k => lift (words k) (projectInput view record).p)
+      (projectInput view record) data
 
 /-- **The stream accepts with true outputs.** The value stage's claims are true openings. The
 image batch's partials are the committed table's, and so are the advice batch's. The later
-openings check the partials.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`verify`) -/
-def StreamAccepts (view : UpstreamView s.value R)
+openings check the partials. With pair writes, the record holds the true values
+`rd_reflected` and `inc_hi` at the value stage's point (`pairValuesAt`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`);
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+def StreamAccepts (view : UpstreamView s.value R) (pair : Bool)
     (out : StreamRecord s R × Memory.Value.ValueClaims s.value) (data : s.value.Oracle.Data) :
     Prop :=
   (out, data) ∈ recordOutputLanguage s.value (streamView view) (fun _ _ => True) ∧
     (∀ image, out.1.image = some image → (image, data) ∈ imagePartialOutput s.imageView) ∧
-    ∀ advice, out.1.advice = some advice →
-      advice.partials = truePartials s.checked.toConfig data advice.rowPoint (advice.columnPoint 7)
+    (∀ advice, out.1.advice = some advice →
+      advice.partials = truePartials s.checked.toConfig data advice.rowPoint (advice.columnPoint 7))
+    ∧ (pair = true → out.1.pairValues = some (pairValuesAt s.value s.high
+      (pendingOutput (streamView view) out).aRam (pendingOutput (streamView view) out).p
+      out.2.r₅ data))
 
 variable (s)
 
-/-- **The memory stream's certificate.** For each pair of gates, read view, advice RAM, image
-words, read record and committed data: let the tables encode the advice and image RAMs. If the
-read claims are wrong for the true starting RAM, the stream accepts with true outputs only after
-a bad challenge. A challenge costs `streamErrors`.
+/-- **The memory stream's certificate.** For each choice of the two gates and of `pair`, read
+view, advice RAM, image words, read record and committed data: let the tables encode the advice
+and image RAMs. If the read claims are wrong for the true starting RAM, the stream accepts with
+true outputs only after a bad challenge. A challenge costs `streamErrors`.
 
 How to read the Lean: `Router.Slots.Checked s d state post err` with `state` the right start and
 `post` acceptance with true outputs. A host composes it with `Router.Slots.Checked.bind`.
@@ -119,14 +153,14 @@ RAM's (`CheckedConfig.adviceEvalAt_eq_mleAt`). `encodesImage` does the same for 
 (`imageClaimValue_eq_mleAt`).
 
 `memoryStreamChecked` proves it.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 def MemoryStreamChecked : Prop :=
-  ∀ (R : Type) (view : UpstreamView s.value R) (hasImage hasAdvice : Bool)
+  ∀ (R : Type) (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool)
     (advice imageWords : ℕ → BitVec 64) (record : R) (data : s.value.Oracle.Data),
     (hasAdvice = true → s.checked.toConfig.Encodes data advice) →
     (hasImage = true → ImageEncodes s.imageView data imageWords) →
-    Router.Slots.Checked (memoryStream view hasImage hasAdvice record) data
-      (StartsRight view (startingWords s hasImage hasAdvice advice imageWords) record data)
-      (StreamAccepts view) (streamErrors s hasImage hasAdvice)
+    Router.Slots.Checked (memoryStream view hasImage hasAdvice pair record) data
+      (StartsRight view pair (startingWords s hasImage hasAdvice advice imageWords) record data)
+      (StreamAccepts view pair) (streamErrors s hasImage hasAdvice pair)
 
 end BinaryJoltQed.Piop.Composition.Full.MemoryStream

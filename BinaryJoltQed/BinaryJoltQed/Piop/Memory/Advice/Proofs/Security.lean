@@ -162,9 +162,11 @@ private def reportColumns (statement : InputStatement config R) (e : F128) :
     output ⟨statement, e, columnPoint, rowPart (wordPoint u),
       Fold.columnPartials values (columnPoint 7)⟩, oracles table
 
-/-- Everything after the evaluation message: the Sum-check rounds from the claim $e$, then the
-last stage. -/
-private def afterEvaluation (statement : InputStatement config R) (e : F128) :
+/-- **The advice batch after its evaluation message**: the Sum-check rounds from the claimed
+evaluation $e$, then the last stage, which reports the column partials. The batch is the
+message $e$ followed by this script, so a proof about one run of the batch reads its tail here.
+`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+def afterEvaluation (statement : InputStatement config R) (e : F128) :
     Stage config.Oracle (OutputStatement config R)
       (FreeM.append (quadraticCodec.sumcheckProtocolSpec config.region.logWords) fun _ =>
         columnsProtocolSpec) :=
@@ -178,8 +180,10 @@ private theorem fixOracles_data (aRam : Fin config.logKRam → F128) (p : Fin 6 
   | 0, _, _ => rfl
   | _ + 1, r, d => fixOracles_data aRam p (Fin.tail r) d
 
-/-- The Sum-check rounds return the committed data unchanged, on every transcript. -/
-private theorem sumcheck_data (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128)
+/-- **The advice batch's Sum-check rounds keep the committed data.** On every starting claim and
+transcript, the rounds return the data they started from: the rounds only fix word
+variables, which leaves the committed table unchanged. -/
+theorem sumcheck_data (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128)
     (start : F128 × (adviceSummand config aRam p).Stmt config.region.logWords)
     (d : (Choreo.OracleScope.base
       ((adviceSummand config aRam p).Oracle config.region.logWords)).bundle.Data)

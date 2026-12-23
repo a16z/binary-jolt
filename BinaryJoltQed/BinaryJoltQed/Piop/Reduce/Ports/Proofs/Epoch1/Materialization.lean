@@ -25,7 +25,9 @@ open private indicator_at from BinaryJoltQed.Piop.Composition.Proofs.Honest.Indi
 open private CellAffine CellAffine.const CellAffine.cell CellAffine.sum CellAffine.scale singleCell
   from BinaryJoltQed.Piop.Reduce.Ports.Proofs.PortTensor
 
-private theorem indicator_length (n : ℕ) :
+/-- **The pointer indicators have the pointer's width.** For a pointer of $n$ bits, the
+indicator bits of its straddle pieces, laid end to end, number `pointerWidth n`. -/
+theorem indicator_length (n : ℕ) :
     (pointerIndicators (straddleWidths n)).flatten.length = pointerWidth n := by
   let widths := straddleWidths n
   have sizes : (pointerIndicators widths).map List.length = widths.map Protocol.Layout.indicators := by
