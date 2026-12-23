@@ -23,8 +23,6 @@ variable {bundle : OracleBundle} {s : Spec.Shape}
 section
 variable (config : ReadConfig) (bits : bundle.Data → ReadBits config) (data : bundle.Data)
 
--- TODO(budget): bare rfl, smaller erw batches with dsimp, and simp only [Choreo.eval] fail.
-set_option maxHeartbeats 600000 in
 /-- The protection coefficient is copied from the draw. -/
 private theorem port_protection (plan : PortPlan) (hooks : PortHooks config bundle plan)
     (input : ReadInput config × (Fin (memoryReads plan) → F128))
@@ -47,12 +45,12 @@ private theorem port_protection (plan : PortPlan) (hooks : PortHooks config bund
         (fun _ => OracleProtocolSpec.done) endpoints rest :=
     ⟨_, _, (Generic.Transcript.append_split _ _ afterValues).symm⟩
   unfold portProtocol
-  erw [Choreo.eval, Choreo.eval_bind]
-  dsimp only
-  erw [Choreo.eval, Choreo.eval, Choreo.eval_bind]
-  dsimp only
-  erw [Choreo.eval, Choreo.eval, Choreo.eval, Choreo.eval, Choreo.eval, Choreo.eval,
-    Choreo.eval, Choreo.eval_bind]
+  erw [Choreo.eval.eq_6, Choreo.eval_bind]
+  dsimp -zeta only
+  erw [Choreo.eval.eq_6, Choreo.eval.eq_6, Choreo.eval_bind]
+  dsimp -zeta only
+  erw [Choreo.eval.eq_3, Choreo.eval.eq_3, Choreo.eval.eq_3, Choreo.eval.eq_3, Choreo.eval.eq_3,
+    Choreo.eval.eq_3, Choreo.eval.eq_3, Choreo.eval_bind]
   rfl
 
 end

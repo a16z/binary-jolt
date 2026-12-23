@@ -2,7 +2,6 @@
 # Lower or delete a line when you remove a hit (`--update` does it). Never raise or add one.
 1 4 BinaryJoltQed/BinaryJoltQed/Hart/Zbc/Decode.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Hart/Zbc/Step.lean
-1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Read.lean
 1 14 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean
 1 9 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange/Corrected.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean
