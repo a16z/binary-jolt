@@ -1740,6 +1740,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.KeccakLayouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.LayoutGeometry
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Layouts
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Address
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.AffineChunks
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Early
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.EarlyProducts
@@ -1809,6 +1810,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Lawful
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutOpens
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LayoutReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Address
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AffineChunks
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BigintResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims
@@ -1823,6 +1825,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.ReadPlan
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Readers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RegisteredDegrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Residual
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Terms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkMembers
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.LinkWeights

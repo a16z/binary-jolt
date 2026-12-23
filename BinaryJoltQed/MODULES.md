@@ -1755,6 +1755,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LayoutGeometry.lean) | The geometry of a ported family from its pointer layouts | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Layouts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Layouts.lean) | The pointer layouts of a ported family: digits, heads and carries | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/Address.lean) | The `LinkAddr` member of a linked family | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/Link/AffineChunks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/AffineChunks.lean) | The chunk places of an affine pointer | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/BlockReads.lean) | The early reads as Rust computes their block weights | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/Early.lean) | The early Keccak link members of the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/EarlyProducts.lean) | The products of the early link members, as Rust builds them | hand-written |
@@ -1824,6 +1825,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean) | The fields of a layout geometry open its columns | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean) | A key's read is its geometry column | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/AffineChunks.lean) | The chunks of an affine pointer are disjoint | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean) | The early reads built from Rust's block weights | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's input claims hold | hand-written |
@@ -1838,6 +1840,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean) | The reader laws of a linked family over its layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean) | The early members' registered degrees do not depend on the draws | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/RoutedClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RoutedClaims.lean) | The Keccak link stage's routed claims, and the early opening they give | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Terms.lean) | The terms of a port batch agree when each family runs its linked contract | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
