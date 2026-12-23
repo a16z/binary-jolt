@@ -122,7 +122,7 @@ variable {S A : Type}
   {host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec) bytecodeSpec}
   {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
   (placed : shape.core.Placed) (pc : UInt64) (geometry : Reduce.Ports.Epoch1.Geometry)
-  (present : PortId → Bool) (compatible : shape.IndexCompatible) {keccakShape : KeccakShape}
+  (compatible : shape.IndexCompatible) {keccakShape : KeccakShape}
   (hlogs : LocalLogsOf keccakShape shape.records) (inputs : UnreadInputs shape)
 
 /-- **The two-family port exit over the run's committed tables.** It is
@@ -130,7 +130,7 @@ variable {S A : Type}
 are partition `sponge`'s padded table in the run's corners. The Xbigint records are class
 `flavour`'s table, with the header's capacity and live count.
 
-How to read it. `placed`, `pc`, `geometry`, `present`, `compatible`, `hlogs`, `mirrors` and
+How to read it. `placed`, `pc`, `geometry`, `compatible`, `hlogs`, `mirrors` and
 `inputs` are the inputs of `committedInventory`. `compatible` is the shape's admission.
 
 Why each new premise is there:
@@ -138,23 +138,25 @@ Why each new premise is there:
   each live record (`classLive_le_committedClassTables`).
 * `groupFlags`: the Keccak link's `GroupFlags` check accepts every corner at a good draw. It
   replaces `corners`, which follows from it (`corners_of_groupFlagsAccepted`).
+* `occupied`: among the families that are not crossings, the run occupies exactly the two
+  families of the exit. The inventory's occupied families are `Composition.Full.occupied shape`.
 
 The other premises read as in `holds_checked_of_read_plans`.
 
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
 theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
-    (sent : link.Pre → PortedClaims (committedInventory placed pc geometry present compatible hlogs
+    (sent : link.Pre → PortedClaims (committedInventory placed pc geometry compatible hlogs
       mirrors inputs).providerCount)
-    (reported : host.Joined → PortedClaims (committedInventory placed pc geometry present
+    (reported : host.Joined → PortedClaims (committedInventory placed pc geometry
       compatible hlogs mirrors inputs).providerCount)
     (reported_after : ∀ u out (data : (committedBundle shape).Data) tr,
       reported ((link.after u out).eval data tr).2.1 = sent u)
-    (claims : PortedClaims (committedInventory placed pc geometry present compatible hlogs mirrors
+    (claims : PortedClaims (committedInventory placed pc geometry compatible hlogs mirrors
       inputs).providerCount) (data : (committedBundle shape).Data)
     {s : Choreo .oracle (.base (committedBundle shape)) (committedBundle shape) Unit Unit A p}
       {checkedOut : A → (committedBundle shape).Data → Prop}
     {readErr : Errors p}
-    (memory : Checked s data ((committedInventory placed pc geometry present compatible hlogs
+    (memory : Checked s data ((committedInventory placed pc geometry compatible hlogs
       mirrors inputs).MemoryHolds claims data) checkedOut readErr)
     (keeps : ∀ tr, (s.eval data tr).2.2 = data) (statement : A → S)
     {admitted : Verifier.Admitted} (trace : (committedBundle shape).Data → BitTable admitted)
@@ -192,7 +194,7 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
           mirrors).keccak sponge data))
         (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
           (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
-        keccakPointBits ((committedInventory placed pc geometry present compatible hlogs mirrors
+        keccakPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
     (keccakLists : (PortedPlan.ofReadPlan keccakReads keccakLayouts
@@ -240,7 +242,7 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
           (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
             shape flavour))))
-        bigintPointBits ((committedInventory placed pc geometry present compatible hlogs mirrors
+        bigintPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
     (bigintLists : (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
@@ -296,8 +298,7 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
               (classLive shape flavour))))
           bigintWeights.linkPoint bigintWeights.tile bigintWeights.weight))).contract)
     (occupied : ∀ id : PortId, id.straddle? = none →
-      ((committedInventory placed pc geometry present compatible hlogs mirrors inputs).present id =
-        true ↔ id = .bigint flavour ∨ id = .keccak sponge))
+      (Composition.Full.occupied shape id = true ↔ id = .bigint flavour ∨ id = .keccak sponge))
     (keccakRegistered : ∀ a, checkedOut a data →
       keccakEndpoints (statement a) = claims.router.endpoints (.keccak sponge))
     (bigintRegistered : ∀ a, checkedOut a data →
@@ -318,14 +319,14 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         (bytecodeNative (bundle := (committedBundle shape)) trace nativeConfig occupancy (points a)
           (coefficients a))
         preceding (nativeTargets a) (statement a)) data
-      ((link.portedExit (committedInventory placed pc geometry present compatible hlogs mirrors
+      ((link.portedExit (committedInventory placed pc geometry compatible hlogs mirrors
         inputs) sent reported reported_after).Holds claims data)
       (fun out e => checkedOut out.1 data ∧ portPost out.1 out.2 e)
       (pairErrors readErr (errors (drawErrors contracts ids) (errors (q := OracleProtocolSpec.done)
         (Hosted.hostRbrError (bytecodeShape admitted)
           (claimShapes preceding ++ portShapes contracts ids)) (fun _ => 0)))) :=
   holds_checked_of_read_plans link
-    (committedInventory placed pc geometry present compatible hlogs mirrors inputs) sent reported
+    (committedInventory placed pc geometry compatible hlogs mirrors inputs) sent reported
     reported_after claims data memory keeps statement trace nativeConfig occupancy points
     coefficients nativeTargets frame bits input sponge _ _ keccakEndpoints flavour _ _ _
     bigintEndpoints bigintWeights crossing portedPoints keccakLayouts keccakIndicator keccakReads
@@ -335,9 +336,9 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     bigintTerms bigintPointBits bigintMemberClaims bigintDegrees bigintLaws bigintLists
     bigintAliases bigintUnstraddled bigintLinked bigintTermFlags earlyPartitions recordClaims split
     recordLaws keccakListed bigintListed keccakNamed bigintNamed occupied
-    (committedBy_committedInventory placed pc geometry present compatible hlogs mirrors inputs
+    (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
       (.keccak sponge) rfl data)
-    (committedBy_committedInventory placed pc geometry present compatible hlogs mirrors inputs
+    (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
       (.bigint flavour) rfl data)
     keccakRegistered bigintRegistered shape.records
     (committedCorners compatible hlogs committedKeccakRecords) rfl rfl
