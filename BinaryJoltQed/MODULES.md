@@ -656,9 +656,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/Arithmetic.lean) | The BitZ front under Xbigint, from the joint plan | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/Assembly.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/Assembly.lean) | The full ledger's inputs, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/BigintRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/BigintRecords.lean) | The ledger's Xbigint records, from the shape | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/CycleMirrors.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/CycleMirrors.lean) | The Keccak cycle pointer's mirror coefficients, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/KeccakClaims.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/KeccakClaims.lean) | The Keccak family group's claims, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/KeccakPartitions.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/KeccakPartitions.lean) | The ledger's Keccak partitions, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/OpeningDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/OpeningDraws.lean) | The WHIR opening's draws against the verifier's grind sites | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Inputs/SamplerRun.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/SamplerRun.lean) | The BitZ front at a given sampler run | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Ledger.lean) | The stage table against the full ledger | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/LedgerBase.lean) | The base of the full ledger shape, from the shape alone | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Order.lean) | The stages of the full verifier, in Rust's order | hand-written |
@@ -777,6 +779,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/Assembly.lean) | The stage table's facts at the ledger's inputs from the shape | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/BigintRecords.lean) | The ledger's Xbigint records follow the catalogue | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/MFormSchedule.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/MFormSchedule.lean) | An admitted joint plan has an M-form exponent schedule | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Inputs/OpeningDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/OpeningDraws.lean) | The ledger charges the grind bits the WHIR verifier checks | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Inputs/SamplerRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/SamplerRun.lean) | The ledger's prices do not read the sampler run | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/JoinRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/JoinRows.lean) | The router steps priced at the rows of the stages where Rust runs them | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/JoinSteps.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/JoinSteps.lean) | The router steps as three schedule steps, at the stages where Rust runs them | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
@@ -2412,6 +2416,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Verifier/Commitment/Whir/Proofs/Actions.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Actions.lean) | Reads followed by transcript operations | hand-written |
 | [`Verifier/Commitment/Whir/Proofs/Atoms.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Atoms.lean) | Reading a single layout entry | hand-written |
 | [`Verifier/Commitment/Whir/Proofs/Authentication.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Authentication.lean) | Checks after the position draws | hand-written |
+| [`Verifier/Commitment/Whir/Proofs/AuxiliaryTables.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/AuxiliaryTables.lean) | The auxiliary parameter sets' public schedules are valid | hand-written |
 | [`Verifier/Commitment/Whir/Proofs/Blocks.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Blocks.lean) | Reading blocks of the opening | hand-written |
 | [`Verifier/Commitment/Whir/Proofs/Bounds.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Bounds.lean) | Query bounds and oracle words | hand-written |
 | [`Verifier/Commitment/Whir/Proofs/Branch.lean`](BinaryJoltQed/Verifier/Commitment/Whir/Proofs/Branch.lean) | Branches that can fail a local check | hand-written |

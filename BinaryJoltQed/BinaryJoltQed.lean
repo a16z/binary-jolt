@@ -631,9 +631,11 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.AdviceOpening
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.BigintRecords
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.CycleMirrors
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakClaims
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakPartitions
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.OpeningDraws
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.SamplerRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Order
@@ -752,6 +754,8 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.OpeningDraws
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.SamplerRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinSteps
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
@@ -2439,6 +2443,7 @@ import BinaryJoltQed.Verifier.Commitment.Whir.Positions
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Actions
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Atoms
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Authentication
+import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.AuxiliaryTables
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Blocks
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Bounds
 import BinaryJoltQed.Verifier.Commitment.Whir.Proofs.Branch
