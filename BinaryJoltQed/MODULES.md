@@ -619,6 +619,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |
 | [`Piop/Composition/Full/Proofs/WitnessExtraction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/WitnessExtraction.lean) | Extracting the witness of the full relation from the witness message | hand-written |
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
@@ -1298,6 +1299,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Chains/Stream.lean`](BinaryJoltQed/Piop/Keccak/Chains/Stream.lean) | The Keccak GKR layers as a stream of the chain combinator | hand-written |
 | [`Piop/Keccak/Chains/Summand.lean`](BinaryJoltQed/Piop/Keccak/Chains/Summand.lean) | The summand of a Keccak GKR layer as a polynomial | hand-written |
 | [`Piop/Keccak/Concrete/Params.lean`](BinaryJoltQed/Piop/Keccak/Concrete/Params.lean) | The Keccak GKR parameters that Rust fixes | hand-written |
+| [`Piop/Keccak/Concrete/ProductSampler.lean`](BinaryJoltQed/Piop/Keccak/Concrete/ProductSampler.lean) | The uniform draw of a Keccak product point | hand-written |
 | [`Piop/Keccak/Concrete/Rmfe.lean`](BinaryJoltQed/Piop/Keccak/Concrete/Rmfe.lean) | A kernel check that the verifier's packing is correct | hand-written |
 | [`Piop/Keccak/Concrete/WordTail.lean`](BinaryJoltQed/Piop/Keccak/Concrete/WordTail.lean) | The word basis of the GHASH field | hand-written |
 | [`Piop/Keccak/Defs/Chain.lean`](BinaryJoltQed/Piop/Keccak/Defs/Chain.lean) | The chain of layers and the whole Keccak GKR reduction | hand-written |

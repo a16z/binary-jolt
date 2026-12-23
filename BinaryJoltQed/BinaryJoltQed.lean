@@ -617,6 +617,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
@@ -1296,6 +1297,7 @@ import BinaryJoltQed.Piop.Keccak.Chains.Proofs.TickPrice
 import BinaryJoltQed.Piop.Keccak.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Chains.Summand
 import BinaryJoltQed.Piop.Keccak.Concrete.Params
+import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
 import BinaryJoltQed.Piop.Keccak.Concrete.WordTail
 import BinaryJoltQed.Piop.Keccak.Defs.Chain

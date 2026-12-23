@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Full.KeccakTicks
 import BinaryJoltQed.Piop.Keccak.Link.Routing
 import BinaryJoltQed.Piop.Integer.Exponent.Chains.Stream
 import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
+import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 
 /-!
 # The Keccak chain's error as the ledger's sum
@@ -349,16 +350,15 @@ theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
 
 /-- **The full configuration's Keccak stream**: the Keccak GKR layers at shape `gkrShape keccak`,
 with Rust's parameters `ghashParams`. The full configuration runs this stream in its chain.
-The argument `sample` is the uniform draw of a product point outside the subfield.
+Each layer draws its product point uniformly outside the subfield (`uniformProductPoint`).
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
-def fullKeccakStream (keccak : KeccakShape) (sample : SampleableType ghashParams.productPoints) :
+def fullKeccakStream (keccak : KeccakShape) :
     LayerStream (keccakTables (gkrShape keccak) F128)
       (BinaryJoltQed.Piop.Keccak.LayerState (gkrShape keccak) F128) :=
-  letI := sample
   keccakStream ghashParams packing_correct
 
 /-- **The full configuration's chain error is at most the ledger's tick schedule.** The chain
-runs the BitZ stream `Integer.bitzStream` beside `fullKeccakStream keccak sample`. Along every
+runs the BitZ stream `Integer.bitzStream` beside `fullKeccakStream keccak`. Along every
 execution its errors sum to at most `eventsError (tickSchedule schedule keccak)`.
 
 The BitZ steps and the soundness of each BitZ layer are inputs: the bound holds for any.
@@ -366,21 +366,20 @@ The BitZ steps and the soundness of each BitZ layer are inputs: the bound holds 
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
 theorem keccakChain_pathError_le_tickSchedule {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
-    (sample : SampleableType ghashParams.productPoints) {X : Type}
+    {X : Type}
     (steps : ∀ layer, Integer.BitzLayerSteps (keccakTables (gkrShape keccak) F128) X schedule
       layer)
     (language : ℕ → Set (X × (keccakTables (gkrShape keccak) F128).Data))
     (sound : ∀ i, i < schedule.layerCount →
       (Integer.bitzLayer schedule (steps i)).Sound (language i) (language (i + 1)))
     (path : Path (chainsSpec (some (Integer.bitzStream schedule steps language sound))
-      (some (fullKeccakStream keccak sample)))) :
+      (some (fullKeccakStream keccak)))) :
     ∑ node ∈ challengeNodesOn oracleRoles
         (chainsSpec (some (Integer.bitzStream schedule steps language sound))
-          (some (fullKeccakStream keccak sample))) path,
+          (some (fullKeccakStream keccak))) path,
       chainsError (some (Integer.bitzStream schedule steps language sound))
-        (some (fullKeccakStream keccak sample)) node ≤
+        (some (fullKeccakStream keccak)) node ≤
         eventsError (tickSchedule schedule keccak) :=
-  letI := sample
   keccakChain_pathError_le_tickSchedule_of_costs schedule keccak ghashParams packing_correct
     rfl _ (bitzChainCosts_bitzStream schedule steps language sound) path
 
