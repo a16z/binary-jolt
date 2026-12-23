@@ -1,14 +1,15 @@
 import BinaryJoltQed.Piop.Binary.Proofs.ColumnSegments
-import BinaryJoltQed.Piop.Binary.Proofs.ReflectedWords
+import BinaryJoltQed.Piop.Binary.Proofs.CoreTable
 
 /-!
 # The segments of a placed family over the core's table
 
 `checked_columnZbcSegment` and `checked_columnGfSegment` take any base view, with the premise
 `BinaryView.SourcesBoolean` that its trace columns hold Boolean words. This file takes the base
-view of a core table and its program (`BinaryView.ofCore`). Its reflected high words are Rust's
-(`Defs/ReflectedWords.lean`), so `SourcesBoolean` follows from one premise: every committed cell
-is a bit (`TraceSources.ofCore_sourcesBoolean`). The epoch-1 tables meet that premise with no
+view of a core table, its program and its high increments (`BinaryView.ofTrace`). Its register
+reads and reflected high words are Rust's (`Defs/ReflectedWords.lean`), so `SourcesBoolean`
+follows from two premises: every committed cell is a bit, and every high increment is a bit
+(`TraceSources.sourcesBoolean_of_cellsBoolean`). The epoch-1 tables meet the first with no
 condition (`Proofs/TableBits.lean`).
 
 ## Main statements
@@ -31,12 +32,12 @@ variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool}
   {outerSpec joinSpec bytecodeSpec : OracleProtocolSpec}
   [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec]
   [Choreo.HasUniformChallenges bytecodeSpec]
-  {admitted : Admitted} (core : TableView admitted O)
-  (bytecode : Memory.Bytecode.NativeConfiguration admitted)
+  {admitted : Admitted} (sources : TraceSources admitted O)
 
 set_option hygiene false in
-/-- The base view of the core table and its program, in the statements below. -/
-local notation "coreBase" => BinaryView.ofCore core bytecode
+/-- The base view of the core table, its program and its high increments, in the statements
+below. -/
+local notation "coreBase" => BinaryView.ofTrace sources
 
 /-- **Soundness of the Zbc segment of a placed family over the core's table.** Read each live
 record's operation from its class, its complementary word from its committed column, and its
@@ -44,13 +45,15 @@ record's operation from its class, its complementary word from its committed col
 record so read breaks the carry-less product equation. Then an accepting run ends with true
 final claims only after a bad draw.
 
-How to read it: this is `checked_columnZbcSegment` with the base view `BinaryView.ofCore core
-bytecode`, written `coreBase`.
+How to read it: this is `checked_columnZbcSegment` with the base view
+`BinaryView.ofTrace sources`, written `coreBase`.
 
-Why the premises: `hCells` replaces `hTrace`. It says every committed cell of the core table is
-a bit. The epoch-1 tables meet it with no condition (`Composition.traceView_cellsBoolean`,
-`Epoch1.Original.table_cellsBoolean`), and the full host under `HostTableBoolean`. The other
-premises are those of `checked_columnZbcSegment`.
+Why the premises: `hCells` and `hHigh` replace `hTrace`. `hCells` says every committed cell of
+the core table is a bit. The epoch-1 tables meet it with no condition
+(`Composition.traceView_cellsBoolean`, `Epoch1.Original.table_cellsBoolean`), and the full host
+under `HostTableBoolean`. `hHigh` says every high increment is a bit: with the GF family, the
+register words read the high halves of earlier pair writes. The other premises are those of
+`checked_columnZbcSegment`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
 -/
 theorem checked_coreZbcSegment
@@ -69,7 +72,8 @@ theorem checked_coreZbcSegment
     (batch : BinaryHost.BytecodeBatch
       (view := ((coreBase).onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
       family.pointer.toDigitPointer ((coreBase).onPlacedFamily family).kind.writes host)
-    (x : host.Input) (data : O.Data) (start : Prop) (hCells : core.CellsBoolean data)
+    (x : host.Input) (data : O.Data) (start : Prop) (hCells : sources.table.CellsBoolean data)
+    (hHigh : sources.HighBoolean data)
     {outerOk : host.Outer → Prop} {outerErr : Errors outerSpec}
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
@@ -112,7 +116,7 @@ theorem checked_coreZbcSegment
           family.pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_columnZbcSegment (coreBase) family host link ports linkError agree contract linkSound
-    batch x data start (TraceSources.ofCore_sourcesBoolean core bytecode hCells) preErr afterErr
+    batch x data start (sources.sourcesBoolean_of_cellsBoolean hCells hHigh) preErr afterErr
     hOuter hPre hSplit
 
 /-- **Soundness of the Xgf128 segment of a placed family over the core's table.** Read each live
@@ -121,10 +125,10 @@ words and `ADVICE` selector from the core's trace at its cycle. The reflected hi
 paired register reads of `reflectedRead`. Suppose some live record so read breaks the field
 product equation. Then an accepting run ends with true final claims only after a bad draw.
 
-How to read it: this is `checked_columnGfSegment` with the base view `BinaryView.ofCore core
-bytecode`, written `coreBase`.
+How to read it: this is `checked_columnGfSegment` with the base view
+`BinaryView.ofTrace sources`, written `coreBase`.
 
-Why the premises: `hCells` replaces `hTrace`, as for Zbc. The other premises are those of
+Why the premises: `hCells` and `hHigh` replace `hTrace`, as for Zbc. The other premises are those of
 `checked_columnGfSegment`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
 -/
@@ -144,7 +148,8 @@ theorem checked_coreGfSegment
     (batch : BinaryHost.BytecodeBatch
       (view := ((coreBase).onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
       family.pointer.toDigitPointer ((coreBase).onPlacedFamily family).kind.writes host)
-    (x : host.Input) (data : O.Data) (start : Prop) (hCells : core.CellsBoolean data)
+    (x : host.Input) (data : O.Data) (start : Prop) (hCells : sources.table.CellsBoolean data)
+    (hHigh : sources.HighBoolean data)
     {outerOk : host.Outer → Prop} {outerErr : Errors outerSpec}
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
@@ -185,7 +190,7 @@ theorem checked_coreGfSegment
           family.pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_columnGfSegment (coreBase) family host link ports linkError agree contract linkSound
-    batch x data start (TraceSources.ofCore_sourcesBoolean core bytecode hCells) preErr afterErr
+    batch x data start (sources.sourcesBoolean_of_cellsBoolean hCells hHigh) preErr afterErr
     hOuter hPre hSplit
 
 end BinaryJoltQed.Piop.Binary

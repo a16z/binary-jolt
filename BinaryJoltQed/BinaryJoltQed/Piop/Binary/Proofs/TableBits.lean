@@ -19,6 +19,7 @@ cell as `if b then 1 else 0`. The full composition's host takes its table as a f
 * `Composition.Epoch1.Original.table_cellsBoolean`: the original commitment's table holds bits.
 * `HostTableBoolean`: the law that the full host's committed table holds bits.
 * `hostTableBoolean_of_bool`: that law for a host table written from Boolean cells.
+* `hostTableBoolean_iff`: the law holds exactly when the host's table is written so.
 -/
 
 noncomputable section
@@ -77,6 +78,19 @@ theorem hostTableBoolean_of_bool (H : Composition.Full.HostObjects)
   intro s i data
   obtain ⟨b, hb⟩ := hCells s i
   exact TableView.cellsBoolean_of_bool _ (b data) (hb data)
+
+/-- **What the full host's table must be.** The host meets `HostTableBoolean` exactly when each
+cell of its table is `if b then 1 else 0` for some Boolean reading `b` of the committed data.
+
+How to read it: the right side is the premise of `hostTableBoolean_of_bool`. So a concrete host
+meets the law by writing its table from Boolean cells, and only so. -/
+theorem hostTableBoolean_iff (H : Composition.Full.HostObjects) :
+    HostTableBoolean H ↔ ∀ s i, ∃ b : (H.Bundle s).Data → Fin (2 ^ (H.admitted s i).logT) →
+      Fin (256 * 2 ^ (H.table s i).logCommittedSheets) → Bool,
+      ∀ data j z, (H.table s i).cells data j z = if b data j z then 1 else 0 := by
+  refine ⟨fun h s i => ⟨fun data j z => decide ((H.table s i).cells data j z = 1),
+    fun data j z => ?_⟩, hostTableBoolean_of_bool H⟩
+  rcases h s i data j z with hz | hz <;> simp [hz]
 
 end Binary
 

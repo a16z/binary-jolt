@@ -231,7 +231,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Defs/ReadClaims.lean`](BinaryJoltQed/Piop/Binary/Defs/ReadClaims.lean) | The tensor claims of the stored pointer's reads | hand-written |
 | [`Piop/Binary/Defs/RecordReads.lean`](BinaryJoltQed/Piop/Binary/Defs/RecordReads.lean) | The record reduction's pointer reads as linear reads of the stored pointer | hand-written |
 | [`Piop/Binary/Defs/Records.lean`](BinaryJoltQed/Piop/Binary/Defs/Records.lean) | The binary record reduction as Rust runs it | hand-written |
-| [`Piop/Binary/Defs/ReflectedWords.lean`](BinaryJoltQed/Piop/Binary/Defs/ReflectedWords.lean) | The reflected high words of an Xgf128 pair instruction | hand-written |
+| [`Piop/Binary/Defs/ReflectedWords.lean`](BinaryJoltQed/Piop/Binary/Defs/ReflectedWords.lean) | The register reads of a binary product, with register pairs | hand-written |
 | [`Piop/Binary/Defs/Roles.lean`](BinaryJoltQed/Piop/Binary/Defs/Roles.lean) | Binary products: kinds, roles and the record view | hand-written |
 | [`Piop/Binary/Defs/Sound.lean`](BinaryJoltQed/Piop/Binary/Defs/Sound.lean) | The binary component: honest data and its soundness error | hand-written |
 | [`Piop/Binary/Defs/SpanScales.lean`](BinaryJoltQed/Piop/Binary/Defs/SpanScales.lean) | The span scales and the suffix correction, as the verifier computes them | hand-written |
@@ -264,6 +264,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Membership.lean`](BinaryJoltQed/Piop/Binary/Proofs/Membership.lean) | The membership point of the binary gather | hand-written |
 | [`Piop/Binary/Proofs/MirrorDigit.lean`](BinaryJoltQed/Piop/Binary/Proofs/MirrorDigit.lean) | One digit's mirror check as a polynomial | hand-written |
 | [`Piop/Binary/Proofs/OpenedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/OpenedExit.lean) | The ported exit closed by the cycle reduction and the opening | hand-written |
+| [`Piop/Binary/Proofs/PairOpenings.lean`](BinaryJoltQed/Piop/Binary/Proofs/PairOpenings.lean) | The tag and reflected openings are the pair bit and the paired register | hand-written |
 | [`Piop/Binary/Proofs/PlacedPointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedPointer.lean) | The committed pointer of a placed family sits on its placement | hand-written |
 | [`Piop/Binary/Proofs/PlacedRecords.lean`](BinaryJoltQed/Piop/Binary/Proofs/PlacedRecords.lean) | The placed record reduction reads Rust's tensor claims without premises | hand-written |
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
@@ -283,7 +284,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/RecordMember.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordMember.lean) | The binary record member: reads, degree, terminal and cube sum | hand-written |
 | [`Piop/Binary/Proofs/RecordReads.lean`](BinaryJoltQed/Piop/Binary/Proofs/RecordReads.lean) | The record reduction's packed claims are the verifier's tensor claims | hand-written |
 | [`Piop/Binary/Proofs/Records.lean`](BinaryJoltQed/Piop/Binary/Proofs/Records.lean) | Completeness and soundness of the binary record reduction | hand-written |
-| [`Piop/Binary/Proofs/ReflectedWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReflectedWords.lean) | The reflected high words hold bits | hand-written |
+| [`Piop/Binary/Proofs/ReflectedWords.lean`](BinaryJoltQed/Piop/Binary/Proofs/ReflectedWords.lean) | The register reads with register pairs hold bits | hand-written |
 | [`Piop/Binary/Proofs/Sound.lean`](BinaryJoltQed/Piop/Binary/Proofs/Sound.lean) | Soundness of the binary component, one challenge at a time | hand-written |
 | [`Piop/Binary/Proofs/SpanScales.lean`](BinaryJoltQed/Piop/Binary/Proofs/SpanScales.lean) | The span scales and the suffix correction agree with the mass past the capacity | hand-written |
 | [`Piop/Binary/Proofs/StoredBytecode.lean`](BinaryJoltQed/Piop/Binary/Proofs/StoredBytecode.lean) | The bytecode batch's record reads as the stored pointer's tensor claims | hand-written |
