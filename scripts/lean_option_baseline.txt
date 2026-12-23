@@ -3,11 +3,9 @@
 1 2 BinaryJoltQed/BinaryJoltQed/Hart/Zbc/Decode.lean
 1 14 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean
 1 9 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange/Corrected.lean
-1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean
 1 6 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Corrected.lean
 1 7 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/LoadMemory.lean
 1 10 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Store.lean
-1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Proofs/Tables.lean
 1 6 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Keys.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Front.lean
 1 5 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/AttachedReturns.lean
