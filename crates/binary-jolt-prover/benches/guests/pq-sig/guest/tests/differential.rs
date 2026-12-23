@@ -85,7 +85,8 @@ fn lean_xmss_matches_upstream() {
         ]
         .concat()
     });
-    // A pruned key has only small leaf indices. These need all four bytes of theirs.
+    // The keys generated above use leaf indices 0 through 3. The known answer `python_key2_4` has leaf index
+    // 0x04030201, whose four distinct bytes make any wrong byte order change the index.
     let records = include_str!("fixtures/lean_xmss_leaf_indices.hex").lines();
     let known = records.filter(|line| !line.starts_with('#')).map(|line| {
         let hex = line.split_once(' ').unwrap().1.replace(' ', "");

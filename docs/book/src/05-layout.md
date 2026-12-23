@@ -54,8 +54,8 @@ Capacities, not counts, fix the layout for three reasons:
 The alternatives cost more. On a corpus of continuation runs, rounding each class to a power of two
 added about half again to the integer records. Indexing records by cycle removes the pointer but
 costs `T` rows of the record's width. A shared pool with a committed class selector makes every
-record as wide as the widest class. Capacities are public, which is acceptable because Binary Jolt
-is not zero knowledge.
+record as wide as the widest class. Capacities are public. The proposed
+[zero-knowledge mode](future/zero-knowledge.md) keeps capacities public and hides live counts.
 
 **Span rule.** A capacity splits at its set bits into aligned power-of-two spans, largest first: a
 table of 13 records occupies spans of 8, 4 and 1. Nothing is padded to a power of two. The table's

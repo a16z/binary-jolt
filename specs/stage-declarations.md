@@ -438,7 +438,7 @@ Added lines are estimates; removed lines are measured spans on `main` (non-test 
 | 8 | Advice and snapshots; `ClearValue`; book; spec deleted | ~200 | ~50 |
 | **Total** | | **~2,820** | **~4,810** |
 
-The net is about −2,000 production lines, smaller than the −2,500 the first draft of this spec claimed: that draft counted whole files, and the measured spans leave schedule, exit and round code that survives. Slice 1 is slightly over the 600-line aim because the engine core, the plan types and the sink threading must land together with their first user.
+The net is about −2,000 production lines; the schedule, exit and round code of the old engine survives. Slice 1 is slightly over the 600-line aim because the engine core, the plan types and the sink threading must land together with their first user.
 
 ### Slice 1: recorder steps, sink and domain, `memory.image`
 
@@ -488,7 +488,7 @@ The net is about −2,000 production lines, smaller than the −2,500 the first 
 - **Prover and CUDA.** The slot queues (including the binary products kept in the integer-prefix queue) become typed; `HostedRecorder::schedule`'s prefix branch reads the shape; `hosted_schedule`'s prefix window comes from the shape.
 - **Structured callers.** The slot `verify` and `verify_converted` (`test-utils`) go; their callers use the engine over `Decoded`.
 - **Delete.** `Mix` and `draw_mix`; `verify_inputs`, `verify_stream_in`, `verify_stream_with`, `SlotOutput` and `Prefix` in `slots/stream.rs`; `slots/lane.rs`'s `input_in` and `output_in`; `Pending`; `Channel::reduce_prefix`, the private `reduce_prefix_with` and the free `reduce_prefix`; the test-only helpers in `bitz/bridge/ports/prefix.rs`; `zbc_tape`.
-- **Tests.** The `reduce_prefix` tests move to `reduce_prefix_in`, keeping `truncated_exit_skips_the_shape_conversion`'s cut at byte 16; `missing_cycle_gather_claim_fails_closed` targets the continuation constructor; `router_slots_stream_binds_gathers_and_port_exit_once`, `prefix_stream_binds_exit_before_the_tail`, `exit_fields_absorb_native_then_memory_then_class_deltas` and `admitted_bridge_proofs_send_no_port_exit_fields` stay. CUDA: `device_rv64i_and_rv64im_strict_prefix_parity`, `release/tests.rs::strict_release_multi_provider_prefix_matches_cpu`.
+- **Tests.** The `reduce_prefix` tests move to `reduce_prefix_in`, keeping the truncated-exit case of `prefix_stream_binds_exit_before_the_tail` (the cut at the exit's offset, with the shape conversion not run); `missing_cycle_gather_claim_fails_closed` targets the continuation constructor; `router_slots_stream_binds_gathers_and_port_exit_once`, `exit_fields_absorb_native_then_memory_then_class_deltas` and `admitted_bridge_proofs_send_no_port_exit_fields` stay. CUDA: `device_rv64i_and_rv64im_strict_prefix_parity`, `release/tests.rs::strict_release_multi_provider_prefix_matches_cpu`.
 - **Admission.** `Hosting` holds no slot windows; run the pinned checks.
 - **Lean.** `verify_inputs` (22), `Prefix` (1), `Pending` and its methods (27), `draw_mix` (16), `Channel::reduce_prefix` (18) and `reduce_prefix` (3): 87 occurrences.
 - **Census.** The anchor `fn split<` moves to the continuation constructor, before `pub(crate) fn port_prefix<`; the anchor `let (slots, prefix) = slots::verify_stream_with(` becomes the `verify_stream` call line; `sites_test.py::test_slots_prefix_inside_slots` replaces its `reduce_prefix_in` and `verify_stream_with` lines with the engine call in `slots/stream.rs` and the new call line.
