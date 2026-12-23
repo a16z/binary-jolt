@@ -548,6 +548,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
+import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodeBatch

@@ -100,7 +100,12 @@ def keccakRecordBits (capacity : ℕ) : ℕ :=
 /-- **The record on row `row`** of a table whose active records are `records`. Rows past the
 active records hold the inactive record, whose flags and increments are zero.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:25` (`KeccakPortRecord::dead`) -/
+Rows past the admitted capacity are not committed. Rust treats them as a public suffix of the
+local cube, and Lean reads them as this dead record.
+
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:25` (`KeccakPortRecord::dead`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:187`
+(`KeccakPortShape::with_capacity`) -/
 def keccakRow (records : List KeccakPortRecord) (row : ℕ) : KeccakPortRecord :=
   records.getD row .dead
 
