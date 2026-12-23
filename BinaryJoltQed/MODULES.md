@@ -579,10 +579,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Proof.lean) | What an add-on must prove | hand-written |
 | [`Piop/Composition/Full/Interface/Run.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Run.lean) | Which add-on answers for which step | hand-written |
 | [`Piop/Composition/Full/Interface/RunProjection.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/RunProjection.lean) | The honest view as a projection of the verifier's honest run | hand-written |
+| [`Piop/Composition/Full/Interface/ScheduledView.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ScheduledView.lean) | The honest view of the scheduled host | hand-written |
 | [`Piop/Composition/Full/Interface/SegmentAnchors.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/SegmentAnchors.lean) | The schedule's add-on tables read off the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
+| [`Piop/Composition/Full/Interface/TranscriptSplit.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TranscriptSplit.lean) | Splitting a transcript of the scheduled verifier at its stages | hand-written |
 | [`Piop/Composition/Full/Interface/WireChain.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WireChain.lean) | The scheduled wire as a chain of fixed segments | hand-written |
 | [`Piop/Composition/Full/Interface/WirePricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/WirePricing.lean) | The scheduled wire is priced by its segments' rows | hand-written |
 | [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |

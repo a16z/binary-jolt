@@ -577,10 +577,12 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
 import BinaryJoltQed.Piop.Composition.Full.Interface.RunProjection
+import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledView
 import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
+import BinaryJoltQed.Piop.Composition.Full.Interface.TranscriptSplit
 import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
