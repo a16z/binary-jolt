@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ReadPlan
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak.GroupFlags
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PlannedReaders
 
 /-!
 # The two-family port exit over the run's committed tables
@@ -13,6 +14,7 @@ This file states the two-family port exit at that inventory. The table premises 
 ## Main statements
 
 * `classLive_le_committedClassTables`: a class with cells has a row for each live record.
+* `keccakKey_lowersWrites`: a Keccak partition with both flavours called writes.
 * `GroupFlagsAccepted`: the Keccak link's `GroupFlags` check accepts every corner at a good
   draw. It is the certificate that the Keccak link stage would give.
 * `corners_of_groupFlagsAccepted`: that acceptance gives at most one flag per corner row.
@@ -27,6 +29,12 @@ This file states the two-family port exit at that inventory. The table premises 
 * `entriesValid`: the shape's admission checks the record entries.
 * `bigintTable`: the class table reads one row per live rank, given the class's cells.
 * `corners`: the `GroupFlags` acceptance (`corners_of_groupFlagsAccepted`).
+
+## What the read plans discharge
+
+* `keccakLists`, `bigintLists`: `PortedPlan.ofReadPlan_listsReads`. The two families write
+  (`keccakKey_lowersWrites`, `bigint_lowersWrites`). Each still asks that every port with digits
+  has padding blocks (`padded`) and that every base digit has positive width (`positive`).
 -/
 
 noncomputable section
@@ -111,6 +119,16 @@ theorem corners_of_groupFlagsAccepted {O : OracleBundle} {keccak : KeccakShape}
   let ⟨rho, r, sum, hit⟩ := accepted c
   keccakCorner_flagsExclusive_of_groupFlags (corner data) c rho r sum hit
 
+/-- **A Keccak partition whose key calls both flavours writes.** Some called flavour has a
+written port with words, so the plan lists the value endpoint. It holds by computation.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
+theorem keccakKey_lowersWrites (sponge : Bool) :
+    Reduce.Ports.Ported.lowersWrites (keccakWords sponge keccakKeyCalls)
+      (keccakRoutes sponge keccakKeyCalls) = true := by
+  revert sponge
+  decide
+
 namespace PortInventory
 
 variable {S A : Type}
@@ -136,6 +154,9 @@ How to read it. `placed`, `pc`, `geometry`, `compatible`, `hlogs`, `mirrors` and
 Why each new premise is there:
 * `bigintCells`: the placement gives class `flavour` its cells, so the class table has a row for
   each live record (`classLive_le_committedClassTables`).
+* `keccakPadded`, `bigintPadded`: each port with digits has padding blocks, so the plan lists
+  its padding read. With `keccakPositive` and `bigintPositive`, every base digit has positive
+  width, as in Rust's pointer layouts. These replace `keccakLists` and `bigintLists`.
 * `groupFlags`: the Keccak link's `GroupFlags` check accepts every corner at a good draw. It
   replaces `corners`, which follows from it (`corners_of_groupFlagsAccepted`).
 * `occupied`: among the families that are not crossings, the run occupies exactly the two
@@ -197,11 +218,8 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         keccakPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.keccak sponge) keccakMemberClaims)
         keccakDegrees)).DegreeLaws)
-    (keccakLists : (PortedPlan.ofReadPlan keccakReads keccakLayouts
-        (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls) keccakConstant
-        keccakAliasClass (.flags : FamilySelector (keccakRecordBits (cornerCapacityOf keccakShape
-          shape.records sponge)) 2)).ListsReads
-      keccakLayouts (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls))
+    (keccakPadded : ∀ π, 0 < (keccakLayouts.baseWidths π).length → keccakReads.padded π = true)
+    (keccakPositive : ∀ π, ∀ w ∈ keccakLayouts.baseWidths π, 0 < w)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -245,11 +263,8 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         bigintPointBits ((committedInventory placed pc geometry compatible hlogs mirrors
           inputs).layoutClaims claims (.bigint flavour) bigintMemberClaims)
         bigintDegrees)).DegreeLaws)
-    (bigintLists : (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-        (bigintRoutes flavour) bigintConstant bigintAliasClass
-        (.tiles (bigintSelector (recordBits := bigintRecordBits (Bigint.capacitiesOf
-          shape.records flavour)) (classLive shape flavour)))).ListsReads
-      bigintLayouts (bigintWords flavour) (bigintRoutes flavour))
+    (bigintPadded : ∀ π, 0 < (bigintLayouts.baseWidths π).length → bigintReads.padded π = true)
+    (bigintPositive : ∀ π, ∀ w ∈ bigintLayouts.baseWidths π, 0 < w)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -331,9 +346,14 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     coefficients nativeTargets frame bits input sponge _ _ keccakEndpoints flavour _ _ _
     bigintEndpoints bigintWeights crossing portedPoints keccakLayouts keccakIndicator keccakReads
     keccakConstant keccakAliasClass keccakRouter keccakTerms keccakPointBits keccakMemberClaims
-    keccakDegrees keccakLaws keccakLists keccakAliases keccakUnstraddled keccakTermFlags
+    keccakDegrees keccakLaws
+    (PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _ (keccakKey_lowersWrites sponge) keccakPadded
+      keccakPositive)
+    keccakAliases keccakUnstraddled keccakTermFlags
     bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass bigintRouter
-    bigintTerms bigintPointBits bigintMemberClaims bigintDegrees bigintLaws bigintLists
+    bigintTerms bigintPointBits bigintMemberClaims bigintDegrees bigintLaws
+    (PortedPlan.ofReadPlan_listsReads _ _ _ _ _ _ _
+      (Reduce.Ports.Ported.bigint_lowersWrites flavour) bigintPadded bigintPositive)
     bigintAliases bigintUnstraddled bigintLinked bigintTermFlags earlyPartitions recordClaims split
     recordLaws keccakListed bigintListed keccakNamed bigintNamed occupied
     (committedBy_committedInventory placed pc geometry compatible hlogs mirrors inputs
