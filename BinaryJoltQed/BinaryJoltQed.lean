@@ -1638,6 +1638,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Decoding
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Degrees
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Delta
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Endpoint
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.FullCrossings
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.LinkSums
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Links
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization

@@ -11,24 +11,30 @@ the tables the verifier actually sees.
 
 ## Which case holds
 
-The law holds by construction of the view from the oracle data. It is not an extra condition,
-and no verifier check supplies it.
+The law holds by construction of the view from the oracle data. Three facts carry it.
 
-* The verifier never masks those ranks with a selector. The live selector `s(g) = [g < L]`
-  enters some members, but a sent field is a plain linear functional of the committed cells.
-* Those ranks have no committed cells at all. The record pieces of a family span only the
-  allocated ranks: `RecordPieces::new` splits the capacity into its binary spans
+* The record pieces of a family span only its allocated ranks. `RecordPieces::new` splits the
+  capacity into its binary spans
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`). The endpoint
-  reduces each field to weights on the placed blocks alone
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:616`,
-  `segment_reads_with`). So the fields sum over the allocated ranks only, as `fieldOutputs` does.
-* The Lean tables have `2 ^ m` ranks. The verifier's view reads each cell from its placed
-  rectangle, and a cell with no address reads as zero (`placedRows`). Every rank past the
-  reservation has no address, so its row is blank on any committed data
-  (`placedRows_unused`).
+  reduces each field to segment reads on the placed blocks and a public constant
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:615`, `segment_reads_with`).
+* A claim's value is its stored reads over those spans. Rust adds one more term only for digit
+  constants: the zero digit of a full pointer, times the mass of the ranks past the capacity
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25`,
+  `tensor_claims_with`, lines 31 to 54 and 91 to 119). Both pointers of a crossing family are
+  affine, so its claims have no such term
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs:135`, `straddle_geometry`).
+* The Lean tables have `2 ^ m` ranks. The view reads each cell from its placed rectangle, and a
+  cell with no address reads as zero (`placedRows`). Every rank past the reservation has no
+  address, so its row is blank on any committed data (`placedRows_unused`).
 
 So with the view `placedView`, every theorem that took `PastCapacityUnused` as a premise holds
 without it. The composed reserved protocol already discharges the premise this way.
+
+This view reads a `PlacedHeader`, whose placement starts with the crossing rectangles. A full
+placement puts the Xgf128, Keccak and Zbc rectangles first. `Epoch1.fullCrossingView` reads the
+crossings after them, and `Epoch1.fullCrossingView_unused` is the same law for it
+(`Piop/Reduce/Ports/Proofs/Epoch1/FullCrossings.lean`).
 
 ## Main definitions
 

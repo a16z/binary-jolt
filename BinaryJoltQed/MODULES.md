@@ -1640,6 +1640,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Epoch1/Degrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/Degrees.lean) | The degree windows of the epoch-1 record members | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Epoch1/Delta.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/Delta.lean) | The store increment claim on committed crossing rows | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Epoch1/Endpoint.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/Endpoint.lean) | The shared endpoint of an epoch-1 crossing family | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Epoch1/FullCrossings.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/FullCrossings.lean) | The crossing families inside the full placement | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Epoch1/LinkSums.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/LinkSums.lean) | The sums of the epoch-1 link members | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Epoch1/Links.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/Links.lean) | The router links of an epoch-1 crossing family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Epoch1/Materialization.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Epoch1/Materialization.lean) | Crossing claims on the placed sheets | hand-written |
