@@ -63,8 +63,8 @@ abbrev dataRoute (p : Placement (committedTable v)) (d : B.Data) : Straddle.Fami
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
 /-- **Every coverage output tests the value identities.** The suffix after coverage evaluates
-the same for every pointer and route. On the pointer that the data selects and the placed row
-cycles, the grouped exchange tests the M residual and the value identity of each reserved
+the same for every pointer and route. Take the pointer that the data selects and the placed row
+cycles. There the grouped exchange tests the M residual and the value identity of each reserved
 family. -/
 theorem truth_after_coverage (cov : Coverage v) (selected : ℕ → ℕ)
     (agree : PointersAgree v d selected) (hot : v.pointer.OneHot v.live d)
@@ -124,7 +124,7 @@ local notation "conf" => CoverageJoin.host_configuration k.host
 
 set_option maxHeartbeats 2400000 in
 /-- **The continuation after the sparse report tests the value identities.** The fixed pointer
-tests give the selected pointer, and coverage carries the identities of the exchange. -/
+tests give the selected pointer. Coverage carries the identities of the exchange. -/
 theorem truth_after_report (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)

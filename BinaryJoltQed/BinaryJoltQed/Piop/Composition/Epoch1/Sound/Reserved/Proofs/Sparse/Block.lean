@@ -112,8 +112,8 @@ private theorem joint_sums {w : s.Sheets} {e : (reader).bundle.Data}
       SparseEndpoints.signs_zero result.2 x _ bits original facts⟩
 
 /-- **The run after the exponent split tests the claims of the front and the sparse relations.**
-Take one-hot sheets and a datum with their original cells, where the live record bits are the
-bits of the packed records. The sparse draw tests the relations at the datum. The joint batch
+Take one-hot sheets. Take a datum with their original cells. The record bits in use are the bits
+of the packed records. The sparse draw tests the relations at the datum. The joint batch
 tests the member sums. The continuation fixes the member outputs, the sign-extension claims and
 the remaining claims of the front.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/

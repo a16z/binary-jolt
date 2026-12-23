@@ -511,8 +511,8 @@ open private Memory.Bytecode.mle_bits from BinaryJoltQed.Piop.Memory.Bytecode.Pr
 open private Reduce.Ports.renamed_degree from BinaryJoltQed.Piop.Reduce.Ports.Proofs.ZicclsmDecode
 
 set_option maxHeartbeats 1200000 in
-/-- No port writes occur in an empty plan, so the combined protection check
-is exactly the native one and the RAM history has no extra increments. -/
+/-- No port writes occur in an empty plan. The combined protection check is therefore exactly
+the native one, and the RAM history has no extra increments. -/
 private theorem initial_memory {a : Admitted} {B : OracleBundle}
     (n : Memory.Bytecode.NativeConfiguration a) (b : BitTable a) (data : B.Data)
     (h : Initial n (Read.emptyHooks _ B) b data) :

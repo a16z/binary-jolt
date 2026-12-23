@@ -10,7 +10,7 @@ The joint outer batch draws an equality point and then hosts the native lane che
 sparse members. The native claim is zero. If some lane residual is nonzero, the draw makes the
 multilinear extension of the residuals nonzero, except with the price of the draw. The host
 then rejects unless some output is false. The members may be replaced by members with the same
-final claims, so a member output can be tested against physical columns.
+final claims. A member output can therefore be tested against physical columns.
 
 ## Main results
 

@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 An assertion about the input sheets can be verified after the slot report. Each successful
 branch reaches the callback on the same sheets. A malformed crossing response fails before
-the callback and spends no further rows.
+the callback and uses no further rows.
 -/
 
 noncomputable section

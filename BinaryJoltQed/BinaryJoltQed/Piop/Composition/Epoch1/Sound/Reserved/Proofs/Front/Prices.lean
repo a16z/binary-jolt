@@ -133,8 +133,8 @@ private theorem combination_nodes (n : ℕ) :
     linear_loss (by omega)]
   rfl
 
-/-- The exponent forest prices its column and slot points at their dimensions, its rounds at
-degree four, each child point at two and the combination at one. -/
+/-- The exponent forest prices its column and slot points at their dimensions. It prices its
+rounds at degree four, each child point at two and the combination at one. -/
 private theorem exponent_prices (f : FrontShape) :
     Matches f.exponentEvents (exponentPhases f.plan) := by
   unfold FrontShape.exponentEvents exponentPhases
@@ -204,7 +204,7 @@ variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.I
     (a : Auxiliary)
 
 /-- **The front nodes have the prices of the front phases.** The reserved ledger lists the
-arithmetic phases and then the exponent phases of the selected plan, at their prices.
+arithmetic phases of the selected plan. Then it lists the exponent phases, at their prices.
 `crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::arithmetic_rows` -/
 theorem front_prices :
     (((AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).map Node.price) =

@@ -44,7 +44,7 @@ local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows
 
 /-- **The chunk and bytecode facts on the trace of a bridge datum.** The chunks of the trace
-are one-hot, the first cycle starts at the entry PC and the final public row halts.
+are one-hot. The first cycle starts at the entry PC, and the final public row halts.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 abbrev BatchFacts {O : OracleBundle} (b : BridgeView O) (d : O.Data) : Prop :=
   Protocol.ChunksOneHot b.admitted.widths (fieldTable (b.trace d)) ∧
@@ -100,7 +100,7 @@ theorem poly_after_coverage (cov : Coverage v) :
 include frame admitted occupied deg vanish in
 set_option maxHeartbeats 1300000 in
 /-- **Coverage and the rest of the wire test the polynomial.** The coverage draws keep the
-datum, so the polynomial is the same for every coverage output. The price is that of
+datum. The polynomial is therefore the same for every coverage output. The price is that of
 `coverage_preserves_fixed_tests`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem poly_through_coverage

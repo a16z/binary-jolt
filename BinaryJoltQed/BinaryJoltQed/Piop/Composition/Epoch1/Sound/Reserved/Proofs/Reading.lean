@@ -61,8 +61,8 @@ private theorem flat_cell {h t h' t' : ℕ}
   subst h' t'
   rw [eq_of_heq same]
 
-/-- **The host's pointer spans are the packed rectangles of the reservation.** Counting from the
-end of the placement skips the prefix, the shared words and the upper words. -/
+/-- **The host's pointer spans are the packed rectangles of the reservation.** Count from the
+end of the placement. This skips the prefix, the shared words and the upper words. -/
 theorem host_pointer_spans (i : Instance s) (k : PackedInput.Input i) :
     k.host.bridge.pointer.spans = pointerSpans i k.u.integer := by
   have cells : (Spec.pointerIndicators (Protocol.Layout.balancedWidths i.frame.logT
@@ -76,8 +76,8 @@ theorem host_pointer_spans (i : Instance s) (k : PackedInput.Input i) :
   simp only [bridgeSpans, physicalAt, spans, List.drop_drop, List.map_map]
   rfl
 
-/-- **Every datum with the original cells of the sheets is read by a reading.** Each
-structural equation is a field of the packed input or its host. The arithmetic witness takes the
+/-- **Every datum with the original cells of the sheets is read by a reading.** Take each
+structural equation. It is a field of the packed input or its host. The arithmetic witness takes the
 reader's layout, sparse shape and advice words. -/
 theorem reading_at (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : Instance s)
     (sheets : s.Sheets)

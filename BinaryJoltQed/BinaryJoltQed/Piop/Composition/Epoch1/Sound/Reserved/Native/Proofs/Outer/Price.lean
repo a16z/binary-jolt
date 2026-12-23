@@ -10,7 +10,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 After the front and the sparse draw, the reserved ledger lists the equality draw of the
 joint outer batch, its batching draw and its rounds. The equality draw costs its point
 width. The rest of the batch costs exactly the host error of the outer shape and the sparse
-windows. The ledger names the rounds after the outer stage, so only the prices are compared.
+windows. The ledger names the rounds after the outer stage. Only the prices are compared.
 
 ## Main results
 
@@ -53,8 +53,8 @@ private theorem lookup_prices {ns ms : List Node}
   simp only [List.getElem?_map] at at_j
   simp only [PathBudget.lookup, at_j]
 
-/-- **The joint batch is charged its host errors.** On any list that begins with the prices of
-the joint rows, the point draw costs its width and the host costs its round-by-round error.
+/-- **The joint batch is charged its host errors.** Take any list that begins with the prices of
+the joint rows. The point draw costs its width, and the host costs its round-by-round error.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem joint_rate (t : ℕ) (shapes : List MemberShape)
     (u : Choreo.UniformChallenges (CoverageJoin.outerMoves t shapes).spec)
@@ -118,8 +118,8 @@ private theorem row_prices (t : ℕ) (shapes : List MemberShape) :
 variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.Input i)
     (a : Auxiliary)
 
-/-- **The reserved ledger prices the joint batch after the sparse draw.** The nodes after the
-front and the sparse draw begin with nodes priced like the joint rows. The rest of the ledger
+/-- **The reserved ledger prices the joint batch after the sparse draw.** Take the nodes after the
+front and the sparse draw. They begin with nodes priced like the joint rows. The rest of the ledger
 follows the outer report.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem joint_ledger :

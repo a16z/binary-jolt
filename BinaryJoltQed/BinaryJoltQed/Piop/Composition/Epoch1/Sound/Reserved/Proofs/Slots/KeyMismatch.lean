@@ -8,8 +8,8 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.
 
 A live load reservation without a store has no writer to test the read overlap.
 The read then fixes the old RAM word only up to a multiple of the protected word.
-That multiple depends only on the slot statement and the datum, so the key check
-can use the corrected opening. The memory suffix confirms that corrected opening.
+That multiple depends only on the slot statement and the datum. The key check can therefore
+use the corrected opening. The memory suffix confirms that corrected opening.
 -/
 
 noncomputable section

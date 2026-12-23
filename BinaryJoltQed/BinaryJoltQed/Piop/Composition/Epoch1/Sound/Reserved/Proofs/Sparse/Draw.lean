@@ -64,9 +64,9 @@ private theorem draws_update {Stage : Type} (earlier : Stage) (n : ℕ)
   | zero => exact Subsingleton.elim _ _
   | succ => rfl
 
-/-- **The sparse draw tests the statement of a Schwartz–Zippel test.** If the statement is
-false, an accepted draw is a zero of a nonzero polynomial of degree at most `loss`. Each
-challenge that costs at least `loss / 2^128` pays for this.
+/-- **The sparse draw tests the statement of a Schwartz–Zippel test.** Let the statement be
+false. An accepted draw is then a zero of a nonzero polynomial of degree at most `loss`. Each
+challenge that costs at least `loss / 2^128` covers this probability.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem draw_checked {Stage : Type} {n m : ℕ} (count : n = m)
     (same : sparseDrawProtocolSpec n = sparseDrawProtocolSpec m) (earlier : Stage)

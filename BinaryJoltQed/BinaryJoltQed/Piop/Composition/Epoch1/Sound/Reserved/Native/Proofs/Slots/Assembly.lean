@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Slots.
 # The slot and cycle group on the reserved wire
 
 With crossing capacity, the key links and the value reads of the sheets give the coverage
-identity, as in `CrossingObligations`. The reserved reader tests both, so it tests
+identity, as in `CrossingObligations`. The reserved reader tests both. It therefore tests
 `SlotCycleHolds`. Without crossing capacity, the lane residuals clear every crossing bit and
 `SlotCycleHolds` holds outright.
 

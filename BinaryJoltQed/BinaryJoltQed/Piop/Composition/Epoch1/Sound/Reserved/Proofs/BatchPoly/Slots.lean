@@ -66,8 +66,8 @@ theorem configured_slot_checked (frame : Spec.Epoch1.PlacedHeader)
   exact Checked.of_tracks
     (configured_slot_tracks frame routing g rest input poly deg data)
 
-/-- **The bare slot price is the configured slot price.** With M present and a nonempty gather
-list, the bare wire carries the price of the configured slot batch. -/
+/-- **The bare slot price is the configured slot price.** Let M be present and the gather list
+nonempty. The bare wire then carries the price of the configured slot batch. -/
 theorem bare_slot_rate (frame : Spec.Epoch1.PlacedHeader)
     (present : frame.placement.integer.isSome = true) (gs : List (RoutedGather B)) (ne : gs ≠ [])
     (eq : configuredProtocolSpec (families frame).exitShape gs = bare frame) :

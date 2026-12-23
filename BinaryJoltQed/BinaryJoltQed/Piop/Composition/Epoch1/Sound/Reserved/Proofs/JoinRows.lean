@@ -11,7 +11,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Identifiers
 
 The reservation adds a record member to the bytecode batch. Its degrees participate in
 the tail-aligned maximum before any rows are projected. In the later cycle reduction
-all family coefficients share the native draw, so only their separate rows disappear.
+all family coefficients share the native draw. Only their separate rows therefore disappear.
 -/
 
 noncomputable section

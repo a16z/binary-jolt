@@ -45,9 +45,9 @@ variable {a : Admitted} {B : OracleBundle} {view : Reduce.Cycles.TableView a B}
 def Truths (p : Placement view) (n : Memory.Bytecode.NativeConfiguration a) (d : B.Data) : Prop :=
   ∀ f : Family, p.frame.ranks f ≠ 0 → AdaptiveClosing.Truth p n d f
 
-/-- **Every grouped exchange tests the value identities.** Besides the slot input and the
-earlier residual sum of `SlotExchange.input_through_exchange`, the closing certificate of each
-reserved family proves its value identity. The callback is the same. -/
+/-- **Every grouped exchange tests the value identities.** It tests the slot input and the
+earlier residual sum of `SlotExchange.input_through_exchange`. The closing certificate of each
+reserved family also proves its value identity. The callback is the same. -/
 theorem truth_through_exchange (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxiliary)
     (same : p.frame = i.frame) (active : ∀ u ∈ c.first.provider, u.gathers ≠ [])
     (present : c.first.provider.isSome = true)

@@ -8,8 +8,8 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.VectorPrice
 
 A failing family fixes a nonzero polynomial before the key draws. It
 uses the same cycle coordinates as the reserved native opening. Only the
-late member equations are needed after this cut, so the memory reports
-can be arbitrary on this branch.
+late member equations are needed after this cut. The memory reports can therefore
+be arbitrary on this branch.
 -/
 
 noncomputable section

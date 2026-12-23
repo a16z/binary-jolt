@@ -232,8 +232,8 @@ open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 
 set_option maxHeartbeats 1000000 in
 /-- **The cycle batch evaluates a restricted polynomial.** Take a polynomial of degree at most
-two in each variable. If its restriction to the input slot point is nonzero, then on accepting
-paths it stays nonzero at the sampled cycle point, except with the round error of the cycle
+two in each variable. Let its restriction to the input slot point be nonzero. On accepting
+paths it then stays nonzero at the sampled cycle point, except with the round error of the cycle
 batch. The continuation tests that this evaluation is zero.
 
 The link proof attaches the restriction to the cycle rounds. The later key and weight draws
@@ -456,8 +456,8 @@ theorem chunk_entry_polynomial (n : Bytecode.NativeConfiguration a) (b : BitTabl
   rw [proj, zero, map_zero] at h
   exact h.symm
 
-/-- **The batch facts move along equal dimensions.** The one-hot, entry and halt facts on an
-admitted trace hold on the same cells indexed by equal dimensions and equal public rows. -/
+/-- **The batch facts move along equal dimensions.** Take the one-hot, entry and halt facts on an
+admitted trace. They hold on the same cells indexed by equal dimensions and equal public rows. -/
 theorem reindex_batch_facts (n : Bytecode.NativeConfiguration a)
     {t : ℕ} {w : Protocol.Layout.ChunkWidths}
     {P : Protocol.Tables.PublicRows (Protocol.Tables.logKRam w) (Protocol.Tables.logKBytecode w)}

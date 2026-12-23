@@ -9,7 +9,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
 For a fixed slot return the load-only memory read can open the RAM word minus a
 multiple of the protection residual. Use that source in the memory product.
-The verifier and the key members stay unchanged, so their draw still tests key
+The verifier and the key members stay unchanged. Their draw therefore still tests key
 matching before any use of separation.
 -/
 

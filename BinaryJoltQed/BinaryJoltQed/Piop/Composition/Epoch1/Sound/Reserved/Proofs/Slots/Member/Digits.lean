@@ -67,7 +67,7 @@ private theorem hot_of_zero (bits : BitTable a)
   intro k l hk hk' hl hl' first second
   exact congrArg Fin.val ((key k hk hk' first).trans (key l hl hl' second).symm)
 
-/-- The witness ignores the link vector, so its degree there is zero. -/
+/-- The witness does not depend on the link vector. Its degree there is zero. -/
 private theorem failed (phase : Option LinkPhase) (bits : BitTable a)
     (bad : ¬ ∀ j, ∀ k ∈ Layout.bytecodeChunks a.widths ++ Layout.ramChunks a.widths,
       Tables.OneHot (bits j) k.1 k.2) :

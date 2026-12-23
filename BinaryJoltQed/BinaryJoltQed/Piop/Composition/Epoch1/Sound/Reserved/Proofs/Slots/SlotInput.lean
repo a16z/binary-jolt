@@ -71,8 +71,8 @@ private theorem callback_checked (cov : Coverage v) (selected : ℕ → ℕ)
 
 include frame admitted occupied in
 set_option maxHeartbeats 2400000 in
-/-- For every coverage output the suffix tests the slot input and the M residual at the
-pointer selected by the data, whatever pointer and route the verifier uses. -/
+/-- For every coverage output the suffix tests the slot input and the M residual. It tests them
+at the pointer selected by the data, whatever pointer and route the verifier uses. -/
 theorem slot_input_checked (cov : Coverage v) (selected : ℕ → ℕ)
     (agree : PointersAgree v d selected) (hot : v.pointer.OneHot v.live d)
     (parity : ParityCoverage v d) :

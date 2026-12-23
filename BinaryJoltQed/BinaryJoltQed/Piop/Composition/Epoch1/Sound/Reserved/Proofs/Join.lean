@@ -479,7 +479,7 @@ private theorem discard_at {C : OracleBundle} {q : OracleProtocolSpec}
       (Choreo.HasUniformChallenges.uniform (p := OracleProtocolSpec.done)) w draws []
   · exact fun _ _ => ⟨.done fun hn _ => hn trivial⟩
 
-/-- The same list of column nodes pays for either final opening. The certificate also
+/-- The same list of column nodes prices either final opening. The certificate also
 keeps the opening facts, including the pending auxiliary partials. -/
 private theorem closing (sh : BatchShape a) (opening : LastOpening view)
     (agree : match opening with

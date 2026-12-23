@@ -72,8 +72,8 @@ variable (frame : p.frame = i.frame) (same : HEq (p.witness d) w)
     (hc : v.bytecode.configuration = i.frame.registration.configuration)
 
 include frame same ht hu hp hc in
-/-- **The placed crossing facts are those of the sheets.** The placed table of each family, its
-old word pairs and the lane cycle at each trace index are those of the sheets. -/
+/-- **The placed crossing facts are those of the sheets.** This covers the placed table of each
+family and its old word pairs. It also covers the lane cycle at each trace index. -/
 theorem placed_reads (f : Family) :
     let t := i.frame.decodeTable w
     let rows := (t .load).live ++ (t .store).live
@@ -146,7 +146,7 @@ theorem sheet_value (f : Family) (truth : AdaptiveClosing.Truth p v.bytecode d f
 
 include frame same ht hu hp hc in
 /-- **The placed key links give the key links of the sheets.** The placed tables are the tables
-of the sheets, and the placed cycles are their cycles inside the trace. -/
+of the sheets. The placed cycles are their cycles inside the trace. -/
 theorem sheet_keys (b : Fin 6 → F128)
     (links : ∀ f α u, TableKeyLinkAt p.frame.logT (Placed.table p d f)
       (fun n => (Placed.cycle p v.bytecode d n).key) α b u) :

@@ -207,8 +207,8 @@ private theorem multiple_sampled (primeCount : PublishedPrimeCountBound) (d : (s
     (priced_multiple k (Configured.PrimePrice.sampled primeCount (recovered k) h)) d
     (multiple_finish k many)
 
-/-- **The selected front tests the integer equations of its input.** A false input is
-rejected, or the output claims of the front fail, except with the reserved node prices. The
+/-- **The selected front tests the integer equations of its input.** Let the input be false.
+The front rejects it or its output claims fail, except with the reserved node prices. The
 premise `primeCount` bounds the probability of a bad sampled prime.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem front_checked (primeCount : PublishedPrimeCountBound) (d : (st).bundle.Data) :

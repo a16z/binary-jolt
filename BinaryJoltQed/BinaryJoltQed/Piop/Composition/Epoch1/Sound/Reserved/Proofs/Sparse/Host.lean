@@ -35,10 +35,9 @@ local notation "jointSpec" => OracleProtocolSpec.challenge (Fin (6 + t) → F128
 local notation "hosted" => projectMembers (bundle := B) (extended := sparse.stage.extended)
   sparse.queries.extend sparse.batch.members
 
-/-- **The joint outer batch tests the lane residuals and the member sums.** If the continuation
-trusts an output, its three native values and the outputs of the hosted members must be correct
-at the reported point. The price is one draw for the equality point and the host price for the
-rest.
+/-- **The joint outer batch tests the lane residuals and the member sums.** Let the continuation
+accept an output. Its three native values and the outputs of the hosted members must then be correct
+at the reported point. The price is one draw for the equality point and the host price for the rest.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem sums_checked (terms : ∀ tau, MemberTermsAgree (native tau) hosted)
     (post : HostOutput (outerShape t) sparse.batch.shapes → B.Data → Prop)

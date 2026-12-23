@@ -53,8 +53,8 @@ private theorem fold_le {l : List ℕ} {start bound : ℕ} (first : start ≤ bo
     rw [List.foldr_cons]
     exact max_le (each y List.mem_cons_self) (ih fun x mem => each x (List.mem_cons_of_mem _ mem))
 
-/-- **The groups of one relation cost at most the loss of the phase.** Take some of the groups
-of a phase, all on the relation `tag`. Their losses add up to at most the loss of the phase.
+/-- **The groups of one relation cost at most the loss of the phase.** Take some groups of a phase,
+all on the relation `tag`. Their losses add up to at most the loss of the phase.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem relation_le {groups part : List ChallengeGroup} (tag : ℕ) (sub : part.Sublist groups)
     (enters : ∀ g ∈ part, tag ∈ g.relations) :
@@ -277,8 +277,8 @@ theorem sparse_ledger :
   refine ⟨more.flatMap Event.nodes ++ tail, ?_⟩
   rw [whole, List.drop_left, outer, List.flatMap_append, List.append_assoc]
 
-/-- **Each challenge of the sparse draw costs at least the loss of the prologue.** On a ledger
-that begins with the sparse nodes, the sparse draw is charged its phase loss. That loss bounds
+/-- **Each challenge of the sparse draw costs at least the loss of the prologue.** Take a ledger
+that begins with the sparse nodes. The sparse draw is charged its phase loss there. That loss bounds
 the loss of the prologue.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseGeometry::prologue_loss` -/
 theorem sparse_price (rest : List Node) :

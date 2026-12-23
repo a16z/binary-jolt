@@ -23,7 +23,8 @@ arithmetic blocks of `ReservedExtraction` assume the one-hot chunks. The reducti
 therefore assumes nothing. The bytecode block assumes nothing either. The outer block assumes
 only the one-hot chunks. The slot and cycle block assumes the integer clause and the first three
 groups below. The memory block also assumes the slot result and the lane rows. The native
-certificate has the clause as the antecedent of its initial test, so that premise costs nothing.
+certificate has the clause as the antecedent of its initial test. That premise therefore costs
+nothing.
 
 The list gives the groups in the order that `nativeBlock_of_blocks` tests them. The reduction
 and bytecode blocks do not depend on each other or on the outer block.

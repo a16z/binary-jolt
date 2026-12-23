@@ -10,7 +10,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
 
 The front determines the auxiliary oracle and the sparse report determines the
 endpoint values. The one-hot and parity tests depend only on the original sheet
-cells. Hence every agreeing reading inherits both assertions from that report.
+cells. Hence both assertions hold for every agreeing reading, as they do for that report.
 -/
 
 noncomputable section
@@ -133,7 +133,8 @@ theorem selected_carries (w : s.Sheets) (state : Prop) (fact : (reader).bundle.D
   let _ : Choreo.HasUniformChallenges (ReboundCoverage.moves setup).spec := ⟨tail.uniform⟩
   exact (after result.2.2 result.2.1.2 x output).weaken (read _ original) (fun _ _ h => h)
 
-/-- Registering the endpoints keeps the record placement, so class membership is unchanged. -/
+/-- Registering the endpoints keeps the record placement. Class membership is therefore
+unchanged. -/
 private theorem membership_of_registered {B : OracleBundle} {view : BridgeView B}
     {plan : CyclePlan view} {claims : MEndpoints} (order : EndpointOrder plan claims)
     (d : B.Data) (member : MembershipHolds order.registeredView d) : MembershipHolds view d := by

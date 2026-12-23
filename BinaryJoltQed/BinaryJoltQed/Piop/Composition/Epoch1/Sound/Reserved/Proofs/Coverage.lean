@@ -147,8 +147,8 @@ private theorem after_coverage_checked (cov : Coverage v) :
 
 include frame admitted occupied in
 set_option maxHeartbeats 1300000 in
-/-- On the report's actual wire the coverage protocol preserves the datum, so
-the fixed pointer and parity assertions pass through both draws. -/
+/-- On the report's actual wire the coverage protocol preserves the datum. The fixed pointer and
+parity assertions therefore pass through both draws. -/
 theorem coverage_preserves_fixed_tests [u : Choreo.HasUniformChallenges (ReboundCoverage.actualSpec front)] :
     let r := replay i a
     let before := (r.frontEvents ++ r.outerEvents).flatMap Event.nodes

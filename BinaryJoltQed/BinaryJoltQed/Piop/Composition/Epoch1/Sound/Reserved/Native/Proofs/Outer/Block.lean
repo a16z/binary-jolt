@@ -164,8 +164,8 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   rw [held]
   exact PostReport.afterReport_checked k a π route conf e result.2 x _
 
-/-- **The selected run tests the lane residuals.** Let the lane residuals of the joint witness,
-on a datum with the original cells of the sheets, give the state. Then the selected run tests
+/-- **The selected run tests the lane residuals.** Take a datum with the original cells of the
+sheets. Let the lane residuals of the joint witness give the state. Then the selected run tests
 the state. -/
 theorem outer_carries (w : s.Sheets) (chunks : ChunksHold i w) (state : Prop)
     (lanes : ∀ e : (reader).bundle.Data, (reader).queries.original.f e = k.read w →
@@ -191,7 +191,7 @@ theorem outer_carries (w : s.Sheets) (chunks : ChunksHold i w) (state : Prop)
 
 end Report
 
-/-- Zero lane residuals survive a reindexing of the cycle coordinate. -/
+/-- Zero lane residuals stay zero after a reindexing of the cycle coordinate. -/
 private theorem transfer_lanes {t u : ℕ} {x : Fin 448 → Fin t → F128}
     {y : Fin 448 → Fin u → F128} (time : t = u) (same : HEq x y)
     (valid : ∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta y row cycle = 0) :

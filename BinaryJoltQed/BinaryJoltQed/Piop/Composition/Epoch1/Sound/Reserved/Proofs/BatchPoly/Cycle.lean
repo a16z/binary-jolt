@@ -66,8 +66,8 @@ theorem router_suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
     fun rs vs rd rp val => memory_suffix_router_facts m source y c front access d rs vs rd rp val h
 
 /-- **The cycle batch carries a slot polynomial to the router facts.** The batch restricts the
-polynomial from the slot point of the statement to the cycle point. If the router facts make the
-restriction vanish, then the continuation tests the restriction at the slot point.
+polynomial from the slot point to the cycle point. Let the router facts make the
+restriction vanish. Then the continuation tests the restriction at the slot point.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem router_join_step (m : MJoin v) (source : IntegerSource m p)
     (c : PointerCertificateView v) (access : FrontAccess front)

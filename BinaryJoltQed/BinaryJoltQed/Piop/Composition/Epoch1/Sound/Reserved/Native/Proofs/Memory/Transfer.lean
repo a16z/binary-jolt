@@ -4,9 +4,9 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Memory
 /-!
 # Memory facts between a bridge datum and the original sheets
 
-A bridge datum whose pointer cells are the original cells of the sheets has the sheets as its
-placed witness. Its decoded tables are therefore the tables of the sheets. The sheet obligations
-then give the program listing, the one-hot chunks, the lane rows and the key links at any
+Take a bridge datum whose pointer cells are the original cells of the sheets. It has the sheets as
+its placed witness. Its decoded tables are therefore the tables of the sheets. The sheet obligations
+then give the program listing, the one-hot chunks, the lane rows and the key links. They hold at any
 dimensions equal to those of the instance. Conversely, the outputs and protected words at those
 dimensions give `MemoryHolds`.
 
@@ -42,7 +42,7 @@ section Witness
 variable {B : OracleBundle} {v : BridgeView B} (p : Placement (committedTable v)) (d : B.Data)
 
 /-- **The placed witness of a datum is the sheets of its cells.** Let every pointer cell be the
-original cell of the sheets, at the frame of the placement. Then reading the placed sheets
+original cell of the sheets. The frame is that of the placement. Then reading the placed sheets
 recovers the sheets. -/
 theorem witness_heq {F : PlacedHeader} (W : F.Sheets) (frame : p.frame = F)
     (cells : ∀ j c, v.pointer.cell d j c = Original.cell F W j.val c.val) :
@@ -73,8 +73,8 @@ theorem decode_eq {F : PlacedHeader} (W : F.Sheets) (frame : p.frame = F)
   obtain rfl := eq_of_heq same
   rfl
 
-/-- **The base points bound the base words of the sheets.** If every base point of the datum
-holds, each live base word and its successor are RAM words. -/
+/-- **The base points bound the base words of the sheets.** Let every base point of the datum
+hold. Then each live base word and its successor are RAM words. -/
 theorem base_bound {F : PlacedHeader} (W : F.Sheets) (frame : p.frame = F)
     (tables : p.frame.decodeTable (p.witness d) = F.decodeTable W)
     (bases : ∀ x, BasePoint p.frame (p.bit d) x) (f : Straddle.Family) :
@@ -90,9 +90,9 @@ end Witness
 
 variable {s : Shape} (i : Instance s) (w : s.Sheets)
 
-/-- **The sheet obligations at the dimensions of the instance.** The program listing, the
-one-hot chunks, the lane rows and the key links hold at any dimensions, rows, configuration and
-lowest address equal to those of the instance. -/
+/-- **The sheet obligations at the dimensions of the instance.** Take the program listing, the
+one-hot chunks, the lane rows and the key links. They hold at any dimensions, rows,
+configuration and lowest address equal to those of the instance. -/
 theorem sheet_facts (chunks : ChunksHold i w) (lanes : LanesHold i w)
     (slots : SlotCycleHolds i w) (t : ℕ) (u : Protocol.Layout.ChunkWidths)
     (P : PublicRows (logKRam u) (logKBytecode u)) (c : Bytecode.Configuration)
@@ -120,8 +120,9 @@ theorem sheet_facts (chunks : ChunksHold i w) (lanes : LanesHold i w)
   obtain rfl := eq_of_heq hp
   exact ⟨valid.lists, chunks, lanes, slots.1⟩
 
-/-- **The live records of one cycle name one base word.** The key links fix the base word of
-each record from the lane at its cycle. The bound keeps both words of each access in RAM. -/
+/-- **The live records of one cycle name one base word.** The key links fix the base word of each
+record. They read it from the lane at its cycle. The bound keeps both words of each access in RAM.
+-/
 theorem rows_linked (chunks : ChunksHold i w) (lanes : LanesHold i w)
     (slots : SlotCycleHolds i w) {A : Admitted} (admitted : A = (Commitment.reader i).admitted)
     (bound : ∀ f, ∀ g < (i.frame.decodeTable w f).census.live,

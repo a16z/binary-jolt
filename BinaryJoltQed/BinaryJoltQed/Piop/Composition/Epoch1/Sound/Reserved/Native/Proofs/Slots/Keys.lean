@@ -11,7 +11,8 @@ A failed key link of the sheets fixes a nonzero polynomial of the slot point bef
 rounds. The reserved wire carries it through coverage and the grouped exchange, as it carries a
 memory polynomial. The slot callback runs the cycle batch, whose key test at every draw gives
 the key links of the placed tables at the slot point. On a datum with the original cells of the
-sheets these are the key links of the sheets, so the restriction of the polynomial vanishes.
+sheets these are the key links of the sheets. The restriction of the polynomial therefore
+vanishes.
 
 ## Main results
 

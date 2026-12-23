@@ -114,7 +114,7 @@ private theorem trace_prefix (logT : ℕ) (d : B.Data) (pre rest : List (RoutedG
 
 variable (y : CycleResult host src.links p) (d : o.bundle.Data)
 
-/-- Family order is duplicate-free, so a registered input is found by its tag. -/
+/-- Family order is duplicate-free. A registered input is therefore found by its tag. -/
 private theorem registered_input (c : CrossingInput o.bundle)
     (mem : c ∈ host.crossingInputs y.after.output y.after.betas) :
     Crossings.fromRouter y.after c.crossing.family = some c := by
@@ -303,8 +303,8 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-/-- On the route selected by the committed records, each crossing reads
-its own rank's cycle and both of its words come from the placed RAM scan. -/
+/-- Take the route selected by the committed records. Each crossing then reads the cycle of
+its rank, and both of its words come from the placed RAM scan. -/
 theorem routed (d : B.Data)
     (live : ∀ f j, j < (p.frame.census f).live →
       route f j = ((Placed.table p d f).row j).cycle) :

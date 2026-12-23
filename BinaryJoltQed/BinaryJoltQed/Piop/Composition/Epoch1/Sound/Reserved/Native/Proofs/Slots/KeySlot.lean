@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Store
 # Key links at the slot point of a cycle source
 
 The key test of the cycle batch compares, at every draw, the record side of each occupied family
-with the trace side. If it holds at every draw, the key link holds at every coefficient pair and
-record point, at the word point that the slot return fixes. This is the unreserved argument of
+with the trace side. Let it hold at every draw. Then the key link holds at every coefficient pair
+and record point, at the word point that the slot return fixes. This is the unreserved argument of
 `CrossingObligations` for any cycle source, including the reserved one.
 
 ## Main results

@@ -215,7 +215,7 @@ theorem slot_prefix_tracks {m : ℕ} (native : Hosted.NativePart B slotsShape)
 set_option maxHeartbeats 1600000 in
 include aux in
 /-- **A grouped slot batch restricts a polynomial at its slot point.** The batch of a decoded
-reply draws the lane pair, then runs the slot prefix.
+reply draws the lane pair. It then runs the slot prefix.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem grouped_slot_checked {m : ℕ} (u : Decoded p f) (same : p.frame = i.frame)
     (data : B.Data) (poly : MvPolynomial (Fin 17 ⊕ Fin m) F128)
@@ -235,8 +235,9 @@ theorem grouped_slot_checked {m : ℕ} (u : Decoded p f) (same : p.frame = i.fra
   exact fun _ _ => ⟨.done fun h => h⟩
 
 set_option maxHeartbeats 1000000 in
-/-- **The retained reply continues from its slot batch.** A certificate of the grouped batch and
-one of the continuation at each output give a certificate of the retained reply. -/
+/-- **The retained reply continues from its slot batch.** Take a certificate of the grouped batch
+and one of the continuation at each output. Together they give a certificate of the retained reply.
+-/
 theorem retained_reply_checked {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (u : Decoded p f) (d : B.Data) (next : Selections p.frame → Result p → Script B .empty Unit q)
     (later : Errors q) {state : Prop} {mid : Five × Result p → B.Data → Prop}
@@ -255,8 +256,8 @@ theorem retained_reply_checked {q : OracleProtocolSpec} [Choreo.HasUniformChalle
         v.count = (u.gathers (u.sample (triple z))).length)
       (fun _ _ => True) (u.slot_eval d) first (fun _ _ _ _ => trivial) (fun z v _ => step z v)
 
-/-- **The packed slot result keeps the virtual slot point.** With a nonempty gather list, the
-slot input of a cast virtual output has that output's slot point. -/
+/-- **The packed slot result keeps the virtual slot point.** Let the gather list be nonempty. The
+slot input of a cast virtual output then has that output's slot point. -/
 theorem packed_slot_point (frame : PlacedHeader) (gs : List (RoutedGather B)) (ne : gs ≠ [])
     (pack : VirtualOutput ⟨a.logT⟩ (families frame).exitShape = SlotResult a frame gs)
     (out : VirtualOutput ⟨a.logT⟩ (families frame).exitShape) :

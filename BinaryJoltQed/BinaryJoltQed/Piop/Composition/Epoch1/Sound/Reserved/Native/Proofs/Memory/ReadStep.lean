@@ -39,8 +39,8 @@ variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)
     {m : MJoin v} (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
     (d : B.Data)
 
-/-- **The read claims of the cycle return hold.** The configured read input of the returned
-reads and slot target lies in the input language of the RAM read on the committed trace.
+/-- **The read claims of the cycle return hold.** Take the configured read input of the returned
+reads and slot target. It lies in the input language of the RAM read on the committed trace.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 def ReadTruth : Prop :=
   let g := portGeometry p.frame

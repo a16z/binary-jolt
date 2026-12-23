@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.BatchPoly
 # A memory polynomial through reserved coverage
 
 The reserved wire fixes one memory polynomial of the datum before coverage. The coverage draws
-keep the datum, so the polynomial is the same for every coverage output. The slot exchange
+keep the datum. The polynomial is therefore the same for every coverage output. The slot exchange
 restricts it to the slot point, and the slot callback tests the restriction.
 
 ## Main results
