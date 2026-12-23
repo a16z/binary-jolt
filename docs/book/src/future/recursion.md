@@ -209,7 +209,7 @@ adds two thirds or one seventh to the proving work of large chunks.
 
 The leanXMSS and leanSPHINCS cycle counts are the approximate figures of
 [Benchmarks](../guide/benchmarks.md). Signatures per proof are estimates, \\(2^{26}\\) rows divided
-by the cycles per signature, and so upper bounds from rows alone. leanVM
+by the cycles per signature, and they ignore every other resource limit. leanVM
 [merges two 1,300-signature leaves](https://github.com/leanEthereum/leanVM/blob/652b0d5b70044988073c5ebb1ae542adae741809/README.md#L144-L157)
 in 0.158 s into a 321.4 KiB proof on an M4 Max.
 
