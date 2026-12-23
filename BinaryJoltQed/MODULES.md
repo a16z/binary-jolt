@@ -615,6 +615,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/KeccakNative.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakNative.lean) | Exact pricing of the native Keccak GKR exchange | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean) | The priced draws of a shared tick | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SingleDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SingleDraws.lean) | Single draws in a row are one squeeze, at every length | hand-written |
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |

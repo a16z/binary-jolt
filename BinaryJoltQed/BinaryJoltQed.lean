@@ -605,6 +605,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
