@@ -673,6 +673,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.SegmentAnchors
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
+import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigint
 import BinaryJoltQed.Piop.Composition.Full.Interface.TranscriptSplit
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewProjection
 import BinaryJoltQed.Piop.Composition.Full.Interface.ViewReading
@@ -1267,6 +1268,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Apart
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Encoded
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.MPlanner
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Packing
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Ranks

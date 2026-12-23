@@ -43,7 +43,8 @@ version rejects a layout with an Xbigint block.
   values, and the reading of its forms as those equations on decoded bits.
 * `ClassLayout`: record slots of catalogue classes placed in a bit vector.
 * `ClassLayout.toIntegerSystem`: the integer equations that the front checks.
-* `BigintFormsDecode`: the Xbigint counterpart, stated and not yet proved.
+* `BigintFormsDecode`: the Xbigint counterpart, proved as `bigintFormsDecode`
+  (`Piop/Integer/Proofs/Bigint/Forms.lean`).
 * `ClassLayout.Admits`, `ClassLayout.frontClasses`: the version check and the summary that
   prices the front.
 * `classFrontError`: the front's soundness error, added up, in the front's dimensions.
@@ -135,7 +136,7 @@ def FormsDecode (cls : CatalogueClass) : Prop :=
 end CatalogueClass
 
 /-- **Every Xbigint class reads its forms on decoded bits.** This is the Xbigint counterpart of
-`Records.class_form_eval` for M classes. It is stated here and not yet proved. -/
+`Records.class_form_eval` for M classes. `bigintFormsDecode` proves it. -/
 def BigintFormsDecode : Prop :=
   ∀ call : Call, (CatalogueClass.bigint call).FormsDecode
 

@@ -12,7 +12,7 @@ namespace BinaryJoltQed.Piop.Integer.Records
 
 open Protocol.Layout (usedColumns indicators)
 
-open private dyadic_ranges balanced_sum digits_injective opcode_mem from
+open private balanced_sum digits_injective opcode_mem from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 
 namespace Packing
@@ -184,7 +184,7 @@ private theorem covered_span {rank cell ranks cells : ℕ} (hr : rank < ranks) (
   have cover (n x : ℕ) (hx : x < n) :
       ∃ j ∈ dyadicExponents n, dyadicStart n j ≤ x ∧ x < dyadicStart n j + 2 ^ j := by
     have mem := List.mem_range.mpr hx
-    rw [← dyadic_ranges] at mem
+    rw [← LayoutProof.flatMap_dyadicExponents_eq_range] at mem
     obtain ⟨j, hj, hmem⟩ := List.mem_flatMap.mp mem
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hmem
     exact ⟨j, hj, Nat.le_add_right _ _, Nat.add_lt_add_left (List.mem_range.mp hk) _⟩

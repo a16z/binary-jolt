@@ -191,7 +191,9 @@ relation ignores it. Records at index `live` or above are dead and unconstrained
 
 What it leaves out: the relation takes the values as given. Recovering them is a separate
 obligation. Record `i`'s values must be read from the ports at the call that its pointer names.
-A one-hot pointer names exactly one call per live record. That step is not proved here.
+A one-hot pointer determines one cycle per live record, and nothing more. It does not say the
+cycle holds a call of the class, or that two records name different calls. Call membership,
+coverage and the recovery of the port values are the bridge's obligations. None is proved here.
 `crates/binary-jolt-arith/src/integer/bigint.rs:287` (`BigintClass::new`) -/
 def RecordRelation (call : Ext.Bigint.Call) (records : Fin (2 ^ R.logRecords) → RecordValues) :
     Prop :=

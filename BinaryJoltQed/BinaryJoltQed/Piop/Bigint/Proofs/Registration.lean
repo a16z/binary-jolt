@@ -143,7 +143,12 @@ that the registration draws for the class is a point of the reduction's record s
   rfl
 
 /-- **The registration mass of the class's reduction** is the live mass of the class's live
-count at the class's actual registration draw $\tau$.
+count at the point $\tau$.
+
+How to read it: $\tau$ is any point of the class's length, an input of the caller. The theorem
+holds at every such point. The caller passes the class's own draw. Rust pairs each placed class
+with its draw, in registration order.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324-333` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
 theorem recordReduction_registrationMass (tau : Fin c.logRecords → F128) :
     (c.recordReduction lives hPos hLive pointer).registrationMass tau =

@@ -693,6 +693,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
+| [`Piop/Composition/Full/Interface/TracedBigint.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigint.lean) | The tracer's Xbigint outputs in an honest run | hand-written |
 | [`Piop/Composition/Full/Interface/TranscriptSplit.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TranscriptSplit.lean) | Splitting a transcript of the scheduled verifier at its stages | hand-written |
 | [`Piop/Composition/Full/Interface/ViewProjection.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewProjection.lean) | The stage reading and honest views of the run-view host | hand-written |
 | [`Piop/Composition/Full/Interface/ViewReading.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ViewReading.lean) | On an honest run, the run-view host's honest view is the run's reading | hand-written |
@@ -1287,6 +1288,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Apart.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Apart.lean) | The Xbigint plan places logical bits apart | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Complete.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Complete.lean) | Completeness of the Xbigint front on the plan's layout | hand-written |
+| [`Piop/Integer/Proofs/Bigint/Layout/Encoded.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Encoded.lean) | Completeness of the Xbigint front on encoded records | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/MPlanner.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/MPlanner.lean) | The catalogue planner on M capacities is the M planner | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Packing.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Packing.lean) | Rust's packed vector is the plan's honest bit vector | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Ranks.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Ranks.lean) | The first rank of each span of the Xbigint plan | hand-written |

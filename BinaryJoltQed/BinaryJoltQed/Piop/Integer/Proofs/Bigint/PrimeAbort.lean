@@ -5,18 +5,23 @@ import BinaryJoltQed.Piop.Integer.Proofs.PrimePlan
 
 The front's completeness error is `primeAbortProbability`, the chance that the prime sampler
 aborts. `ClassLayout.classFront_complete` charges it for every class layout, so also for layouts
-with Xbigint classes. The default version bounds it by $0.2555$ (`PrimeScheduleAbortLe`). The
-honest prover's nonce search then fails below $2^{-137}$ (`HonestNonceSearchFailureLt`). Both are
-stated for schedules of the default version.
+with Xbigint classes. Both bounds below assume the published prime-count bound and at least
+34,612 weight units left for sampling. Under them, the default version bounds the abort by
+$0.2555$ (`PrimeScheduleAbortLe`). With a positive projection grind, the honest prover searches
+nonces. Over independent uniform draws per nonce, that search fails below $2^{-137}$
+(`HonestNonceSearchFailureLt`). Without a positive grind, Rust runs one trial and no search.
+Both bounds are stated for schedules of the default version.
+`crates/binary-jolt-verifier/src/bitz/prime/retry.rs:118-171`
 
 This file states both bounds at every version and proves them. The sampler reads only the
 interval, the meter and the cursor. A schedule of another version has the same sampler as a
 default-version schedule with a larger reservation. That works because the Xbigint work budget
 is below the default one.
 
-Rust's grinding table does not charge the abort. Its prime row charges the projection grind,
-which covers bad primes and composite acceptance. An abort is a completeness failure, and the
-honest prover retries over nonces.
+Rust's grinding table does not charge the abort. Its prime row, present for a sampled prime,
+charges the projection grind, which covers bad primes and composite acceptance. An abort is a
+completeness failure. With a positive grind, the honest prover retries over nonces.
+`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:284-301`
 
 ## Main definitions
 

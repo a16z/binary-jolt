@@ -6,10 +6,14 @@ import BinaryJoltQed.Piop.Bigint.Defs.Records
 An Xbigint class uses two masses over its $m$ record variables. The live mass is
 $\sum_{i < \mathit{live}} \mathrm{eq}(\tau, i)$. The weighted live mass is
 $\sum_{i < \mathit{live}} \mathrm{eq}(\tau, i)\, \mathrm{eq}(\rho, i)$. Rust does not sum over
-the records. It runs one loop over the bits of the live count, from the high bit down.
+the records. Each mass runs one recurrence over the bits of the live count, from the high bit
+down.
 
-This file states the two loops as Rust runs them. `Bigint/Proofs/Masses.lean` proves that each
-loop computes its sum.
+For the weighted mass, Rust first makes a pass from the low bit up. It caches the low prefix
+products, then runs the recurrence and reads the cache. Lean has no cache. `lowPrefix` states the
+cached value at each bit as a product. This file states the two recurrences as Rust runs them.
+`Bigint/Proofs/Masses.lean` proves that each computes its sum.
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:107-125` (`weighted_prefix_mass`)
 
 Rust items and their Lean names:
 
@@ -54,7 +58,8 @@ def prefixMassLoop {count : ℕ} (point : Fin count → F128) (live : ℕ) : F12
     (0, 1)).1
 
 /-- **The low prefix** at bit $b$: $\prod_{j < b} (1 + \tau_j + \rho_j)$. In characteristic two
-each factor is $\sum_{x \in \{0,1\}} \mathrm{eq}(\tau_j, x)\, \mathrm{eq}(\rho_j, x)$.
+each factor is $\sum_{x \in \{0,1\}} \mathrm{eq}(\tau_j, x)\, \mathrm{eq}(\rho_j, x)$. It is the
+value that Rust's first pass caches at bit $b$.
 `crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:111` (`weighted_prefix_mass`) -/
 def lowPrefix {count : ℕ} (tau rho : Fin count → F128) (bit : Fin count) : F128 :=
   ∏ j : Fin count, if j < bit then 1 + tau j + rho j else 1

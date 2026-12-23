@@ -8,10 +8,11 @@ A class's certificate is the shared affine pointer certificate of `Integer.Bridg
 at the class's pointer, with the class's live count as the live prefix
 (`pointerCertified_iff`). So the shared results give both properties directly.
 
-A one-hot pointer passes at every cycle point (`certificateComplete`). A pointer that is not
-one-hot passes on at most a $2 \log T / q$ fraction of the cycle points, for $q = 2^{128}$
-(`certificateSound`). The residual has degree at most two in each of the $\log T$ cycle
-coordinates, so Schwartz–Zippel gives this error.
+A pointer passes at a cycle point when every record's residual vanishes there, for every mirror
+draw (`PointerCertified`). A one-hot pointer passes at every cycle point (`certificateComplete`).
+A pointer that is not one-hot passes on at most a $2 \log T / q$ fraction of the cycle points,
+for $q = 2^{128}$ (`certificateSound`). The residual has degree at most two in each of the
+$\log T$ cycle coordinates, so Schwartz–Zippel gives this error.
 
 ## Main statements
 

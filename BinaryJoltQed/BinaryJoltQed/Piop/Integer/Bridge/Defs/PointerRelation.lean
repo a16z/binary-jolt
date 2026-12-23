@@ -57,10 +57,14 @@ def reflected (index : Fin layout.mirrored.length) : Fin layout.readCount :=
 /-- The padding read, the last certificate read. -/
 abbrev padding : Fin layout.readCount := Fin.last layout.mirrorCount
 
-/-- **A mirror coefficient by digit**: the padding coefficient when `isPadding`, else the
-mirror coefficient. A digit's draws follow those of the earlier digits. A wide digit's mirror
-draw comes before its padding draw.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+/-- **A mirror coefficient by digit**: the padding coefficient when `isPadding`. When not
+`isPadding`, the digit's mirror coefficient, for a digit in `mirrored`. A digit's draws follow
+those of the earlier digits. A wide digit's mirror draw comes before its padding draw.
+
+How to read it: a one-bit digit has no mirror coefficient. For it, the function returns its
+padding draw whatever `isPadding` is. The residual asks for mirrors of mirrored digits only.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:281-289` -/
 def coefficient (draws : Fin layout.mirrorCount → F128) (index : Fin layout.digitCount)
     (isPadding : Bool) : F128 :=
   let before := (layout.mirrored.filter fun earlier => earlier < index).length

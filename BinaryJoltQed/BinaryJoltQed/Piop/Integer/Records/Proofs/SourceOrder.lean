@@ -10,7 +10,6 @@ pieces within each block.
 namespace BinaryJoltQed.Piop.Integer.Records.LeafProof
 
 open LayoutProof
-open private dyadic_ranges from BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Geometry
 
 /-- A class is keyed by its opcode and physical source. -/
 abbrev Entry := MOpcode × LeafSource
@@ -115,7 +114,8 @@ private theorem catalog_parts (op : MOpcode) (split : Bool) :
   cases split with
   | true =>
     have ranges := congrArg (List.flatMap fun col =>
-      (op.sourceReads col).map fun read => (op, read.1)) (dyadic_ranges op.integerClass.logicalBits)
+      (op.sourceReads col).map fun read => (op, read.1))
+      (flatMap_dyadicExponents_eq_range op.integerClass.logicalBits)
     simpa only [classParts, dyadicRanges, ↓reduceIte, List.flatMap_map, List.flatMap_assoc,
       Function.comp_def, MOpcode.columnClasses, Nat.zero_add] using ranges
   | false =>

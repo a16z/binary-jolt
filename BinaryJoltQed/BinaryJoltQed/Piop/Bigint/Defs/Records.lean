@@ -224,7 +224,9 @@ end RecordReduction
 committed pointer.
 
 How to read it: the reduction takes the class's declared capacity, its flavour's live count and
-`pointer`. Its record exponent is the class's, so the class's registration draw is its point.
+`pointer`. Its record exponent is the class's, so a draw of the class's length is a point of it.
+The types do not say which draw. Two classes of equal capacity have points of the same length.
+The caller pairs each placed class with its own draw, in registration order.
 
 Why the premises: a reduction needs a positive capacity and a live count within it. For a
 registered class `capacity_pos_of_mem` and `live_le_capacity_of_mem` supply them.
@@ -250,8 +252,8 @@ structure MembershipTensor (logRecords : ℕ) where
 /-- **The registration tensor of a class**: scalar one at the point $\tau$ that the
 `BigintRegistration` phase draws for the class.
 
-How to read it: `tau` is the class's actual registration draw. Its length is the class's record
-exponent, so no transport is needed.
+How to read it: `tau` is an input of the caller, a point of the class's record exponent. The
+caller passes the class's own draw. Rust pairs the placed classes with the draws in order.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:349` (`RegisteredBigint::register`) -/
 def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F128) :
