@@ -696,6 +696,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/FrameStart.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FrameStart.lean) | The start and code-protection facts of a frame | hand-written |
 | [`Piop/Composition/Full/Program/FullRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Program/FullRelation.lean) | The full halting relation | hand-written |
 | [`Piop/Composition/Full/Program/HeaderAtFrame.lean`](BinaryJoltQed/Piop/Composition/Full/Program/HeaderAtFrame.lean) | A placed header at a frame | hand-written |
+| [`Piop/Composition/Full/Program/IdentityCertificates.lean`](BinaryJoltQed/Piop/Composition/Full/Program/IdentityCertificates.lean) | The committed sheet identities as stage certificates | hand-written |
 | [`Piop/Composition/Full/Program/ImageLink.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageLink.lean) | From the image batch to the source words | hand-written |
 | [`Piop/Composition/Full/Program/ImageStage.lean`](BinaryJoltQed/Piop/Composition/Full/Program/ImageStage.lean) | The image claim that `memory.value` receives from a committed key | hand-written |
 | [`Piop/Composition/Full/Program/LoweredRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/LoweredRows.lean) | Two row facts that a public program gets from admission | hand-written |

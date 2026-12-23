@@ -676,6 +676,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.FrameRows
 import BinaryJoltQed.Piop.Composition.Full.Program.FrameStart
 import BinaryJoltQed.Piop.Composition.Full.Program.FullRelation
 import BinaryJoltQed.Piop.Composition.Full.Program.HeaderAtFrame
+import BinaryJoltQed.Piop.Composition.Full.Program.IdentityCertificates
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageLink
 import BinaryJoltQed.Piop.Composition.Full.Program.ImageStage
 import BinaryJoltQed.Piop.Composition.Full.Program.LoweredRows

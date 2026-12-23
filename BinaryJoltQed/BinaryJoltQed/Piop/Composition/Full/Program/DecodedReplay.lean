@@ -216,6 +216,12 @@ errors. A cheating prover can pass the checks with false identities after a bad 
 the scheduled verifier's raw acceptance this statement cannot be proved. It is meant for an
 acceptance event that also excludes the stages' bad challenges, whose probability the stages'
 certificates bound.
+
+Use the certificate form instead. `IdentityCertificates` states one stage certificate per group of
+the identities. `SourceIdentityCertificates.identities` composes them at the sum of the stage
+errors. This form needs no acceptance event. It stays only while its users remain. They are
+`familyReplayedOnAccept_of_identities` here, `IdentitiesOnScheduledAccept` in `ScheduledReplay`,
+and the replay of `Proofs/InstanceReplay`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
 `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
 def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
