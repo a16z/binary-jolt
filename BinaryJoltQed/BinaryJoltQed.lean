@@ -215,6 +215,7 @@ import BinaryJoltQed.Piop.Binary.Defs.Product
 import BinaryJoltQed.Piop.Binary.Defs.ReadClaims
 import BinaryJoltQed.Piop.Binary.Defs.RecordReads
 import BinaryJoltQed.Piop.Binary.Defs.Records
+import BinaryJoltQed.Piop.Binary.Defs.ReflectedWords
 import BinaryJoltQed.Piop.Binary.Defs.Roles
 import BinaryJoltQed.Piop.Binary.Defs.Sound
 import BinaryJoltQed.Piop.Binary.Defs.SpanScales
@@ -233,6 +234,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.ColumnSegments
 import BinaryJoltQed.Piop.Binary.Proofs.ColumnWords
 import BinaryJoltQed.Piop.Binary.Proofs.CommittedPointer
 import BinaryJoltQed.Piop.Binary.Proofs.Component
+import BinaryJoltQed.Piop.Binary.Proofs.CoreSegments
 import BinaryJoltQed.Piop.Binary.Proofs.CoreTable
 import BinaryJoltQed.Piop.Binary.Proofs.CycleResidual
 import BinaryJoltQed.Piop.Binary.Proofs.Field
@@ -262,11 +264,13 @@ import BinaryJoltQed.Piop.Binary.Proofs.ReadClaims
 import BinaryJoltQed.Piop.Binary.Proofs.RecordMember
 import BinaryJoltQed.Piop.Binary.Proofs.RecordReads
 import BinaryJoltQed.Piop.Binary.Proofs.Records
+import BinaryJoltQed.Piop.Binary.Proofs.ReflectedWords
 import BinaryJoltQed.Piop.Binary.Proofs.Sound
 import BinaryJoltQed.Piop.Binary.Proofs.SpanScales
 import BinaryJoltQed.Piop.Binary.Proofs.StoredBytecode
 import BinaryJoltQed.Piop.Binary.Proofs.StoredRecords
 import BinaryJoltQed.Piop.Binary.Proofs.SuccinctWeight
+import BinaryJoltQed.Piop.Binary.Proofs.TableBits
 import BinaryJoltQed.Piop.Binary.Proofs.TiledSegments
 import BinaryJoltQed.Piop.Binary.Proofs.TiledView
 import BinaryJoltQed.Piop.Binary.Proofs.Typed
