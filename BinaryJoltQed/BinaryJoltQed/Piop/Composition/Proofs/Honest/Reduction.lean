@@ -104,6 +104,16 @@ private def cycleUpstream : Upstream (ConfiguredInput view batchShape) view batc
   added input := input.added
   family input := input.family
 
+/-- **A cycle input read as its own upstream record.** The cycle reduction's input claims, in the
+order of Rust's upstream record. It is the private `cycleUpstream`, made public for later modules.
+
+How to read it. `reduceCycles_input_claims_iff` takes an upstream record. With this one, the
+input claims of an input `x` are the claims that `x` itself carries.
+
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+abbrev cycleInputUpstream : Upstream (ConfiguredInput view batchShape) view batchShape :=
+  cycleUpstream
+
 /-- The one-hot chunks make every mirror residual vanish at the router and digit points. -/
 private theorem cycle_claims (input : ConfiguredInput view batchShape) (data : bundle.Data)
     (native : CanonicalClaimsHold input.base (fun j => sheetZero (view.traceRow data j)))

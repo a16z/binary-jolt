@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Binary.Defs.CycleProjection
 import BinaryJoltQed.Piop.Binary.Proofs.OpenedExit
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
@@ -36,6 +35,8 @@ form, `CyclesCoverExit`.
 * `checked_through_opening_guarded`: `checked_through_opening` with such a fact.
 * `nativeValues_of_cycleClaims`, `residual_of_undeferred`: two clauses of the host language.
 * `cyclesCoverExit_hosted`: the premise of `checked_through_opening_guarded` for the port exit.
+* `bindPair_checks_give`, `portProtocol_undeferred`: a passing run of the port exit has no
+  residual. This is the fact `implied` of `checked_through_opening_guarded`.
 -/
 
 noncomputable section
@@ -52,8 +53,6 @@ open Openings (ColumnAccess configuredOpening openingRoundError)
 open Memory.Bytecode (NativeConfiguration Occupancy Points addedDraws bytecodeShape bytecodeNative
   configuredAddressClaimAt configuredFoldTable)
 open Protocol.EvalContext (mleAt)
-open private cycleUpstream from BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
-open private folds_at from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
 
 section Guard
 
@@ -141,7 +140,7 @@ theorem nativeValues_of_cycleClaims {A P : Type} {shapes : List MemberShape}
       data (tailPoint (bytecodeShape admitted).rounds x.2.2.1) := by
   funext i
   obtain rfl : i = (0 : Fin 1) := Fin.fin_one_eq_zero i
-  obtain ⟨canonical, -⟩ := (reduceCycles_input_claims_iff view sh cycleUpstream
+  obtain ⟨canonical, -⟩ := (reduceCycles_input_claims_iff view sh Composition.cycleInputUpstream
     (exitCycleInput view sh native occupancy points coefficients upstream added family x)
     data).mp holds
   let output := hostedBytecodeOutput native occupancy (points x.1) (coefficients x.1) x.2.2
@@ -156,7 +155,7 @@ theorem nativeValues_of_cycleClaims {A P : Type} {shapes : List MemberShape}
     output.coefficients output.aBc (trace data)
   rw [Memory.Bytecode.configured_address_claim_eq_opening admitted native occupancy output.points
       output.coefficients output.aBc (trace data),
-    folds_at native occupancy output.points output.coefficients output.aBc, ← rows, ← folds,
+    Memory.Bytecode.configuredFoldsAt_eq_foldTables native occupancy output.points output.coefficients output.aBc, ← rows, ← folds,
     ← unpack_point output.points.r₃, ← unpack_point output.points.r₄,
     ← unpack_point output.points.r₅, ← unpack_point output.aBc]
   exact addr
@@ -262,5 +261,92 @@ theorem cyclesCoverExit_hosted (view : TableView admitted O) (sh : BatchShape ad
   · exact residual_of_undeferred _ data x.2.2 noDeferral undeferred
 
 end Exit
+
+section Undeferred
+
+open PFunctor
+open Router.Slots (bindPair)
+open Reduce.Ports (HostedClaim claimShapes)
+open Reduce.Ports.General
+open BinaryJoltQed.Piop.Ports (PortId)
+
+/-- **A pair of steps passes on a fact its second step's checks give.** Let every run of
+`k a` that passes its checks give `guard a` on its output. Then every run of `bindPair s k`
+that passes its checks gives `guard` on its output pair.
+
+How to read it. `(bindPair s k).eval data tr` is the run on the transcript `tr`: its checks,
+its output pair and its data. The checks of `k a` are among the checks of the pair.
+
+Why the premise is there. `second` must hold at every datum and transcript, since `k a` runs on
+the data and the transcript tail that `s` leaves. -/
+theorem bindPair_checks_give {O : OracleBundle} {A B : Type} {p q : OracleProtocolSpec}
+    {s : Choreo .oracle (.base O) O Unit Unit A p}
+    {k : A → Choreo .oracle (.base O) O Unit Unit B q} {guard : A → B → Prop} (data : O.Data)
+    (second : ∀ a d tr, (∀ chk ∈ ((k a).eval d tr).1, chk.holds = true) →
+      guard a ((k a).eval d tr).2.1) :
+    ∀ tr, (∀ chk ∈ ((bindPair s k).eval data tr).1, chk.holds = true) →
+      guard ((bindPair s k).eval data tr).2.1.1 ((bindPair s k).eval data tr).2.1.2 := by
+  intro tr
+  obtain ⟨first, tail, rfl⟩ : ∃ (first : OracleTranscript p)
+      (tail : OracleTranscript (FreeM.append q fun _ => OracleProtocolSpec.done)),
+      tr = Generic.Transcript.append p (fun _ => FreeM.append q fun _ => OracleProtocolSpec.done)
+        first tail :=
+    ⟨_, _, (Generic.Transcript.append_split p _ tr).symm⟩
+  obtain ⟨body, ⟨⟩, rfl⟩ : ∃ (body : OracleTranscript q)
+      (last : OracleTranscript OracleProtocolSpec.done),
+      tail = Generic.Transcript.append q (fun _ => OracleProtocolSpec.done) body last :=
+    ⟨_, _, (Generic.Transcript.append_split q _ tail).symm⟩
+  unfold bindPair
+  rw [Choreo.eval_bind]
+  generalize s.eval data first = run
+  obtain ⟨checks, a, mid⟩ := run
+  dsimp only
+  rw [Choreo.eval_bind]
+  have given := second a mid body
+  generalize (k a).eval mid body = run at given ⊢
+  obtain ⟨later, b, out⟩ := run
+  intro passed
+  exact given fun chk h => passed chk (List.mem_append_right _ (List.mem_append_left _ h))
+
+variable {O : OracleBundle} {S : Type} (contracts : PortId → PortFamilyContract O S)
+  (ids : List PortId)
+
+/-- **A passing run of the port reduction has no residual.** The port reduction's last check
+rejects a host output with a residual.
+
+How to read it. `r.2.1.2` is the host output of the run `r`, and `r.2.1.2.2.2.2.2` its residual.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+theorem portProtocol_undeferred {shape : NativeShape} (native : NativePart O shape)
+    (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
+    (statement : S) (d : O.Data) (tr : OracleTranscript
+      (portProtocolSpec contracts ids shape (claimShapes preceding))) :
+    (∀ chk ∈ ((portProtocol contracts ids native preceding nativeTargets statement).eval d tr).1,
+      chk.holds = true) →
+    ((portProtocol contracts ids native preceding nativeTargets statement).eval d
+      tr).2.1.2.2.2.2.2.isNone = true := by
+  let q := hostProtocolSpec shape (claimShapes preceding ++ portShapes contracts ids)
+  obtain ⟨first, tail, rfl⟩ : ∃ (first : OracleTranscript (drawSpec contracts ids))
+      (tail : OracleTranscript (FreeM.append q fun _ => OracleProtocolSpec.done)),
+      tr = Generic.Transcript.append (drawSpec contracts ids)
+        (fun _ => FreeM.append q fun _ => OracleProtocolSpec.done) first tail :=
+    ⟨_, _, (Generic.Transcript.append_split (drawSpec contracts ids) _ tr).symm⟩
+  obtain ⟨body, ⟨⟩, rfl⟩ : ∃ (body : OracleTranscript q)
+      (last : OracleTranscript OracleProtocolSpec.done),
+      tail = Generic.Transcript.append q (fun _ => OracleProtocolSpec.done) body last :=
+    ⟨_, _, (Generic.Transcript.append_split q _ tail).symm⟩
+  unfold portProtocol
+  erw [Choreo.eval_bind]
+  generalize (drawProtocol contracts ids ()).eval d first = run
+  obtain ⟨checks, draws, mid⟩ := run
+  dsimp only
+  erw [Choreo.eval_bind]
+  generalize (hostProtocol native _ _).eval mid body = run
+  obtain ⟨later, result, out⟩ := run
+  intro passed
+  exact of_decide_eq_true
+    (passed _ (List.mem_append_right _ (List.mem_append_right _ List.mem_cons_self)))
+
+end Undeferred
 
 end BinaryJoltQed.Piop.Binary

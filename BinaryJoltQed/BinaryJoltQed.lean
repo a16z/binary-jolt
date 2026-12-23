@@ -239,6 +239,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.CoreSegments
 import BinaryJoltQed.Piop.Binary.Proofs.CoreTable
 import BinaryJoltQed.Piop.Binary.Proofs.CycleCover
 import BinaryJoltQed.Piop.Binary.Proofs.CycleResidual
+import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 import BinaryJoltQed.Piop.Binary.Proofs.Field
 import BinaryJoltQed.Piop.Binary.Proofs.FullLedger
 import BinaryJoltQed.Piop.Binary.Proofs.Gather
@@ -259,6 +260,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Continuation
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Families
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Increments
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Memory
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Opened
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Points
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Providers
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ReadPlan

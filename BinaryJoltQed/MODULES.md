@@ -254,6 +254,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/CoreTable.lean`](BinaryJoltQed/Piop/Binary/Proofs/CoreTable.lean) | The binary product's reading of the core table holds bits | hand-written |
 | [`Piop/Binary/Proofs/CycleCover.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleCover.lean) | True cycle input claims cover the port exit's output test | hand-written |
 | [`Piop/Binary/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Binary/Proofs/CycleResidual.lean) | Carrying the binary mirror certificate through the cycle join | hand-written |
+| [`Piop/Binary/Proofs/FamilyTensors.lean`](BinaryJoltQed/Piop/Binary/Proofs/FamilyTensors.lean) | The members' outputs from true tensor claims, family by family | hand-written |
 | [`Piop/Binary/Proofs/Field.lean`](BinaryJoltQed/Piop/Binary/Proofs/Field.lean) | Field facts for typed words | hand-written |
 | [`Piop/Binary/Proofs/FullLedger.lean`](BinaryJoltQed/Piop/Binary/Proofs/FullLedger.lean) | The binary draws in the full-configuration ledger | hand-written |
 | [`Piop/Binary/Proofs/Gather.lean`](BinaryJoltQed/Piop/Binary/Proofs/Gather.lean) | The binary gather: provider contract, honest claims and soundness | hand-written |
@@ -274,6 +275,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PortExit/Families.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Families.lean) | The ported exit with one Keccak family and one Xbigint family | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Increments.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Increments.lean) | The port reduction's check of the increment claims, and the whole port exit | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Memory.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Memory.lean) | The memory read batch checks the port exit's memory claim | hand-written |
+| [`Piop/Binary/Proofs/PortExit/Opened.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Opened.lean) | The port exit closed by the cycle reduction and the opening | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Points.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Points.lean) | The port reduction's round shape does not read the ported points | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Providers.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Providers.lean) | The providers of a port exit and the residual each one reads | hand-written |
 | [`Piop/Binary/Proofs/PortExit/ReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ReadPlan.lean) | The two-family port exit with plans built from read plans | hand-written |
