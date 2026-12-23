@@ -65,8 +65,9 @@ per proof, including unused slots. The verifier crate ships these rows, under ei
 | Production block rows | The advised continuation row with all six add-ons | Ethereum blocks |
 | Node row | All six add-ons, committed, SHA3-256, up to \\(2^{26}\\) cycles | The node program of recursive aggregation |
 
-The rows differ only in program mode and in whether they admit advice and continuations, so a new
-workload needs no new row and no new certificate cell. The node row keeps smaller bounds because
+For a fixed configuration and hash suite, the non-node rows differ only in program mode and in
+whether they admit advice and continuations, so a new workload within these bounds needs no new row
+and no new certificate cell. A committed Xbigint fixture also accepts untrusted advice. The node row keeps smaller bounds because
 the node program fixes its own sizes. The limits state what the verifier accepts, not what every
 machine can prove: a single proof of \\(2^{28}\\) cycles needs far more memory than a laptop has.
 

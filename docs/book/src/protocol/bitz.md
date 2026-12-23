@@ -204,8 +204,8 @@ capacities keeps the same plan ([Planners](../implementation/planners.md)).
 
 **The integer record law.** Admission bounds the declared capacities so that a plan exists. Each
 record class holds at most one record per cycle, and the M opcodes together reserve at most
-\\(2^{27}\\) records. With Xbigint, the rounded M and Xbigint capacities must also satisfy at least
-one of these conditions, where \\(S\\) counts records, \\(L\\) counts logical bits, \\(W\\) counts
+\\(2^{27}\\) records. With Xbigint, the declared capacities, after any prover rounding, must also
+satisfy at least one of these conditions, where \\(S\\) counts records, \\(L\\) counts logical bits, \\(W\\) counts
 bits with each record's width rounded up to a power of two, \\(z\\) sums each class's tile charge
 (the most dyadic tiles that any live count up to its capacity needs), and the subscripts \\(M\\)
 and \\(B\\) restrict a count to M or Xbigint records:
@@ -218,8 +218,8 @@ and \\(B\\) restrict a count to M or Xbigint records:
 6. \\(S_B = 0\\) and \\(L_M \le 2^{34}\\);
 7. \\(S_M = 0\\) and \\(L_B \le 2^{34}\\), which implies condition 3.
 
-Every condition is downward closed, so lowering a capacity never turns an admitted declaration
-into a refused one. One joint law replaces separate caps per class, which would still admit
+Lowering capacities preserves the integer record law. Each capacity must still cover its live
+count. One joint law replaces separate caps per class, which would still admit
 oversized mixtures. For nonempty Xbigint records that fit the trace, the law guarantees a plan.
 Placement, the compiled geometry and device limits can still refuse a declaration that the law
 admits.

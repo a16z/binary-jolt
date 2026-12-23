@@ -115,8 +115,9 @@ each declaration at statement time and lists of approved digests.
 
 **One size law for every row.** Every shipped registration row except the recursion node's admits
 traces of up to \\(2^{28}\\) cycles and RAM of up to \\(2^{31}\\) words, and each record class holds
-at most one record per cycle. The rows differ only in program mode and continuation scope, so a new
-workload needs no new row and no new certificate cell. A \\(2^{31}\\) trace bound, which the format
+at most one record per cycle. For a fixed configuration and hash suite, the non-node rows differ
+only in program mode and continuation scope, so a new workload within these bounds needs no new row
+and no new certificate cell. A \\(2^{31}\\) trace bound, which the format
 allows, would leave the record segments of a full trace one doubling below the committed-row
 ceiling, where \\(2^{28}\\) leaves four. This rules out rows per program that lift limits one
 workload at a time. See [Configurations and proof profiles](guide/configurations.md).
