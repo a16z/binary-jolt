@@ -2,19 +2,21 @@ import BinaryJoltQed.Verifier.Memory
 import BinaryJoltQed.Verifier.CodeCoverage.Ranges
 
 /-!
-# Two bounds of the memory layout
+# Three bounds of the memory layout and the code
 
-Two facts about the statement's memory layout, stated publicly for the full-configuration
-proofs. The epoch-1 files prove both as private lemmas. This module proves them again from
+Three facts about the statement's memory layout, stated publicly for the full-configuration
+proofs. The epoch-1 files prove them as private lemmas. This module proves them again from
 public definitions, so no full-configuration module needs `open private`.
 
 * A canonical layout's lowest address is at least `2^30`. Both advice segments start inside the
   I/O region, which ends below `RAM_START_ADDRESS`.
+* A valid row of the program table lies below its extent.
 * Each code byte lies in a protected word. The protected words cover the code range.
 
 ## Main statements
 
 * `Transcript.MemoryLayout.canonical_lowestAddress_ge`: the lowest address is at least `2^30`.
+* `BytecodeRows.lt_extent_of_valid`: a valid row lies below the extent.
 * `protectedWordsOf_covers_code`: a word that holds a code byte is protected.
 -/
 
@@ -65,6 +67,25 @@ theorem Transcript.MemoryLayout.canonical_lowestAddress_ge {m layout : MemoryLay
     have add := checkedSum_ok hsum
     simp only [List.sum_cons, List.sum_nil, ramStart] at add
     omega
+
+/-- **A valid row lies below the extent.** Let row `k` of the program table be inside the table
+and carry the valid flag, bit 2 of its flags. Then `k` is below the table's extent.
+
+Why it matters: the extent bounds the code range, so a valid row's bytes are code bytes.
+`crates/binary-jolt-arith/src/bytecode/table.rs:154` (`Bytecode::extent`) -/
+theorem BytecodeRows.lt_extent_of_valid (rows : BytecodeRows) (k : ℕ)
+    (hk : k < rows.flags.size) (hv : (rows.flags.getD k 0).toBitVec.getLsbD 2 = true) :
+    k < rows.extent := by
+  unfold BytecodeRows.extent
+  generalize rows.flags.size = n at hk ⊢
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    split
+    · exact hk
+    · have hne : k ≠ n := by rintro rfl; contradiction
+      exact ih (by omega)
 
 /-- **A word that holds a code byte is protected.** Let `protectedWordsOf` succeed on the layout,
 the PC base `pc` and `extent` rows. Let the address `a` lie in the code range `[pc, pc + 4 extent)`.

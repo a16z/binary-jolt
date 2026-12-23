@@ -2,6 +2,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Relation
 import BinaryJoltQed.Spec.Defs.Instance.Admission
 import BinaryJoltQed.Spec.Proofs.PublicRows
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 
 /-!
 # Under a base configuration the full relation is today's relation
@@ -182,8 +183,6 @@ theorem lowestAddress_of_bounds {statement : ConfiguredStatement configuration} 
   · cases h
   exact not_not.mp (by assumption)
 
-open private valid_before_extent code_interval from BinaryJoltQed.Verifier.CodeCoverage.Proof
-
 /-- Every byte of every valid row lies in a protected word. The extent bounds every valid
 row, and admission protects the code interval up to the extent.
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
@@ -194,13 +193,15 @@ theorem codeProtected_of {logKRam : ℕ}
   let program := base.statement.program
   have size : program.rows.flags.size = 2 ^ base.logKBytecode :=
     program.sized.2.2.2.2.2.2.2.2.2
-  have he := valid_before_extent program.rows k.val (by rw [size]; exact k.isLt) hv
+  have he := BinaryJoltQed.Verifier.BytecodeRows.lt_extent_of_valid program.rows k.val
+    (by rw [size]; exact k.isLt) hv
   have hfit := (pcRangeOf base).fits
   have hpc : (base.pub.pc k).toNat = program.pcBase.toNat + 4 * k.val := by
     rw [PublicRows.pc, BitVec.toNat_add, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     rfl
-  refine code_interval _ _ _ _ base.protectedOf word ((base.pub.pc k).toNat + b) ?_ ?_ ?_
+  refine BinaryJoltQed.Verifier.protectedWordsOf_covers_code _ _ _ _ base.protectedOf word
+    ((base.pub.pc k).toNat + b) ?_ ?_ ?_
   · change program.pcBase.toNat ≤ _
     omega
   · change _ < program.pcBase.toNat + 4 * program.rows.extent
