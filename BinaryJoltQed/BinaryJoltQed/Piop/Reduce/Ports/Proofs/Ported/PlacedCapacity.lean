@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.PairedTerms
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Terms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization
 
 /-!
@@ -46,8 +46,10 @@ crossings after them, and `Epoch1.fullCrossingView_unused` is the same law for i
 * `crossing_familyTermsAgree_placed`: a crossing family's claims agree, with no table premise.
 * `othersTermsAgree_of_placed_crossing`: the other claims agree when every other family is
   crossing.
-* `termsAgree_of_two_ported_placed`: the host's premise for two ported families and the crossing
-  families.
+* `termsAgree_of_linked_placed`: the host's premise when every listed family runs its linked
+  contract.
+* `termsAgree_of_linked_keccak_bigint_placed`: the same for a linked Keccak partition, a linked
+  Xbigint class and the crossing families.
 -/
 
 noncomputable section
@@ -121,33 +123,52 @@ theorem othersTermsAgree_of_placed_crossing (frame : PlacedHeader)
   othersTermsAgree_of_crossing contracts ids native preceding statement _ _ input skip
     nativeAgree early crossing (placedView_unused frame bits)
 
-/-- **The host's premise for two ported families and the crossing families**, read from the
-placed sheets. The premises are those of `termsAgree_of_two_ported`, less the table law.
+/-- **The host's premise when every listed family runs its linked contract**, with the crossing
+tables read from the placed sheets. This is `termsAgree_of_linked` with no table premise.
+
+Why each premise is there:
+* `named`: each listed family runs its linked contract, with its reader laws.
+* `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
 (`with_port_members`) -/
-theorem termsAgree_of_two_ported_placed {firstDescriptor secondDescriptor : PortedDescriptor O S}
-    (firstLaws : firstDescriptor.DegreeLaws) (secondLaws : secondDescriptor.DegreeLaws)
-    (firstOpens : firstDescriptor.FieldsOpenColumns)
-    (secondOpens : secondDescriptor.FieldsOpenColumns)
-    {firstLinks secondLinks : List (LinkMember O S)}
-    (firstReads : firstDescriptor.LinksReadFields firstLinks)
-    (secondReads : secondDescriptor.LinksReadFields secondLinks) {first second : PortId}
-    (firstListed : first ∈ ids) (secondListed : second ∈ ids) (distinct : second ≠ first)
-    (firstNamed : contracts first =
-      ((PortedFamily.ofDescriptor firstDescriptor firstLaws).withLinks firstLinks).contract)
-    (secondNamed : contracts second =
-      ((PortedFamily.ofDescriptor secondDescriptor secondLaws).withLinks secondLinks).contract)
+theorem termsAgree_of_linked_placed (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
+    (input : S → Input (Geometry.ofPlaced frame))
+    (named : ∀ id ∈ ids, LinkedFamilyNamed contracts _ (placedView frame bits) input id)
+    (nativeAgree : Hosted.NativeTermsAgree native)
+    (early : PrecedingTermsAgree contracts ids native preceding statement)
+    (draws : Draws contracts ids) :
+    Hosted.TermsAgree native (membersAt contracts ids preceding statement draws) :=
+  termsAgree_of_linked contracts ids native preceding statement _ _ input named
+    (placedView_unused frame bits) nativeAgree early draws
+
+/-- **The host's premise for a linked Keccak partition, a linked Xbigint class and the crossing
+families**, read from the placed sheets. This is `termsAgree_of_linked_keccak_bigint` with no
+table premise.
+
+Why each premise is there:
+* `keccakReaders`, `keccakNamed`: the partition's reader laws and its name.
+* `bigintReaders`, `bigintNamed`: the class's reader laws and its name.
+* `crossing`: every other listed family is a straddle family over the placed sheets.
+* `nativeAgree`, `early`: the native terms and the earlier claims agree.
+
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
+(`with_port_members`) -/
+theorem termsAgree_of_linked_keccak_bigint_placed {sponge : Bool}
+    (keccak : LinkedKeccak O S sponge) (keccakReaders : keccak.ReaderLaws)
+    (keccakNamed : contracts (.keccak sponge) = keccak.contract)
+    {flavour : Fin 10} (bigint : LinkedBigint O S flavour) (bigintReaders : bigint.ReaderLaws)
+    (bigintNamed : contracts (.bigint flavour) = bigint.contract)
     (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
-    (crossing : ∀ id ∈ ids, id ≠ first → id ≠ second →
+    (crossing : ∀ id ∈ ids, id ≠ .keccak sponge → id ≠ .bigint flavour →
       ∃ family, contracts id = crossingContract _ family (placedView frame bits) input)
     (nativeAgree : Hosted.NativeTermsAgree native)
     (early : PrecedingTermsAgree contracts ids native preceding statement)
     (draws : Draws contracts ids) :
     Hosted.TermsAgree native (membersAt contracts ids preceding statement draws) :=
-  termsAgree_of_two_ported contracts ids native preceding statement firstLaws secondLaws
-    firstOpens secondOpens firstReads secondReads firstListed secondListed distinct firstNamed
-    secondNamed _ _ input crossing (placedView_unused frame bits) nativeAgree early draws
+  termsAgree_of_linked_keccak_bigint contracts ids native preceding statement keccak
+    keccakReaders keccakNamed bigint bigintReaders bigintNamed _ _ input crossing
+    (placedView_unused frame bits) nativeAgree early draws
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

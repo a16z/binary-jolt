@@ -13,16 +13,16 @@ configured bytecode address claim, `bytecodeNative`. Its terms agree by
 vector. So the premise `nativeAgree` of the port batch holds whenever the native part is the
 bytecode native part (`bytecode_nativeTermsAgree`).
 
-With the placed crossing tables and the record laws, the host's premise for a batch with two
-ported families then needs only the reader laws of the ported families and the own-terminal law
-of each earlier record member (`termsAgree_of_bytecode_host`). The early Keccak link members need
-no such law: they read the `GroupFlags` block, which is honest in this host.
+With the placed crossing tables and the record laws, the host's premise for a batch with a linked
+Keccak partition and a linked Xbigint class then needs only their reader laws and the own-terminal
+law of each earlier record member (`termsAgree_of_bytecode_host`). The early Keccak link members
+need no such law: they read the `GroupFlags` block, which is honest in this host.
 
 ## Main statements
 
 * `bytecode_nativeTermsAgree`: the native terms of the bytecode host agree.
-* `termsAgree_of_bytecode_host`: the host's premise for the bytecode host with two ported
-  families, the crossing families, the early Keccak link members and earlier record members.
+* `termsAgree_of_bytecode_host`: the host's premise for the bytecode host with a linked Keccak
+  partition and a linked Xbigint class, the crossing families, the early Keccak link members and earlier record members.
 -/
 
 noncomputable section
@@ -52,13 +52,14 @@ theorem bytecode_nativeTermsAgree {admitted : Verifier.Admitted} {bundle : Oracl
 variable {S : Type} {admitted : Verifier.Admitted} {bundle : OracleBundle}
   (contracts : PortId → PortFamilyContract bundle S) (ids : List PortId)
 
-/-- **The host's premise for the bytecode host with two ported families.** The native part is
-the bytecode address claim. The earlier claims are the early Keccak link members, then record
-members that read only their own outputs. The crossing families read their tables from the
-placed sheets.
+/-- **The host's premise for the bytecode host with a linked Keccak partition and a linked
+Xbigint class.** The native part is the bytecode address claim. The earlier claims are the early
+Keccak link members, then record members that read only their own outputs. The crossing families
+read their tables from the placed sheets.
 
 Why each premise is there:
-* `firstLaws` to `secondNamed`: the two ported families, as in `termsAgree_of_two_ported`.
+* `keccakReaders` to `bigintNamed`: the two linked families, their reader laws and their names,
+  as in `termsAgree_of_linked_keccak_bigint`.
 * `crossing`: every other listed family is a straddle family over the placed sheets.
 * `split`: the earlier claims are the early members of `partitions`, then `records`, Rust's
   host order. The early members read the `GroupFlags` outputs, so they lack the own-terminal law.
@@ -71,30 +72,22 @@ theorem termsAgree_of_bytecode_host (trace : bundle.Data → BitTable admitted)
     (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : Points admitted)
     (coefficients : Fin (17 + addedDraws native occupancy) → F128)
     (preceding : List (HostedClaim bundle)) (statement : S)
-    {firstDescriptor secondDescriptor : PortedDescriptor bundle S}
-    (firstLaws : firstDescriptor.DegreeLaws) (secondLaws : secondDescriptor.DegreeLaws)
-    (firstOpens : firstDescriptor.FieldsOpenColumns)
-    (secondOpens : secondDescriptor.FieldsOpenColumns)
-    {firstLinks secondLinks : List (LinkMember bundle S)}
-    (firstReads : firstDescriptor.LinksReadFields firstLinks)
-    (secondReads : secondDescriptor.LinksReadFields secondLinks) {first second : PortId}
-    (firstListed : first ∈ ids) (secondListed : second ∈ ids) (distinct : second ≠ first)
-    (firstNamed : contracts first =
-      ((PortedFamily.ofDescriptor firstDescriptor firstLaws).withLinks firstLinks).contract)
-    (secondNamed : contracts second =
-      ((PortedFamily.ofDescriptor secondDescriptor secondLaws).withLinks secondLinks).contract)
+    {sponge : Bool} (keccak : LinkedKeccak bundle S sponge) (keccakReaders : keccak.ReaderLaws)
+    (keccakNamed : contracts (.keccak sponge) = keccak.contract)
+    {flavour : Fin 10} (bigint : LinkedBigint bundle S flavour)
+    (bigintReaders : bigint.ReaderLaws)
+    (bigintNamed : contracts (.bigint flavour) = bigint.contract)
     (frame : PlacedHeader) (bits : bundle.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
-    (crossing : ∀ id ∈ ids, id ≠ first → id ≠ second →
+    (crossing : ∀ id ∈ ids, id ≠ .keccak sponge → id ≠ .bigint flavour →
       ∃ family, contracts id = crossingContract _ family (placedView frame bits) input)
     (partitions : List (EarlyPartition bundle)) (records : List (HostedClaim bundle))
     (split : preceding = earlyClaims partitions ++ records)
     (laws : ∀ c ∈ records, OwnTerminalLaw c) (draws : Draws contracts ids) :
     Hosted.TermsAgree (bytecodeNative (bundle := bundle) trace native occupancy points coefficients)
       (membersAt contracts ids preceding statement draws) :=
-  termsAgree_of_two_ported_placed contracts ids _ preceding statement firstLaws secondLaws
-    firstOpens secondOpens firstReads secondReads firstListed secondListed distinct firstNamed
-    secondNamed frame bits input crossing
+  termsAgree_of_linked_keccak_bigint_placed contracts ids _ preceding statement keccak
+    keccakReaders keccakNamed bigint bigintReaders bigintNamed frame bits input crossing
     (bytecode_nativeTermsAgree trace native occupancy points coefficients)
     (split ▸ precedingTermsAgree_of_early contracts ids _ partitions records statement laws)
     draws

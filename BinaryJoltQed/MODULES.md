@@ -644,6 +644,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodeBatch.lean) | The scheduled `memory.bytecode` batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BytecodePorts.lean) | The scheduled bytecode batch as the port reduction has the scheduled output | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CrossingPlacement.lean) | The crossing geometry of a full shape fills the full placement | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
@@ -1710,6 +1711,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/DuplicateParity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/DuplicateParity.lean) | What an unweighted count member gives at each cycle: the parity of the record count | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EncodedGeometry.lean) | On columns that encode pointers, the layout geometry is the number-based one | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/EndpointReaders.lean) | A reader of the endpoint plan reads its key's value | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/FullCapacity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/FullCapacity.lean) | The port batch's terms agree with crossing tables read from the full placement | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/HeadPaths.lean) | One path per head: Rust's count of the scoped degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Increment.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Increment.lean) | The increment summand of a descriptor sums to the family's true increment | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak.lean) | The Keccak descriptor follows the Keccak records | hand-written |
@@ -1717,12 +1719,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/Flags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/Flags.lean) | The flags of a Keccak row from the link's checks | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlags.lean) | The Keccak link's group-flags check gives at most one flag per row | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/IdleRows.lean) | Idle rows of a Keccak table add nothing to the increment check | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/Keccak/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Keccak/Residual.lean) | The port reduction checks the increment residual of a Keccak corner | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean) | The port reduction checks the Keccak increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Lawful.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Lawful.lean) | The contract of a ported family is lawful | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutOpens.lean) | The fields of a layout geometry open its columns | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LayoutReads.lean) | A key's read is its geometry column | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Address.lean) | The `LinkAddr` terminal agrees on honest fields | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Early.lean) | The early Keccak link members agree in the bytecode host | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
@@ -1736,8 +1738,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkMembers.lean) | A ported family with its link members is lawful, and its terminals agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/LinkWeights.lean) | The `LinkWeights` terminal agrees on honest fields | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/NativeTerms.lean) | The native terms of the port batch's host agree | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/OpenedResidual.lean) | The Keccak and Xbigint residual checks, from the reader law | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PairedTerms.lean) | The terms of a port batch with two ported families agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PlacedCapacity.lean) | Crossing tables read from the placed sheets leave the ranks past capacity unused | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerHonest.lean) | The pointer products of a ported family read the honest values | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/PointerProducts.lean) | What the pointer products of a ported family read on honest pointers | hand-written |

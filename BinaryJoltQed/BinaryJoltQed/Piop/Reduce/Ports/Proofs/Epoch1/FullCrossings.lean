@@ -76,7 +76,6 @@ open BinaryJoltQed.Full.Epoch1 (RecordEntries binaryAux binarySegments keccakSeg
   retainedSegmentsOf retainedSegmentsOn straddleSegments)
 open BinaryJoltQed.Spec (pointerIndicators straddleWidths)
 open BinaryJoltQed.Spec.Epoch1 (CrossingCell crossingCells)
-open private memPieces memGrid memIndicators from BinaryJoltQed.Spec.Proofs.Cells.Epoch1
 
 /-- **The index of the first crossing rectangle in a full placement.** The Xgf128, Keccak and Zbc
 rectangles come first, so the index is their segment count. It is `none` where a Keccak shape
@@ -295,15 +294,7 @@ private theorem mem_crossingBlocks (geometry : Geometry) (x : CrossingCell) :
       (∃ g < geometry.ports.recordCapacity f,
         ∃ d ∈ (pointerIndicators (straddleWidths geometry.ports.logRamWords)).flatten,
         CrossingCell.base f g d = x) := by
-  have all (f : Piop.Straddle.Family) : f ∈ Piop.Straddle.Family.all := by cases f <;> decide
-  simp only [crossingBlocks, memPieces, all, true_and]
-  apply exists_congr
-  intro f
-  simp only [crossingCells, List.flatMap_append, List.flatten_append, List.mem_append,
-    memIndicators]
-  cases f <;> simp only [↓reduceIte, reduceCtorEq, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, List.flatten_nil, List.not_mem_nil, memGrid, List.mem_range, true_and,
-    false_and]
+  exact Spec.Epoch1.mem_crossingCells _ _ _ x
 
 /-- **No crossing cell of a rank from the capacity on is in the crossing blocks.** This holds for
 the cycle and base indicators of such a rank, and for the increment bits of a store rank. -/
