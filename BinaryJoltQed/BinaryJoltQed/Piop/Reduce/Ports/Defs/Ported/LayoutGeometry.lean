@@ -9,8 +9,10 @@ constructor `PortedGeometry.ofLayouts`, which a Keccak partition and an Xbigint 
 The members read their columns at the family's endpoint. The first member sends one field per
 group of the endpoint plan (`EndpointPlan.lean`): the linear part of the group's first key. A
 reader takes its key's field and adds the key's public constant (`readerValue`). A key in no
-group is a constant read, and reads its constant alone. A selector is a flag field or a public
-tile, and a digit whose direct read is a head entry reads that entry's field.
+group reads its constant alone. That is right for a candidate the plan skips as constant, under
+the law `AliasesShareLinearParts`. For a key that is not a candidate, it is only a fallback. A
+selector is a flag field or a public tile. A digit whose direct read is a head entry reads that
+entry's field.
 
 The committed indicator columns are an input, and need not be one-hot. Each field is a linear
 part on those columns. Each summand column is the value of the same read on them, its linear part
@@ -130,12 +132,19 @@ def PortedRecords.indicator {O : OracleBundle} {recordBits ports : ℕ}
 and data, the columns are one at the pointer's digit and zero elsewhere.
 
 How to read it. This is one-hot plus digit consistency. Each digit's columns are one-hot, and
-the hot value is the digit of the record's pointer. In Rust the family's `PortOneHot` member
-establishes it: it checks each base's mirror certificate against the committed digit columns,
-as the record check `RecordCheck::one_hot` states. This development does not yet state that
-check for a ported family, so the law is a premise of the honest specialization only.
+the hot value is the digit of the record's pointer. It covers the cycle pointer and every base.
+
+What Rust checks. The family's `PortOneHot` member checks the mirror certificate of each base
+against the committed digit columns. It walks the bases only, so it covers no digit of the cycle
+pointer. In a straddle family the straddle members certify the cycle pointer instead. For a
+non-straddle family this development has not located the check of the cycle pointer's digits.
+`RecordCheck::one_hot` is the same certificate for one pointer; only tests call it. This
+development does not yet state these checks for a ported family, so the law is a premise of the
+honest specialization only.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:276` (`PortFamily::one_hot`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:108` (the cycle
+certificate of a straddle family),
 `crates/binary-jolt-verifier/src/stages/link/record.rs:315` (`RecordCheck::one_hot`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
 def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}

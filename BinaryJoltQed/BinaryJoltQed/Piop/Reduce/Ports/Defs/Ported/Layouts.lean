@@ -113,6 +113,10 @@ def digitOf (widths : List ℕ) (value u : ℕ) : ℕ :=
 /-- **The equality weight of a digit value**: $\mathrm{eq}(r_u, v)$ over the `width`
 coordinates of `point` from `start` on.
 
+How to read it. At width zero the product is empty, so the weight is one. A digit index past the
+last digit has width zero (`digitWidth`), so callers that read a real digit must keep the index
+inside the layout.
+
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
 def digitWeight (point : ℕ → F128) (start width value : ℕ) : F128 :=
   ∏ i : Fin width, if value.testBit i then point (start + i) else 1 + point (start + i)

@@ -1657,6 +1657,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Defs/Ported/Link/Opening.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Link/Opening.lean) | The opening of a Keccak partition's early outputs | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkMembers.lean) | The link members of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/LinkWeights.lean) | The `LinkWeights` member of an Xbigint class | hand-written |
+| [`Piop/Reduce/Ports/Defs/Ported/ReadPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/ReadPlan.lean) | A family's read plan: the endpoint shape and the address plans from one source | hand-written |
 | [`Piop/Reduce/Ports/Defs/Ported/Scopes.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Ported/Scopes.lean) | The scopes of a ported family's columns and its round degrees | hand-written |
 | [`Piop/Reduce/Ports/Defs/Protocol.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/Protocol.lean) | The parameter protocol and the port claims | hand-written |
 | [`Piop/Reduce/Ports/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Reduce/Ports/Defs/ProtocolSpec.lean) | The parameter draws of the port reductions | hand-written |
@@ -1724,6 +1725,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean) | A layout geometry's readers give the link cycle digits | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Opening.lean) | The sent early outputs are the record columns | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/ReadPlan.lean) | A plan built from one read plan lists every read of `LinkAddr` | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Readers.lean) | The reader laws of a linked family over its layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/RegisteredDegrees.lean) | The early members' registered degrees do not depend on the draws | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/Residual.lean) | The port reduction checks a linked Keccak corner's increment residual | hand-written |

@@ -258,10 +258,6 @@ def candidateReads : List (EndpointKey × Option (PointerOf × ℕ)) :=
     (sentFlags plan.source words)
     layouts.cycleWidths.length
 
-theorem groups_eq : plan.groups layouts words routes =
-    groupCandidates plan.constantRead plan.aliasClass (plan.candidateReads layouts words routes) :=
-  rfl
-
 /-- **A head entry that is a direct read carries nothing.** Rust takes the direct read of a digit
 from its head entry with no carry in or out, and only when the digit starts above the lane bits.
 
