@@ -36,11 +36,11 @@ local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 
 /-- The four facts that the suffix after the joint outer report establishes.
 
-The slot input is in the slot language of the placed routing. That routing reads the
-placed crossing rows, as the grouped slot exchange does. The registered endpoint values pass
-coverage. Each equals its weighted claim on the virtual source it names. Class membership
-holds on every record in use. The advice tensor claims hold on the committed table. The last opening,
-with its pending auxiliary partials, holds. -/
+The slot input is in the slot language of the placed routing. That routing reads the placed crossing
+rows, as the grouped slot exchange does. The registered endpoint values pass coverage. Each equals
+its weighted claim on the virtual source it names. Class membership holds on every record in use.
+The advice tensor claims hold on the committed table. The last opening, with its pending auxiliary
+partials, holds. -/
 def Facts (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)

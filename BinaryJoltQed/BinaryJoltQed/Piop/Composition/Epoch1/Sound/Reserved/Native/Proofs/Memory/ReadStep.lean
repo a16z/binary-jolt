@@ -154,9 +154,9 @@ private theorem value_return (valid : BadCycle.Valid p d)
     exact ⟨values, vector, fixed⟩
 
 set_option maxHeartbeats 1600000 in
-/-- **The memory batches test a consequence of the read claims.** Let `goal` be any statement.
-The read and value batches test `goal` if the read claims and the bytecode input claims imply it. If `goal`
-fails, the verifier accepts with at most the round errors of the listed rounds.
+/-- **The memory batches test a consequence of the read claims.** Let `goal` be any statement. The
+read and value batches test `goal` if the read claims and the bytecode input claims imply it. If
+`goal` fails, the verifier accepts with at most the round errors of the listed rounds.
 
 The premises are as follows. `later` says the bytecode tail tests its input claims and the
 canonical claims (`Retained`). `valid` says the cycle pointers are valid. `good` says every

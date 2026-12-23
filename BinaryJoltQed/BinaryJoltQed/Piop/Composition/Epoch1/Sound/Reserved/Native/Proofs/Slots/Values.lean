@@ -164,9 +164,9 @@ theorem truth_after_report (d : (reader).bundle.Data) (split : (stage).Split)
 
 set_option maxHeartbeats 2400000 in
 /-- **The continuation after the sparse report tests the value reads of the sheets.** It tests an
-implication. Assume the original cells of the datum equal those of the sheets. Each family with nonzero rank
-then has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If the assertion
-fails, the verifier accepts with at most the round errors of the listed rounds. The value
+implication. Assume the original cells of the datum equal those of the sheets. Each family with
+nonzero rank then has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If the
+assertion fails, the verifier accepts with at most the round errors of the listed rounds. The value
 identity of each reserved family gives its value reads on the sheets. -/
 theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
     (w : s.Sheets) (d : (reader).bundle.Data) (split : (stage).Split)
@@ -208,8 +208,8 @@ theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
 
 end Report
 
-/-- **The reserved reader tests the value reads of every reserved family.** Take a family
-with nonzero rank. It has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If this
+/-- **The reserved reader tests the value reads of every reserved family.** Take a family with
+nonzero rank. It has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If this
 fails, the verifier accepts with probability at most `reservedRate on`. -/
 theorem values_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
