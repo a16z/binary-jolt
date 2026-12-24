@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn bytecode_batches_reject_each_input_public_pc_and_terminal_column() {
     let f = Fixture::new();
-    let proved = f.prove();
+    let mut proved = f.prove();
     let ProvedFixture {
         address,
         batch,
@@ -22,8 +22,8 @@ fn bytecode_batches_reject_each_input_public_pc_and_terminal_column() {
             ProgramMode::Committed,
             entry,
         );
-        let altered = f.altered_batch(&shifted, &f.statement, halt);
-        assert!(f.verify_address(&altered, &f.inputs, address).is_err());
+        let program = (&shifted, &f.statement, halt);
+        assert!(f.verify_address(program, &f.inputs, address).is_err());
     }
     for u in 0..15 {
         let mut changed = f.inputs.clone();
@@ -46,7 +46,7 @@ fn bytecode_batches_reject_each_input_public_pc_and_terminal_column() {
             &mut v.store,
         ];
         *cells.into_iter().nth(u).unwrap() += F128::one();
-        assert!(f.verify_address(&f.batch, &changed, address).is_err());
+        assert!(f.verify_address(f.honest(), &changed, address).is_err());
     }
     let (verifier, _) = f.after_address(address);
     for y in 0..256 {
@@ -83,6 +83,15 @@ fn bytecode_batches_reject_each_input_public_pc_and_terminal_column() {
             .verify_terminal(&changed, &proof.output_claims, &mut verifier.fork())
             .is_err());
     }
+    let address = &mut proved.address;
+    address.output_claims.bytecode_read_address.columns.clear();
+    let cleared = f.verify_address(f.honest(), &f.inputs, address);
+    assert!(matches!(
+        cleared,
+        Err(BinaryJoltVerifierError::Verifier(
+            VerifierError::MissingOpeningClaim { .. }
+        ))
+    ));
 }
 
 /// With the transcript unchanged, the opposite panic bit read only by the halt
@@ -100,7 +109,7 @@ fn halt_check_alone_rejects_the_opposite_panic_bit() {
         Some(flipped.device.panic)
     );
     let error = f
-        .verify_address(&altered, &f.inputs, &address)
+        .verify_address((&f.preprocessing, &flipped, final_pc), &f.inputs, &address)
         .err()
         .unwrap();
     assert!(

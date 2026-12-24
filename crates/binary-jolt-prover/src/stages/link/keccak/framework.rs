@@ -12,6 +12,7 @@ use crate::prover::ProvingBackend;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
 use binary_jolt_keccak::{ProveError, ProverBackend, ProvingClaim, Shape};
 use binary_jolt_kernels::memory::RamPortEvents;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::bridge::ports::{OffsetGather, PortGeometry};
 use binary_jolt_verifier::bitz::{exponent::proof::ProofWriter, front::FrontError};
@@ -667,11 +668,17 @@ impl<'a> KeccakChain<'a> {
         links: &[EarlyLink<'_>],
         (r_bit, r_3): (&[F128], &[F128]),
         resident: Option<&[(F128, usize)]>,
-        (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Output),
+        (transcript, vectors, wire, sends): (
+            &mut T,
+            &mut VectorProver,
+            &mut Output,
+            &mut impl Sends<F128>,
+        ),
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError> {
         self.prepare_host_with(links, (r_bit, r_3), resident, kernels, |shape, address| {
-            open_link_stream(shape, address, transcript, vectors, wire)
+            let sink = (&mut *wire, &mut *sends);
+            open_link_stream(shape, address, transcript, vectors, sink)
         })
     }
 

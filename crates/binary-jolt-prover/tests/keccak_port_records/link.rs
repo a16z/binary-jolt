@@ -24,7 +24,8 @@ use binary_jolt_verifier::grinding::{
     PhaseNonces, PhaseTable, PlannedPhase, VectorProver, VectorVerifier,
 };
 use binary_jolt_verifier::points::eq_index;
-use binary_jolt_verifier::stages::hosted::{verify_standalone, HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::engine::verify_clear;
+use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
 use binary_jolt_verifier::stages::link::keccak::Proof;
 use binary_jolt_verifier::stages::link::keccak::Routing;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
@@ -273,7 +274,7 @@ impl Early {
             .collect();
         let degrees: Vec<&[usize]> = members.iter().map(|member| member.degrees()).collect();
         let schedule = HostSchedule::standalone(&degrees)?.into_schedule();
-        let endpoints = verify_standalone(STAGE, &members, &schedule, &proof.rounds, transcript)?;
+        let endpoints = verify_clear(STAGE, &members, &schedule, &proof.rounds, transcript)?;
         let claims = self.shape.finish_link(
             &self.geometry,
             link.r_3,

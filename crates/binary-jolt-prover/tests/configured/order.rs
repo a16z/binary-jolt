@@ -122,7 +122,17 @@ fn faces(
     );
     let weights = relation.public_weights(coefficients).unwrap();
     let points = relation.public_points().clone();
-    let memory_bytecode_output = inputs.verify_native_stream(&checked, channel).unwrap();
+    let draws =
+        memory_bytecode::verify::draw_host_challenges(&checked, &inputs, &mut channel.transcript);
+    let draws = draws.unwrap();
+    let (memory_bytecode_output, ..) = memory_bytecode::verify::verify(
+        &checked,
+        inputs.view(),
+        &draws,
+        &Default::default(),
+        (channel, &mut ClearDomain),
+    )
+    .unwrap();
     (memory_image_output, memory_bytecode_output, points, weights)
 }
 

@@ -1,7 +1,7 @@
 //! Each batch checks its terminal before binding its output cells.
 use super::{
     advice, continuation, memory_bytecode, memory_image, memory_read, memory_value, AdvisedRam,
-    BytecodeHosts, LateInputs, Memory, TensorClaim, VerifiedRead,
+    LateInputs, Memory, TensorClaim, VerifiedRead,
 };
 use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
@@ -9,17 +9,14 @@ use crate::{
     commitment::BitsCommitmentScheme,
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    stages::{
-        hosted::{HostInput, HostedMember},
-        memory::bytecode::verify::Inputs as BytecodeInputs,
-        reduce::ports::prepare_ports_stream,
-    },
+    stages::link::keccak::framework::EarlyMembers,
+    stages::memory::bytecode::verify::{Sender, Shape},
+    stages::reduce::ports::prepare_ports_stream,
     statement::CheckedInputs,
     transcript::SessionTranscript,
     verifier::{reduce::in_batch, CycleSession, RouterSession},
 };
 use jolt_field::F128;
-use jolt_transcript::ClearDomain;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -125,6 +122,7 @@ pub(in crate::verifier) fn verify<
                 &mut channel.transcript,
                 &mut router.phases,
                 &mut channel.stream,
+                &mut *domain,
             )
         })
         .transpose()
@@ -132,7 +130,7 @@ pub(in crate::verifier) fn verify<
     let addresses = early
         .as_ref()
         .map_or_else(Vec::new, |e| e.addresses.clone());
-    if router.products.len() != cycles.products.len() {
+    if router.products.len() != cycles.products.len() || cycles.integer.len() > 1 {
         return Err(ProofDecodeError::ProofShape.into());
     }
     let mut products = Vec::with_capacity(router.products.len());
@@ -182,108 +180,54 @@ pub(in crate::verifier) fn verify<
             (r_bit, late, Some(&cycles.output)),
             channel,
             &mut router.phases,
-            |channel, ports| {
-                let mut hosts = Vec::new();
-                if let Some(early) = &early {
-                    hosts.extend(early.inputs());
-                }
-                hosts.extend(
-                    cycles
-                        .integer
-                        .iter()
-                        .map(|m| HostInput::derived(m.degrees(), m.input_claim())),
-                );
-                hosts.extend(
-                    products
-                        .iter()
-                        .map(|g| HostInput::derived(g.record.degrees(), g.record.input_claim())),
-                );
-                hosts.extend(
-                    cycles
-                        .bigint
-                        .iter()
-                        .map(|m| HostInput::derived(m.degrees(), m.input_claim())),
-                );
-                hosts.extend(ports.iter().copied());
-                let reduced = prepared.reduce_stream(checked, &challenges, &hosts, channel)?;
-                let stream = &mut channel.stream;
+            |channel, held| {
+                let keccak = early.as_ref().map_or_else(Vec::new, EarlyMembers::senders);
+                let (partitions, keccak_count) =
+                    (keccak.len(), keccak.iter().map(|p| p.1.len()).sum());
+                let senders = (keccak.into_iter())
+                    .map(|partition| Box::new(partition) as Box<dyn Sender<D> + '_>)
+                    .chain(cycles.integer.iter().map(|r| Box::new(r) as _))
+                    .chain(
+                        products
+                            .iter()
+                            .map(|product| Box::new(&product.record) as _),
+                    )
+                    .chain(cycles.bigint.iter().map(|r| Box::new(r) as _))
+                    .chain(held.iter().map(|family| Box::new(family) as _));
+                let shape = Shape {
+                    senders: senders.collect(),
+                    columns: None,
+                };
+                let (output, spans, endpoints) = memory_bytecode::verify::verify(
+                    checked,
+                    prepared.view(),
+                    &challenges,
+                    &shape,
+                    (channel, &mut *domain),
+                )?;
+                record!(fields("bytecode_folds", &output.bytecode_folds));
                 #[cfg(feature = "test-utils")]
                 {
-                    endpoint_start = Some(stream.position());
+                    endpoint_start = crate::test_utils::grind_audit::rounds_end();
                 }
-                let (keccak, keccak_values) = router
-                    .keccak
-                    .as_ref()
-                    .zip(early)
-                    .map(|(chain, early)| chain.read_records(early, stream))
-                    .transpose()?
-                    .unwrap_or_default();
-                let integer = cycles
-                    .integer
-                    .iter()
-                    .map(|m| -> Read<_> {
-                        Ok(m.member(stream.vector(m.certificate().read_count())?)?)
-                    })
-                    .collect::<Read<Vec<_>>>()?;
-                let binary = products
-                    .iter()
-                    .map(|g| g.record.read_in(stream, &mut ClearDomain))
-                    .collect::<Read<Vec<_>>>()?;
-                let bigint = cycles
-                    .bigint
-                    .iter()
-                    .map(|m| -> Read<_> { Ok(m.member(stream.vector(m.read_count())?)?) })
-                    .collect::<Read<Vec<_>>>()?;
-                Ok((reduced, keccak, keccak_values, integer, binary, bigint))
-            },
-            |t, (reduced, keccak, keccak_values, integer, binary, bigint), ports| {
-                let hosts = BytecodeHosts {
-                    keccak,
-                    integer: match integer.as_slice() {
-                        [] => None,
-                        [record] => Some(record),
-                        _ => return Err(ProofDecodeError::ProofShape.into()),
-                    },
-                    binary,
-                    bigint,
-                    ports,
-                };
-                let (output, endpoints) =
-                    BytecodeInputs::finish_stream(reduced, checked, &hosts.members(), t)?;
-                let ends = hosts.split(&endpoints)?;
-                let mut bigint_claims = Vec::new();
-                for ((record, member), endpoint) in
-                    cycles.bigint.iter().zip(&hosts.bigint).zip(ends.bigint)
-                {
-                    bigint_claims
-                        .extend(record.verifier_claims(&endpoint.point, member.output_claims())?);
+                let (mut ends, mut spans) = (endpoints.into_iter(), spans.into_iter());
+                let keccak: Vec<_> = ends.by_ref().take(keccak_count).collect();
+                let keccak_values: Vec<_> = spans.by_ref().take(partitions).collect();
+                let mut sent = ends.zip(spans);
+                let mut integer = Vec::new();
+                for (record, (end, span)) in cycles.integer.iter().zip(sent.by_ref()) {
+                    integer.extend(record.verifier_claims(&end.point, &span)?);
                 }
-                let binary = if families.binary().is_empty() {
-                    None
-                } else {
-                    let mut claims = Vec::new();
-                    for ((product, member), end) in
-                        products.iter().zip(&hosts.binary).zip(ends.binary)
-                    {
-                        claims.extend(product.finish(&end.point, member.output_claims())?);
-                    }
-                    Some(claims)
-                };
-                let mut integer_claims = Vec::new();
-                for ((record, member), endpoint) in
-                    cycles.integer.iter().zip(hosts.integer).zip(ends.integer)
-                {
-                    integer_claims
-                        .extend(record.verifier_claims(&endpoint.point, member.output_claims())?);
+                let mut binary = Vec::new();
+                for (product, (end, span)) in products.iter().zip(sent.by_ref()) {
+                    binary.extend(product.finish(&end.point, &span)?);
                 }
-                Ok((
-                    output,
-                    ends.keccak.to_vec(),
-                    keccak_values,
-                    integer_claims,
-                    binary,
-                    bigint_claims,
-                ))
+                let binary = (!families.binary().is_empty()).then_some(binary);
+                let mut bigint = Vec::new();
+                for (record, (end, span)) in cycles.bigint.iter().zip(sent) {
+                    bigint.extend(record.verifier_claims(&end.point, &span)?);
+                }
+                Ok((output, keccak, keccak_values, integer, binary, bigint))
             },
         )
         .map_err(bytecode_error)?;

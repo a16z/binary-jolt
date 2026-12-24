@@ -44,6 +44,7 @@ use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::link::record::RecordRelation;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use binary_jolt_verifier::stages::reduce::ports::{
@@ -440,6 +441,19 @@ impl ProveRounds<F128> for ResidentHostedMember {
 impl HostedProver for ResidentHostedMember {
     fn absorbs_input(&self) -> bool {
         false
+    }
+
+    fn bytecode_member(&self) -> Option<Member> {
+        let ResidentMemberSpec::Record(spec) = self.spec else {
+            return None;
+        };
+        Some(Member {
+            family: Family::BigintRecord {
+                class: spec.ordinal,
+            },
+            relation: None,
+            degrees: self.degrees().to_vec(),
+        })
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {

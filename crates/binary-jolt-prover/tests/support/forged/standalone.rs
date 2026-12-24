@@ -337,7 +337,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
             memory_value: &value,
             bigint_lanes: None,
         },
-        |_, _, _| Ok(()),
+        |_, _, _, _| Ok(()),
     )
     .unwrap();
 }

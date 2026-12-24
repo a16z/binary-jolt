@@ -1,4 +1,5 @@
 use super::*;
+use crate::device::schedule::bytecode::projection::Piece;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
 #[test]
@@ -209,18 +210,16 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
         .expect("rec round out");
     let link_scratch = ClassLinkScratchLayout::declare(&mut shape, 1, 3, 11).expect("link scr");
 
-    let mul_rec_group = Group {
-        family: Family::BigintRecord { class: 0 },
-        degrees: vec![mul_red.degrees().to_vec()],
-        sender: 0,
-        fields: BigintRecordReduction::planned_read_count(mul_class),
+    let group = |class, reduction: &BigintRecordReduction, placement| {
+        let fields = BigintRecordReduction::planned_read_count(placement);
+        Group::sending(
+            Family::BigintRecord { class },
+            vec![reduction.degrees().to_vec()],
+            fields,
+        )
     };
-    let inv_rec_group = Group {
-        family: Family::BigintRecord { class: 1 },
-        degrees: vec![inv_red.degrees().to_vec()],
-        sender: 0,
-        fields: BigintRecordReduction::planned_read_count(inv_class),
-    };
+    let mul_rec_group = group(0, &mul_red, mul_class);
+    let inv_rec_group = group(1, &inv_red, inv_class);
     let mul_rec_plan =
         BigintRecordProjectionPlan::declare(&mut shape, &mul_rec_group, 0, mul_class)
             .expect("mul rec plan");
@@ -594,19 +593,16 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
         mul_check.expected_final_claim(&[ch0]).expect("final"),
         eval_at_ch0
     );
-    // Verify `with_checks` visits the real BigintRecordCheck.
-    let mut visited = 0usize;
-    prepared_mul_rec
-        .with_checks(&[&dev_outs], &mut |checks| {
-            visited = checks.len();
-            assert_eq!(
-                checks[0].expected_final_claim(&[ch0]).expect("v"),
-                eval_at_ch0
-            );
-            Ok(())
-        })
-        .expect("with checks");
-    assert_eq!(visited, 1);
+    // The projection hands the verifier the real BigintRecordReduction.
+    let piece = prepared_mul_rec.piece();
+    let reduction = if let Ok(Piece::Bigint(r)) = piece {
+        Some(r)
+    } else {
+        None
+    };
+    let reduction = reduction.expect("a bigint record piece");
+    let check = reduction.member(dev_outs.clone()).expect("piece check");
+    assert_eq!(check.expected_final_claim(&[ch0]).expect("v"), eval_at_ch0);
 
     // Singleton class (rounds = 0): zero rounds, terminal indicators match verifier BigintRecordCheck.
     let prepared_inv_rec = inv_rec_plan

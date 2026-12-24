@@ -2,8 +2,8 @@
 //! `memory.value` and `memory.bytecode`.
 //!
 mod bytecode;
-mod composite;
-pub(super) use composite::run_batch;
+pub(crate) mod composite;
+pub(super) use composite::{run_batch, send_all};
 
 mod image;
 mod read;
@@ -111,7 +111,6 @@ impl MemoryLayouts {
             committed: None,
             upstream,
             before_host,
-            ports: checked,
             port_replay: kernels.session().port_replay(),
             port_interpolation: None,
             port_fault: None,
@@ -732,6 +731,7 @@ impl CudaSession<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
+            &mut ClearSends,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut ClearSends,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {

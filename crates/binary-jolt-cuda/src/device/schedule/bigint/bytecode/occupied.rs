@@ -2,6 +2,7 @@ use super::*;
 use crate::device::schedule::hosted_records::RecordImage;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::stages::hosted::device::DeviceMemberTerminal;
+use binary_jolt_verifier::stages::hosted::HostedMember;
 
 #[expect(
     clippy::unwrap_used,
@@ -69,7 +70,6 @@ impl BigintBytecodePlans {
                     };
                     plan.check_bound_proof(proof).unwrap();
                     assert_eq!(plan.group().fields, sender.len());
-                    assert_eq!(plan.expected_relations().len(), members.len());
                     let has_symbolic = members.iter().all(|m| {
                         matches!(
                             m.device_spec(),

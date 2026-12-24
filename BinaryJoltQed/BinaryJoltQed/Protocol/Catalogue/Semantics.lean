@@ -487,7 +487,7 @@ public bytecode sheet `packedSheet` of the public rows on $b$ variables, whose e
 bc}$ is the evaluation Rust computes in `packed_bytecode_columns`
 (`public/bytecode.rs::packed_bytecode_columns`, the sum $\sum_k\mathrm{eq}(a_{\rm bc},k)$ over the
 rows with bit $i$ set in `packed_columns`, `public/bytecode.rs::packed_columns`, called at
-`stages/memory/bytecode/verify.rs::Inputs::reduce_stream`); `none` for $i\ge256$.
+`stages/memory/bytecode/verify.rs::verify`); `none` for $i\ge256$.
 `imageColumn` is committed-program mode only and maps to `none`. -/
 def StaticPolynomial.table : StaticPolynomial → Option (BooleanTable F)
   | .bytecodeColumn i =>

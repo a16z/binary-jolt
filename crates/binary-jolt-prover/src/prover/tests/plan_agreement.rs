@@ -478,6 +478,32 @@ fn value_reuses_the_register_store_and_inc() {
     assert!(registers.iter().all(Option::is_some) && registers[0] != registers[1]);
 }
 
+// keep: (e) a lone Sponge partition sends its address under the partition's
+// ordinal 1, and the verifier reads it through the caller's domain: only the
+// unpadding verifier accepts
+#[test]
+fn sponge_address_goes_through_the_callers_domain() {
+    let stage = "bytecode.keccak_address";
+    let keccak_f = 0xc200_000b;
+    let words = [
+        asm::addi(10, 0, 1),
+        asm::slli(10, 10, 31),
+        asm::addi(10, 10, 1024),
+        keccak_f,
+        asm::jolt_success(),
+    ];
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
+    let prepared = fixture::prepare_elf(&elf, configuration, ProgramMode::Public, &[]);
+    let tape: Vec<_> = events(Action::Send, stage, Message::Input, 0..1, 1..2, 1).collect();
+    assert_eq!(
+        agree(&prepared, &["bytecode.keccak_address"], &tape)
+            .1
+            .len(),
+        1
+    );
+}
+
 // keep: (c) under an offset sink, the advice evaluation, each round and the
 // columns go out under their identities, and only the unpadding verifier accepts
 #[test]
@@ -562,4 +588,27 @@ fn snapshots_send_what_the_chunk_verifier_reads() {
             check_reads(&expected, &offsets, &unpad);
         }
     }
+}
+
+// keep: (c) under an offset sink, a public program's bytecode batch hosting
+// one binary record emits exactly the events written from its public shape
+// (derived native and record inputs, three rounds, the address, the columns
+// the verifier derives, then the record's three outputs), the verifier
+// receives its sends at the same cursors, only the unpadding verifier accepts,
+// and two programs of one shape do the same work
+#[test]
+fn bytecode_sends_what_its_public_shape_reads() {
+    let stage = "memory.bytecode";
+    let tape = [
+        events(Action::Skip, stage, Message::Input, 0..2, 0..1, 1),
+        events(Action::Send, stage, Message::Round, 0..1, 0..3, 2),
+        events(Action::Send, stage, Message::Output, 0..1, 0..1, 1),
+        events(Action::Skip, stage, Message::Output, 1..2, 0..1, 256),
+        events(Action::Send, stage, Message::Output, 257..258, 0..1, 3),
+    ];
+    let tape: Vec<_> = tape.into_iter().flatten().collect();
+    let work = |funct3| agree(&zbc_singleton(funct3), &["memory.bytecode"], &tape);
+    let two = work(2);
+    assert!(!two.1.is_empty(), "{stage}");
+    assert_eq!(work(3), two, "{stage}");
 }
