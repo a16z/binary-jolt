@@ -74,8 +74,8 @@ ranks name different steps; completeness of the front does not need it.
 Why it is a hypothesis: the tracer computes the result on a fresh run. On replay it takes the
 result from the tape, so an honest tape is what makes the recorded result the call's result.
 `crates/binary-jolt-tracer/src/source_trace/bigint.rs:277,281` (`modular_result`),
-`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:652` (`execute_port_mini`),
-`crates/binary-jolt-prover/src/prover/bigint.rs:476` (`place_calls`) -/
+`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs::execute_port_mini`,
+`crates/binary-jolt-prover/src/prover/bigint.rs::BigintRecords::place_calls` -/
 def TracedBigintOutputsHonest {I : InstructionSet} (typing : RecordTyping I) (prog : I.Program)
     {n : ℕ} (states : Fin (n + 1) → SailState) (counts : CatalogueClass → ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record) : Prop :=
@@ -121,7 +121,7 @@ Why each premise is there:
 * `hencoded` says each live M record is Rust's honest M record of some source words.
 * `htraced` says the tracer's Xbigint outputs of the run are honest.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
-`crates/binary-jolt-prover/src/prover/bigint.rs:476` (`place_calls`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::BigintRecords::place_calls` -/
 theorem planFront_complete_of_traced {I : InstructionSet} (typing : RecordTyping I)
     (prog : I.Program) {n : ℕ} (states : Fin (n + 1) → SailState)
     (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ)

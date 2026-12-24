@@ -49,7 +49,7 @@ open BinaryJoltQed.Piop.Composition.Epoch1
 
 /-- **The committed oracles of today's verifier after the sheet message**: the sheets of the
 shape, behind an empty input bundle.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 abbrev SheetBundle (s : Spec.Epoch1.Shape) : OracleBundle :=
   .sum .empty (OracleBundle.of s.Sheets (SheetExtraction.sheetInterface s))
 
@@ -57,7 +57,7 @@ abbrev SheetBundle (s : Spec.Epoch1.Shape) : OracleBundle :=
 is the whole of today's verifier after the sheet message. The record pointers `π` and the
 crossing route `ρ` are those of `PublicVerifier.remaining`; the public verifier uses zero for
 both.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def plainHost (core : Spec.Epoch1.Shape) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance core) (SheetBundle core) Unit where
@@ -107,7 +107,7 @@ private theorem run_of_pass {I : Type} {B : OracleBundle} {X : Step I B Unit} (h
 /-- **On a plain shape the full verifier is today's verifier.** For every derived fact, every
 extension and every choice of record pointers and crossing route, the full verifier after the
 sheet message is `PublicVerifier.remaining`. The two have the same wire by `fullWire_of_plain`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_of_plain :
     HEq (fullRemaining facts s (plainHost core cursor π ρ) ext)
       (PublicVerifier.remaining (s := core) cursor π ρ) :=

@@ -95,7 +95,7 @@ variable {I : Type}
 The claim `S` does not depend on the value passed between stages. If `S` holds there is nothing
 to bound. If `S` fails, the script's own output test `S` never holds, so the script needs no
 error of its own.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.ofScript_spanCarriesClaim {Y : Type} (p : OracleProtocolSpec)
     [Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
@@ -120,7 +120,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 
 /-- **The step before the join, against a rest at any span map.** The premises and conditions
 are those of `Schedule.JoinSlots.preStep_checkedAt`. The step's own draws take one row each.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`) -/
 theorem Schedule.JoinSlots.preStep_spanCheckedAt
     (sent : d.link.Pre → PortedClaims
@@ -154,7 +154,7 @@ variable {B : OracleBundle} {I σ : Type} {d : Schedule.CycleJoinStage I B σ} (
 
 /-- **The join, against a rest at any span map.** The premises and conditions are those of
 `Schedule.JoinSlots.joinStep_checkedAt`. The join's draws take one row each.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem Schedule.JoinSlots.joinStep_spanCheckedAt (linkError : ℝ≥0∞)
     (agree : d.stage.batch.TerminalAgrees)
     (contract : d.stage.native.OutputContract)
@@ -171,7 +171,7 @@ theorem Schedule.JoinSlots.joinStep_spanCheckedAt (linkError : ℝ≥0∞)
 
 /-- **The step after the join, against a rest at any span map.** The premises and conditions are
 those of `Schedule.JoinSlots.afterStep_checkedAt`. The step's draws take one row each.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 theorem Schedule.JoinSlots.afterStep_spanCheckedAt {C : Type} (sent : d.link.Pre → C)
     (reported : d.host.Joined → C)
@@ -201,7 +201,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 /-- **The step of a cycle join stage, against a rest at any span map.** The premises and
 conditions are those of `Schedule.CycleJoinStage.toStep_checkedAt`. The router steps' draws take
 one row each.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 theorem Schedule.CycleJoinStage.toStep_spanCheckedAt
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
@@ -239,7 +239,7 @@ theorem Schedule.CycleJoinStage.toStep_spanCheckedAt
 /-- **The span maps of the step at `router.slots`**, one per kind of shape. Without a closing
 gather the step is the slot batch, whose draws take one row each. With one it is the 17 rounds
 on the carried lane pair and mix, whose draws take one row each.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 def Schedule.CycleJoinStage.slotSegs (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
     Option (Schedule.SlotHandoff.SlotRounds d) → List (Σ p : OracleProtocolSpec, SpanMap p)
   | none => [⟨d.preSpec, unitSpan oracleRoles d.preSpec⟩]
@@ -251,7 +251,7 @@ is one script that keeps the committed data, priced exactly by the rows of `rout
 slot batch without a closing gather (`routerSlotsRows_exactlyPricedBy`), its 17 rounds after one
 (`routerSlotsRows_exactlyPricedBy_rounds`). So its certificate lifts to any span map, at the span
 maps `Schedule.CycleJoinStage.slotSegs`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
 (`reduce_prefix_in`) -/
 theorem Schedule.JoinSlots.slotStep_spanCheckedAt (full : FullShape)
@@ -289,7 +289,7 @@ conditions are those of `Schedule.HostBatches.withJoinSteps_checkedAt`, for both
 (`Schedule.JoinSlots.SlotsSound`). Each stage's own draws take one row each: the step at
 `router.slots` at the span maps `Schedule.CycleJoinStage.slotSegs`, the join at `router.cycles`
 and the step after it at `memory.read`, priced by the memory stream's rows.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Schedule.HostBatches.withJoinSteps_spanCheckedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)
@@ -355,7 +355,7 @@ variable {R J : Type} {B : OracleBundle} {σ : Type}
 /-- **A stage piece of the body that runs is certified as its stage.** The piece is the stage
 under its condition (`guardedStep`) at the rows chosen for the stage. When the condition holds
 there, the piece is the stage itself.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem BodyPiece.stage_spanCheckedAt_of_runs (facts : DerivedFacts) (s : Shape)
     (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
     (hostRows : Stage → List Ledger.Full.Event)
@@ -374,7 +374,7 @@ theorem BodyPiece.stage_spanCheckedAt_of_runs (facts : DerivedFacts) (s : Shape)
 host with the three router steps: the step after the join runs them
 (`HostBatches.stageStep_withJoinSteps_streamRest`). At the moved stage rows
 (`FullShape.streamAtRead`) they have no rows, so with no segments they carry every condition.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 theorem HostBatches.withJoinSteps_streamRestPiece_spanCheckedAt (facts : DerivedFacts)
     (s : Shape) (full : FullShape) (hb : HostBatches (R × J) B σ)
@@ -420,7 +420,7 @@ Why each premise is there:
 * `slotSegs`, `cycleSegs`, `readSegs`: the span maps chosen for the three pieces are the
   stages' own (`Schedule.CycleJoinStage.slotSegs` at `router.slots`).
 * The rest: those of `Schedule.HostBatches.withJoinSteps_spanCheckedAt`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Schedule.HostBatches.withJoinSteps_routerPieces_spanCheckedAt (full : FullShape)
     (calls : Addon → ExchangePosition → AddonCall R J (committedBundle s) σ)
     (facts : DerivedFacts) (hb : HostBatches (R × J) (committedBundle s) σ)

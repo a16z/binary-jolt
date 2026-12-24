@@ -59,7 +59,7 @@ three facts hold.
 
 Why per member: each member has its own reference semantics. Sail runs the base set and Zbc.
 Lean clauses run Xgf128, Xkeccak and Xbigint. Their replays come from different identities.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 def FamilyStepsFollowed (member : PresentMember s.configuration) (frame : Frame)
     (code : (fullSet s.configuration).Program) (run : RunView s) : Prop :=
   ∀ (m : Fin run.length) (pc : BitVec 64) (i : member.1.set.Instr),
@@ -74,7 +74,7 @@ def FamilyStepsFollowed (member : PresentMember s.configuration) (frame : Frame)
 
 Read the fields as the conditions of `RunsAlong` and `Full.AdmissibleRun`, without `steps`,
 `keeps` and the window part of `fetches`. Those come per family, from `FamilyStepsFollowed`.
-`crates/binary-jolt-trace/src/adapt.rs:72` (`Execution`) -/
+`crates/binary-jolt-trace/src/adapt.rs::Execution` -/
 structure RunFrameFollowed (typing : RecordTyping (fullSet s.configuration)) (panic : Bool)
     {t : ℕ} (header : Spec.Epoch1.Header s.configuration t) (frame : Frame)
     (memory : ℕ → BitVec 64) (code : (fullSet s.configuration).Program) (run : RunView s) :
@@ -131,7 +131,7 @@ theorem RunFrameFollowed.runFollows
 /-- **An accepting run gives the frame of each committed source's run.** Take a source that
 `table` encodes under `key`. If the run accepts, the decoded run has the frame of a run of the
 source from its image and the advice.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def FrameReplayedOnAccept (typing : RecordTyping (fullSet s.configuration)) (panic : Bool)
     {t : ℕ} (header : Spec.Epoch1.Header s.configuration t) (frame : Frame)
     (bytes : AdviceBytes s.adviceRegion) (run : RunView s) (key : ValidMetadata s.configuration)
@@ -146,7 +146,7 @@ that `table` encodes under `key`. If the run accepts, the decoded run executes t
 `member` correctly: `FamilyStepsFollowed`.
 
 This is the premise of one instruction family. Its proof needs that family's identities.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def FamilyReplayedOnAccept (member : PresentMember s.configuration) (frame : Frame)
     (run : RunView s) (key : ValidMetadata s.configuration)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop) : Prop :=

@@ -81,7 +81,7 @@ theorem length_ledgerNodes_imageEvents (full : FullShape) (committed : full.base
 /-- **The image rows price the image step.** A committed program has image rows and runs the
 image batch; a public program has neither. The rows price the batch exactly when the ledger's
 image exponent is the batch's: $2^w$ words in $2^m$ rows of four, $w = 2 + m$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_image::verify::verify_stream`) -/
 theorem imageEvents_exactlyPricedBy (full : FullShape) (s : MemoryStream.StreamConfig)
     (hasImage : Bool) (gate : hasImage = full.base.committed)
@@ -101,7 +101,7 @@ theorem imageEvents_exactlyPricedBy (full : FullShape) (s : MemoryStream.StreamC
 
 /-- **The advice batch takes $w + 1$ nodes** for $2^w$ advice words: one per round and the
 column point. The evaluation and the column values take none.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem adviceSpec_pricedByNodeCount (s : MemoryStream.StreamConfig) :
     PricedByNodeCount (s.checked.toConfig.region.logWords + 1)
       (MemoryStream.adviceSpec s true) := by
@@ -143,7 +143,7 @@ theorem length_ledgerNodes_adviceReduction (advice : Ledger.Full.AdviceShape) :
 /-- **The advice rows price the advice step.** The advice batch runs exactly when the ledger
 lists advice, and the rows price it exactly when the ledger's advice word exponent is the
 batch's.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `advice::reduction::verify_stream`) -/
 theorem adviceEvents_exactlyPricedBy (full : FullShape) (s : MemoryStream.StreamConfig)
     (hasAdvice : Bool) (gate : hasAdvice = full.advice.isSome)
@@ -214,7 +214,7 @@ theorem length_ledgerNodes_valueEvents (full : FullShape) :
 
 /-- **The value rows price `memory.value`**, with or without pair writes, when the ledger's
 trace exponent is the batch's.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_value::verify::verify_stream`) -/
 theorem valueEvents_exactlyPricedBy (full : FullShape) (s : MemoryStream.StreamConfig)
     (pair : Bool) (time : s.value.logT = full.base.logT) :

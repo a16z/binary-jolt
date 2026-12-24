@@ -107,7 +107,7 @@ variable {H : Host} {ext : ExtensionSlots H.toHostObjects} {s : Shape} {x : H.In
 access `acc`, the add-on's transcript in `v` is where the slice starts its exchange at `p`, the
 earlier results in `v` are the slice's, and the host's draws in `v` are the view of the slice's
 host step before `p`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def AddonSlice.ReadsAt (y : AddonSlice H ext s x w)
     (acc : SlotAccess H.toHostObjects ext.contents s σ) : ExchangePosition → σ → Prop
   | .beforeOuter, v => acc.transcript v = y.input .beforeOuter ∧
@@ -154,7 +154,7 @@ the data `d`, the value `v` before the call of the add-on `k` at `p`: some hones
 witness `w` has the honest route and the statement `i` and the commitment `d`, and some assembled
 run of the add-ons `exts` in the order `order` on it has a slice of `k` that gives the call its
 inputs (`AddonSlice.ReadsAt`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def ReadsCall (H : Host) (s : Shape) {ι : Type} (exts : ι → ExtensionSlots H.toHostObjects)
     (order : ExchangePosition → List ι) (k : ι)
     (acc : SlotAccess H.toHostObjects (exts k).contents s σ) (p : ExchangePosition)

@@ -88,7 +88,7 @@ theorem tailPriced {s : Shape} (runs : frontRuns s = true) :
 /-- **The front's rows price the gated front.** Where the shape has an Xbigint front, the
 ledger's prime rows price the prime phase and its integer-argument rows the integer argument, at
 the dimensions of `agrees`, and the tail's rows the tail. Elsewhere both are empty.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem frontEvents_exactlyPricedBy (s : Shape) :
     ExactlyPricedBy (C.frontEvents s) (gateSpec (frontRuns s) (C.frontSpec s)) := by
   cases runs : frontRuns s
@@ -102,7 +102,7 @@ theorem frontEvents_exactlyPricedBy (s : Shape) :
 /-- **Where Xbigint is on, the slots' front rows are the ledger's front rows**
 (`FullShape.frontEvents`): the prime phase, the integer argument, the auxiliary commitment and
 the forest of the ledger's front where the shape has one, and no row elsewhere.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126` (`read_body`, the Xbigint
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the Xbigint
 front) -/
 theorem frontEvents_ledger {s : Shape} (on : s.configuration.xbigint = true) :
     C.frontEvents s = (C.ledger s).frontEvents := by
@@ -155,7 +155,7 @@ theorem slots_spec_of_on {s : Shape} (on : Addon.xbigint.enabled s.configuration
 gated registration (`bigintRegistration_exactlyPricedBy`); after `router.cycles` the record rows
 price the gated record phase (`bigintRecords_exactlyPricedBy`). Where an exchange does not run,
 the family has no records and the shape has no front, so the gated rows are empty.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem pricesOn {s : Shape} (on : Addon.xbigint.enabled s.configuration = true) :
     AddonPricesMatch H .xbigint (C.slots replay).contents s := by
   intro p

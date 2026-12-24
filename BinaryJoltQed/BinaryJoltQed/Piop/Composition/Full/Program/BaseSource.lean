@@ -47,7 +47,7 @@ Xkeccak or Xbigint.
 Why a premise: the base replay lists the program's base part. It needs each valid row to have a
 listed base instruction. An extension row has none. This premise is for the base family's
 replay lemma only. `FullRelation` and `Instance` do not carry it.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 def BaseInstructionsOnly (code : (fullSet cfg).Program) : Prop :=
   ∀ pc i, code pc = some i → i.1.1 = .base
 
@@ -88,7 +88,7 @@ is also the lowered rows of `baseProgram code`, a base program.
 
 Read it as: the lowering, the code bytes and the codec facts of a base instruction are the same
 in the union and in RV64IM. The premise supplies, for each valid row, a base instruction.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:231` (`Bytecode::source_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 theorem ReadRowsLower.toBaseProgram {lowestAddress : UInt64} {a b : ℕ} {pub : PublicRows a b}
     {image : ℕ → Option (BitVec 8)} {code : (fullSet cfg).Program}
     (rows : ReadRowsLower (fullSet cfg) cfg lowestAddress pub image code)

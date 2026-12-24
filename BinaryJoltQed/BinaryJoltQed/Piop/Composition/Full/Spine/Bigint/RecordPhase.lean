@@ -96,7 +96,7 @@ as gather weights, and each gather weight on its class at offset zero.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:485` (pushed count),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:507` (weight class and offset),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (the phase),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim` -/
 def recordsExchange {T : Type} (D : ℕ) (shapeOk : Bool)
     (after : (Fin D → F128) → (Fin 1 → F128) → T) :
     StageExchange O R (((Fin D → F128) × (Fin 1 → F128)) × T) (bigintRecordsProtocolSpec D) where
@@ -123,7 +123,7 @@ How to read it: `inc` is the cycle stage's increment value. `trueInc` is the tru
 divided by $\gamma$. `held` is any claim fixed before the draw, such as the record phase's end
 claim.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155` (`ReadPlan::column_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` -/
 theorem incrementRead_checked {M : OracleBundle} {A : Type} {tail : OracleProtocolSpec}
     [Choreo.HasUniformChallenges tail]
     {k : (Fin 1 → F128) → Choreo .oracle (.base O) M Unit Unit A tail} {data : O.Data}
@@ -192,7 +192,7 @@ theorem records_checked (classes : Fin n → RecordReduction O)
 /-- **The record phase charges at least loss one.** Each class draws its coverage coefficient as
 a linear group of loss one in its own relation, so the phase loss is at least one; with no class,
 the phase enters no relation and the ledger charges loss one by convention.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem one_le_recordPhaseLoss (records : Ledger.Full.BigintRecords) :
     1 ≤ phaseLoss records.recordGroups := by
   rcases h : records.classes with _ | ⟨c, cs⟩
@@ -277,7 +277,7 @@ Why each premise:
   record phase; every placed class draws at least its coverage coefficient, so the phase vector
   is then not empty.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (the phase) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` (the phase) -/
 theorem records_checkedAt_rows (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))
     (bitPoint : Fin wordBits → F128) (cycles : ∀ j, Fin (classes j).logT → F128)
@@ -363,7 +363,7 @@ Why each premise:
 * `hClass`: each class's certificate groups in the ledger draw its point and its mirror
   coefficients, `logRecords + mirrorCount`. For the shape's ledger it follows from the classes'
   record exponents and pointer widths (`coordinates_shapeRecordGroups`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem coordinates_recordGroups_eq (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (hn : records.classes.length = n)
     (hPushed : records.pushed = 2 * n)
@@ -392,7 +392,7 @@ theorem mirrorCount_eq_affineMirrorDraws (R : RecordReduction O) :
 
 /-- **Each class of the shape's ledger draws its record point and the shared pointer's mirror
 coefficients.**
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:240` (`append_record_geometry`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::append_record_geometry` -/
 theorem shapeClass_certificate (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.BigintRecordParts) {c : Ledger.Full.BigintClass}
     (mem : c ∈ (s.bigintRecords parts).classes) :
@@ -414,7 +414,7 @@ Why each premise:
 * `hWidths`: each class's pointer has the digit widths of the shared Xbigint pointer at the
   shape's trace exponent. Rust reads them from the class's pointer, which the placement builds
   from that geometry (`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:212` (`record_phase`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::record_phase` -/
 theorem coordinates_shapeRecordGroups (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.BigintRecordParts) (classes : Fin n → RecordReduction O)
     (hn : (s.bigintRecords parts).classes.length = n)

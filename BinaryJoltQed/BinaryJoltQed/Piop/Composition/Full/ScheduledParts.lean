@@ -57,7 +57,7 @@ is the parts' ledger.
 
 Read each field as an equation between two fields. A concrete host meets each by `rfl`. The
 default routes live in types that are equal only by `route`, so that field is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostMatches (H : Host) : Prop where
   /-- The committed oracles are the input oracle and the witness message. -/
   bundle : H.Bundle = committedBundle
@@ -139,7 +139,7 @@ at the parts' span map.
 
 Read the premises as the laws of the parts: `hostFree` and `extFree` say that no stage reads the
 route.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def scheduledHost : Host :=
   (H.scheduled P.Carried (fun s => s.derivedFacts) (P.transportBatches h.bundle h.route)
     (P.transportExtensions h.bundle h.route)
@@ -196,7 +196,7 @@ variable (decode : (s : Shape) → PublicStatement s → List StageMoves → H.T
 /-- **The scheduled host at the parts, with the honest view read from its run.** It is
 `Host.scheduledWithRunView` at the same arguments as `scheduledHost`. Only its honest view
 differs, so its wire, verifier and errors are those of `scheduledHost`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def scheduledHostWithRunView : Host :=
   (H.scheduledWithRunView P.Carried (fun s => s.derivedFacts)
     (P.transportBatches h.bundle h.route) (P.transportExtensions h.bundle h.route)

@@ -221,7 +221,7 @@ private theorem adviceWord_support (advice : AdviceShape) (bytes : AdviceBytes (
 advice table with `adviceBytesOf`. Then the table encodes, in the sense of the advice reduction,
 the RAM words `adviceWord` of those bytes. So the advice reduction on the message and the
 extracted witness speak about the same advice. The bits past the advice length are free in both.
-`crates/binary-jolt-verifier/src/advice/mod.rs:36` (`PACKED_LE64`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::PACKED_LE64` -/
 theorem adviceConfig_encodes (advice : AdviceShape) (logKRam : ℕ) (table : AdviceBits advice) :
     (adviceConfig advice logKRam).Encodes table
       (adviceWord advice (adviceBytesOf (some advice) table)) where
@@ -269,7 +269,7 @@ decoded step count and the advice bytes of the message's advice table.
 
 The extractor computes a witness on every transcript, also on a rejected one. Only the
 identities make it a witness of the relation.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 theorem extract_witness (Relation : Stmt × In.Data → Spec.Full.Epoch1.Witness s → Prop)
     (steps : Stmt × In.Data → TraceSheets s → ℕ)
     (replay : ∀ x message, Identities x message → Relation x (extractWith steps x message)) :

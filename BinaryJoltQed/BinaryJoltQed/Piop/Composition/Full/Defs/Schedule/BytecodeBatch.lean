@@ -60,8 +60,8 @@ open BinaryJoltQed.Piop.Reduce.Ports (HostedClaim claimShapes claimMembers)
 Xkeccak, M, Xgf128, Zbc, Xbigint. Zicclsm adds members only through the port families.
 
 Xgf128 comes before Zbc because Rust lists the GF product before the CL product.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def bytecodeAddons : List Addon :=
   [.xkeccak, .m, .xgf128, .zbc, .xbigint]
 
@@ -86,7 +86,7 @@ variable {O : OracleBundle}
 /-- **The hosted claims of `memory.bytecode`, in Rust's order.** Each add-on of
 `bytecodeAddons` gives its claims `memberOf a`, one add-on after another. The port claims
 `ports` come last.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:190` (the port members) -/
 def scheduledClaims (memberOf : Addon → List (HostedClaim O)) (ports : List (HostedClaim O)) :
     List (HostedClaim O) :=
@@ -166,7 +166,7 @@ Why each field is there.
 
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:225` (the members in field order),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237` (`finish_stream`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
 structure ScheduledBytecodeOutput (cfg : Bytecode.Configuration)
     (batch : host.BytecodeBatch digits writes)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)

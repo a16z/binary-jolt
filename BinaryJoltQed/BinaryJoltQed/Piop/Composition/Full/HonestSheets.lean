@@ -46,7 +46,7 @@ Sail run of `i` with the ladder header of `i`. Then the parts' honest sheets on 
 the trace exponent of the shape and encode the run as `HonestTable` asks.
 
 This is a property of the field `sheets`. The prover package that builds the sheets proves it.
-`crates/binary-jolt-prover/src/plane.rs:963` (`BinaryJoltWitness::prepare_with_ram`) -/
+`crates/binary-jolt-prover/src/plane.rs::BinaryJoltWitness::prepare_with_ram` -/
 def SheetsAreTodays (admitted : (shapeOf core placement plan).Admitted) : Prop :=
   ∀ (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)
     (data : (programBundle (shapeOf core placement plan)).Data) (n : ℕ),
@@ -64,7 +64,7 @@ public statement of `i`. Suppose `n` has the ladder header of `i`, and the parts
 today's (`todays`). Then the parts' sheets on that input are an `HonestProverInput` of `i`.
 
 Why the header premise: the full honest input fixes the header of the shape, not the ladder's.
-`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`) -/
+`crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem honestProverInput_of_honestRun (baseCfg : BaseConfiguration core.configuration)
     (admitted : (shapeOf core placement plan).Admitted) (todays : P.SheetsAreTodays admitted)
     (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)

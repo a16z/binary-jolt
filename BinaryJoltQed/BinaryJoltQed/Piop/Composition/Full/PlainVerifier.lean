@@ -51,7 +51,7 @@ open BinaryJoltQed.Piop.Composition.Epoch1
 /-- **Today's sheet queries, answered from the committed oracles.** The committed data is the
 input oracle and the witness message. The message is the sheets and the advice table. A sheet
 query goes to the sheets. The input oracle and the advice table are dropped.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def sheetMap (s : Shape) : OracleMap (committedBundle s) (SheetBundle s.core) :=
   (OracleMap.toEmpty (programBundle s)).par
     (OracleMap.fst (OracleBundle.of s.core.Sheets (SheetExtraction.sheetInterface s.core))
@@ -71,7 +71,7 @@ def todayStatement {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.
 /-- **Today's verifier as host batches over the committed oracles.** It is `plainHost` with the
 closing script reading the sheets through `sheetMap`. Every host stage is the empty step. The
 record pointers `π` and the crossing route `ρ` are those of `PublicVerifier.remaining`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def todayBatches (s : Shape) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance s.core) (committedBundle s) Unit where
@@ -116,7 +116,7 @@ private theorem run_of_pass {I : Type} {B : OracleBundle} {X : Step I B Unit} (h
 /-- **The full verifier of today's batches is today's verifier.** On a plain shape, for every
 extension, it is `PublicVerifier.remaining` reading the sheets through `sheetMap`. The wires are
 equal as a theorem, so the agreement is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_today
     (ext : Extensions (Spec.Epoch1.Instance s.core) (committedBundle s) Unit) :
     HEq (fullRemaining facts s (todayBatches s cursor π ρ) ext)
@@ -148,7 +148,7 @@ verifier at `toFull i` is `PublicVerifier.remaining` at `i`, reading the sheets 
 
 At `r = P.defaultRoute s` this is the verifier inside `P.verifier s`. At a `shapeOf` shape the
 statement map is `todayStatement`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem remainingAt_of_today (P : FullProtocolParts) (hσ : P.Carried s = Unit) (r : P.Route s)
     (toFull : Spec.Epoch1.Instance s.core → PublicStatement s)
     (pull : HEq ((P.batches s).comap fun i => (r, toFull i)) (todayBatches s cursor π ρ)) :

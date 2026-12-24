@@ -29,9 +29,9 @@ Each stage runs the protocol of the configured join after its batch
 (`FullShape.stageRows`) price it exactly (`gapSegment_exactlyPricedBy`). The Xbigint records
 follow the ledger's exchange (`bigintRecordsProtocolSpec`), which always draws the increment's
 coefficient after the record phase, as `increment_claim` does
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:540`). The coverage contribution is a
-prover message: it takes no row, so the coverage stage's protocol is empty and the message opens
-the pointer certificate's protocol.
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim`). The coverage
+contribution is a prover message: it takes no row, so the coverage stage's protocol is empty and the
+message opens the pointer certificate's protocol.
 
 In stage order the segments' rows are the rows between the join and the memory stream
 (`joinGapRows_eq_gapSegments`), so these rows price the five protocols run one after another
@@ -130,7 +130,7 @@ theorem exactlyPricedBy_lift_sharedDraw (site : Ledger.Epoch1.Site)
 order, the prover sends its count and the verifier draws its column-read coefficients
 (`Integer.Bridge.productRoundsSpec`). The ledger lists, per product, the absorb of the count, the
 advice check and one plain draw of the coefficients.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem productRounds_exactlyPricedBy :
     ∀ products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape),
       ExactlyPricedBy
@@ -148,7 +148,7 @@ theorem productRounds_exactlyPricedBy :
 /-- **M's bridge view has the ledger bridge's dimensions**: its record exponent, its number of
 gather sources and its number of mirror coefficients. These fix the length of the pointer
 certificate vector.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:144` (`RegisteredCoverage::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare` -/
 structure PointerViewMatches {O : OracleBundle} (view : BridgeView O)
     (certificate : PointerCertificateView view) (bridge : BridgePlan) : Prop where
   /-- The record exponent is the bridge's. -/
@@ -171,7 +171,7 @@ theorem coordinates_sharedGroups {O : OracleBundle} {view : BridgeView O}
 
 /-- **The protocol of M's pointer certificate**: M's record preparation for a reserved M table,
 nothing otherwise.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:488` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def pointerGapSpec {O : OracleBundle} (view : BridgeView O)
     (certificate : PointerCertificateView view) : Option BridgePlan → OracleProtocolSpec
   | none => OracleProtocolSpec.done
@@ -203,7 +203,7 @@ theorem pointerCertificateRows_exactlyPricedBy (full : FullShape) {O : OracleBun
 
 /-- **The protocol of the Xbigint records**: the ledger's exchange when Xbigint has records,
 nothing otherwise.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def bigintGapSpec : Option Ledger.Full.BigintRecords → OracleProtocolSpec
   | none => OracleProtocolSpec.done
   | some records => bigintRecordsProtocolSpec (coordinates records.recordGroups)
@@ -226,7 +226,7 @@ the ledger's rows of the stage (`FullShape.stageRows`). The protocols are those 
 join after its batch (`Integer.Bridge.JoinHost.afterBatchSpec`): the crossing weights' vector, the
 Xbigint records and the product rounds; the coverage check, which draws nothing; and M's record
 preparation. Every other stage has no segment here.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def gapSegment : Stage → Option (List Ledger.Full.Event × OracleProtocolSpec)
   | .crossingWeights => some (FullShape.stageRows full .crossingWeights,
     Integer.Bridge.drawSpec full.base.crossings.length)
@@ -239,7 +239,7 @@ def gapSegment : Stage → Option (List Ledger.Full.Event × OracleProtocolSpec)
   | _ => none
 
 /-- **The five stages between the join and the memory stream, in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def gapStages : List Stage :=
   [.crossingWeights, .bigintRecords, .productReads, .coverage, .pointerCertificate]
 
@@ -273,7 +273,7 @@ protocols of the crossing weights, the Xbigint records, the product reads, the c
 and M's pointer certificate one after another. The ledger's rows between the join and the
 memory stream (`FullShape.joinGapRows`) price that run exactly, when M's bridge view has the
 ledger bridge's dimensions.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem joinGapRows_exactlyPricedBy
     (same : ∀ bridge ∈ full.base.reserved, PointerViewMatches view certificate bridge) :
     ExactlyPricedBy (FullShape.joinGapRows full)

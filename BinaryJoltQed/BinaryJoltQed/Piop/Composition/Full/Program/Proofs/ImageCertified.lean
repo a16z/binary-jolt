@@ -90,7 +90,7 @@ false at the output point.
 
 These are the outputs that the static opening passes and that still hand `memory.value` a wrong
 image claim. The image batch's soundness bounds the chance of ending in one.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageForgedOutput {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Set (ImageOutput shape × O.Data) :=
   {output | ((output.1.point, output.1.claim), output.2) ∉ imageClaimLanguage view ∧
@@ -116,7 +116,7 @@ How to read the Lean: the input language is empty, so the bound holds at every i
 the chance that the batch accepts with true partials and a false claim is small.
 
 This is `imageBatch_round_by_round_sound` with the carried claim "the claim is false".
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageBatch_forgery_round_by_round_sound {O : OracleBundle} {shape : ImageShape}
     (view : ImageView O shape) :
     (Choreo.oracleVerifier (imageBatch view)).rbrSoundness ∅ (imageForgedOutput view)
@@ -131,7 +131,7 @@ the image face of the committed table. From every read point, it ends with true 
 false image claim only after a bad challenge. The errors are those of `imageBatchError`.
 
 This is the probabilistic form of a true scalar (see `ImageHandoff.scalarTrue_iff_unforged`).
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem committedImageBatch_forgery_round_by_round_sound {key : ValidMetadata cfg} {logKRam : ℕ}
     {fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam} :
     (Choreo.oracleVerifier (imageBatch (committedImageView key logKRam fits))).rbrSoundness ∅
@@ -143,7 +143,7 @@ theorem committedImageBatch_forgery_round_by_round_sound {key : ValidMetadata cf
 
 /-- **The image batch returns the claim that the prover sent.** On every input point, oracle data
 and transcript, the output claim is the transcript's first message.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 theorem imageBatch_output_claim {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape)
     (point : ImagePoint shape) (data : O.Data)
     (tr : OracleTranscript (imageBatchProtocolSpec shape)) :
@@ -159,9 +159,8 @@ theorem imageBatch_output_claim {O : OracleBundle} {shape : ImageShape} (view : 
 * `memory.value` reads at the read point, as Rust's point check enforces.
 
 Why each argument: `readPoint` is the final point of `memory.read`. `tr` is the run's transcript.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`,
+`stages/memory/image/verify.rs::Output::checked_ram_initial_image` -/
 def imageHandoffOfRun (key : ValidMetadata cfg) (logKRam : ℕ)
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key))
@@ -265,7 +264,7 @@ the true claim and the true column values, so its hand-off meets both premises
 
 How to read the Lean: the carried claim is trivial, so every input point is admitted. This is
 `imageBatch_complete` on `committedImageView`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem committedImageBatch_complete :
     ∀ oracle,
       (Choreo.oracleReduction (imageBatch (committedImageView key logKRam fits))).completeness

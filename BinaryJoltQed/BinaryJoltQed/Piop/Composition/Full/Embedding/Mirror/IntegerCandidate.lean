@@ -46,10 +46,9 @@ when no M record has advice and otherwise returns the layout of the selected pla
 pair of `chunk_count_candidates`; the Xbigint placement keeps the base layout without M.
 `crates/binary-jolt-arith/src/integer/placement.rs:138` (`RecordPlacement::place`, no advice),
 `crates/binary-jolt-arith/src/integer/placement.rs:181` (`selected.layout`),
-`crates/binary-jolt-arith/src/family/unified_layout.rs:694-702` (the candidates of
-`select_full`), `crates/binary-jolt-verifier/src/statement/integer.rs:119-170`
-(`prefix_entries`), `crates/binary-jolt-verifier/src/statement/bigint.rs:406`
-(`FamilyDescriptor::place_classes`) -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_full` (the candidates of
+`select_full`), `statement/integer.rs::FamilyDescriptor::prefix_entries`,
+`statement/bigint.rs::FamilyDescriptor::place_classes` -/
 def OutsideLayoutCandidate (outside : OutsidePlacement) : Prop :=
   ∀ cfg logT logKRam logKBytecode entries (base placement : _root_.BinaryJoltQed.Full.Placement),
     cfg.InScope = false → outside cfg logT logKRam logKBytecode entries base = some placement →
@@ -114,8 +113,8 @@ the selection's counts. Each candidate keeps the counts of its address choice.
 
 Read `selectPlacement_chunkCandidate chosen`.
 
-`crates/binary-jolt-arith/src/family/unified_layout.rs:677` (`UnifiedPlan::select_with`),
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with`,
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem selectPlacement_chunkCandidate {logT : ℕ} {pre : Spec.Epoch1.Prefix}
     {capacities : Fin mClassCount → ℕ} {logKBytecode logKRam : ℕ} {placement : Spec.Placement}
     (chosen : Spec.Epoch1.selectPlacement logT pre capacities logKBytecode logKRam =
@@ -180,9 +179,8 @@ the selection runs at the exponent modulo 256 and the fact fails
 
 Read `placementMirrors_integerLayoutCandidate outsideCandidate`.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-85`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem placementMirrors_integerLayoutCandidate
     (outsideCandidate : OutsideLayoutCandidate outside) :
     (placementMirrors outside parts).IntegerLayoutCandidate := by
@@ -269,9 +267,8 @@ candidate (`OutsideLayoutCandidate`). On today's configurations the mirror's M s
 selection, which keeps the chunk counts of an address choice
 (`placementMirrors_integerLayoutCandidate`), and the cycle reduction's context at the
 placement's widths needs nothing more (`Shape.HeaderAdmitted.placementLayoutFacts`).
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-85`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 theorem Shape.HeaderAdmitted.placementLayoutFacts_placementMirrors {s : Shape}
     (admitted : s.HeaderAdmitted (placementMirrors outside parts))
     (outsideCandidate : OutsideLayoutCandidate outside) : PlacementLayoutFacts s :=

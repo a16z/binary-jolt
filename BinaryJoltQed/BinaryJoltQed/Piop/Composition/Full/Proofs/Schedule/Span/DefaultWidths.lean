@@ -182,7 +182,7 @@ layout `native` exists for the exponents `b` and `a`, admission's `layoutOf` ret
 widths of its chunk counts. Both state Rust's one chunk-count selection: the same candidates in
 the same order, the same column count and the same key.
 `crates/binary-jolt-arith/src/layout.rs::chunk_counts`,
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem NativeLayout.layoutOf_of_default {b a : ℕ} {native : NativeLayout}
     (chosen : NativeLayout.default b a = some native) :
     Verifier.layoutOf b a = some (native.widths b a) := by
@@ -231,7 +231,7 @@ theorem leastBy_mem {α : Type} (key : α → List ℕ) {items : List α} {y : �
 
 /-- **The default native layout is one of the admission's candidates**: its chunk counts are a
 pair of `chunk_count_candidates`, whose indicator columns fit one sheet beside the fixed columns.
-`crates/binary-jolt-arith/src/layout.rs:106` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem NativeLayout.mem_candidates_of_default {b a : ℕ} {native : NativeLayout}
     (chosen : NativeLayout.default b a = some native) :
     ∃ key, (key, native.bytecodeChunks, native.ramChunks) ∈ Verifier.chunkCandidates b a := by
@@ -262,7 +262,8 @@ private theorem startAt_of_fits (digits : List ℕ) (start : ℕ)
 /-- **A candidate of `chunk_count_candidates` occupies one sheet.** Its indicator columns fit
 beside the fixed columns, so no chunk is padded to a second sheet and the used columns are the
 fixed columns and the indicators.
-`crates/binary-jolt-arith/src/layout.rs:118` (the one-sheet filter of `chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` (the one-sheet filter of
+`chunk_count_candidates`) -/
 theorem admissible_of_candidate {b a bc ram : ℕ} {key : ℕ × ℕ × ℕ × ℕ}
     (mem : (key, bc, ram) ∈ Verifier.chunkCandidates b a) :
     Protocol.Layout.Admissible ⟨balancedWidths a ram, balancedWidths b bc⟩ := by

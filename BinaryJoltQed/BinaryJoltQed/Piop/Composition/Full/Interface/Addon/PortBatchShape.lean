@@ -14,7 +14,7 @@ The full shape fixes four things, as the Rust verifier computes them.
 
 * The native claim: one claim over the bytecode address, quadratic in each round, with one
   reported value, the address claim (`bytecodeNativeShape`).
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501` (`reduce_in`: the one
+  `stages/memory/bytecode/verify.rs::AddressInputs::reduce_in` (`reduce_in`: the one
   input, then `hosted::reduce_derived` at line 507, then the address claim at line 516).
 * Whether the stage draws the static column point: exactly for a committed program.
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`static_columns` when
@@ -214,11 +214,10 @@ the native claim of the bytecode batch (`bytecodeNativeShape`) and, for the colu
 the shape's program is committed. The two laws tie the add-on claims and the port contracts to
 the shape's members and parameter draws.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
 structure FullPortBatch (full : FullShape) (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The binary view of the committed oracles. -/
   view : BinaryView B
@@ -314,7 +313,7 @@ theorem scheduledPortBatch_exactlyPricedBy :
 
 /-- **With no record member, the shape's members before the ports are the add-ons' own claims**,
 in Rust's order: the batch hosts no product member.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members` -/
 theorem addonMembers_of_none (none : d.addons.record = none) :
     memberDegrees (Schedule.bytecodeAddons.flatMap d.addons.shapes) = addonMembers full :=
   (addonMembersOf_iff_of_none full d.addons none).1 d.addon_members

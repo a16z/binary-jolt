@@ -33,7 +33,7 @@ open Schedule (Addon)
 
 The add-on cannot shrink what it owns: `AddonStepValid` reads ownership from `stepOwner`. The
 meaning reads only the host's objects, not its verifier.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 structure ExtensionSemantics (H : HostObjects) where
   /-- The add-on. -/
   addon : Addon

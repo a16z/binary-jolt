@@ -36,7 +36,7 @@ open scoped ENNReal
 /-- **The ledger's rows of `router.cycles`.** The link phase, the absorb of the cycle inputs
 when some port or crossing sends them, the batching, the cycle Sum-check and its exit. The
 crossing weights that follow belong to the stage `crossing.weights`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`, the call of
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
 `cycle_batch`) -/
 def FullShape.routerCyclesRows (full : FullShape) : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw .link (.phase 1) [full.linkGroups] ++
@@ -46,7 +46,7 @@ def FullShape.routerCyclesRows (full : FullShape) : List Ledger.Epoch1.Event :=
     full.base.exit .cycles
 
 /-- **The host's cycle rows are those of `router.cycles`, then the crossing weights.**
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`read_cycles`, the straddle bind) -/
+`verifier/lanes.rs::RouterSession::read_cycles` (the straddle bind) -/
 theorem FullShape.cycleHostRows_eq (full : FullShape) :
     FullShape.cycleHostRows full = FullShape.routerCyclesRows full ++
       Ledger.Epoch1.plainLinear .straddleWeights full.base.crossings.length :=
@@ -66,7 +66,7 @@ link draw, then the batch core's errors.
 How to read it: this is the pricing premise of the join's step.
 `FullShape.routerCyclesRows_priceJoin` proves it for `FullShape.routerCyclesRows` when the join
 has the ledger's dimensions (`CycleShapeMatch`) and its link error is at most the link row's price.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 structure CycleRowsPriceJoin (linkError : ℝ≥0∞) (rows : List Ledger.Full.Event) : Prop where
   /-- The rows price the join exactly. -/
   exact : ExactlyPricedBy rows stage.spec

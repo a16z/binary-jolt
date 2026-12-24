@@ -104,7 +104,7 @@ epoch-1 handoff are certified as one block at the slot section's rows**, from th
 start condition to a true join input and true port exit claims. The registrations must end in
 `JoinStart` with the native slot claims as the outer facts; the step at `router.slots` is
 certified from there (`slotsSound_prefixHandoff_open`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_openBlock_checkedAt_prefix (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ) (r : JoinSlots d)
@@ -140,12 +140,12 @@ the slot batch reads at the outer output `y` and the gather draw $(\sigma, \lamb
 gathers `before`, then the binary product's gathers at the view's pointers, then some gathers
 `after`, and the residuals of `before` and `after` add up to the prior term. Rust appends M's
 coverage gathers and the binary products' gathers, then Xbigint's, Keccak's and the crossings'
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`), so the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`), so the
 binary gathers need not come last. `Schedule.SlotHandoff.PrefixHandoff.registered` builds a
 handoff at which this holds.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`,
-the binary gathers), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:58-62` (`draw_mix`,
-the sum over every registered gather) -/
+`bitz/bridge/coverage/gf.rs::RegisteredProduct::register` (the binary gathers),
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (the sum over every registered
+gather) -/
 def Schedule.SlotHandoff.PrefixHandoff.GathersSplit (p : Schedule.SlotHandoff.PrefixHandoff d) :
     Prop :=
   ∀ y sigma lambdas, digits.Encodes data d.view.logRecords (d.view.pointer data) ∧

@@ -72,7 +72,7 @@ def pass : RawHandoff I B B σ where
 
 /-- **A fixed script from `B` to `B'`, then the rest.** The script runs on the wire `p`, ends
 with the oracles `B'` and returns a value of type `Y`, which the stage merges into the value it
-passes on. `crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+passes on. `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def ofScript (p : OracleProtocolSpec) [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B' Unit Unit Y p) (merge : σ → Y → σ) :
     RawHandoff I B B' σ where
@@ -130,7 +130,7 @@ def pass : Handoff I B B σ :=
 
 /-- **A fixed script from `B` to `B'`, as a handoff.** The front's script commits the auxiliary
 payload and ends with the oracles `B'`.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def ofScript (p : OracleProtocolSpec) [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B' Unit Unit Y p) (merge : σ → Y → σ) :
     Handoff I B B' σ :=
@@ -177,7 +177,7 @@ def fullWireWith (facts : DerivedFacts) (s : Shape) (front : Handoff I B B' σ)
 /-- **The full verifier after the sheet message, with the handoff `front` first.** At the
 instance `i` the handoff runs from the host's start value over the oracles `B`. Its rest is the
 body over `B'` from the handoff's value, then the closing script.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment) -/
 def fullRemainingWith (facts : DerivedFacts) (s : Shape) (front : Handoff I B B' σ)
     (host : HostBatches I B' σ) (ext : Extensions I B' σ) (i : I) :
@@ -198,7 +198,7 @@ variable {R J : Type}
 /-- **A handoff that the route does not change.** Take two routes, a statement, an incoming
 value, and two rests over `B'` with the same public part at every value. Then the handoff at the
 two routes before the two rests has the same public part. This is `Step.RouteFree` for a stage
-that changes the oracles. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+that changes the oracles. `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def Handoff.RouteFree (h : Handoff (R × J) B B' σ) : Prop :=
   ∀ (r r' : R) (j : J) (x : σ) (q : OracleProtocolSpec) (k k' : σ → Rest B' q),
     (∀ y, (k y).toPublic = (k' y).toPublic) →

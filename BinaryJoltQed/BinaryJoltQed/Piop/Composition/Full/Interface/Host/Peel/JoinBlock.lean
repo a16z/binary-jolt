@@ -11,7 +11,7 @@ family, a product registered after the certified one, or the certified product i
 is one of the closing block theorems at the ledger's rows
 (`StateBatch.crossingClosingBlock_checkedAt`,
 `StateBatch.laterProductClosingBlock_checkedAt`, `StateBatch.certifiedClosingBlock_checkedAt`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-245` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations and the slot batch)
 
 ## Main results
@@ -57,7 +57,7 @@ gatherStart gstep` says that the closing gather is the step `gstep` at the ledge
 In each case `store`, `stateOf`, `lanes_store`, `mix_store`, `key_store` and `native_const` say
 how the value stores the gather's draws, and `draw` how the closing provider's draw changes the
 split.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-237` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 products' and the crossing families' registrations) -/
 inductive SplitClosing (q : StateBatch d σ) (keyOf : I → σ → σ) (i : I) (data : B.Data)
     (native : σ → Prop) (encoded : Prop)
@@ -123,7 +123,7 @@ are certified as one block at the slot section's rows**, whichever provider clos
 (`crossingClosingBlock_checkedAt`, `laterProductClosingBlock_checkedAt`,
 `certifiedClosingBlock_checkedAt`). The premises other than `closes` are those of
 `closingBlock_checkedAt`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-245` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem splitClosingBlock_checkedAt (q : StateBatch d σ) (full : FullShape) (keyOf : I → σ → σ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {native : σ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}
@@ -180,7 +180,7 @@ Why each premise is there:
 * `closes`: the closing gather from the split; its native part is the native slot claims.
 * `regForm`: the host's registration stages run `pre` and then the closing gather. The host's
   stages are abstract here (`HostBatches`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-245` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations and the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_splitClosingBlock_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)

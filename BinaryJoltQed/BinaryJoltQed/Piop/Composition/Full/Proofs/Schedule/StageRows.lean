@@ -274,7 +274,7 @@ theorem body_flatMap {β : Type*} (f : Stage → List β) :
 belongs to exactly one stage, the one at which Rust draws it, and the stages draw in the order
 `verify_body` runs them. `finish` draws nothing (`stageRows_finish`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem schedule_eq_stageRows : full.schedule = Stage.body.flatMap (stageRows full) := by
   rw [body_flatMap, Ledger.Full.FullShape.schedule, frontEvents_eq_stageRows,
     keccakEvents_eq_stageRows, slotEvents_eq_stageRows, cycleEvents_eq_stageRows,
@@ -340,7 +340,7 @@ read batch, the image of a committed program, the advice reduction and `memory.v
 under the stage mark `memory.read`. So `memory.read` takes the rows of all four, in that order,
 and `memory.image`, the advice reduction and `memory.value` take none. Every other stage keeps
 the rows of `rowsOf`.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 def streamAtRead {α : Type*} (rowsOf : Stage → List α) (st : Stage) : List α :=
   if st = .memoryRead then

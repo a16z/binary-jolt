@@ -55,7 +55,7 @@ open Integer (BitzVersion LaneCursor PublishedPrimeCountBound meterScale primeAb
 /-- **The BitZ version that Rust runs for a shape**: the Xbigint version exactly when the
 configuration enables Xbigint. A full shape always carries its registration row, so the
 registration test of Rust holds.
-`crates/binary-jolt-verifier/src/statement/registration.rs:63` (`bitz_version`) -/
+`crates/binary-jolt-verifier/src/statement/registration.rs::FamilyDescriptor::bitz_version` -/
 def bitzVersionOf (s : Shape) : BitzVersion :=
   BitzVersion.select true s.configuration.xbigint
 
@@ -64,8 +64,8 @@ def bitzVersionOf (s : Shape) : BitzVersion :=
 Rust's planner records for a shape's header (`JointPlan.plannedWork` computes it from the plan,
 the request and the frontend facts). The source is the plan's, at the version of the
 configuration and at the work figures of the plan.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:26` (`Meter::new`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch`,
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 def fullPrimeSource (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) (s : Shape)
     (cursor : LaneCursor) : Option Integer.PrimeSource :=
   s.plan.map fun plan =>
@@ -79,8 +79,8 @@ aborts on uniformly random raw draws. It is zero when no prime is sampled: witho
 at `cursor`; the shape and the planner's total work fix everything else, so no supremum over
 instances is needed. The value is a single attempt's abort probability. The prover's retries of
 an aborted attempt are outside the interactive model.
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def fullAbortError (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) (s : Shape)
     (cursor : LaneCursor) : ℝ≥0∞ :=
   ((fullPrimeSource hCount work s cursor).map primeAbortProbability).getD 0
@@ -118,12 +118,12 @@ Rust's challenges are finite field elements and bit strings. The shapes are thos
 `FullComplete`: Rust's production verifier admits the registration only where the soundness
 certificate covers it (`Shape.ReleaseAdmitted`), and runs only on plans that pass its checks
 (`Shape.PlanLayoutAdmitted`); neither contains the other.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-prover/src/prover.rs::prove`,
 `crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
 (`DescriptorPolicy::admit`),
 `crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
 (`Certificate::covers`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def FullCompleteUpTo (P : LaneCursor → FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
     (abort : Shape → LaneCursor → ℝ≥0∞) : Prop :=
@@ -155,7 +155,7 @@ Unproved here. It composes the integer front's completeness up to
 completeness of every other stage of the full protocol, which no module of this configuration
 proves yet. The sampler model of the epoch-1 route, not yet in this development, proves the
 corresponding statement for today's shapes with an M reservation.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch`,
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def FullCompleteAtFrontSource (P : LaneCursor → FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
@@ -183,8 +183,8 @@ of the default version (`Integer.primeSchedule_abort_le`). That meter is `PlanWo
 at the schedule's reservation, projection grind and entry cursor
 (`primeSourceWith_eq_source`), and its proof reads only the meter's allowance and per-draw
 charges. The statement here covers every version, reservation and recorded grind.
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:26` (`Meter::new`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 def PlanMeterAbortLe : Prop :=
   ∀ (hCount : PublishedPrimeCountBound) (rank : Fin 12) (choice : Fin 5) (figures : PlanWork)
     (version : BitzVersion) (grind : ℕ) (cursor : LaneCursor),

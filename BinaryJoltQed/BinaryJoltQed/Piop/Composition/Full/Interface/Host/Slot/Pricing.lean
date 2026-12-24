@@ -9,15 +9,18 @@ import BinaryJoltQed.Piop.Router.Slots.Defs.Virtual
 
 The host runs the step before the cycle join at the stage `router.slots`, and the scheduled host
 prices it by the ledger's rows of that stage (`FullShape.routerSlotsRows`). Rust runs the slot
-batch there (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244`, the call of
-`slots::verify_stream_with`). The batch draws, in order
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153`, `verify_inputs`):
+batch there (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:254`, the call of
+`slots::verify_stream`). The batch draws, in order
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, then
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`):
 
-1. the lane pair $(c_A, c_B)$ as one squeeze (line 165, `draw_challenges`);
+1. the lane pair $(c_A, c_B)$ as one squeeze
+   (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`);
 2. the mix: the slot coefficient and, with gathers, one multiplier $\alpha$ that every gather
-   takes (line 176, `draw_mix`; `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:41`);
+   takes (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, then
+   `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`);
 3. one challenge per round of the 17 slot rounds, six of them hosting the gathers when gathers
-   exist (lines 180 and 185).
+   exist (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`).
 
 The Lean wire of the batch is the configured epoch-1 slot batch
 (`Router.Slots.Virtual.configuredProtocolSpec`). Every path of it takes these 19 draws
@@ -30,12 +33,11 @@ round: 19 rows, and the rows price the batch exactly (`routerSlotsRows_exactlyPr
 
 A closing gather is the last product gather or crossing gather (`ReplayShape.gathered`). Rust's
 grinding phase of that gather also covers the lane pair and the mix, which the slot batch draws
-later under the same nonce (`crates/binary-jolt-verifier/src/grinding/phase.rs:138`,
-`PhaseGroups::gather`). The ledger therefore charges the two draws in the gather's registration
-rows (`FullShape.slotRegistrationRows`), and the rows of `router.slots` are the 17 rounds alone.
-The slot batch still draws 19 times, so the rows do not price it exactly
-(`routerSlotsRows_exactlyPricedBy_iff`). What they price exactly is the batch after the lane pair
-and the mix (`slotRoundsSpec`, `routerSlotsRows_exactlyPricedBy_rounds`).
+later under the same nonce (`grinding/phase.rs::PhaseGroups::gather`). The ledger therefore charges
+the two draws in the gather's registration rows (`FullShape.slotRegistrationRows`), and the rows of
+`router.slots` are the 17 rounds alone. The slot batch still draws 19 times, so the rows do not
+price it exactly (`routerSlotsRows_exactlyPricedBy_iff`). What they price exactly is the batch after
+the lane pair and the mix (`slotRoundsSpec`, `routerSlotsRows_exactlyPricedBy_rounds`).
 
 ## Main definitions
 
@@ -116,7 +118,7 @@ private theorem count_scheduled (bound : ℕ) (degrees : ℕ → ℕ) :
 /-- **The slot batch with gathers after its lane pair and mix**: the six prefix rounds that host
 the joint gather, the prover's $c_{\mathrm{native}}$ and port fields, the eleven native rounds and
 the five router folds.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 abbrev slotRoundsSpec (exit : ExitShape) : OracleProtocolSpec :=
   FreeM.append (Hosted.prefixHeadProtocolSpec Router.Slots.slotsShape
       [Router.Slots.Virtual.jointShape] wordBits) fun _ =>
@@ -165,7 +167,7 @@ This describes the step at `router.slots` only when no gather closes the slot in
 (`ReplayShape.gathered` false). With a closing gather, the closing registration draws the lane
 pair and the mix, and the step at `router.slots` is the 17 rounds after them
 (`SlotRoundsHaveShape`, `Schedule.SlotHandoff.roundsStep`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`) -/
 def SlotBatchHasShape {I : Type} {B : OracleBundle} {σ : Type}
     (d : Schedule.CycleJoinStage I B σ) : Prop :=
@@ -183,8 +185,8 @@ theorem SlotBatchHasShape.count {I : Type} {B : OracleBundle} {σ : Type}
 the slot batch after its lane pair and mix, at some exit shape (`slotRoundsSpec`): the closing
 registration has drawn the two, so the step draws only its 17 rounds. This is the counterpart of
 `SlotBatchHasShape` at shapes with a closing gather.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def SlotRoundsHaveShape (wire : OracleProtocolSpec) : Prop :=
   ∃ exit : ExitShape, wire = slotRoundsSpec exit
 
@@ -227,7 +229,7 @@ variable {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
 batch draws the lane pair, the mix and 17 rounds on every path, and the rows have one node for
 each: the premise `preExact` of the host's router stages
 (`Schedule.HostBatches.withJoinSteps_checkedAt`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`),
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
 theorem routerSlotsRows_exactlyPricedBy (h : SlotBatchHasShape d)
@@ -241,7 +243,7 @@ theorem routerSlotsRows_exactlyPricedBy (h : SlotBatchHasShape d)
 inputs, and only then.** With a closing gather, Rust's phase of that gather covers the lane pair
 and the mix, and the ledger charges them among the registrations. The rows then have 17 nodes,
 while the batch draws 19 times.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem routerSlotsRows_exactlyPricedBy_iff (h : SlotBatchHasShape d) :
     ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec ↔
       full.base.gathered = false := by
@@ -257,7 +259,7 @@ theorem routerSlotsRows_exactlyPricedBy_iff (h : SlotBatchHasShape d) :
 /-- **With a closing gather the rows of `router.slots` price the slot batch after its lane pair
 and mix exactly.** The rows are the 17 rounds, and the batch after the two draws takes one draw
 per round.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem routerSlotsRows_exactlyPricedBy_rounds (closing : full.base.gathered = true)
     (exit : ExitShape) :
     ExactlyPricedBy (FullShape.routerSlotsRows full) (slotRoundsSpec exit) :=
@@ -267,7 +269,7 @@ theorem routerSlotsRows_exactlyPricedBy_rounds (closing : full.base.gathered = t
 
 /-- **With a closing gather the rows of `router.slots` price any step with the slot rounds' wire
 exactly.**
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem routerSlotsRows_exactlyPricedBy_of_rounds (closing : full.base.gathered = true)
     {wire : OracleProtocolSpec} (h : SlotRoundsHaveShape wire) :
     ExactlyPricedBy (FullShape.routerSlotsRows full) wire := by

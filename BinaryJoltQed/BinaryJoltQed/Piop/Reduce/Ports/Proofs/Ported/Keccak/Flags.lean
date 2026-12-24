@@ -33,7 +33,7 @@ open BinaryJoltQed.Piop.Ports (KeccakPortRecord)
 /-- **At most one flag of a row is set.** This is what the Keccak link's `GroupFlags` member
 checks: the product of the two flags is zero on every row. The flags are bits by construction.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (`link_members`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::input_terms`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::FLAG_BITS` -/
 def KeccakFlagsExclusive (record : KeccakPortRecord) : Prop :=

@@ -40,13 +40,13 @@ variable (s : Shape)
 
 /-- **The crossing geometry has the shape's trace exponent.**
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:36` (`FamilyDescriptor::straddle_table`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table` -/
 @[simp] theorem Shape.crossingGeometry_logCycles : s.crossingGeometry.ports.logCycles = s.logT :=
   rfl
 
 /-- **The crossing geometry has the shape's RAM exponent.**
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:36` (`FamilyDescriptor::straddle_table`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table` -/
 @[simp] theorem Shape.crossingGeometry_logRamWords :
     s.crossingGeometry.ports.logRamWords = s.logKRam.toNat :=
   rfl
@@ -54,7 +54,7 @@ variable (s : Shape)
 /-- **Each crossing family has the ranks that the record entries reserve.** They are the sum of
 the capacities of the family's record types.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:36` (`FamilyDescriptor::straddle_table`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table` -/
 theorem Shape.crossingGeometry_capacity (family : Piop.Straddle.Family) :
     s.crossingGeometry.ports.recordCapacity family =
       Full.Epoch1.familyCapacity s.records (Spec.Epoch1.familyKind family) :=
@@ -64,8 +64,7 @@ theorem Shape.crossingGeometry_capacity (family : Piop.Straddle.Family) :
 `Ports.Epoch1.crossingStart`, the Xgf128, Keccak and Zbc rectangle counts added up. It reads as
 zero when a Keccak partition has no shape, which an admitted placement excludes.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 def Shape.crossingOffset : ℕ :=
   (crossingStart s.placement s.logT s.logKRam.toNat s.logKBytecode s.records).getD 0
 
@@ -76,8 +75,7 @@ Why the premise is there:
 * `admitted`: the placement is a valid epoch-1 placement of the shape's capacities. Its clause
   `rects` gives each retained rectangle the size of its segment.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 theorem Shape.crossingBlocks_fill {mirrors : Full.Epoch1.Mirrors}
     (admitted : Full.Epoch1.PlacementAdmitted mirrors s.logT s.logKRam.toNat s.logKBytecode
       s.records s.placement) :
@@ -97,8 +95,7 @@ Why the premise is there:
 * `admitted`: the shape passes header admission, whose clause `placementValid` is the placement
   law.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 theorem Shape.crossingBlocks_fill_of_header {mirrors : Full.Epoch1.Mirrors}
     (admitted : s.HeaderAdmitted mirrors) :
     crossingStart s.placement s.logT s.logKRam.toNat s.logKBytecode s.records =
@@ -112,16 +109,14 @@ read from the crossing rectangles, from the shape's crossing offset on.
 
 Read `bits data` as the committed Boolean table of the datum `data`.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 def Shape.crossingView {Data : Type} (bits : Data → SheetBits s.logT s.placement.logSheets) :
     Data → Tables s.crossingGeometry :=
   fullCrossingView s.crossingGeometry s.placement s.crossingOffset bits
 
 /-- **The shape's crossing view leaves every rank past the capacity unused, at every datum.**
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem Shape.crossingView_unused {Data : Type}
     (bits : Data → SheetBits s.logT s.placement.logSheets) :
     ∀ data family, PastCapacityUnused s.crossingGeometry family (s.crossingView bits data family) :=

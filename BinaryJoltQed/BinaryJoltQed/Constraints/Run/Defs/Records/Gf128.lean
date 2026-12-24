@@ -200,7 +200,7 @@ def GfRecord.highValue (r : GfRecord) : ConcreteBF128Ghash :=
 /-- **The product equation of one record:** `A * B + P + X^64 * h = 0` with the roles of its
 class. Here `s` holds the sources at the record's cycle and `h` is the record's high increment.
 The product zero-check proves this equation at every record, up to its soundness error.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def GfProductHolds (s : GfSources) (r : GfRecord) : Prop :=
   s.roleValue (gfRoles r.op).left * s.roleValue (gfRoles r.op).right +
       s.roleValue (gfRoles r.op).virtualPart + r.highValue = 0
@@ -231,7 +231,7 @@ The premise `r.cycle < T` is the pointer check of the record reduction: the cycl
 record selects a row of the trace. This relation does not say that each Xgf128 row has a
 record. The advice coverage equation counts that.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::prepare`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def GfRecordsHold {T : ℕ} (sourcesAt : Fin T → GfSources) (records : List GfRecord) : Prop :=
   ∀ r ∈ records, ∃ inTrace : r.cycle < T, GfRecordHolds (sourcesAt ⟨r.cycle, inTrace⟩) r
 

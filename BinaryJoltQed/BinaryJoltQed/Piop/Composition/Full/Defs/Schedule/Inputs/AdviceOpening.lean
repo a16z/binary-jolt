@@ -42,7 +42,7 @@ open Piop.Ledger.Epoch1 (WhirDraw WhirSite)
 /-- **The field elements of one fold round of a level**: one at an exact level, which folds with
 scalar rounds, and two at a Johnson level, which folds with affine rounds.
 
-`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:472` (`auxiliary_rows`) -/
+`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::auxiliary_rows` -/
 def Level.foldWidth (level : Level) : ℕ+ :=
   if level.isJohnson then 2 else 1
 
@@ -58,8 +58,8 @@ def whirDraw (site : WhirSite) (count bits : ℕ) : List WhirDraw :=
 * The query positions of a Johnson level, `Level.wordDraws` elements.
 * The batching draw of the next level, as wide as that level's fold rounds.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`),
-`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:457` (`auxiliary_rows`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites`,
+`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::auxiliary_rows` -/
 def Schedule.levelDraws (schedule : Schedule) (level : Level) (i : ℕ) : List WhirDraw :=
   level.foldBits.toList.zipIdx.map (fun (bits, round) => ⟨.fold i round, level.foldWidth, bits⟩) ++
     whirDraw (.samples i) (schedule.samplesBefore (i + 1)) 0 ++
@@ -74,8 +74,8 @@ sent out-of-domain samples.
 
 Read `schedule.ledgerDraws`. The ledger charges each draw after its grind bits, zero for none.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`),
-`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:457` (`auxiliary_rows`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites`,
+`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::auxiliary_rows` -/
 def Schedule.ledgerDraws (schedule : Schedule) : List WhirDraw :=
   ⟨.bridge, ⟨1 + if schedule.commitSamples ≠ 0 then 1 else 0, by omega⟩, schedule.bridgeBits⟩ ::
     schedule.levels.toList.zipIdx.flatMap (fun (level, i) => schedule.levelDraws level i) ++
@@ -91,14 +91,14 @@ open Piop.Ledger.Epoch1 (WhirDraw)
 /-- **The parameter set of the advice commitment**: set 3, the rate one eighth. Every advice
 region uses it.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:37` (`RATE_ONE_EIGHTH`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:174` (`AdviceRegion::parameters`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::RATE_ONE_EIGHTH`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::parameters` -/
 def adviceParameterSet : UInt8 := 3
 
 /-- **The base-2 logarithm of the words in one table row**: 2, since a row of 256 bits holds
 four 64-bit words.
 
-`crates/binary-jolt-arith/src/layout.rs:22` (`LOG_ROW_WORDS`) -/
+`crates/binary-jolt-arith/src/layout.rs::LOG_ROW_WORDS` -/
 def logRowWords : ℕ := 2
 
 /-- **The WHIR schedule of the advice opening**, present when the shape has advice. It is the
@@ -109,9 +109,9 @@ Read `s.adviceSchedule`. It is `none` without advice. With advice it is present
 (`Shape.adviceSchedule_isSome`): the word exponent lies in 5 through 22, so the row exponent
 lies in the table's range.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:168` (`AdviceRegion::geometry`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:184` (`AdviceRegion::schedule`),
-`crates/binary-jolt-verifier/src/whir/params.rs:466` (`TraceContext::for_opening`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::geometry`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::schedule`,
+`crates/binary-jolt-verifier/src/whir/params.rs::TraceContext::for_opening` -/
 def Shape.adviceSchedule (s : Shape) : Option Schedule :=
   s.advice.bind fun advice => publicTrace adviceParameterSet ⟨advice.logWords - logRowWords⟩
 
@@ -119,8 +119,8 @@ def Shape.adviceSchedule (s : Shape) : Option Schedule :=
 
 Read `s.adviceOpening`. The ledger reads it only when the shape has advice.
 
-`crates/binary-jolt-verifier/src/verifier/openings.rs:140` (`verify_stream`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:184` (`AdviceRegion::schedule`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::schedule` -/
 def Shape.adviceOpening (s : Shape) : List WhirDraw :=
   (s.adviceSchedule.map Schedule.ledgerDraws).getD []
 

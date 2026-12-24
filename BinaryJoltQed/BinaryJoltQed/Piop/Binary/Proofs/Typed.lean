@@ -81,7 +81,7 @@ the shifted output word XOR the placed complementary word.
 
 How to read it: the premise `hColumns` says the view's columns at the record are those of the
 typed record `r` and its row. The `CLMULR` mask comes from the packing weights.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal`,
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::pack_h` -/
 theorem residual_eq_zero_iff_productHolds (data : O.Data) (record : ℕ) (r : CarrylessRecord)
     (row : CarrylessRow) (hKind : view.kind = .carryless)
@@ -155,7 +155,7 @@ the record vanishes exactly when `GfProductHolds` holds for its sources.
 
 How to read it: the premise `hColumns` says the view's columns at the record are those of the
 typed record `r` and its sources `s`.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem residual_eq_zero_iff_gfProductHolds (data : O.Data) (record : ℕ) (r : GfRecord)
     (s : GfSources) (hKind : view.kind = .gf128) (hColumns : view.GfColumns data record r s) :
     view.residual data record = 0 ↔ GfProductHolds s r := by

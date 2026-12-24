@@ -106,7 +106,7 @@ Keccak group of its family claims. The Lean cycle stage takes the family claims 
 so this registration is a premise here. `family` is the cycle stage's list of family claims.
 
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak`,
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:119` (in `verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 def RoutedClaimsInFamily (view : Cycles.SizedTable logT O) {n : ℕ}
     (family : Fin n → Cycles.TensorClaim view) (routed : KeccakRoutedClaims view) : Prop :=
   ∀ claim ∈ routed.claims, ∃ index, family index = claim

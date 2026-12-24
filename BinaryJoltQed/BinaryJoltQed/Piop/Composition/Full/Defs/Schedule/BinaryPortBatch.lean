@@ -105,7 +105,7 @@ the statement `d.stmtOf i v`, then the column draw of a committed program. It me
 with `d.merge`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
 theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
     d.toStep = Step.ofScript
       (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))
@@ -120,7 +120,7 @@ theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
 program and merged by `d.merge`. This holds for any extensions `ext`.
 
 Why the premise is there: a host with a plain step at `memory.bytecode` runs no binary batch.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`) -/
 theorem HostBatches.stageStep_eq_binaryBytecode {hb : HostBatches I B σ}

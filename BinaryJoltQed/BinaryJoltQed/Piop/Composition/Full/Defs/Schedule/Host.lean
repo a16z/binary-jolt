@@ -48,10 +48,10 @@ lists Zbc, Xgf128, Xkeccak and Xbigint, but it is only an index. Rust runs the a
 
 1. Before `spartan.outer`, Xbigint runs first: its front, then its registration. The Keccak chain
    and its RAM gathers follow.
-   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
    `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:159` (`verify_native_stream`).
 2. Inside `spartan.outer` and before `router.slots`, the GF product comes before the carry-less
-   product. `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`).
+   product. `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`.
 3. After `router.cycles`, the Xbigint records come before the product reads.
    `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RegisteredBigint::prepare`).
 4. Before `memory.bytecode`, the Keccak record phase comes before the product preparation.
@@ -97,7 +97,7 @@ paired with an instance.
 * `hostFree` and `extFree` say that the host's batches and every extension stage ignore the
   route. Then the route changes no public step of the full verifier (`fullRemaining_routeFree`).
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def scheduled (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))

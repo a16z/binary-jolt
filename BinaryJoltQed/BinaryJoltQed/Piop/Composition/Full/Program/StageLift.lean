@@ -72,7 +72,7 @@ runs it is certified at `rows` from `P` to `Q`.
 Why each premise is there:
 * `exact`: the rest's challenges start right after the script's rows (`ledgerError_append`).
 * `keeps`: the rest is then needed only at the same data.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.ofScript_checkedAt {Y : Type} (p : OracleProtocolSpec)
     [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
@@ -89,7 +89,7 @@ theorem Step.ofScript_checkedAt {Y : Type} (p : OracleProtocolSpec)
 /-- **A script that keeps the data carries every fixed claim.** The claim `S` does not depend
 on the value passed between stages. If `S` holds there is nothing to bound. If `S` fails, the
 script's own output test `S` never holds, so the script needs no error of its own.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.ofScript_carriesClaim {Y : Type} (p : OracleProtocolSpec)
     [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
@@ -117,7 +117,7 @@ their own, as `Step.ofScript_carriesClaim` does.
 Why each premise is there:
 * `before`: a false claim must stay false through the earlier pieces.
 * `stage`: the piece `n₀` is the stage that checks `S`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def StageCertificateLifts (facts : DerivedFacts) (s : Shape) (host : HostBatches (R × J) B σ)
     (other : Extensions (R × J) B σ) (hostRows : Stage → List Ledger.Full.Event)
     (events : Addon → ExchangePosition → List Ledger.Full.Event)

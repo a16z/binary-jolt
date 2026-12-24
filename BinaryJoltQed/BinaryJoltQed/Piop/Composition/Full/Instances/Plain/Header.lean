@@ -101,7 +101,7 @@ variable {c : Spec.Epoch1.Shape}
 valid block `rs` and a run of the instance `i` whose count of each counted type is that type's
 live count in `rs`, and whose count of each type is at most its capacity. Then the prover's
 record block at the profile of the capacities of `rs` is `rs`.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 private theorem records_profile (i : Spec.Epoch1.Instance c) (n : ℕ) {rs : RecordEntries}
     (valid : rs.valid = true) (le : ∀ t, count i n t ≤ rs.capacityOf t)
     (live : ∀ t, t.hasCount = true → count i n t = rs.liveCount t) :
@@ -141,7 +141,7 @@ epoch-1 instance `i` and a record typing that types base instructions as today's
 If the lifted source program runs `n` steps from today's admission and halts at the header of
 the instance's final PC with an exact census (`HonestRunsTo`), then the prover's header at the
 profile of the shape's capacities is the instance's header.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`),
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations`,
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem profileHeader_of_honestRunsTo (i : Spec.Epoch1.Instance c)
     {typing : Spec.Full.Epoch1.RecordTyping (fullSet c.configuration)} (typed : BaseTyped typing)
@@ -181,7 +181,7 @@ full witness `w`. If the full honest input `HonestRun` holds of `w` at `x`, then
 header of the projection `x.toEpoch1 h` after `w.1` steps, at the profile of the shape's
 capacities, is the projection's header. This is the header clause of `Epoch1.Policy.Input` at
 that profile.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`),
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations`,
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem profileHeader_of_honestRun (x : PublicStatement (shapeOf c placement plan))
     (h : x.Projects) (data : (programBundle (shapeOf c placement plan)).Data)

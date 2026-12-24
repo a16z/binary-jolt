@@ -318,7 +318,7 @@ variable {view : BinaryView O} {outerSpec joinSpec bytecodeSpec : OracleProtocol
 statement's own claim `start` is false, the outer batch accepts with a true endpoint claim and
 true outer facts `outerOk` only after a bad draw inside it. It keeps the data, and it carries
 any proposition `keep` through its run.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost` -/
 def BinaryHost.OuterSound [Choreo.HasUniformChallenges outerSpec] {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec) (x : host.Input)
     (data : O.Data) (start : Prop) (outerOk : host.Outer → Prop) (outerErr : Errors outerSpec) :

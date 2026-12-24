@@ -59,7 +59,7 @@ $w_y = \mathrm{eq}(r_{\mathrm{bit}}, y)$ for $y < 64$ and zero for the other col
 How to read it: `layout` gives the committed cells. Every class's pointer layout reads the same
 commitment, so any of them serves. `BridgeRead.weight` of `BridgeRead.increment` is $w_y$.
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157` (`Read::Inc`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:25` (`INC_COLUMNS`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::INC_COLUMNS` -/
 def incrementColumns (layout : PointerLayout O logT logRecords) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cycle : Fin logT → F128) : F128 :=
   multilinearAt cycle fun j =>
@@ -71,8 +71,8 @@ $\gamma w_y$ and value $\gamma \cdot \mathrm{inc}$ (`bridgeColumnClaim`). Its su
 committed cells at the cycle point is $\gamma \cdot \mathrm{inc}^*$, so the claim holds iff
 $\gamma \cdot \mathrm{inc} = \gamma \cdot \mathrm{inc}^*$, the end claim of
 `incrementRead_checked`.
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:136` (`ReadPlan::column_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim` -/
 theorem incrementClaim_holds_iff (layout : PointerLayout O logT logRecords) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cycle : Fin logT → F128) (gamma inc : F128) :
     (∀ claim ∈ bridgeColumnClaim ![BridgeRead.increment] bitPoint ![gamma] ![inc],

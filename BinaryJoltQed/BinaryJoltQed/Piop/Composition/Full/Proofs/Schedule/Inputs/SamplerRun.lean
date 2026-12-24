@@ -184,7 +184,7 @@ theorem nodes_withSampler : (full.withSampler run).nodes = full.nodes := by
 The run is the offset and the extra draws of Rust's prime search. It changes the selected
 modulus and the sampler's draw count, and so some nonces. It changes no price.
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 theorem ledgerError_withSampler : (full.withSampler run).ledgerError = full.ledgerError := by
   unfold FullShape.ledgerError
   rw [full.nodes_withSampler run]
@@ -202,7 +202,7 @@ of the inputs' front under Xbigint leaves the error unchanged.
 
 Read `inputs.arithmetic.withSampler run` as the inputs' front at the run `run`.
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 theorem Shape.ledgerError_withSampler (s : Shape) (inputs : LedgerInputs) (run : SamplerRun) :
     (s.ledgerShape { inputs with arithmetic := inputs.arithmetic.withSampler run }).ledgerError =
       (s.ledgerShape inputs).ledgerError := by
@@ -215,7 +215,7 @@ theorem Shape.ledgerError_withSampler (s : Shape) (inputs : LedgerInputs) (run :
 /-- **The shape's ledger error is the same at every sampler run of the joint plan's front.** It
 equals the error at the zero run, which `Shape.ledgerInputs` uses.
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 theorem Shape.ledgerError_arithmeticInputAt (s : Shape) (parts : LedgerInputParts)
     (run : SamplerRun) :
     (s.ledgerShape

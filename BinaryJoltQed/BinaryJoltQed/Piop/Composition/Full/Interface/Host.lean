@@ -67,7 +67,7 @@ challenges or receives prover values. Add-ons read them through `Host.Draws`.
 `beforeOuter` follows the arithmetic front. `outer` is `spartan.outer`. `beforeSlots` precedes
 `router.slots`. `afterCycles` follows `router.cycles`. `bytecode` is the start of
 `memory.bytecode`. `reduce` is `reduce.cycles`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 inductive HostPosition
   | beforeOuter
   | outer
@@ -79,7 +79,7 @@ inductive HostPosition
 
 /-- **A place where an add-on runs an exchange of its own.** Each sits between two shared
 batches. The ledger prices the exchange's draws at that place.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 inductive ExchangePosition
   /-- After the arithmetic front, before `spartan.outer`. -/
   | beforeOuter
@@ -109,7 +109,7 @@ Read the fields in three groups.
 
 The verifier itself is not here. A host built from a schedule of stages reads the add-ons' slots,
 so the slots must not read the verifier. `Host` adds the verifier fields.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure HostObjects where
   /-- The record typing of the full relation. The full relation supplies it. Its committed tables
   are the committed bit tables, `Program.committedSupplement typing`. -/
@@ -177,8 +177,7 @@ structure HostObjects where
     (Fin s.core.logT → F128) → List F128 → Prop
   /-- The live-record evaluation of an add-on's record classes at a cycle point. The advice
   coverage package supplies it.
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-  (`check_port_advice_coverage`) -/
+  `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
   coverageTerm : (s : Shape) → PublicStatement s → (Bundle s).Data → Addon →
     (Fin s.core.logT → F128) → F128
   /-- The honest commitment holds an add-on's records in the placement the shape declares. The
@@ -196,7 +195,7 @@ the verifier, or the honest run could be empty.
 That the ledger prices every challenge of the wire is no field. It may fail at a shape that Rust
 rejects before it verifies, so a theorem that needs it asks for it at the shapes it covers
 (`SpanPricedBy`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure Host extends HostObjects where
   /-- The protocol spec of the verifier after the commitments. The spine supplies it. -/
   wire : Shape → OracleProtocolSpec
@@ -209,7 +208,7 @@ structure Host extends HostObjects where
   outputs. Only the prover's messages differ. -/
   remaining_public : ∀ s r i, (remaining s r i).toPublic = (remaining s (defaultRoute s) i).toPublic
   /-- The full ledger of a shape, in transcript order. The ledger package supplies it.
-  `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+  `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
   schedule : Shape → List Ledger.Full.Event
   /-- **The number of ledger rows that each challenge of the wire takes.** A challenge that Rust
   draws as several consecutive ledger rows, with no prover message between them, takes all of
@@ -278,7 +277,7 @@ variable (H : Host)
 
 /-- **The error of each challenge of the verifier**, read from the ledger at the wire's span
 map: a challenge takes the sum of the errors of its run of rows.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def error (s : Shape) : Router.Slots.Errors (H.wire s) :=
   spanLedgerError (H.schedule s) (H.wire s) (H.wireSpan s)
 

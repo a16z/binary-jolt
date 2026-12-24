@@ -215,7 +215,7 @@ variable {P : FullProtocolParts} {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mir
 supported shape `s` the premises of `spanPricedBy_of_reduction` hold at `view s`, `shape s`,
 `segs s` and `tail s`. Then on every path the challenge errors at `w` sum to at most the ledger
 total.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted}
     {O : Shape → OracleBundle} (view : ∀ s, TableView (admitted s) (O s))
     (shape : ∀ s, BatchShape (admitted s))
@@ -249,7 +249,7 @@ theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted
 `fullSpanPathErrorLe_of_reduction` at the parts' span map `P.wireSpan`, so each challenge takes
 the error of its run of rows, and the member coefficients the errors of all $1 + f$ of theirs.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`,
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted}
     {O : Shape → OracleBundle} (view : ∀ s, TableView (admitted s) (O s))
     (shape : ∀ s, BatchShape (admitted s))

@@ -115,7 +115,7 @@ writes that are true of the committed data (`pairInputLanguage`), and each true 
 (`pairOutputLanguage`) merges into a value that satisfies `post`. Then the read step completes
 from `pre` to `post` with error zero: the batch's certificate (`Memory.Read.pair_certificate`)
 says that every honest run accepts, keeps the committed data and outputs a true claim.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_read::verify::verify_stream`) -/
 theorem pairReadStep_completesUpTo {I σ : Type} {B : OracleBundle} (config : ReadConfig)
     (plan : PortPlan) (bitsOf : B.Data → ReadBits config) (hooks : PortHooks config B plan)

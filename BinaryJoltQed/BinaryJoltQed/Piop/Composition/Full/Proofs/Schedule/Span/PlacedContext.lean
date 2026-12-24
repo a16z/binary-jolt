@@ -9,11 +9,10 @@ runs the retained search, and the M and Xbigint placements replace it again. Eac
 selected layout back (`CheckedInputs::layout` is `families.layout()`), and the cycle reduction
 reads that layout. So the reduction runs at the placement's widths, the widths that the full
 ledger prices (`Shape.ledgerBase`), not at the native widths that the full frame records.
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:321`
-(`CheckedInputs::attach_admitted_integer_counts`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:659` (`CheckedInputs::prepare_bigint_shape`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`)
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io`,
+`statement/integer.rs::CheckedInputs::attach_admitted_integer_counts`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::CheckedInputs::prepare_bigint_shape`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 
 `Instance.placedContext` is that context for a full statement. The frame and the shape do not
 determine a `Verifier.Admitted` alone: its statement holds a trusted program with encoded rows,
@@ -51,9 +50,9 @@ Rust builds every placement layout through the checked layout constructors. It h
 admitted header whose M and Xbigint placement keeps its base layout or takes a chunk-count
 candidate (`Shape.HeaderAdmitted.placementLayoutFacts`), and when the placement keeps the native
 layout (`Instance.placementLayoutFacts_of_keeps`).
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:65`
-(`FamilyDescriptor::with_integer_capacities`, the call of `RecordPlacement::with_native_entries`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`
+(the call of `RecordPlacement::with_native_entries`) -/
 def PlacementLayoutFacts (s : Shape) : Prop :=
   LayoutFacts s.logKBytecode s.logKRam.toNat s.core.widths
 
@@ -93,7 +92,7 @@ theorem placed_logKRam (placed : PlacementLayoutFacts s) :
 that Rust's cycle reduction reads: the frame's statement and checks, the header at the shape's
 exponents and the frame's final PC, and the shape's placement widths. `program` is the trusted
 program and `commitment` the header's commitment bytes, which the frame does not hold.
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io` -/
 def placedContext (program : TrustedProgram) (at_ : ProgramAtFrame x.frame program)
     (placed : PlacementLayoutFacts s) (commitment : ByteArray) : Verifier.Admitted where
   statement := ⟨program, x.frame.memoryLayout, x.frame.inputs, x.frame.outputs, x.frame.panic⟩
@@ -141,7 +140,7 @@ theorem placedContext_logT :
 include x in
 /-- **The placement's widths pass the layout facts when the placement keeps the native layout.**
 Then they are the frame's widths, which `check_layout` checked.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem placementLayoutFacts_of_keeps
     (keeps : layoutOf s.logKBytecode s.logKRam.toNat = some s.core.widths) :
     PlacementLayoutFacts s := by

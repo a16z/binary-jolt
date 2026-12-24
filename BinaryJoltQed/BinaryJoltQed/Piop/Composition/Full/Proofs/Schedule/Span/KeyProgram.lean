@@ -9,8 +9,8 @@ the widths of its admitted context, and admission reads the metadata, the image 
 extent. So a stand-in program with the key's metadata gives the same context: a FENCE at each
 row below the extent (`fenceRows` over a table that sets only the valid bits), and a two-word
 image whose first index is the key's image start and whose span is $2^m$ words.
-`crates/binary-jolt-verifier/src/key.rs:192` (`ProgramMetadata`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`)
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 
 The stand-in needs a key with at least one row. Rust's key check permits an extent of 0
 (`crates/binary-jolt-arith/src/bytecode/table.rs:94-96`), but a `TrustedProgram` has a valid
@@ -163,7 +163,7 @@ theorem keyFits : KeyFits key s.logKRam.toNat s.logKBytecode s.records := by
 
 include index in
 /-- The key's PC range is the frame's: aligned and below $2^{64}$.
-`crates/binary-jolt-arith/src/bytecode/table.rs:97` (`Bytecode::check_aperture`) -/
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture` -/
 theorem key_pcRange :
     ((validRows x.frame.logKBytecode x.frame.extent).toRows x.frame.metadata.pcBase
       x.frame.logKBytecode).PcRangeFits := by
@@ -182,7 +182,7 @@ theorem key_extentFits : x.frame.extent ≤ 2 ^ x.frame.logKBytecode := by
 
 include index in
 /-- The key's image region lies inside the frame's RAM. Rust's `ImageOutsideRam` check passed.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem key_imageInRam :
     key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ x.frame.logKRam := by
   rw [x.ramExponent]
@@ -211,8 +211,8 @@ FENCE at each row below the key's extent, and two image words that span the key'
 Its digest is the digest of the view, not the key's; the transcript absorbs the key's digest, and
 the cycle reduction reads no digest. A key with no row has no view: a trusted program's row 0 is
 valid (`TrustedProgram.first`).
-`crates/binary-jolt-verifier/src/key.rs:192` (`ProgramMetadata`),
-`crates/binary-jolt-verifier/src/key.rs:221` (`ProgramMetadata::validate`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata`,
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata::validate` -/
 def keyProgram (nonempty : key.extent.toNat ≠ 0) : TrustedProgram where
   logKBytecode := x.frame.logKBytecode
   pcBase := x.frame.metadata.pcBase
@@ -239,7 +239,7 @@ def keyProgram (nonempty : key.extent.toNat ≠ 0) : TrustedProgram where
 /-- **The RV64I view of a committed key is at the frame.** Its metadata is the frame's, its
 FENCE rows end at the frame's extent, and its image region is the key's, which Rust's
 `ImageOutsideRam` check placed inside RAM.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem keyProgram_atFrame (nonempty : key.extent.toNat ≠ 0) :
     ProgramAtFrame x.frame (x.keyProgram index nonempty) := by
   have range := key.imageRange
@@ -259,8 +259,8 @@ widths.** It is `placedContext` at the RV64I view of the key, so it exists for e
 configuration. The premises are that the placement's widths pass the layout facts (`placed`)
 and that the key has a row; the commitment bytes are an argument. Its widths and trace exponent
 are the shape's (`placedContext_widths`, `placedContext_logT`).
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def committedContext (nonempty : key.extent.toNat ≠ 0) (placed : PlacementLayoutFacts s)
     (commitment : ByteArray) : Verifier.Admitted :=
   x.placedContext (x.keyProgram index nonempty) (x.keyProgram_atFrame index nonempty) placed
@@ -270,8 +270,8 @@ include x index in
 /-- **Under `ap` a committed key has a row.** The instance puts the final PC's row below the
 extent (`finalInText`), so the extent is not 0. Rust's `FinalPcPastExtent` check rejects every
 final PC at an extent-0 key under `ap`.
-`crates/binary-jolt-verifier/src/statement.rs:476-482` (`check_final_pc`),
-`crates/binary-jolt-arith/src/bytecode/grid.rs:102-104` (`Grid::in_odd_tail`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`,
+`crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::in_odd_tail` -/
 theorem extent_pos_of_ap (ap : s.configuration.ap = true) : key.extent.toNat ≠ 0 := by
   have below := x.finalInText ap
   rw [(x.keyMatches key index).2]
@@ -287,8 +287,8 @@ def KeyHasRow (s : Shape) : Prop :=
 widths.** A public program gives `publicContext`, and a committed key `committedContext`. The
 premises are that the placement's widths pass the layout facts (`placed`) and that a committed
 key has a row (`rows`).
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def placedContextOf (placed : PlacementLayoutFacts s) (rows : KeyHasRow s)
     (commitment : ByteArray) : Verifier.Admitted :=
   match same : s.index, x.program with

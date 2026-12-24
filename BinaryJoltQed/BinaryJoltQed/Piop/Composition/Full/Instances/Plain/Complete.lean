@@ -50,8 +50,8 @@ one epoch-1 instance `i`. Then every full statement at the shape passes `Instanc
 no placement law. The scope and the native budgets are the instance's. The layout and codec
 fields hold of every full statement. Today's placement check reads the header's records and RAM
 exponent and not its final PC, so the instance's check holds at every statement's final PC.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-arith/src/family/segments.rs:335` (`Placement::from_admitted_rects`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-arith/src/family/segments.rs::Placement::from_admitted_rects` -/
 theorem ShapeProjects.of_instance (admitted : (shapeOf core placement plan).Admitted)
     (i : Spec.Epoch1.Instance (shapeOf core placement plan).core) :
     ShapeProjects (shapeOf core placement plan) where
@@ -70,7 +70,7 @@ shape, on a halting Sail run of an epoch-1 instance `i`, the honest sheets of
 encode the run as `HonestTable` asks. The shape projects (`ShapeProjects.of_instance`), so the
 map is the projection, the projection of today's statement is `i`
 (`Instance.toEpoch1_ofEpoch1`), and the sheets are `encodeSheets i n`.
-`crates/binary-jolt-prover/src/plane.rs:963` (`BinaryJoltWitness::prepare_with_ram`) -/
+`crates/binary-jolt-prover/src/plane.rs::BinaryJoltWitness::prepare_with_ram` -/
 theorem projectedParts_sheetsAreTodays (admitted : (shapeOf core placement plan).Admitted)
     (cursor : Integer.LaneCursor) :
     (plainParts projectedMap cursor).SheetsAreTodays admitted := by
@@ -92,7 +92,7 @@ at a `shapeOf` shape that projects, any input oracle data and a full witness `w`
 honest input `HonestRun` holds of `w` at `x`, then `w.1` steps give a halting Sail run of the
 epoch-1 instance `x.toEpoch1 h`. The honest run is a run of the relation, which at a projecting
 statement is the epoch-1 relation (`fullRelation_iff_toEpoch1`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem haltingSailRun_of_honestRun (x : PublicStatement (shapeOf core placement plan))
     (h : x.Projects) (data : (programBundle (shapeOf core placement plan)).Data)
     (w : Spec.Full.Epoch1.Witness (shapeOf core placement plan))

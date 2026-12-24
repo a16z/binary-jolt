@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinSteps
 # The registered gathers split in the order of the transcript
 
 The slot batch tests one sum, the residuals of every registered gather under one shared $\alpha$
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:53-63`, `draw_mix`). For a binary product
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`). For a binary product
 $P$, the transcript orders the other providers around $P$'s coefficients $\lambda$:
 
 * before $\lambda$: Xbigint's registration and Xkeccak's native stream and RAM registration,
@@ -68,7 +68,7 @@ the steps in sequence are certified at their rows, concatenated, from "`through 
 `claims 0`" to "the last residual is zero". Each step is a crossing family's value and gather
 steps (`keptStep_checkedAt`, `straddlePeel_checkedAt`) or a product's gather step
 (`productPeel_checkedAt`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:214-246` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem peelChain_checkedAt (i : I) (data : B.Data) :
     ∀ (steps : List (Step I B σ × List Ledger.Full.Event)) (through : ℕ → σ → F128)
       (claims : ℕ → σ → Prop),
@@ -110,7 +110,7 @@ the residual through the binary product plus the residual sum of the gathers `af
 the providers that register after the product's coefficients. `encoded` is the condition under
 which the registered gathers are the view's (for the join, that the digits encode the view's
 pointers).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161-246` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure RegisteredSplit (encoded : Prop) (gathersOf : σ → List (RoutedGather B)) where
   /-- The gathers registered after the product's coefficients. -/
   after : σ → List (RoutedGather B)
@@ -157,7 +157,7 @@ abbrev Schedule.CycleJoinStage.Encoded (d : Schedule.CycleJoinStage I (committed
 sum holds exactly when the gathers' residuals add up to zero
 (`Router.Slots.Virtual.registeredSum_iff`); with no gather after the product's coefficients, that
 sum is the residual through the product.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:53-63` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem Schedule.CycleJoinStage.RegisteredSplit.joinGathered_of_nil
     {gathersOf : σ → List (RoutedGather (committedBundle s))}
     (split : d.RegisteredSplit i data (d.Encoded digits data) gathersOf) (v : σ)
@@ -176,7 +176,7 @@ residual the registered sum at the state after registration. Then the steps in s
 certified at their rows from "the join's gathered part holds and `claims 0`" to "the registered
 gathers' joint value is their registered sum", the gathered part of the slot batch's start
 (`SlotHandoff.PrefixHandoff.Gathered`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:214-246` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations after the binary product) -/
 theorem Schedule.CycleJoinStage.laterPeel_checkedAt
     (gathersOf : σ → List (RoutedGather (committedBundle s)))

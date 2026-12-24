@@ -34,7 +34,7 @@ from `Instance.keyMatches`, and the shape's admission from `Instance.admitted`.
 Why each premise is there:
 * `committed`: the instance's program is the committed table of `key`.
 * `base`, `scope`, `codeBytes`, `onAccept`: as in `familyReplayedOnAccept_of_identities`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem familyReplayedOnAccept_of_instance {I : InstructionSet} {oracle : CommittedOracle I}
     (inst : Instance I oracle s) (base : BaseConfiguration s.configuration)
     (scope : s.configuration.InScope = true)

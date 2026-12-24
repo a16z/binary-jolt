@@ -42,7 +42,7 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 
 6. **Slot stage.** The plain mix draws its multiplier, the gather prefix runs, and the memory
    exit reads the providers. The router's gather sum must close, which tests stage 5.
-   `bitz/bridge/slots.rs:41` (`draw_mix`).
+   `stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`.
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
    `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle

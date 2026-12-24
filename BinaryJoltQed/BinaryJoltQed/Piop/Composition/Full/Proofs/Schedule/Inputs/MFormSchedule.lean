@@ -42,7 +42,7 @@ chain's bit exponent at `i`, is admitted under the cap, and is nonterminal unles
 Read `levelChain_getElem chain i h`. The chain's bit exponents are computed from the levels' row
 exponents, read as a function that is zero past the last level.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:37` (`Level`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level` -/
 theorem levelChain_getElem {cap : ℕ} :
     ∀ {n : ℕ} {levels : List _root_.BinaryJoltQed.Full.JointLevel},
       _root_.BinaryJoltQed.Full.levelChain cap n levels = true →
@@ -143,7 +143,7 @@ accepts its levels, and its largest row exponent lies in 1 to 12.
 Read `plan.mFormRecovers_of_levelsAdmitted admitted`. Admission at either version suffices:
 the M check reads only the chain rule and the global cap of twelve row bits.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:37` (`Level`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level` -/
 theorem _root_.BinaryJoltQed.Full.JointPlan.mFormRecovers_of_levelsAdmitted
     {plan : _root_.BinaryJoltQed.Full.JointPlan} {xbigint : Bool}
     (admitted : plan.levelsAdmitted xbigint = true) : plan.MFormRecovers := by
@@ -224,8 +224,8 @@ variables, and every set has a record there.
 Read `plan.auxiliarySchedule_isSome admitted multilevel`. So the front's commit samples and
 opening draws come from a schedule on every admitted plan with an auxiliary root.
 
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:143` (`AuxSource::schedule`),
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:156` (`parameter_set`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::schedule`,
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::parameter_set` -/
 theorem _root_.BinaryJoltQed.Full.JointPlan.auxiliarySchedule_isSome
     {plan : _root_.BinaryJoltQed.Full.JointPlan} {xbigint : Bool}
     (admitted : plan.levelsAdmitted xbigint = true) (multilevel : plan.multilevel = true) :

@@ -43,7 +43,7 @@ inductive PieceOwner where
   | addon (a : Addon)
 
 /-- **The owner of a piece.** A stage piece is the host's, and a call is its add-on's.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def BodyPiece.owner : BodyPiece → PieceOwner
   | .stage _ => .host
   | .call a _ _ => .addon a
@@ -88,7 +88,7 @@ fact about the add-on's relations, not about any one certificate.
 
 No add-on has an `ExtensionProof` yet, so this fact is proved for none. For a disabled add-on,
 the constant part `PieceLanguages.const` satisfies it (`PieceLanguages.const_linked`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def AddonLinked {σ : Type} (parts : PieceOwner → PieceLanguages σ) (a : Addon) : Prop :=
   (parts (.addon a)).Linked
 

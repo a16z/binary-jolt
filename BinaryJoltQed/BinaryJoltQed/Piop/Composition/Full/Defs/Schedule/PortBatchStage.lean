@@ -30,7 +30,7 @@ public program it draws nothing there. The scheduled step ends with that draw (`
 and passes the point on with the batch output (`WithColumnPoint`). For a public program the
 step's wire and script are the port batch's own (`scheduledPortBatchSpec_false`,
 `scheduledPortBatchScript_false`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`, after the
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` (after the
 terminal values are absorbed: `static_columns(transcript, Face::Bytecode)` when the program has a
 key), which the port batch's `finish` calls
 (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:639`).
@@ -104,7 +104,7 @@ def columnDraw {Y : Type} :
 /-- **A batch script followed by the column draw.** For a committed program the verifier draws
 the column point after the batch `s` and outputs it with the batch output. For a public program
 the script is `s`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
 def withColumnDraw {Y : Type} {p : OracleProtocolSpec} :
     (committed : Bool) → Choreo .oracle (.base O) O Unit Unit Y p →
       Choreo .oracle (.base O) O Unit Unit (WithColumnPoint Y committed)
@@ -146,9 +146,9 @@ abbrev scheduledPortBatchSpec : OracleProtocolSpec :=
 
 /-- **The scheduled port batch**: `portBatchScript` at the statement, then the column draw of a
 committed program. Its output is the batch output, with the column point for a committed program.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`, whose `finish` calls `finish_in`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`
+(whose `finish` calls `finish_in`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
 def scheduledPortBatchScript :
     Choreo.OracleScript (BytecodeStatement host) O
       (ScheduledPortBatchOutput A contracts ids committed (shape := shape)) O
@@ -181,10 +181,9 @@ The fields are those of `portBatchScript`, then two maps.
 * `merge v out` is the value passed on after the batch output `out`, which carries the column
   point for a committed program.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream` -/
 structure PortBatchStage (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The binary view of the committed oracles. -/
   view : BinaryView B
@@ -226,9 +225,9 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 /-- **The port batch as a step of the schedule.** At the instance `i` and the earlier value `v`
 the step runs `portBatchScript` at the statement `stmtOf i v`, then, for a committed program, the
 column draw. It merges the output with `merge`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
 def PortBatchStage.toStep (d : PortBatchStage I B σ) : Step I B σ :=
   Step.ofScript (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))
     (fun i v => scheduledPortBatchScript d.addons d.contracts d.ids d.committed d.native
@@ -240,7 +239,7 @@ def PortBatchStage.toStep (d : PortBatchStage I B σ) : Step I B σ :=
 * `plain step`: the stage is `step`. Today's epoch-1 hosts give the empty step here.
 * `ports batch`: the stage is the port batch `batch`, by construction.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 inductive BytecodeStage (I : Type) (B : OracleBundle) (σ : Type) where
   /-- Any step, for a host that runs the bytecode batch elsewhere. -/
   | plain (step : Step I B σ)

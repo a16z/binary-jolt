@@ -52,8 +52,8 @@ open Piop.Keccak.Concrete (ghashParams)
 equation slots under the Keccak shape `keccak`: the prime source samples when the plan's prime
 does, the integer system has the plan's record slots, bits and the equation slots, the schedule
 is the plan's forest when it has one, and each shared tick is exactly priced by its rows.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 structure FrontInputs.Matches (inputs : FrontInputs) (front : FrontShape) (equations : ℕ)
     (keccak : Option KeccakShape) : Prop where
   /-- Both sample the prime, or neither does. -/
@@ -77,7 +77,7 @@ structure FrontInputs.Matches (inputs : FrontInputs) (front : FrontShape) (equat
 the M layout's equation slots, and the arithmetic front's under Xbigint, with the Xbigint
 version's. The inputs from Rust's pinned arithmetic agree when the layout has those equation
 slots and the shared ticks are priced (`pinnedInputs_agrees`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109-149` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure FrontInputs.Agrees (inputs : FrontInputs) (full : FullShape) : Prop where
   /-- The M front's inputs. -/
   m : ∀ front, full.xbigint = false → full.front = some front →
@@ -105,7 +105,7 @@ theorem sharedTickPriced_cast (shared : ℕ → ℕ → OracleProtocolSpec) (kec
 /-- **The M front without a forest is exactly priced by its rows.** The prime phase and the
 front modulo $q$ are priced as in the whole M front. The auxiliary commitment rows have no node,
 and the split values are a message.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem mNoForestFront_exactlyPricedBy (full : FullShape) {bridge : BridgePlan}
     (front : FrontShape) (xbigint : full.xbigint = false)
     (reserved : full.base.m = .reserved bridge front)
@@ -146,7 +146,7 @@ private theorem frontWire_none (full : FullShape) (inputs : FrontInputs)
 a forest, the whole front (`mWholeFront_exactlyPricedBy`, `wholeFront_exactlyPricedBy`); without
 one, the prime, the front modulo $q$ and the split values. Without a front the wire is empty, and
 the rows are empty or the M table's empty-pointer check, which has no node.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109-149` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem frontWire_exactlyPricedBy (full : FullShape) (inputs : FrontInputs)
     (agrees : inputs.Agrees full) :
     ExactlyPricedBy full.frontEvents (frontWire full inputs) := by
@@ -241,7 +241,7 @@ projection. If the outer inputs draw the count of the sparse plan that the verif
 from `b` at the declared capacities and live counts (`draws`), then the prologue draws nothing
 exactly when the ledger front's prologue groups have no coordinate.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:71-77` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem OuterInputs.prologue_of_recovered (s : Spec.Full.Epoch1.Shape)
     (ledger : Spec.Full.Epoch1.LedgerInputs) (off : s.configuration.xbigint = false)
     {p : Spec.IntegerPlacement} {b : Spec.BitzPlan}
@@ -268,7 +268,7 @@ plan's count (`draws`), the prologue draws nothing exactly when the ledger front
 groups have no coordinate. Sparse admission is not assumed: it fails when no M class is
 reserved (`not_admitted_of_unreserved`), and this holds with and without an M reservation.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:70-84` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:557-565` (`bind_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts` -/
 theorem OuterInputs.prologue_of_joint (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.LedgerInputParts) (on : s.configuration.xbigint = true)
     (levels : ∀ jp ∈ s.plan, jp.levelsAdmitted s.configuration.xbigint = true)

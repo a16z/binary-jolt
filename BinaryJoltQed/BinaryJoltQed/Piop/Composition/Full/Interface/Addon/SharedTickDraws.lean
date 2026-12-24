@@ -72,7 +72,7 @@ theorem tickSumcheckSpec_pricedByNodeCount {u : Layer O X} {v : Layer O Y} {c d 
 /-- **The ledger rows of a shared tick after the product row.** The joint window of the batched
 rounds, the absorbs and the tick check, the BitZ child draw, then `β`. The window has degree 5
 while the BitZ layer runs and 3 after it (`sharedDegrees`).
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def sharedTickRoundRows {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (bitz layer : ℕ) : List Ledger.Full.Event :=
   Ledger.Full.sumcheck ⟨.tick bitz, sharedDegrees (schedule.parentVars bitz) keccak.layerRounds⟩ ++
@@ -122,7 +122,7 @@ The Keccak closing takes `β`.
 The premises fix the shape of the two layers:
 * the BitZ layer has `parentVars bitz` rounds, and the Keccak layer `layerRounds`;
 * each closing draws one priced challenge, the BitZ child selector and `β`.
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 theorem sharedTickRoundRows_exactlyPricedBy {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (bitz layer : ℕ) {u : Layer O X} {v : Layer O Y}
     (roundsFirst : u.rounds = schedule.parentVars bitz) (roundsSecond : v.rounds = keccak.layerRounds)

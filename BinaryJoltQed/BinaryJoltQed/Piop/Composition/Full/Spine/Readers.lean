@@ -51,7 +51,7 @@ theorem castReport_rfl {n : ℕ} (r : OuterReport n) : castReport rfl r = r :=
 
 /-- **The carry-less product's point $\tau$** among the draws of `spartan.outer`. It is zero
 where the shape has no carry-less records.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:71` (`draw_outer`) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` -/
 def carrylessTau (s : Shape) (d : HostDraws s .outer) :
     Fin (productLogRecords s .carrylessMultiply) → F128 :=
   (show OuterDraws s from d).carrylessTau.getD 0
@@ -59,7 +59,7 @@ def carrylessTau (s : Shape) (d : HostDraws s .outer) :
 /-- **The carry-less product's outer report**, read before `router.slots`: its point $\tau$, its
 endpoint $\rho$ and its values $a, b, v, h$. It is zero where the shape has no carry-less
 records.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:12` (`ProductEndpoint`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 def carrylessReport (s : Shape) (d : HostDraws s .beforeSlots) :
     OuterReport (productLogRecords s .carrylessMultiply) :=
   (show SlotsDraws s from d).carryless.getD ⟨0, 0, 0⟩

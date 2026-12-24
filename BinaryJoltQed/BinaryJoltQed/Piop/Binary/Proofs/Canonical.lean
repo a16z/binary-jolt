@@ -32,7 +32,7 @@ no choice. It then runs completeness and soundness through that reduction.
     meets the segment's bytecode premise (`BinaryHost.BytecodeBatch.checked_of_input`).
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`.
   * `hOuter`: the outer batch's product zero-check (`BinaryHost.OuterSound`).
-    `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`).
+    `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost`.
   * `ports`: the memory claim and the increment claims that the bridge sends after the gather
     residual (`BinaryHost.CycleJoin.PortExit`). Without ported providers there are none
     (`BinaryHost.CycleJoin.noPorts`).
@@ -295,7 +295,7 @@ holds, every live record satisfies the field product equation.
 Why each premise is there. `hKind` selects the Xgf128 roles. `hColumns` says the columns are
 the typed words, which `residual_eq_zero_iff_gfProductHolds` needs. `GfColumns.of_honest` shows
 that honest rows satisfy it.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem gfHolds_of_relation (hKind : view.kind = .gf128) (data : O.Data)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     (hColumns : ∀ record < view.live,

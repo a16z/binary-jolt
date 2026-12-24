@@ -19,7 +19,7 @@ This file builds such a pair. The cycle join stage is `CycleJoinStage.withRegist
 the handoff (`PrefixHandoff.ofRegistered`) is the one at the routing of the epoch-1 trace of the
 full configuration's cycle source (`CommittedCycleSource`, `PrefixHandoff.ofSource`), whose gathers
 are the registered list in Rust's order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`). The
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). The
 binary gathers push their weights through the record table's pointer. The handoff is taken at
 the committed pointers of the data it is checked on, so the split holds by construction
 (`PrefixHandoff.gathersSplit_ofRegistered`), and `SlotsSound` follows without `GathersCarry`.
@@ -62,7 +62,7 @@ $(\sigma, \lambda)$: the gathers `before`, then the binary product's gathers wit
 table's pointer `pointer`, then the gathers `after`. Rust appends M's coverage gathers and the
 binary products' gathers, then Xbigint's prefix claims, Keccak's RAM gathers and the crossings'
 trace and RAM gathers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def Schedule.CycleJoinStage.slotGathers {I : Type} {B : OracleBundle} {σ : Type}
     (d : Schedule.CycleJoinStage I B σ)
     (before after : d.host.Outer → (Fin d.view.logRecords → F128) → List (RoutedGather B))
@@ -75,7 +75,7 @@ def Schedule.CycleJoinStage.slotGathers {I : Type} {B : OracleBundle} {σ : Type
 /-- **Every registered gather fits once the gathers of M, Xbigint and Keccak do.** The binary
 products push only trace products (`Join.Registered.products_trace`), which fit every exit, and
 the crossings' gathers always fit (`registered_fits_of_products`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem registered_fits_of_others {B : OracleBundle} {logT : ℕ}
     {families : Router.Cycles.Join.Families}
     (r : Router.Cycles.Join.Registered B logT families)
@@ -106,7 +106,7 @@ the handoff at the routing of the full configuration's cycle source `source`
 residual sum of `before` and `after` (`CycleJoinStage.withRegisteredPrior`). Its gathers are
 `before`, the binary product's gathers with the record table's pointer `pointer`, then `after`
 (`CycleJoinStage.slotGathers`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with` on the gather list) -/
 def Schedule.SlotHandoff.PrefixHandoff.ofRegistered (pointer : ℕ → ℕ) :
     Schedule.SlotHandoff.PrefixHandoff (d.withRegisteredPrior before after) :=
@@ -161,7 +161,7 @@ crossings' gathers always fit (`registered_fits_of_others`). Its exit shape is t
 and the gathers of M, Xbigint and Keccak fit it (`providers`):
 `Join.Registered` does not fix their routes. The other premises are the three facts of
 `joinInputReadsBatch_of_registered`: `placed`, `joined` and `ports`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-245` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
     (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit lanesOf mixOf
       inputOf toPre (d.view.pointer data)).JoinInputReadsBatch admitted hlogs mirrors config
@@ -183,7 +183,7 @@ theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
 the registered sum at the triple, so no premise ties it to the join's gathered part; the join
 input reads the batch at the registration `regOf` (`joinInputReadsBatch_ofRegistered`). The
 premises left are `placed`, `joined` and `ports`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem Schedule.JoinSlots.slotsSound_registered (full : FullShape)
     (closing : full.base.gathered = true)
     {outerOk : d.host.Outer → Prop} (i : I) :

@@ -51,7 +51,7 @@ variable (full : FullShape)
 /-- **The exponent forest of a front, as the ledger lists it.** With the Keccak GKR and a forest
 of at least one layer, the two share ticks, and the Keccak rows sit inside the forest's rows.
 Otherwise the forest runs alone.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:106` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def frontForestRows (front : FrontShape) : List Ledger.Full.Event :=
   match full.keccak with
   | some shape =>
@@ -64,8 +64,8 @@ integer argument, then the auxiliary commitment, then the exponent forest.
 
 Read `xbigint` and `occupied` as the case where the front exists: Xbigint is on and some
 arithmetic class is occupied.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem frontEvents_eq (arithmetic : ArithmeticFront) (xbigint : full.xbigint = true)
     (occupied : full.arithmetic = some arithmetic) :
     full.frontEvents =
@@ -131,7 +131,7 @@ def primeDraws : Spec.BitzPrime → ℕ
 /-- **The prime phase has one node for a sampled prime.** The sampler's draws are one priced
 squeeze of one part, and the work-reservation check has no node. Rust draws them one at a time;
 the ledger and the spec each read them as one vector.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:158` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_stream` -/
 theorem length_ledgerNodes_primeEvents (arithmetic : ArithmeticFront) :
     (ledgerNodes (lift arithmetic.primeEvents)).length =
       primeDraws arithmetic.front.plan.prime := by
@@ -149,7 +149,7 @@ theorem length_ledgerNodes_primeEvents (arithmetic : ArithmeticFront) :
 /-- **The integer argument has a node per priced draw.** One for the joint draw of
 $m + E - 1$ coordinates when it is nonempty, one per outer round, one for the $3E \ge 3$
 coefficients $\lambda$, and one per inner round. Its absorbs and checks have none.
-`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:197` (`run`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` -/
 theorem length_ledgerNodes_arithmeticEvents (arithmetic : ArithmeticFront) :
     (ledgerNodes (lift arithmetic.arithmeticEvents)).length =
       (if arithmetic.front.plan.logSlots + (arithmetic.equations - 1) = 0 then 0 else 1) +
@@ -174,7 +174,7 @@ theorem length_ledgerNodes_arithmeticEvents (arithmetic : ArithmeticFront) :
 
 /-- **The auxiliary commitment has no node.** Its sample positions are a draw of the opening,
 which the opening's analysis prices; its root and answers are absorbs.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:199` (`commit_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::commit_stream` -/
 theorem length_ledgerNodes_auxiliaryCommitEvents (front : FrontShape) :
     (ledgerNodes (lift front.auxiliaryCommitEvents)).length = 0 := by
   rw [length_ledgerNodes_lift]
@@ -211,7 +211,7 @@ theorem length_nodes_layer {bits : ℕ} (schedule : Integer.ExponentSchedule bit
 
 /-- **The lone exponent forest has one node per priced draw** (`forestDraws`), or none without a
 forest. Its absorbs and checks have none.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem length_ledgerNodes_exponentEvents (front : FrontShape) :
     (ledgerNodes (lift front.exponentEvents)).length =
       (front.plan.toExponentSchedule.map forestDraws).getD 0 := by

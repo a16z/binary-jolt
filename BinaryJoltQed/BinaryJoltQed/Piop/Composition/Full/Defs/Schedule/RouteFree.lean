@@ -44,7 +44,7 @@ an incoming value `x`, and two rests `k` and `k'` with the same public part at e
 Then the stage at `(r, j)` before `k` and at `(r', j)` before `k'` have the same public part.
 
 The rests may differ in their prover messages, so the law composes: a later stage may also read
-the route. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+the route. `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def RouteFree (a : Step (R × J) B σ) : Prop :=
   ∀ (r r' : R) (j : J) (x : σ) (q : OracleProtocolSpec) (k k' : σ → Rest B q),
     (∀ y, (k y).toPublic = (k' y).toPublic) →
@@ -84,7 +84,7 @@ have the same public part at every route.
 * `step` is the stage law for each host stage.
 * `close` is the law for the closing script, which receives no rest.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostBatches.RouteFree (host : HostBatches (R × J) B σ) : Prop where
   /-- The start value does not read the route. -/
   start : ∀ (r r' : R) (j : J), host.start (r, j) = host.start (r', j)
@@ -111,7 +111,7 @@ theorem fullStep_routeFree (facts : DerivedFacts) (s : Shape) (hh : host.RouteFr
 /-- **The route changes no public step of the full verifier.** When the host's batches and every
 extension stage ignore the route, the full verifier at two routes has the same public part.
 Only the prover's messages differ.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_routeFree (facts : DerivedFacts) (s : Shape) (hh : host.RouteFree)
     (he : ∀ st, (ext st).RouteFree) (r r' : R) (j : J) :
     (fullRemaining facts s host ext (r, j)).toPublic =

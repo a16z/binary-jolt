@@ -163,7 +163,7 @@ Rust's joint planner sums the M and Xbigint capacities and rounds the sum up to 
 two. That power is the number of records of the plan, `2^log_records`. Read the bound as: the
 run's M and Xbigint steps are at most `2^⌈log₂ R⌉`, where `R` is the summed capacities.
 `valid` bounds each live count by its capacity.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:381` (`plan_present`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_bigint_with_frontier` -/
 theorem CensusFits.jointSteps_le (fits : CensusFits header typing prog states)
     (valid : header.records.valid = true) :

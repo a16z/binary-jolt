@@ -113,7 +113,7 @@ abbrev PrologueOutput : Bool → ℕ → Type
 of the sparse and auxiliary coefficients and no move at zero coefficients; without one, no move.
 Rust also checks a grinding nonce before a draw with a positive loss, which is outside this
 protocol.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-357` (`outer_stream`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` (the
 calls of `SparsePrologue::verify` and `AuxDraw::new`) -/
 def outerPrologue (B : OracleBundle) : (front : Bool) → (count : ℕ) →
     Choreo .oracle (.base B) B Unit Unit (PrologueOutput front count) (prologueSpec front count)
@@ -141,8 +141,8 @@ it, where the auxiliary member reads the payload. The inputs are what the shape 
 * `claims`: the host's input claims, read from the carried value, the prologue's draws and the
   point.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:322-364` (`outer_stream`),
-`crates/binary-jolt-verifier/src/verifier/outer.rs:72-87` (`Outer::draw`: the outer and product
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
+`verifier/outer.rs::Outer::draw` (`Outer::draw`: the outer and product
 points in one phase, then the batch challenges) -/
 def hostedOuterScripts (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
     (view : Reduce.Cycles.TableView admitted O) {s : Shape} (w : StageWires s) {B : OracleBundle}

@@ -17,8 +17,8 @@ prices each by its ledger rows.
   present, the batching coefficients and the rounds.
 * `bytecode.challenges` checks the public halt and draws the bytecode batch's coefficients as one
   vector (`bytecodeChallengesWire`). Rust draws them one at a time
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:312-336`,
-  `draw_challenges`), with no message in between.
+  (`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::draw_challenges`), with no message
+  in between.
 * `keccak.records` draws each partition's record phase, then reads its address
   (`keccakRecordsWire`).
 * `product.preparation` draws each product's record phase (`productPreparationWire`).
@@ -58,7 +58,7 @@ open VirtualOperands (ExitShape)
 
 /-- **The wire of `router.slots`**: the 17 rounds of the slot batch after a closing gather, else
 the configured slot batch with its own lane pair and mix.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`),
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
 def routerSlotsWire (full : FullShape) {B : OracleBundle} (exit : ExitShape)
@@ -80,16 +80,15 @@ theorem routerSlotsWire_exactlyPricedBy (full : FullShape) {B : OracleBundle} (e
 
 /-- **The port link groups of the cycle batch**: each port family's link in its own relation, in
 key order. Empty groups are left out, as Rust's phase groups leave them out.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:161-184`
-(`PortLinks::push_groups`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::push_groups` -/
 def portLinkGroups (full : FullShape) : List ChallengeGroup :=
   full.ports.zipIdx.flatMap fun ((flag, family), relation) => family.linkGroups flag relation
 
 /-- **The link groups of the full cycle batch**: the length of each port link group, one flag
 family per Keccak partition and one class per Xbigint class, and the occupied crossing families
 with their record dimensions.
-`crates/binary-jolt-verifier/src/hosting.rs:203-210` (`Hosting::link_groups`),
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:58-86` (`PortLinks::new`) -/
+`crates/binary-jolt-verifier/src/hosting.rs::Hosting::link_groups`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::new` -/
 def fullCrossingLinks (full : FullShape) : CrossingLinks where
   portGroups := (portLinkGroups full).map (·.kind.len)
   portFlags := full.keccakPartitions.length
@@ -99,20 +98,20 @@ def fullCrossingLinks (full : FullShape) : CrossingLinks where
 
 /-- **The link phase of the full cycle batch**: absent when there is no link group, else the
 port draws followed by the crossing draws, as one phase.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:354-386` (`draw_links`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links` -/
 def fullLinkPhase (full : FullShape) : Option LinkPhase :=
   (fullCrossingLinks full).phase
 
 /-- **The wire of `router.cycles`**: the configured cycle batch over the shape's cycle variables,
 with the shape's link phase, the five routers and the shape's hosted members.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def routerCyclesWire (full : FullShape) (Opening : Type) : OracleProtocolSpec :=
   Router.Cycles.configuredProtocolSpec full.base.logT (fullLinkPhase full)
     (5 + full.cycleMembers.length) Opening
 
 /-- **A link phase draws the ledger's link coordinates**: it is present exactly when the link
 groups have a coordinate, and then draws that many field elements.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:240` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 structure LinkPhaseAgrees (full : FullShape) (phase : Option LinkPhase) : Prop where
   /-- The phase draws the coordinates of the link groups. -/
   draws : (phase.map (·.draws)).getD 0 = coordinates full.linkGroups
@@ -212,7 +211,7 @@ theorem routerCyclesWire_exactlyPricedBy (full : FullShape) (Opening : Type) :
 
 /-- **The wire of `bytecode.challenges`**: the public halt check, then the bytecode batch's 17
 native coefficients and its configured extra ones as one vector.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:328` (`draw_host_challenges`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges` -/
 def bytecodeChallengesWire (full : FullShape) : OracleProtocolSpec :=
   Memory.Bytecode.configuredCoefficientProtocolSpec (full.bytecodeChallenges - 17)
 
@@ -224,8 +223,7 @@ theorem bytecodeChallengesWire_exactlyPricedBy (full : FullShape) :
 
 /-- **The wire of `keccak.records`**: per occupied partition, its record phase, then its
 address, when Keccak is occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194`
-(`KeccakChain::draw_records`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records` -/
 def keccakRecordsWire (full : FullShape) : OracleProtocolSpec :=
   match full.keccak with
   | some keccak => keccakRecordsProtocolSpec (keccakRecordLengths keccak.partitions)
@@ -241,7 +239,7 @@ theorem keccakRecordsWire_exactlyPricedBy (full : FullShape) :
   | some keccak => exact keccakRecords_exactlyPricedBy keccak
 
 /-- **The wire of `product.preparation`**: per occupied product, its record phase.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def productPreparationWire (full : FullShape) : OracleProtocolSpec :=
   challengesThen (productPreparationLengths full.base.products) OracleProtocolSpec.done
 

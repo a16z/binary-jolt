@@ -61,7 +61,7 @@ Read the two conjuncts as follows.
 
 The window, the protected words and the initial state come from `frame`, the instance's frame.
 So the decoded run and the relation's run share them.
-`crates/binary-jolt-trace/src/adapt.rs:72` (`Execution`) -/
+`crates/binary-jolt-trace/src/adapt.rs::Execution` -/
 def RunFollows {s : Shape} (typing : RecordTyping (fullSet s.configuration))
     (halts : Full.HaltSelector (fullSet s.configuration)) (panic : Bool) {t : ℕ}
     (header : Spec.Epoch1.Header s.configuration t) (frame : Frame) (rows : BytecodeRows)

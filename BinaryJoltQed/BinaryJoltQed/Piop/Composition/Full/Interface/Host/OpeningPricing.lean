@@ -12,14 +12,14 @@ import BinaryJoltQed.Piop.Openings.Defs.ProtocolSpec
 After the cycle reduction the verifier runs five opening stages, in Rust's order: the column
 opening or the sheet fold, the trace opening, the auxiliary opening and the advice opening. Then
 the closing script ends the proof stream.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`).
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`.
 
 At the level of the interactive oracle proof, each opening is a query to a committed oracle. The
 draws of the WHIR openings and of the sheet fold belong to the commitment's analysis. The ledger
 lists them under guards that carry no node, so no row of the ledger prices them. Only the column
 opening draws challenges of its own: one coefficient per trace column, the scale $\alpha$, then
 one challenge per round of its quadratic Sum-check.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:268` (`verify_stream`).
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`.
 
 This file gives each opening stage its rows of the ledger and its protocol spec
 (`openingSegment`). The column opening's spec is the configured opening's
@@ -32,7 +32,7 @@ a front that matches the shape (`body_openingRows_ledgerShape`).
 The closing script draws nothing on a proof without continuations, and the ledger has no row
 after the openings (`schedule_eq_append_openingEvents`). So it is priced by no rows
 (`finish_pricedBy`). A continuation chunk would draw its seal there, two field elements
-(`crates/binary-jolt-verifier/src/continuation.rs:352`, `seal`); the model has no continuations.
+(`crates/binary-jolt-verifier/src/continuation.rs::seal`); the model has no continuations.
 
 ## Main definitions
 
@@ -73,7 +73,7 @@ variable (full : FullShape)
 
 /-- **The column opening's rows**: the column coefficients, the scale, the quadratic rounds over
 the column and committed sheet bits, the absorbed partials and the endpoint check.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:268` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream` -/
 def columnRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear (.challenges .columns) full.base.traceColumns ++
     Ledger.Epoch1.plainLinear (.batching .columns) 1 ++
@@ -207,7 +207,7 @@ theorem FullShape.length_ledgerNodes_columnRows (full : FullShape) :
 the ledger's committed sheet exponent (`committed`), so both run as many quadratic rounds. The
 coefficient vector, the scale and each round then take one row each. The number of trace columns
 does not matter: the vector is never empty, so it takes one row.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:134` (`ColumnMix::draw`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::ColumnMix::draw` -/
 theorem columnRows_exactlyPricedBy (full : FullShape) (view : TableView admitted O)
     (committed : view.logCommittedSheets = full.base.logCommittedSheets) :
     ExactlyPricedBy (FullShape.columnRows full) (Openings.openColumnsProtocolSpec view) := by
@@ -221,7 +221,7 @@ end Columns
 /-! ### The segments of the opening stages -/
 
 /-- **The opening stages, in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def openingStages : List Stage :=
   [.columnOpening, .sheetFold, .traceOpening, .auxiliaryOpening, .adviceOpening]
 
@@ -235,7 +235,7 @@ the protocol: the direct opening and the auxiliary opening only query committed 
 (`Openings.directOpening`, `Openings.auxiliaryOpening`), and the advice opening is a query of
 the advice oracle. Their WHIR and fold draws are rows without a node. A stage that is not an
 opening stage has no segment here.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def openingSegment (full : FullShape) (view : TableView admitted O) :
     Stage → Option (List Ledger.Full.Event × OracleProtocolSpec)
   | .columnOpening => some ((FullShape.columnRows full), Openings.openColumnsProtocolSpec view)
@@ -358,7 +358,7 @@ theorem schedule_eq_append_openingEvents (full : FullShape) :
 
 /-- **The closing script draws nothing, so no rows price it.** Rust's `finish` checks the end of
 the proof stream and the public outputs. Without continuations it draws no challenge.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:218` (`finish`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
 theorem finish_pricedBy : PricedBy [] OracleProtocolSpec.done :=
   pricedBy_done []
 

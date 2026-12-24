@@ -15,8 +15,8 @@ crossing route `ρ` as parameters, besides the lane cursor `cursor` at which the
 starts. Rust's verifier takes neither `π` nor `ρ`: `verify_body` reads the checked inputs and the
 proof stream only (`crates/binary-jolt-verifier/src/verifier.rs:78`). Only the prover computes
 them, from the records it commits
-(`crates/binary-jolt-prover/src/bitz/bridge/committed.rs:782`, `unified_pointers`;
-`crates/binary-jolt-prover/src/bitz/bridge/straddle.rs:320`, `Run::cycles`). The epoch-1 verifier
+(`crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers`;
+`crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles`). The epoch-1 verifier
 `binaryJolt` fixes them at the public defaults, `π = 0` and `zeroRoute`.
 
 So `π` is not a quantity that the full statement quantifies over. `FullRbrKnowledgeSound`
@@ -82,7 +82,7 @@ open Transport (afterFirst)
 reserves an M table, the reserved reader at `π` and `ρ` tests the whole identities relation.
 `Epoch1.Soundness.reservedIdentities` is the case of the public defaults: the certificates it
 combines hold at every `π` and `ρ`. The premise `primeCount` prices a bad prime in the BitZ front.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem reservedIdentities_route {core : Spec.Epoch1.Shape}
     (primeCount : Integer.PublishedPrimeCountBound) (on : core.placement.integer ≠ none)
     (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
@@ -113,7 +113,7 @@ script `PublicVerifier.run cursor π ρ` is round-by-round knowledge sound for h
 the node errors `binaryJoltNodeError core`, for every `π` and `ρ`. The prime count bound is needed
 only when the placement reserves an M table. `Epoch1.Soundness.rbrKnowledgeSound` is the case
 `π = 0`, `ρ = zeroRoute`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem epoch1_knowledgeSound_route {core : Spec.Epoch1.Shape}
     (primeCount : core.placement.integer ≠ none → Integer.PublishedPrimeCountBound)
     (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
@@ -134,7 +134,7 @@ default route are today's script at `π` and `ρ` read along `toEpoch1` (`pull`)
 witness message (`dominates`), the parts' verifier is round-by-round knowledge sound for halting
 Sail runs of `toEpoch1 x`, at `P.nodeError s`. The prime count bound is needed only when the core
 reserves an M table.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem parts_knowledgeSound_route (plain : PlainShape s) (P : FullProtocolParts)
     (hσ : P.Carried s = Unit) {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
     {ρ : UnreservedVerifier.Route}
@@ -155,7 +155,7 @@ theorem parts_knowledgeSound_route (plain : PlainShape s) (P : FullProtocolParts
 
 /-- **A plain shape is supported by every set of flags.** It uses no committed program, no
 advice and no add-on beyond M and Zicclsm, so no flag needs to cover it.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 theorem supportedShape_of_plain (plain : PlainShape s) (f : SupportFlags) :
     SupportedShape f s := by
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
@@ -169,7 +169,7 @@ theorem supportedShape_of_plain (plain : PlainShape s) (f : SupportFlags) :
 
 /-- **A shape supported with every feature off is plain**, once each record entry belongs to an
 enabled family. The flags force a public program, no advice and the four add-ons off.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 theorem plainShape_of_enabled
     (supported : SupportedShape ⟨false, false, false, false, false, false⟩ s)
     (enabled : s.core.records.enabled s.configuration = true) : PlainShape s where

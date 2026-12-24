@@ -44,7 +44,7 @@ Take a full public statement `x` at `shapeOf core placement plan` that passes
 `Instance.Projects`, any input oracle data (a public program has none), and a full witness `w`.
 `FullRelation fullTyping` holds of `w` exactly when `HaltingSailRun` holds of the step count
 `w.1` at `x.toEpoch1 h`. The advice part of `w` is `Unit`, since the shape has no advice.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullRelation_iff_toEpoch1 (x : PublicStatement (shapeOf core placement plan))
     (h : x.Projects) (data : (programBundle (shapeOf core placement plan)).Data)
     (w : Spec.Full.Epoch1.Witness (shapeOf core placement plan)) :

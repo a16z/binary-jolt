@@ -44,7 +44,7 @@ open Router.Slots.Virtual (gatherParts honestPortFields)
 
 /-- **The port fields that ported claims give**, in absorb order: the memory claim, then the
 increment claims in provider order.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:37-43` (`PortExit`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` -/
 def portedFields {n : ℕ} (claims : PortedClaims n) : List F128 :=
   claims.memory :: List.ofFn claims.increments
 
@@ -64,7 +64,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 the memory field, the claims that the step before the join stores for every batch output are
 its port fields in absorb order: the memory claim, then the increment claims. Unproved here:
 the step before the join is abstract (`d.link.pre`), and so is the handoff's `toPre`.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:37-43` (`PortExit`, the memory
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` (the memory
 target and the deltas in provider order) -/
 def Schedule.SlotHandoff.PrefixHandoff.PortsSent : Prop :=
   p.exit.memory = true → ∀ y sigma lambdas out,
@@ -77,8 +77,8 @@ under the router prefix of the stored claims; and the products on the increment 
 provider sum to that provider's increment part. Unproved here: the handoff's gathers other than
 the binary product's are parameters (M's, Xbigint's, Keccak's and the crossings'), so their RAM
 products are not known to be the inventory's old-word and increment weights.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:263` (`PortWeights::evaluate_pushed`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortWeights::evaluate_pushed` -/
 def Schedule.SlotHandoff.PrefixHandoff.GathersRoutePorts : Prop :=
   p.exit.memory = true → ∀ y sigma lambdas out data,
     let claims := sent (p.toPre y sigma lambdas out)

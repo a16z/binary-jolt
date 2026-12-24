@@ -66,10 +66,10 @@ structure LedgerInputParts where
 
 Read `s.ledgerInputs parts`. Pass it to `Shape.ledgerShape`.
 
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`),
-`crates/binary-jolt-arith/src/keccak.rs:71` (`KeccakNative::new`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:184` (`AdviceRegion::schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes`,
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::new`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::schedule` -/
 def Shape.ledgerInputs (s : Shape) (parts : LedgerInputParts) : LedgerInputs where
   arithmetic := s.arithmeticInput
   short := s.keccakLedgerPartition

@@ -18,7 +18,7 @@ along those forms (`RawStep.FreeLift`) is route-free, since a lifted script has 
 the script, moved to `B.sum E` (`Integer.toPublic_onHostJoin`). `Step.liftAuxFree` takes that
 lift when the stage has route-free forms. Rust's verifier stages read the statement and the
 transcript, never the prover's hidden choices
-(`crates/binary-jolt-verifier/src/verifier.rs:79`, `verify_body`).
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`).
 
 ## Main definitions
 

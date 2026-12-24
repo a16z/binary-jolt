@@ -21,7 +21,7 @@ open _root_.BinaryJoltQed.Full (minAdviceLogWords maxAdviceLogWords)
 /-- **A shape with advice has an advice schedule.** So the ledger's advice opening has the draws
 of that schedule.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:184` (`AdviceRegion::schedule`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::schedule` -/
 theorem Shape.adviceSchedule_isSome (s : Shape) (h : s.advice.isSome = true) :
     s.adviceSchedule.isSome = true := by
   obtain ⟨advice, ha⟩ := Option.isSome_iff_exists.mp h

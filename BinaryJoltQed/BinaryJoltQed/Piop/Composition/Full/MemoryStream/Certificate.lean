@@ -51,7 +51,7 @@ open BinaryJoltQed.Piop.Memory.Value (ImageEncodes UpstreamView ValueInput proje
 variable (s : StreamConfig) {R : Type}
 
 /-- **The image step's errors**: the image batch's `imageBatchError`, or nothing when it is off.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageErrors : (hasImage : Bool) → ChallengeNode oracleRoles (imageSpec s hasImage) → ℝ≥0∞
   | true => combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (imageBatchProtocolSpec s.imageShape)
       (fun _ => OracleProtocolSpec.done) (imageBatchError s.imageShape) fun _ _ => 0
@@ -59,7 +59,7 @@ def imageErrors : (hasImage : Bool) → ChallengeNode oracleRoles (imageSpec s h
 
 /-- **The advice step's errors**: the advice batch's `adviceRoundError`, or nothing when it is
 off.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def adviceErrors : (hasAdvice : Bool) → ChallengeNode oracleRoles (adviceSpec s hasAdvice) → ℝ≥0∞
   | true => combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
       (adviceProtocolSpec s.checked.toConfig.region.logWords)
@@ -70,7 +70,7 @@ def adviceErrors : (hasAdvice : Bool) → ChallengeNode oracleRoles (adviceSpec 
 /-- **The value step's errors**: the native batch's `valueEvaluationRoundError`, or with pair
 writes the pair batch's `valueRoundError true`. Each is $1/q$ for a coefficient pair and $4/q$
 for a round challenge.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def valueErrors : (pair : Bool) → ChallengeNode oracleRoles (valueSpec s pair) → ℝ≥0∞
   | false => valueEvaluationRoundError s.value.logT s.value.portCount
   | true => combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
@@ -78,7 +78,7 @@ def valueErrors : (pair : Bool) → ChallengeNode oracleRoles (valueSpec s pair)
       (valueRoundError true s.value.logT s.value.portCount) fun _ _ => 0
 
 /-- **The stream's errors**: the image step's, then the advice step's, then the value step's.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamErrors (hasImage hasAdvice pair : Bool) :
     ChallengeNode oracleRoles (streamSpec s hasImage hasAdvice pair) → ℝ≥0∞ :=
   combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
@@ -90,7 +90,7 @@ def streamErrors (hasImage hasAdvice pair : Bool) :
 
 /-- **The true starting RAM**, $X \oplus A \oplus I$. $A$ is the advice RAM with advice, else
 zero. $I$ is the committed image with the image batch, else the public image.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285` (`with_advice_eval`) -/
+`stages/memory/value/val_evaluation.rs::RamValEvaluation::with_advice_eval` -/
 def startingWords (hasImage hasAdvice : Bool) (advice imageWords : ℕ → BitVec 64) :
     Fin (2 ^ s.value.logKRam) → BitVec 64 :=
   fun k => s.inputWords k ^^^ (if hasAdvice then advice k.val else 0) ^^^
@@ -109,7 +109,7 @@ variable {s}
 /-- **The read claims are right.** The read record satisfies the register identity
 (`RegisterRight`) and both RAM identities, with the genesis term the evaluation of `words` at
 the record's RAM point.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251` (`input_expression`) -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 def StartsRight (view : UpstreamView s.value R) (pair : Bool)
     (words : Fin (2 ^ s.value.logKRam) → BitVec 64) (record : R) (data : s.value.Oracle.Data) :
     Prop :=
@@ -125,8 +125,8 @@ def StartsRight (view : UpstreamView s.value R) (pair : Bool)
 image batch's partials are the committed table's, and so are the advice batch's. The later
 openings check the partials. With pair writes, the record holds the true values
 `rd_reflected` and `inc_hi` at the value stage's point (`pairValuesAt`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def StreamAccepts (view : UpstreamView s.value R) (pair : Bool)
     (out : StreamRecord s R × Memory.Value.ValueClaims s.value) (data : s.value.Oracle.Data) :
     Prop :=
@@ -153,7 +153,7 @@ RAM's (`CheckedConfig.adviceEvalAt_eq_mleAt`). `encodesImage` does the same for 
 (`imageClaimValue_eq_mleAt`).
 
 `memoryStreamChecked` proves it.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def MemoryStreamChecked : Prop :=
   ∀ (R : Type) (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool)
     (advice imageWords : ℕ → BitVec 64) (record : R) (data : s.value.Oracle.Data),

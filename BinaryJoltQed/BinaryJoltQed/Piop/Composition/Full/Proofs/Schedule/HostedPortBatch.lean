@@ -44,7 +44,7 @@ language of the scheduled members. The record member's outputs are its reads.
 
 Why the premise `laws` is there: it makes the port batch a bytecode batch
 (`portBytecodeBatch`). The hosted output is that of its scheduled output `portBatchScheduled`.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members` -/
 theorem portBatchHostedOutput (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :

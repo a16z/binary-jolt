@@ -46,7 +46,7 @@ the extensions `ext s` read `P s`.
   handoff ignore the route, so the route changes no public step (`fullRemainingWith_routeFree`).
 * `wireSpan s` gives each priced challenge one ledger row.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment) -/
 def scheduledWithFront (H : Host) (P : Shape → OracleBundle) (σ : Shape → Type)
     (facts : Shape → DerivedFacts)

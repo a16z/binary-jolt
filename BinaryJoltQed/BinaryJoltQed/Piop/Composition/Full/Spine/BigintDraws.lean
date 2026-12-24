@@ -31,9 +31,10 @@ open Router.Cycles.Join.Registered (BigintCycle)
 Why constants: the decoder of the cycle values sets the lane value and the tag to zero. They are
 not on the wire. The record preparation then rejects any other value. So the claims do not
 depend on the cycle values. The argument records that the cycle values are their source.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:86` (`lane_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:116` (`from_fields`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:481` (`prepare`, the zero check) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues::lane_claims`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues::from_fields`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` (the zero check)
+-/
 def bigintLaneClaims (_cycle : BigintCycle) : BigintLaneClaims :=
   ⟨0, some 0⟩
 

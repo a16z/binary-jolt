@@ -55,8 +55,8 @@ the bound of `CensusFits`, its capacity.
 Why equality: the honest prover writes the live count of each type from the run's census. The
 verifier's coverage check sums the live records by parity, so an unused live record does not
 cancel and the check fails. A run that declares more than it uses is not honest.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:202` (`check_coverage`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` -/
 structure CensusExact {I : InstructionSet} {n : ℕ} {configuration : Configuration} {logT : ℕ}
     (header : BinaryJoltQed.Spec.Epoch1.Header configuration logT) (typing : RecordTyping I)
     (prog : I.Program) (states : Fin (n + 1) → SailState) : Prop
@@ -70,7 +70,7 @@ structure CensusExact {I : InstructionSet} {n : ℕ} {configuration : Configurat
 Program `code` runs `n` steps from `memory` and halts as the header says, as in `RunsTo`. In
 addition, each declared live count of the header is the run's count (`CensusExact`). This is the
 run from which the honest prover writes its header.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 def HonestRunsTo (I : InstructionSet) (typing : RecordTyping I)
     (halts : BinaryJoltQed.Full.HaltSelector I) (panic : Bool) {configuration : Configuration}
     {t : ℕ} (header : BinaryJoltQed.Spec.Epoch1.Header configuration t) (frame : Frame)

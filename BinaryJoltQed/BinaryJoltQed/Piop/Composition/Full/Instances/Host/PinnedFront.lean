@@ -7,8 +7,8 @@ import BinaryJoltQed.Piop.Composition.Defs.Arithmetic
 Rust pins the BitZ front's wire from the admitted integer layout and the selected plan
 (`PinnedArithmetic::from_layout`, `crates/binary-jolt-verifier/src/bitz/prepared.rs:63`), and
 `verify_arithmetic_stream` reads the front from that value
-(`crates/binary-jolt-verifier/src/bitz/front.rs:372`). This file models that function and
-defines the front's inputs `FrontInputs` from its output, so that most of
+(`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`). This file models that
+function and defines the front's inputs `FrontInputs` from its output, so that most of
 `FrontInputs.Agrees` holds by construction.
 
 The model reads the layout as its integer system. `from_layout` rejects unless the layout has
@@ -55,7 +55,7 @@ open Integer (PrimeSource IntegerSystem ExponentSchedule LeafSources SamplerWork
 
 /-- **Rust's pinned arithmetic**: the selected plan and the admitted layout, read as its integer
 system, with the bit and slot exponents that `from_layout` checks.
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:53-59` (`PinnedArithmetic`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic` -/
 structure PinnedArithmetic where
   /-- The selected plan. -/
   plan : Spec.BitzPlan
@@ -70,7 +70,7 @@ namespace PinnedArithmetic
 
 /-- **`PinnedArithmetic::from_layout`**: it accepts the layout and the plan when the layout has
 the plan's bit and slot exponents, and rejects with `ProofShape` otherwise.
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63-72` -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 def fromLayout (system : IntegerSystem) (plan : Spec.BitzPlan) : Option PinnedArithmetic :=
   if h : system.logBits = plan.logBits ∧ system.logRecords = plan.logSlots then
     some ⟨plan, system, h.1, h.2⟩
@@ -89,7 +89,7 @@ variable (a : PinnedArithmetic)
 /-- **The front's inputs from the pinned arithmetic**: the plan's prime source, the layout's
 integer system and the plan's exponent schedule, with the shared ticks, the leaf sources and the
 split count that the shape does not list.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def frontInputs (work : SamplerWork) (shared : ℕ → ℕ → OracleProtocolSpec)
     (sources : LeafSources) (splits : ℕ) : FrontInputs where
   shared := shared
@@ -134,7 +134,7 @@ end PinnedArithmetic
 /-- **The front's inputs at the shape**: `from_layout` at the layout `system` and the plan of the
 shape's front, read as the front's inputs. None when the shape has no front or `from_layout`
 rejects; Rust then runs no front or rejects the proof.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109-149` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def pinnedInputs (full : FullShape) (system : IntegerSystem) (work : SamplerWork)
     (shared : ℕ → ℕ → OracleProtocolSpec) (sources : LeafSources) (splits : ℕ) :
     Option FrontInputs :=

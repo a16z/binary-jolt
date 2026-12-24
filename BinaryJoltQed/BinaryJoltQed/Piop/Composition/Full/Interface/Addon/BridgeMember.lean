@@ -13,7 +13,7 @@ This file builds the member from a bridge view registered on the shape's M reser
 reservation's digit widths. The ledger's dimensions then follow (`ReservedBridge.records`,
 `ReservedBridge.digitCount`), and the member is a member of the shape's table
 (`ReservedBridge.tableMember`) with no premise on its dimensions.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:277-298` (`register_integer`)
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`
 
 ## Main definitions
 
@@ -47,7 +47,7 @@ Lean builds no bridge view from a full shape yet: `Integer.Bridge.BridgeView` ad
 with M and Zicclsm (`BridgeView.configured`), while Rust registers the M bridge under every
 configuration with M. The epoch-1 reader proves the same two facts for its bridge
 (`IntegerReading.ranks`, `IntegerReading.digits`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:283-298` (`register_integer`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::pointer` -/
 structure ReservedBridge (O : OracleBundle) (logT : ℕ) (reservation : Spec.IntegerPlacement) where
   /-- The M table's bridge view. -/

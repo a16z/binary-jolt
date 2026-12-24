@@ -7,7 +7,7 @@ With a committed program the verifier holds the program's key, not its rows. Aft
 batch of `memory.bytecode` it draws the column point of the static opening on the bytecode face,
 eight coordinates, which later binds the batch's 256 column claims to the committed table. With a
 public program it draws nothing there.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`finish_in`, after the
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` (after the
 terminal values are absorbed: `static_columns(transcript, Face::Bytecode)` when the program has a
 key); the non-streaming verifier draws it at the same point (`verify.rs:315`).
 
@@ -39,7 +39,7 @@ open Ledger.Full (FullShape)
 
 /-- **The wire of the bytecode batch**: the host batch, then the column draw of a committed
 program (`committed`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:473` (`Inputs::reduce_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
 abbrev bytecodeBatchSpec (committed : Bool) (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) : OracleProtocolSpec :=
@@ -63,7 +63,7 @@ part is the one bytecode claim over the bytecode address (`claims`, `rounds`), a
 have the ledger's degree lists in host order (`members`). The batching draw, the rounds and the
 terminal messages take the ledger's batching node and one node per round. For a committed program
 the column draw takes the ledger's static column node.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:473` (`Inputs::reduce_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
 theorem memoryBytecode_exactlyPricedBy_columns (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) (claims : shape.claimCount = 1)

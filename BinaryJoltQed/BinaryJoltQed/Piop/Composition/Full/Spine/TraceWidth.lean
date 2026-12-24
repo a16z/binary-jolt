@@ -40,8 +40,7 @@ exponent is the shape's native sheet exponent.
 
 How to read it: `view.traceColumns` is $256 \cdot 2^{\log P_T}$, and `traceWidth s` is
 $256 \cdot 2^{\text{nativeLogSheets}}$. Rust passes the layout's sheets as $\log P_T$.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:212`
-(`FamilyMember::trace_columns`),
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::trace_columns`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:217` (`layout().log_sheets()`) -/
 theorem traceWidth_eq_traceColumns_iff (s : Shape) {admitted : Verifier.Admitted}
     {O : OracleBundle} (view : Reduce.Cycles.TableView admitted O) :
@@ -52,8 +51,7 @@ theorem traceWidth_eq_traceColumns_iff (s : Shape) {admitted : Verifier.Admitted
 
 /-- **The committed columns of a table are the trace width** exactly when the table's committed
 sheet exponent is the shape's native sheet exponent, that is, when the table does not grow.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:207`
-(`FamilyMember::committed_columns`) -/
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::committed_columns` -/
 theorem traceWidth_eq_committedColumns_iff (s : Shape) {admitted : Verifier.Admitted}
     {O : OracleBundle} (view : Reduce.Cycles.TableView admitted O) :
     view.committedColumns = traceWidth s ↔
@@ -67,8 +65,7 @@ are strictly more than `traceWidth s`.
 
 Why each premise is there: `hTrace` fixes the trace sheets to the shape's native sheets, as
 Rust does. `hGrows` says the table grows, which Rust's `grows` tests.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:217`
-(`FamilyMember::grows`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::grows` -/
 theorem traceWidth_lt_committedColumns (s : Shape) {admitted : Verifier.Admitted}
     {O : OracleBundle} (view : Reduce.Cycles.TableView admitted O)
     (hTrace : view.logTraceSheets =

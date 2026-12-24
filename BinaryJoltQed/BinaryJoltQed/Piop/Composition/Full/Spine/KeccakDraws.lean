@@ -40,8 +40,8 @@ one RAM equation per endpoint. It draws one coefficient per endpoint, in endpoin
 
 How to read the Lean: `coefficients i` is the coefficient of endpoint `i`. The function type
 makes the count of coefficients equal to the count of endpoints, as Rust draws them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:184` (`register_port_gathers_with`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:106` (`RoutedClaims::register_ram`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::RoutedClaims::register_ram` -/
 structure KeccakRamDraw : Type where
   /-- The RAM endpoints of the routing finish, in Rust's order. -/
   endpoints : List Keccak.Link.Endpoint
@@ -69,8 +69,8 @@ coefficient, then the coefficients of each cycle-pointer chunk.
 How to read the dimensions: the chunk count is the cycle pointer's chunk count. The full shape
 does not give the cycle pointer's layout, so the chunks are a list. Each chunk's coefficients
 are a `Piop.Reduce.Ports.Ported.MirrorCoefficients`.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:40` (`KeccakPortLinkDraw`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw`,
+`stages/link/keccak_port/link.rs::KeccakPortShape::parse_link_draws` -/
 structure KeccakLinkDraw : Type where
   /-- The two flag coefficients $\rho$. -/
   rho : Fin 2 → F128
@@ -82,15 +82,15 @@ structure KeccakLinkDraw : Type where
 /-- **A link draw in draw order**: $\rho$, the prefix coefficient, then each chunk's
 coefficients: its mirror coefficient if present, then its padding coefficient. This is the
 vector that the record phase draws.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def KeccakLinkDraw.values (d : KeccakLinkDraw) : List F128 :=
   [d.rho 0, d.rho 1, d.prefixCoefficient] ++
     d.certificate.flatMap fun c => c.mirror.toList ++ [c.padding]
 
 /-- **A link draw has three values, then one or two per chunk.** A chunk with a mirror gives
 two values, and one without gives one, as `MirrorCoefficients::draws` counts them.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::draws` -/
 theorem KeccakLinkDraw.values_length (d : KeccakLinkDraw) :
     d.values.length =
       3 + (d.certificate.map fun c => c.mirror.toList.length + 1).sum := by
@@ -100,7 +100,7 @@ theorem KeccakLinkDraw.values_length (d : KeccakLinkDraw) :
 /-- **One Keccak partition at `memory.bytecode`**: its record link draw, then the address value
 that the prover sends and the verifier absorbs. The address is the partition's early port
 address, which `reduce` later reads.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194` (`draw_records`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:40` (`keccak_addresses`) -/
 structure KeccakPartitionLink (s : Shape) : Type where
   /-- The record link draw. -/

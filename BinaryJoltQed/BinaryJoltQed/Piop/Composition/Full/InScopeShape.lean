@@ -31,7 +31,7 @@ open Spec.Full.Epoch1 (Shape shapeOf fullPlacement fullPlan jointPlanOf)
 /-- **The full shape of today's shape.** It is today's shape `core` with a public program and no
 advice. The full placement is `fullPlacement core`, built from today's placement. The plan is
 `fullPlan mirrors core`, the plan that Rust's planner selects for the capacity header.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 abbrev todayFullShape (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (core : Spec.Epoch1.Shape) : Shape :=
   shapeOf core (fullPlacement core) (fullPlan mirrors core)
@@ -50,7 +50,7 @@ shape `todayFullShape mirrors core`:
 Why the instance: the full placement projects to today's placement only for an admitted header
 (`basePlacement_fullPlacement`). Why `placementChosen` and `present`: `Full.Epoch1.Mirrors` has
 no laws that tie it to today's search and planner. They are those laws at this header.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem todayFullShape_spec {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {core : Spec.Epoch1.Shape} (scope : core.configuration.InScope = true)
     (i : Spec.Epoch1.Instance core)

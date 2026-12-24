@@ -9,10 +9,11 @@ The increment read of the record phase (`BigintParts.incrementColumns`) reads sh
 committed `Bits` table through a pointer layout. Every Xbigint class's pointer reads the one
 commitment of the host, which the bits reduction sees through the bridge's view
 (`Integer.Bridge.BridgeView`): its committed table `Integer.Bridge.committedTable` holds the
-trace columns on sheet zero (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:818`,
-`TensorRead::lifted`). This file states that a layout reads the view's cells, and shows that the
-bits reduction's check of the increment's column claim (`bridge_columns`) gives the record
-phase's end claim on the increment (`incrementClaim_holds_iff`) at the cycle stage's point.
+trace columns on sheet zero
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorRead::lifted`). This file
+states that a layout reads the view's cells, and shows that the bits reduction's check of the
+increment's column claim (`bridge_columns`) gives the record phase's end claim on the increment
+(`incrementClaim_holds_iff`) at the cycle stage's point.
 
 ## Main definitions
 
@@ -87,7 +88,7 @@ $\gamma \cdot \mathrm{inc} = \gamma \cdot \mathrm{inc}^*$ for the true read $\ma
 through any layout that reads the view (`incrementClaim_holds_iff`): the end claim of
 `records_checkedAt_increment`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:136` (`ReadPlan::column_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` -/
 theorem increment_of_bridge (view : BridgeView O) (record : StageInput view.admitted)
     (data : O.Data) {layout : PointerLayout O view.logT logRecords}
     (reads : ReadsView view layout) (bitPoint : Fin wordBits → F128) (gamma inc : F128)

@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
 # The peel step of a crossing family that does not close the slot inputs
 
 A crossing family registers in two steps
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-245`, `read_body`). The value
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). The value
 step draws the value point, reads the values, checks that they sum to zero and appends them
 (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:154-159`, `ValuePoint::register`).
 Only then does the gather step draw the coefficients $(\lambda, \ell, h)$
@@ -46,7 +46,7 @@ certificate of its script. If merging never changes `rest`, the residual of the 
 registered before, the step is certified at the same rows from "`rest` is zero and `start`" to
 "`rest` is zero and `finish`". A crossing family's value step is such a step: it draws the value
 point and reads the values, and the residual before the family does not depend on them.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-241` (`read_body`, the value
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the value
 point and the values) -/
 theorem keptStep_checkedAt {Y : Type} (p : OracleProtocolSpec) [Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
@@ -75,7 +75,7 @@ it, the residual through the family is `before` plus $\lambda e_0 + \ell e_1 + h
 certified to "the residual through the family is zero" at the family's `StraddleGather` row, one
 loss (`prEvent_affine_eq_zero_le`).
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-190` (`gather_lambdas::<3>`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 theorem straddlePeel_checkedAt (family : StraddleFamily) (store : σ → (Fin 3 → F128) → σ)
     (i : I) (data : B.Data) (before through : σ → F128) (errors : σ → Fin 3 → F128)
     (through_store : ∀ v c, through (store v c) = before v + dotProduct c (errors v)) :

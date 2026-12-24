@@ -16,7 +16,7 @@ order. No premise is needed.
   total `claim_count` of its deferred families
   (`family/claims.rs::FamilyClaims::split_ordered`).
 * `claim_count` is the length of the family's `values`
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`).
+  (`stages/reduce/ports/batch/deferred.rs::DeferredPortFamily::claim_count`).
 * The family member draws, for each group in order, $t$ coefficients and then $d$ coefficients
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::bind`).
 * Its input claim pairs the regular coefficients with the claims' values, and the deferred

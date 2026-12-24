@@ -215,9 +215,8 @@ def candidateRank (candidate : Spec.Candidate) : List ℕ :=
 
 Read `before_eq_keyLess`.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707`
-(`RetainedChoices::choose`),
-`crates/binary-jolt-arith/src/family/unified_layout.rs:677` (`UnifiedPlan::select_with`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose`,
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with` -/
 theorem before_eq_keyLess :
     Spec.Candidate.before = fun a b => _root_.BinaryJoltQed.Full.keyLess (candidateRank a)
       (candidateRank b) := by

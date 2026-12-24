@@ -21,7 +21,7 @@ checks of header admission tie the two:
   decide whether the Keccak chain shares the front's ticks and whether the auxiliary opening
   runs.
 * `mPlaced`: the placement reserves an M table only when M is on, as
-  `crates/binary-jolt-verifier/src/statement/integer.rs:52-60` (`with_integer_capacities`)
+  `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`
   requires. M's front and registration then run exactly when the ledger lists them. Header
   admission gives it (`mPlacedWithM_of_headerAdmitted`).
 
@@ -43,7 +43,7 @@ open Schedule (Stage)
 
 /-- **The placement reserves an M table only when M is on.** Rust places the integer records
 only for a configuration with M.
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-60` (`with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def MPlacedWithM (s : Shape) : Prop :=
   s.core.placement.integer.isSome = true → s.configuration.m = true
 
@@ -51,7 +51,7 @@ def MPlacedWithM (s : Shape) : Prop :=
 placement reserves an M table only for a positive M capacity
 (`Full.Epoch1.PlacementAdmitted.integer`). Then the header lists an M record, and the header
 reader admits a record only when the configuration enables its family.
-`crates/binary-jolt-arith/src/integer/placement.rs:328` (`RecordPlacement::capacities`),
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::capacities`,
 `crates/binary-jolt-verifier/src/proof/execution_header.rs:111-117` (`read_checked`) -/
 theorem mPlacedWithM_of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {s : Shape} (admitted : s.HeaderAdmitted mirrors) : MPlacedWithM s := by
@@ -262,8 +262,8 @@ theorem guardedRows_stageSegments (valid : s.records.valid = true)
 which are none. This is the `ledger_eq` field of `FullProtocolParts.HostedAt` for
 `hostedLayout`, at the ledger of the parts `parts s`. The premises are three checks of header
 admission (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem hostedLayout_ledger_eq (parts : Shape → LedgerInputParts) (red : ReductionInputs)
     (wires : ∀ s, StageWires s) (s : Shape) (valid : s.records.valid = true)
     (shaped : s.PlanShaped) (mPlaced : MPlacedWithM s) :

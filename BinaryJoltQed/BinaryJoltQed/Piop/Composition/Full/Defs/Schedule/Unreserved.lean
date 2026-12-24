@@ -71,7 +71,7 @@ def startValue (s : Spec.Epoch1.Shape) : OuterResult s :=
 /-- **The empty-front check, as a step.** With M on, the verifier rejects a placement that holds
 an integer pointer. Without a reservation the check always passes (`OuterBind.noPointer_eq`).
 With M off the step does nothing. The step adds no move.
-`crates/binary-jolt-verifier/src/bitz/front.rs:289` (`empty_front`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::empty_front` -/
 def frontStep : Step (Instance s) (Bundle s) (OuterResult s) :=
   Step.checkIf s.configuration.m "FrontError::Shape" fun i _ => OuterBind.noPointer i
 
@@ -116,7 +116,7 @@ theorem exchangeSpec_eq (i : Instance s) : exchangeSpec s = RunSlots.exchangeWir
 /-- **The slot exchange and everything after it, as the closing script.** It reads the outer
 result and runs today's exchange on the public wire. The route `route` gives the crossing
 pointers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:182` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def closeExchange (off : s.placement.integer = none) (route : UnreservedVerifier.Route)
     (i : Instance s) (out : OuterResult s) : Rest (Bundle s) (exchangeSpec s) :=
   GroupedSlots.align (exchangeSpec_eq i)
@@ -125,7 +125,7 @@ def closeExchange (off : s.placement.integer = none) (route : UnreservedVerifier
 /-- **Today's reader without a reservation, as host batches.** The stage `mFront` runs the
 empty-front check, the stage `spartanOuter` runs the outer batch, and every other host stage is
 empty. The slot exchange closes the verifier.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def host (off : s.placement.integer = none) (route : UnreservedVerifier.Route) :
     HostBatches (Instance s) (Bundle s) (OuterResult s) where
   start _ := startValue s
@@ -212,7 +212,7 @@ include plain cfg in
 /-- **The schedule of `host` is today's reader without a reservation.** On a plain shape whose
 configuration is that of `s`, chaining the table's steps and closing with the slot exchange gives
 `UnreservedVerifier.remaining`. The two wires are equal as a theorem, so this is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem fullRemaining_unreserved :
     HEq (fullRemaining facts t (host off route) ext) (UnreservedVerifier.remaining off route) := by
   refine (run_heq (chain_unreserved plain cfg facts off route ext) (fun _ => startValue s)

@@ -18,12 +18,11 @@ $(\sigma, \lambda)$ vanishes.
   gathers' sum, read at the state after registration (`SlotHandoff.KeyedClosing`); once that
   share is exposed, its bound is one loss (`crossing_share_coefficients`).
 * A closing product gather draws the record point $\sigma$ and the five coefficients $\lambda$
-  as its coefficients (`crates/binary-jolt-verifier/src/grinding/phase.rs:123`,
-  `PhaseGroups::binary_gather`). From a false endpoint or membership claim the gathered part
-  holds with chance at most $(m + 1)/q$ over the two together (`product_coefficients`): $m/q$ for
-  the record point (`BinaryView.prob_membershipBad_le`) and $1/q$ for the coefficients
-  (`BinaryView.prob_gatherBad_le`). That is the ledger's loss of the product gather's first part
-  (`product_phaseLoss`).
+  as its coefficients (`grinding/phase.rs::PhaseGroups::binary_gather`). From a false endpoint or
+  membership claim the gathered part holds with chance at most $(m + 1)/q$ over the two together
+  (`product_coefficients`): $m/q$ for the record point (`BinaryView.prob_membershipBad_le`) and
+  $1/q$ for the coefficients (`BinaryView.prob_gatherBad_le`). That is the ledger's loss of the
+  product gather's first part (`product_phaseLoss`).
 
 The last section composes the registration stages: when the last registration stage ends with
 the closing gather, the three stages are the registrations before it, then the closing gather
@@ -88,7 +87,7 @@ is false, uniform coefficients make `rest` plus the share vanish with chance at 
 The gathered part reads this share at the state after registration
 (`SlotHandoff.KeyedClosing`).
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:189` (`gather_lambdas::<3>`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 theorem crossing_share_coefficients {n : ℕ} (rest : F128) (errors : Fin n → F128)
     (false_claims : errors ≠ 0) :
     Pr{let c ← $ᵗ (Fin n → F128)}[rest + dotProduct c errors = 0] ≤ Ledger.nodeError 1 := by
@@ -120,8 +119,8 @@ packed claim holds, but the endpoint claim or the membership relation fails. The
 plus the binary gather residual vanishes with chance at most $(m + 1)/q$ over the vector: $m/q$
 that the five claims hold at the record point, and $1/q$ that the coefficients cancel a false
 claim. The prior term is fixed before $\lambda$ and may depend on $\sigma$.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem product_coefficients (digits : Piop.Binary.DigitPointer O view.logT) (data : O.Data)
     (rho : Fin view.logRecords → F128) (values : Fin 4 → F128)
     (prior : (Fin view.logRecords → F128) → F128)
@@ -150,7 +149,7 @@ end Product
 
 /-- **The ledger's loss of a product gather's first part is the record bits plus one**: the
 record point and the coefficients widened by the lane pair enter one relation.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem product_phaseLoss (bits : ℕ) :
     Ledger.phaseLoss (Ledger.group (.point bits) 0 ++ Ledger.group (.linear (5 + 2)) 0) =
       bits + 1 := by
@@ -167,7 +166,7 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 values stage is `values` followed by the closing gather, the M registration, the product
 registration and the crossing values stage are the registrations before the closing gather,
 then the closing gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the last
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the last
 crossing gather at line 233) -/
 theorem regForm_of_crossing (mReg productReg crossingValues values closing : Step I B σ)
     (last : crossingValues = values.andThen closing) :
@@ -180,7 +179,7 @@ theorem regForm_of_crossing (mReg productReg crossingValues values closing : Ste
 family is occupied, the crossing values stage is empty, and if the product registration stage
 is `registrations` followed by the closing gather, the three stages are the registrations before
 the closing gather, then the closing gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem regForm_of_product (mReg productReg crossingValues registrations closing : Step I B σ)
     (last : productReg = registrations.andThen closing) (empty : crossingValues = Step.pass) :
     mReg.andThen (productReg.andThen crossingValues) =

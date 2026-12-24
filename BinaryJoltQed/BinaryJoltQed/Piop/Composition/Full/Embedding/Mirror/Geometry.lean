@@ -50,10 +50,10 @@ layout of two sheets starts from a different spare list, with the gaps of the sh
 selection never passes one (`Mirrors.placeEmpty` passes the default layout, and the retained and
 M searches keep one sheet), and this allocator returns `none` there.
 
-`crates/binary-jolt-arith/src/family/segments.rs:246-257` (`Site::new`),
-`crates/binary-jolt-arith/src/family/segments.rs:585-590` (`Placement::spare`),
+`crates/binary-jolt-arith/src/family/segments.rs::Site::new`,
+`crates/binary-jolt-arith/src/family/segments.rs::Placement::spare`,
 `crates/binary-jolt-arith/src/family/segments.rs:317-322` (`Site::place`),
-`crates/binary-jolt-arith/src/layout.rs:565-570` (`Layout::from_widths`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 def todayAllocate (_cfg : Configuration) (native : _root_.BinaryJoltQed.Full.NativeLayout)
     (logKBytecode logKRam logT : ℕ) (segments : List ℕ) :
     Option (ℕ × List _root_.BinaryJoltQed.Full.Rect) :=
@@ -71,9 +71,8 @@ reservation takes the capacities of `entries`, today's advice choice, and is pad
 ranks differ from the reserved records. The M pointer has today's chunk count, balanced over the
 trace bits. There are no Xbigint rectangles.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-86`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded` -/
 def liftPlacement (logT : ℕ) (entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries)
     (prefixCount : ℕ) (base : _root_.BinaryJoltQed.Full.Placement) (placement : Spec.Placement) :
     _root_.BinaryJoltQed.Full.Placement :=
@@ -103,9 +102,9 @@ def capacityHeader (cfg : Configuration) (logT logKRam : ℕ)
 /-- The M placement of the configurations outside today's scope, for a configuration, `logT`,
 `logKRam`, `logKBytecode`, the capacity header and the retained placement. Rust places the
 crossing prefix of Xgf128, Zbc and Keccak families jointly with the M records
-(`crates/binary-jolt-verifier/src/statement/integer.rs:119-170`, `prefix_entries`), and an Xbigint
+(`statement/integer.rs::FamilyDescriptor::prefix_entries`), and an Xbigint
 configuration places its classes in `FamilyDescriptor::place_classes`
-(`crates/binary-jolt-verifier/src/statement/bigint.rs:406`). No Lean model of either exists. -/
+(`statement/bigint.rs::FamilyDescriptor::place_classes`). No Lean model of either exists. -/
 abbrev OutsidePlacement : Type :=
   Configuration → ℕ → ℕ → ℕ → _root_.BinaryJoltQed.Full.Epoch1.RecordEntries →
     _root_.BinaryJoltQed.Full.Placement → Option _root_.BinaryJoltQed.Full.Placement
@@ -115,9 +114,8 @@ capacity header. Today's search places the crossing prefix and the M records joi
 one-sheet layouts, as `RecordPlacement::with_native_entries` does; with no M capacity it keeps
 the retained layout. Outside scope it is `outside`.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-86`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/integer/placement.rs:313` (`RecordPlacement::with_native_entries`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_native_entries` -/
 def todayIntegers (outside : OutsidePlacement) (cfg : Configuration)
     (logT logKRam logKBytecode : ℕ) (entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries)
     (base : _root_.BinaryJoltQed.Full.Placement) : Option _root_.BinaryJoltQed.Full.Placement :=
@@ -132,9 +130,9 @@ pointer of `RecordLayout::new(64, log_T, 128)`, rule P7 for a 64-bit advice word
 budget of the Xbigint version. Rust fails above `LOG_T_MAX`; the empty list stands for that
 failure.
 
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53-58` (`BigintPointer::geometry`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:166-173` (`bigint_record_layout`),
-`crates/binary-jolt-arith/src/integer/record.rs:39-60` (`RecordLayout::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::bigint_record_layout`,
+`crates/binary-jolt-arith/src/integer/record.rs::RecordLayout::new` -/
 def bigintPointerGeometry (logT : ℕ) : List ℕ :=
   (p7Pointer 64 logT 128).getD []
 
@@ -145,9 +143,8 @@ Read `placementMirrors outside parts`. `outside` is the M placement outside toda
 `parts` holds the three planner callbacks that no Lean model fixes yet: the prime choice, the
 pricing and the plan fields.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190`
-(`RegistrationDescriptor::joint_shape`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`admission/descriptor/joint.rs::RegistrationDescriptor::joint_shape` -/
 def placementMirrors (outside : OutsidePlacement) (parts : TabledParts) :
     _root_.BinaryJoltQed.Full.Epoch1.Mirrors where
   bigintPointerWidths := bigintPointerGeometry

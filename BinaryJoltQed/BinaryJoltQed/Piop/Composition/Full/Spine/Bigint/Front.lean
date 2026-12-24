@@ -70,7 +70,7 @@ abbrev bundleContext (O : OracleBundle) (system : IntegerSystem) (bits : O.Data 
 context `bundleContext`), and returns the bit query: the prime, the points and the claims of the
 integer argument. The tail `tail` then runs at that query. The head's prover messages are the
 honest ones of the script, so the route reaches only the tail.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def bitzFrontExchange (O : OracleBundle) {R Out : Type} (system : IntegerSystem)
     (bits : O.Data → system.Bits) (source : PrimeSource) (tailSpec : OracleProtocolSpec)
     [u : Choreo.HasUniformChallenges tailSpec]
@@ -105,7 +105,7 @@ theorem bitzFrontHead_checked (O : OracleBundle) (system : IntegerSystem)
 /-- **The front is certified, given its tail's certificate.** The head carries the integer
 equations to a true bit query (`bitzFrontHead_checked`); `tailChecked` says that the tail
 carries a true bit query at its input to `post`. The error is the head's, then the tail's.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem bitzFrontExchange_checked (O : OracleBundle) {R Out : Type} (system : IntegerSystem)
     (bits : O.Data → system.Bits) (source : PrimeSource) (tailSpec : OracleProtocolSpec)
     [Choreo.HasUniformChallenges tailSpec]

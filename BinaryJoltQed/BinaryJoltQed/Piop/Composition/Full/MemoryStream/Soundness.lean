@@ -66,7 +66,7 @@ def Wired (view : UpstreamView s.value R) (hasImage hasAdvice : Bool) (record : 
 
 /-- **What the first two steps return.** They keep the oracle data and the read record, and the
 record is `Wired`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem prefix_eval_facts (view : UpstreamView s.value R) (hasImage hasAdvice : Bool) (record : R)
     (d : s.value.Oracle.Data)
     (tr : OracleTranscript (FreeM.append (imageSpec s hasImage) fun _ => adviceSpec s hasAdvice)) :
@@ -96,7 +96,7 @@ advice step's.
 Why it holds: the image step's certificate bounds its bad event (`imageStep_checked`). The
 advice step leaves that event unchanged and bounds its own (`adviceStep_checked`), so
 `Router.Slots.Checked.carry` joins them.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem prefix_checked (view : UpstreamView s.value R) (hasImage hasAdvice : Bool)
     (advice : ℕ → BitVec 64) (record : R) (d : s.value.Oracle.Data) :
     Router.Slots.Checked ((imageStep view hasImage record).bind (adviceStep view hasAdvice)) d
@@ -176,7 +176,7 @@ theorem adviceValue_eq_mleAt (view : UpstreamView s.value R) {hasImage hasAdvice
 /-- **The genesis term outside the two bad events.** Let the record be wired, with true partials,
 no forged image claim and no wrong advice evaluation. Then the genesis term is the evaluation of
 $X \oplus A \oplus I$ at the read point.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285` (`with_advice_eval`) -/
+`stages/memory/value/val_evaluation.rs::RamValEvaluation::with_advice_eval` -/
 theorem termAt_eq_startingWords (view : UpstreamView s.value R) {hasImage hasAdvice : Bool}
     {advice imageWords : ℕ → BitVec 64} {record : StreamRecord s R}
     (imageRight : (streamSource.image record).valueAt (projectInput view record.read).aRam
@@ -229,7 +229,7 @@ Why it holds: when the partials are false, the stream's output test fails, since
 keeps the record (`record_evaluation_keeps_record`). When they are true, the genesis term is the
 starting RAM's (`termAt_eq_startingWords`). Then the value stage starts outside its input
 language, and `genesis_round_by_round_sound` bounds the rest.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem valueStep_checked (view : UpstreamView s.value R) {hasImage hasAdvice : Bool}
     {advice imageWords : ℕ → BitVec 64} (record : StreamRecord s R) (d : s.value.Oracle.Data)
     (wired : Wired view hasImage hasAdvice record)
@@ -328,8 +328,8 @@ batch starts outside its input language (`startsRight_of_pairInput`), and
 `pairValue_round_by_round_sound` bounds it. The pair batch keeps the RAM point and the data
 (`pairBatch_eval_keeps`), so the stream's output test gives the pair batch's output language.
 When the partials are false, the output test fails, since the step keeps them.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairStep_checked (view : UpstreamView s.value R) {hasImage hasAdvice : Bool}
     {advice imageWords : ℕ → BitVec 64} (record : StreamRecord s R) (d : s.value.Oracle.Data)
     (wired : Wired view hasImage hasAdvice record)
@@ -376,7 +376,7 @@ Why it holds: the image and advice steps reach their bad events only after a bad
 (`prefix_checked`). Outside them, the value stage starts outside its input language
 (`valueStep_checked`, `pairStep_checked`). `Router.Slots.Checked.bind_of_accepts` composes the
 two.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem memoryStreamChecked (s : StreamConfig) : MemoryStreamChecked s := by
   intro R view hasImage hasAdvice pair advice imageWords record data encodesAdvice encodesImage
   by_cases start :

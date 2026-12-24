@@ -48,7 +48,7 @@ existential: the message fixes them.
 This is a statement, not a theorem. The core stages of the scheduled host check the identities,
 but no lemma yet projects their checks to them. The decoded run's facts are about the host's
 decoder, which is abstract.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def IdentitiesOnScheduledAccept {s : Shape} (frame : Frame) (bytes : AdviceBytes s.adviceRegion)
     (run : RunView s) (key : ValidMetadata s.configuration)
     (names : key.toProgramMetadata = frame.metadata)
@@ -69,7 +69,7 @@ Why each premise is there:
 * `onAccept`: what the scheduled verifier's acceptance must give. It is the one premise about
   acceptance.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem baseFamilyReplayedOnScheduledAccept_of_identities {s : Shape}
     (scope : s.configuration.InScope = true) (admitted : s.Admitted) {frame : Frame}
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}

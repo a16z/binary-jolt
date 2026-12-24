@@ -81,7 +81,7 @@ is on, the route's segments certify the component's relation
 (`Products.ProductSegment.checked_remaining`), and the relation gives the field product
 equation at every live record (`productsHold_of_relation`). Where Xgf128 is off, the identities
 hold on every data, so no route is needed.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:36` (`terminal`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem sound_of_route {s : Shape} (premise : H.Instance s → (H.Bundle s).Data → Prop)
     (route : Addon.xgf128.enabled s.configuration = true → C.SegmentRoute s) :
     ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)

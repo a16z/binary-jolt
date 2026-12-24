@@ -80,8 +80,8 @@ variable (f : PlacedHeader) (P : PublicRows (logKRam f.widths) (logKBytecode f.w
 
 /-- **The chunk columns are one-hot.** In the trace sheet, each chunk of every cycle selects
 exactly one value. It is the first conjunct of `CommittedIdentities`.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:19` (`verify_stream`),
-`crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def CommittedChunksHold : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   Protocol.ChunksOneHot f.widths fun j c => (ofBool (B j c) : F128)
@@ -90,9 +90,8 @@ def CommittedChunksHold : Prop :=
 valid halt for the panic flag. These are the second and third conjuncts of `CommittedIdentities`.
 
 For a committed key, the address sumcheck of the bytecode read checks the halt at the final PC.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
-(`BytecodeReadAddress::with_halt_check`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::with_halt_check` -/
 def CommittedBytecodeHolds : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   Protocol.EntryPc f.widths (fun j c => (ofBool (B j c) : F128)) P ∧
@@ -105,8 +104,8 @@ def CommittedBytecodeHolds : Prop :=
 /-- **The slot and cycle facts.** The crossing records agree with the trace in keys and values.
 Every crossing cycle is covered exactly once. These are the eighth to tenth conjuncts of
 `CommittedIdentities`.
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs:81` (`from_upstream_with_routes`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def CommittedSlotCycleHolds : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   let tables := f.decodeTable sheets
@@ -137,7 +136,7 @@ fifth and seventh conjuncts of `CommittedIdentities`.
 The RAM history starts from the initial RAM of the rows `P`. For an encoded source that is the
 source image. The image batch certifies the claim that carries it
 (`readThenImage_initialImage_round_by_round_sound`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:165`
 (`checked_ram_initial_image`) -/
 def CommittedMemoryHolds : Prop :=
@@ -153,7 +152,7 @@ def CommittedMemoryHolds : Prop :=
 /-- **The integer clause**, the last conjunct of `CommittedIdentities`. With an M reservation,
 one bridge datum satisfies the reserved table's relations. With no reservation and M enabled,
 every Advice fetch of the native trace is zero. The text is that of `CommittedIdentities`.
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:358` (`PreparedInteger::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::prepare` -/
 def CommittedIntegerHolds : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   match f.placement.integer with
@@ -263,7 +262,7 @@ with `post` true only after a bad challenge.
 
 For the full verifier, `script` is `fullRemaining` at the default route and `post` is `True`.
 No field is proved for that script yet. Each one is the claim of a stage of the schedule.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure IdentityCertificates (script : Choreo .oracle (.base O) M Unit Unit A p) (d : O.Data)
     (post : A → M.Data → Prop) (err : IdentityGroup → Errors p) (f : PlacedHeader)
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths))
@@ -338,7 +337,7 @@ are the rows and window at which `IdentitiesOnAccept` states the identities.
 
 Why the initial memory is the source's: the image batch certifies that the RAM checks read the
 source image (`readThenImage_initialImage_round_by_round_sound`).
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def SourceIdentityCertificates {s : Shape} (script : Choreo .oracle (.base O) M Unit Unit A p)
     (d : O.Data) (post : A → M.Data → Prop) (err : IdentityGroup → Errors p)
     (f : PlacedHeader) (frame : Frame) (bytes : AdviceBytes s.adviceRegion)

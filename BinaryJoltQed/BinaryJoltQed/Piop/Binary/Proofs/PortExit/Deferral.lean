@@ -25,10 +25,10 @@ their types overrides `defers`.
 
 ## A deferred port endpoint
 
-A port endpoint field may hold a `DeferredEnd` (`EndpointField::deferred`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:100`). It is not a residual.
-It holds the field's segment reads unevaluated, next to the sent values plus their constants
-(`endpoint.rs::endpoint_values_for_verifier`).
+A port endpoint field may hold a `DeferredEnd` (the field `deferred` of
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointField`). It is not a
+residual. It holds the field's segment reads unevaluated, next to the sent values plus their
+constants (`endpoint.rs::endpoint_values_for_verifier`).
 * When it is set. `stages/reduce/ports/batch/carrier.rs::with_port_members` takes a flag
   `keep_functionals`. When the flag is false, `FamilyEnd` builds every family's end as deferred
   (`carrier.rs:131` and `carrier.rs:150`), and `carrier.rs:517` returns one deferred field.

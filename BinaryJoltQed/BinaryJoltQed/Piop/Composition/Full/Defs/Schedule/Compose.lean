@@ -101,7 +101,7 @@ type `I` and passes values of type `σ` between stages.
 * `closeWire` and `close` are the stage `finish`: the end of the proof stream and the public
   output checks, with everything before them that the host fuses into its last script.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs:167` (`finish`) -/
 structure HostBatches (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The value before the first stage. -/
@@ -120,7 +120,7 @@ structure HostBatches (I : Type) (B : OracleBundle) (σ : Type) where
 /-- **The protocols of the extension stages.** The schedule reads `Extensions st` only at an
 extension stage, and only when its condition holds. The add-ons' slots and the image and advice
 packages supply them.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 abbrev Extensions (I : Type) (B : OracleBundle) (σ : Type) : Type 1 :=
   Stage → Step I B σ
 
@@ -139,21 +139,21 @@ def stageStep (host : HostBatches I B σ) (ext : Extensions I B σ) (st : Stage)
 
 /-- **The schedule runs the host's `bytecode` stage at `memory.bytecode`**, whatever the
 extensions are. For a host built with the port batch, that stage is the port batch.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem stageStep_memoryBytecode (host : HostBatches I B σ) (ext : Extensions I B σ) :
     stageStep host ext .memoryBytecode = host.bytecode.toStep :=
   rfl
 
 /-- **One stage at the shape `s`.** It runs when its condition holds there, and is the empty
 step otherwise.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def guardedStep (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
     (ext : Extensions I B σ) (st : Stage) : Step I B σ :=
   Step.when (st.runs facts s) (stageStep host ext st)
 
 /-- **The body of the verifier at the shape `s`**: every stage but `finish`, in table order, each
 guarded by its condition.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def fullStep (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
     (ext : Extensions I B σ) : Step I B σ :=
   Step.chain (Stage.body.map (guardedStep facts s host ext))
@@ -192,7 +192,7 @@ def fullWire (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
 
 /-- **The full verifier after the sheet message.** At the instance `i`, it runs the body from the
 host's start value and then the closing script.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def fullRemaining (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
     (ext : Extensions I B σ) (i : I) : Rest B (fullWire facts s host ext) :=
   (fullStep facts s host ext).run i (host.start i) host.closeWire (host.close i)

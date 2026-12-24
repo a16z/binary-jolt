@@ -102,7 +102,7 @@ def jointError (lead rest : List Ledger.Full.Event) (A : Type) (q : OracleProtoc
 /-- **On every path of a jointly priced protocol the errors sum to at most the ledger total.**
 The joint challenge counts the errors of all its rows, and the later challenges are priced by
 `rest` as in `sum_ledgerError_le`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem sum_jointError_le (h : JointlyPricedBy lead rest A q)
     (path : FreeM.Path (OracleProtocolSpec.challenge A q)) :
     ∑ n ∈ challengeNodesOn oracleRoles _ path, jointError lead rest A q n ≤
@@ -166,8 +166,7 @@ end Draws
 (kind 1), Keccak (2), M (3), CL (4), Xbigint (6), the crossings (9). A group's count is its tensor
 claims plus its deferred claims, and Rust draws one coefficient per claim. Without the family
 member there is no group.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:156`
-(`FamilyMember::bind`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::bind` -/
 def reductionFamilyCounts (full : FullShape) : List ℕ :=
   if !full.familyReduction then [] else
     full.gfGroups.map (fun group => group.2.1 + group.2.2) ++
@@ -246,7 +245,7 @@ def reductionLeadEvents (full : FullShape) : List Ledger.Full.Event :=
 
 /-- **The rows of the host batch of the cycle reduction**: the batching, the Sum-check rounds,
 the terminal check and the absorb of the outputs.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 def reductionHostEvents (full : FullShape) : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear (.batching .reduction) (4 + full.reductionMembers.length) ++
     Ledger.Epoch1.sumcheck ⟨.reduction, .binary, full.base.logT, full.base.reduceDegree,

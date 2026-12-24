@@ -81,7 +81,7 @@ image table and the advice table as views of the same committed data.
 * `publicImage`: the public image words, read when the image batch is off.
 * `high`: the high-increment table, read when the registers have pair writes.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 structure StreamConfig where
   /-- The value stage's configuration. -/
   value : ValueConfig
@@ -144,7 +144,7 @@ output when it runs, the advice batch's output when it runs, and the two extra v
 value batch when the registers have pair writes.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 structure StreamRecord (R : Type) where
   /-- The read record of `memory.read`. -/
   read : R
@@ -165,7 +165,7 @@ def readPoint (view : UpstreamView s.value R) (record : R) : ImagePoint s.imageS
   ⟨(projectInput view record).aRam, (projectInput view record).p⟩
 
 /-- **The advice batch's input on a record**: the read point, with no carried record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def adviceInput (view : UpstreamView s.value R) (record : R) :
     InputStatement s.checked.toConfig Unit :=
   ⟨(), (projectInput view record).aRam, (projectInput view record).p⟩
@@ -215,7 +215,7 @@ variable {s}
 
 /-- **The image step.** With `hasImage`, the image batch runs at the read point and its output
 goes into the record. Without it, the step is empty and the record has no image output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def imageStep (view : UpstreamView s.value R) : (hasImage : Bool) →
     Choreo.OracleScript R s.value.Oracle (StreamRecord s R) s.value.Oracle (imageSpec s hasImage)
       Unit Unit
@@ -225,7 +225,7 @@ def imageStep (view : UpstreamView s.value R) : (hasImage : Bool) →
 
 /-- **The advice step.** With `hasAdvice`, the advice batch runs at the read point and its output
 goes into the record. Without it, the step is empty and keeps the record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def adviceStep (view : UpstreamView s.value R) : (hasAdvice : Bool) →
     Choreo.OracleScript (StreamRecord s R) s.value.Oracle (StreamRecord s R) s.value.Oracle
       (adviceSpec s hasAdvice) Unit Unit
@@ -235,7 +235,7 @@ def adviceStep (view : UpstreamView s.value R) : (hasAdvice : Bool) →
   | false => fun record => Choreo.done record (OracleMap.id _)
 
 /-- **How the value stage reads the stream's record**: as `view` reads its read record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamView (view : UpstreamView s.value R) : UpstreamView s.value (StreamRecord s R) where
   registersVal record := view.registersVal record.read
   ramVal record := view.ramVal record.read
@@ -266,8 +266,8 @@ def valueView (view : UpstreamView s.value R) : UpstreamView s.value (StreamReco
 record. Without pair writes it is the native batch on records (`genesisProtocol`). With them it
 is the pair batch `valueProtocol true` on the record's input. The record then keeps the pair
 batch's two extra values, `rd_reflected` and `inc_hi`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def valueStep (view : UpstreamView s.value R) : (pair : Bool) →
     Choreo.OracleScript (StreamRecord s R) s.value.Oracle
       (StreamRecord s R × ValueClaims s.value) s.value.Oracle (valueSpec s pair) Unit Unit
@@ -283,7 +283,7 @@ pair writes.
 
 How to read the Lean: the input is the read record of `memory.read`. The output is the stream's
 record and the value stage's claims. The oracle data is the value stage's throughout.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def memoryStream (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool) :
     Choreo.OracleScript R s.value.Oracle (StreamRecord s R × ValueClaims s.value) s.value.Oracle
       (streamSpec s hasImage hasAdvice pair) Unit Unit :=

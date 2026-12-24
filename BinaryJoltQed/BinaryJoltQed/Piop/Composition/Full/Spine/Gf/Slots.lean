@@ -15,8 +15,7 @@ Two facts set Xgf128 apart, both from `RegisteredProduct::prepare`
   input claim adds that coefficient times the high increment of `memory.value`
   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150`).
 * The view is of kind `gf128`, so its residual is the field product equation of
-  `Constraints.Run.GfProductHolds` (`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46`,
-  `roles`).
+  `Constraints.Run.GfProductHolds` (`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles`).
 
 `gatedContents` empties all of it where the Xgf128 flag is off or the Xgf128 family has no
 records, as for Zbc (`CarrylessParts.runs`).
@@ -52,7 +51,7 @@ those of `CarrylessParts`, with the record draw of a reduction with a write term
 
 Why `view_kind`: the product roles of the view are those of the record class. Only the `gf128`
 roles make the residual the field product equation.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 structure GfParts (H : HostObjects) where
   /-- The Xgf128 view on the committed data. -/
   view : (s : Shape) → BinaryView (H.Bundle s)
@@ -110,7 +109,7 @@ abbrev records (s : Shape) (g : GatherDraw (C.view s).logRecords) :
 
 /-- **The registration exchange** (`gatherDraws`), closing when the Xgf128 gather closes the
 slot inputs.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def gatherExchange (s : Shape) (t : H.Transcript s) (v : H.Draws s .beforeSlots) :
     StageExchange (H.Bundle s) (H.Route s) (GatherDraw (C.view s).logRecords × H.Transcript s)
       (gatherSpec (C.view s).logRecords (gatherCloses s .gf)) :=
@@ -118,7 +117,7 @@ def gatherExchange (s : Shape) (t : H.Transcript s) (v : H.Draws s .beforeSlots)
 
 /-- **The record preparation.** It draws the record vector, with the write coefficient. The route
 plays no part.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def recordExchange (s : Shape) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s)
       ((Fin ((C.view s).recordDrawCount (C.digits s) true) → F128) × H.Transcript s)
@@ -131,9 +130,8 @@ def recordExchange (s : Shape) (t : H.Transcript s) :
 
 /-- **The advice term of the Xgf128 product** at the cycle point `r`: the number of live records,
 each weighted by the cube weight of its committed cycle at `r`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:103` (`RegisteredProduct::residual`),
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-(`check_port_advice_coverage`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual`,
+`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def adviceCount (s : Shape) (d : (H.Bundle s).Data) (r : Fin s.core.logT → F128) : F128 :=
   ∑ record ∈ Finset.range (C.view s).live,
     Integer.cubeWeight (fun j => r (Fin.cast (C.view_logT s) j)) ((C.view s).pointer d record)
@@ -189,7 +187,7 @@ def contents : SlotContents H where
 committed columns. A typed reading assigns each live record a typed record and its trace sources
 such that the view's columns are those words (`Binary.BinaryView.GfColumns`). Then each live
 record satisfies $A \cdot B + P + X^{64} h = 0$ with the roles of its class.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:36` (`terminal`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def ProductsHold (s : Shape) (d : (H.Bundle s).Data) : Prop :=
   ∀ (records : ℕ → GfRecord) (sources : ℕ → GfSources),
     (∀ record < (C.view s).live,
@@ -218,8 +216,8 @@ class, and the digits encode the pointers.
 Why `replay` is a premise, and why it reads only the relation: no module proves that these
 identities make the Xgf128 steps valid on the decoded run, and the relation implies the product
 equations (`productsHold_of_relation`).
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:82` (`register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def semantics
     (replay : C.Replay) :
     ExtensionSemantics H where

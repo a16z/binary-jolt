@@ -91,7 +91,7 @@ with an instance of type `J`, and passes values of type `σ`.
 * `merge x out` stores the exchange's result in the value passed on.
 
 `spec` is fixed before any instance, so the wire does not depend on the run.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 structure AddonCall (R J : Type) (B : OracleBundle) (σ : Type) where
   /-- The protocol spec of the exchange. -/
   spec : OracleProtocolSpec
@@ -136,7 +136,7 @@ acceptance alone does not give `post`: the certificate bounds the runs where bot
 
 `events` are ledger rows, priced by position. Here they are a free parameter.
 `SlotContents.SlotChecked` fixes them to the slot's own rows.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def SegmentChecked (c : AddonCall R J B σ) (events : List Ledger.Full.Event) (r : R) (j : J)
     (x : σ) (d : B.Data) (state : Prop) (post : c.Out → B.Data → Prop) : Prop :=
   haveI := c.uniform
@@ -250,7 +250,7 @@ variable {H : HostObjects} {σ : Type}
 /-- **The call of an add-on's exchange at a position.** The slot `c` supplies the exchange, the
 access `a` its inputs. The uniform draws come from the spec (`specUniform`), not from an
 exchange value, so the wire reads no instance.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def callAt (c : SlotContents H) (s : Shape) (a : SlotAccess H c s σ) :
     ExchangePosition → AddonCall (H.Route s) (H.Instance s) (H.Bundle s) σ
   | .beforeOuter =>
@@ -281,7 +281,7 @@ def callAt (c : SlotContents H) (s : Shape) (a : SlotAccess H c s σ) :
 and they price every challenge of the exchange (`PricedBy`). The exchange is then sound at those
 rows (`AddonCall.SegmentChecked`). `post` is the invariant from which the rest of the verifier
 continues. It reads the exchange's result and the committed data after it.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def SlotChecked (c : SlotContents H) (s : Shape) (a : SlotAccess H c s σ) (p : ExchangePosition)
     (r : H.Route s) (i : H.Instance s) (x : σ) (d : (H.Bundle s).Data) (state : Prop)
     (post : (c.callAt s a p).Out → (H.Bundle s).Data → Prop) : Prop :=
@@ -305,7 +305,7 @@ and the GF product before the CL product. M and Zicclsm have no exchange here: t
 registrations, crossing values and the M pointer certificate run in host stages (`mRegistration`,
 `crossingValues`, `crossingWeights`, `pointerCertificate`). The schedule never calls an M or
 Zicclsm slot's exchange entry. The host batches own that work.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
 def addons : ExchangePosition → List Addon
   | .beforeOuter => [.xbigint, .xkeccak]
@@ -331,7 +331,7 @@ def addonOwned : Stage → Bool
 /-- **The exchanges that may run at a stage**, in Rust's order. Each is an add-on and the
 position of its exchange. A product stage serves the GF product, then the CL product.
 `keccakFinish` makes no draw and has no exchange.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RegisteredBigint::prepare`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100` (`draw_records`) -/
 def exchanges : Stage → List (Addon × ExchangePosition)
@@ -351,7 +351,7 @@ namespace Addon
 /-- **The stages that the exchange of an add-on at a position covers**, in table order. Before
 `spartan.outer`, one Xbigint exchange covers the front and the registration, and one Xkeccak
 exchange covers the native chain and the RAM gathers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def stagesAt : Addon → ExchangePosition → List Stage
   | .xbigint, .beforeOuter => [.bigintFront, .bigintRegistration]
   | .xkeccak, .beforeOuter => [.keccakNative, .keccakRam]
@@ -371,7 +371,7 @@ theorem mem_exchanges_of_mem_stagesAt (a : Addon) (p : ExchangePosition) :
 /-- **The condition of one add-on's part of a stage.** A product stage runs when some product
 family is occupied. Its GF part runs when the GF family is, and its CL part when the CL family
 is. Every other stage has one part, with the stage's own condition.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def partCondition (a : Addon) (st : Stage) : Condition :=
   match a, st with
   | .xgf128, .productRegistration | .xgf128, .productReads
@@ -389,7 +389,7 @@ def callStage? (facts : DerivedFacts) (s : Shape) (a : Addon) (p : ExchangePosit
 
 /-- **The exchange of `a` at `p` runs at the stage `st`.** The configuration enables `a`, and
 `st` is the stage of the exchange (`callStage?`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def callsAt (facts : DerivedFacts) (s : Shape) (a : Addon) (p : ExchangePosition) (st : Stage) :
     Bool :=
   a.enabled s.configuration && decide (a.callStage? facts s p = some st)
@@ -480,7 +480,7 @@ def addonStage (facts : DerivedFacts) (s : Shape) (host : HostBatches (R × J) B
   else guardedStep facts s host other st
 
 /-- **The verifier body with the add-ons' exchanges**: every stage but `finish`, in table order.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def addonBody (facts : DerivedFacts) (s : Shape) (host : HostBatches (R × J) B σ)
     (other : Extensions (R × J) B σ) : Step (R × J) B σ :=
   Step.chain (Stage.body.map (addonStage calls facts s host other))

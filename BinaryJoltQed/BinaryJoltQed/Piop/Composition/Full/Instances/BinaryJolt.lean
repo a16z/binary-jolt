@@ -10,7 +10,7 @@ statement, `plainParts projectedMap cursor`. At every other shape it
 is the hosted half `inp.hostedParts`: the stage table at the host batches of the inputs and the
 add-on stages read from the add-ons' slots (`AddonSlots.stages`), priced by the host layout
 `hostedLayout` at Rust's ledger parts. Rust runs one verifier for every shape
-(`crates/binary-jolt-verifier/src/verifier.rs:78-100`, `verify_body`), so the split is a
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`), so the split is a
 statement about which Lean model covers which shapes, not about Rust.
 
 ## Why the split typechecks
@@ -95,7 +95,7 @@ Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
   run that places it at each position where its exchange does not keep the transcript
   (`HonestAddonPasses`). Rust's order (`ExchangePosition.addons`) is such a run
   (`AddonFacts.placed_or_keeps`),
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`). (c)
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`. (c)
 * `BinaryJoltInputs.HostedStagesComplete`: at every admitted shape that is not plain, the host
   stages' honest facts (`HostStagesHonest`): an invariant from the honest start value to the
   closing script, each host stage and each image and advice stage up to its error, the errors
@@ -143,8 +143,8 @@ def binaryJoltShapeParts (inp : BinaryJoltInputs) (cursor : LaneCursor) (s : Sha
 /-- **The full protocol of Binary Jolt** at the lane cursor `cursor` of the prime phase. At each
 shape it is `binaryJoltShapeParts`: today's protocol at a plain shape, and the hosted half, the
 host layout with the add-on stages of the inputs, at every other shape.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 def binaryJoltFullParts (inp : BinaryJoltInputs) (cursor : LaneCursor) : FullProtocolParts :=
   FullProtocolParts.byShape (binaryJoltShapeParts inp cursor)
 
@@ -153,7 +153,7 @@ open Classical in
 it is the sampler's abort error of the projected shape at the cursor
 (`Epoch1.binaryJoltAbortError`, zero without an M reservation); elsewhere it is the abort
 probability of the joint plan's prime source (`fullAbortError`).
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def binaryJoltAbort (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) (s : Shape)
     (cursor : LaneCursor) : ℝ≥0∞ :=
   if PlainShape s then Epoch1.binaryJoltAbortError s.core cursor
@@ -184,7 +184,7 @@ round-by-round knowledge sound for `FullRelation` at every shape that passes hea
 the plan checks and release admission at the inputs' mirror. At a plain shape this is
 `placementMirrors_fullRbrKnowledgeSound`; elsewhere it is `hostedSound_of_facts`, from the host
 laws, the add-ons' proof hypotheses and the core's certificate.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem binaryJoltFullParts_fullRbrKnowledgeSound (primeCount : PublishedPrimeCountBound)
     (laws : inp.HostLaws) (addons : inp.AddonSoundFacts laws) (core : inp.CoreFacts laws)
     (cursor : LaneCursor) :
@@ -204,7 +204,7 @@ theorem binaryJoltFullParts_fullRbrKnowledgeSound (primeCount : PublishedPrimeCo
 the value's challenge errors sum to at most the ledger total. At a plain shape this is
 `projectedParts_fullPathErrorLe`, with no premise; elsewhere it follows from `HostedPath` and
 header admission (`hostedAt_of_hostedPathAt`, `FullProtocolParts.HostedAt.pathErrorLeAt`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem binaryJoltFullParts_fullPathErrorLe (hosted : inp.HostedPath) (cursor : LaneCursor) :
     FullPathErrorLe (binaryJoltFullParts inp cursor) inp.mirrors SupportFlags.all := by
   intro s _ checked released
@@ -225,8 +225,8 @@ except with probability `binaryJoltAbort`. At a plain shape this is
 `placementMirrors_completeUpTo` at the sampler's abort error, with no further premise; elsewhere
 it follows from the host stages' honest facts and the add-ons' proofs
 (`HostedCompleteUpTo.of_stages`).
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
     {work : Shape → ℕ} (laws : inp.HostLaws) (addons : inp.AddonFacts laws)
     (stages : inp.HostedStagesComplete laws addons hCount work) :

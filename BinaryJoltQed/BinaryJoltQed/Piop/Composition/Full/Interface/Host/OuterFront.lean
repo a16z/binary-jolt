@@ -19,7 +19,7 @@ entry or more is one priced challenge, and an empty vector is none. Rust grinds 
 nonce only when its loss is positive (`crates/binary-jolt-verifier/src/verifier/outer.rs:71-77`,
 `verify_batch`) and then draws the coefficients in
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` and `AuxDraw::new`
-(`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:158`).
+(`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`).
 
 ## Main results
 
@@ -53,7 +53,7 @@ block has a decoder piece, a comparison or a sign extension and the plan has no 
 commitment.
 
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`,
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:158` (`AuxDraw::new`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new` -/
 theorem drawCount_eq_zero_iff (sp : SparsePlan) (front : FrontShape)
     {live : Fin Verifier.mClassCount → ℕ} (valid : sp.Admitted)
     (uses : sp.UsesPlan front.plan front.capacities live) :
@@ -88,8 +88,8 @@ theorem outerEvents_exactlyPricedBy_sparse (full : FullShape) {front : FrontShap
 reservation and a selected BitZ plan `b`, the full shape's ledger front is `frontOf` at the
 shape's M capacities and `b`, with the zero auxiliary inputs of `Shape.mTable`.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:81` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem ledgerShape_front (s : Spec.Full.Epoch1.Shape) (inputs : Spec.Full.Epoch1.LedgerInputs)
     (off : s.configuration.xbigint = false) {p : Spec.IntegerPlacement} {b : Spec.BitzPlan}
     (hp : s.core.placement.integer = some p) (hb : s.core.bitzPlan = some b) :
@@ -107,7 +107,7 @@ coefficients, then the F2 point and the hosted batch with the members `shapes`.
 * `lengths` says that the members' windows have the lengths of the ledger's outer members.
 
 `crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem ledgerShape_outerEvents_exactlyPricedBy (s : Spec.Full.Epoch1.Shape)
     (inputs : Spec.Full.Epoch1.LedgerInputs) (off : s.configuration.xbigint = false)
     {p : Spec.IntegerPlacement} {b : Spec.BitzPlan}

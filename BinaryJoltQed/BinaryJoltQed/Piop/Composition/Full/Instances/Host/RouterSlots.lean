@@ -193,7 +193,7 @@ batch's state after the carried lane pair and mix to `finish`, when `finish` at 
 gives a true batch output. The 17 rows price the rounds exactly and charge each two losses
 (`routerSlotsRows_errors_of_closing`), and the handoff's prefix rounds are sound there
 (`PrefixHandoff.batchSound`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
 theorem routerSlotsStep_checkedAt_closing (closing : full.base.gathered = true)
     (gathers : List (RoutedGather B))

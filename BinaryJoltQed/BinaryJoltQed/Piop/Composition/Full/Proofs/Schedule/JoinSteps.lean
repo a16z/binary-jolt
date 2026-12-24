@@ -99,7 +99,7 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 /-- **The configured join hands the committed data on unchanged.** Every run of the join, at
 every statement, data and transcript, returns the data it starts from
 (`Router.Cycles.configuredProtocol_keeps`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem joinKeepsData (stage : CycleStage B) (data : B.Data) (statement : stage.Stmt)
     (tr : OracleTranscript stage.spec) : ((stage.join statement).eval data tr).2.2 = data :=
   Router.Cycles.configuredProtocol_keeps stage.phase stage.native stage.hosted statement data tr
@@ -131,7 +131,7 @@ variable {d : CycleJoinStage I B σ} (r : JoinSlots d)
 
 /-- **The step before the join, at `router.slots`.** It runs on the outer output and gather
 draw read from the value, and stores its output.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`) -/
 def preStep : Step I B σ :=
   Step.ofScript d.preSpec
@@ -139,7 +139,7 @@ def preStep : Step I B σ :=
 
 /-- **The configured join, at `router.cycles`.** It runs at the statement given by the stored
 output of the step before it, and stores its output.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`, the call of
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
 `cycle_batch`) -/
 def joinStep : Step I B σ :=
   Step.ofScript d.stage.spec (fun _ v => d.stage.join (d.link.statement (r.preOf v))) r.setOut
@@ -148,7 +148,7 @@ def joinStep : Step I B σ :=
 router steps' output into the value with the stage's `merge`. With a
 `BinaryHost.CycleJoin.StreamAfter` it is the memory stream: the read batch, the image, the advice
 reduction and `memory.value`.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 def afterStep : Step I B σ :=
   Step.ofScript d.afterSpec (fun _ v => d.link.after (r.preOf v) (r.outOf v)) d.merge
@@ -158,7 +158,7 @@ its own lane pair and mix (`preStep`). With one, the closing registration has dr
 the step is the 17 rounds on the carried values (`SlotHandoff.roundsStep`). Either way it stores
 its output with `setPre`. The rounds are read at the value (`SlotHandoff.SlotRounds`): at the
 state after registration for the batch read at a state (`StateBatch.roundsStep`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 def slotStep : Option (SlotHandoff.SlotRounds d) → Step I B σ
   | none => r.preStep
   | some h => Step.ofScript (slotRoundsSpec h.exit) h.rounds r.setPre
@@ -170,7 +170,7 @@ end JoinSlots
 `handoff` describes), the join at `router.cycles` and the step after it at `memory.read`. The step
 after the join runs `memory.value` itself, so that stage is the empty step. Every other step, the
 start value, the bytecode stage and the closing script are those of `hb`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B σ)
     (r : JoinSlots d) (handoff : Option (SlotHandoff.SlotRounds d)) : HostBatches I B σ :=
   { hb with step := fun st =>
@@ -248,7 +248,7 @@ join input and true port exit claims at the stored output.
 Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `hPre`: the step before the join is sound for the ported exit, at the errors of the rows.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`) -/
 theorem Schedule.JoinSlots.preStep_checkedAt
     (sent : d.link.Pre → PortedClaims
@@ -289,7 +289,7 @@ claims. Any fact `keep` on the stored output of the step before it is carried th
 Why each premise is there:
 * `agree`, `contract`, `linkSound`: the configured join's own soundness.
 * `priced`: the rows price the join exactly, at no less than its errors.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem Schedule.JoinSlots.joinStep_checkedAt (linkError : ℝ≥0∞)
     (agree : d.stage.batch.TerminalAgrees)
     (contract : d.stage.native.OutputContract)
@@ -321,7 +321,7 @@ at its rows but adds no error of its own.
 Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 theorem Schedule.JoinSlots.afterStep_checkedAt {C : Type} (sent : d.link.Pre → C)
     (reported : d.host.Joined → C)
@@ -382,7 +382,7 @@ def Schedule.CycleJoinStage.JoinGathered (d : Schedule.CycleJoinStage I (committ
   closing registration, which draws them, must end there
   (`StateBatch.closingBlock_checkedAt`).
 
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
 inductive Schedule.JoinSlots.SlotsSound (full : FullShape)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
@@ -476,7 +476,7 @@ Why each premise is there:
   at most the link row's price. Then the ledger's rows of `router.cycles` price the join
   (`FullShape.routerCyclesRows_priceJoin`).
 * `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)
@@ -545,7 +545,7 @@ Why each premise is there:
   gather, `pre`, and then the closing gather, which stores the lane pair and the mix where the
   rounds read them, keys the value by the state after registration, leaves the native part as
   it was, and has its own bound on its coefficients at that state.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
@@ -624,8 +624,8 @@ gather draw, if the joint value of the handoff's gathers is their registered sum
 term plus the gather residual vanishes when the digits encode the pointers. Unproved here: it
 ties the handoff's gathers to the binary host's prior term and residual, which the full
 configuration leaves abstract.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-62` (`draw_mix`, the gathers' values in
-the claimed sum) -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (the gathers' values in the
+claimed sum) -/
 def Schedule.SlotHandoff.PrefixHandoff.GathersCarry : Prop :=
   ∀ y sigma lambdas,
     p.Gathered data y sigma lambdas → d.JoinGathered digits data y sigma lambdas
@@ -634,7 +634,7 @@ def Schedule.SlotHandoff.PrefixHandoff.GathersCarry : Prop :=
 output `u`, if the join's input claims and the port exit claims hold, every batch output stored
 as `u` is in the batch's output language. Unproved here: it ties the join's statement to the
 stored batch output, which the full configuration leaves abstract (`BinaryHost.CycleJoin`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def Schedule.SlotHandoff.PrefixHandoff.JoinInputReadsBatch : Prop :=
   ∀ u data', d.stage.InputHolds (d.link.statement u) data' ∧
       (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
@@ -647,7 +647,7 @@ every batch output that some state stores as `u` is in the batch's output langua
 state's gathers. Unproved here: it ties the join's statement to the stored batch output, which
 the full configuration leaves abstract (`BinaryHost.CycleJoin`). At the triple it is
 `PrefixHandoff.JoinInputReadsBatch` (`batchOutputHolds_atTriple`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def Schedule.SlotHandoff.StateBatch.JoinInputReadsBatch {τ : Type}
     (q : Schedule.SlotHandoff.StateBatch d τ) : Prop :=
   ∀ u data', d.stage.InputHolds (d.link.statement u) data' ∧
@@ -682,7 +682,7 @@ def Schedule.SlotHandoff.StateBatch.joinSound {τ : Type}
 /-- **`SlotsSound` at the slot batch read at a state, with a closing gather.** The step at
 `router.slots` is the rounds at the state after registration, on the carried lane pair and mix,
 certified from the batch's state after them. The premise left is `reads` (`joinSound`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem Schedule.JoinSlots.slotsSound_stateBatch {τ : Type}
     (q : Schedule.SlotHandoff.StateBatch d τ) (keyOf : I → σ → τ) (full : FullShape)
     (closing : full.base.gathered = true) {outerOk : d.host.Outer → Prop} (i : I)

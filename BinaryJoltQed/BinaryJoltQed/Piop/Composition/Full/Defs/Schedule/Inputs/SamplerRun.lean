@@ -31,7 +31,7 @@ namespace BinaryJoltQed.Piop.Ledger
 
 /-- **The front at the sampler run `run`.** Every other field stays.
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 def Epoch1.FrontShape.withSampler (front : Epoch1.FrontShape) (run : Epoch1.SamplerRun) :
     Epoch1.FrontShape :=
   { front with sampler := run }
@@ -56,8 +56,8 @@ open Piop.Ledger.Epoch1 (FrontShape SamplerRun)
 /-- **The BitZ front of a joint plan** at the M capacities `capacities` and the sampler run
 `run`. It is `Full.JointPlan.toFrontShape` with the run replaced.
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:143` (`AuxSource::schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::schedule` -/
 def _root_.BinaryJoltQed.Full.JointPlan.toFrontShapeAt
     (plan : _root_.BinaryJoltQed.Full.JointPlan) (capacities : Fin Verifier.mClassCount → ℕ)
     (run : SamplerRun) : FrontShape :=
@@ -69,7 +69,7 @@ the shape's joint plan at that run, or `emptyFront` without a joint plan.
 Read `s.arithmeticInputAt run`. The ledger's error does not depend on `run`
 (`Shape.ledgerError_arithmeticInputAt`).
 
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 def Shape.arithmeticInputAt (s : Shape) (run : SamplerRun) : FrontShape :=
   (s.plan.map (·.toFrontShapeAt s.core.integerCapacity run)).getD
     (emptyFront s.core.integerCapacity)

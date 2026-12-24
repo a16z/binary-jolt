@@ -93,8 +93,8 @@ theorem contents_zbc (replay) : A.contents .zbc = (A.carryless.slots replay).con
 /-- **The extension stages at a shape.** Each add-on stage runs the exchanges of its add-ons, at
 the place `access a` where the value passed between stages keeps add-on `a`'s record. The image
 of a committed program and the advice stages are `other`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def stages (s : Shape) {σ : Type} (access : ∀ a, SlotAccess H (A.contents a) s σ)
     (other : Extensions (H.Route s × H.Instance s) (H.Bundle s) σ) :
     Extensions (H.Route s × H.Instance s) (H.Bundle s) σ :=

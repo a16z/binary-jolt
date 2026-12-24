@@ -28,7 +28,7 @@ Two facts about the program enter, besides the run.
   while the census still counts an `INVMOD`.
 
 Rust agrees: the tracer stops on an `INVMOD` operand with no inverse, so every traced step has a
-result. `crates/binary-jolt-tracer/src/source_trace/bigint.rs:276` (`modular_result`)
+result. `crates/binary-jolt-tracer/src/source_trace/bigint.rs::modular_result`
 
 ## Main statements
 
@@ -74,7 +74,7 @@ Why each premise is there:
 * `enabled`: the laws of the set compare the machine step and Sail on enabled instructions.
 * `policy`: the window's Zicclsm bit is the configuration's, as `Frame.ramWindow` sets it.
 * `covered`: the run keeps the protected words, so it keeps the code bytes there.
-`crates/binary-jolt-tracer/src/source_trace.rs:403` (`SourceTracerBackend::trace`) -/
+`crates/binary-jolt-tracer/src/source_trace.rs::SourceTracerBackend::trace` -/
 theorem represents_of_admissibleRun
     (run : AdmissibleRun (fullSet cfg) prog image w pub halts panic isProtected n states)
     (enabled : ∀ pc i, prog pc = some i → (fullSet cfg).Enabled cfg i)
@@ -105,7 +105,7 @@ theorem rv64imTyping_ne_bigint (instruction : Rv64i.Instr) (state : SailState)
 /-- **Only an Xbigint call has the record type of its flavour.** An instruction of `fullSet c`
 whose type under `fullTyping c` is the class of the flavour of `call` is `call` itself, in the
 Xbigint member. The flavour index determines the call (`Ports.bigintCall_bigintFlavour`).
-`crates/binary-jolt-prover/src/family/counts.rs:131` (`FamilyCallCounts::declarations`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 theorem fullTyping_eq_bigint {i : (fullSet cfg).Instr} {state : SailState} {call : Call}
     (typed : (fullTyping cfg).recordType i state = some (.bigint (Ports.bigintFlavour call))) :
     ∃ present, i = ⟨⟨.bigint, present⟩, call⟩ := by
@@ -173,7 +173,7 @@ Why each premise is there:
 
 The step retires through the clause `Bigint.execute`, which retires only with a result. Rust's
 tracer refuses an `INVMOD` operand with no inverse.
-`crates/binary-jolt-tracer/src/source_trace/bigint.rs:276` (`modular_result`) -/
+`crates/binary-jolt-tracer/src/source_trace/bigint.rs::modular_result` -/
 theorem bigintStepsHaveResults_of_admissibleRun
     (run : AdmissibleRun (fullSet cfg) prog image w pub halts panic isProtected n states)
     (enabled : ∀ pc i, prog pc = some i → (fullSet cfg).Enabled cfg i)
@@ -212,7 +212,7 @@ Why each premise is there:
   each Xbigint step a result.
 * `census`, `hcounts`, `hencoded`: as in `planFront_complete_of_run`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
-`crates/binary-jolt-prover/src/prover/bigint.rs:405` (`place_calls`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::BigintRecords::place_calls` -/
 theorem planFront_complete_of_admissibleRun {configuration : Configuration} {logT : ℕ}
     {header : BinaryJoltQed.Spec.Epoch1.Header configuration logT}
     (run : AdmissibleRun (fullSet cfg) prog image w pub halts panic isProtected n states)

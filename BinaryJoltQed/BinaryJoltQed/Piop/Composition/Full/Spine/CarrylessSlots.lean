@@ -72,7 +72,7 @@ structure OuterReport (logRecords : ℕ) where
 
 /-- **The result of the carry-less registration**: the outer report with the membership point
 $\sigma$ and the five claim coefficients $\lambda$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 structure GatherDraw (logRecords : ℕ) extends OuterReport logRecords where
   /-- The membership point $\sigma$. -/
   sigma : Fin logRecords → F128
@@ -99,7 +99,7 @@ structure JoinedReport (logT sources : ℕ) where
 
 /-- **Whether the gather of `product` closes the slot inputs** at the shape `s`: it is the last
 product gather and no crossing family follows it (`Ledger.Epoch1.ReplayShape.finalProduct`).
-`crates/binary-jolt-verifier/src/grinding.rs:132` (`binary_gathers`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PlanEntry::binary_gathers` -/
 def gatherCloses (s : Shape) (product : Ledger.Epoch1.Product) : Bool :=
   decide (s.ledgerBase.finalProduct = some product)
 
@@ -108,9 +108,9 @@ one phase of relation 0, priced at the sum of the two groups' losses, so the mod
 one vector of `logRecords + 5` elements. The closing gather's phase also accounts the slot lane
 pair in that group and the two slot multipliers in a second group, which the slot reader draws
 right after; the model draws them here, as a vector of `logRecords + 5 + 2` and one of 2.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:252` (`PhaseDraws::gather_lambdas`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas` -/
 def gatherSpec (logRecords : ℕ) : Bool → OracleProtocolSpec
   | false => FreeM.append
       (OracleProtocolSpec.challenge (Fin (logRecords + 5) → F128) OracleProtocolSpec.done)
@@ -136,7 +136,7 @@ abbrev recordSpec (drawCount : ℕ) : OracleProtocolSpec :=
 vector and returns them with the outer report `outer`. The closing gather also draws the slot
 lane pair at the end of that vector and the two slot multipliers after it; the gather draw does
 not keep them. The route plays no part.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def gatherDraws {O : OracleBundle} {R T : Type} {logRecords : ℕ} (outer : OuterReport logRecords)
     (after : GatherDraw logRecords → T) :
     (closing : Bool) →
@@ -222,14 +222,14 @@ abbrev records (s : Shape) (g : GatherDraw (C.view s).logRecords) :
 
 /-- **The registration exchange** (`gatherDraws`), closing when the carry-less gather closes the
 slot inputs.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def gatherExchange (s : Shape) (t : H.Transcript s) (v : H.Draws s .beforeSlots) :
     StageExchange (H.Bundle s) (H.Route s) (GatherDraw (C.view s).logRecords × H.Transcript s)
       (gatherSpec (C.view s).logRecords (gatherCloses s .cl)) :=
   gatherDraws (C.outerReport s v) (C.afterGather s t) (gatherCloses s .cl)
 
 /-- **The record preparation.** It draws the record vector. The route plays no part.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def recordExchange (s : Shape) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s)
       ((Fin ((C.view s).recordDrawCount (C.digits s) false) → F128) × H.Transcript s)
@@ -243,8 +243,7 @@ def recordExchange (s : Shape) (t : H.Transcript s) :
 /-- **The advice term of the carry-less product** at the cycle point `r`: the number of live
 records, each weighted by the cube weight of its committed cycle at `r`. This is the count of
 `Binary.RecordReduction.traceLanguage`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-(`check_port_advice_coverage`) -/
+`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def adviceCount (s : Shape) (d : (H.Bundle s).Data) (r : Fin s.core.logT → F128) : F128 :=
   ∑ record ∈ Finset.range (C.view s).live,
     Integer.cubeWeight (fun j => r (Fin.cast (C.view_logT s) j)) ((C.view s).pointer d record)
@@ -303,7 +302,7 @@ names an advice row of its class, and the digits encode the pointers.
 
 Why `replay` is a premise: no module proves that these identities make the Zbc steps valid on the
 decoded run.
-`crates/binary-jolt-arith/src/family/binary.rs:19` (`CarrylessRecord`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::CarrylessRecord` -/
 def semantics
     (replay : ∀ s, Addon.zbc.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
       (C.view s).Relation (C.digits s) d →

@@ -51,7 +51,7 @@ row's indicator columns.
 
 Why the premise: `x < 2 ^ n` says that `x` fits in the pointer's `n` bits. A larger value
 would lose its high digits.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:88` (`Pointer::packed_cell`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_cell` -/
 theorem readIndicators_encodedPointer (n x : ℕ) (bound : x < 2 ^ n) :
     readIndicators n (encodedPointer n x) = x := by
   unfold readIndicators _root_.BinaryJoltQed.Full.Epoch1.readAffine
@@ -66,7 +66,7 @@ returns `p`.
 
 Why the premise: `RowDecodes row p` says that the row stores the canonical indicators of `p`,
 with both pointers in range. It is what the crossing checks certify on a live rank.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:500` (`write_straddle_records`) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records` -/
 theorem RowDecodes.decodeCrossingRow_eq {geometry : Geometry} {family : StraddleFamily}
     {row : Row geometry family} {p : Straddle.Projected} (decodes : RowDecodes row p) :
     decodeCrossingRow row = p := by

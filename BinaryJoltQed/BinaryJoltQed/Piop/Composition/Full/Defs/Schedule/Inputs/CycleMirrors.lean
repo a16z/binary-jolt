@@ -29,12 +29,10 @@ partition's record phase. The digits are the trace exponent split into `⌈log_T
 digits (`Piop.Reduce.Ports.Ported.keccakCycleWidths`).
 
 Rust lays the cycle pointer out with affine digits, where only a one-bit digit needs no mirror.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:211`
-(`KeccakPortShape::cycle_for_trace`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:173`
-(`KeccakPortShape::link_group_lengths`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`),
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`stages/link/keccak_port/shape.rs::KeccakPortShape::cycle_for_trace`,
+`stages/link/keccak_port/link.rs::KeccakPortShape::link_group_lengths`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::draws`,
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def Shape.keccakRecordMirrors (s : Shape) : ℕ :=
   Piop.Ledger.mirrorDraws (Piop.Reduce.Ports.Ported.keccakCycleWidths s.logT)
 
@@ -44,7 +42,7 @@ parameters: no Lean layer computes them from the shape.
 
 Read `s.keccakPartitionParts earlyMembers port`. Pass it to `Shape.keccakLedgerPartition`.
 
-`crates/binary-jolt-verifier/src/statement/keccak.rs:60` (`KeccakPortFamily::place_selected`) -/
+`crates/binary-jolt-verifier/src/statement/keccak.rs::KeccakPortFamily::place_selected` -/
 def Shape.keccakPartitionParts (s : Shape) (earlyMembers : Bool → List (List ℕ))
     (port : Bool → PortFamily) : KeccakPartitionParts where
   recordMirrors _ := s.keccakRecordMirrors

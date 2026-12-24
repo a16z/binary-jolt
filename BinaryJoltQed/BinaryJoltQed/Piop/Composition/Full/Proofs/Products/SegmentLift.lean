@@ -66,8 +66,8 @@ Read the fields in four groups.
   the steps around the join.
 
 Why the specs come with uniformity: a certificate is only defined for uniform draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure ProductSegment {O : OracleBundle} (view : BinaryView O)
     (digits : DigitPointer O view.logT) (writes : Bool) where
   /-- The outer batch's spec. -/
@@ -158,7 +158,7 @@ This is `Binary.checked_segment_checkingPorts` at the fields of `seg`. Why each 
 `hOuter` is the outer batch's soundness, `hDecoded` the decoded pointers, `hPre` the soundness of
 the steps before the join, and `hRead` and `hHosts` the checks of the port exit. Each is the
 premise of the same name there.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem checked (seg : ProductSegment view digits writes) (data : O.Data) (start : Prop)
     (hOuter : seg.host.OuterSound seg.input data start seg.outerOk seg.outerErr)
     (hDecoded : view.PointerDecoded digits)
@@ -206,7 +206,7 @@ would prove it.
    in `Done`: `memory.read` and the bytecode batch check them inside the segment, which
    `ReadsMemory` and `HostsPorts` assume (compare `Binary.checked_through_opening` for the port
    exit on its own).
-   `crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`)
+   `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`
 4. Per challenge, the errors of the segment and of the five cycle stages are at most the
    ledger's error `H.error s`.
 5. The five cycle stages keep the data and carry the join's output claims and the port exit
@@ -239,7 +239,7 @@ error.
 How to read the premises: `hOuter`, `hDecoded`, `hPre`, `hRead` and `hHosts` are those of
 `ProductSegment.checked`. `hRead`, `hHosts` and `lifts` are unproved: the port exit's checks
 inside the segment, and the step from the segment to the whole verifier.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_remaining (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop)
     (hOuter : ∀ data, seg.host.OuterSound seg.input data (start data) seg.outerOk seg.outerErr)
@@ -260,7 +260,7 @@ How to read it: this is `checked_remaining` with the relation read through
 Xgf128 slots exist (`Spine.GfParts.slots`, `Spine/Gf/Slots.lean`). Their identities are the
 relation and this typed relation at every typed reading (`Spine.GfParts.ProductsHold`), and
 `Spine/Gf/Sound.lean` proves their `sound` field from `checked_remaining`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_remaining_gf (hKind : view.kind = .gf128) (records : ℕ → GfRecord)
     (sources : ℕ → GfSources) (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop)
@@ -290,7 +290,7 @@ How to read the premises: one product segment per instance, on the carry-less vi
 without a write term. `hOuter`, `hDecoded` and `hPre` are the host's facts. `hRead` and `hHosts`
 are the unproved checks of the port exit inside the segment, and `lifts` the unproved step to
 the whole verifier (`ProductSegment.Lifts`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem carryless_sound_of_segment {H : Host} (C : CarrylessParts H.toHostObjects)
     (replay : ∀ s, Schedule.Addon.zbc.enabled s.configuration = true → ∀ i d,
       H.CoreIdentities s i d → (C.view s).Relation (C.digits s) d →

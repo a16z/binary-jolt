@@ -36,7 +36,7 @@ namespace Schedule
 
 /-- **The rows of the exchanges that run at a stage**, in Rust's order. An exchange that runs
 there takes its add-on's rows `events a p`. One that does not run there takes none.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 def exchangeRows (events : Addon → ExchangePosition → List Ledger.Full.Event)
     (facts : DerivedFacts) (s : Shape) (st : Stage) : List Ledger.Full.Event :=
   st.exchanges.flatMap fun ap => bif ap.1.callsAt facts s ap.2 st then events ap.1 ap.2 else []
@@ -89,7 +89,7 @@ draws, or order them differently from the body.
 
 This is the premise `ledger` of `Host.scheduled_checked`, with `hostRows := L.rows` and
 `closeRows := L.rows .finish`.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem LedgerLayout.schedule_eq_bodyRows {H : Host} {s : Shape} (L : LedgerLayout H s)
     (facts : DerivedFacts) (events : Addon → ExchangePosition → List Ledger.Full.Event)
     (slot : ∀ p, H.slotEvents s p = positionRows events facts s p) :

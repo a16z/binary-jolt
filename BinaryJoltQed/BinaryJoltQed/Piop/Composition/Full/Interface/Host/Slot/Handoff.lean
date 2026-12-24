@@ -6,14 +6,15 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 
 When a product or crossing registration closes the slot inputs with a gather, Rust's slot batch
 draws the native lane pair and the slot mix right after that gather's coefficients
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`, `draw_challenges`, and
-line 176, `draw_mix`). The grinding phase of the gather accounts for both draws: one group for
-the gather's coefficients widened by the lane pair, one for the mix
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:138`, `PhaseGroups::gather`), and the gather
-itself squeezes only its coefficients
-(`crates/binary-jolt-verifier/src/grinding/vector.rs:252`, `gather_lambdas`). The ledger charges
-the two draws among the registration rows (`FullShape.slotRegistrationRows`), so the rows of
-`router.slots` are the 17 rounds alone (`routerSlotsRows_exactlyPricedBy_rounds`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, the lane pair;
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, the mix). The grinding phase of
+the gather accounts for both draws: one group for the gather's coefficients widened by the lane
+pair, one for the mix (`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`),
+and the gather itself squeezes only its coefficients
+(`grinding/vector.rs::PhaseDraws::gather_lambdas`). The ledger charges the two draws among the
+registration rows (`FullShape.slotRegistrationRows`), so the rows of `router.slots` are the 17
+rounds alone (`routerSlotsRows_exactlyPricedBy_rounds`).
 
 The step at `router.slots` is then the 17 rounds (`slotRoundsSpec`) on a lane pair and a mix
 carried in the value passed between stages (`SlotHandoff`). The closing registration draws
@@ -120,11 +121,11 @@ the slot batch on a lane pair and a mix that the closing registration drew.
   and `inputOf y` is the batch's native input at the outer output `y`: the outer point
   $(\rho_1, r_1)$ and the three claims $v_A, v_B, v_C$ there.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:168` (`input_in`, the native input
-claims `inputs`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs` (the native input
+claims `inputs`), `crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 structure SlotHandoff (d : CycleJoinStage I B σ) where
   /-- The exit shape of the slot batch. -/
   exit : ExitShape
@@ -164,7 +165,7 @@ claim $c_A v_A + c_B v_B + v_C + \mathrm{ControlOne}(c_A, c_B)$ equals the same 
 the true values. By the batch's identity (`Router.Slots.NativeRouting.SumsToClaim`) the right
 side is the true sum of the slot summand, so this is the claim that the rounds test.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:168` (`input_in`),
-`crates/binary-jolt-verifier/src/public/routes/lane.rs:209` (`LaneWeights::input_claim`) -/
+`crates/binary-jolt-verifier/src/public/routes/lane.rs::LaneWeights::input_claim` -/
 def LaneTest (data : B.Data) (y : d.host.Outer) (lanes : Fin 2 → F128) : Prop :=
   Router.Slots.slotClaim (h.inputOf y) lanes = Router.Slots.slotClaim (h.trueInputOf data y) lanes
 
@@ -186,10 +187,11 @@ outer output `y` and gather draw $(\sigma, \lambda)$.
 Read as a tree, these give the batch's soundness from `gathered ∧ native`. The split is what the
 closing gather needs: its coefficients test `gathered` and the lane pair tests `native`, so the
 one vector that draws both errs at one loss, not at the sum of two.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
-`input_in` at line 168), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176`
-(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
-(`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the lane pair),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 structure BatchSound (data : B.Data)
     (gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop)
     (post : d.link.Pre → B.Data → Prop) (roundsErr : Errors (slotRoundsSpec h.exit)) where
@@ -224,9 +226,9 @@ variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
 /-- **The step at `router.slots` after a closing gather.** It runs the rounds at the outer
 output, the gather draw, the lane pair and the mix read from the value, and stores its output
 with `setPre`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:245` (`read_body`, the call of
-`slots::verify_stream_with`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
-(`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
+`slots::verify_stream_with`),
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def roundsStep (setPre : σ → d.link.Pre → σ) : Step I B σ :=
   Step.ofScript (slotRoundsSpec h.exit)
     (fun i v => h.rounds (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) (h.lanesOf i v)
@@ -245,7 +247,7 @@ Why each premise is there:
 * `finish_post`: `finish` on the value after the step gives the batch's end condition.
 * `sound`: the slot batch with gathers is sound, with the rounds at the errors of the rows.
 * `exact`: the rows price the 17 rounds exactly (`routerSlotsRows_exactlyPricedBy_rounds`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem roundsStep_checkedAt (setPre : σ → d.link.Pre → σ) (data : B.Data)
     {gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop}
     {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}
@@ -296,7 +298,7 @@ theorem block_exactlyPricedBy (closing : full.base.gathered = true) :
 The registration step must end in the batch's state after the lane pair and the mix that it
 stored (`BatchSound.afterMix`): it draws them, and its closing gather's two vectors carry the
 batch's bounds at those draws. The rounds step then ends in the batch's end condition.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem block_checkedAt (reg : Step I B σ) (setPre : σ → d.link.Pre → σ) (data : B.Data)
     {gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop}

@@ -173,8 +173,7 @@ abbrev AddonRun (H : HostObjects) (s : Shape) : Type 1 :=
 
 /-- **The combined advice term**: the sum of every add-on's term at the cycle point `r`. The
 coverage check of `router.cycles` compares it with the opening of `Advice` at `r`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-(`check_port_advice_coverage`) -/
+`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def combinedAdviceCount (exts : List (ExtensionSlots H)) (i : H.Instance s)
     (d : (H.Bundle s).Data) (r : Fin s.core.logT → F128) : F128 :=
   (exts.map fun e => e.contents.adviceCount s i d r).sum
@@ -254,8 +253,8 @@ variable {O : OracleBundle} {logT : ℕ} (m zbc bigint : Provider O logT)
 
 /-- **The registrations of the mixed configuration**, in the order Rust registers them. Both
 stages read this one value. `router.slots` reads its gathers, and `router.cycles` its providers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (`read_body`) and
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:363` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` and
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def mixedOrder : GatherRegistrations O logT :=
   .provider m ++ .provider zbc ++ .provider bigint ++ .free ram₁ ++ .free ram₂
 
@@ -307,8 +306,8 @@ variable (scalar : Provider O logT) (loadTrace loadRam storeTrace storeRam : Rou
 /-- **The registrations of two occupied crossings.** The slot list is the load trace gather, the
 load RAM gather, the store trace gather, then the store RAM gather. The scalar provider reads
 the two trace gathers, as its gathers say.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218` (`read_body`) and
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:306` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` and
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def crossingsOrder (traces : scalar.gathers = [loadTrace, storeTrace]) :
     GatherRegistrations O logT where
   slots := [⟨loadTrace, true⟩, ⟨loadRam, false⟩, ⟨storeTrace, true⟩, ⟨storeRam, false⟩]

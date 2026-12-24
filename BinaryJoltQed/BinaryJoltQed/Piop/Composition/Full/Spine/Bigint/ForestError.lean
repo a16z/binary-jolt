@@ -9,7 +9,7 @@ The library's exponent front charges each challenge a fixed error
 $4/2^{128}$ per layer round, $2/2^{128}$ per selector and $1/2^{128}$ for the combination of the
 claim tables. The ledger prices the same draws in the same order
 (`Integer.prices_ledger`), from the verifier's grinding sites
-(`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs:168`, `Batch::grind_sites`). This file
+(`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::grind_sites`). This file
 shows that where the forest runs alone, the ledger's error of the tail's rows is at least the
 library's at every challenge: each part of the forest is charged below its rows
 (`ChargedBelow.append`), from the auxiliary payload to the leaf step.
@@ -102,7 +102,7 @@ theorem ledgerNodes_phaseDraw (site : Ledger.Epoch1.Site) (groups : List Ledger.
 
 /-- **A point of `n` coordinates is charged below its draw row.** Its error is at most the row's
 loss `n`; in dimension zero neither draws.
-`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs:386` (`draw_point`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::draw_point` -/
 theorem pointDraw_charged (site : Ledger.Epoch1.Site) (n : ℕ) (ε : ℝ≥0∞)
     (le : ε ≤ nodeError n) :
     ExactlyPricedBy (lift (Ledger.Epoch1.draw site (.phase 1) [group (.point n) 0]))
@@ -192,7 +192,7 @@ theorem layerWindow_errors (layer n : ℕ) :
       _ = _ := by rw [List.zipIdx_map_fst, List.map_replicate]
 
 /-- The ledger rows of one forest layer: its rounds, the children and the child point.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_layer` -/
 abbrev forestLayerRows {bits : ℕ} (schedule : ExponentSchedule bits) (layer : ℕ) :
     List Ledger.Full.Event :=
   lift (Ledger.Epoch1.sumcheck
@@ -229,7 +229,7 @@ theorem forestLayer_charged {bits : ℕ} (schedule : ExponentSchedule bits) (lay
 
 /-- The ledger rows of the leaf step: the leaf values and their checks, the combination of the
 claim tables, the splits and their check.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:599` (`draw_combination`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::draw_combination` -/
 abbrev forestLeafRows {bits : ℕ} (schedule : ExponentSchedule bits) : List Ledger.Full.Event :=
   lift [.absorb .leaves, .check .leafClaim, .check .combinationGrind] ++
     (lift (Ledger.Epoch1.draw .combination (.phase 1)
@@ -276,7 +276,7 @@ theorem forestLeaf_charged {bits : ℕ} (schedule : ExponentSchedule bits)
 
 /-- **The lone forest's rows, part by part**: the partials, the column point, the asserted roots,
 the slot point, the layers and the leaf step.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:245` (`verify_forest`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_forest` -/
 theorem exponentEvents_eq (front : FrontShape) (schedule : ExponentSchedule front.plan.logBits)
     (forest : front.plan.toExponentSchedule = some schedule) :
     lift front.exponentEvents =

@@ -39,7 +39,7 @@ records are not constrained.
 
 Why each premise is there. `hKind` selects the Zbc roles. `hColumns` says the columns are Boolean
 columns of the typed words, which `residual_eq_zero_iff_productHolds` needs.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem zbcHolds_of_relation (hKind : view.kind = .carryless) (digits : DigitPointer O view.logT)
     (data : O.Data) (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     (hColumns : ∀ record < view.live,

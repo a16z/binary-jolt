@@ -30,7 +30,7 @@ private theorem ok_of_mapError_ok {ε ε' α : Type} {f : ε → ε'} {x : Excep
 /-- A successful `admitBase` passed three checks of `check_finish` that `BaseAdmitted` does not
 record. The code starts at or above the lowest address and ends inside RAM. Both advice regions
 are aligned and end inside RAM. The image starts at or above the word of `RAM_START_ADDRESS`.
-`crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem admitBase_finishChecks {configuration : Configuration}
     {statement : ConfiguredStatement configuration} {logT logKRam : ℕ} {finalPc : UInt64}
     {base : BaseAdmitted configuration}

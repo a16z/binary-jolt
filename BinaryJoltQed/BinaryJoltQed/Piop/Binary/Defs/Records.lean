@@ -150,7 +150,7 @@ variable (R)
 
 /-- **A weight read at the word-bit point**: $\sum_b \mathrm{eq}(r_{\mathrm{bit}}, b) W(i, b)$
 over the 64 word bits.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:230` (`Omega::evaluate`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::Omega::evaluate` -/
 def bitWeight (weight : Weight F128) (bitPoint : Fin wordBits → F128) (record : ℕ) : F128 :=
   ∑ bit : Fin (2 ^ wordBits), cubeWeight bitPoint bit.val * weight record bit
 

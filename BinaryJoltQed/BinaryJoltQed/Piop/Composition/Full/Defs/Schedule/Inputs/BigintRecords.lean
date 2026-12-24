@@ -41,18 +41,18 @@ def Shape.bigintCounts (s : Shape) (call : Call) : ℕ :=
 /-- **The digit widths of the Xbigint call pointer** at trace exponent `logT`: rule P7 for a
 64-bit advice word at the version's 128-bit record budget. Every Xbigint class shares it. It is
 empty where Rust's `RecordLayout::new` fails, which rejects the proof.
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53` (`BigintPointer::geometry`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:166` (`bigint_record_layout`),
-`crates/binary-jolt-arith/src/integer/record.rs:9` (`M_RECORD_BITS`),
-`crates/binary-jolt-arith/src/integer/record.rs:39` (`RecordLayout::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::bigint_record_layout`,
+`crates/binary-jolt-arith/src/integer/record.rs::M_RECORD_BITS`,
+`crates/binary-jolt-arith/src/integer/record.rs::RecordLayout::new` -/
 def bigintPointerWidths (logT : ℕ) : List ℕ :=
   if _root_.BinaryJoltQed.Full.logTMax < logT then [] else (p7Pointer 64 logT 128).getD []
 
 /-- **The mirror coefficients of an affine pointer**: a padding coefficient per digit and a
 mirror coefficient per digit wider than one bit.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:252` (`MirrorCoefficients::count`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:258` (`affine_draws`),
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::count`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::affine_draws`,
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def affineMirrorDraws (widths : List ℕ) : ℕ :=
   widths.length + (widths.filter (· != 1)).length
 
@@ -84,8 +84,8 @@ structure BigintRecordParts where
 its capacity, rounded up. Its certificate groups are its record point and the mirror
 coefficients of the shared Xbigint pointer. The parts give the rest.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:208` (`log_class_records`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:240` (`append_record_geometry`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::log_class_records`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::append_record_geometry` -/
 def Shape.bigintClass (s : Shape) (parts : BigintRecordParts) (call : Call) : BigintClass where
   logRecords := _root_.BinaryJoltQed.Full.clog2 (s.bigintCounts call)
   certificate := bigintCertificateGroups (_root_.BinaryJoltQed.Full.clog2 (s.bigintCounts call))
@@ -96,8 +96,8 @@ def Shape.bigintClass (s : Shape) (parts : BigintRecordParts) (call : Call) : Bi
 /-- **The weights that one class pushes in the record phase**: one per membership source, the
 advice and the immediate.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:19` (`MEMBERSHIP_SOURCES`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:175` (`class_pushed_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::MEMBERSHIP_SOURCES`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::class_pushed_count` -/
 def membershipSourceCount : ℕ := 2
 
 /-- **The ledger's Xbigint records.** The classes are the occupied classes in catalogue order,
@@ -105,8 +105,8 @@ each replaced by its ledger entry. Each class pushes `membershipSourceCount` wei
 
 Read `s.bigintRecords parts`. The parts give the dimensions that stay parameters.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:168` (`pushed_count`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::pushed_count` -/
 def Shape.bigintRecords (s : Shape) (parts : BigintRecordParts) : BigintRecords where
   classes := (Piop.Integer.occupiedBigint s.bigintCounts).map (s.bigintClass parts)
   endpoints := parts.endpoints

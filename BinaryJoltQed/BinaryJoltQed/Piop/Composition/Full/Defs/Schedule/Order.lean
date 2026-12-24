@@ -57,7 +57,7 @@ Three switches are not members. The schedule reads them from the configuration a
   halves of its three register reads, and `memory.value` adds the reflected write and the high
   increment. Rust tests occupancy, not the Xgf128 bit: with Xgf128 on and no GF records, the pair
   is off. `crates/binary-jolt-verifier/src/hosting.rs:265` (`with_pair_reads`),
-  `crates/binary-jolt-verifier/src/proof/router_cycle.rs:100` (`LinkPresence::of_families`).
+  `crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::of_families`.
 * `Configuration.ap` turns on the exit lane of the slot, cycle and bytecode batches.
 * With Keccak records, the early link of `memory.bytecode` reads the Keccak cycle pointers.
 
@@ -93,7 +93,7 @@ open Spec.Full.Epoch1 (Shape)
 /-! ### Add-ons and conditions -/
 
 /-- **An add-on of the instruction set**, as the configuration names it.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 inductive Addon
   /-- Integer multiplication and division. -/
   | m
@@ -110,7 +110,7 @@ inductive Addon
   deriving DecidableEq, Repr
 
 /-- **Whether the configuration enables the add-on.**
-`crates/binary-jolt-arith/src/configuration.rs:24` (`Configuration`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Configuration` -/
 def Addon.enabled : Addon → Bytecode.Configuration → Bool
   | .m, c => c.m
   | .zicclsm, c => c.zicclsm
@@ -129,10 +129,10 @@ each from the statement before the proof is read. `Shape.derivedFacts` computes 
 * `portFamilies`: some RAM port family is placed, so the port parameters are drawn.
 * `columnClosure`: `reduce.cycles` closes through the column opening, not the sheet fold.
 
-`crates/binary-jolt-verifier/src/statement.rs:131` (`bigint_arithmetic`),
-`crates/binary-jolt-verifier/src/chains.rs:79` (`has_shared_ticks`),
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::bigint_arithmetic`,
+`crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:86` (`AuxDraw::new`),
-`crates/binary-jolt-verifier/src/statement.rs:855` (`ports_present`),
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs:57` (`Closure::Columns`) -/
 structure DerivedFacts where
   /-- Xbigint has an arithmetic front. -/
@@ -187,8 +187,8 @@ inductive Condition
   | or (c d : Condition)
 
 /-- **Whether the condition holds** at the shape `s`, with the derived facts `facts`.
-`crates/binary-jolt-verifier/src/statement/integer.rs:22` (`has_integer_records`),
-`crates/binary-jolt-verifier/src/statement/opening.rs:8` (`static_geometry`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::has_integer_records`,
+`crates/binary-jolt-verifier/src/statement/opening.rs::CheckedInputs::static_geometry` -/
 def Condition.holds (facts : DerivedFacts) (s : Shape) : Condition → Bool
   | .always => true
   | .addon a => a.enabled s.configuration
@@ -202,7 +202,7 @@ def Condition.holds (facts : DerivedFacts) (s : Shape) : Condition → Bool
   | .or c d => c.holds facts s || d.holds facts s
 
 /-- **Some binary product is occupied**: the GF or the CL family has records.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
@@ -228,7 +228,7 @@ def anyCrossing : Condition :=
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
 inductive Contributor
   /-- The sparse prologue of the integer front. -/
   | sparsePrologue
@@ -513,7 +513,7 @@ of another source has the empty list. A source with no records adds no member.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.
 * `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`.
 * `reduceCycles`: by family code,
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186` (`split_ordered`). -/
+  `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`. -/
 def members : Stage → List Contributor
   | spartanOuter => [.sparsePrologue, .auxiliary, .gf, .cl]
   | mRegistration => [.m]

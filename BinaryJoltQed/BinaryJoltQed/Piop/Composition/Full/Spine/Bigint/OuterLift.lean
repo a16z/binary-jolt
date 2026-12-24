@@ -52,7 +52,7 @@ variable {H : Host} (C : BigintParts H.toHostObjects)
 /-- **The Xbigint exchange before `spartan.outer`, as a step of the host's verifier.** At the
 incoming value `x` it runs the exchange at the host's transcript `transcript x` and draws
 `draws x`, on the default route, and merges its result into the value it passes on.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def outerExchangeStep {I σ : Type} (s : Shape) (i : H.Instance s)
     (transcript : σ → H.Transcript s) (draws : σ → H.Draws s .beforeOuter)
     (merge : σ → C.Early s × H.Transcript s → σ) :
@@ -68,7 +68,7 @@ stages `after` and the closing script `close`, from the value `start`.
 script, reject a false `outerPost` after a bad draw only. `router.slots` and `router.cycles`
 check the router's sum over the slot gathers, at the router residual `other` of the rest of the
 router, fixed before the registration's draws.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
 structure OuterSplit
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)

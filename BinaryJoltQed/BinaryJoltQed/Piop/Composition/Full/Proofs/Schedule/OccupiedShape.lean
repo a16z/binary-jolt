@@ -34,8 +34,8 @@ present in the shape.
 
 Read `(s.ledgerShape inputs).keccak = some keccak` as: the header occupies Keccak, and `keccak`
 is its Keccak shape. Rust rejects the routing on two absent partitions.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:521`, `Routing::new`;
-`crates/binary-jolt-arith/src/keccak.rs:82`, `KeccakNative::from_local_logs` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::new`;
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::from_local_logs` -/
 theorem ledgerShape_partitions_ne_nil {s : Shape} {inputs : LedgerInputs} {keccak : KeccakShape}
     (h : (s.ledgerShape inputs).keccak = some keccak) : keccak.partitions ≠ [] := by
   dsimp only [Shape.ledgerShape] at h

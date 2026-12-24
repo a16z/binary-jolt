@@ -188,7 +188,7 @@ The fields `cycles…`, `weights…`, `product…`, `opening…`, `registration�
 `certificate…` and `read…` give the library's scripts their inputs and say how they read the
 carried value and fold their outputs into it. Every other field is the scripts of one stage that
 has no library script at its wire, typed by the stage's segments (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : ReductionInputs)
     (w : StageWires s) where
   /-- The value before the first stage. -/
@@ -248,7 +248,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .crossingValues)
   /-- The cycle join stage: the binary segment whose router steps start at `router.slots`, with
   the outer output and gather draw that they read from the carried value.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
   join : CycleJoinStage I (committedBundle s) σ
   /-- The epoch-1 slot batch at the join: its exit shape, routing, native input and gathers. -/
   slots : SlotHandoff.PrefixHandoff join
@@ -259,7 +259,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   joinSlots : JoinSlots join
   /-- The join's wire is the configured cycle batch at the shape's link phase, routers and
   members.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
   joinWire : join.stage.spec = routerCyclesWire full w.Opening
   /-- How the carried value takes the native slot batch's output, with no gather. -/
   slotsNativeMerge : σ → Router.Slots.Output ⟨join.view.logT⟩ → σ
@@ -405,7 +405,7 @@ end HostScripts
 /-- **The host batches of the host layout at one shape.** Every host stage is the scripts'
 step, `memory.bytecode` as a plain step, and the closing script is the scripts' `finish`, with
 no move.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def hostedBatches {I σ : Type} {s : Shape} {full : FullShape} {red : ReductionInputs}
     {w : StageWires s} (h : HostScripts I σ s full red w) :
     HostBatches I (committedBundle s) σ where

@@ -256,7 +256,7 @@ def high (data : O.Data) (record : ℕ) : F128 :=
 
 /-- **The product residual** of record `i`: $A_i B_i + V_i + H_i$, which the product relation
 requires to vanish.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def residual (data : O.Data) (record : ℕ) : F128 :=
   view.left data record * view.right data record + view.virtualPart data record +
     view.high data record
@@ -265,7 +265,7 @@ def residual (data : O.Data) (record : ℕ) : F128 :=
 
 How to read it: the quantifier runs over all $2^m$ slots. A slot outside the tiles has no role,
 so its equation says that its committed part is zero.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def RolesHold (data : O.Data) : Prop :=
   ∀ record < 2 ^ view.logRecords, view.residual data record = 0
 

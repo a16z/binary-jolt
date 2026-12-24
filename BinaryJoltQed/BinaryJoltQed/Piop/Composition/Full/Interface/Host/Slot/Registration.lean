@@ -5,15 +5,16 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
 
 When a gather closes the slot inputs, its grinding phase has two groups: the gather's
 coefficients widened by the native lane pair, then the slot mix
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:136`, `PhaseGroups::gather`). The gather
-squeezes its own coefficients (`crates/binary-jolt-verifier/src/grinding/vector.rs:249`,
-`gather_lambdas`), and the slot batch then draws the lane pair and the mix
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`, `draw_challenges`, and
-line 176, `draw_mix`). The wire of the registrations reads these draws as two vectors: the first
-holds the gather's $n$ coefficients followed by the lane pair, the second is the mix
-(`FullShape.slotRegistrationSpec`). For a closing product gather the $n$ coefficients are the
-record point and the five coefficients; for a closing crossing gather they are its three
-coefficients.
+(`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`). The gather
+squeezes its own coefficients (`grinding/vector.rs::PhaseDraws::gather_lambdas`), and the slot batch
+then draws the lane pair and the mix
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, the lane pair;
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, the mix). The wire of the
+registrations reads these draws as two vectors: the first holds the gather's $n$ coefficients
+followed by the lane pair, the second is the mix (`FullShape.slotRegistrationSpec`). For a closing
+product gather the $n$ coefficients are the record point and the five coefficients; for a closing
+crossing gather they are its three coefficients.
 
 This file certifies that closing draw from the gather's start condition to the slot batch's
 state after the lane pair and the mix (`SlotHandoff.BatchSound.afterMix`), which is where the slot
@@ -25,7 +26,7 @@ then needs no premise about the errors, the lane pair or the mix
 
 The ledger charges the first vector one loss for the coefficients and the lane pair together,
 plus the head's loss for a product gather's record point, since both enter one relation
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:136`, the comment on `gather`). The
+(`grinding/phase.rs::PhaseGroups::gather`, the comment on `gather`). The
 certificate meets that charge as the epoch-1 closing block does
 (`closing_gather_lanes_bound`). The slot batch's start splits into the part that the gathers'
 sum carries and the native part that the lane pair tests (`SlotHandoff.BatchSound`). The state
@@ -69,13 +70,13 @@ open scoped ENNReal
 /-! ### The first vector of a closing gather -/
 
 /-- **The closing gather's coefficients**: the first `n` coordinates of its first vector.
-`crates/binary-jolt-verifier/src/grinding/vector.rs:249` (`gather_lambdas`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas` -/
 def gatherCoefficients {n : ℕ} (z : Fin (n + 2) → F128) : Fin n → F128 :=
   fun j => z (Fin.castAdd 2 j)
 
 /-- **The closing gather's lane pair** $(c_A, c_B)$: the last two coordinates of its first
 vector.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def gatherLanes {n : ℕ} (z : Fin (n + 2) → F128) : Fin 2 → F128 :=
   fun j => z (Fin.natAdd n j)
 
@@ -95,7 +96,7 @@ two checks share one error, not the sum of two.
 
 This is the argument of the epoch-1 closing block, which splits on the native input in the same
 way (`closing_gather_lanes_bound`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`: the
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` (`PhaseGroups::gather`: the
 coefficients and the lane pair are one linear group in one relation) -/
 theorem prEvent_gather_joint {n : ℕ} {native gathered : (Fin n → F128) → Prop}
     {next : (Fin n → F128) → (Fin 2 → F128) → Prop} {ε : ℝ≥0∞}
@@ -115,7 +116,7 @@ theorem prEvent_gather_joint {n : ℕ} {native gathered : (Fin n → F128) → P
 
 /-- **The wire of the closing gather's draws**: the first vector, $n$ coefficients then the lane
 pair, then the mix.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 abbrev closingGatherSpec (n : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin (n + 2) → F128)
     (OracleProtocolSpec.challenge Weights OracleProtocolSpec.done)
@@ -140,7 +141,7 @@ theorem challengesThen_closingGatherParts (head : List Ledger.ChallengeGroup) (c
   rfl
 
 /-- **The rows of a closing gather phase price its two draws exactly.**
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem exactlyPricedBy_closingGather (site : Ledger.Epoch1.Site) {guard : Ledger.Epoch1.Guard}
     (priced : guard.priced = true) (head : List Ledger.ChallengeGroup) (claims : ℕ) :
     ExactlyPricedBy (Ledger.Full.lift (Ledger.Epoch1.draw site guard
@@ -159,7 +160,7 @@ theorem exactlyPricedBy_closingGather (site : Ledger.Epoch1.Site) {guard : Ledge
 loss.** The first part is the head groups and the coefficients widened by the lane pair, all in
 one relation, so its loss is the head's loss plus one: one loss for a crossing gather, the record
 bits plus one for a product gather. The mix is one linear group of loss one.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem closingRows_price (site : Ledger.Epoch1.Site) {guard : Ledger.Epoch1.Guard}
     (priced : guard.priced = true) (head : List Ledger.ChallengeGroup) (claims : ℕ) :
     ledgerError (Ledger.Full.lift (Ledger.Epoch1.draw site guard
@@ -211,8 +212,8 @@ coefficients. The last occupied crossing family's gather closes the slot inputs;
 family, the last occupied product's gather does (`ReplayShape.finalCrossing`,
 `ReplayShape.finalProduct`). A crossing gather has no head and three coefficients; a product
 gather has its record point as head and five coefficients.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 def FullShape.closingPhase (full : FullShape) :
     Option (Ledger.Epoch1.Site × Ledger.Epoch1.Guard × List Ledger.ChallengeGroup × ℕ) :=
   match full.base.crossings.getLast? with
@@ -257,7 +258,7 @@ theorem FullShape.closingPhase_spec (full : FullShape)
 /-- **The registration rows end with the closing gather's rows.** The ledger's schedule lists the
 closing family or product last (`ReplayShape.finalCrossing`, `ReplayShape.finalProduct`), and
 only its gather phase has the closing parts.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, from
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (from
 `register_integer` to the last crossing gather at line 233) -/
 theorem FullShape.slotRegistrationRows_closing (full : FullShape)
     {site : Ledger.Epoch1.Site} {guard : Ledger.Epoch1.Guard} {head : List Ledger.ChallengeGroup}
@@ -306,8 +307,9 @@ batch's split soundness that the closing gather's draws need. `gathered` is the 
 batch's start that the gathers carry, `native` the part that the lane pair tests. The state after
 the lane pair keeps the gathered part; from a false native part a uniform lane pair errs at one
 loss, and from a false state after the lane pair a uniform mix errs at one loss.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-176` (`draw_challenges`,
-`draw_mix`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 structure LaneMixSound (τ : Type) (gathered native : τ → Prop) where
   /-- The batch's state after the lane pair. -/
   afterLanes : τ → (Fin 2 → F128) → Prop
@@ -354,9 +356,10 @@ that state carries its own gathers at its drawn coefficients.
   true, uniform coefficients make the gathered part true at the state after registration with
   chance at most `loss` losses.
 
-`crates/binary-jolt-verifier/src/grinding/vector.rs:249` (`gather_lambdas`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 structure KeyedClosing {τ : Type} (lanesOf : σ → Fin 2 → F128) (mixOf : σ → Weights)
     (keyOf : σ → τ) (n : ℕ) (gathered native : τ → Prop) (gatherStart : σ → Prop) (loss : ℕ) where
   /-- The value passed on after the closing gather. -/
@@ -393,9 +396,10 @@ structure KeyedClosing {τ : Type} (lanesOf : σ → Fin 2 → F128) (mixOf : σ
   the gathered part is the gather's residual check, linear in the gather's coefficients and of
   degree one in each record coordinate.
 
-`crates/binary-jolt-verifier/src/grinding/vector.rs:249` (`gather_lambdas`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 structure ClosingGather (i : I) (n : ℕ)
     (gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop)
     (gatherStart : σ → Prop) (loss : ℕ) where
@@ -513,7 +517,7 @@ Why each premise is there:
 * `exact`, `rootPrice`, `mixPrice`, `one`: the rows price the two draws exactly, at `loss`
   losses for the first vector and one loss for the mix (`closingRows_price` at the ledger's
   rows).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem KeyedClosing.step_checkedAt (sound : LaneMixSound τ gatheredAt nativeAt)
     (g : KeyedClosing lanesOf mixOf keyOf n gatheredAt nativeAt gatherStart loss)
     (rows : List Ledger.Full.Event) (exact : ExactlyPricedBy rows (closingGatherSpec n))
@@ -540,7 +544,7 @@ Why each premise is there:
 * `exact`, `rootPrice`, `mixPrice`, `one`: the rows price the two draws exactly, at `loss`
   losses for the first vector and one loss for the mix (`closingRows_price` at the ledger's
   rows).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem closingStep_checkedAt (sound : h.BatchSound data gathered native post roundsErr)
     (g : ClosingGather h i n gathered native gatherStart loss) (rows : List Ledger.Full.Event)
     (exact : ExactlyPricedBy rows (closingGatherSpec n))
@@ -572,7 +576,7 @@ Why each premise is there:
 * `closing`, `phase`: a gather closes the slot inputs, at the ledger's closing phase.
 * `g`: the closing gather stores its draws, leaves the native part of the batch's start as it
   was, and has its own bound on its coefficients at the loss of its first part.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem closingBlock_checkedAt (full : FullShape) (pre : Step I B σ)
     (setPre : σ → d.link.Pre → σ) {finish : σ → Prop}

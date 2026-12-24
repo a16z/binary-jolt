@@ -30,9 +30,9 @@ So every endpoint and the committed data are fixed when the first coefficient is
 Later stages register more gathers, such as the products and the integer coverage, and draw
 their values after step 6. Each gather is its own claim in the list the slot stage checks
 (`verifier/commitments/stream.rs:202`). The slot stage draws its mixing coefficients after
-every gather is registered (`bitz/bridge/slots/stream.rs:77`, `draw_mix`). Its own soundness
-covers a false gather. So the Keccak draw must make one event unlikely: that both Keccak
-gathers close. `registerGathers_batch_each` bounds it with `other = 0`.
+every gather is registered (`stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`). Its
+own soundness covers a false gather. So the Keccak draw must make one event unlikely: that
+both Keccak gathers close. `registerGathers_batch_each` bounds it with `other = 0`.
 
 ## Main statements
 

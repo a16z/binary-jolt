@@ -135,7 +135,7 @@ on a row. Then the row's output word is a projection of the product of its two s
 the projection that `Ext/Zbc.lean` assigns to the record's operation.
 
 No premise bounds the complementary word: its packed form never reaches the output bits.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem CarrylessRecord.rdOut_eq_of_productHolds {record : CarrylessRecord} {row : CarrylessRow}
     (holds : record.ProductHolds row) :
     row.rdOut = record.op.project (product row.rs1 row.rs2) := by
@@ -207,7 +207,7 @@ theorem carrylessRecordsHold_honest {K T : ℕ} (rows : Fin T → CarrylessRow)
 names a cycle of the trace. That row is an `ADVICE` row of the record's class. Its output word is
 the projection of the product of its sources, as `Ext/Zbc.lean` computes it.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem CarrylessRecordsHold.rdOut_eq {T : ℕ} {rows : Fin T → CarrylessRow}
     {records : List CarrylessRecord} (valid : CarrylessRecordsHold rows records)
     {record : CarrylessRecord} (mem : record ∈ records) :
@@ -228,7 +228,7 @@ Why each premise is there:
 * `mode` ties the row's class to the step's operation, and rules out `rd = x0`.
 * `rs1` and `rs2` say that the row's sources are the step's operands before the step.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem CarrylessRecord.rdOut_eq_step {K : ℕ} {record : CarrylessRecord} {row : CarrylessRow}
     (holds : record.Holds row) (step : CarrylessStep K)
     (mode : row.mode = (CarrylessRow.ofStep step).mode)
@@ -253,7 +253,7 @@ the step's `rd` is not `x0`. The row's output word is the value the step writes 
 
 The premises on the row are those of `CarrylessRecord.rdOut_eq_step`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::prepare`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem CarrylessRecordsHold.rdOut_eq_step {K T : ℕ} {rows : Fin T → CarrylessRow}
     {records : List CarrylessRecord} (valid : CarrylessRecordsHold rows records)
     {record : CarrylessRecord} (mem : record ∈ records) (j : Fin T) (named : record.cycle = j.val)

@@ -229,7 +229,7 @@ variable (full : FullShape)
 /-- **The native challenges of `memory.bytecode` are exactly priced by their rows.** The
 verifier checks the public halt, which draws nothing, then draws all `bytecodeChallenges`
 coefficients as one vector: the 17 native coefficients and the configured extra ones.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:328` (`draw_host_challenges`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:99` -/
 theorem bytecodeChallenges_exactlyPricedBy :
     ExactlyPricedBy (stageRows full .bytecodeChallenges)
@@ -252,8 +252,8 @@ theorem portParameters_exactlyPricedBy {O : OracleBundle} {S : Type}
 native part is the one bytecode claim over the bytecode address (`claims`, `rounds`), and the
 members have the ledger's degree lists in host order (`members`). The batching draw, the rounds
 and the terminal messages then take the ledger's batching node and one node per round.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:473` (`Inputs::reduce_stream`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:253` (`reduce`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
 theorem memoryBytecode_exactlyPricedBy (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) (claims : shape.claimCount = 1)
     (rounds : shape.rounds = full.base.logKBytecode)

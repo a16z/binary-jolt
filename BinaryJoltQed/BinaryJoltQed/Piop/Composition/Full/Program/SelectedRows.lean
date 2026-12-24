@@ -130,7 +130,7 @@ variable {cfg : Configuration} (frame : Frame) {w : ChunkWidths}
 
 Why the equalities: the key, the frame and the widths each carry their own exponents. The
 verifier admits the statement only when they agree.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:185` (`batch_from_points`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points` -/
 def selectedFrameRows {key : ValidMetadata cfg} (names : key.toProgramMetadata = frame.metadata)
     (ram : frame.logKRam = logKRam w) (bytecode : frame.logKBytecode = logKBytecode w)
     (pub : PublicRows 0 key.logKBytecode) (memory : ℕ → BitVec 64) :
@@ -140,7 +140,7 @@ def selectedFrameRows {key : ValidMetadata cfg} (names : key.toProgramMetadata =
 
 /-- **The frame's RAM window, at the widths `w`.** The window starts at the frame's lowest
 address, and crossing accesses follow the configuration's Zicclsm bit.
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain` -/
 def selectedFrameWindow (cfg : Configuration) (ram : frame.logKRam = logKRam w) :
     Window (2 ^ logKRam w) :=
   (frame.ramWindow cfg).reindex ram
@@ -177,7 +177,7 @@ variable {key : ValidMetadata cfg} {names : key.toProgramMetadata = frame.metada
 /-- **The selected rows list the base part of a base-only source.** Let `pub` be the lowered
 rows of `code` with the bytes `image`, and let every listed instruction be a base instruction.
 Then the selected rows are the lowered rows of `baseProgram code`.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:231` (`Bytecode::source_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 theorem selectedFrameRows_readRowsLower {image : ℕ → Option (BitVec 8)}
     {code : (fullSet cfg).Program}
     (rows : ReadRowsLower (fullSet cfg) cfg key.lowestAddress pub image code)
@@ -198,7 +198,7 @@ Why each premise is there:
 * `names`: the frame's lowest address is the key's, and the frame's checks bound the RAM window.
 * `dims`, `checked`, `admissible`: `ValidInstance` also states the admitted widths. They come
   from the placement, not from the program.
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain` -/
 theorem selectedFrameRows_validInstance {logT : ℕ} {image : ℕ → Option (BitVec 8)}
     {code : (fullSet cfg).Program}
     (rows : ReadRowsLower (fullSet cfg) cfg key.lowestAddress pub image code)
@@ -238,7 +238,7 @@ Why each premise is there:
   a separate premise.
 * `reads`: the rows start at the key's PC base, and their valid rows lie below the key's extent.
 * `rows`, `only`: the rows list the base part of `code`.
-`crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem selectedFrameRows_start {code : (fullSet cfg).Program}
     {table : CommittedTable (StaticShape.ofKey key)}
     (extent : key.extent.toNat = frame.extent)

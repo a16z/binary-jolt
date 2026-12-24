@@ -16,11 +16,10 @@ whose gather does not close the slot inputs:
 * the straddle load family, when the store family is occupied (`finalCrossing_ne_load`).
 
 Rust registers the products one after the other, then each crossing family's value point,
-values and gather (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-237`,
-`read_body`). This file shows that a later provider's registration is the peel step at its own
-ledger rows: a later product's gather phase is `Schedule.productPeel_checkedAt`'s row
-(`Schedule.laterProductPeel_checkedAt`), and a later family's value rows and gather phase are
-those of its value step and of `Schedule.straddlePeel_checkedAt`
+values and gather (`verifier/commitments/stream.rs::read_body`). This file shows that a later
+provider's registration is the peel step at its own ledger rows: a later product's gather phase is
+`Schedule.productPeel_checkedAt`'s row (`Schedule.laterProductPeel_checkedAt`), and a later family's
+value rows and gather phase are those of its value step and of `Schedule.straddlePeel_checkedAt`
 (`Schedule.laterCrossingPeel_checkedAt`).
 
 ## Main results
@@ -71,9 +70,8 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 phase without the lane pair and the mix, at which the product's peel step is certified
 (`productPeel_checkedAt`): from "the residual before the product is zero and its claims are
 true" to "the residual through it is zero", at $m + 1$ losses.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-211` (`read_body`, the
-products' registrations), `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
+products' registrations), `bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem laterProductPeel_checkedAt (full : FullShape) (view : BinaryView B)
     (product : Ledger.Epoch1.Product) (dims : Ledger.Epoch1.ProductShape)
     (later : full.base.finalProduct ≠ some product) (bits : dims.recordBits = view.logRecords)
@@ -102,7 +100,7 @@ value step is certified at the value rows from "the residual before the family i
 `keptStep_checkedAt` gives). Then the value step and the family's peel step
 (`straddlePeel_checkedAt`) in sequence are certified at the family's rows, to "the residual
 through the family is zero".
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:221-237` (`read_body`, each
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (each
 crossing family's value point, values and gather) -/
 theorem laterCrossingPeel_checkedAt (full : FullShape) (family : StraddleFamily) (records : ℕ)
     (later : full.base.finalCrossing ≠ some family) (value : Step I B σ)

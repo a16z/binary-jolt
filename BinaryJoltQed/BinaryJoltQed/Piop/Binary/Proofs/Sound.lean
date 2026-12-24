@@ -92,7 +92,7 @@ theorem ofBitVec_product (a b : Rv64i.Word) :
 `c XOR d` exactly when $a b + c + d = 0$ in the field. The carry-less record relation has the
 left form, with `c` the shifted output word and `d` the packed word $h$. Rust checks the right
 form.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem product_eq_xor_iff (a b : Rv64i.Word) (c d : BitVec 128) :
     Full.Zbc.product a b = c ^^^ d ↔
       ofBitVec (a.setWidth 128) * ofBitVec (b.setWidth 128) + ofBitVec c + ofBitVec d = 0 := by

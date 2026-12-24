@@ -24,8 +24,9 @@ the two facts with the routing. For the routing of the epoch-1 trace they are pr
   then the 17 rounds at two losses each (`routerSlotsRows_split_of_open`). The mix row draws
   $1 + [\text{gathers}]$ coefficients as one linear group, so it charges one loss, as Rust's
   mix draws the slot coefficient and one multiplier $\alpha$ for every gather
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-57`, `draw_mix`). The batch's
-  bounds at the two draws are one loss each (`SlotHandoff.BatchSound`), the rows' charges.
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+  `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`). The batch's bounds at the two
+  draws are one loss each (`SlotHandoff.BatchSound`), the rows' charges.
 
 ## Main definitions
 
@@ -75,9 +76,9 @@ theorem nodeError_two_le_of_errors {rows : List Ledger.Full.Event}
 rounds.** The lane row and the mix row charge one loss each: each is one linear group, of the two
 lane coefficients and of the $1 + [\text{gathers}]$ mix coefficients. The rounds that follow
 charge two losses each.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-57` (`draw_mix`: the coefficient, then
-one $\alpha$ copied to every gather) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (the coefficient), then
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (one $\alpha$ for every gather) -/
 theorem routerSlotsRows_split_of_open (full : FullShape)
     (noClosing : full.base.gathered = false) :
     ∃ rounds, FullShape.routerSlotsRows full =

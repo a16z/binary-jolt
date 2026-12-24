@@ -33,8 +33,8 @@ open BinaryJoltQed.Piop.Binary (RecordInput)
 the shape has no Xgf128 records.
 
 Rust draws the product points in the order of `rounds`, Xgf128 first.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:71` (`draw_outer`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def gfTau (s : Shape) (d : HostDraws s .outer) :
     Fin (productLogRecords s .gfMultiply) → F128 :=
   (show OuterDraws s from d).gfTau.getD 0
@@ -42,7 +42,7 @@ def gfTau (s : Shape) (d : HostDraws s .outer) :
 /-- **The Xgf128 product's outer report**, read before `router.slots`: its point $\tau$, its
 endpoint $\rho$ and its values $a, b, v, h$. It is zero where the shape has no Xgf128 records.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:173` (`verify_batch`, the product checks),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:12` (`ProductEndpoint`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 def gfReport (s : Shape) (d : HostDraws s .beforeSlots) :
     OuterReport (productLogRecords s .gfMultiply) :=
   (show SlotsDraws s from d).gf.getD ⟨0, 0, 0⟩
@@ -53,8 +53,8 @@ pushed weights, the count and the high increment. It is zero where the shape has
 records.
 
 Why $r_5$: the high increment is a claim at $(r_{\mathrm{bit}}, r_5)$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, `reg.prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`reg.prepare`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def gfJoined (s : Shape) (d : HostDraws s .bytecode) : JoinedReport s.core.logT 9 :=
   let b : BytecodeDraws s := (show AddonBytecodeDraws s from d).toBytecodeDraws
   { bitPoint := b.bitPoint
@@ -68,8 +68,8 @@ coefficient of the record draw. It is zero where the shape has no Xgf128 records
 
 How to read the Rust: `inc_hi` is optional, present when the registers have pair writes. The
 Xgf128 preparation rejects a missing one, so an accepting run has it.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`verify_stream`, `inc_hi`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (`inc_hi`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def gfHighIncrement (s : Shape) (d : HostDraws s .bytecode) : F128 :=
   (gfJoined s d).input.highIncrement
 

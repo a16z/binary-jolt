@@ -83,8 +83,8 @@ values `values`.
 * The terminal reads only the point and the reported partials:
   $W(q) \sum_b \mathrm{eq}(q_{< 7}, b) P_b$.
 
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:142-162` (`AuxHost::terminal`),
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxHost::terminal`,
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 def auxiliaryHostedMember (B : OracleBundle) (n : ℕ) (aux : AuxiliaryShape)
     (gamma values : Fin aux.claimCount → F128) :
     HostedMember (B.sum (payloadBundle n)) (auxiliaryMemberShape aux.variableCount) where

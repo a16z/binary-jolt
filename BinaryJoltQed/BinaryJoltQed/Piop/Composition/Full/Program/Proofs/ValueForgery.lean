@@ -76,8 +76,7 @@ face of `table`. Yet the claim that `memory.value` receives is not the image cla
 its point.
 
 This is the bad event of the image stage. The static opening does not catch it.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
+`stages/memory/image/verify.rs::Output::checked_ram_initial_image` -/
 def ImageHandoff.ValueForged (table : CommittedTable (StaticShape.ofKey key))
     (handoff : ImageHandoff key logKRam fits) : Prop :=
   (handoff.valueInput, table) ∉ imageClaimLanguage (committedImageView key logKRam fits) ∧
@@ -90,7 +89,7 @@ a bad challenge. The errors are those of `imageBatchError`.
 How to read the Lean: the input language is empty, so the bound holds at every read point. The
 output set is `ImageHandoff.ValueForged` of the output's own hand-off. It is the set of forged
 outputs `imageForgedOutput`, read through the hand-off.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem committedImageBatch_valueForged_round_by_round_sound :
     (Choreo.oracleVerifier (imageBatch (committedImageView key logKRam fits))).rbrSoundness ∅
       {output | (ImageHandoff.ofOutput output.1).ValueForged output.2}
@@ -136,8 +135,8 @@ Why it should hold: the image batch's bound holds at every read point
 (`committedImageBatch_valueForged_round_by_round_sound`). So `read` needs only the trivial bound
 into the empty language, at error 0. `Choreo.rbrSoundnessUsing_bind` then composes the two.
 The certificate of `memory.read` itself is not used: it bounds the RAM reads, not the image.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def ReadThenImageValueSound {StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]
     (read : Choreo.OracleScript StmtIn In (ImagePoint (committedImageShape key logKRam fits))
@@ -173,8 +172,8 @@ How the proof goes: `read` is sound from and into the empty language at error 0
 (`oracleVerifier_rbrSoundnessUsing_empty`). The image batch is sound from the empty language
 into the forged outputs (`committedImageBatch_valueForged_round_by_round_sound`).
 `Choreo.rbrSoundnessUsing_bind` composes the two.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem readThenImageValueSound {StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]
     (read : Choreo.OracleScript StmtIn In (ImagePoint (committedImageShape key logKRam fits))
@@ -213,8 +212,7 @@ is not $\tilde M(a, r)$ at its point, for $M$ the RAM that holds the source's im
 
 This is the event that the certificate `readThenImage_initialImage_round_by_round_sound`
 bounds.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
+`stages/memory/image/verify.rs::Output::checked_ram_initial_image` -/
 def ImageHandoff.InitialImageWrong {I : InstructionSet} (source : CommittedSource I)
     (table : CommittedTable (StaticShape.ofKey key)) (handoff : ImageHandoff key logKRam fits) :
     Prop :=
@@ -249,8 +247,8 @@ the RAM and bytecode stages' own certificates.
 How to read the Lean: the input language is empty, so the bound holds at every input of `read`.
 The bound is the image stage's alone. The image stage certifies the RAM's initial image claim at
 the read stage's final point, not bytecode rows.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:165` (`checked_ram_initial_image`
 in the value stage) -/
 theorem readThenImage_initialImage_round_by_round_sound {I : InstructionSet}

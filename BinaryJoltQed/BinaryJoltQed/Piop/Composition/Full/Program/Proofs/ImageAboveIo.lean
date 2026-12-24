@@ -119,7 +119,7 @@ theorem ioSegments_below_ramStart {m : BinaryJoltQed.Verifier.Transcript.MemoryL
 `RAM_START_ADDRESS`. The input segment ends by the output start, which is at or below the RAM
 start. So every input word at index `k ≥ floor` is zero.
 `common/src/jolt_device.rs::validate_io_segments`,
-`crates/binary-jolt-verifier/src/statement.rs:683` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem inputWord_eq_zero (frame : Frame) {floor k : ℕ}
     (hfloor : frame.memoryLayout.remapped ramStart = .ok floor) (hk : floor ≤ k) :
     frame.inputWord k = 0 := by

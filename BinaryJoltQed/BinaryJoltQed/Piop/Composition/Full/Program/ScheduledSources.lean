@@ -48,7 +48,7 @@ returns a decision. It accepts when that decision is not a rejection.
 
 How to read the Lean: `Choreo.oracleVerifier` turns the verifier into an oracle verifier.
 `decisionOn` runs it on the statement, the data and the transcript.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def HostAccepts (G : Host) (s : Shape) (i : G.Instance s) (data : (G.Bundle s).Data)
     (tr : OracleTranscript (G.wire s)) : Prop :=
   ((Choreo.oracleVerifier fun i => G.remaining s (G.defaultRoute s) i).decisionOn (i, data)
@@ -56,7 +56,7 @@ def HostAccepts (G : Host) (s : Shape) (i : G.Instance s) (data : (G.Bundle s).D
 
 /-- **A host's verifier accepts exactly when every check holds.** The checks are those of the
 verifier's evaluation on the committed data and the transcript.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem hostAccepts_iff (G : Host) (s : Shape) (i : G.Instance s) (data : (G.Bundle s).Data)
     (tr : OracleTranscript (G.wire s)) :
     HostAccepts G s i data tr ↔
@@ -80,14 +80,14 @@ transcript `tr` of the full wire.
 
 Read the arguments after `H` as those of `Host.scheduled`. The scheduled host's wire is the full
 wire `fullWire`, so `tr` is a transcript of it.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ScheduledAccepts (s : Shape) (i : H.Instance s) (data : (H.Bundle s).Data)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) : Prop :=
   HostAccepts (H.scheduled σ facts batches ext hostFree extFree) s i data tr
 
 /-- **The scheduled verifier accepts exactly when every check of the schedule holds.** The
 checks are those of `fullRemaining` at the default route, on the data and the transcript.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduledAccepts_iff (s : Shape) (i : H.Instance s) (data : (H.Bundle s).Data)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) :
     ScheduledAccepts H σ facts batches ext hostFree extFree s i data tr ↔
@@ -112,7 +112,7 @@ Why each premise is there:
 * `premises` is what the run needs at the program index: the replay of each encoded source.
 * `accepts` is the scheduled verifier's acceptance.
 
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullRelation_of_scheduledSourcePremises
     {typing : ∀ configuration, RecordTyping (fullSet configuration)} {s : Shape}
     (steps : PublicStatement s × (programBundle s).Data → TraceSheets s → ℕ)
@@ -145,7 +145,7 @@ member.
 
 `baseFamilyReplayedOnScheduledAccept_of_identities` (`ScheduledReplay.lean`) proves it from
 `IdentitiesOnScheduledAccept`: acceptance gives the sheet identities and the decoded run.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def BaseFamilyReplayedOnScheduledAccept {s : Shape} (frame : Frame) (run : RunView s)
     (key : ValidMetadata s.configuration)
     (table : CommittedTable (StaticShape.ofKey key)) (i : H.Instance s)

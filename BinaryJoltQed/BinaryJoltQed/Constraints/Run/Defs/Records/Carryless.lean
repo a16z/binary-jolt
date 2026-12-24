@@ -170,7 +170,7 @@ sources. It equals the output word at the operation's shift, XOR the packed word
 
 Rust checks `a * b + virtual + high = 0` in $\mathbb{F}_{2^{128}}$. Addition there is XOR. A
 product of two words has degree at most 126, so the field product is the carry-less product.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal`,
 `crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles`,
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::pack_h` -/
 def CarrylessRecord.ProductHolds (record : CarrylessRecord) (row : CarrylessRow) : Prop :=
@@ -183,7 +183,7 @@ product equation holds as well.
 
 The class check is the binary membership claim on the gathered row.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def CarrylessRecord.Holds (record : CarrylessRecord) (row : CarrylessRow) : Prop :=
   row.mode = some (carrylessMode record.op) ∧ record.ProductHolds row
 
@@ -194,7 +194,7 @@ How to read it: `rows j` is the view of cycle `j` of a trace of length `T`. The 
 `record.cycle < T` is the pointer check of the record reduction. This relation does not say
 that each Zbc row has a record. The advice coverage equation counts that.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::prepare`,
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def CarrylessRecordsHold {T : ℕ} (rows : Fin T → CarrylessRow)
     (records : List CarrylessRecord) : Prop :=
   ∀ record ∈ records, ∃ inTrace : record.cycle < T, record.Holds (rows ⟨record.cycle, inTrace⟩)

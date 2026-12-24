@@ -16,7 +16,7 @@ evaluation goes to `memory.value` as the advice part of the genesis term (`strea
 
 ## The transcript positions of its draws
 
-The batch is `verify_stream` (`crates/binary-jolt-verifier/src/advice/reduction.rs:278`).
+The batch is `verify_stream` (`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`).
 
 1. The prover's evaluation is read and absorbed (`reduction.rs:285`).
 2. Sum-check runs over the advice words, one round per word variable, each of degree two
@@ -24,22 +24,22 @@ The batch is `verify_stream` (`crates/binary-jolt-verifier/src/advice/reduction.
    `round_pow_bits` at its width (`crates/binary-jolt-verifier/src/sumcheck/stream.rs:116`).
 3. The 256 column values are read (`reduction.rs:290`), checked and absorbed (`finish`,
    `reduction.rs:218`).
-4. The eight column coordinates are one plain draw, with no nonce (`reduction.rs:264`).
+4. The eight column coordinates are one plain draw, with no nonce (`reduction.rs::finish`).
 
 ## Which table prices them
 
 No coverage table prices these draws. `RowSite` has only Keccak and BitZ variants
-(`crates/binary-jolt-verifier/src/grinding/coverage.rs:19`). The phase sites have no advice
+(`crates/binary-jolt-verifier/src/grinding/coverage.rs::RowSite`). The phase sites have no advice
 site either (`crates/binary-jolt-verifier/src/grinding/phase.rs:13`). The rounds grind as every
 plain Sum-check round does. The wire bound counts one nonce per round
-(`reduction.rs:50`, `wire_bound`). The Lean ledger charges the rounds at degree two and the
+(`reduction.rs::wire_bound`). The Lean ledger charges the rounds at degree two and the
 column point at loss one (`AdviceShape.reductionEvents`). Those are the losses that
 `adviceRoundError` uses.
 
 ## Where the advice is opened
 
 The advice commitment is bound before the trace commitment's draws
-(`crates/binary-jolt-verifier/src/verifier/commitments.rs:89`, `bind_trace`). The advice table is
+(`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`). The advice table is
 opened last, after the auxiliary opening
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:140`, `verify_stream`). That opening
 checks the batch's column claim with its own WHIR schedule (`openings.rs:149`). The WHIR analysis
@@ -65,14 +65,14 @@ open BinaryJoltQed.Piop.Memory.Advice (adviceProtocolSpec adviceRoundError advic
 /-- **The total error of the advice batch along one execution**, for $w$ word variables:
 $(1 + 2w)/2^{128}$. Each of the $w$ rounds costs $2/q$ and the column point $1/q$.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def adviceBatchTotalError (logWords : ℕ) : ℝ≥0∞ :=
   (1 + 2 * (logWords : ℝ≥0∞)) / (2 : ℝ≥0∞) ^ 128
 
 /-- **The errors along any execution of the advice batch are at most its total.** An execution
 is one sequence of prover messages and challenges, so the bound holds for an adaptive prover.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem advice_path_error_le_total (logWords : ℕ) (path : Path (adviceProtocolSpec logWords)) :
     ∑ node ∈ challengeNodesOn oracleRoles (adviceProtocolSpec logWords) path,
         adviceRoundError logWords node ≤ adviceBatchTotalError logWords :=

@@ -53,7 +53,7 @@ private theorem checked_of_eval {O O' : OracleBundle} {p : OracleProtocolSpec}
 rows `rows`, at the instance `i` and the host's data `d`, then a lift `t'` of `t` is sound from
 `pre` to `post` at the same rows, at `i` and `(d, e)`, for every payload data `e`. The rest of the
 lifted step may read the payload; the step itself does not.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.CheckedAt.liftAux {t : Step I B σ} {t' : Step I (B.sum E) σ} (h : t.AuxLift t')
     {rows : List Ledger.Full.Event} {i : I} {d : B.Data} {pre post : σ → Prop}
     (cert : t.CheckedAt rows i d pre post) (e : E.Data) : t'.CheckedAt rows i (d, e) pre post := by
@@ -66,7 +66,7 @@ theorem Step.CheckedAt.liftAux {t : Step I B σ} {t' : Step I (B.sum E) σ} (h :
 
 /-- **A span certificate transports to every lift**, at the same rows and segments: a lift has
 the stage's wire, and its run at `(d, e)` evaluates as the stage's run at `d`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem Step.SpanCheckedAt.liftAux {t : Step I B σ} {t' : Step I (B.sum E) σ} (h : t.AuxLift t')
     {rows : List Ledger.Full.Event} {segs : List (Σ p : OracleProtocolSpec, SpanMap p)} {i : I}
     {d : B.Data} {pre post : σ → Prop} (cert : t.SpanCheckedAt rows segs i d pre post)
@@ -145,7 +145,7 @@ verifier on the host's bundle is sound at the data `d` from `state`, at the erro
 `rows` on its wire, then the full verifier of the lifted host and extensions is sound at
 `(d, e)` from `state`, at the errors of the same rows on its own wire. With
 `fullRemaining_checked` at `B`, the stages' certificates at `B` give the lifted verifier's.
-`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_liftAux_checked {i : I} {d : B.Data} {state : Prop}
     {fin : Unit → OracleBundle.empty.Data → Prop} {rows : List Ledger.Full.Event}
     (cert : Checked (fullRemaining facts s host ext i) d state fin
@@ -166,7 +166,7 @@ Premises:
   `post`.
 * `span_eq`: the span map `w` of the lifted wire is the segments' span maps, then `closeSpan`.
 
-`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_liftAux_spanChecked {rows closeRows : List Ledger.Full.Event}
     {segs : List (Σ p : OracleProtocolSpec, SpanMap p)} {i : I} {d : B.Data}
     {pre post : σ → Prop} {fin : Unit → OracleBundle.empty.Data → Prop}
@@ -208,7 +208,7 @@ theorem HostBatches.RouteFree.liftAuxFree {host : HostBatches (R × J) B σ} (hh
 /-- **The full verifier run beside the added oracle ignores the route** when the host's start
 value and closing script do and every host stage and extension stage has route-free forms. At
 two routes and one statement it has the same public part.
-`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_liftAuxFree_routeFree (facts : DerivedFacts) (s : Shape)
     {host : HostBatches (R × J) B σ} {ext : Extensions (R × J) B σ} (hh : host.RouteFree)
     (forms : ∀ st, (host.hostStep st).FreeForms) (extForms : ∀ st, (ext st).FreeForms)

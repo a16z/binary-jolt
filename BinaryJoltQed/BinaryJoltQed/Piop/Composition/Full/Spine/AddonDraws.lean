@@ -60,7 +60,7 @@ Why Xgf128 comes first: the other host records list it first too (`OuterDraws`, 
 Rust draws the flag links before $r_3$ and the Xbigint record draws after it. The order of
 fields does not change any claim.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:452` (`r_bit`, `r_3`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:286` (`cycle_batch`, the products),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (the products),
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:374` (the flag link draws),
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (the Xbigint record draws) -/
 structure AddonCycleDraws (s : Shape) : Type extends CycleDraws s where
@@ -83,7 +83,7 @@ How to read a record draw: the source coefficients, $\beta$, the write coefficie
 the point $\tau$, then the mirror coefficients. Rust draws Xgf128's, then the carry-less
 product's, after the Keccak record draws.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:140` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure AddonBytecodeDraws (s : Shape) : Type extends BytecodeDraws s where
   /-- The Xgf128 product's record draw, if the shape has Xgf128 records. -/
   gfRecordDraw : Option (List F128)
@@ -102,8 +102,8 @@ then the endpoints of Xgf128, the carry-less product, Xkeccak and Xbigint.
 Why this order: Rust's bytecode host lists the Keccak members, the integer member, the binary
 members and the Xbigint members. The products come first here only to match the earlier
 records. The order of fields does not change any claim.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:29` (`verify_stream`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:224` (`verify`, `BytecodeHosts`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`BytecodeHosts`) -/
 structure AddonReduceDraws (s : Shape) : Type extends ReduceDraws s where
   /-- The Xgf128 product's endpoint, if the shape has Xgf128 records. -/
   gf : Option (ProductReduceEnd (productLogRecords s .gfMultiply))
@@ -127,7 +127,7 @@ def AddonReduceDraws.WellFormed (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirr
 `router.cycles`, at `memory.bytecode` and at `reduce.cycles` the record carries the add-on
 values. Before `spartan.outer` it also exposes the output of the exponent and Keccak ticks and
 Xkeccak's RAM coefficients, each where its add-ons are on.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def HostDraws (s : Shape) : HostPosition → Type
   | .beforeOuter => AddonFrontDraws s
   | .outer => OuterDraws s

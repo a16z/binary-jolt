@@ -209,8 +209,8 @@ theorem portBatchSegment_exactlyPricedBy (h : PortBatchHasShape full d) :
 earlier members are every add-on's claims in Rust's order, then the column draw of a committed
 program. Rust hosts no product member when no binary product family has records, for example in
 plain RV64IM or with only Xkeccak or Xbigint on.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 abbrev noRecordPortBatchSpec : OracleProtocolSpec :=
   Schedule.withColumnDrawSpec
     (FreeM.append (Reduce.Ports.General.portProtocolSpec d.contracts d.ids d.shape

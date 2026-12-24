@@ -101,8 +101,8 @@ include hh he in
 every input of `S`, the honest run of the verifier after the witness message, at the honest
 route and on the input data with the honest message, accepts except with probability at most
 `ε`. Then the reduction is complete up to `ε` on `S`, under any uniform draws.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem completeness_of_restSuccess (S : Set (FullInput s × Spec.Full.Epoch1.Witness s))
     (ε : ℝ≥0∞)
     (h : ∀ x d w, ((x, d), w) ∈ S →
@@ -130,8 +130,8 @@ up to its error `err` (`host`, `extension`). A stage that does not run keeps the
 (`skip`). The host's start value satisfies the invariant on every honest input (`start`). The
 closing script accepts up to `closeErr` from every value after the body (`close`). The errors
 sum to at most `ε` (`error_le`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 structure StagesComplete (S : Set (FullInput s × Spec.Full.Epoch1.Witness s)) (ε : ℝ≥0∞) where
   /-- The invariant before each suffix of the body. -/
   inv : List Schedule.Stage → P.Route s × PublicStatement s → (committedBundle s).Data →
@@ -167,8 +167,8 @@ include hh he in
 /-- **Completeness of the reduction from its stages' honest facts.** Where the host batches and
 the extension stages ignore the route, the honest facts of the stages on `S` up to `ε` make the
 reduction complete up to `ε` on `S`, under any uniform draws.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem completeness_of_stagesComplete {S : Set (FullInput s × Spec.Full.Epoch1.Witness s)}
     {ε : ℝ≥0∞} (F : P.StagesComplete s S ε) (u : Choreo.HasUniformChallenges (P.spec s)) :
     (P.reduction s).completeness (.ofStateless ⟨@Choreo.uniformDraw _ u⟩) S Set.univ ε := by

@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 
 The binary host's prior term (`BinaryHost.prior`) is the share of the other providers in the
 join's input residual. Rust registers every gather of `router.slots` in one list
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`): M's
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`): M's
 coverage gathers, then each binary product's gathers, then Xbigint's prefix claims, Keccak's RAM
 gathers and each crossing's trace and RAM gathers. So the other gathers come in two runs, those
 before the binary product's gathers and those after them, and the prior term is the sum of
@@ -40,7 +40,7 @@ variable {O : OracleBundle} {view : BinaryView O} {drawCount : ℕ}
 output `y` and the membership point $\sigma$, `before y σ` are the gathers that Rust registers
 before the binary product's and `after y σ` those it registers after them. The prior term is the
 sum of their residuals; every other field is the host's.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 gather list) -/
 def registeredPriorHost (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec)
     (before after : host.Outer → (Fin view.logRecords → F128) → List (RoutedGather O)) :

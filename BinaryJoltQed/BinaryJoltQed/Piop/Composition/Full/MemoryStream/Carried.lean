@@ -33,7 +33,7 @@ open BinaryJoltQed.Piop.Memory.Value (ImageEncodes UpstreamView valueProtocol
 variable {s : StreamConfig} {R : Type}
 
 /-- **The value stage keeps the oracle data**, with or without pair writes, on every run.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem valueStep_keeps (view : UpstreamView s.value R) (pair : Bool) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (valueSpec s pair)) :
     ((valueStep view pair record).eval d tr).2.2 = d := by

@@ -73,7 +73,7 @@ theorem scriptedSegments_exactlyPricedBy (outer : w.outer.Agrees full)
 
 /-- **Without Xbigint, the segment of `m.front` draws exactly its rows**, the M front's, at front
 inputs that agree with the ledger's front.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:123` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem mFrontSegment_exactlyPricedBy (off : full.xbigint = false)
     (front : w.front.Agrees full) :
     ∀ seg ∈ stageSegments full view w .mFront, ExactlyPricedBy seg.1 seg.2 := by
@@ -86,7 +86,7 @@ theorem mFrontSegment_exactlyPricedBy (off : full.xbigint = false)
 
 /-- **With Xbigint, the segment of `bigint.front` draws exactly its rows**, the arithmetic
 front's, at front inputs that agree with the ledger's front.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem bigintFrontSegment_exactlyPricedBy (on : full.xbigint = true)
     (front : w.front.Agrees full) :
     ∀ seg ∈ stageSegments full view w .bigintFront, ExactlyPricedBy seg.1 seg.2 := by
@@ -102,7 +102,7 @@ end Segments
 /-- **The admitted round degree is the ledger's.** Both are the degree of the shape's chunk
 widths: the admitted context has them (`ReductionInputs.widths_eq`), and so does the ledger's
 base shape.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem ReductionInputs.degree_eq (red : ReductionInputs) (s : Shape) (inputs : LedgerInputs) :
     Verifier.Stages.Reduce.Cycles.degree (red.admitted s) =
       (s.ledgerShape inputs).base.reduceDegree :=
@@ -112,7 +112,7 @@ theorem ReductionInputs.degree_eq (red : ReductionInputs) (s : Shape) (inputs : 
 coefficients cost the error of their row. Each round costs the admitted degree over the field
 size, which is its row's, since the admitted degree is the ledger's
 (`ReductionInputs.degree_eq`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem hostedLayout_reductionHostRowsPriced (parts : Shape → LedgerInputParts)
     (red : ReductionInputs) (wires : ∀ s, StageWires s) (s : Shape) :
     ReductionHostRowsPriced ((hostedLayout parts red wires).view s)

@@ -73,7 +73,7 @@ abbrev AdviceBits (advice : AdviceShape) : Type :=
 
 /-- The answer to an advice query: partial `index` of the 256 column values at the row point.
 This is `Advice.truePartials` read on a table of bits.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218` (`finish`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def adviceAnswer (advice : AdviceShape) (table : AdviceBits advice) (query : AdviceQuery advice) :
     F128 :=
   Memory.Fold.columnPartials
@@ -86,8 +86,8 @@ in slot `j mod 4` of row `j / 4`, and bit `b` of slot `t` is column `64 t + b`.
 
 A query returns the true partial at its row point. This is the ideal model of the advice opening.
 The bits past the advice length are free: the prover may set them, as in Rust.
-`crates/binary-jolt-verifier/src/advice/mod.rs:307` (`AdviceIdentity::bind`),
-`crates/binary-jolt-verifier/src/verifier/openings.rs:140` (`verify_stream`, advice opening) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceIdentity::bind`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (advice opening) -/
 @[reducible]
 def adviceBundle : Option AdviceShape → OracleBundle
   | none => .empty
@@ -103,7 +103,7 @@ abbrev AdviceTable (advice : Option AdviceShape) : Type :=
 /-- **The advice reduction on the advice table of the message.** The region is the shape's
 region. The table reads each committed bit as the field element 0 or 1. `logKRam` is the
 number of RAM address variables.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def adviceConfig (advice : AdviceShape) (logKRam : ℕ) : Memory.Advice.AdviceConfig where
   region := advice.toRegion
   logKRam := logKRam
@@ -118,7 +118,7 @@ abbrev TraceSheets (s : Shape) : Type :=
 
 /-- **The witness message as an oracle bundle.** The prover sends the trace sheets and the advice
 table together. A query goes either to the sheets, answered as today, or to the advice table.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 @[reducible]
 def messageBundle (s : Shape) : OracleBundle :=
   (OracleBundle.of (TraceSheets s) (Epoch1.SheetExtraction.sheetInterface s.core)).sum
@@ -149,7 +149,7 @@ def adviceBit (advice : AdviceShape) (table : AdviceBits advice) (row column : �
 /-- **The advice bytes that the extractor reads from the advice table.** Byte `i` is bits
 `8 (i mod 8)` through `8 (i mod 8) + 7` of word `i / 8`, least significant first. Word `j` is
 slot `j mod 4` of row `j / 4`. Bits past the advice length are not read.
-`crates/binary-jolt-tracer/src/source_trace/ram.rs:511` (`load_io_doubleword`) -/
+`crates/binary-jolt-tracer/src/source_trace/ram.rs::SourceMemory::load_io_doubleword` -/
 def adviceBytesOf : (advice : Option AdviceShape) → AdviceTable advice → AdviceBytes advice
   | none, _ => ()
   | some advice, table => fun i =>
@@ -158,7 +158,7 @@ def adviceBytesOf : (advice : Option AdviceShape) → AdviceTable advice → Adv
 
 /-- **The honest advice table of some advice bytes.** Bit `c` of row `r` is bit `c mod 8` of
 byte `8 (4 r + c / 64) + (c mod 64) / 8`. Bytes past the advice length are zero.
-`crates/binary-jolt-verifier/src/advice/mod.rs:36` (`PACKED_LE64`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::PACKED_LE64` -/
 def adviceTableOf : (advice : Option AdviceShape) → AdviceBytes advice → AdviceTable advice
   | none, _ => ()
   | some advice, bytes => fun row column =>
@@ -201,7 +201,7 @@ instance withMessageUniform (s : Shape) (rest : OracleProtocolSpec)
 
 /-- **Send the witness message, then run the rest of the verifier.** The input oracle, such as a
 committed program table, passes through unchanged.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def withMessage {Stmt : Type} {In : OracleBundle} {s : Shape} {rest : OracleProtocolSpec}
     (remaining : AfterMessage Stmt In s rest) :
     Choreo.OracleScript Stmt In Unit .empty (withMessageSpec s rest) (WitnessMessage s) Unit :=

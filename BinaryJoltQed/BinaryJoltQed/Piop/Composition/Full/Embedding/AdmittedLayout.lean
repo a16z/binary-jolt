@@ -38,8 +38,8 @@ variable {I : InstructionSet} {oracle : CommittedOracle I} {s : Shape} (x : Inst
 
 /-- **The frame's widths are the native layout of the shape's exponents.** `check_layout`
 builds them from the program-table and RAM exponents, which the instance fixes to the shape's.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::new_with_configuration` -/
 theorem layoutOf_eq : layoutOf s.logKBytecode s.logKRam.toNat = some x.frame.widths := by
   have native := x.frame.nativeLayout.1
   rw [show x.frame.metadata.logKBytecode = s.logKBytecode from x.bytecodeExponent,
@@ -48,7 +48,7 @@ theorem layoutOf_eq : layoutOf s.logKBytecode s.logKRam.toNat = some x.frame.wid
 
 /-- **The frame's widths pass the layout facts at the shape's exponents**: Rust's per-width
 checks, one sheet, and the sums.
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 theorem layoutFacts : LayoutFacts s.logKBytecode s.logKRam.toNat x.frame.widths := by
   have facts := x.frame.nativeLayout.2
   rw [show x.frame.metadata.logKBytecode = s.logKBytecode from x.bytecodeExponent,
@@ -57,14 +57,14 @@ theorem layoutFacts : LayoutFacts s.logKBytecode s.logKRam.toNat x.frame.widths 
 
 include x in
 /-- **The trace exponent is at most 31.** The registration admits it.
-`crates/binary-jolt-arith/src/trace_exponent.rs:48` (`TraceExponent::try_from`) -/
+`crates/binary-jolt-arith/src/trace_exponent.rs::TraceExponent::try_from` -/
 theorem logT_le : s.logT ≤ 31 :=
   (Piop.Composition.Full.Program.admitted_trace x.admitted).2
 
 /-- **The frame's widths are in the exponent range**: the trace exponent from 1 to 32, the RAM
 exponent from 5 to 32 and the program-table exponent from 1 to 28.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain` -/
 theorem exponentRange : ExponentRange s.logT x.frame.widths := by
   obtain ⟨-, -, ram, bytecode⟩ := x.layoutFacts
   have trace := Piop.Composition.Full.Program.admitted_trace x.admitted

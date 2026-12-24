@@ -59,7 +59,7 @@ added, such as the auxiliary payload of the Xbigint front
 
 The spec is a type index, not a field. Every value at one shape and position therefore has the
 same challenge nodes, whatever the earlier draws were. That lets the ledger price the nodes.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 structure BundleExchange (In OutB : OracleBundle) (R Out : Type) (spec : OracleProtocolSpec) where
   /-- Every challenge of `spec` is a uniform draw. -/
   uniform : Choreo.HasUniformChallenges spec

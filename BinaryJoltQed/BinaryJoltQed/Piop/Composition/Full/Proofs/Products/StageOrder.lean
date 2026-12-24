@@ -7,18 +7,17 @@ Xgf128 adds the GF product (`GF2MUL`). Zbc adds the carry-less product (`CLMUL`,
 `CLMULR`). Both run the same verifier code, parameterized by the family. This file lists every
 verifier stage where a product draws, checks or contributes a member, in the order Rust runs
 them. Inside each stage the GF product runs before the carry-less product
-(`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:19`, `rounds`). Below, $m$ is the
+(`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`). Below, $m$ is the
 product's record exponent, the bit width of its capacity minus one.
 
 ## The stages, in order
 
 1. **`spartan.outer`** (host stage).
    Draw, one phase `PhaseSite::F2`: the lane point, then one point $\tau$ of $m$ coordinates per
-   occupied product (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:77`,
-   `draw_outer`; `crates/binary-jolt-verifier/src/verifier/outer.rs:102`).
-   Check: the product member's final claim in the outer Sum-check. It reports four values
-   $a, b, v, h$ at the endpoint $\rho$
-   (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54`, `expected_final_claim`).
+   occupied product (`stages/spartan/lane/verify.rs::draw_outer`;
+   `crates/binary-jolt-verifier/src/verifier/outer.rs:102`). Check: the product member's final claim
+   in the outer Sum-check. It reports four values $a, b, v, h$ at the endpoint $\rho$
+   (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost::terminal`).
 2. **Product registration**, after M's registration.
    Draw, one phase `PhaseSite::BinaryGather` per product: the membership point $\sigma$ of $m$
    coordinates, then five gather coefficients $\lambda$
@@ -36,7 +35,7 @@ product's record exponent, the bit width of its capacity minus one.
 5. **Product reads**, a cycle stage after `router.cycles`, in `read_cycles` before the memory
    stream. Per product: the prover sends the count $C$. The verifier appends it and adds it to
    the advice residual
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:103`, `RegisteredProduct::residual`;
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual`;
    `crates/binary-jolt-verifier/src/verifier/lanes.rs:474`). It then builds the column claim of
    the reads at $r_{\mathrm{bit}}$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:483`).
 6. **Advice coverage** (host stage), the next cycle stage, still in `read_cycles`. The residual
@@ -47,7 +46,7 @@ product's record exponent, the bit width of its capacity minus one.
    image, the advice reduction, then `memory.value`
    (`crates/binary-jolt-verifier/src/verifier.rs:95`). An occupied GF family turns on the
    register pair: the batch reads the high halves of the three register reads
-   (`crates/binary-jolt-verifier/src/hosting.rs:105`, `with_pair_reads`;
+   (`crates/binary-jolt-verifier/src/hosting.rs::Hosting::with_pair_reads`;
    `crates/binary-jolt-verifier/src/verifier/lanes.rs:244`, `LinkPresence::of_families`).
    Xgf128 only.
 8. **`memory.value`**, the last batch of the memory stream that stage 7 starts. With the pair
@@ -68,7 +67,7 @@ product's record exponent, the bit width of its capacity minus one.
     (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:211`). At its end the member's
     output claims become tensor claims, with the packed claim of $h$
     (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:250`;
-    `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:186`, `ProductClaims::finish`).
+    `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`).
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
     family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:40`).
 12. **Trace opening** (host stage). It opens the committed columns at the reduced point
@@ -123,7 +122,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Schedule.Stage
 
 /-- **The stages where a binary product draws, checks or has a member**, in Rust's order. The
 module docstring says what the product does in each.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def productStages : List Stage :=
   [spartanOuter, productRegistration, routerSlots, routerCycles, productReads, coverage,
     memoryRead, memoryValue, productPreparation, memoryBytecode, reduceCycles, traceOpening]

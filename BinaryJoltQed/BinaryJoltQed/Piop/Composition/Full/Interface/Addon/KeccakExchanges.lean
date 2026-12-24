@@ -39,14 +39,14 @@ open Ledger.Full (KeccakShape)
 Rust draws the coefficients one at a time, with nothing between them. The spec draws them as one
 vector, as the ledger does. `runDuplexFrom_drawScalars_bind_squeeze` shows that the single draws
 are one squeeze of that vector, at every length.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:106` (`RoutedClaims::register_ram`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174` (`register_port_gathers_with`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::RoutedClaims::register_ram`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with` -/
 abbrev keccakRamProtocolSpec (count : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin count → F128) OracleProtocolSpec.done
 
 /-- **The Xkeccak RAM gathers are exactly priced by their rows.** The rows are one plain draw of
 two coefficients plus one per partition. It prices the one vector challenge.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem keccakRam_exactlyPricedBy (keccak : KeccakShape) :
     ExactlyPricedBy keccak.ramEvents (keccakRamProtocolSpec (2 + keccak.partitions.length)) := by
   have draw := exactlyPricedBy_vectorDraw .keccakRam (guard := .plain)
@@ -58,8 +58,7 @@ theorem keccakRam_exactlyPricedBy (keccak : KeccakShape) :
 
 /-- **The groups of a partition's record phase.** Two coefficients, one more in a second
 relation, then the mirror coefficients in a third.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:177`
-(`KeccakPortShape::record_phase`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::record_phase` -/
 def keccakRecordGroups (shape : Ledger.Full.KeccakPartition) : List ChallengeGroup :=
   group (.linear 2) 0 ++ group (.linear 1) 1 ++ group (.linear shape.recordMirrors) 2
 
@@ -71,8 +70,8 @@ def keccakRecordLengths (partitions : List (Ledger.Full.Partition × Ledger.Full
 /-- **The Xkeccak record exchange.** Per partition in turn, the verifier draws its record phase,
 one vector of `n` elements. The prover then sends the partition's address, one field element,
 which the verifier absorbs.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194` (`KeccakChain::draw_records`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`KeccakPortShape::draw_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::draw_link` -/
 def keccakRecordsProtocolSpec : List ℕ → OracleProtocolSpec
   | [] => OracleProtocolSpec.done
   | n :: lengths => OracleProtocolSpec.challenge (Fin n → F128)
@@ -85,7 +84,7 @@ theorem ledgerNodes_absorb_cons (input : Ledger.Full.Absorb) (es : List Ledger.F
 
 /-- **The Xkeccak record phases are exactly priced by their rows.** Each partition's phase is one
 node, or none with an empty vector. The address is a prover message, and its absorb has no node.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194` (`KeccakChain::draw_records`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records` -/
 theorem keccakRecords_exactlyPricedBy (keccak : KeccakShape) :
     ExactlyPricedBy keccak.recordEvents
       (keccakRecordsProtocolSpec (keccakRecordLengths keccak.partitions)) := by

@@ -61,19 +61,19 @@ open Verifier.Transcript (F128)
 
 /-- **A hosted claim is true on the data `d`.** Its target is the sum of its summand over the
 Boolean cube. The batch's Sum-check tests exactly this sum.
-`crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
 def HostedClaimHolds {O : OracleBundle} (c : HostedClaim O) (d : O.Data) : Prop :=
   c.target = Hosted.cubeSum (c.member.summand d)
 
 /-- **A gather is true on the data `d`.** Its registered share equals the sum of its routed
 pairings, so its residual is zero. `logT` is the trace length exponent.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:436` (`SourceGather`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceGather` -/
 def GatherHolds {O : OracleBundle} (logT : ℕ) (g : RoutedGather O) (d : O.Data) : Prop :=
   g.residual logT d = 0
 
 /-- **A tensor claim is true on the data `d`.** Its value is the weighted sum of the committed
 cells, over every cycle `j` and committed column `z`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:836` (`TensorClaim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorClaim` -/
 def TensorClaimHolds {logT : ℕ} {O : OracleBundle}
     {view : Reduce.Cycles.SizedTable logT O} (t : Reduce.Cycles.TensorClaim view) (d : O.Data) :
     Prop :=
@@ -100,7 +100,7 @@ A slice alone does not tie its views and results to one execution: each could co
 different run. So `HonestAddonPasses` asks only about the slices of an assembled run
 (`AssembledRun.slice`), where every transcript chains. Other add-ons' exchanges run between the
 host's steps and this add-on's, so an add-on proof cannot fix its start transcripts.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure AddonSlice (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
     (x : H.Input s) (w : H.Witness s) where
   /-- The host's honest step at each position. -/
@@ -168,7 +168,7 @@ def ClaimsHold (y : AddonSlice H ext s x w) : Prop :=
 /-- **The slice's exchange at `p` ends at the transcript it started at.** The verifier calls
 no exchange of an add-on at a position where Rust's order does not list it, so such an exchange
 must leave the transcript as it found it: it is the empty one there.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def KeepsAt (y : AddonSlice H ext s x w) : ExchangePosition → Prop
   | .beforeOuter => y.early.2 = y.input .beforeOuter
   | .beforeSlots => y.registered.2 = y.input .beforeSlots
@@ -192,7 +192,7 @@ It holds the host's six honest steps and every add-on's start transcripts and re
 comes first. The add-ons' exchanges at that position follow, each from where the last ended. The
 host then continues from the last exchange's transcript. The same holds at the other three
 positions. So every view and every result comes from one execution.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure AssembledRun (H : Host) {ι : Type} (ext : ι → ExtensionSlots H.toHostObjects)
     (order : ExchangePosition → List ι) (s : Shape) (x : H.Input s) (w : H.Witness s) where
   /-- The host's honest step at each position. -/
@@ -275,7 +275,7 @@ other add-ons and the order are arbitrary, so this covers every place the run ca
 add-on's exchanges. Rust's order (`ExchangePosition.addons`) places each add-on only where it
 has an exchange, and its exchange elsewhere is the empty one, which keeps the transcript. So
 the obligation covers a run in Rust's order.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
     (x : H.Input s) (w : H.Witness s) : Prop :=
   ext.semantics.Identities s x.1 (H.commit s x w) ∧
@@ -316,8 +316,8 @@ end AssembledRun
 /-- **The add-on's entry at a position runs in a host stage**, not at the position's anchor.
 M's registration and pointer certificate, and Zicclsm's crossing values and weights, are such
 entries (`Schedule.Stage.hostedEntry`, and `hostedAt_iff` below).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:277` (`register_integer`),
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:270` (`Straddles::bind`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::Straddles::bind` -/
 def Schedule.Addon.hostedAt : Addon → ExchangePosition → Bool
   | .m, .beforeSlots | .m, .afterCycles | .zicclsm, .beforeSlots | .zicclsm, .afterCycles => true
   | _, _ => false
@@ -338,7 +338,7 @@ theorem Schedule.Addon.hostedAt_iff (a : Addon) (p : ExchangePosition) :
 
 /-- **The exchange of `a` at `p` runs.** The configuration enables `a`, and some stage of the
 exchange has a part that runs (`Addon.callStage?`). `facts` are the stage table's facts about
-the statement. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+the statement. `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def Schedule.Addon.runsAt (facts : Schedule.DerivedFacts) (s : Shape) (a : Addon)
     (p : ExchangePosition) : Bool :=
   a.enabled s.configuration && (a.callStage? facts s p).isSome
@@ -353,7 +353,7 @@ def Schedule.Addon.runsAt (facts : Schedule.DerivedFacts) (s : Shape) (a : Addon
   the host stage's step and no exchange of the add-on. So the add-on's exchange there is the
   empty one. Its rows at the position are the host stage's rows, and the host stage's
   certificate prices them.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 structure AddonPricedAt (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape)
     (p : ExchangePosition) : Prop where
   /-- At the anchor, the rows price the exchange exactly. -/
@@ -369,7 +369,7 @@ The second clause places the rows. With it, the rows the host reserves at a posi
 add-ons' rows in body order (`EventsAssemble`). It exempts the entries that run in a host stage.
 Those have no exchange at the anchor, but they have rows in their host stage. An active exchange
 cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 def AddonPricesMatch (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape) :
     Prop :=
   ∀ p, AddonPricedAt H a c s p ∧
@@ -439,14 +439,13 @@ structure ExtensionProof (H : Host) (ext : ExtensionSlots H.toHostObjects) (supp
     H.EncodesRecords s x w ext.semantics.addon
   /-- **Source agreement.** With true native openings, every provider's source values are its
   source tables at the common points. Rust leaves this to each provider.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
   sources_agree : ∀ s, SupportedShape support s → ∀ i e r (d : (H.Bundle s).Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin s.core.logT → F128) (native : List F128),
     H.NativeTrue s d bitPoint cyclePoint native →
     ∀ p ∈ ext.contents.cycleProviders s i e r, p.SourcesAgree d bitPoint cyclePoint native
   /-- **The advice term is the live-record evaluation** of the add-on's record classes.
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-  (`check_port_advice_coverage`) -/
+  `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
   advice : ∀ s, SupportedShape support s → ∀ i d r,
     ext.contents.adviceCount s i d r = H.coverageTerm s i d ext.semantics.addon r
 

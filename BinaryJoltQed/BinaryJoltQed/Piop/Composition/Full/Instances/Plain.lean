@@ -146,7 +146,7 @@ instance, or `none`. A total map cannot exist: outside today's scope the epoch-1
 
 At a shape that is not plain the instance says nothing: the add-ons' stages are empty steps and
 the ledger parts are not Rust's there.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def plainParts
     (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
     (cursor : Integer.LaneCursor) : FullProtocolParts where
@@ -199,7 +199,7 @@ theorem plainParts_honestRoute (hs : toEpoch1 s = some f)
 today's** at the pointers `r.1` and the crossing route `r.2`, where the map is `some f`. It runs
 the epoch-1 verifier after the sheet message at `f x` and reads the sheets of the witness message
 (`plainRemaining`). The verifier runs at the default route, the public defaults.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem plainParts_remainingAt (plain : PlainShape s) (hs : toEpoch1 s = some f)
     (r : PlainRoute) :
     HEq ((plainParts toEpoch1 cursor).remainingAt s r) (plainRemaining f cursor r.1 r.2) :=

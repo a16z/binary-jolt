@@ -34,8 +34,9 @@ after the records. Here the records are data, and the weights are a function of 
 prefix (`RouterPrefix`).
 
 Rust: `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57` (`draw_mix`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86` (`verify_inputs`),
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortPrefix::new`,
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortWeights::evaluate_pushed`.
 
@@ -96,8 +97,9 @@ draws that the endpoint weights use.
 How to read it: `gathers` is fixed before the router. The router draws `coefficient` first,
 one value $\alpha$ for every gather. Its prefix rounds then draw `point`, the word-bit point
 $r_{\mathrm{bit}}$. The bridge sends the exit's claims only after both draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57` (`draw_mix`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 structure RouterPrefix where
   /-- The two gathers of each family. -/
   gathers : PortId → FamilyGathers

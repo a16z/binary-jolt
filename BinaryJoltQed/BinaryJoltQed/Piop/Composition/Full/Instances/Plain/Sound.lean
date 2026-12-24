@@ -41,7 +41,7 @@ variable (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.In
 /-- **The parts' error at a challenge of the epoch-1 wire after the sheet message.** It is the
 error of the challenge's run of full ledger rows at the joint span map: one row per priced draw,
 and the native row with the family rows at the joint draw of the cycle reduction.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def plainPrice (s : Shape) :
     ChallengeNode oracleRoles (PublicVerifier.rest s.core) → ℝ≥0∞ :=
   spanLedgerError ((plainParts toEpoch1 cursor).ledger s).schedule (PublicVerifier.rest s.core)
@@ -71,7 +71,7 @@ the epoch-1 wire after the sheet message, the epoch-1 error `PathBudget.atNode` 
 ledger is at most `plainPrice`. The two agree except at the joint draw of the cycle reduction,
 where `plainPrice` adds one family row per family group with a claim.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem plainParts_atNode_le (plain : PlainShape s)
     (c : ChallengeNode oracleRoles (PublicVerifier.rest s.core)) :
     PathBudget.atNode (PublicVerifier.restUniform s.core).uniform (compressedNodes s.core) c ≤
@@ -132,7 +132,7 @@ round-by-round knowledge sound for
 The parts run the epoch-1 verifier at the public defaults, the zero record pointers and the zero
 crossing route, which is the verifier the epoch-1 theorem covers. The parts' errors are at least
 the epoch-1 errors (`plainParts_atNode_le`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem plainParts_rbrKnowledgeSoundAt (plain : PlainShape s) (hs : toEpoch1 s = some f)
     (epoch1 : Composition.Epoch1.BinaryJoltRbrKnowledgeSoundAt s.core)
     (rel : ∀ x (w : Spec.Full.Epoch1.Witness s), HaltingSailRun (f x.1) w.1 →
@@ -152,7 +152,7 @@ headline covers (supported at the plain flags, passing the plan checks and relea
 the statement map is
 `some f` and sends a halting run of the epoch-1 instance `f x` to a witness of the full relation
 at `x` (`rel`). The headline reads the map at no other shape.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem plainParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (primeCount : Integer.PublishedPrimeCountBound)
     (rel : ∀ s : Shape, SupportedShape SupportFlags.plain s →

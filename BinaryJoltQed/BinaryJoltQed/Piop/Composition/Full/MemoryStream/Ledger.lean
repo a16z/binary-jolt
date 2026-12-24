@@ -45,13 +45,13 @@ open BinaryJoltQed.Piop.Composition.Full.AdviceStage (adviceBatchTotalError
 
 /-- **The memory stream's events**, in schedule order: the image batch, the advice batch, then
 the value batch.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamEvents (full : FullShape) : List Event :=
   lift full.base.imageEvents ++ full.adviceEvents ++ lift full.base.valueEvents
 
 /-- **The advice batch's total error**, $(1 + 2w)/2^{128}$ for $w$ word variables, or zero
 without advice.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def adviceCharge (full : FullShape) : ℝ≥0∞ :=
   (full.advice.map fun advice => adviceBatchTotalError advice.logWords).getD 0
 
@@ -66,7 +66,7 @@ theorem eventsError_adviceEvents (full : FullShape) :
 
 /-- **The stream's charge is the sum of the three batches' charges.** The image rows, then the
 advice batch's total error, then the value rows.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem eventsError_streamEvents (full : FullShape) :
     eventsError (streamEvents full) =
       eventsError (lift full.base.imageEvents) + adviceCharge full +
@@ -75,7 +75,7 @@ theorem eventsError_streamEvents (full : FullShape) :
 
 /-- **The stream's events are one block of the full schedule**, between the memory-read and
 bytecode batches.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem streamEvents_infix_schedule (full : FullShape) :
     streamEvents full <:+: full.schedule := by
   refine ⟨full.frontEvents ++ full.registrationEvents ++ full.keccakEvents ++ full.outerEvents ++
@@ -84,7 +84,7 @@ theorem streamEvents_infix_schedule (full : FullShape) :
   simp only [streamEvents, FullShape.schedule, List.append_assoc]
 
 /-- **The stream's charge is part of the full ledger's error.**
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem eventsError_streamEvents_le_ledgerError (full : FullShape) :
     eventsError (streamEvents full) ≤ full.ledgerError :=
   eventsError_le_ledgerError_of_infix full (streamEvents_infix_schedule full)

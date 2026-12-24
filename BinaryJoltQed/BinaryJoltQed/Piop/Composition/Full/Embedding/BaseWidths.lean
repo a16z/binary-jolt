@@ -21,7 +21,7 @@ open Protocol (ExponentRange)
 open Protocol.Layout (ChunkWidths)
 
 /-- The widths that `admitLayout` returns are those of `layoutOf`.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem admitLayout_widths {logT logKBytecode logKRam lowestAddress : ℕ}
     {w : {w : ChunkWidths // ExponentRange logT w ∧ LayoutFacts logKBytecode logKRam w ∧
       lowestAddress % 8 = 0 ∧ lowestAddress + 8 * 2 ^ logKRam ≤ 2 ^ 64}}

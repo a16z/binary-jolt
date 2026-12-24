@@ -22,8 +22,7 @@ namespace Full.Epoch1
 
 /-- **A present binary family has a positive capacity**: `binaryFamilies` drops a family whose
 capacity sum is zero.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:90`
-(`RetainedInput::capacity`) -/
+`stages/link/binary/descriptor/retained.rs::RecordEntries::capacity` -/
 theorem capacity_pos_of_mem_binaryFamilies {entries : RecordEntries} {family : BinaryFamily}
     (h : family ∈ binaryFamilies entries) : 0 < family.capacity := by
   obtain ⟨gf, -, hgf⟩ := List.mem_filterMap.mp h

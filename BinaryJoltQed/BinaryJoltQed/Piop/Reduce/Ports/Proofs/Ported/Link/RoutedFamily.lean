@@ -13,7 +13,7 @@ claims then lie among them, so `RoutedClaimsInFamily` holds by membership.
 * Each producer registers one group of tensor claims under its family's catalogue code. The
   Keccak link registers its routed claims as the Keccak group, and its deferred port families
   apart (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak`;
-  `crates/binary-jolt-verifier/src/verifier/reduce.rs:119`, in `verify_stream`).
+  `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`).
 * Before that, the port batch appends the Keccak port claims to the routed claims, and the
   deferred Keccak port families to its deferred list
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join`).
@@ -172,7 +172,7 @@ How to read it. For each record `r`, `groups r` are the groups registered for th
 `keccak r` is the Keccak link's routed claims. The cycle stage's input at `r` is
 `Cycles.projectInput upstream r`.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:119` (in `verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 theorem routedClaimsInFamily_projectInput {R : Type} {admitted : Admitted}
     {view : Cycles.TableView admitted O} {batch : Cycles.BatchShape admitted}
     (upstream : Cycles.Upstream R view batch)

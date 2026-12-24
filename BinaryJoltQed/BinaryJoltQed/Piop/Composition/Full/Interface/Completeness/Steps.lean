@@ -61,7 +61,7 @@ stage followed by `k` accepts with probability at least `1 - (ε + δ)`, under u
 
 So `ε` bounds the probability that the stage's honest prover fails one of the stage's checks, or
 hands on a value outside `post`. The bound holds against every rest, so it composes.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def CompletesUpTo (a : Step I B σ) (pre post : I → B.Data → σ → Prop) (ε : ℝ≥0∞) : Prop :=
   ∀ (q : OracleProtocolSpec) (hq : Choreo.HasUniformChallenges q) (k : σ → Rest B q)
     (δ : ℝ≥0∞) (i : I) (d : B.Data) (x : σ), pre i d x →
@@ -128,7 +128,7 @@ condition before it to the condition before the next one up to `err` (`steps`); 
 script accepts up to `closeErr` from every value after the body (`close`). Then the honest run of
 the full verifier accepts except with probability at most the sum of the stages' errors and
 `closeErr`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs:167` (`finish`) -/
 theorem fullRemaining_success (facts : DerivedFacts) (s : Spec.Full.Epoch1.Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ)

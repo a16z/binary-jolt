@@ -129,13 +129,13 @@ def GatherRegistrations.comap {logT : ℕ} (f : O'.Data → O.Data)
     exact h
 
 /-- **A hosted claim read through `f` holds on `d` exactly when the claim holds on `f d`.**
-`crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
 theorem hostedClaimHolds_comap (f : O'.Data → O.Data) (c : HostedClaim O) (d : O'.Data) :
     HostedClaimHolds (c.comap f) d ↔ HostedClaimHolds c (f d) :=
   Iff.rfl
 
 /-- **A gather read through `f` holds on `d` exactly when the gather holds on `f d`.**
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:436` (`SourceGather`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceGather` -/
 theorem gatherHolds_comap (logT : ℕ) (f : O'.Data → O.Data) (g : RoutedGather O)
     (d : O'.Data) : GatherHolds logT (g.comap f) d ↔ GatherHolds logT g (f d) := by
   rw [GatherHolds, GatherHolds, RoutedGather.residual_comap]

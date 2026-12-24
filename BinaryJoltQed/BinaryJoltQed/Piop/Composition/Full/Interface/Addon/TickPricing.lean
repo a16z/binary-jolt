@@ -46,7 +46,7 @@ variable {bits : ℕ} {X : Type} {J : OracleBundle} (params : Params F128) [Samp
 its steps `steps bitz`, and Keccak layer `index layer` of the GKR at the joint statement's
 shape, opened through `Piop.Keccak.layerSplitOpening`. Both layers run on the bundle `J`, and the
 Keccak layer reads its tables through `route`, as in the verifier's chain.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def mergedTicks (schedule : ExponentSchedule bits) (keccak : KeccakShape)
     (route : OracleMap J (Piop.Keccak.keccakTables (gkrShape keccak) F128))
     (steps : ∀ bitz, Integer.BitzLayerSteps J X schedule bitz)
@@ -71,8 +71,8 @@ theorem mergedTicks_sharedTickPriced (schedule : ExponentSchedule bits) (keccak 
 
 * `points` is needed: a product point set with one element draws nothing, so a Keccak layer
   that runs alone would draw less than its rows.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem wholeFront_mergedTicks_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticFront)
     (xbigint : full.xbigint = true) (occupied : full.arithmetic = some arithmetic)
     (schedule : ExponentSchedule arithmetic.front.plan.logBits)

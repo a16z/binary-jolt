@@ -33,7 +33,7 @@ theorem maskSubset_trans {mask middle allowed : ℕ} (inner : maskSubset mask mi
 standard domains have traces 1 to 28 and RAM 5 to 31, the Node domain traces 1 to 26 and RAM 5
 to 24.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs:12` (`domains`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs::domains` -/
 theorem certifiedSizes :
     certificateArms.all (fun arm => arm.2.2.all fun domain =>
       maskSubset domain.sizes.traceBits (_root_.BinaryJoltQed.Full.exponentMask 1 28) &&
@@ -59,9 +59,8 @@ which lie within 1 to 28 and up to 31 (`certifiedSizes`).
 
 Read `releaseSizes_of_releaseAdmitted admitted`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:118`
-(`DescriptorPolicy::admit_row`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:126` (`Domain::contains`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Domain::contains` -/
 theorem releaseSizes_of_releaseAdmitted {r : Full.Epoch1.Registration}
     (admitted : releaseAdmitted r = true) : ReleaseSizes r := by
   simp only [releaseAdmitted, Bool.and_eq_true] at admitted
@@ -80,7 +79,7 @@ theorem releaseSizes_of_releaseAdmitted {r : Full.Epoch1.Registration}
 
 /-- **The Node row follows the size law.** Its traces run from 1 to 26 and its RAM from 5 to 24.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174` (`node_fields`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::node_fields` -/
 theorem releaseSizes_nodeFields : ReleaseSizes Full.Epoch1.nodeFields := by
   unfold ReleaseSizes
   decide
@@ -91,9 +90,8 @@ placement law holds at the mirror (`placementLaw_placementMirrors`).
 
 Read `placementAdmitted_of_releaseAdmitted scope admitted finalPc`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:118`
-(`DescriptorPolicy::admit_row`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem placementAdmitted_of_releaseAdmitted {outside : OutsidePlacement} {parts : TabledParts}
     {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Placement}
     {plan : Option _root_.BinaryJoltQed.Full.JointPlan}

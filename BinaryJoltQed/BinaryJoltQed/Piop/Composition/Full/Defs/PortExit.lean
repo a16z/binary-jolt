@@ -25,7 +25,7 @@ of scope, so the inventory here reads the capacities of the record entries.
 ## Where the port exit runs
 
 The router's slot prefix carries the port exit: the memory claim and one increment claim per
-provider (`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:27`, `PortExit`). The
+provider (`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit`). The
 cycle batch of `router.cycles` uses only their sum with the gather, the residual
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:83`, `PortExit::trace`). The memory read
 batch and the increment reductions check the claims themselves later.
@@ -62,7 +62,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 
 /-- **The read batch's trace bits**: the native columns at each cycle, sheet zero of the
 committed sheets.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:256` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` -/
 def sheetReadBits (data : (committedBundle s).Data) : ReadBits config :=
   fun cycle column => committedSheets data ⟨0, Nat.two_pow_pos _⟩ (Fin.cast (congrArg (2 ^ ·) sameT) cycle) column
 
@@ -90,7 +90,7 @@ theorem committedRam_bit (router : Binary.RouterPrefix) (data : (committedBundle
 
 /-- **The port inventory of a run**: the committed records, the occupied families, and the RAM
 history of the memory read batch.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:148` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 def committedInventory : PortInventory (committedBundle s) :=
   recordInventory admitted hlogs mirrors (committedRam admitted hlogs mirrors config sameT)
 

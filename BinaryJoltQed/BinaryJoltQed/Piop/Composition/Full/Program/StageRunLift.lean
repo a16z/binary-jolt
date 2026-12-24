@@ -14,7 +14,7 @@ and the first of these conditions implies `S`. Then the full verifier is sound f
 errors of the full ledger.
 
 Rust runs the body's stages in this order and rejects at the first stage that fails
-(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). A rejection ends the run, so
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). A rejection ends the run, so
 it never makes a false claim pass.
 
 ## Main definitions
@@ -90,7 +90,7 @@ the full ledger.
 
 `h₀` asks that the piece `n₀` exists. Without it the closing script would have to check `S` on
 its own, from a value about which `mid` says nothing.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_checked_of_claim (facts : DerivedFacts) (s : Shape)
     (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
     (hostRows : Stage → List Ledger.Full.Event)
@@ -158,7 +158,7 @@ Why each premise is there:
 * `h₀₁`: the run is not empty. An empty run would have to check `S` with no stage.
 * `h₁`: the run lies inside the body. A run past the body's end would leave the closing script
   a condition to check.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_checked_of_run (facts : DerivedFacts) (s : Shape)
     (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
     (hostRows : Stage → List Ledger.Full.Event)
@@ -195,7 +195,7 @@ This is `fullRemaining_checked_of_claim` for the host `H` scheduled with the add
 the add-on stages, when its ledger at the shape `s` is the body's rows followed by the closing
 rows. The error is the host's error `Host.error`, the form `ExtensionProof.sound_of_checked`
 asks for.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduled_checked_of_claim (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
@@ -230,7 +230,7 @@ theorem scheduled_checked_of_claim (H : Host) (σ : Shape → Type) (facts : Sha
 /-- **The scheduled host's verifier is sound from a claim that a run of consecutive pieces
 checks.** This is `fullRemaining_checked_of_run` for the host `H` scheduled with the add-ons'
 calls, at the host's error `Host.error`, for any final check `fin`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduled_checked_of_run (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))

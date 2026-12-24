@@ -51,7 +51,7 @@ abbrev FullInstance (sup : Supplement) (s : Shape) : Type :=
 
 /-- **A program of `fullSet` and a run of it**, as the committed data of a shape encodes them.
 The core reads it off the committed trace. Its states are Sail states, as in the full relation.
-`crates/binary-jolt-trace/src/adapt.rs:72` (`Execution`) -/
+`crates/binary-jolt-trace/src/adapt.rs::Execution` -/
 structure RunView (s : Shape) where
   /-- The instruction at each listed PC. -/
   code : (fullSet s.configuration).Program
@@ -67,7 +67,7 @@ def stepInstr {s : Shape} (code : (fullSet s.configuration).Program) (state : Sa
 
 /-- The add-on of an extension member set. The base set has none: its steps belong to M,
 Zicclsm or the core by record type.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 def Member.addon? : Member → Option Addon
   | .base => none
   | .zbc => some .zbc
@@ -76,7 +76,7 @@ def Member.addon? : Member → Option Addon
   | .bigint => some .xbigint
 
 /-- The add-on of a record type: the add-on whose family holds the record.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:12` (`RecordType`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType` -/
 def RecordType.addon : Full.Epoch1.RecordType → Addon
   | .gfMultiply _ => .xgf128
   | .keccak _ => .xkeccak
@@ -89,7 +89,7 @@ def RecordType.addon : Full.Epoch1.RecordType → Addon
 /-- **The add-on that answers for a step**, or `none` when the core does. An extension
 instruction belongs to its member's add-on. A base instruction belongs to the add-on of the
 record type that `typing` gives it.
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 def stepOwner {s : Shape} (typing : Spec.Full.Epoch1.RecordTyping (fullSet s.configuration))
     (i : (fullSet s.configuration).Instr) (state : SailState) : Option Addon :=
   match Member.addon? i.1.1 with
@@ -105,8 +105,8 @@ def stepOwner {s : Shape} (typing : Spec.Full.Epoch1.RecordTyping (fullSet s.con
   a count may use its live count. A Keccak partition has no count and may use its capacity.
 
 The ownership comes from `stepOwner` and `RecordType.addon`, which the add-on does not choose.
-`crates/binary-jolt-arith/src/family/dyadic_tiles.rs:49` (`DyadicTiledTable::from_counts`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537` (`Routing::partition`) -/
+`crates/binary-jolt-arith/src/family/dyadic_tiles.rs::DyadicTiledTable::from_counts`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::partition` -/
 def AddonStepValid (sup : Supplement) (a : Addon) {s : Shape} (i : FullInstance sup s)
     (run : RunView s) : Prop :=
   (∀ (m : Fin run.length) instr, stepInstr run.code (run.states m.castSucc) = some instr →
@@ -151,7 +151,7 @@ theorem AddonStepValid.census_of_censusFits {sup : Supplement} {s : Shape}
 
 /-- **One Keccak call per partition of capacity one fits.** The partition declares no live
 count, so a bound by the live count would allow no call. The record bound is the capacity, one.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537` (`Routing::partition`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::partition` -/
 theorem oneKeccakPerPartition_bound (sponge : Bool) :
     recordBound oneKeccakPerPartition (.keccak sponge) = 1 ∧
       oneKeccakPerPartition.liveCount (.keccak sponge) = 0 := by

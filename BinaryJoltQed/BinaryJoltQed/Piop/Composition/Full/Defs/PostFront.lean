@@ -41,26 +41,26 @@ open Verifier.Transcript (F128)
 /-- **The BitZ plan of the shape's front, in the M form.** Under Xbigint the front is the joint
 front, whose plan is read in the M form (`Full.JointPlan.toBitzPlan`). Otherwise it is the M
 front's plan. None when the shape has no front.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:134-159` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def Shape.frontPlan (s : Shape) : Option Spec.BitzPlan :=
   if s.configuration.xbigint then s.plan.map (·.toBitzPlan) else s.mPlan
 
 /-- **The exponent schedule that Rust pins from the front's plan**, with its input bit count.
 None when the shape has no front or the plan's levels do not form a schedule.
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63-72` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 def Shape.frontSchedule (s : Shape) : Option (Σ n, ExponentSchedule n) :=
   s.frontPlan.bind fun plan => plan.toExponentSchedule.map fun schedule => ⟨plan.logBits, schedule⟩
 
 /-- **The dimension of the auxiliary payload**: the ledger's `auxiliaryVariables` of the front's
 plan. None when the shape has no front or the plan has one level.
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:471` (`aux_log_capacity`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::aux_log_capacity` -/
 def Shape.auxiliaryLog (s : Shape) : Option ℕ :=
   s.frontPlan.bind Piop.Ledger.auxiliaryVariables
 
 /-- **The opening of a payload of $2^n$ bits**: a query is a point of $n$ coordinates, and the
 answer is the multilinear extension of the whole payload there, its unused tail included. This
 is `ExponentSchedule.auxiliaryInterface` at the dimension `n`.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:149` (`AuxSource::variables`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::variables` -/
 @[reducible]
 def payloadInterface (n : ℕ) : OracleInterface (Fin (2 ^ n) → Bool) where
   Query := Fin n → BF128Ghash.ConcreteBF128Ghash
@@ -78,7 +78,7 @@ def auxiliaryBundle : Option ℕ → OracleBundle
   | some n => payloadBundle n
 
 /-- **The auxiliary payload's oracles of the shape**, the empty bundle when its front commits no
-payload. `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:199` (`commit_stream`) -/
+payload. `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::commit_stream` -/
 abbrev Shape.auxBundle (s : Shape) : OracleBundle :=
   auxiliaryBundle s.auxiliaryLog
 
@@ -92,7 +92,7 @@ abbrev PostFront (B : OracleBundle) (s : Shape) : OracleBundle :=
 query `(b, u)` asks for the partial at low index `b` and high point `u`. It is the payload's
 multilinear extension at the point whose low seven coordinates are the bits of `b` and whose
 other coordinates are `u`.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 def slotPoint {n : ℕ} (query : Fin (2 ^ auxiliaryPartialBits) × (Fin (n - 7) → F128)) :
     Fin n → F128 := fun k =>
   if low : k.val < 7 then (if query.1.val.testBit k.val then 1 else 0)
@@ -110,7 +110,7 @@ theorem slotIndex_lt {n : ℕ} (le : 7 ≤ n) (low : Fin (2 ^ auxiliaryPartialBi
 
 /-- **The payload as the slot's table of partials.** The bit at low index `b` and high index
 `z` is payload bit `b + 128 z`: the low seven bits of a payload index pick the partial.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 def slotTable {n : ℕ} (le : 7 ≤ n) (payload : Fin (2 ^ n) → Bool) :
     (Piop.Openings.auxiliarySlot (n - 7)).X := fun low high =>
   payload ⟨low.val + 128 * high.val, slotIndex_lt le low high⟩

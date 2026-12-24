@@ -6,9 +6,9 @@ import BinaryJoltQed.Spec.Full.Defs.Placement.RecordCells
 # The crossing records of a run, read from the full placement
 
 A full placement puts the Xgf128, Keccak and Zbc rectangles first. Rust slices the crossing
-rectangles after them (`crates/binary-jolt-verifier/src/statement/straddle.rs:58`,
-`FamilyDescriptor::straddle_rectangles`). The shape's crossing view `Shape.crossingView` reads
-the crossing rows there, at the shape's crossing offset, with the shape's own geometry.
+rectangles after them (`statement/straddle.rs::FamilyDescriptor::straddle_rectangles`). The shape's
+crossing view `Shape.crossingView` reads the crossing rows there, at the shape's crossing offset,
+with the shape's own geometry.
 
 This file decodes those rows into the committed records that the port exit reads.
 
@@ -51,7 +51,7 @@ def rankVertex (n rank : ℕ) : Vertex n :=
 /-- **A pointer read from a row's indicator bits.** The indicator columns follow Rust's packed
 pointer layout of `bits` address bits, so this is `Full.Epoch1.readAffine` on them. A column
 past the pointer's width reads as zero.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:88` (`Pointer::packed_cell`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_cell` -/
 def readIndicators (bits : ℕ) (indicators : Fin (pointerWidth bits) → Bool) : ℕ :=
   _root_.BinaryJoltQed.Full.Epoch1.readAffine (Spec.straddleWidths bits) fun i =>
     if h : i < pointerWidth bits then indicators ⟨i, h⟩ else false
@@ -60,7 +60,7 @@ def readIndicators (bits : ℕ) (indicators : Fin (pointerWidth bits) → Bool) 
 indicators, and for a store its increment. A load has no increment.
 
 How to read it: `geometry.shape family` fixes both pointer layouts.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:500` (`write_straddle_records`) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records` -/
 def decodeCrossingRow {geometry : Geometry} {family : StraddleFamily}
     (row : Row geometry family) : Straddle.Projected where
   cycle := readIndicators geometry.ports.logCycles row.cycleAux
@@ -72,9 +72,8 @@ crossing view reads the family's rows at the shape's crossing offset. Each live 
 becomes one committed record, with the public class of its tile.
 
 Nothing is a premise: the shape fixes the geometry, the placement and the offset.
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`),
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:500` (`write_straddle_records`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles`,
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records` -/
 def crossingRecords (s : Shape) (family : StraddleFamily) (data : (committedBundle s).Data) :
     List CommittedRecord :=
   Reduce.Ports.Epoch1.liveRecords s.crossingGeometry family fun rank =>

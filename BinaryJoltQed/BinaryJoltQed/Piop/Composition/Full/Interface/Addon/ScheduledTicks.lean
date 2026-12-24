@@ -22,7 +22,7 @@ ticks with GKR layers: no merged tick's protocol reads which Keccak layer it ope
 
 The equation is one of protocol specs (`tickPart_eq_mergedChainsSpec`). It follows Rust's tick
 order: the longer chain runs its extra layers alone first, then the two chains share their last
-ticks (`crates/binary-jolt-verifier/src/chains.rs:64`, `Chains::ticks`).
+ticks (`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`).
 
 ## Main results
 
@@ -151,8 +151,8 @@ for every pairing `index` of ticks with Keccak layers.
 * `layers` says the first stream's layers are the BitZ layers, in protocol order; `bitzStream`
   meets it by `rfl`. The protocol reads nothing else of `first`.
 * `hcorrect` says the packing is correct, which the Keccak split stream carries.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:298` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 theorem tickPart_eq_mergedChainsSpec (index : ℕ → Fin (gkrShape keccak).depth)
     (first : LayerStream J X)
     (layers : first.layers = List.ofFn fun b : Fin schedule.layerCount =>
@@ -182,7 +182,7 @@ by `mergedTicks_sharedTickPriced`, each lone layer by its own rows, and
 `tickPart_eq_mergedChainsSpec` moves the pricing to the chain.
 
 * `points` is needed: a product point set with one element draws nothing.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 theorem mergedChainsSpec_exactlyPricedBy (points : 1 < params.productPoints.card)
     (first : LayerStream J X)
     (layers : first.layers = List.ofFn fun b : Fin schedule.layerCount =>
@@ -222,14 +222,14 @@ theorem sharedTicksStep_wire_exactlyPricedBy {I σ : Type} (points : 1 < params.
 
 /-- **Rust's parameters have more than one product point**: at least $2^{128} - 2^{64}$
 (`Piop.Keccak.Concrete.productPoints_card`).
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37` (`product_point`) -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs::product_point` -/
 theorem ghash_points : 1 < Piop.Keccak.Concrete.ghashParams.productPoints.card :=
   lt_of_lt_of_le (by norm_num) Piop.Keccak.Concrete.productPoints_card
 
 /-- **The ledger's tick rows price the merged chain at the full configuration's Keccak stream.**
 The Keccak stream is `fullKeccakSplitStream s a keccak`, with Rust's parameters, and the first
 stream runs on the joint oracles, with the BitZ layers (`layers`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::work_shape` -/
 theorem fullKeccak_mergedChainsSpec_exactlyPricedBy (s : Integer.LeafSources)
     (a : ExponentSchedule s.system.logBits)
     (steps : ∀ bitz, BitzLayerSteps (Integer.jointOracles s a (gkrShape keccak)) X a bitz)

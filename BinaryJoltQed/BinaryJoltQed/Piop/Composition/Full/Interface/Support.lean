@@ -35,7 +35,7 @@ shapes that use the feature. A `false` switch forces the feature off.
 * `advice`: an untrusted advice region.
 * `zbc`, `xgf128`, `xkeccak`, `xbigint`: the four add-ons beyond M and Zicclsm.
 
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 structure SupportFlags where
   /-- Committed programs are covered. -/
   committed : Bool

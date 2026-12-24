@@ -44,12 +44,11 @@ The schedule must expose these projections. The stages are the rows of `Schedule
 `fullWire` in `Schedule/Compose.lean` assembles their steps, so that module, or one beside it,
 must name the projections of a transcript of `fullWire`. With them, the hand-off is a
 definition, and its equalities are the acceptance checks of the three stages.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47` (`checked_ram_initial_image`),
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:61` (`final_point`),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:94`
-(`from_upstream_with_evaluators`)
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::Output::checked_ram_initial_image`,
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output::final_point`,
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
 
 ## Main definitions
 
@@ -79,10 +78,9 @@ words. Fix it to the frame's size: the size is not chosen here.
 The three equality fields are the ones Rust enforces. The output keeps the input point and
 scalar. `memory.value` reads at the read point, or the verifier rejects. `valueInput` reuses the
 output's claim by definition, so it needs no field.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish`,
+`stages/memory/image/verify.rs::Output::checked_ram_initial_image` -/
 structure ImageHandoff (key : ValidMetadata cfg) (logKRam : ℕ)
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam) where
   /-- The final point of `memory.read`, as the image batch's input point. -/
@@ -114,9 +112,9 @@ Three steps lead here. `memory.image` reads 256 column values and forwards them 
 and point. `slice_claims` folds them into 128 opening claims. The static opening's soundness makes
 those claims true. No single check proves this, so it is a premise. It says nothing about the
 truth of the reported scalar.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`),
-`crates/binary-jolt-verifier/src/whir/bridge.rs:12` (`slice_claims`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish`,
+`crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims` -/
 def ImageStageVerified (key : ValidMetadata cfg) (logKRam : ℕ)
     (fits : key.imageStart.toNat + 2 ^ key.logImageWords ≤ 2 ^ logKRam)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop)

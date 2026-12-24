@@ -444,8 +444,8 @@ order, so the rows price the join exactly. The batching row charges $1/q$ and ea
 $5/q$, the join's own errors there. The link row charges the loss of the link groups, at least
 the link phase's error `linkError`.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem FullShape.routerCyclesRows_priceJoin (stage : CycleStage O) (full : FullShape)
     (shape : CycleShapeMatch stage full) (linkError : ℝ≥0∞)
     (link : linkError ≤ nodeError (phaseLoss full.linkGroups)) :

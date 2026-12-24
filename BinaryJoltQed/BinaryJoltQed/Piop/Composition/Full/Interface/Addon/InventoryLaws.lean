@@ -22,10 +22,10 @@ The per-component facts (`AddonHostsInventory`, `ContractHasRow`) stay premises:
 Keccak early, Xbigint record, Keccak port or Xbigint port claims yet, and the crossing contracts
 are not tied to the ledger's degree table.
 
-Rust: `crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`: Keccak,
+Rust: `verifier/memory.rs::BytecodeHosts::members` (`BytecodeHosts::members`: Keccak,
 integer, binary, bigint, then the ports),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs in that order),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23`
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`
 (`rounds`: GF before CL, positive capacity only),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`,
 one slice per family).
@@ -66,7 +66,7 @@ early members of each occupied Keccak partition, the reserved M table's record m
 occupied GF and CL products' record members, and each occupied Xbigint class's record members.
 Zicclsm hosts its members only through the crossing port families.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def addonInventory (full : FullShape) : Addon → List (List ℕ)
   | .xkeccak => full.keccakPartitions.flatMap (·.2.earlyMembers)
   | .m => full.base.reserved.toList.map Ledger.BridgePlan.degrees
@@ -77,7 +77,7 @@ def addonInventory (full : FullShape) : Addon → List (List ℕ)
 
 /-- **The shape's members before the ports are each add-on's members, in Rust's order**: Keccak,
 M, GF, CL, Xbigint. The products' members are the GF product's, then the CL product's.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members` -/
 theorem addonMembers_eq_flatMap (full : FullShape) :
     addonMembers full = bytecodeAddons.flatMap (addonInventory full) := by
   have products : full.base.products.flatMap (·.2.bytecodeMembers) =
@@ -143,7 +143,7 @@ product (Xgf128) before the CL product (Zbc). The Lean batch types one of them a
 segment's record member (`Schedule.RecordSlot`) and hosts the other among its add-on's claims.
 The add-ons' order puts Xgf128 before Zbc whichever product holds the slot, so the hosted list
 has Rust's members in Rust's order; only the second member's typing is weaker.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:179` (the product endpoints in that order),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product) -/
 
@@ -271,7 +271,7 @@ kinds, member degree lists): the occupied Keccak partitions, short first; the oc
 classes in catalogue order, when Xbigint is occupied; then the occupied crossing families, load
 first. The Keccak and Xbigint rows are the parts' port families.
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::new`,
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes`,
 `crates/binary-jolt-verifier/src/hosting.rs::Hosting::with_straddle_draws` -/
 def shapePortFamilies (s : Shape) (parts : LedgerInputParts) :
     List (PortId × (List GroupKind × List (List ℕ))) :=

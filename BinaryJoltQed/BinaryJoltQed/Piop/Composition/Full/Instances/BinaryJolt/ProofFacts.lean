@@ -171,7 +171,7 @@ def Spine.KeccakParts.ProofFacts.proved {C : KeccakParts H.toHostObjects} (h : C
 Unproved: `law` and `core` are facts about the core's model of the trace (`GfParts.DecodesRun`,
 `CoreRetiresGf`), and `route` is the product segment with its unproved lift to the whole
 verifier.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure Spine.GfParts.SoundFacts (C : GfParts H.toHostObjects) where
   /-- The view reads the decoded run at each Xgf128 step. -/
   law : C.DecodesRun

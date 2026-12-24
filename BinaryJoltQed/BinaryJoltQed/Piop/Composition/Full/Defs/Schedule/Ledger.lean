@@ -40,7 +40,7 @@ open Spec.Full.Epoch1 (Shape)
 open Ledger.Full (FullShape Event lift)
 
 /-- **A section of the full ledger**, in ledger order.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 inductive LedgerSection
   /-- The integer front, of M or of Xbigint. -/
   | front
@@ -140,7 +140,7 @@ theorem stages_follow_sections :
 /-- **A plain shape: masks 0 to 3, a public program and no advice.** Today's epoch-1 verifier
 covers these shapes. The header's records must belong to enabled families, as the header reader
 requires.
-`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:353` (`read_header`) -/
+`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs::read_header` -/
 structure PlainShape (s : Shape) : Prop where
   /-- Zbc is off. -/
   zbc : s.configuration.zbc = false

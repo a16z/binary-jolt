@@ -102,7 +102,7 @@ sound from `relIn'` to `relOut'` at the node errors `ε'`, given three compariso
 
 The draw is the same for both, so the uniform draw of `rbrKnowledgeSoundness` is a special case.
 The full verifier runs today's checks on the statement and the committed data it reads
-(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). -/
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). -/
 theorem knowledgeSound_transport {V : OracleVerifier protocol J StmtOut In Out}
     {V' : OracleVerifier protocol I StmtOut In' Out} (g : I × In'.Data → J × In.Data)
     (decides : ∀ x tr, V'.decisionOn x tr = V.decisionOn (g x) tr)
@@ -139,7 +139,7 @@ section Statement
 /-- **A verifier read along a map of statements.** On the statement `x` it runs `V` on `f x`,
 with the same oracles, view and output. This is the verifier that `HostBatches.comap` produces
 from a host's scripts (`oracleVerifier_comp`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def pullStatement (f : I → J) (V : OracleVerifier protocol J StmtOut In Out) :
     OracleVerifier protocol I StmtOut In Out where
   verify x v := V.verify (f x) v
@@ -188,7 +188,7 @@ verifier of `s` is round-by-round knowledge sound from `relIn` to `relOut`, the 
 the scripts `(s i).mapBundle m` is sound from `relIn` at the mapped data to `relOut` at the mapped
 data, at the same errors. The full configuration reads today's script through the sheet map in
 this form (`todayBatches`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:81` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem knowledgeSound_mapBundle {P Q : Type}
     {s : J → Choreo .oracle (.base In) Out P Q StmtOut protocol} (m : OracleMap In' In)
     (h : (Choreo.oracleVerifier s).rbrKnowledgeSoundnessUsing relIn relOut draw ε) :

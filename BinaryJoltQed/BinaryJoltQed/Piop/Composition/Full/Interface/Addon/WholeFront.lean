@@ -40,7 +40,7 @@ variable {bits : ℕ} (params : Params F128) (shared : ℕ → ℕ → OraclePro
 forest and the Keccak GKR run in shared ticks. Otherwise the forest runs alone.
 
 `shared bitz layer` is the protocol of a shared tick.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def frontForestProtocolSpec (keccak : Option KeccakShape) (schedule : ExponentSchedule bits)
     (sources : LeafSources) : OracleProtocolSpec :=
   match keccak with
@@ -53,7 +53,7 @@ def frontForestProtocolSpec (keccak : Option KeccakShape) (schedule : ExponentSc
 part `frontForestProtocolSpec`.
 
 Read `keccak` as the occupied Keccak partitions, `none` when Keccak is off.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def wholeFrontProtocolSpec (keccak : Option KeccakShape) (source : PrimeSource)
     (system : IntegerSystem) (schedule : ExponentSchedule bits) (sources : LeafSources) :
     OracleProtocolSpec :=
@@ -106,8 +106,8 @@ a forest layer, the spec's forest part is the shared run.
 * `points` is needed: a product point set with one element draws nothing.
 * `priced` prices the shared ticks, the one part not priced here.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem wholeFront_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticFront)
     (xbigint : full.xbigint = true) (occupied : full.arithmetic = some arithmetic)
     (schedule : ExponentSchedule arithmetic.front.plan.logBits)

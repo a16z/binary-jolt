@@ -37,10 +37,9 @@ cycle-reduction challenges and every family coefficient as one joint challenge
 (`compressedNodes`). Its compressed ledger prices that challenge at the native row and drops the
 one family row per family group. The full ledger keeps those rows, after the native row
 (`Ledger.Full.FullShape.familyEvents`). Rust draws the native challenges, then one scalar per
-family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:194`, `draw_family`;
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:156`,
-`FamilyMember::bind`). Both totals keep the family rows, and they are equal
-(`TodayShape.total_eq`).
+family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::draw_family`;
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::bind`). Both totals keep the family rows, and
+they are equal (`TodayShape.total_eq`).
 
 So the two error functions differ at a shape with a family group. A wire that draws today's
 joint challenge reads every later row one family row late against the full ledger. A wire that
@@ -90,7 +89,7 @@ variable (P : FullProtocolParts)
 /-- **Full completeness at one shape.** The honest full prover convinces the verifier with
 probability one, on every honest input, for every challenge oracle. This is the body of
 `FullComplete` at the shape `s`.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 def CompleteAt (s : Shape) : Prop :=
   ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
     (P.reduction s).completeness oracle
@@ -99,14 +98,14 @@ def CompleteAt (s : Shape) : Prop :=
 
 /-- **Full knowledge soundness at one shape.** The body of `FullRbrKnowledgeSound` at the shape
 `s`, with the error `P.nodeError s` at each challenge.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def RbrKnowledgeSoundAt (s : Shape) : Prop :=
   (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
     (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
 
 /-- **The full path bound at one shape.** On every path the full challenge errors sum to at most
 the full ledger total. This is the body of `FullPathErrorLe` at the shape `s`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def PathErrorLeAt (s : Shape) : Prop :=
   ∀ path : Path (P.spec s),
     ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.nodeError s node ≤ P.total s
@@ -146,7 +145,7 @@ the shape `core`: at every lane cursor of the prime phase, under uniformly rando
 honest prover fails with probability at most `binaryJoltAbortError core cursor`. That error is
 zero when the shape's plan fixes its prime, and is the abort probability of one run of Rust's
 prime sampler when the plan samples it.
-`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`),
+`crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records`,
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 def epoch1CompleteAt (core : Spec.Epoch1.Shape) : Prop :=
   ∀ cursor : Integer.LaneCursor,
@@ -157,7 +156,7 @@ def epoch1CompleteAt (core : Spec.Epoch1.Shape) : Prop :=
 
 /-- **The epoch-1 path bound at one shape.** The body of `Configured.Epoch1.BinaryJoltPathErrorLe`
 at the shape `core`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def epoch1PathErrorLeAt (core : Spec.Epoch1.Shape) : Prop :=
   ∀ path : Path (Composition.Epoch1.binaryJoltProtocolSpec core),
     ∑ node ∈ challengeNodesOn oracleRoles (Composition.Epoch1.binaryJoltProtocolSpec core) path,
@@ -169,7 +168,7 @@ the plan.
 
 These are the premises of `todayFullShape_spec`. With them the full shape
 `todayFullShape mirrors core` is supported, header-admitted, plain, and has core `core`.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 structure TodayShape (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (core : Spec.Epoch1.Shape) : Prop where
   /-- The configuration is RV64I, RV64IM or one of their Zicclsm variants. -/
@@ -223,7 +222,7 @@ The route needs the path map between the two messages and the verifier agreement
 (`remainingAt_of_today`). It needs the honest inputs in both directions: a full honest input
 gives an epoch-1 one (`honestProverInput_of_honestRun`) and back. The parts' sheets must be
 today's (`SheetsAreTodays`), and the honest route must be today's pointers.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 def CompleteIsEpoch1 : Prop :=
   ∀ core, TodayShape mirrors core →
     (P.CompleteAt (todayFullShape mirrors core) ↔ epoch1CompleteAt core)
@@ -235,7 +234,7 @@ exactly when the epoch-1 verifier is at `core`.
 Unproved. The relations agree (`relation_and_total_shapeOf`). The route also needs the path map,
 the verifier agreement (`remainingAt_of_today`) and the node errors to agree. The epoch-1 theorem
 assumes the published prime-count bound. So neither side is a theorem outright.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def RbrKnowledgeSoundIsEpoch1 : Prop :=
   ∀ core, TodayShape mirrors core →
     (P.RbrKnowledgeSoundAt (todayFullShape mirrors core) ↔
@@ -247,7 +246,7 @@ bound holds at `core`.
 
 It holds for every parts whose ledger prices their wire (`pathErrorLeIsEpoch1_of_pricedBy`).
 Both sides are then true, though their node errors differ at a shape with a family group.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def PathErrorLeIsEpoch1 : Prop :=
   ∀ core, TodayShape mirrors core →
     (P.PathErrorLeAt (todayFullShape mirrors core) ↔ epoch1PathErrorLeAt core)
@@ -260,7 +259,7 @@ shape.
 Why `SpanPricedBy`: a priced draw whose run of rows passes the end of the ledger has error `⊤`.
 With every run inside the ledger, a path sum is a prefix sum of the ledger
 (`sum_spanLedgerError_le`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem pathErrorLeAt_of_pricedBy {s : Shape}
     (priced : SpanPricedBy (P.ledger s).schedule (P.wire s) (P.wireSpan s)) :
     P.PathErrorLeAt s := by
@@ -288,7 +287,7 @@ sum to at most the ledger total. The bound needs no admission, so it holds at ev
 Why that suffices: each challenge takes the errors of its run of ledger rows, and a path uses a
 prefix of the rows (`pathErrorLeAt_of_pricedBy`). Rust bounds each phase's loss by the
 losses of its rows; the total sums every row.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullPathErrorLe_of_pricedBy {support : SupportFlags}
     (priced : ∀ s, SupportedShape support s →
       SpanPricedBy (P.ledger s).schedule (P.wire s) (P.wireSpan s)) :
@@ -309,8 +308,8 @@ Then the ledger prices the full wire (`fullWire_pricedBy_of_eq`), so the path bo
 with a joint draw use `fullSpanPathErrorLe_of_segments` instead.
 Exactness matters at every segment but the last: a segment that leaves a row unused moves each
 later draw onto another site's row.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullPathErrorLe_of_segments {support : SupportFlags}
     (segs : Shape → Schedule.Stage → List (List Ledger.Full.Event × OracleProtocolSpec))
     (tail : Shape → List Ledger.Full.Event)

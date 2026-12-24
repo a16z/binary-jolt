@@ -43,7 +43,7 @@ error, and each later challenge keeps its error `price`.
 
 The certificate reads the committed data as the input oracle's data and the message, which is
 how the verifier reads them after the message.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 theorem rbrKnowledgeSound_of_certificate {Stmt : Type} {In : OracleBundle} {s : Shape}
     {rest : OracleProtocolSpec} [Choreo.HasUniformChallenges rest]
     (remaining : AfterMessage Stmt In s rest) (price : ChallengeNode oracleRoles rest → ENNReal)
@@ -86,7 +86,7 @@ errors `P.nodeError s`. This is the statement of `FullRbrKnowledgeSound` at one 
 
 The host's verifier is the verifier of the top statements after the witness message
 (`fullHost_verifier`), and its errors are theirs (`fullHost_error`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullHost_rbrKnowledgeSound (s : Shape) {Ids : PublicStatement s →
       ((fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
         extensions_routeFree).Bundle s).Data → Prop}
@@ -120,7 +120,7 @@ statements is round-by-round knowledge sound for `FullRelation` at `s`, with the
 `certify_all` combines the blocks into one certificate. `extracts_of_identities` turns the core
 identities and the add-ons' identities into the relation. The premise `bound` is the published
 lower bound on the number of primes in each sampling interval, which the Xbigint blocks use.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullHost_rbrKnowledgeSound_of_blocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
     (base : List ((fullHost P Q slotEvents slotEvents_infix decode expose
@@ -149,9 +149,8 @@ witness of the relation. Then the full protocol is round-by-round knowledge soun
 
 The full host asks no pricing of the wire, so the statement asks nothing at the shapes that
 admission rejects, where the pricing may fail.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:130`
-(`DescriptorPolicy::admit_row`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row` -/
 theorem fullRbrKnowledgeSound_of_certificates {support : SupportFlags}
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (certified : ∀ s, SupportedShape support s →

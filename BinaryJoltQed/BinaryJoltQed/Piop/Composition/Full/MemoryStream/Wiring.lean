@@ -42,14 +42,14 @@ variable {s : StreamConfig} {R : Type}
 
 /-- **The RAM point at which the value stage reads a record**: the address point $a$ and the bit
 point $p$ of `streamView`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:94` (`from_upstream_with_evaluators`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
 def valuePoint (view : UpstreamView s.value R) (record : StreamRecord s R) :
     (Fin s.value.logKRam → F128) × (Fin 6 → F128) :=
   ((projectInput (streamView view) record).aRam, (projectInput (streamView view) record).p)
 
 /-- **The value stage reads the image batch.** The image batch's output point is the value
 stage's RAM point. The image part of the genesis term is the image batch's claim.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:74` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def ValueReadsImage (output : ImageOutput s.imageShape)
     (point : (Fin s.value.logKRam → F128) × (Fin 6 → F128))
     (image : ImageSource s.value.logKRam) : Prop :=
@@ -57,7 +57,7 @@ def ValueReadsImage (output : ImageOutput s.imageShape)
 
 /-- **The advice step's output record.** With the advice batch on, the step returns the record
 with the advice batch's output, and that output's input is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem adviceStep_eval (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (adviceSpec s true)) :
     ∃ out : OutputStatement s.checked.toConfig Unit,
@@ -89,7 +89,7 @@ theorem adviceStep_valueReadsAdvice (view : UpstreamView s.value R) (record : St
 
 /-- **The image step's output record.** With the image batch on, the step returns the read
 record with the image batch's output, whose point is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem imageStep_eval (view : UpstreamView s.value R) (record : R) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (imageSpec s true)) :
     ∃ out : ImageOutput s.imageShape,
@@ -132,7 +132,7 @@ Why each premise is there:
   `adviceStep_valueReadsAdvice`). They are not wiring assumptions.
 * `encodes`, `partials` and `right` are what the advice opening and `adviceStage_checked` give.
 * `hImage` is what the image batch's certificate gives.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285` (`with_advice_eval`) -/
+`stages/memory/value/val_evaluation.rs::RamValEvaluation::with_advice_eval` -/
 theorem genesisTerm_eq_of_streamRight (view : UpstreamView s.value R) (record : StreamRecord s R)
     {imageOut : ImageOutput s.imageShape} {adviceOut : OutputStatement s.checked.toConfig Unit}
     (readsImage : ValueReadsImage imageOut (valuePoint view record) (streamSource.image record))

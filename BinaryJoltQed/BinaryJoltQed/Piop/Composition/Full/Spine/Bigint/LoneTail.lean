@@ -8,9 +8,9 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.OnHost
 After its head, the BitZ front commits the auxiliary payload and runs the exponent forest
 (`crates/binary-jolt-verifier/src/bitz/front.rs:389` to `:404`). Where the Keccak GKR is off or
 the forest has no layer, no tick is shared
-(`crates/binary-jolt-verifier/src/bitz/front.rs:470`, in `verify_exponent`), and the tail is the
-library's exponent front (`Integer.exponentFront`) on the configured bits. On the host it reads
-those bits through the host's commitments and hands the host's commitments on
+(`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`, in `verify_exponent`), and the
+tail is the library's exponent front (`Integer.exponentFront`) on the configured bits. On the host
+it reads those bits through the host's commitments and hands the host's commitments on
 (`Integer.onHost`); the auxiliary payload stays an oracle of the tail's own scope.
 
 ## Main definitions
@@ -54,7 +54,7 @@ variable {J : OracleBundle} {full : FullShape} {front : FrontShape} (T : FrontTa
 
 /-- **The forest shares no tick with the Keccak GKR**: Keccak is off, or the forest has no
 layer. The verifier runs the forest in shared ticks only with the Keccak chains
-(`crates/binary-jolt-verifier/src/bitz/front.rs:470`, in `verify_exponent`). -/
+(`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`, in `verify_exponent`). -/
 def Lone : Prop :=
   full.keccak = none ∨ T.schedule.layerCount = 0
 

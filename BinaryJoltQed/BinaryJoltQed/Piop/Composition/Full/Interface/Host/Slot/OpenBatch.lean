@@ -6,9 +6,12 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
 
 When no gather closes the slot inputs, the step at `router.slots` is the whole slot batch: it
 draws the lane pair, then the mix, then runs the 17 rounds
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`, `draw_challenges`; line 176,
-`draw_mix`; line 185, `reduce_prefix_in`). The rows of `router.slots` are then the lane row and
-the mix row, at one loss each, and the rows of the rounds (`routerSlotsRows_split_of_open`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, the lane pair;
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, the mix;
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`, the rounds). The
+rows of `router.slots` are then the lane row and the mix row, at one loss each, and the rows of the
+rounds (`routerSlotsRows_split_of_open`).
 
 This file certifies that batch from the split soundness of the epoch-1 handoff
 (`SlotHandoff.BatchSound`): the lane pair is charged for a false native part, the mix for a
@@ -47,8 +50,9 @@ open Ledger.Full (FullShape)
 open scoped ENNReal
 
 /-- **The wire of the slot batch's two draws before its rounds**: the lane pair, then the mix.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-57` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 abbrev laneMixSpec : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin 2 → F128)
     (OracleProtocolSpec.challenge Weights OracleProtocolSpec.done)
@@ -141,7 +145,7 @@ def openBatch (y : d.host.Outer) (sigma : Fin d.view.logRecords → F128)
 its uniform draws and its script at every outer output and gather draw are those of
 `openBatch`. This is a fact about the configuration's step before the join
 (`BinaryHost.CycleJoin.pre`), which the full configuration leaves abstract.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `slots::verify_stream_with`) -/
 abbrev OpenShape : Prop :=
   (⟨d.preSpec, d.preUniform, d.link.pre⟩ : Σ (P : OracleProtocolSpec)

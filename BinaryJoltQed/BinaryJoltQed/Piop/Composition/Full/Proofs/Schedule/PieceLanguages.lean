@@ -80,7 +80,7 @@ Premises:
 * `cert`: each piece's certificate, between its own two languages.
 
 How to read it: this is `addonBody_checkedAt` with `inv := L.boundary`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem addonBody_checkedAt (facts : DerivedFacts) (s : Spec.Full.Epoch1.Shape)
     (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
     (hostRows : Stage → List Ledger.Full.Event)

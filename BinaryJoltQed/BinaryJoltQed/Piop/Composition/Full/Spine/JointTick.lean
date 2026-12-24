@@ -87,7 +87,7 @@ the child point of the last layer, and the one value is the leaf claim.
 
 How to read the Lean: `Integer.LayerState a l` is the claim before BitZ layer `l`. The stream has
 `a.layerCount` layers, so its end is the state tagged `a.layerCount`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:34` (`ForestClaim`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::ForestClaim` -/
 def exponentEnd {n : ℕ} {a : Integer.ExponentSchedule n}
     (leaf : Integer.LayerState a a.layerCount) : StreamEnd :=
   ⟨List.ofFn leaf.point, [leaf.claim]⟩
@@ -97,7 +97,7 @@ point, and the claimed weighted sum.
 
 How to read the Lean: the claim's instance weights and position weights are functions of the
 layer challenges. The end does not repeat them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`VerificationClaim`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs::VerificationClaim` -/
 def keccakEnd {shape : Keccak.Shape} (claim : Keccak.Claim shape F128) : StreamEnd :=
   ⟨List.ofFn claim.point, [claim.value]⟩
 

@@ -58,7 +58,7 @@ $\mathrm{eq}(\tau, X) \bigl(\tilde A(X) \tilde B(X) + \tilde V(X) + \tilde H(X)\
 $m$ record variables, least significant bit first.
 
 How to read it: `tableExtension` is the multilinear extension of a table on the Boolean cube.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def productPolynomial (view : BinaryView O) (tau : Fin view.logRecords → F128)
     (data : O.Data) : MvPolynomial (Fin view.logRecords) F128 :=
   equalityExtension tau *
@@ -93,7 +93,7 @@ def productOutputs (view : BinaryView O) (data : O.Data) (point : Fin view.logRe
 
 /-- **The terminal value of the product member**: $\mathrm{eq}(\tau, \rho)(a b + v + h)$ from
 the final point $\rho$ and the four reported values $a, b, v, h$.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def productTerminal {m : ℕ} (tau point : Fin m → F128) (values : Fin 4 → F128) : F128 :=
   pointEq tau point * (values 0 * values 1 + values 2 + values 3)
 
@@ -104,7 +104,7 @@ The summand is `productPolynomial`, cut at degree three; `Proofs/Product.lean` s
 cut never applies. The host supplies the input claim as a fixed zero target, for every
 witness, as Rust does. Only honest completeness uses that the true sum is zero
 (`cubeSum_productPolynomial_eq_zero`).
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:37` (`ProductCheck`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:174` (`verify_batch`) -/
 def productMember (view : BinaryView O) (tau : Fin view.logRecords → F128) :
     HostedMember O (productShape view.logRecords) where

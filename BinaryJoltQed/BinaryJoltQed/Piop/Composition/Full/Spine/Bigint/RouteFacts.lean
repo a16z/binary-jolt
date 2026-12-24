@@ -11,7 +11,7 @@ admission (`Shape.HeaderAdmitted`) gives them:
 
 * `front`: a shape with Xbigint records has an Xbigint front. A listed Xbigint entry has a
   positive capacity, so Rust selects a joint plan for the capacity header
-  (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363`, `plan_present_with`), and the entry's
+  (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`), and the entry's
   family is enabled, so Xbigint is on.
 * `gathers`: the registration's coefficient vector is not empty. The listed entry's class is
   occupied, so the ledger lists a class and the registration draws two coefficients for it.
@@ -39,7 +39,7 @@ open Schedule (familyOccupied)
 /-- **A listed Xbigint entry gives its flavour a positive capacity**, on valid record entries:
 every valid entry has a positive capacity, and the header's entry of the flavour is the first
 one of its type.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:172` (`RecordEntry::new`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntry::new` -/
 theorem bigintCapacity_pos_of_occupied {s : Shape} (valid : s.records.valid = true)
     (occupied : familyOccupied s .bigint = true) :
     ∃ (flavour : Fin 10) (e : Full.Epoch1.RecordEntry), e ∈ s.records ∧
@@ -74,8 +74,8 @@ theorem capacityOf_reserved (entries : Full.Epoch1.RecordEntries) (t : Full.Epoc
 Xbigint entry has a positive capacity, so the reserved Xbigint capacity is positive and the plan
 that Rust selects exists (`Spec.Full.Epoch1.jointPlanOf`); the entry's family is enabled, so
 Xbigint is on. This is `OuterRoute.front`.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:353` (`read_header`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs::read_header` -/
 theorem frontRuns_of_occupied {mirrors : Full.Epoch1.Mirrors} {s : Shape}
     (admitted : s.HeaderAdmitted mirrors) (occupied : familyOccupied s .bigint = true) :
     frontRuns s = true := by
@@ -105,7 +105,7 @@ theorem frontRuns_of_occupied {mirrors : Full.Epoch1.Mirrors} {s : Shape}
 /-- **The registration's coefficient vector is not empty where the family has records**, on
 valid record entries: the listed Xbigint entry's class is occupied, so the ledger lists a class,
 which takes two coefficients. This is `OuterRoute.gathers`.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem gatherCount_ne_zero {s : Shape} (valid : s.records.valid = true)
     (parts : Spec.Full.Epoch1.BigintRecordParts) (occupied : familyOccupied s .bigint = true) :
     gatherCount s parts ≠ 0 := by

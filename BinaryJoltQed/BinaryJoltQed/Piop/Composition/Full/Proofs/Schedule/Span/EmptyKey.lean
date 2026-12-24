@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Relation
 
 Rust's key check permits a key whose extent is 0: `Bytecode::check_aperture` accepts an empty
 extent for metadata validation, and `ProgramMetadata::validate_words` calls it.
-`crates/binary-jolt-arith/src/bytecode/table.rs:94-96`,
-`crates/binary-jolt-verifier/src/key.rs:246-256`
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture`,
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata::validate_words`
 
 No program is encoded by such a key's table: an encoded program's rows are the text rows of the
 key's extent, and their row 0 is valid and below the extent (`TextRows`). The full relation asks
@@ -33,7 +33,7 @@ variable {I : InstructionSet} {cfg : Configuration} {key : ValidMetadata cfg}
 /-- **A table under a key with no row encodes no program.** An encoded program's row 0 is valid
 and every valid row lies below the extent (`TextRows`), so the extent is at least 1. Rust's
 lowering puts the first instruction at row 0 and sets the extent one past the last.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:391` (`Bytecode::place_sorted`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted` -/
 theorem not_encodesSource_of_extent_zero (empty : key.extent.toNat = 0)
     (table : CommittedTable (StaticShape.ofKey key)) (source : CommittedSource I) :
     ¬ EncodesSource key table source := by
@@ -57,9 +57,9 @@ private theorem programRuns_of_extent_zero (empty : key.extent.toNat = 0)
 halting run of each program that the table encodes, and the table encodes none
 (`not_encodesSource_of_extent_zero`). `FullRelation typing s x w` is this relation at the
 semantic instance of `x`, so it holds too. Rust's statement checks do not reject such a key
-without `ap` (`crates/binary-jolt-verifier/src/statement.rs:466-491`, `check_final_pc`); under
+without `ap` (`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`); under
 `ap` the instance excludes it (`Instance.extent_pos_of_ap`).
-`crates/binary-jolt-verifier/src/key.rs:246-256` (`ProgramMetadata::validate_words`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata::validate_words` -/
 theorem committedHaltingRun_of_extent_zero
     (typing : (configuration : Configuration) → RecordTyping (fullSet configuration)) {s : Shape}
     (x : Instance (fullSet s.configuration) (committedOracle (fullSet s.configuration)) s)

@@ -94,7 +94,7 @@ theorem sum_spanPrice_le : ∀ (p : OracleProtocolSpec) (w : SpanMap p) (path : 
 /-- **On every path of a protocol priced at a span map, the errors sum to at most the ledger
 total.** Each challenge takes the errors of its run of ledger nodes, as in `spanLedgerError`.
 At the unit span this is `sum_ledgerError_le`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem sum_spanLedgerError_le {events : List Ledger.Full.Event} {p : OracleProtocolSpec}
     {w : SpanMap p} (priced : SpanPricedBy events p w) (path : Path p) :
     ∑ n ∈ challengeNodesOn oracleRoles p path, spanLedgerError events p w n ≤

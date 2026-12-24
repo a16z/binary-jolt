@@ -14,9 +14,9 @@ the ledger needs. `Schedule.grindBitsAgree_of_valid` proves it for every valid s
 `ledgerDraws` keeps them. `grindSites` drops every site of zero bits and has no samples.
 
 * Rust's transcript draws at every site. A zero-bit site sends no nonce but still draws
-  (`crates/binary-jolt-verifier/src/whir/verify.rs:782`, `check_site`).
+  (`crates/binary-jolt-verifier/src/whir/verify.rs::check_site`).
 * Rust's site list keeps zero-bit sites and the samples
-  (`crates/binary-jolt-verifier/src/whir/params.rs:769`, `Schedule::grind_sites`).
+  (`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites`).
 * Rust's coverage table prices both, a zero-bit site at zero bits
   (`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:457`, `auxiliary_rows`).
 
@@ -44,7 +44,7 @@ counts them.
 ## The advice opening is not in Rust's coverage table
 
 Rust's coverage rows are Keccak rows and BitZ rows only
-(`crates/binary-jolt-verifier/src/grinding/coverage.rs:19`, `RowSite`). No row prices the advice
+(`crates/binary-jolt-verifier/src/grinding/coverage.rs::RowSite`). No row prices the advice
 opening or its commit samples. The ledger charges the opening's draws by Lean's own WHIR
 analysis (`AdviceShape.openingEvents`). It has no event for the advice commitment's samples:
 only the bridge draw's width counts them, as for every opening.
@@ -63,7 +63,7 @@ open Piop.Ledger.Epoch1 (WhirDraw)
 /-- **The positive grind bits of an opening's ledger draws**, in transcript order. A draw of
 zero bits has no nonce, so it is left out.
 
-`crates/binary-jolt-verifier/src/whir/verify.rs:782` (`check_site`) -/
+`crates/binary-jolt-verifier/src/whir/verify.rs::check_site` -/
 def Schedule.ledgerGrindBits (schedule : Schedule) : List ℕ :=
   (schedule.ledgerDraws.map WhirDraw.bits).filter (· ≠ 0)
 
@@ -75,7 +75,7 @@ level draws positions. `grindSites` adds a positions site whenever its bits are 
 fact holds when every level with position bits also draws positions, which every valid schedule
 does (`Schedule.grindBitsAgree_of_valid`).
 
-`crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites` -/
 def Schedule.GrindBitsAgree (schedule : Schedule) : Prop :=
   schedule.ledgerGrindBits = schedule.grindSites.map Prod.snd
 

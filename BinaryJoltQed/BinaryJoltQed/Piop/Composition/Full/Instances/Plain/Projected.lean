@@ -68,8 +68,8 @@ def shapeOfStatement (plain : PlainShape s) (x : PublicStatement s) :
 /-- **A plain shape all of whose full statements have an epoch-1 instance.** Every statement at
 the shape passes `Instance.Projects`. At such a shape the projection `Instance.toEpoch1` is a map
 from full statements to epoch-1 instances.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 structure ShapeProjects (s : Shape) : Prop where
   /-- The shape is plain. -/
   plain : PlainShape s
@@ -85,7 +85,7 @@ statement of the shape.
 No total map with a fixed default exists: outside today's scope (Zbc, Xgf128, Xkeccak or Xbigint
 on) the epoch-1 instances of the shape's projection form an empty type, since an instance records
 `InScope`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def projectedMap (s : Shape) : Option (PublicStatement s → Spec.Epoch1.Instance s.core) :=
   if h : ShapeProjects s then
     some fun x => (shapeOfStatement h.plain x).toEpoch1 (h.projects x)
@@ -103,8 +103,8 @@ mirror selects today's placement (`TodaySelectionLaw`). The plain flags give the
 admitted frame gives the native widths and the layout facts, the size law bounds the trace and
 RAM exponents, and header admission gives the budgets and, through the selection law, the
 placement (`Instance.projects_of_headerAdmitted`).
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem ShapeProjects.of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     (plain : PlainShape s) (header : s.HeaderAdmitted mirrors)
     (selection : TodaySelectionLaw mirrors) (release : ReleaseSizes s.core.registration) :
@@ -134,7 +134,7 @@ theorem ShapeProjects.of_planLayoutAdmitted {mirrors : _root_.BinaryJoltQed.Full
 whose statements project, a halting Sail run of the epoch-1 instance of `x` with step count
 `w.1` makes `w` a witness of `FullRelation fullTyping` at `x`, for any input oracle data
 (`fullRelation_of_toEpoch1`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem ShapeProjects.fullRelation (h : ShapeProjects s) (x : PublicStatement s)
     (data : (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s)
     (run : HaltingSailRun ((shapeOfStatement h.plain x).toEpoch1 (h.projects x)) w.1) :
@@ -150,7 +150,7 @@ the size law of the release rows. Under the published prime count bound and the 
 the plain parts at the projection map are round-by-round knowledge sound at the shape: the shape
 projects (`ShapeProjects.of_planLayoutAdmitted`), so the map is the projection, and a halting run
 of the projection is a witness of the full relation (`ShapeProjects.fullRelation`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem projectedParts_rbrKnowledgeSoundAt {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
     (supported : SupportedShape SupportFlags.plain s)
@@ -167,7 +167,7 @@ prime count bound and the selection law, the plain parts at the projection map s
 `FullRbrKnowledgeSound` at `SupportFlags.plain`: at every shape that the headline reads,
 release admission gives the size law of the release rows (`releaseSizes_of_releaseAdmitted`),
 so `projectedParts_rbrKnowledgeSoundAt` applies.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
 `crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
 (`Certificate::covers`) -/
 theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
@@ -189,7 +189,7 @@ Lean does not prove. The mirror selects today's placement (`selectionLaw_placeme
 release admission gives the size law of the release rows. Release admission is needed: over the
 shapes that pass only the plan checks the size law fails
 (`exists_planLayoutAdmitted_not_releaseSizes`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
 `crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
 (`Certificate::covers`) -/
 theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (parts : TabledParts)
@@ -202,7 +202,7 @@ theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (par
 /-- **The path bound of today's protocol at the projected statement.** The plain parts satisfy
 `FullPathErrorLe` at `SupportFlags.plain` along every statement map (`plainParts_fullPathErrorLe`),
 so along the projection with no premise.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (cursor : Integer.LaneCursor) :
     FullPathErrorLe (plainParts projectedMap cursor) mirrors SupportFlags.plain :=

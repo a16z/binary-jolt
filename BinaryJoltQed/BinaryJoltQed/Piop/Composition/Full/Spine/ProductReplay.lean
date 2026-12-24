@@ -63,7 +63,7 @@ def ZbcStepAt {s : Shape} (run : RunView s) (m : Fin run.length) (zi : Full.Zbc.
 /-- **The words of a Zbc step of the run**: `x[rs1]` and `x[rs2]` before the step and `x[rd]`
 after it, with the mode of the operation. These are the words that the carry-less gather reads
 at the step's cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:27` (`ZBC_SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::ZBC_SOURCES` -/
 def zbcRunRow {s : Shape} (run : RunView s) (m : Fin run.length) (zi : Full.Zbc.Instr) :
     CarrylessRow where
   mode := some (carrylessMode zi.op)
@@ -74,7 +74,7 @@ def zbcRunRow {s : Shape} (run : RunView s) (m : Fin run.length) (zi : Full.Zbc.
 /-- **Every Zbc step of the run that writes a register writes the carry-less result**: the
 projection of its operation of the carry-less product of `x[rs1]` and `x[rs2]` before the step.
 A step with `rd = x0` writes nothing and pushes no record.
-`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:517` (`execute_binary_mini`) -/
+`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs::execute_binary_mini` -/
 def ZbcOutputsHold {s : Shape} (run : RunView s) : Prop :=
   ∀ m zi, ZbcStepAt run m zi → zi.rd ≠ 0 →
     sailRegister (run.states m.succ) zi.rd =
@@ -91,12 +91,11 @@ step reads its sources from the registers and keeps the other registers, the PC 
 with `rd = x0` changes nothing, and the census of the carry-less records fits the header. That
 census counts only the Zbc steps with a nonzero destination (`zbcTyping`), the steps that
 `DecodesRun` covers: Rust lowers a Zbc instruction with `rd = x0` to a `NOOP` row
-(`crates/binary-jolt-arith/src/bytecode/lower.rs:328`, `Bytecode::family_row`), and its trace
+(`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row`), and its trace
 pushes no record for it (`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:539`).
 Rust checks the registers in the register value evaluation
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:189` (`ValEvaluationValues::expand`)
-and the bytecode in `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47`
-(`BytecodeReadAddress::new`). -/
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::ValEvaluationValues::expand`
+and the bytecode in `stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`. -/
 def CoreRetiresZbc (H : HostObjects) : Prop :=
   ∀ s, Addon.zbc.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
     ZbcOutputsHold (H.decodeRun s i d) →
@@ -121,11 +120,10 @@ Why it holds in Rust, and why it is not proved here. The verifier reads each reg
 product's cycles from the trace lanes it decodes, in the loop over `product_reads`
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:474`). The advice coverage equation adds the
 counts of all add-ons and must equal the `ADVICE` selector at the cycle point
-(`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`,
-`check_port_advice_coverage`), and the membership claim ties each record's class to the
-immediate of its row (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45`,
-`binary_membership`). No field of `CarrylessParts` or of the host relates the view's columns to
-`H.decodeRun`, so this needs the core's model of the trace. -/
+(`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`), and the membership claim
+ties each record's class to the immediate of its row (`bitz/bridge/classes.rs::binary_membership`).
+No field of `CarrylessParts` or of the host relates the view's columns to `H.decodeRun`, so this
+needs the core's model of the trace. -/
 structure DecodesRun : Prop where
   /-- The view has the carry-less roles. -/
   kind : ∀ s, (C.view s).kind = .carryless
@@ -145,7 +143,7 @@ writes a register write the carry-less result.
 How to read the proof: the covering record satisfies its product equation on the step's words
 (`residual_eq_zero_iff_productHolds`), and the equation fixes the output word
 (`CarrylessRecord.rdOut_eq_of_productHolds`).
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem zbcOutputsHold_of_decodesRun (law : C.DecodesRun) {s : Shape}
     (on : Addon.zbc.enabled s.configuration = true) {i : H.Instance s} {d : (H.Bundle s).Data}
     (core : H.CoreIdentities s i d) (relation : (C.view s).Relation (C.digits s) d) :

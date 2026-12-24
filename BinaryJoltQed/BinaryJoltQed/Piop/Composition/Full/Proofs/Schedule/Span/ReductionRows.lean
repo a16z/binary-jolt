@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 
 After the member coefficients, the cycle reduction runs the host batch: one draw of the batching
 coefficients, then one challenge per Sum-check round
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228`, `verify_stream`). The
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`). The
 full ledger's rows of that batch (`reductionHostEvents`) are the batching row at loss one and
 one row per round at the round's degree. The family member hosted in the batch has degree two
 in every cycle variable
@@ -149,7 +149,7 @@ theorem reductionRounds_errors (full : FullShape) :
 /-- **The host batch's rows charge $1/q$, then $D/q$ per round.** The batching row draws one
 linear group, each round row is priced at the native degree $D$, and the terminal check and the
 absorb of the outputs have no node.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem reductionHostEvents_errors (full : FullShape) :
     (ledgerNodes (reductionHostEvents full)).map (·.charge.error) =
       nodeError 1 :: List.replicate full.base.logT (nodeError full.base.reduceDegree) := by
@@ -164,7 +164,7 @@ theorem reductionHostEvents_errors (full : FullShape) :
 $1/q$, the error of the batching row. Round $j$ costs $D_{\rm adm}/q$, at most the $D/q$ of its
 row when the admitted degree $D_{\rm adm}$ is at most the ledger shape's $D$ (`degree`). The
 hosted family member does not change either side: it has degree two, below both.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem reductionHostRowsPriced {admitted : Verifier.Admitted} {B : OracleBundle}
     (view : TableView admitted B) (shape : BatchShape admitted) (full : FullShape)
     (degree : Verifier.Stages.Reduce.Cycles.degree admitted ≤ full.base.reduceDegree) :
@@ -226,7 +226,7 @@ widths fix the round degree $D$ on both sides, so the rows price every later dra
 (`ReductionBatchRuns.hasShape`). This is `HostBatches.reduceCycles_spanCheckedAt` with those two
 premises discharged.
 `crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem HostBatches.reduceCycles_spanCheckedAt_of_widths (view : TableView admitted B)
     (shape : BatchShape admitted) (full : FullShape) (host : HostBatches I B σ)
     (inputOf : I → σ → ConfiguredInput view shape) (merge : σ → CyclesOutput view shape → σ)

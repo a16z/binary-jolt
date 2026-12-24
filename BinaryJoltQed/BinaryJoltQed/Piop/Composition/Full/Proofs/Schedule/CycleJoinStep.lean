@@ -62,7 +62,7 @@ Why each premise is there:
 * `keeps`: the rest is then needed only at the same data.
 * `mid_of_post`: the rest's start condition `post` on the merged value implies the script's end
   condition `mid`. So a false `mid` gives a false `post`, which the rest catches.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 theorem Step.checkedAt_ofScript (p : OracleProtocolSpec) [Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
     (rows : List Ledger.Full.Event) (i : I) (d : B.Data) {pre post : σ → Prop}
@@ -98,7 +98,7 @@ variable {view : BinaryView (committedBundle s)} {drawCount : ℕ}
 value `v` of the earlier stages, the step runs the host's router steps `host.join` on the outer
 result `yOf i v`, the gather coefficients `sigmaOf i v` and the draws `lambdasOf i v`. It merges
 the router steps' output into the value with `merge`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def cycleJoinStep (yOf : I → σ → host.Outer) (sigmaOf : I → σ → Fin view.logRecords → F128)
     (lambdasOf : I → σ → Fin 5 → F128) (merge : σ → host.Joined → σ) :
     Step I (committedBundle s) σ :=
@@ -133,7 +133,7 @@ Why each premise is there:
 * `exact`: the rows price the router steps exactly, so the rest's draws follow them.
 * `errors`: the rows give the router steps' errors `CycleStage.joinErrors`.
 * `joined_merge`: the value passed on records the router steps' output, read by `joined`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`PortExit::trace`) -/
 theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
@@ -175,7 +175,7 @@ theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
 
 /-- **A cycle join stage's step is the cycle-join step.** It runs the stage's router steps at
 the stage's outer output and gather draw, and merges their output with the stage's `merge`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem Schedule.CycleJoinStage.toStep_eq (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
     d.toStep = cycleJoinStep d.outerOf d.sigmaOf d.lambdasOf d.merge :=
   rfl
@@ -185,7 +185,7 @@ theorem Schedule.CycleJoinStage.toStep_eq (d : Schedule.CycleJoinStage I (commit
 exit in `hPre` is that of `d.withPortedExit` over the run's tables.
 
 The premises are those of `cycleJoinStep_checkedAt`, read at the stage `d`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`PortExit::trace`) -/
 theorem Schedule.CycleJoinStage.toStep_checkedAt
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)

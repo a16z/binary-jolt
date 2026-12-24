@@ -46,7 +46,7 @@ open Router.Cycles.Join.Registered (BigintCycle)
 
 /-- **The record exponent of a product family**: the bit width of its capacity minus one. It is
 the number of rounds of the product's zero-check in `spartan.outer`.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 abbrev productLogRecords (s : Shape) (kind : _root_.BinaryJoltQed.Full.FamilyKind) : ℕ :=
   _root_.BinaryJoltQed.Full.clog2 (_root_.BinaryJoltQed.Full.Epoch1.familyCapacity s.records kind)
 
@@ -68,7 +68,7 @@ structure FrontDraws (s : Shape) : Type where
 
 Why $6 + \log T$ coordinates: the lane has 64 rows, six row variables, then the cycle variables.
 Rust draws the Xgf128 point before the carry-less point.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:71` (`draw_outer`) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` -/
 structure OuterDraws (s : Shape) : Type where
   /-- The lane point $\tau$: six row coordinates, then the cycle coordinates. -/
   tau : Fin (6 + s.core.logT) → F128
@@ -80,7 +80,7 @@ structure OuterDraws (s : Shape) : Type where
 /-- **The host values before `router.slots`**: the outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$,
 the lane values $a_z, b_z, c_z$, then each product's outer report.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:142` (`verify_batch`, the lane values),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:12` (`ProductEndpoint`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 structure SlotsDraws (s : Shape) : Type where
   /-- The outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$. -/
   point : Fin (6 + s.core.logT) → F128
@@ -129,7 +129,7 @@ structure BytecodeDraws (s : Shape) : Type where
 
 /-- **The host values at `reduce.cycles`**: the cycle point $r_3$ of the cycle output, then
 Xbigint's record endpoints of `memory.bytecode`, one per record reduction.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:29` (`verify_stream`),
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:47` (`bigint_claims`) -/
 structure ReduceDraws (s : Shape) : Type where
   /-- The cycle point $r_3$. -/

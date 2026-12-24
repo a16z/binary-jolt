@@ -76,7 +76,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 claims make the native folds of every batch output stored as `u` true under the handoff's
 routing. It holds at a placed join host (`joinReadsFolds_of_host`).
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def Schedule.SlotHandoff.PrefixHandoff.JoinReadsFolds : Prop :=
   ∀ u data, d.stage.InputHolds (d.link.statement u) data →
     ∀ y sigma lambdas out, p.toPre y sigma lambdas out = u →
@@ -88,7 +88,7 @@ the pending claim of every batch output stored as `u`, and the joined claim is i
 cycle cube. Unproved here: the join stage of the full configuration is abstract, and the claim
 says that its joined member is the registration's.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def Schedule.SlotHandoff.PrefixHandoff.JoinReadsJoined {families : Join.Families}
     (regOf : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
       Join.Registered (committedBundle s) d.view.logT families) : Prop :=
@@ -104,8 +104,8 @@ $\alpha$ times the routed sums of the handoff's gathers at $r_{\mathrm{bit}}$, m
 first. Unproved here: it says that the claims sent before the join are the output's port fields
 and that the port inventory's old-word and increment weights are the gathers' memory and
 increment products.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:39-43` (`PortExit`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes` -/
 def Schedule.SlotHandoff.PrefixHandoff.PortedExitHonest : Prop :=
   ∀ u data, (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
       sent reported reported_after).Holds (sent u) data →
@@ -120,7 +120,7 @@ variable {joinAdmitted : Verifier.Admitted} {traceT : joinAdmitted.logT = s.logT
 /-- **The slot output that a join host's join reads** at a statement of a stage equal to the
 host's (`joinHostStage`): `Join.slotOutput` of the host's slot field, moved to the trace exponent
 `logT` of the join's reader.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`, which
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (which
 splits the stored slot output before the cycle batch) -/
 def hostSlotOutput
     (host : Integer.Bridge.JoinHost joinAdmitted (committedOracles s joinAdmitted traceT))
@@ -154,8 +154,8 @@ routing at the join's trace exponent, as `PrefixHandoff.ofSource` builds it.
 The field `stored` is unproved here: the step before the join and the stored outputs `toPre` are
 parameters of the stage and the handoff. It says that the join's statement at the output stored
 from a batch output `out` carries `out`: the routers read the stored slot output.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`, which
-reads `pending`), `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`read_cycles`, which
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (which
+reads `pending`), `verifier/lanes.rs::RouterSession::read_cycles` (which
 splits the stored slot output into `pending`) -/
 structure Schedule.SlotHandoff.PrefixHandoff.PlacedHostJoin where
   /-- The admitted configuration of the join. -/

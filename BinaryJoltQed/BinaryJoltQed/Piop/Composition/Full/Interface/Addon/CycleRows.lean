@@ -33,7 +33,7 @@ open Ledger.Full (FullShape lift)
 /-- **The product rows of the ledger are the rows of each product's exchange.** For each product
 in turn, the ledger absorbs its count, checks its advice and draws its read coefficients. Lifted
 to full rows, these are `productReadsEvents` of each product.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem lift_productRows (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape)) :
     lift (products.flatMap fun (product, dims) =>
         [.absorb (.productCount product), .check (.productAdvice product)] ++
@@ -49,7 +49,7 @@ variable (full : FullShape)
 /-- **The host's rows of the cycle stage.** The link phase, the absorb of the cycle inputs when
 some port or crossing sends them, the batching, the cycle Sum-check, its exit and the crossing
 weights. These are the rows before the add-ons' rows.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def cycleHostRows : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw .link (.phase 1) [full.linkGroups] ++
     (if full.ports.isEmpty && full.base.crossings.isEmpty then [] else [.absorb .cycleInputs]) ++
@@ -61,7 +61,7 @@ def cycleHostRows : List Ledger.Epoch1.Event :=
 /-- **The M coverage rows after the products.** The coverage check, then for a reserved M table
 the absorb of its coverage and its pointer certificate phase. These are the last rows of the
 cycle stage.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:487` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def cycleCoverageRows : List Ledger.Epoch1.Event :=
   [.check .coverage] ++
     full.base.reserved.toList.flatMap fun bridge =>
@@ -73,7 +73,7 @@ def cycleCoverageRows : List Ledger.Epoch1.Event :=
 record rows when Xbigint has records, then each product's exchange rows, then the M coverage
 rows. Each add-on part is the row list that its pricing theorem names:
 `bigintRecords_exactlyPricedBy` and `productReads_exactlyPricedBy`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem cycleEvents_eq :
     full.cycleEvents =
       lift (cycleHostRows full) ++ (full.bigint.map Ledger.Full.BigintRecords.recordEvents).getD [] ++

@@ -4,10 +4,13 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
 # The slot batch's split soundness from the lane test and the rounds
 
 The slot batch with gathers draws the lane pair, then the mix, then runs its 17 rounds
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`, `draw_challenges`; line 176,
-`draw_mix`; line 185, `reduce_prefix_in`). The closing gather needs the batch's soundness in a
-split form (`SlotHandoff.BatchSound`): a state after the lane pair that keeps the gathered part
-of the start, and a lane bound from a false native part alone.
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, the lane pair;
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, the mix;
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`, the rounds). The
+closing gather needs the batch's soundness in a split form (`SlotHandoff.BatchSound`): a state after
+the lane pair that keeps the gathered part of the start, and a lane bound from a false native part
+alone.
 
 This file derives that form from two facts about the batch (`SlotHandoff.BatchSound.ofTail`):
 the lane test, which combines the native slot input claims with the lane pair, passes a false
@@ -69,8 +72,9 @@ variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
 
 /-- **The slot batch after its lane pair**, at the outer output `y`, the gather draw
 $(\sigma, \lambda)$ and the lane pair: it draws the mix, then runs the carried rounds.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def afterLanesScript (y : d.host.Outer) (sigma : Fin d.view.logRecords → F128)
     (lambdas : Fin 5 → F128) (lanes : Fin 2 → F128) :
     Choreo .oracle (.base B) B Unit Unit d.link.Pre
@@ -93,10 +97,11 @@ variable {h} {data : B.Data}
 
 The state after the lane pair is the gathered part and the lane test, so it keeps the gathered
 part. The state after the mix is the one the tail's certificate names.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
-`input_in` at line 168), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176`
-(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
-(`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the lane pair),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def BatchSound.ofTail
     (laneOk : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
       (Fin 2 → F128) → Prop)
@@ -124,8 +129,8 @@ def BatchSound.ofTail
 the true lane factor values at the outer point, the lane test is a nonzero affine form in the lane
 pair, $c_A (v_A - t_A) + c_B (v_B - t_B) + (v_C - t_C) = 0$: the control term is the same on both
 sides. A uniform lane pair passes it with chance at most one loss.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
-`input_in` at line 168) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the lane pair),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs` -/
 theorem prEvent_laneTest_le (h : SlotHandoff d) (data : B.Data) (y : d.host.Outer)
     (false_native : ¬ h.NativeClaimsHold data y) :
     Pr{let c ← $ᵗ (Fin 2 → F128)}[h.LaneTest data y c] ≤ Ledger.nodeError 1 := by
@@ -162,10 +167,11 @@ combination of those claims with the lane pair (`LaneTest`), whose one-loss boun
 (`afterLanesScript`): the mix and the carried rounds, from the gathered part and the lane test,
 at an error that charges the mix one loss (`mixErr`) and the rounds at most `roundsErr`
 (`roundsLe`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
-`input_in` at line 168), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176`
-(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
-(`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the lane pair),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def BatchSound.ofLaneTest
     (tail : ∀ y sigma lambdas lanes, Checked (h.afterLanesScript y sigma lambdas lanes) data
       (gathered y sigma lambdas ∧ h.LaneTest data y lanes) post tailErr)

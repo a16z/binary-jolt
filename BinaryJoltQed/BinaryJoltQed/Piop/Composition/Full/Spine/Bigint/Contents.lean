@@ -126,7 +126,7 @@ How to read the fields:
 * `recordExports`, `bytecodeMembers`, `cycleClaims`, `portIds`: the values that the host reads
   after the record phase, the record members, their tensor claims, and the class ports.
 * `Identities`: what the Xbigint checks establish on the committed data.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
 structure BigintParts (H : HostObjects) where
   /-- The ledger's input parts of the shape: the Keccak and Xbigint dimensions that no Lean
@@ -254,7 +254,7 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:156`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)
       (C.registrationSpec s) where
@@ -285,7 +285,7 @@ def frontEvents (s : Shape) : List Ledger.Full.Event :=
 
 /-- **The Xbigint front on the host's bundle**: the head `Integer.bitzFrontOn` on the committed
 bits, then the tail at the head's bit query.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def front (s : Shape) (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter) :
     StageExchange (H.Bundle s) (H.Route s) (C.Fronted s × H.Transcript s) (C.frontSpec s) :=
   @bitzFrontExchange (H.Bundle s) _ _ (C.system s) (C.bits s) (C.source s) (C.tailSpec s)
@@ -311,7 +311,7 @@ def outerUniform (s : Shape) : Choreo.HasUniformChallenges (C.outerSpec s) :=
 
 /-- **The Xbigint exchange before `spartan.outer`**: where the shape has an Xbigint front, the
 front; then where the family has records, the advice claims' check and the registration.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
     (v : H.Draws s .beforeOuter) :
     StageExchange (H.Bundle s) (H.Route s) (C.Early s × H.Transcript s) (C.outerSpec s) where
@@ -361,8 +361,7 @@ abbrev Certified (s : Shape) : Type :=
 
 /-- **The advice term of Xbigint** at the cycle point `r`: over the classes, the live records,
 each weighted by the cube weight of its cycle at `r`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-(`check_port_advice_coverage`) -/
+`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def adviceCount (s : Shape) (i : H.Instance s) (r : Fin s.core.logT → F128) : F128 :=
   ∑ j, ∑ record ∈ Finset.range (C.classes s i j).reduction.live,
     Integer.cubeWeight r ((C.classes s i j).pointer record)

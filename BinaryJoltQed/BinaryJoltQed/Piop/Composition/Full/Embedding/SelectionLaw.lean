@@ -49,16 +49,14 @@ Both sides model the same Rust calls. Without a crossing family Rust keeps the d
 and places nothing (`crates/binary-jolt-verifier/src/statement.rs:292-296`); with one it runs the
 retained search (`crates/binary-jolt-verifier/src/statement.rs:281-291`,
 `crates/binary-jolt-verifier/src/statement.rs:350-363`). With M,
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) runs
-`crates/binary-jolt-arith/src/integer/placement.rs:130-180` (`RecordPlacement::place`) over the
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` runs
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` over the
 retained layout: zero capacities re-place the prefix on that layout, and otherwise
-`crates/binary-jolt-arith/src/family/unified_layout.rs:677` (`UnifiedPlan::select_with`) searches
-the one-sheet layouts of `crates/binary-jolt-arith/src/layout.rs:106-126`
-(`chunk_count_candidates`) again, then tries the separate advice and the padded ranks. Today's
-`selectPlacement` follows these steps over `chunkCandidates`. The law asks only that the two agree
-where the mirror succeeds; the projection forgets the searched layout and the binary pointer,
-which in scope carry no rectangle. -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with` searches
+the one-sheet layouts of `crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` again,
+then tries the separate advice and the padded ranks. Today's `selectPlacement` follows these steps
+over `chunkCandidates`. The law asks only that the two agree where the mirror succeeds; the
+projection forgets the searched layout and the binary pointer, which in scope carry no rectangle. -/
 def TodaySelectionLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ (cfg : Configuration) (logT logKBytecode : ℕ) (header : Spec.Epoch1.Header cfg logT)
     (placement : _root_.BinaryJoltQed.Full.Placement),
@@ -100,8 +98,8 @@ trace exponent by 28 and the RAM exponent by 31, the range in which that is prov
 
 Read `placementAdmitted_of_selectionLaw selection scope header trace ram finalPc`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-48` (`general_sizes`),
-`crates/binary-jolt-arith/src/family/segments.rs:585-590` (`Placement::spare`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes`,
+`crates/binary-jolt-arith/src/family/segments.rs::Placement::spare` -/
 theorem placementAdmitted_of_selectionLaw (selection : TodaySelectionLaw mirrors)
     (scope : core.configuration.InScope = true)
     (header : (shapeOf core placement plan).HeaderAdmitted mirrors) (trace : core.logT ≤ 28)

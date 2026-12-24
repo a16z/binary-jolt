@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.ClosingFields
 # The affine peel bound
 
 The slot batch tests one sum: the residuals of every registered gather, batched under one $\alpha$
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:53-63`, `draw_mix`). A provider that
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`). A provider that
 registers after a binary product's coefficients are drawn is separated from the earlier ones at
 its own coefficient draw. Its share of the sum is $\sum_k c_k e_k$, where $e_k$ is the error of
 its $k$-th claim, and the residual of the earlier providers, `rest`, is fixed before the draw. If

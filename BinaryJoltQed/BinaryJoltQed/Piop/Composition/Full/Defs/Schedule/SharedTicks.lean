@@ -44,9 +44,9 @@ Keccak layer comes with its opening split at the product point (`SplitStream`).
 
 Read `Chains.mergedChains` for the protocol: the longer chain runs its extra layers alone, then the
 two share their last ticks.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/chains.rs:79` (`has_shared_ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 def sharedTicksStep (integer : Option (LayerStream B X)) (keccak : Option (SplitStream B Y))
     (get : σ → X × Y) (put : σ → X × Y → σ) : Step I B σ :=
   Step.ofScript (mergedChainsSpec integer keccak) (fun _ x => mergedChains integer keccak (get x))

@@ -48,22 +48,21 @@ open Piop.Keccak.Link (gkrShape NativeOutputs SplitTargets)
 /-! ### The protocol of the exchange -/
 
 /-- **The routing.** The verifier draws the low instance coordinates, `low` field elements, in one
-phase. `crates/binary-jolt-verifier/src/stages/link/keccak.rs:490` (`Routing::joint`) -/
+phase. `crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::joint` -/
 abbrev keccakRoutingProtocolSpec (keccak : KeccakShape) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin keccak.low → F128) OracleProtocolSpec.done
 
 /-- **The statement.** The prover sends each partition's 25 output lanes and 2 output flags. The
 verifier then draws the partition coordinate, one field element when both partitions are
 occupied. With one partition the vector is empty: it has one value and draws nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:132` (`Routing::read_statement`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs::Routing::read_statement`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::native_statement` -/
 abbrev keccakStatementProtocolSpec (keccak : KeccakShape) : OracleProtocolSpec :=
   OracleProtocolSpec.message (NativeOutputs keccak) fun _ =>
     OracleProtocolSpec.challenge (Fin keccak.top.toNat → F128) OracleProtocolSpec.done
 
 /-- **The finish.** The prover sends the boundary splits. The verifier absorbs and checks them and
-draws nothing. `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:158`
-(`NativeStatement::finish`) -/
+draws nothing. `stages/link/keccak/stream.rs::NativeStatement::finish` -/
 abbrev keccakFinishProtocolSpec (keccak : KeccakShape) : OracleProtocolSpec :=
   OracleProtocolSpec.message (SplitTargets keccak) fun _ => OracleProtocolSpec.done
 
@@ -74,7 +73,7 @@ statement's shape, then the finish.
 `Piop.Keccak.Concrete.ghashParams`.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137`
 (`KeccakChain::verify_native_stream`),
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121` (`Routing::verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs::Routing::verify_stream` -/
 def keccakNativeProtocolSpec (params : Params F128) (keccak : KeccakShape) : OracleProtocolSpec :=
   FreeM.append (keccakRoutingProtocolSpec keccak) fun _ =>
     FreeM.append (keccakStatementProtocolSpec keccak) fun _ =>
@@ -84,7 +83,7 @@ def keccakNativeProtocolSpec (params : Params F128) (keccak : KeccakShape) : Ora
 /-! ### The rows of the exchange -/
 
 /-- **The ledger rows of the Keccak GKR itself.** The head, the 12 layers alone, then the tail.
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:41` (`gkr_phases_with_ticks`) -/
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks` -/
 def keccakGkrRows (keccak : KeccakShape) : List Ledger.Full.Event :=
   keccakHeadEvents ++ (List.range keccakDepth).flatMap keccak.layerEvents ++ keccakTailEvents
 
@@ -190,7 +189,7 @@ product row. Each pack, segment and position round is one round of the layer's w
 the last row.
 
 The premise `points` is needed: a product point set with one element draws nothing.
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:51` (`gkr_phases_with_ticks`) -/
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks` -/
 theorem keccakLayer_exactlyPricedBy (params : Params F128)
     (points : 1 < params.productPoints.card) (keccak : KeccakShape) (layer : ℕ) :
     ExactlyPricedBy (keccak.layerEvents layer)
@@ -223,7 +222,7 @@ The last round of each slot window carries loss 3, one more than its degree. Tha
 the segment selector of a boundary opening, coordinate 5 of the slot point. The split check
 fixes the opening's input target only when the selector is not 1. The extra unit of loss charges
 the selector landing on 1 (`Ledger.Full.Window.selectorLoss`).
-`crates/binary-jolt-keccak/src/schedule.rs:67` (`challenge_policy`) -/
+`crates/binary-jolt-keccak/src/schedule.rs::challenge_policy` -/
 theorem ledgerNodes_keccakTailEvents :
     ledgerNodes keccakTailEvents =
       (List.range 6).map (fun i => (⟨.round .keccakMiddle i,
@@ -235,7 +234,7 @@ theorem ledgerNodes_keccakTailEvents :
 
 /-- **The tail is exactly priced by its rows.** Each middle, low and input slot round is one
 round of a slot window, the selector rounds included. The slice point is the slice row.
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:65` (`gkr_phases_with_ticks`) -/
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks` -/
 theorem keccakTail_exactlyPricedBy (keccak : KeccakShape) :
     ExactlyPricedBy keccakTailEvents (Piop.Keccak.tailProtocolSpec (gkrShape keccak) F128) := by
   have slot := Piop.Keccak.Link.gkrShape_slotLog keccak
@@ -263,7 +262,7 @@ theorem keccakTail_exactlyPricedBy (keccak : KeccakShape) :
 
 /-- **The Keccak GKR is exactly priced by its rows.** The head, the first scalar, the 12 layers
 and the tail, each by its own rows. The first scalar is a prover message and takes no row.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs::verify` -/
 theorem keccakGkr_exactlyPricedBy (params : Params F128)
     (points : 1 < params.productPoints.card) (keccak : KeccakShape) :
     ExactlyPricedBy (keccakGkrRows keccak)
@@ -301,7 +300,7 @@ theorem keccakNative_exactlyPricedBy (params : Params F128)
 
 /-- **Rust's native Keccak GKR exchange is exactly priced by its rows.** Rust draws the product
 point outside the subfield of order $2^{64}$, a set of $2^{128} - 2^{64}$ elements.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37` (`product_point`) -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs::product_point` -/
 theorem keccakNative_exactlyPricedBy_ghash (keccak : KeccakShape) :
     ExactlyPricedBy keccak.nativeEvents
       (keccakNativeProtocolSpec Piop.Keccak.Concrete.ghashParams keccak) := by

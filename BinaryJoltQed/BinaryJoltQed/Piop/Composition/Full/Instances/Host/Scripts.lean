@@ -56,8 +56,8 @@ variable {I σ : Type} {B : OracleBundle}
 point vector, checks Rust's class checks `classesOk` (every placed class has port tiles, every
 native endpoint names a registered class), draws the gather coefficients and folds both vectors
 into the carried value with `merge`. Without Xbigint records the stage draws nothing.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:153-173` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationStep (bigint : Option BigintRecords) (classesOk : I → σ → Bool)
     (merge : σ → (P G : ℕ) → (Fin P → F128) → (Fin G → F128) → σ) : Step I B σ :=
   match bigint with
@@ -124,7 +124,7 @@ verifier checks the advice coverage and draws the certificate and column-read co
 one vector, and `merge` folds the outcome into the carried value. Without one, the verifier
 checks the advice coverage with no M contribution and draws nothing. `input` is the record
 input that the earlier stages hand over, at each read count.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:488-497` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def pointerCertificateStep (view : BridgeView B) (certificate : PointerCertificateView view)
     (reserved : Option BridgePlan) (cyclePoint : I → σ → Fin view.logT → F128)
     (input : I → σ → (n : ℕ) → RecordPreparationInput view.sourceCount n)
@@ -155,7 +155,7 @@ theorem pointerCertificateStep_wireIs (view : BridgeView B)
 /-- **The step of the read batch of `memory.read`**: the read batch with register pair reads at
 the port plan `plan`, over the committed bits `bitsOf`, port hooks `hooks` and pair reads
 `reads`, on the input claims that `input` reads from the carried value.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_read::verify::verify_stream`) -/
 def pairReadStep (config : ReadConfig) (plan : PortPlan) (bitsOf : B.Data → ReadBits config)
     (hooks : PortHooks config B plan) (reads : PairReads config B)

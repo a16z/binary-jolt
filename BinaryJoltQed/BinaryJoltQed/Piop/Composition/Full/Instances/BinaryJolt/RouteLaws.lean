@@ -14,7 +14,7 @@ The library scripts (`reduce.cycles`, `crossing.weights`, `product.reads`, `open
 `pointer.certificate` and the read batch of `memory.read`) are route-free once the readers that
 hand them their inputs read only the statement: they are the readers' fields of
 `HostScripts.RouteFree`. Rust's verifier stages read the statement and the transcript, never the
-prover's hidden choices (`crates/binary-jolt-verifier/src/verifier.rs:78-100`, `verify_body`).
+prover's hidden choices (`crates/binary-jolt-verifier/src/verifier.rs::verify_body`).
 
 The start value, the closing script and the stages that are typed only by their segments
 (`SegmentScripts`) are inputs, so the law is asked of them as it stands: the start value does
@@ -150,7 +150,7 @@ variable {s : Shape} {full : FullShape} {red : ReductionInputs} {w : StageWires 
   part at every route: these stages are inputs, so the law is asked of them as it stands.
 
 Unproved: every field of `HostScripts` is an input. Rust's verifier stages read the statement
-and the transcript only. `crates/binary-jolt-verifier/src/verifier.rs:78-100` (`verify_body`) -/
+and the transcript only. `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostScripts.RouteFree (h : HostScripts (R × J) σ s full red w) : Prop where
   /-- The start value does not read the route. -/
   start : ReadsStatement h.start

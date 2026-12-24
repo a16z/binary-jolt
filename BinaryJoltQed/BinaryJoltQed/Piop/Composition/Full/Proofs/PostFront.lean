@@ -15,9 +15,9 @@ payload that the front commits.
 * On a plan whose schedule is recovered, the ledger's `auxiliaryVariables` is the schedule's
   `payloadLog` when the schedule has a nonterminal level, and absent otherwise
   (`Spec.BitzPlan.auxiliaryVariables_of_schedule`). Rust computes the same value in
-  `aux_log_capacity` (`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:471`) and rounds
+  `aux_log_capacity` (`bitz/plan/geometry.rs::aux_log_capacity`) and rounds
   it up to nine variables in `AuxSource::variables`
-  (`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:149`).
+  (`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::variables`).
 * At every shape the post-front oracles have a payload exactly when the stage table's
   `Shape.frontAuxiliary` holds (`Shape.auxiliaryLog_isSome`).
 * So the pinned schedule has an auxiliary commitment exactly when `Shape.frontAuxiliary` holds
@@ -50,7 +50,7 @@ open Verifier.Transcript (F128)
 /-- **The ledger's auxiliary dimension is the schedule's payload dimension.** On a plan whose
 exponent schedule is recovered, the ledger's `auxiliaryVariables` is the schedule's `payloadLog`
 when the schedule has a nonterminal level, and absent with one level.
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:471` (`aux_log_capacity`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::aux_log_capacity` -/
 theorem _root_.BinaryJoltQed.Spec.BitzPlan.auxiliaryVariables_of_schedule
     {plan : Spec.BitzPlan} {schedule : ExponentSchedule plan.logBits}
     (h : plan.toExponentSchedule = some schedule) :
@@ -79,7 +79,7 @@ theorem Shape.auxiliaryLog_of_frontSchedule {s : Shape} {n : ℕ} {schedule : Ex
 /-- **The shape's post-front oracles have a payload exactly when the stage table says the front
 commits one.** This holds at every shape: under Xbigint for the joint plan read in the M form,
 and otherwise for the M plan.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:165` (`AuxDraw::new`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new` -/
 theorem Shape.auxiliaryLog_isSome (s : Shape) : s.auxiliaryLog.isSome = s.frontAuxiliary := by
   unfold Shape.auxiliaryLog Shape.frontPlan Shape.frontAuxiliary
   cases s.configuration.xbigint
@@ -113,7 +113,7 @@ index `b` and high point `u`, the slot's partial $\sum_z \mathrm{eq}(u, z) A(b +
 payload `A` of $2^n$ bits, $7 \le n$, is the multilinear extension of `A` at `slotPoint (b, u)`:
 the bits of `b` fix the low seven coordinates, and interpolation over the low half at a cube
 point keeps one partial.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 theorem slotTable_answer {n : ℕ} (le : 7 ≤ n) (payload : Fin (2 ^ n) → Bool)
     (query : Fin (2 ^ auxiliaryPartialBits) × (Fin (n - 7) → F128)) :
     multilinearAt query.2 (fun high => boolField (slotTable le payload query.1 high)) =
@@ -148,7 +148,7 @@ bits with $7 \le n$, the slot's data is the payload as a table of partials (`slo
 slot query `(b, u)` is answered by one opening query of the payload at `slotPoint (b, u)`. The
 law is `slotTable_answer`. This is the map that `Openings.openingWithAuxiliary` takes as its
 auxiliary access.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:221` (`AuxCommitted::into_pending`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxCommitted::into_pending` -/
 def payloadSlot (n : ℕ) (le : 7 ≤ n) :
     OracleMap (payloadBundle n) (Piop.Openings.auxiliarySlot (n - 7)).bundle where
   f := slotTable le

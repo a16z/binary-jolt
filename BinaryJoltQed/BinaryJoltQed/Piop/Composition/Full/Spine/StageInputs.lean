@@ -20,8 +20,8 @@ Binary products (Xgf128 and the carry-less product):
   `BytecodeDraws.cyclePoint`.
 * $r_5$: `stages/memory/value/verify.rs:36`; read at `verifier/memory/stream.rs:137`;
   `BytecodeDraws.writePoint`.
-* the record draw: `bitz/bridge/coverage/gf.rs:140`; read at `verifier/memory/stream.rs:253`;
-  `AddonBytecodeDraws.recordDraw`.
+* the record draw: `bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`; read at
+  `verifier/memory/stream.rs:253`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
 * $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:374`; read
@@ -31,11 +31,11 @@ Keccak partitions:
 * the address: sent at `stages/link/keccak/framework.rs:208`; read at `:211`
   (`early_members`); `BytecodeDraws.keccakLinks`.
 * the padding coefficients: `stages/link/keccak/framework.rs:194` (`draw_records`); read at
-  `stages/link/keccak_port/link.rs:391` (`finish_link`); `BytecodeDraws.keccakLinks`.
+  `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
 * $r_3$ and the aux reads: `verifier/lanes.rs:453`; read at `stages/link/keccak_port/link.rs:275`;
   `BytecodeDraws.cyclePoint`.
 * the output count: `stages/link/keccak_port/link.rs:225`; read at
-  `stages/link/keccak_port/link.rs:391`; a function of $\log T$.
+  `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; a function of $\log T$.
 
 Xbigint records:
 * $r_3$: `verifier/lanes.rs:453`; read at `verifier/lanes.rs:465`; `ReduceDraws.cyclePoint`.
@@ -83,10 +83,10 @@ $W_f(r_3)$ and the count. A Keccak family has two flavours.
 
 Why one record per partition: Rust draws every flag family in key order. Each Keccak partition
 then takes the draw and values of its own family.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:121` (`PortLinks::draw`),
-`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs:395` (`FlagLinkDraw`),
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs:14` (`FlagLinkValues`),
-`crates/binary-jolt-verifier/src/statement/keccak.rs:131` (`keccak_port_link`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::draw`,
+`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs::FlagLinkDraw`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs::FlagLinkValues`,
+`crates/binary-jolt-verifier/src/statement/keccak.rs::CheckedInputs::keccak_port_link` -/
 structure KeccakFlagLink : Type where
   /-- The port coefficients, one per family port in descriptor order. -/
   ports : List F128
@@ -106,8 +106,8 @@ structure KeccakFlagLink : Type where
   count : F128
 
 /-- **One class's two membership coefficients**: $\gamma_A$ on `Advice`, then $\gamma_I$ on `Imm`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:19` (`MEMBERSHIP_SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::MEMBERSHIP_SOURCES` -/
 structure BigintMembershipDraw : Type where
   /-- The coefficient $\gamma_A$ of the `Advice` weight. -/
   advice : F128
@@ -120,7 +120,7 @@ How to read the fields: the `BigintRegistration` phase draws one point $\tau$ pe
 the transcript draws one coefficient per native RAM endpoint. Then each class draws its two
 membership coefficients.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167` (`register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/
   points : List (List F128)
@@ -131,9 +131,8 @@ structure BigintRegistrationDraws : Type where
 
 /-- **One class's own draws in the `BigintRecord` phase**: $\beta$, the point $\tau$, then the
 mirror and padding coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:129`
-(`BigintRecordReduction::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare` -/
 structure BigintClassDraw : Type where
   /-- The coverage coefficient $\beta$. -/
   coverage : F128
@@ -147,7 +146,7 @@ pushed weights, then each class's own draws.
 
 How to read `pushed`: class $j$ of $n$ has its `Advice` coefficient at position $j$ and its
 `Imm` coefficient at position $j + n$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 structure BigintRecordDraws : Type where
   /-- The coefficients of the pushed weights. -/
   pushed : List F128
@@ -155,7 +154,7 @@ structure BigintRecordDraws : Type where
   classes : List BigintClassDraw
 
 /-- **The pushed coefficients have two entries per class**, as Rust's `pushed_count` requires.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:168` (`pushed_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::pushed_count` -/
 def BigintRecordDraws.WellFormed (d : BigintRecordDraws) : Prop :=
   d.pushed.length = 2 * d.classes.length
 
