@@ -200,95 +200,90 @@ theorem corrected_eval {S : Type} {phase : Option LinkPhase}
 
 open Integer.Bridge.AdapterProofs
 open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
-open private CycleSource.members_iff from
+open private CycleSource.members_iff Native.core_at_draw from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoreMatching
 
-/-- Attach the original keys to corrected routers. The part of the input
-that precedes the key draw includes the joined claim exactly when the
-registry has a provider. Neither choice alters the public terminal. -/
-private theorem corrected_batch
-    (members : plan.Statement → Fin 5 → CycleMember a o.bundle)
-    (cells : plan.Statement → (Fin a.logT → F128) → o.bundle.Data → plan.Cells)
-    (terminal : ∀ (s : plan.Statement) (x : Fin a.logT → F128) (d : o.bundle.Data) (i : Fin 5),
-      Protocol.eq (plan.input s).outerCyclePoint x * Configured.routerTerm
-        plan.program.configuration.zicclsm (plan.input s).slotPoint (cells s x d).cells i =
-        ((members s i).poly (FixedCycleCoordinates.initial a) d).eval x)
-    (sources : plan.host.registered.joins = true →
-      ∀ (l : LinkedStatement plan.Statement plan.host.phase) x d,
-        ∀ pair ∈ plan.host.joined l.statement, pair.1.SourcesAgree d pair.2.bitPoint x
-          (cells l.statement x d).cells.expanded) :
-    let k := keyBatch plan.host plan.source.links
-    let claims : Set (k.batch.Out × o.bundle.Data) := {q |
-      let out := k.joinOutput q.1
-      out.nativeOpening = cells out.linked.statement out.point q.2 ∧
-      out.portOpening = plan.host.ports.openingAt out.linked out.point q.2 ∧
-      (plan.host.registered.joins = true → ∀ j : Fin plan.host.registered.outputCount,
-        out.values j = (plan.registered.honestOutputs q.2 (plan.host.bitPoint out)
-          (plan.host.cyclePoint out)).getD j 0) ∧
-      k.crossing q.1 = plan.source.links.openingAt out.linked out.point q.2}
-    ∃ (other : LinkedStatement plan.Statement plan.host.phase →
-        Fin k.batch.count → CycleMember a o.bundle)
-      (fixed : plan.Statement → o.bundle.Data → Prop),
-      let batch := {k.batch with member := other, outputClaims := claims}
+section Attached
+
+/-! The facts below are stated for a variable host `H`. The kernel then compares the host with
+replaced routers and `H` only through the fields of `H`, never by unfolding concrete routers. -/
+
+variable (H : JoinHost a o)
+    (members : LinkedStatement H.Statement H.phase → Fin H.native.batch.count →
+      CycleMember a o.bundle)
+    (cells : LinkedStatement H.Statement H.phase → (Fin a.logT → F128) → o.bundle.Data →
+      H.native.batch.Opening)
+    (outs : Set (H.native.batch.Out × o.bundle.Data))
+
+/-- The host `H` with other router members, openings and output claims. -/
+private def replaced : JoinHost a o :=
+  { H with native := { H.native with batch :=
+      { H.native.batch with member := members, openingAt := cells, outputClaims := outs } } }
+
+/-- The source `src` read for `replaced`. Its fields do not read the replaced ones. -/
+private def replacedSource (src : CycleSource H p) :
+    CycleSource (replaced H members cells outs) p :=
+  ⟨src.contract, src.native, src.configuration, src.families, src.layout⟩
+
+/-- The true openings of the key batch of `H` at the native cells `cells`. -/
+private def keyClaims (links : CycleKeys H) :
+    Set ((keyBatch H links).batch.Out × o.bundle.Data) := {q |
+  let out := (keyBatch H links).joinOutput q.1
+  out.nativeOpening = cells out.linked out.point q.2 ∧
+  out.portOpening = H.ports.openingAt out.linked out.point q.2 ∧
+  (H.registered.joins = true → ∀ j : Fin H.registered.outputCount,
+    out.values j = (H.registered.honestOutputs q.2 (H.bitPoint out)
+      (H.cyclePoint out)).getD j 0) ∧
+  (keyBatch H links).crossing q.1 = links.openingAt out.linked out.point q.2}
+
+/-- Attach the keys of `src` to the replaced routers. The part of the input that precedes the key
+draw includes the joined claim exactly when the registry has a provider. -/
+private theorem attached_batch (src : CycleSource H p)
+    (prior : H.Statement → o.bundle.Data → Prop)
+    (outs_of : ∀ l x v d, v = cells l x d → (H.native.batch.output l x v, d) ∈ outs)
+    (ports_of : ∀ l x v d, v = H.ports.openingAt l x d →
+      (H.ports.output l x v, d) ∈ H.ports.outputClaims)
+    (native : (replaced H members cells outs).native.batch.toMemberBatch.TerminalAgrees)
+    (port : ∀ l d, (l, d) ∈ (replaced H members cells outs).portPair.inputLanguage ↔
+      prior l.statement d)
+    (sources : H.registered.joins = true → (replaced H members cells outs).SourcesAgree) :
+    let k := keyBatch H src.links
+    ∃ (other : LinkedStatement H.Statement H.phase → Fin k.batch.count →
+        CycleMember a o.bundle)
+      (fixed : H.Statement → o.bundle.Data → Prop),
+      let batch := {k.batch with member := other, outputClaims := keyClaims H cells src.links}
       batch.toMemberBatch.TerminalAgrees ∧
-      ∀ (l : LinkedStatement plan.Statement plan.host.phase) (d : o.bundle.Data),
-        plan.source.pending (plan.input l.statement).slotPoint l.links d →
+      ∀ (l : LinkedStatement H.Statement H.phase) (d : o.bundle.Data),
+        src.pending (H.native.view l.statement).slotPoint l.links d →
         ((l, d) ∈ batch.inputLanguage ↔ fixed l.statement d ∧
-          plan.source.KeyMatching l.statement d l.links.draws) := by
-  let routers := {plan.routers with
-    member := fun l => members l.statement
-    openingAt := fun l => cells l.statement
-    outputClaims := {q | q.1.2.2 = cells q.1.1.statement q.1.2.1 q.2}}
-  let alt : JoinHost a o := {plan.host with
-    native := {plan.configurationAt with batch := routers}
-    sharedInput := fun _ => rfl
-    nativeWire := rfl}
-  let src : CycleSource alt p :=
-    ⟨plan.source.contract, plan.program, plan.configuration, plan.families, plan.layout⟩
-  have native : alt.native.batch.toMemberBatch.TerminalAgrees := by
-    intro l x opening d valid
-    change opening = cells l.statement x d at valid
-    subst opening
-    exact terminal l.statement x d
-  have pair := src.portPair_terminal native
-  let prior := fun (s : plan.Statement) (d : o.bundle.Data) =>
-    ∀ i : Fin 5, (((plan.input s).folds i, FixedCycleCoordinates.initial a), d) ∈
-      (members s i).toSummand.language ![0, 1] a.logT
-  have port (l : LinkedStatement plan.Statement plan.host.phase) (d : o.bundle.Data) :
-      (l, d) ∈ alt.portPair.inputLanguage ↔ prior l.statement d := by
+          src.KeyMatching l.statement d l.links.draws) := by
+  let alt := replaced H members cells outs
+  let next := replacedSource H members cells outs src
+  have pair := next.portPair_terminal native
+  have extend (b : NativeBatch a o H.Statement H.phase)
+      (l : LinkedStatement H.Statement H.phase) (d : o.bundle.Data)
+      (pending : src.pending (H.native.view l.statement).slotPoint l.links d) :
+      (l, d) ∈ (attachKeyLinks b src.links).inputLanguage ↔
+        (l, d) ∈ b.inputLanguage ∧ src.KeyMatching l.statement d l.links.draws := by
     let P (z : F128) (m : CycleMember a o.bundle) :=
       ((z, FixedCycleCoordinates.initial a), d) ∈ m.toSummand.language ![0, 1] a.logT
-    refine (forall_append P (routers.claim l) (alt.portLinks.claim l)
-      (routers.member l) (alt.portLinks.member l)).trans ?_
-    exact ⟨fun h => h.1, fun h => ⟨h, fun i => Fin.elim0 i⟩⟩
-  have extend (b : NativeBatch a o plan.Statement plan.host.phase)
-      (l : LinkedStatement plan.Statement plan.host.phase) (d : o.bundle.Data)
-      (pending : plan.source.pending (plan.input l.statement).slotPoint l.links d) :
-      (l, d) ∈ (attachKeyLinks b plan.source.links).inputLanguage ↔
-        (l, d) ∈ b.inputLanguage ∧ plan.source.KeyMatching l.statement d l.links.draws := by
-    let P (z : F128) (m : CycleMember a o.bundle) :=
-      ((z, FixedCycleCoordinates.initial a), d) ∈ m.toSummand.language ![0, 1] a.logT
-    exact (forall_append P (b.claim l) (plan.source.links.claim l)
-      (b.member l) (plan.source.links.member l)).trans
-        (and_congr Iff.rfl (CycleSource.members_iff plan.source l d pending))
-  by_cases joins : plan.host.registered.joins = true
-  · have agree : alt.SourcesAgree := by
-      intro l x opening d valid
-      change opening = cells l.statement x d at valid
-      subst opening
-      exact sources joins l x d
-    have full := attachKeys_terminal alt.gatherBatch plan.source.links
-      (alt.gatherBatch_terminalAgrees src.contract pair agree)
+    exact (forall_append P (b.claim l) (src.links.claim l) (b.member l)
+      (src.links.member l)).trans (and_congr Iff.rfl (CycleSource.members_iff src l d pending))
+  by_cases joins : H.registered.joins = true
+  · have full := attachKeys_terminal alt.gatherBatch src.links
+      (alt.gatherBatch_terminalAgrees next.contract pair (sources joins))
+    dsimp -zeta only [keyClaims]
     rw [keyBatch, ite_eq_left joins]
-    intro k claims
-    refine ⟨(attachKeyLinks alt.gatherBatch plan.source.links).member,
-      fun s d => prior s d ∧ Join.claimValue (plan.host.joined s) =
-        Hosted.cubeSum (Join.joinSummand a.logT (plan.host.joined s) d), ?_⟩
+    intro k
+    refine ⟨(attachKeyLinks alt.gatherBatch src.links).member,
+      fun s d => prior s d ∧ Join.claimValue (H.joined s) =
+        Hosted.cubeSum (Join.joinSummand a.logT (H.joined s) d), ?_⟩
     intro batch
     constructor
     · intro l x opening d valid
       obtain ⟨n, portEq, joint, links⟩ := valid
-      exact full l x opening d ⟨⟨⟨n, portEq, n, portEq⟩, joint joins⟩, links⟩
+      exact full l x opening d
+        ⟨⟨⟨n, portEq, outs_of _ _ _ _ n, ports_of _ _ _ _ portEq⟩, joint joins⟩, links⟩
     · intro l d pending
       exact (extend alt.gatherBatch l d pending).trans (and_congr
         ((alt.gatherBatch_inputLanguage_iff l d).trans (and_congr (port l d) Iff.rfl)) Iff.rfl)
@@ -296,18 +291,77 @@ private theorem corrected_batch
       intro l x opening d valid
       obtain ⟨_, _, n, ports⟩ := valid
       exact pair l x opening d ⟨n, ports⟩
-    have full := attachKeys_terminal alt.portBatch plan.source.links base
+    have full := attachKeys_terminal alt.portBatch src.links base
+    dsimp -zeta only [keyClaims]
     rw [keyBatch, ite_eq_right joins]
-    intro k claims
-    refine ⟨(attachKeyLinks alt.portBatch plan.source.links).member, prior, ?_⟩
+    intro k
+    refine ⟨(attachKeyLinks alt.portBatch src.links).member, prior, ?_⟩
     intro batch
     constructor
     · intro l x opening d valid
       obtain ⟨n, portEq, _, links⟩ := valid
-      exact full l x opening d ⟨⟨n, portEq, n, portEq⟩, links⟩
+      exact full l x opening d
+        ⟨⟨n, portEq, outs_of _ _ _ _ n, ports_of _ _ _ _ portEq⟩, links⟩
     · intro l d pending
       exact (extend alt.portBatch l d pending).trans (and_congr
         ((alt.portBatch_inputLanguage_iff l d).trans (port l d)) Iff.rfl)
+
+end Attached
+
+section Instance
+
+variable (members : plan.Statement → Fin 5 → CycleMember a o.bundle)
+    (cells : plan.Statement → (Fin a.logT → F128) → o.bundle.Data → plan.Cells)
+
+/-- The router outputs that report the cells `cells`. -/
+private def correctedOuts : Set (plan.host.native.batch.Out × o.bundle.Data) :=
+  {q | q.1.2.2 = cells q.1.1.statement q.1.2.1 q.2}
+
+/-- The host of `plan` with the routers `members`, which open the cells `cells`. -/
+private abbrev correctedHost : JoinHost a o :=
+  replaced plan.host (fun l => members l.statement) (fun l => cells l.statement)
+    (correctedOuts plan cells)
+
+/-- The corrected routers agree with their terminal at the cells `cells`. -/
+private theorem corrected_native
+    (terminal : ∀ (s : plan.Statement) (x : Fin a.logT → F128) (d : o.bundle.Data) (i : Fin 5),
+      Protocol.eq (plan.input s).outerCyclePoint x * Configured.routerTerm
+        plan.program.configuration.zicclsm (plan.input s).slotPoint (cells s x d).cells i =
+        ((members s i).poly (FixedCycleCoordinates.initial a) d).eval x) :
+    (correctedHost plan members cells).native.batch.toMemberBatch.TerminalAgrees := by
+  intro l x opening d valid
+  change opening = cells l.statement x d at valid
+  subst opening
+  exact terminal l.statement x d
+
+/-- The corrected host has no port links. Its routers and port links hold their claims exactly
+when every corrected router does. -/
+private theorem corrected_port (l : LinkedStatement plan.Statement plan.host.phase)
+    (d : o.bundle.Data) :
+    (l, d) ∈ (correctedHost plan members cells).portPair.inputLanguage ↔
+      ∀ i : Fin 5, (((plan.input l.statement).folds i, FixedCycleCoordinates.initial a), d) ∈
+        (members l.statement i).toSummand.language ![0, 1] a.logT := by
+  let alt := correctedHost plan members cells
+  let P (z : F128) (m : CycleMember a o.bundle) :=
+    ((z, FixedCycleCoordinates.initial a), d) ∈ m.toSummand.language ![0, 1] a.logT
+  refine (forall_append P (alt.native.batch.claim l) (alt.portLinks.claim l)
+    (alt.native.batch.member l) (alt.portLinks.member l)).trans ?_
+  exact ⟨fun h => h.1, fun h => ⟨h, fun i => Fin.elim0 i⟩⟩
+
+/-- The providers read true sources at the cells `cells`. -/
+private theorem corrected_agree
+    (sources : plan.host.registered.joins = true →
+      ∀ (l : LinkedStatement plan.Statement plan.host.phase) x d,
+        ∀ pair ∈ plan.host.joined l.statement, pair.1.SourcesAgree d pair.2.bitPoint x
+          (cells l.statement x d).cells.expanded)
+    (joins : plan.host.registered.joins = true) :
+    (correctedHost plan members cells).SourcesAgree := by
+  intro l x opening d valid
+  change opening = cells l.statement x d at valid
+  subst opening
+  exact sources joins l x d
+
+end Instance
 
 open scoped ENNReal
 open PFunctor FreeM Ledger Ledger.Epoch1
@@ -317,7 +371,6 @@ open Router.Slots (Checked)
 open Memory.Bytecode.HostComposition (errors)
 open private Native.sound_of_matching from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PhaseSoundness
-open private Native.core_at_draw from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoreMatching
 open private CycleSource.input_of_targets from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Input
 open private CrossingRegistration.checked_contract from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
@@ -352,53 +405,109 @@ private theorem corrected_transfer {S : Type} {phase : Option LinkPhase}
 
 /-- The corrected router and join identities are fixed before the link draw.
 Only the key matching test contributes a link error. -/
-private theorem corrected_run
-    (other : LinkedStatement plan.Statement plan.host.phase →
-      Fin plan.source.checkedBatch.batch.count → CycleMember a o.bundle)
-    (claims : Set (plan.source.checkedBatch.batch.Out × o.bundle.Data))
-    (fixed : plan.Statement → o.bundle.Data → Prop)
-    (stmt : plan.Statement) (d : o.bundle.Data) :
-    let old : NativeConfiguration a o plan.Statement plan.host.phase :=
-      plan.source.checkedBatch.toNativeConfiguration
-    let revised : NativeBatch a o plan.Statement plan.host.phase :=
+private theorem run_with (H : JoinHost a o) (src : CycleSource H p)
+    (other : LinkedStatement H.Statement H.phase → Fin src.checkedBatch.batch.count →
+      CycleMember a o.bundle)
+    (claims : Set (src.checkedBatch.batch.Out × o.bundle.Data))
+    (fixed : H.Statement → o.bundle.Data → Prop) (loss : ℝ≥0∞)
+    (holds : ∀ s d, H.native.familyHolds s d)
+    (bound : ∀ s d, (∃ w, ¬ src.KeyMatching s d w) →
+      Pr{let x ← $ᵗ (Fin (linkDrawCount H.phase) → F128)}[src.KeyMatching s d x] ≤ loss)
+    (stmt : H.Statement) (d : o.bundle.Data) :
+    let old : NativeConfiguration a o H.Statement H.phase := src.checkedBatch.toNativeConfiguration
+    let revised : NativeBatch a o H.Statement H.phase :=
       ⟨⟨⟨old.batch.count, other, old.batch.claim, old.batch.Opening, old.batch.openingAt,
           old.batch.Out, old.batch.output, claims⟩, old.batch.terminal⟩,
         old.batch.routers_le, old.batch.outputSlotPoint, old.batch.outputCyclePoint,
         old.batch.outputLinks⟩
-    let alt : NativeConfiguration a o plan.Statement plan.host.phase :=
+    let alt : NativeConfiguration a o H.Statement H.phase :=
       ⟨old.view, revised, old.linkClaimsAt, old.pendingLinks, old.familyHolds⟩
-    let loss := nodeError (phaseLoss plan.cycleProjection.linkGroups)
     alt.batch.toMemberBatch.TerminalAgrees →
-    (∀ (l : LinkedStatement plan.Statement plan.host.phase) (data : o.bundle.Data),
-      plan.source.pending (plan.input l.statement).slotPoint l.links data →
+    (∀ (l : LinkedStatement H.Statement H.phase) (data : o.bundle.Data),
+      src.pending (H.native.view l.statement).slotPoint l.links data →
       ((l, data) ∈ alt.batch.inputLanguage ↔ fixed l.statement data ∧
-        plan.source.KeyMatching l.statement data l.links.draws)) →
-    Checked (plan.host.runWith plan.source.checkedBatch stmt) d
-      (∀ draws, plan.source.KeyMatching stmt d draws)
+        src.KeyMatching l.statement data l.links.draws)) →
+    Checked (H.runWith src.checkedBatch stmt) d (∀ draws, src.KeyMatching stmt d draws)
       (fun r data => (r, data) ∈ configuredOutputLanguage alt none)
-      (plan.host.runRoundError loss plan.source.checkedBatch) := by
-  intro old revised alt loss terminal matchesAt
-  have project (l : LinkedStatement plan.Statement plan.host.phase) (data : o.bundle.Data)
+      (H.runRoundError loss src.checkedBatch) := by
+  intro old revised alt terminal matchesAt
+  have project (l : LinkedStatement H.Statement H.phase) (data : o.bundle.Data)
       (core : (l, data) ∈ configuredCoreInputLanguage alt none) :
-      fixed l.statement data ∧ plan.source.KeyMatching l.statement data l.links.draws :=
+      fixed l.statement data ∧ src.KeyMatching l.statement data l.links.draws :=
     (matchesAt l data core.2).mp core.1
-  have link : LinkPhaseSound loss plan.host.phase alt none := by
-    refine Native.sound_of_matching (S := plan.Statement) alt fixed plan.source.KeyMatching
-      loss project ?_ (plan.key_matching_bound plan.cycle_dimensions)
+  have link : LinkPhaseSound loss H.phase alt none := by
+    refine Native.sound_of_matching (S := H.Statement) alt fixed src.KeyMatching
+      loss project ?_ bound
     intro s data prior allDraws
-    refine CycleSource.input_of_targets plan.source s data alt plan.source.targetCount rfl
-      ⟨fun f _ => plan.valid data f, plan.source.keySums_of_matching s data allDraws⟩ ?_
+    refine CycleSource.input_of_targets src s data alt src.targetCount rfl
+      ⟨holds s data, src.keySums_of_matching s data allDraws⟩ ?_
     intro l same targets
     subst s
     exact ⟨(matchesAt l data targets).mpr ⟨prior, allDraws l.links.draws⟩, targets⟩
-  have sound := Integer.Bridge.JoinHost.runWith_sound plan.host plan.source.checkedBatch loss
+  have sound := Integer.Bridge.JoinHost.runWith_sound H src.checkedBatch loss
     (corrected_transfer old other claims loss terminal
-      (CrossingRegistration.checked_contract plan.source) link)
+      (CrossingRegistration.checked_contract src) link)
   refine Checked.of_sound sound ?_ (fun _ h => h)
   intro input draws
   obtain ⟨l, same, drawn, core⟩ := Native.core_at_draw alt stmt d input draws
   rw [← same, ← drawn]
   exact (project l d core).2
+
+/-- Before the crossing draw each key weight must be individually correct. After it the same
+opening at the cells `cells` travels with the combined equations. -/
+private theorem cycle_with (H : JoinHost a o) (src : CycleSource H p)
+    (cells : LinkedStatement H.Statement H.phase → (Fin a.logT → F128) → o.bundle.Data →
+      H.native.batch.Opening)
+    (other : LinkedStatement H.Statement H.phase → Fin (keyBatch H src.links).batch.count →
+      CycleMember a o.bundle)
+    (fixed : H.Statement → o.bundle.Data → Prop) (loss : ℝ≥0∞)
+    (holds : ∀ s d, H.native.familyHolds s d)
+    (bound : ∀ s d, (∃ w, ¬ src.KeyMatching s d w) →
+      Pr{let x ← $ᵗ (Fin (linkDrawCount H.phase) → F128)}[src.KeyMatching s d x] ≤ loss)
+    (crossingOnly : ((H.registered.integer.toList ++ H.registered.products ++
+      H.registered.bigint.toList).map Join.Provider.outputCount).sum = 0)
+    (stmt : H.Statement) (d : o.bundle.Data) :
+    let k := keyBatch H src.links
+    let keyed := {k.batch with member := other, outputClaims := keyClaims H cells src.links}
+    keyed.toMemberBatch.TerminalAgrees →
+    (∀ (l : LinkedStatement H.Statement H.phase) (data : o.bundle.Data),
+      src.pending (H.native.view l.statement).slotPoint l.links data →
+      ((l, data) ∈ keyed.inputLanguage ↔
+        fixed l.statement data ∧ src.KeyMatching l.statement data l.links.draws)) →
+    let keep := fun (r : k.batch.Out) (data : o.bundle.Data) =>
+      let out := k.joinOutput r
+      out.nativeOpening = cells out.linked out.point data ∧
+      out.portOpening = H.ports.openingAt out.linked out.point data ∧
+      (k.crossing r).cells = (src.links.openingAt out.linked out.point data).cells ∧
+      src.pending (H.native.view out.linked.statement).slotPoint out.linked.links data ∧
+      Route src data ∧ LiveRanks src data
+    Checked (src.run stmt) d (∀ draws, src.KeyMatching stmt d draws)
+      (fun y data => keep y.result data ∧ Combined src y.result data y.after.betas)
+      (cycleWeightError src loss) := by
+  intro k _ terms matchesAt keep
+  have batch := run_with H src other (keyClaims H cells src.links) fixed loss holds bound stmt d
+    terms matchesAt
+  refine CrossingWeight.run_combined src stmt d keep batch ?_
+  intro tr _ result r
+  let out := k.joinOutput r
+  rintro ⟨⟨native, ports, shared, pending, route, ranks⟩, separate⟩
+  obtain ⟨_, l, x, opening, _, built, _⟩ := src.runWith_shape stmt d tr
+  have actual : r = k.batch.output l x opening := built
+  clear_value result
+  obtain ⟨weights, suffix⟩ :=
+    (CrossingWeight.live_separate_iff src r result.2 route ranks).mp separate
+  have joined := (CrossingWeight.joined_values_iff out result.2).mpr
+    ⟨fun _ => by simp only [crossingOnly, List.take_zero], suffix⟩
+  refine ⟨⟨native, ports, joined, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
+  have points : k.batch.outputSlotPoint r = (H.native.view out.linked.statement).slotPoint ∧
+      k.batch.outputLinks r = out.linked.links := by
+    unfold out
+    rw [actual]
+    obtain ⟨_, _, slot, _, links, _⟩ := key_fields (host := H) src.links l x result.2 opening
+    let y := k.joinOutput (k.batch.output l x opening)
+    have own := src.contract y.linked y.point y.nativeOpening
+    exact ⟨slot.trans own.1, links.trans own.2.2⟩
+  exact (congrArg₂ (fun s l => src.pending s l result.2) points.1 points.2).mpr pending
 
 /-- Before the crossing draw each key weight must be individually correct.
 After it the same corrected opening travels with the combined equations. -/
@@ -426,39 +535,14 @@ private theorem corrected_cycle
     Checked (plan.source.run stmt) d (∀ draws, plan.source.KeyMatching stmt d draws)
       (fun y data => keep y.result data ∧ Combined plan.source y.result data y.after.betas)
       (cycleWeightError plan.source loss) := by
-  intro k keep loss
-  let claims : Set (k.batch.Out × o.bundle.Data) := {q |
-    let out := k.joinOutput q.1
-    out.nativeOpening = cells out.linked.statement out.point q.2 ∧
-    out.portOpening = plan.host.ports.openingAt out.linked out.point q.2 ∧
-    (plan.host.registered.joins = true → ∀ j : Fin plan.host.registered.outputCount,
-      out.values j = (plan.registered.honestOutputs q.2 (plan.host.bitPoint out)
-        (plan.host.cyclePoint out)).getD j 0) ∧
-    k.crossing q.1 = plan.source.links.openingAt out.linked out.point q.2}
-  obtain ⟨other, fixed, terms, matchesAt⟩ := corrected_batch plan members cells terminal sources
-  have batch := corrected_run plan other claims fixed stmt d terms matchesAt
-  refine CrossingWeight.run_combined plan.source stmt d keep batch ?_
-  intro tr _ result r
-  let out := k.joinOutput r
-  rintro ⟨⟨native, ports, shared, pending, route, ranks⟩, separate⟩
-  obtain ⟨weights, suffix⟩ :=
-    (CrossingWeight.live_separate_iff plan.source r result.2 route ranks).mp separate
-  have joined := (CrossingWeight.joined_values_iff out result.2).mpr
-    ⟨fun _ => by
-      change (List.ofFn out.values).take 0 =
-        (plan.registered.honestOutputs result.2 (plan.host.bitPoint out)
-          (plan.host.cyclePoint out)).take 0
-      simp only [List.take_zero], suffix⟩
-  refine ⟨⟨native, ports, joined, (opening_iff _ _).mpr ⟨shared, weights⟩⟩, ?_⟩
-  obtain ⟨_, l, x, opening, _, built, _⟩ := plan.source.runWith_shape stmt d tr
-  have actual : r = k.batch.output l x opening := built
-  have points : k.batch.outputSlotPoint r = (plan.input out.linked.statement).slotPoint ∧
-      k.batch.outputLinks r = out.linked.links := by
-    unfold out
-    rw [actual]
-    obtain ⟨_, _, slot, _, links, _⟩ := key_fields (host := plan.host) plan.source.links
-      l x result.2 opening
-    exact ⟨slot, links⟩
-  exact (congrArg₂ (fun s l => plan.source.pending s l result.2) points.1 points.2).mpr pending
+  obtain ⟨other, fixed, terms, matchesAt⟩ := attached_batch plan.host
+    (fun l => members l.statement) (fun l => cells l.statement) (correctedOuts plan cells)
+    plan.source (fun s d => ∀ i : Fin 5, (((plan.input s).folds i,
+      FixedCycleCoordinates.initial a), d) ∈ (members s i).toSummand.language ![0, 1] a.logT)
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (corrected_native plan members cells terminal)
+    (corrected_port plan members cells) (corrected_agree plan members cells sources)
+  exact cycle_with plan.host plan.source (fun l => cells l.statement) other fixed _
+    (fun _ data f _ => plan.valid data f) (plan.key_matching_bound plan.cycle_dimensions) rfl
+    stmt d terms matchesAt
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingObligations
