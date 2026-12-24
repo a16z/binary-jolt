@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StageRows
@@ -52,6 +53,8 @@ The join's step uses that the configured join hands the committed data on unchan
 
 * `Schedule.JoinSlots`: where the value passed on keeps the parts' outputs.
 * `Schedule.JoinSlots.preStep`, `joinStep`, `afterStep`: the three parts as schedule steps.
+* `Schedule.JoinSlots.slotStep`: the step at `router.slots`, the slot batch or its rounds after a
+  closing gather.
 * `Schedule.HostBatches.withJoinSteps`: the host with the three parts at their stages.
 * `Schedule.Extensions.withJoinSteps`: the extensions with the image and the advice reduction
   left to the step after the join.
@@ -59,10 +62,11 @@ The join's step uses that the configured join hands the committed data on unchan
 ## Main results
 
 * `Schedule.joinKeepsData`: the configured join keeps the committed data.
-* `checked_of_errors_le`: a certificate stays a certificate at larger errors, so the join's
-  rows may charge more than the join's own errors.
 * `Schedule.JoinSlots.preStep_checkedAt`, `joinStep_checkedAt`, `afterStep_checkedAt`: each
-  part is certified at its own rows.
+  part is certified at its own rows; the join's rows may charge more than the join's own errors
+  (`checked_of_errors_le`).
+* `Schedule.JoinSlots.slotStep_checkedAt`: the step at `router.slots` is certified at its rows
+  with or without a closing gather (`Schedule.JoinSlots.SlotsSound`).
 * `Schedule.HostBatches.stageStep_withJoinSteps_streamRest`: the image, the advice reduction
   and `memory.value` run the empty step.
 * `Schedule.HostBatches.withJoinSteps_checkedAt`: the host's three stages, certified at the
@@ -144,17 +148,27 @@ reduction and `memory.value`.
 def afterStep : Step I B σ :=
   Step.ofScript d.afterSpec (fun _ v => d.link.after (r.preOf v) (r.outOf v)) d.merge
 
+/-- **The step at `router.slots`.** Without a closing gather it is the slot batch, which draws
+its own lane pair and mix (`preStep`). With one, the closing registration has drawn them, and
+the step is the 17 rounds on the carried values (`SlotHandoff.roundsStep`). Either way it stores
+its output with `setPre`.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+def slotStep : Option (SlotHandoff d) → Step I B σ
+  | none => r.preStep
+  | some h => h.roundsStep r.setPre
+
 end JoinSlots
 
 /-- **The host with the three router steps at their stages.** The step before the join runs at
-`router.slots`, the join at `router.cycles` and the step after it at `memory.read`. The step
+`router.slots` (`JoinSlots.slotStep`: the slot batch, or its rounds after a closing gather that
+`handoff` describes), the join at `router.cycles` and the step after it at `memory.read`. The step
 after the join runs `memory.value` itself, so that stage is the empty step. Every other step, the
 start value, the bytecode stage and the closing script are those of `hb`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B σ)
-    (r : JoinSlots d) : HostBatches I B σ :=
+    (r : JoinSlots d) (handoff : Option (SlotHandoff d)) : HostBatches I B σ :=
   { hb with step := fun st =>
-      if st = .routerSlots then r.preStep else
+      if st = .routerSlots then r.slotStep handoff else
       if st = .routerCycles then r.joinStep else
       if st = .memoryRead then r.afterStep else
       if st = .memoryValue then Step.pass else hb.step st }
@@ -168,23 +182,23 @@ def Extensions.withJoinSteps (ext : Extensions I B σ) : Extensions I B σ := fu
   if st = .memoryImage ∨ st = .adviceReduction then Step.pass else ext st
 
 variable (hb : HostBatches I B σ) (d : CycleJoinStage I B σ) (r : JoinSlots d)
-  (ext : Extensions I B σ)
+  (handoff : Option (SlotHandoff d)) (ext : Extensions I B σ)
 
 /-- **The schedule runs the step before the join at `router.slots`.** -/
 theorem HostBatches.stageStep_withJoinSteps_routerSlots :
-    stageStep (hb.withJoinSteps d r) ext .routerSlots = r.preStep := by
+    stageStep (hb.withJoinSteps d r handoff) ext .routerSlots = r.slotStep handoff := by
   simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
     Bool.false_eq_true, ite_false, ite_true]
 
 /-- **The schedule runs the join at `router.cycles`.** -/
 theorem HostBatches.stageStep_withJoinSteps_routerCycles :
-    stageStep (hb.withJoinSteps d r) ext .routerCycles = r.joinStep := by
+    stageStep (hb.withJoinSteps d r handoff) ext .routerCycles = r.joinStep := by
   simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
     Bool.false_eq_true, ite_false, ite_true, reduceCtorEq]
 
 /-- **The schedule runs the step after the join at `memory.read`.** -/
 theorem HostBatches.stageStep_withJoinSteps_memoryRead :
-    stageStep (hb.withJoinSteps d r) ext.withJoinSteps .memoryRead = r.afterStep := by
+    stageStep (hb.withJoinSteps d r handoff) ext.withJoinSteps .memoryRead = r.afterStep := by
   simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
     Bool.false_eq_true, ite_false, ite_true, reduceCtorEq]
 
@@ -192,7 +206,7 @@ theorem HostBatches.stageStep_withJoinSteps_memoryRead :
 after the join runs them. -/
 theorem HostBatches.stageStep_withJoinSteps_streamRest {st : Stage}
     (mem : st ∈ [Stage.memoryImage, .adviceReduction, .memoryValue]) :
-    stageStep (hb.withJoinSteps d r) ext.withJoinSteps st = Step.pass := by
+    stageStep (hb.withJoinSteps d r handoff) ext.withJoinSteps st = Step.pass := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl <;>
     simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
@@ -202,7 +216,7 @@ theorem HostBatches.stageStep_withJoinSteps_streamRest {st : Stage}
 /-- **Every other host stage is the original host's.** -/
 theorem HostBatches.withJoinSteps_step_of_ne {st : Stage} (slots : st ≠ .routerSlots)
     (cycles : st ≠ .routerCycles) (read : st ≠ .memoryRead) (value : st ≠ .memoryValue) :
-    (hb.withJoinSteps d r).step st = hb.step st := by
+    (hb.withJoinSteps d r handoff).step st = hb.step st := by
   simp only [HostBatches.withJoinSteps, slots, cycles, read, value, ite_false]
 
 /-- **Every other extension is the original one.** -/
@@ -258,37 +272,6 @@ theorem Schedule.JoinSlots.preStep_checkedAt
         sent reported reported_after (sent u) data).2 h.2⟩
 
 end Parts
-
-section Errors
-
-open Interaction PFunctor FreeM Interaction.TwoParty.Lens OracleComp
-
-/-- **A round-by-round soundness tree stays a tree at larger errors.** Each challenge node's
-bound holds at any error at least as large. -/
-theorem rbrSoundnessTree_of_le.{u} {P : PFunctor.{u, 0}} {roles : PFunctor.Lens P rolePoly0}
-    {p : FreeM P Unit} {state : Prop} {accepts : Generic.Transcript roles p → Prop}
-    {draw : QueryImpl (challengeSpec roles p) ProbComp} {ε : ChallengeNode roles p → ℝ≥0∞}
-    (tree : RBRSoundnessTree roles p state accepts draw ε) :
-    ∀ {ε' : ChallengeNode roles p → ℝ≥0∞}, (∀ c, ε c ≤ ε' c) →
-      Nonempty (RBRSoundnessTree roles p state accepts draw ε') := by
-  induction tree with
-  | done h => exact fun _ => ⟨.done h⟩
-  | proverMove hs next hmove _ ih =>
-    exact fun le => ⟨.proverMove hs next hmove fun x => Classical.choice (ih x fun _ => le _)⟩
-  | challenge hr next hbound _ ih =>
-    exact fun le => ⟨.challenge hr next (fun h => (hbound h).trans (le _))
-      fun x => Classical.choice (ih x fun _ => le _)⟩
-
-/-- **A certificate stays a certificate at larger errors.** -/
-theorem checked_of_errors_le {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges p] {s : Choreo .oracle (.base O) M Unit Unit A p}
-    {d : O.Data} {state : Prop} {post : A → M.Data → Prop} {err err' : Router.Slots.Errors p}
-    (cert : Checked s d state post err) (le : ∀ c, err c ≤ err' c) :
-    Checked s d state post err' := by
-  obtain ⟨tree⟩ := cert
-  exact rbrSoundnessTree_of_le tree le
-
-end Errors
 
 section Join
 
@@ -364,6 +347,87 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (config : BinaryJoltQed.Piop.Memory.Read.ReadConfig) (sameT : config.logT = s.logT)
   {I σ : Type}
 
+/-- **The premise of the step at `router.slots`, for both kinds of shape**, and the condition
+`start` from which that step is certified.
+
+* `open`: no gather closes the slot inputs. The step is the slot batch, which draws its own
+  lane pair and mix. Its 19 draws are the 19 rows of `router.slots`
+  (`routerSlotsRows_exactlyPricedBy`). The premise is the batch's soundness from `JoinStart`
+  at the errors of those rows, and the step starts from `JoinStart`.
+* `closing`: a gather closes the slot inputs. The step is the 17 rounds on the lane pair and
+  mix that `h` reads from the value (`SlotHandoff.roundsStep`). The premise is the soundness of
+  the slot batch with gathers from `JoinStart` (`SlotHandoff.BatchSound`), with errors at the
+  rounds no larger than those of the 17 rows of `router.slots`. The step starts from the batch
+  tree's state after the carried lane pair and mix (`SlotHandoff.afterMix`): the closing
+  registration, which draws them and carries the bounds `SlotHandoff.lanes_bound` and
+  `SlotHandoff.mix_bound`, must end there (`SlotHandoff.block_checkedAt`).
+
+`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+inductive Schedule.JoinSlots.SlotsSound (full : FullShape)
+    (d : Schedule.CycleJoinStage I (committedBundle s) σ)
+    (sent : d.link.Pre → PortedClaims
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
+    (reported : d.host.Joined → PortedClaims
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
+    (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u)
+    (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
+    (outerOk : d.host.Outer → Prop) (i : I) :
+    Option (Schedule.SlotHandoff d) → (σ → Prop) → Prop
+  /-- No gather closes the slot inputs. -/
+  | «open» (shape : SlotBatchHasShape d) (noClosing : full.base.gathered = false)
+      (hPre : d.link.PreSound
+        (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
+          sent reported reported_after) digits data outerOk
+        (ledgerError (FullShape.routerSlotsRows full) d.preSpec)) :
+      Schedule.JoinSlots.SlotsSound full d sent reported reported_after digits data outerOk i
+        none fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
+          (d.lambdasOf i v)
+  /-- A gather closes the slot inputs. -/
+  | closing (h : Schedule.SlotHandoff d) (closing : full.base.gathered = true)
+      {err : Router.Slots.Errors (slotHandoffSpec h.exit)}
+      (sound : h.BatchSound data (JoinStart d.host digits data outerOk)
+        (fun u out => d.stage.InputHolds (d.link.statement u) out ∧
+          (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
+            sent reported reported_after).Holds (sent u) out) err)
+      (errors : ∀ lanes mix c,
+        errChild oracleRoles (errChild oracleRoles err lanes) mix c ≤
+          ledgerError (FullShape.routerSlotsRows full) (slotRoundsSpec h.exit) c) :
+      Schedule.JoinSlots.SlotsSound full d sent reported reported_after digits data outerOk i
+        (some h) fun v => Schedule.SlotHandoff.afterMix sound (d.outerOf i v) (d.sigmaOf i v)
+          (d.lambdasOf i v) (h.lanesOf i v) (h.mixOf i v)
+
+/-- **The step at `router.slots` is certified at the rows of that stage**, for both kinds of
+shape: from the condition `start` that `slots` gives to a true join input and true port exit
+claims at the stored output. -/
+theorem Schedule.JoinSlots.slotStep_checkedAt (full : FullShape)
+    {d : Schedule.CycleJoinStage I (committedBundle s) σ} (r : JoinSlots d)
+    {handoff : Option (Schedule.SlotHandoff d)}
+    (sent : d.link.Pre → PortedClaims
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
+    (reported : d.host.Joined → PortedClaims
+      (committedInventory admitted hlogs mirrors config sameT).providerCount)
+    (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
+      reported ((d.link.after u out).eval data tr).2.1 = sent u)
+    (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
+    {outerOk : d.host.Outer → Prop} (i : I) {start : σ → Prop}
+    (slots : Schedule.JoinSlots.SlotsSound admitted hlogs mirrors config sameT full d sent
+      reported reported_after digits data outerOk i handoff start) :
+    (r.slotStep handoff).CheckedAt (FullShape.routerSlotsRows full) i data start
+      (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
+        PortExitHolds admitted hlogs mirrors config sameT (sent (r.preOf v)) data) := by
+  cases slots with
+  | «open» shape noClosing hPre =>
+    exact r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported reported_after
+      digits data _ (routerSlotsRows_exactlyPricedBy full shape noClosing) hPre i
+  | closing h closing sound errors =>
+    refine h.roundsStep_checkedAt r.setPre data (fun v u held => ?_) sound _
+      (routerSlotsRows_exactlyPricedBy_rounds full closing h.exit) errors i
+    rw [r.preOf_setPre] at held
+    exact ⟨held.1, (portedExit_holds_iff admitted hlogs mirrors config sameT d.link
+      sent reported reported_after (sent u) data).2 held.2⟩
+
 /-- **The host's three router stages, each certified at the ledger's rows of its stage.** The
 host runs the step before the join at `router.slots`, the join at `router.cycles` and the step
 after it at `memory.read`. The first two are certified at the rows of their stage, the third at
@@ -373,16 +437,23 @@ empty step (`HostBatches.stageStep_withJoinSteps_streamRest`). These are the row
 stages in the ledger split by stage for this host (`FullShape.streamAtRead_joinStages`,
 `FullShape.schedule_eq_streamSegments`).
 
-How to read the conditions: the slot batch goes from `JoinStart` to a true join input and true
-port exit claims. The join carries the port exit claims and gives true output claims. The five
-cycle stages between `router.cycles` and `memory.read` (`FullShape.joinGapRows`) must carry
-both. The step after the join then gives the router steps' output claims and the reported port
-exit claims.
+The step at `router.slots` depends on the shape (`JoinSlots.slotStep`). Without a closing gather
+it is the slot batch, certified from `JoinStart`. With one, it is the 17 rounds after the lane
+pair and mix that the closing registration drew, certified from the batch tree's state after
+those draws; the registration stages and the rounds then compose at the slot section's rows,
+which price them exactly (`SlotHandoff.block_checkedAt`, `slotEvents_exactlyPricedBy_closing`).
+
+How to read the conditions: the step at `router.slots` goes from `start` to a true join input
+and true port exit claims. The join carries the port exit claims and gives true output claims.
+The five cycle stages between `router.cycles` and `memory.read` (`FullShape.joinGapRows`) must
+carry both. The step after the join then gives the router steps' output claims and the reported
+port exit claims.
 
 Why each premise is there:
-* `agree`, `contract`, `linkSound`, `hPre`: the configured join's own soundness and that of the
-  slot batch.
-* `preExact`, `afterExact`: the ledger's rows price the parts before and after the join exactly.
+* `slots`: the soundness of the slot batch at either kind of shape
+  (`Schedule.JoinSlots.SlotsSound`).
+* `agree`, `contract`, `linkSound`: the configured join's own soundness.
+* `afterExact`: the ledger's rows price the part after the join exactly.
 * `shape`, `link`: the join has the ledger's dimensions of `router.cycles`, and its link error is
   at most the link row's price. Then the ledger's rows of `router.cycles` price the join
   (`FullShape.routerCyclesRows_priceJoin`).
@@ -391,6 +462,7 @@ Why each premise is there:
 theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)
+    (handoff : Option (Schedule.SlotHandoff d))
     (ext : Schedule.Extensions I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
@@ -403,39 +475,35 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (linkSound : Router.Cycles.LinkPhaseSound linkError d.stage.phase d.stage.native
       d.stage.hosted)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
-    {outerOk : d.host.Outer → Prop}
-    (preExact : ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec)
+    {outerOk : d.host.Outer → Prop} (i : I) {start : σ → Prop}
+    (slots : Schedule.JoinSlots.SlotsSound admitted hlogs mirrors config sameT full d sent
+      reported reported_after digits data outerOk i handoff start)
     (afterExact : ExactlyPricedBy (FullShape.memoryStreamRows full) d.afterSpec)
     (shape : CycleShapeMatch d.stage full)
     (link : linkError ≤ Ledger.nodeError (Ledger.phaseLoss full.linkGroups))
-    (hPre : d.link.PreSound
-      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
-        sent reported reported_after) digits data outerOk
-      (ledgerError (FullShape.routerSlotsRows full) d.preSpec))
-    (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
+    (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) :
     let held := PortExitHolds admitted hlogs mirrors config sameT
-    (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .routerSlots).CheckedAt
-        (FullShape.routerSlotsRows full) i data
-        (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
-          (d.lambdasOf i v))
+    let host := hb.withJoinSteps d r handoff
+    (Schedule.stageStep host ext.withJoinSteps .routerSlots).CheckedAt
+        (FullShape.routerSlotsRows full) i data start
         (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
           held (sent (r.preOf v)) data) ∧
-      (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .routerCycles).CheckedAt
+      (Schedule.stageStep host ext.withJoinSteps .routerCycles).CheckedAt
         (lift (FullShape.routerCyclesRows full)) i data
         (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
           held (sent (r.preOf v)) data)
         (fun v => d.stage.OutputHolds (r.outOf v) data ∧ held (sent (r.preOf v)) data) ∧
-      (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .memoryRead).CheckedAt
+      (Schedule.stageStep host ext.withJoinSteps .memoryRead).CheckedAt
         (FullShape.memoryStreamRows full) i data
         (fun v => d.stage.OutputHolds (r.outOf v) data ∧ held (sent (r.preOf v)) data)
         (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
           held (reported (joined v)) data) := by
-  intro held
+  intro held host
   rw [HostBatches.stageStep_withJoinSteps_routerSlots,
     HostBatches.stageStep_withJoinSteps_routerCycles,
     HostBatches.stageStep_withJoinSteps_memoryRead]
-  exact ⟨r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported
-      reported_after digits data _ preExact hPre i,
+  exact ⟨r.slotStep_checkedAt admitted hlogs mirrors config sameT full sent reported
+      reported_after digits data i slots,
     r.joinStep_checkedAt linkError agree contract linkSound data _
       (FullShape.routerCyclesRows_priceJoin d.stage full shape linkError link)
       (fun u => held (sent u) data) i,

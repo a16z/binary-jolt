@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.GapPricing
-import BinaryJoltQed.Piop.Composition.Full.Interface.Host.SlotPricing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 
 /-!
 # Exact pricing of the slot section with a closing gather

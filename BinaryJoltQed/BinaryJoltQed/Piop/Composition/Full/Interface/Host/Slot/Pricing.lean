@@ -41,6 +41,7 @@ and the mix (`slotRoundsSpec`, `routerSlotsRows_exactlyPricedBy_rounds`).
 
 * `SlotBatchHasShape`: the step before the join is the configured slot batch.
 * `slotRoundsSpec`: the slot batch with gathers after its lane pair and mix.
+* `SlotRoundsHaveShape`: with a closing gather, the step at `router.slots` is those rounds.
 
 ## Main results
 
@@ -51,8 +52,8 @@ and the mix (`slotRoundsSpec`, `routerSlotsRows_exactlyPricedBy_rounds`).
   and 17 with one.
 * `routerSlotsRows_exactlyPricedBy`: without a closing gather the rows price the slot batch
   exactly; `routerSlotsRows_exactlyPricedBy_iff`: and only then.
-* `routerSlotsRows_exactlyPricedBy_rounds`: with a closing gather the rows price the batch after
-  its lane pair and mix exactly.
+* `routerSlotsRows_exactlyPricedBy_rounds`, `routerSlotsRows_exactlyPricedBy_of_rounds`: with a
+  closing gather the rows price the batch after its lane pair and mix exactly.
 -/
 
 noncomputable section
@@ -157,7 +158,13 @@ theorem count_configuredSlots {B : OracleBundle} (exit : ExitShape) :
 
 /-- **The step before the join is the configured slot batch.** Its wire is the epoch-1 slot
 batch at some exit shape and gather list (`Router.Slots.Virtual.configuredProtocolSpec`): the
-native batch without gathers, the batch with the prefix otherwise.
+native batch without gathers, the batch with the prefix otherwise. Either way the batch draws its
+own lane pair and mix.
+
+This describes the step at `router.slots` only when no gather closes the slot inputs
+(`ReplayShape.gathered` false). With a closing gather, the closing registration draws the lane
+pair and the mix, and the step at `router.slots` is the 17 rounds after them
+(`SlotRoundsHaveShape`, `Schedule.SlotHandoff.roundsStep`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
 `slots::verify_stream_with`) -/
 def SlotBatchHasShape {I : Type} {B : OracleBundle} {σ : Type}
@@ -171,6 +178,21 @@ theorem SlotBatchHasShape.count {I : Type} {B : OracleBundle} {σ : Type}
   obtain ⟨exit, gathers, wire⟩ := h
   rw [wire]
   exact count_configuredSlots exit gathers
+
+/-- **The step at `router.slots` after a closing gather has the slot rounds' wire.** Its wire is
+the slot batch after its lane pair and mix, at some exit shape (`slotRoundsSpec`): the closing
+registration has drawn the two, so the step draws only its 17 rounds. This is the counterpart of
+`SlotBatchHasShape` at shapes with a closing gather.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+def SlotRoundsHaveShape (wire : OracleProtocolSpec) : Prop :=
+  ∃ exit : ExitShape, wire = slotRoundsSpec exit
+
+/-- The step after a closing gather takes 17 draws on every path. -/
+theorem SlotRoundsHaveShape.count {wire : OracleProtocolSpec} (h : SlotRoundsHaveShape wire) :
+    Count wire 17 := by
+  obtain ⟨exit, rfl⟩ := h
+  exact count_slotRoundsSpec exit
 
 /-! ### The rows of `router.slots` -/
 
@@ -242,6 +264,15 @@ theorem routerSlotsRows_exactlyPricedBy_rounds (closing : full.base.gathered = t
   PricedByNodeCount.of_count (count_slotRoundsSpec exit) _ (by
     rw [FullShape.length_ledgerNodes_routerSlotsRows, closing]
     rfl)
+
+/-- **With a closing gather the rows of `router.slots` price any step with the slot rounds' wire
+exactly.**
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+theorem routerSlotsRows_exactlyPricedBy_of_rounds (closing : full.base.gathered = true)
+    {wire : OracleProtocolSpec} (h : SlotRoundsHaveShape wire) :
+    ExactlyPricedBy (FullShape.routerSlotsRows full) wire := by
+  obtain ⟨exit, rfl⟩ := h
+  exact routerSlotsRows_exactlyPricedBy_rounds full closing exit
 
 end Slots
 

@@ -685,8 +685,9 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionSpan
-import BinaryJoltQed.Piop.Composition.Full.Interface.Host.SlotGatherPricing
-import BinaryJoltQed.Piop.Composition.Full.Interface.Host.SlotPricing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.GatherPricing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamBatches
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
