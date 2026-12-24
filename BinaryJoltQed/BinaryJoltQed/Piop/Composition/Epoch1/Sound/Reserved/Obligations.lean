@@ -222,12 +222,15 @@ def ReservedClause (i : Instance s) (sheets : s.Sheets) (m : IntegerPlacement) :
 /-- **The bridge of the reserved reader.** The reader for instance `i` fixes its packed input
 before any message. Its host supplies this bridge view.
 
-The packed input reads no record pointer. The bridge therefore does not depend on `π`. The
+The packed input reads the lane cursor of the prime phase, which sets the work meter of the
+prime sampler, and no record pointer. The bridge therefore does not depend on `π`. The
 parameter stays so that the certificates below keep their form.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-def readerBridge (on : s.placement.integer ≠ none) (i : Instance s) (_π : ℕ → ℕ) :
-    BridgeView (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle :=
-  (PublicVerifier.input on i).host.bridge
+def readerBridge (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (i : Instance s)
+    (_π : ℕ → ℕ) :
+    BridgeView
+      (let k := PublicVerifier.input on i cursor; SparseReport.selected k.u k.v k.a).bundle :=
+  (PublicVerifier.input on i cursor).host.bridge
 
 /-- **A reading agrees with the reserved reader.** Its datum restricts to the packed sheets. Its
 arithmetic witness has the reader's layout and sparse shape. Its advice words are the advice
@@ -237,10 +240,10 @@ The layout, sparse shape and advice words are fixed because the arithmetic witne
 `IntegerReading` leaves them free. With them free, the integer equations would not follow from
 the reader's checks.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
-def ReadsReader (on : s.placement.integer ≠ none) (π : ℕ → ℕ) {i : Instance s}
-    {sheets : s.Sheets}
-    (r : IntegerReading i sheets (reservation on) (readerBridge on i π)) : Prop :=
-  let k := PublicVerifier.input on i
+def ReadsReader (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) {i : Instance s} {sheets : s.Sheets}
+    (r : IntegerReading i sheets (reservation on) (readerBridge on cursor i π)) : Prop :=
+  let k := PublicVerifier.input on i cursor
   let stage := (k.u.front k.v k.a).stage
   (SparseReport.selected k.u k.v k.a).queries.original.f r.data = k.read sheets ∧
     r.witness.layout = k.u.layout.layout ∧
@@ -250,9 +253,10 @@ def ReadsReader (on : s.placement.integer ≠ none) (π : ℕ → ℕ) {i : Inst
 
 /-- **The readings that agree with the reserved reader.** Each is an `IntegerReading` on the
 reader's bridge at the reservation of the placement, with `ReadsReader`. -/
-def ReaderReading (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : Instance s)
-    (sheets : s.Sheets) : Type :=
-  {r : IntegerReading i sheets (reservation on) (readerBridge on i π) // ReadsReader on π r}
+def ReaderReading (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (i : Instance s) (sheets : s.Sheets) : Type :=
+  {r : IntegerReading i sheets (reservation on) (readerBridge on cursor i π)
+    // ReadsReader on cursor π r}
 
 /-- **A certificate on the reserved wire.** Take any instance and datum. The reserved reader
 rejects when `claim` fails on the sheets, except after a bad challenge. A bad challenge
@@ -260,12 +264,13 @@ has probability at most its `reservedRate`.
 
 Read `Checked` as a round-by-round soundness tree for one input of the reader. Its initial test
 is `claim`, its output test is trivial and its node errors are `reservedRate on`. The policies
-`π` and `ρ` are the record pointer and the crossing route of the reader.
+`π` and `ρ` are the record pointer and the crossing route of the reader. The lane cursor of the
+prime phase sets the work meter of the prime sampler. The node errors do not depend on it.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-def Block (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
-    (claim : Instance s → s.Sheets → Prop) : Prop :=
+def Block (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : Route) (claim : Instance s → s.Sheets → Prop) : Prop :=
   ∀ (i : Instance s) (d : (Bundle s).Data),
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d (claim i d.2) (fun _ _ => True)
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d (claim i d.2) (fun _ _ => True)
       (reservedRate on)
 
 /-- **The BitZ front tests the integer equations.** The reader rejects unless the integer
@@ -278,12 +283,13 @@ cycle per record. One-hot chunks select one position and one bytecode row per cy
 membership fixes the class of the fetched row. The reduction block of `ReservedNative` supplies
 the one-hot chunks. `PointerBlock` and `MembershipBlock` supply the other two premises.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
-def ArithmeticBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets =>
+def ArithmeticBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets =>
     Obligations.ChunksHold i sheets →
-    (∀ r : ReaderReading on π i sheets, r.1.Pointers) →
-    (∀ r : ReaderReading on π i sheets, r.1.Membership) →
-    ∀ r : ReaderReading on π i sheets, r.1.Arithmetic
+    (∀ r : ReaderReading on cursor π i sheets, r.1.Pointers) →
+    (∀ r : ReaderReading on cursor π i sheets, r.1.Membership) →
+    ∀ r : ReaderReading on cursor π i sheets, r.1.Arithmetic
 
 /-- **The sparse prologue tests the sparse relations.** The reader rejects unless the sparse
 relations hold on every reading that agrees with it. The premises are the one-hot chunks, the
@@ -295,24 +301,27 @@ cycle per record. One-hot chunks select one position and one bytecode row per cy
 membership fixes the class of the fetched row. The reduction block of `ReservedNative` supplies
 the one-hot chunks. `PointerBlock` and `MembershipBlock` supply the other two premises.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
-def SparseBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets =>
+def SparseBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets =>
     Obligations.ChunksHold i sheets →
-    (∀ r : ReaderReading on π i sheets, r.1.Pointers) →
-    (∀ r : ReaderReading on π i sheets, r.1.Membership) →
-    ∀ r : ReaderReading on π i sheets, r.1.Sparse
+    (∀ r : ReaderReading on cursor π i sheets, r.1.Pointers) →
+    (∀ r : ReaderReading on cursor π i sheets, r.1.Membership) →
+    ∀ r : ReaderReading on cursor π i sheets, r.1.Sparse
 
 /-- **Record preparation tests the pointer digits.** The reader rejects unless the pointer
 digits are one-hot on every reading that agrees with it.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare` -/
-def PointerBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets => ∀ r : ReaderReading on π i sheets, r.1.Pointers
+def PointerBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets => ∀ r : ReaderReading on cursor π i sheets, r.1.Pointers
 
 /-- **The advice coverage check tests the parity of the records.** The reader rejects unless
 advice coverage holds on every reading that agrees with it.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
-def ParityBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets => ∀ r : ReaderReading on π i sheets, r.1.Parity
+def ParityBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets => ∀ r : ReaderReading on cursor π i sheets, r.1.Parity
 
 /-- **Coverage registration tests class membership.** The reader rejects unless class
 membership holds on every reading that agrees with it. The premise is that the chunks are
@@ -322,9 +331,10 @@ Registration draws the membership point and combines the Advice and immediate ga
 batches open those gathers against the trace. They read the trace correctly only when the
 chunks are one-hot. The reduction block of `ReservedNative` supplies this premise.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
-def MembershipBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets =>
-    Obligations.ChunksHold i sheets → ∀ r : ReaderReading on π i sheets, r.1.Membership
+def MembershipBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets =>
+    Obligations.ChunksHold i sheets → ∀ r : ReaderReading on cursor π i sheets, r.1.Membership
 
 /-- **The native batches test the other identities.** The reader rejects unless the other
 conjuncts of `SheetExtraction.identitiesRelation` hold, whenever the integer clause holds.
@@ -333,12 +343,15 @@ Read the initial test as an implication. The integer clause comes from the five 
 certificates. This certificate supplies the outer lanes, slots, cycles, memory, bytecode,
 reduction and opening identities on the reserved wire.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-def NativeBlock (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ fun i sheets => ReservedClause i sheets (reservation on) → identitiesRelation i sheets
+def NativeBlock (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ fun i sheets =>
+    ReservedClause i sheets (reservation on) → identitiesRelation i sheets
 
 /-- **The reserved reader tests the whole relation.** This is the analogue of
 `ExtractionRate.LocalIdentities` for the reserved wire, at `reservedRate`. -/
-def ReservedIdentities (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) : Prop :=
-  Block on π ρ identitiesRelation
+def ReservedIdentities (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) : Prop :=
+  Block on cursor π ρ identitiesRelation
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction

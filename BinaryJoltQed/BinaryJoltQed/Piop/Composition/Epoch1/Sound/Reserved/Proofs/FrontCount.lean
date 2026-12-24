@@ -21,7 +21,7 @@ open CrossingRegistration.AdmittedShape (Auxiliary frontOf)
 open private CrossingRegistration.AdmittedShape.selected_some
   CrossingRegistration.AdmittedShape.table from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdmittedShape
-open private ideal_nontrivial modular_ids round_ids exponent_spells exponent_ledger from
+open private modular_ids round_ids exponent_spells exponent_ledger from
   BinaryJoltQed.Piop.Composition.Proofs.Position.Front
 
 /-- A single part contributes one phase exactly when it has a coordinate. -/
@@ -144,27 +144,6 @@ theorem fixed_prime_spells (prime : k.a.plan.prime = .fixed) :
   by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
     simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
 
-/-- A sampled prime spells the arithmetic phases. With a sampled prime, the ideal sampler
-draws one nontrivial challenge before the modular argument. The draws of the front then spell
-the identifiers of the arithmetic phases of the plan. The premise `prime` selects the sampled
-branch with the interval `choice`, whose phase map is `PhaseMap.sampled`. -/
-theorem sampled_prime_spells {choice : Fin 5} (prime : k.a.plan.prime = .sampled choice) :
-    Spells (PhaseMap.sampled (st).plan.system (idealInterval k.a.plan.rank choice))
-      ((arithmeticPhases s.integerCapacity k.a.plan).map Phase.id) := by
-  have := ideal_nontrivial k.a.plan.rank choice
-  have initial : Spells (spec := idealPrimeProtocolSpec (idealInterval k.a.plan.rank choice))
-      (fun _ => some ⟨.bitzArithmetic, 0, .draw 0⟩) [⟨.bitzArithmetic, 0, .draw 0⟩] :=
-    .challenge rfl (.done _)
-  have names := initial.append (modular_ids (st).plan.system true)
-  have equations := (congrArg MLayout.equationCount k.layout).trans
-    (k.a.plan.bound_equationCount _ _)
-  have slots : k.a.plan.logSlots = k.u.layout.layout.logSlots := k.uses.2.2.1
-  have bits : k.a.plan.logBits = k.u.layout.layout.logBits := k.uses.2.2.2.1
-  simp only [arithmeticPhases, prime, ← equations, List.map_append, round_ids,
-    List.length_replicate, List.append_assoc, slots, bits, joint_count k]
-  by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
-    simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
-
 /-- A sampled prime drawn by Rust's sampler spells the arithmetic phases. The verifier draws the
 raw values of the sampler as one nontrivial challenge before the modular argument, in place of
 the ideal sampler's prime, so the front still has one prime node and spells the identifiers of
@@ -217,9 +196,13 @@ theorem selected_identifiers :
   split
   · cases h : k.a.plan.prime with
     | fixed => exact ⟨_, (fixed_prime_spells k h).append exp⟩
-    | sampled _ => exact ⟨_, (sampled_prime_spells k h).append exp⟩
+    | sampled _ =>
+      exact ⟨_, (sampled_raw_prime_spells k h (sampledWork k.a.plan (st).plan.system
+        k.u.cursor)).append exp⟩
   · cases h : k.a.plan.prime with
     | fixed => exact ⟨_, (fixed_prime_spells k h).append (payload.append exp)⟩
-    | sampled _ => exact ⟨_, (sampled_prime_spells k h).append (payload.append exp)⟩
+    | sampled _ =>
+      exact ⟨_, (sampled_raw_prime_spells k h (sampledWork k.a.plan (st).plan.system
+        k.u.cursor)).append (payload.append exp)⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontCount

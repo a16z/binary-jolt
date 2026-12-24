@@ -8,12 +8,12 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
 
 The reserved ledger starts with the nodes of the BitZ front. They list, in order, the prices of
 the arithmetic phases and then of the exponent phases. So the ledger charges each phase of the
-front at least its ideal price.
+front its ledger price.
 
 ## Main results
 
 * `front_prices`: the front nodes have the prices of the front phases, in order.
-* `front_cover`: the reserved ledger charges each front phase at least its ideal price.
+* `front_cover`: the reserved ledger charges each front phase its ledger price.
 -/
 
 noncomputable section
@@ -213,13 +213,12 @@ theorem front_prices :
   rw [ReplayShape.frontEvents, ReservedExtraction.FrontCount.selected_bridge_table k a]
   exact events_prices (frontOf s a k.a.plan)
 
-/-- **The reserved ledger charges each front phase at least its ideal price.** The front nodes
-come first in the reserved ledger. The node at a front position has the price of the phase
-there.
+/-- **The reserved ledger charges each front phase its ledger price.** The front nodes come
+first in the reserved ledger. The node at a front position has the price of the phase there.
 `crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::arithmetic_rows` -/
 theorem front_cover (j : ℕ)
     (inside : j < (arithmeticPhases s.integerCapacity k.a.plan ++ exponentPhases k.a.plan).length) :
-    (arithmeticPhases s.integerCapacity k.a.plan ++ exponentPhases k.a.plan)[j].price.idealError ≤
+    (arithmeticPhases s.integerCapacity k.a.plan ++ exponentPhases k.a.plan)[j].price.error ≤
       PathBudget.lookup (reservedNodes s) j := by
   let a : Auxiliary := ⟨⟨0, 0⟩, 0, []⟩
   let front := (AdmittedShape.replay i a).frontEvents.flatMap Event.nodes
@@ -234,6 +233,5 @@ theorem front_cover (j : ℕ)
   unfold PathBudget.lookup
   rw [whole, List.getElem?_append_left here, List.getElem?_eq_getElem here, Option.map_some,
     Option.getD_some, same]
-  exact ideal_le _
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontPrice
