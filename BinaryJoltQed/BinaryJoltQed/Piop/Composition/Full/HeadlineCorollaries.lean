@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Configured.Epoch1.Proofs.Statements
 import BinaryJoltQed.Piop.Composition.Full.Interface.PathBound
+import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
 
 /-!
 # At today's shapes the full top statements are the epoch-1 top statements
@@ -68,6 +69,10 @@ question belongs to knowledge soundness, where the error of each node enters
 * `FullProtocolParts.pathErrorLeAt_of_pricedBy`: parts whose ledger prices their wire meet the
   full path bound.
 * `FullProtocolParts.pathErrorLeIsEpoch1_of_pricedBy`: such parts satisfy `PathErrorLeIsEpoch1`.
+* `FullProtocolParts.fullPathErrorLe_of_pricedBy`: pricing at every supported shape gives
+  `FullPathErrorLe`.
+* `FullProtocolParts.fullPathErrorLe_of_segments`: so does exact pricing of each stage's
+  segments, with a ledger that lists their rows in stage order.
 -/
 
 noncomputable section
@@ -254,6 +259,49 @@ theorem pathErrorLeIsEpoch1_of_pricedBy
     (priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s)) : P.PathErrorLeIsEpoch1 mirrors :=
   fun core today => iff_of_true (pathErrorLeAt_of_pricedBy (priced _))
     (Configured.Epoch1.binaryJolt_pathError_le core today.scope)
+
+/-- **Parts whose ledger prices their wire at every supported shape meet the full path bound.**
+On every path through the protocol at a supported shape, the challenge errors sum to at most
+the ledger total.
+
+Why that suffices: each challenge takes the error of the ledger row at its position, and a path
+uses a prefix of the rows (`pathErrorLeAt_of_pricedBy`). Rust bounds each phase's loss by the
+losses of its rows; the total sums every row.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem fullPathErrorLe_of_pricedBy {support : SupportFlags}
+    (priced : ∀ s, SupportedShape support s → PricedBy (P.ledger s).schedule (P.wire s)) :
+    FullPathErrorLe P support :=
+  fun s supported => pathErrorLeAt_of_pricedBy (priced s supported)
+
+/-- **Exact pricing of each stage's segments gives the full path bound.** At each supported
+shape `s`:
+
+* `segs s st` lists the segments of the body stage `st` with their rows, and the stage's wire is
+  those segments (`wire`);
+* each segment draws exactly its own rows on every path (`exact`);
+* the rows `tail s` price the closing script (`close`);
+* the ledger lists the segments' rows in stage order, then `tail s` (`ledger_eq`).
+
+Then the ledger prices the full wire (`fullWire_pricedBy_of_eq`), so the path bound holds.
+Exactness matters at every segment but the last: a segment that leaves a row unused moves each
+later draw onto another site's row.
+`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem fullPathErrorLe_of_segments {support : SupportFlags}
+    (segs : Shape → Schedule.Stage → List (List Ledger.Full.Event × OracleProtocolSpec))
+    (tail : Shape → List Ledger.Full.Event)
+    (wire : ∀ s, SupportedShape support s → ∀ st ∈ Schedule.Stage.body,
+      (Schedule.guardedStep s.derivedFacts s (P.batches s) (P.extensions s) st).toRawStep.WireIs
+        ((segs s st).map Prod.snd))
+    (exact : ∀ s, SupportedShape support s → ∀ st ∈ Schedule.Stage.body, ∀ x ∈ segs s st,
+      ExactlyPricedBy x.1 x.2)
+    (close : ∀ s, SupportedShape support s → PricedBy (tail s) (P.batches s).closeWire)
+    (ledger_eq : ∀ s, SupportedShape support s → (P.ledger s).schedule =
+      (Schedule.Stage.body.flatMap (segs s)).flatMap Prod.fst ++ tail s) :
+    FullPathErrorLe P support :=
+  fullPathErrorLe_of_pricedBy fun s supported =>
+    fullWire_pricedBy_of_eq _ s _ _ (segs s) (wire s supported) (exact s supported) (tail s)
+      (close s supported) (ledger_eq s supported)
 
 end FullProtocolParts
 
