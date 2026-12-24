@@ -18,7 +18,8 @@ is the point `k ↦ r_{c(k)}`.
 ## Main definitions
 
 * `MemberWindow`: the rounds in which a member's variables are bound.
-* `MemberWindow.range`: the window of consecutive rounds from an offset.
+* `MemberWindow.range`, `MemberWindow.full`: the window of consecutive rounds from an offset, and
+  the window of all the rounds.
 * `MemberWindow.point`, `MemberWindow.idle`, `MemberWindow.idleScale`: the member's point
   `r|_window`, its idle rounds, and the idle factor at `r`.
 * `MemberWindow.embed`: the extension `f̂` of a member's polynomial to all rounds.
@@ -61,6 +62,12 @@ def range (offset len : ℕ) (fits : offset + len ≤ rounds) : MemberWindow rou
   len := len
   coords k := ⟨offset + k, by omega⟩
   injective _ _ h := Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))
+
+/-- The window of all the rounds: the member's variable `k` is bound in round `k`. -/
+def full : MemberWindow rounds where
+  len := rounds
+  coords k := k
+  injective := Function.injective_id
 
 /-- The member's point: the challenges of the rounds of its window, `r|_window`. -/
 def point (r : Fin rounds → F128) : Fin w.len → F128 :=

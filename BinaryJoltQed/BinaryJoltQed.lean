@@ -2258,6 +2258,7 @@ import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.CycleBatch
 import BinaryJoltQed.Piop.Stages.Cycles
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
+import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Stage

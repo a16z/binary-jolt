@@ -1,0 +1,301 @@
+import BinaryJoltQed.Piop.Stages.Batch
+
+/-!
+# Example: two batches of Sum-checks, the second on the evaluation claims of the first
+
+This file is an example of the form of a protocol over the stage layer, not a part of Binary
+Jolt's verifier. It runs two batches (`Batch`) one after the other, and the second batch reads
+the output claims of the first. Let `f_m`, for `m` in a finite family (for example two), be
+multilinear polynomials in `n` variables, computed from the committed data.
+
+1. `sumsToEvals`: one batch reduces the sum claims `∑_{y ∈ {0,1}ⁿ} f_m(y) = v_m` to evaluation
+   claims `f_m(r) = a_m` at the point `r` of its challenges.
+2. `assemble`: the evaluation claims at `r` become sum claims against the equality polynomial,
+   `∑_{y ∈ {0,1}ⁿ} eq(r, y) f_m(y) = a_m`. Since `f_m` is multilinear, the two say the same
+   (`cubeSum_eqPolynomial_mul`).
+3. `eqSumsToEvals`: a second batch reduces those sums to evaluation claims `f_m(r') = b_m` at the
+   point `r'` of its own challenges. Its terminal check computes `eq(r, r')` itself.
+
+```
+protocol
+  input c
+  run e ← fun _ => (sumsToEvals f).script c
+  run e', oracles o ← fun _ => (eqSumsToEvals f).script (assemble e)
+  output e', oracles o
+```
+
+## Main definitions
+
+* `SumClaims`, `EvalClaims`, `EqSumClaims`: the claims of the protocol and what they say about
+  the committed data.
+* `sumsToEvals`, `eqSumsToEvals`: the two batches.
+* `assemble`: the input claims of the second batch from the output claims of the first.
+* `evalThenEval`: the protocol, one `protocol` block; `evalThenEvalStage`: the protocol as a
+  stage.
+
+## Main statements
+
+* `cubeSum_eqPolynomial_mul`: `∑_y eq(r, y) p(y) = p(r)` for a multilinear `p`.
+* `assemble_holds`, `holds_of_assemble`: the evaluation claims hold exactly when the assembled
+  sum claims do.
+* `evalThenEval_eq_bind`: the block is the first batch bound to the second, by `rfl`.
+* `eval_evalThenEval`: the verifier's checks are the first batch's and then the second's, and its
+  output is the second batch's.
+* `evalThenEval_cert`: the protocol is perfectly complete and round-by-round sound, with total
+  error at most the sum of the two batches' errors.
+
+## Implementation notes
+
+The certificate of the protocol is assembled from the certificates of the two batches: each
+batch gives its facts as a `Batch.Proof`, the seam between them is `assemble_holds` (forward,
+for completeness) and `holds_of_assemble` (backward, for soundness), and `Stage.Cert.bindScope`
+and `Stage.Cert.bindComplete` carry the claims across the first batch.
+
+## References
+
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-786), which runs each
+  batch.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages.Examples
+
+open Interactive Interaction OracleComp PFunctor FreeM
+open Router.Slots (Checked)
+open Verifier.Transcript (F128)
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
+
+variable {ι : Type} {n : ℕ} {O : OracleBundle}
+  (f : ι → O.Data → MvPolynomial (Fin n) F128)
+
+/-! ## The claims -/
+
+variable (ι) in
+/-- **The sum claims** `∑_{y ∈ {0,1}ⁿ} f_m(y) = v_m`, one for each member `m`. -/
+structure SumClaims where
+  /-- The claimed sum `v_m` of each member. -/
+  value : ι → F128
+
+variable (ι n) in
+/-- **The evaluation claims** `f_m(r) = a_m` at one point `r`. -/
+structure EvalClaims where
+  /-- The point `r`. -/
+  point : Fin n → F128
+  /-- The claimed value `a_m` of each member at `r`. -/
+  value : ι → F128
+
+variable (ι n) in
+/-- **The sum claims against the equality polynomial** `∑_{y ∈ {0,1}ⁿ} eq(r, y) f_m(y) = a_m`. -/
+structure EqSumClaims where
+  /-- The point `r` of the equality polynomial. -/
+  point : Fin n → F128
+  /-- The claimed sum `a_m` of each member. -/
+  value : ι → F128
+
+/-- The sum claims hold: `∑_{y ∈ {0,1}ⁿ} f_m(y) = v_m` for every member. -/
+def SumClaims.Holds (c : SumClaims ι) (d : O.Data) : Prop :=
+  ∀ m, Hosted.cubeSum (f m d) = c.value m
+
+/-- The evaluation claims hold: `f_m(r) = a_m` for every member. -/
+def EvalClaims.Holds (c : EvalClaims ι n) (d : O.Data) : Prop :=
+  ∀ m, MvPolynomial.eval c.point (f m d) = c.value m
+
+/-- The sum claims against the equality polynomial hold: `∑_y eq(r, y) f_m(y) = a_m` for every
+member. -/
+def EqSumClaims.Holds (c : EqSumClaims ι n) (d : O.Data) : Prop :=
+  ∀ m, Hosted.cubeSum (MvPolynomial.eqPolynomial c.point * f m d) = c.value m
+
+/-- **The input claims of the second batch** from the output claims of the first: the
+evaluation claims `f_m(r) = a_m`, read as the sums `∑_y eq(r, y) f_m(y) = a_m`. -/
+def assemble (c : EvalClaims ι n) : EqSumClaims ι n :=
+  ⟨c.point, c.value⟩
+
+/-- **The sum against the equality polynomial is the evaluation**: `∑_{y ∈ {0,1}ⁿ} eq(r, y) p(y)
+= p(r)` for a polynomial `p` of degree at most one in each variable. -/
+theorem cubeSum_eqPolynomial_mul (r : Fin n → F128) (p : MvPolynomial (Fin n) F128)
+    (hp : ∀ k, p.degreeOf k ≤ 1) :
+    Hosted.cubeSum (MvPolynomial.eqPolynomial r * p) = MvPolynomial.eval r p := by
+  have key := MvPolynomial.aeval_multilinear_eq_sum_eqTilde (A := F128)
+    ((MvPolynomial.mem_restrictDegree_iff_degreeOf_le _ _).mpr hp) r
+  rw [show MvPolynomial.aeval r p = MvPolynomial.eval r p from rfl] at key
+  rw [key, Hosted.cubeSum]
+  refine Finset.sum_congr rfl fun y _ => ?_
+  have hy : (![0, 1] : Fin 2 → F128) ∘ y = fun k => ((y k : ℕ) : F128) := funext fun k => by
+    rw [Function.comp_apply]
+    generalize y k = b
+    fin_cases b <;> simp
+  rw [hy, MvPolynomial.eval_mul, MvPolynomial.eqTilde, MvPolynomial.eqPolynomial_symm]
+  rfl
+
+variable {f}
+
+/-- **Forward across the seam**: true evaluation claims give true assembled sum claims. -/
+theorem assemble_holds (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) {c : EvalClaims ι n}
+    {d : O.Data} (h : c.Holds f d) : (assemble c).Holds f d := fun m =>
+  (cubeSum_eqPolynomial_mul _ _ (deg m d)).trans (h m)
+
+/-- **Backward across the seam**: true assembled sum claims give true evaluation claims. -/
+theorem holds_of_assemble (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) {c : EvalClaims ι n}
+    {d : O.Data} (h : (assemble c).Holds f d) : c.Holds f d := fun m =>
+  (cubeSum_eqPolynomial_mul _ _ (deg m d)).symm.trans (h m)
+
+variable (f)
+
+/-! ## The two batches -/
+
+variable [Fintype ι] [DecidableEq ι]
+
+/-- **The first batch**: every member is a Sum-check over all `n` rounds of degree one, from the
+sum claim `∑_y f_m(y) = v_m`. The prover sends the values `a_m = f_m(r)`, the term of each member
+is its sent value, and the output claims are `f_m(r) = a_m`. -/
+def sumsToEvals : Batch O (SumClaims ι) (EvalClaims ι n) where
+  Member := ι
+  rounds := n
+  window _ := MemberWindow.full
+  degree _ := 1
+  degree_pos _ := le_rfl
+  deferred := none
+  Points := Fin n → F128
+  SentOut := ι → F128
+  points _ r := r
+  claim c := c.value
+  term _ _ sent m := sent m
+  makeOutput _ r _ sent _ := ⟨r, sent⟩
+  summand _ d m := f m d
+  honestSent _ r d m := MvPolynomial.eval r (f m d)
+  Pre := SumClaims.Holds f
+  Post := EvalClaims.Holds f
+
+/-- **The second batch**: every member is a Sum-check over all `n` rounds of degree two, from the
+sum claim `∑_y eq(r, y) f_m(y) = a_m`. The prover sends the values `b_m = f_m(r')`, the term of
+each member is `eq(r, r') · b_m`, and the output claims are `f_m(r') = b_m`. -/
+def eqSumsToEvals : Batch O (EqSumClaims ι n) (EvalClaims ι n) where
+  Member := ι
+  rounds := n
+  window _ := MemberWindow.full
+  degree _ := 2
+  degree_pos _ := by omega
+  deferred := none
+  Points := Fin n → F128
+  SentOut := ι → F128
+  points _ r := r
+  claim c := c.value
+  term c r sent m := MvPolynomial.eval r (MvPolynomial.eqPolynomial c.point) * sent m
+  makeOutput _ r _ sent _ := ⟨r, sent⟩
+  summand c d m := MvPolynomial.eqPolynomial c.point * f m d
+  honestSent _ r d m := MvPolynomial.eval r (f m d)
+  Pre := EqSumClaims.Holds f
+  Post := EvalClaims.Holds f
+
+variable {f}
+
+/-- The facts of the first batch's members. -/
+theorem sumsToEvals_proof (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) : (sumsToEvals f).Proof where
+  degree_le _ d m k := deg m d k
+  claim_of_pre _ _ pre m := (pre m).symm
+  pre_of_claim _ _ h m := (h m).symm
+  honest_term _ _ _ _ _ _ := rfl
+  honest_post _ _ _ _ _ _ := rfl
+  term_of_post _ _ _ _ _ _ post m _ := (post m).symm
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
+
+/-- The facts of the second batch's members. -/
+theorem eqSumsToEvals_proof (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
+    (eqSumsToEvals f).Proof where
+  degree_le c d m k := (MvPolynomial.degreeOf_mul_le _ _ _).trans
+    (add_le_add (MvPolynomial.eqPolynomial_degreeOf _ _) (deg m d k))
+  claim_of_pre _ _ pre m := (pre m).symm
+  pre_of_claim _ _ h m := (h m).symm
+  honest_term _ _ _ _ _ _ := (MvPolynomial.eval_mul ..).symm
+  honest_post _ _ _ _ _ _ := rfl
+  term_of_post c d r _ sent _ post m _ := by
+    have value : MvPolynomial.eval r (f m d) = sent m := post m
+    exact (congrArg (_ * ·) value.symm).trans (MvPolynomial.eval_mul ..).symm
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
+
+variable (f)
+
+/-! ## The protocol -/
+
+/-- **The messages and challenges of the protocol**: the first batch's, then the second's. -/
+abbrev evalThenEvalSpec : OracleProtocolSpec :=
+  (sumsToEvals f).stage.spec.append fun _ => (eqSumsToEvals f).stage.specThenOutput
+
+/-- **The transcript of the protocol**: the first batch's transcript `tr`, then the second's
+`tr'`. -/
+def evalThenEvalTranscript (tr : OracleTranscript (sumsToEvals f).stage.spec)
+    (tr' : OracleTranscript (eqSumsToEvals f).stage.spec) :
+    OracleTranscript (evalThenEvalSpec f) :=
+  Generic.Transcript.append _ (fun _ => _) tr (Generic.Transcript.append _ (fun _ => _) tr' ⟨⟩)
+
+/-- **The protocol**: the first batch reduces the sum claims to evaluation claims at `r`, and the
+second batch reduces those, read as sums against `eq(r, ·)`, to evaluation claims at `r'`. -/
+def evalThenEval : Choreo.OracleScript (SumClaims ι) O (EvalClaims ι n) O
+    (evalThenEvalSpec f) Unit Unit :=
+  protocol
+    input c
+    run e ← fun _ => (sumsToEvals f).stage.script c
+    run e', oracles o ← fun _ => (eqSumsToEvals f).stage.script (assemble e)
+    output e', oracles o
+
+/-- **The block is the first batch bound to the second**, by definition. -/
+theorem evalThenEval_eq_bind :
+    evalThenEval f = fun c =>
+      ((sumsToEvals f).stage.script c).bind fun e =>
+        ((eqSumsToEvals f).stage.script (assemble e)).bind fun e' => outputLine e' :=
+  rfl
+
+/-- **The verifier's checks.** On the first batch's coefficients `β`, rounds and sent values,
+then the second batch's `β'`, rounds and sent values, the verifier makes the first batch's round
+and terminal checks and then the second batch's, on the assembled output claims of the first.
+It outputs the second batch's output claims and keeps the committed data. -/
+theorem eval_evalThenEval (c : SumClaims ι) (d : O.Data)
+    (β : ι → F128) (rounds : OracleTranscript (sumsToEvals f).roundsSpec) (sent : ι → F128)
+    (β' : ι → F128) (rounds' : OracleTranscript (eqSumsToEvals f).roundsSpec) (sent' : ι → F128) :
+    (evalThenEval f c).eval d (evalThenEvalTranscript f ((sumsToEvals f).transcript β rounds sent)
+      ((eqSumsToEvals f).transcript β' rounds' sent')) =
+      ((sumsToEvals f).checks c β rounds sent ++ (eqSumsToEvals f).checks
+          (assemble ((sumsToEvals f).output c β rounds sent)) β' rounds' sent',
+        (eqSumsToEvals f).output (assemble ((sumsToEvals f).output c β rounds sent)) β' rounds'
+          sent', d) := by
+  rw [evalThenEval_eq_bind]
+  dsimp only [evalThenEvalTranscript]
+  erw [Choreo.eval_bind, Batch.eval_stage]
+  dsimp only
+  erw [Choreo.eval_bind, Batch.eval_stage]
+  exact Prod.ext (congrArg ((sumsToEvals f).checks c β rounds sent ++ ·) (List.append_nil _)) rfl
+
+/-- **The protocol as a stage**: the block, from the sum claims to the evaluation claims at the
+second batch's point. Each challenge is charged by the batch that draws it. -/
+def evalThenEvalStage : Stage O (SumClaims ι) (EvalClaims ι n) where
+  spec := evalThenEvalSpec f
+  script := evalThenEval f
+  Pre := SumClaims.Holds f
+  Post := EvalClaims.Holds f
+  err := (sumsToEvals f).stage.errThen (eqSumsToEvals f).stage.errThenOutput
+  errBound := (sumsToEvals f).errBound + (eqSumsToEvals f).errBound
+
+variable {f}
+
+/-- **The protocol is certified**, for multilinear polynomials: from true sum claims every honest
+run accepts with true evaluation claims, and from false sum claims a run ends with true
+evaluation claims only through a bad challenge of one of the two batches. -/
+theorem evalThenEval_cert (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
+    (evalThenEvalStage f).Cert := by
+  have first := (sumsToEvals f).stage_cert (sumsToEvals_proof deg)
+  have second := (eqSumsToEvals f).stage_cert (eqSumsToEvals_proof deg)
+  refine Stage.Cert.of_inputs ?_ ?_ ?_ ?_
+  · exact fun c d => eval_bind_keeps (first.keeps c d) fun _ =>
+      eval_bind_keeps (second.keeps _ d) fun _ _ => rfl
+  · intro c d pre
+    refine first.bindComplete pre fun e post => ?_
+    refine CompleteAt.bind (second.completeAt (assemble_holds deg post)) fun e' o reduced => ?_
+    exact completeAt_output reduced
+  · intro c d
+    refine first.bindScope (frame := True) (fun h => h.1) fun e => ?_
+    exact (Checked.bind_of_accepts (second.soundAt (assemble e) d) fun _ _ =>
+      soundAt_output id).weaken (fun h => ⟨holds_of_assemble deg h, trivial⟩) fun _ _ h => h
+  · exact first.sum_errThen_le second.sum_errThenOutput_le
+
+end BinaryJoltQed.Piop.Stages.Examples
