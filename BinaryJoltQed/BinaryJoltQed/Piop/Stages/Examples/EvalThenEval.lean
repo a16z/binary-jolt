@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Batch
+import BinaryJoltQed.Piop.Stages.BatchCert
 
 /-!
 # Example: two batches of Sum-checks, the second on the evaluation claims of the first
