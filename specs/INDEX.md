@@ -27,7 +27,7 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 |---|---|---|---|
 | [One declaration per sum-check batch](stage-declarations.md) | `proposed` | One `Batch` trait per sum-check batch with a plan of reads and events, hosted members, ordinary and prefix modes, and one domain-generic engine | — |
 | [Base precompiles for epoch 2](epoch-2-precompiles.md) | `proposed` | Xkeccak additions, Xsha2, Xblake, Xaes, Xmem and Xclmul: calls, custom-1 encodings, records, checks, placement and format changes | [#35](https://github.com/a16z/binary-jolt/pull/35) |
-| [Wide ports and batched calls for epoch 2](epoch-2-batched-calls.md) | `proposed` | Ports of up to `W_MAX` words, batched FAEST calls and grouped hash calls for hash-based signatures: semantics, custom-2 encodings, records, checks, placement and format changes | Amends [Base precompiles for epoch 2](epoch-2-precompiles.md) |
+| [Wide ports and batched calls for epoch 2](epoch-2-batched-calls.md) | `proposed` | Ports up to `W_MAX` words, batched FAEST and grouped hash calls, custom-2 encodings, custom-1 `absorb168`, records, checks, placement and format changes | Amends [Base precompiles for epoch 2](epoch-2-precompiles.md) |
 | [Zero knowledge for Binary Jolt](zk-overview.md) | `proposed` | Entry point for ZK mode, public statement, combined hiding requirement, proof obligations and release gates | |
 | [Zero-knowledge formats and admission in epoch 1](zk-formats.md) | `proposed` | ZK proof and parameter identifiers, admission, sessions, BitZ planning and clear proof compatibility | — |
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |

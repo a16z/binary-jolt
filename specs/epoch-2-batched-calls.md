@@ -9,19 +9,22 @@
 
 ## Summary
 
-With the calls of [Base precompiles for epoch 2](epoch-2-precompiles.md) (the base spec below),
-a FAEST-128s verifier guest runs 1,334,177 rows and an SLH-DSA-SHA2-128s verifier guest 16,644
-rows per signature (measured, [Performance](#performance)). Each base call processes one AES
-key, one field product or one hash, and the guest executes most of its other rows in pointer
-setup and in loops between calls. This spec makes two changes. A port may span up to `W_MAX`
+Executed software traces of two verifier guests project to 1,334,177 rows per signature for
+FAEST-128s on the calls of [Base precompiles for epoch 2](epoch-2-precompiles.md) (the base
+spec below), Xclmul included, and to 16,644 rows for SLH-DSA-SHA2-128s on the base calls
+(derived from traces, [Performance](#performance)). Each base call processes one AES key, one
+field product or one hash, and most of the remaining rows are pointer setup and loop control
+between calls. This spec makes two changes. A port may span up to `W_MAX`
 words instead of 32, with `W_MAX` equal to 256 or 512. New calls on the RISC-V custom-2 opcode
 (0x5b) process a whole group in one row: AES under many keys (`aes_grid`), strided copies and
 bit-matrix transposes (`gather`, `transpose`), bit-matrix products (`gf2_matmul`), vectors of
 binary-field products (`scale`, `mul`, `scale_wide`, `dot`), and five grouped hash calls for
 hash-based signatures (`Bank`, `Path`, `Forest`, `Final`, `Absorb`); a rate-168 Keccak absorb
-(`absorb168`) joins custom-1. On these calls the FAEST-128s guest runs 81,097 rows, and all
-twelve FAEST and FAEST-EM sets fit in 2^16 to 2^19 rows (measured). A count on paper puts the
-hash-based signature schemes at 175 to 2,048 rows per signature at a batch of 64 (derived).
+(`absorb168`) joins custom-1. On these calls the FAEST-128s trace projects to 81,097 rows at
+`W_MAX = 512`, and the padded projections of all twelve FAEST and FAEST-EM sets range from 2^16
+to 2^19 rows (derived from traces). A separate estimate on paper puts the hash-based signature
+schemes at about 175 to 2,048 rows per signature at a batch of 64 (derived). None of these
+projections measures an implemented epoch 2 proof.
 Every part of this spec changes proof bytes, and it enters the format in the same bump to
 epoch 2 as the base spec.
 
@@ -61,8 +64,9 @@ capacity, live count, live and dead rank, record, overwrite, XOR-write):
 
 The goals:
 
-1. A port of any call of this spec or of the base spec spans up to `W_MAX` words, and every
-   other call rule of the base spec still holds.
+1. The call rules of the base spec apply with the exceptions of [Call rules](#call-rules): a
+   port of any call of this spec or of the base spec covers up to `W_MAX` words, custom-2 words
+   carry payload in their register fields, and more calls admit XOR-write.
 2. A guest can call every operation of [Batched calls for FAEST](#batched-calls-for-faest) and
    [Grouped hash calls](#grouped-hash-calls) with the semantics stated there, and the verifier
    accepts a proof only if every executed call has that effect on RAM, except with the
@@ -93,21 +97,21 @@ this table is implemented yet unless it says "existing".
 
 | Invariant | Enforced by |
 |---|---|
-| Each port is one aligned span of at most `W_MAX` words that does not wrap and ends below `K_ram`; the `Final` extension counts in the span of port A. | Verifier: the port bound check of base rule 7 with raised limits in `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check` and `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::MAX_WORD_LANE_BITS` (new values). Test: a span of `W_MAX + 1` words and a wrapping span at 6 to 9 lane bits (new). |
-| Two port terms with different addends never share a carry entry, and every lane coordinate counts with its true degree. | Verifier: carry entries keyed by the exact addend in `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout::read_slot`, which clamps addends at 32 today (new); slot degrees from `crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::degrees_for` in place of the five-byte constant of `RecordCheck::scoped_degrees` (new). Test: two codes with distinct addends of 32 or more in one family, and degree schedules at 6 to 9 lane bits (new). |
+| Each port covers one aligned span of at most `W_MAX` words that does not wrap and ends below `K_ram`; the `Final` extension counts in the span of port A. | Verifier: the geometry limits of `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check`, which validates geometry and capacity, and `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::MAX_WORD_LANE_BITS`, raised (new values); the overflow member of each span, `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::bounds`, with the last offset `words − 1` (existing). Test: shape admission rejects a span of `W_MAX + 1` words; for each supported lane count from 6 to `log2 W_MAX`, a legal span of the largest width, address wrap and a last word at `K_ram` (new). |
+| Two port terms with different addends never share a carry entry, and every lane coordinate counts with its true degree. | Verifier: carry entries keyed by the exact addend in `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout::read_slot`, which clamps addends at 32 today (new); slot degrees from `crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::degrees_for`, or an equivalent packing in a `u128` that covers every lane and the call byte, in place of the five-byte constant of `RecordCheck::scoped_degrees` (new). Test: two codes with distinct addends of 32 or more in one family, and degree schedules at 6 to 9 lane bits (new). |
 | Each custom-2 word maps to one ADVICE value and back; a word with a nonzero unused bit, an invalid size, a span above `W_MAX` or a disabled family is rejected; the numbering does not depend on the profile. | Decoder: a custom-2 arm of `crates/binary-jolt-isa/src/decode.rs::decode_instruction` that reads the full word before the fallback (new); `crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row`, which rejects register fields today, accepts them on custom-2 only (new). Test: re-encoding round trips and code counts per family (new). |
 | Record type identifiers and the count of declared types are 32-bit, the declaration is sorted, and its length is checked before allocation. | Type: `crates/binary-jolt-verifier/src/format.rs::RecordBlock` and `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::new`, which requires strictly increasing types, widened (new). Test: identifiers on both sides of 2^16 and the largest ADVICE value (new). |
-| A call never changes a word of untrusted advice, also when a later write restores it; signatures stay read-only and outputs go to scratch memory. | Prover: `crates/binary-jolt-tracer/src/source_trace/ram.rs::SourceMemory::source_value_change_is_protected` (existing). Test: `crates/binary-jolt-prover/tests/e2e/advice/ranges.rs::protected_ranges_accept_same_values_and_reject_changes_even_when_restored` (existing; its targets 2 and 3 are the first and last words of untrusted advice); one test per grouped call with an output aimed at the signature (new). |
+| No call changes a word of untrusted advice: the prover rejects a change even when a later write restores it, and it accepts a write of the same value. Guests keep signatures read-only and place every output in writable scratch memory. | Prover: `crates/binary-jolt-tracer/src/source_trace/ram.rs::SourceMemory::source_value_change_is_protected` (existing). Test: `crates/binary-jolt-prover/tests/e2e/advice/ranges.rs::protected_ranges_accept_same_values_and_reject_changes_even_when_restored` (existing; its targets 2 and 3 are the first and last words of untrusted advice); for each grouped call, a forced change of a protected word (new); a guest check that every grouped output lies in writable scratch (new). |
 | Every read, the old D included, sees memory before the cycle under any overlap, and Δ enters the write history once. | Verifier: `memory.read` and `memory.value` as in the base spec. Tracer: each span validated without wrap and snapshotted once before any write, gather gaps included, in buffers of `3·W_MAX` snapshot words and `W_MAX` post words (new). Test: overlap cases per call (new). |
 | On a dead rank exactly the sources of [Dead ranks and disabled events](#dead-ranks-and-disabled-events) are masked, and every check forces Δ = 0. | Verifier: masked constants in each check (new). Test: a nonzero dead-rank Δ per call (new). |
 | A `Bank` record proves each lane's chain from its start to its end with exactly `q − d_i` enabled steps, and no edge crosses ranks. | Verifier: the per-rank product roots, label ranges and enable factors of [Bank check](#bank-check) (new). Test: the `Bank` rejections of the acceptance criteria (new). |
 | `Bank` outputs have zero slack. | Verifier: the slack of `s·old_D ⊕ Δ` checked against zero (new). Test: one changed slack bit (new). |
 | A handoff passes an output only to the next instance of the same chain, rank and tree. | Verifier: the public successor map of [Handoffs](#handoffs) (new). Test: a handoff across a tree boundary (new). |
 | Each field vector record has the unique quotient and result with `deg R < 64n` (`192n` for `scale_wide`). | Verifier: the identity at a fresh α of [Field vector calls](#field-vector-checks) (new). Test: an altered quotient bit (new). |
-| Each new phase draws its challenges after the values that it tests are bound, and its loss is registered for grinding. | Verifier: `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry`, `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` and `crates/binary-jolt-verifier/src/grinding/phase.rs::RelationSet`, widened or with priced coalescing above 62 relations (new). Test: transcript and grinding certificate tests (new). |
+| Each new phase draws its challenges after the values that it tests are bound, and its loss is registered for grinding. | Verifier: `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry`, `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` and `crates/binary-jolt-verifier/src/grinding/phase.rs::RelationSet`, which maps every tag from 63 up to its top bit; the set is widened, or the plan accounts for every such tag sharing bit 63 (new). Test: transcript and grinding certificate tests (new). |
 | Keccak runs at depth 12 until the depth 24 profile has its error bound, schedule and certificate. | Type: `crates/binary-jolt-keccak/src/schedule.rs::EventSchedule::new` and `crates/binary-jolt-keccak/src/wrapper.rs::gkr_schedule_with_ticks` admit depth 12 only (existing); `crates/binary-jolt-keccak-gkr/src/shape.rs::Shape::new` already accepts depth 24 (existing). |
 | A CUDA build runs no port of more than five lane bits on the device until the device side supports it. | Type: `crates/binary-jolt-cuda/src/device/schedule/hosted_records/ports/compact.rs::COMPACT_MAX_LANE_BITS` and the width check in `crates/binary-jolt-cuda/src/device/schedule/ram/ports.rs::append_rules`, with wider calls routed to a checked CPU path (new routing). Test: `mock-cuda` with a call of six lane bits (new). |
-| The front-end member count stays at most 144 across batches. | Verifier: `crates/binary-jolt-verifier/src/proof/resources.rs::frontend_wire_bound` with `crates/binary-jolt-verifier/src/admission/bounds.rs::MAX_FRONTEND_MEMBERS` (existing). |
+| The front-end member count, native and hosted members accumulated across all batches, stays at most 144. | Verifier: `crates/binary-jolt-verifier/src/proof/resources.rs::frontend_wire_bound` with `crates/binary-jolt-verifier/src/admission/bounds.rs::MAX_FRONTEND_MEMBERS` (existing). Test: the member count of each benchmark fixture in B1 (new). |
 
 ### Non-Goals
 
@@ -129,11 +133,13 @@ Encoding and format:
   Declarations are sorted and sparse, and their lengths are checked before any allocation.
   The format tests exercise identifiers on both sides of 2^16 and the largest custom-2
   ADVICE value.
-- [ ] For each custom-2 family, a decoder test round-trips the smallest and largest value of
-  every field, every value of each field with at most 64 values, and the first and last
-  ordinal of each leading tuple field of `gf2_matmul` and the hash families. Re-encoding
-  rejects a nonzero unused bit, an invalid size, a span above `W_MAX`, a code of a disabled
-  family and every compressed form.
+- [ ] For each custom-2 family, a decoder test round-trips every defined boundary under the
+  full numbering of the `W_MAX = 512` domain: the smallest and largest value of every field,
+  every value of each field with at most 64 values, and the first and last ordinal of each
+  leading tuple field of `gf2_matmul` and the hash families. Decoding rejects a nonzero unused
+  bit, an invalid size, an ordinal outside the family's full domain and every compressed form.
+  A separate test filters by profile: it decodes the word first and then rejects a code of a
+  disabled family or a span above the profile's `W_MAX`, without renumbering.
 - [ ] An enumeration reproduces the code counts of [Encodings](#encodings): 2,306,568
   `gf2_matmul` codes; 2,144,112, 236,468 and 2,916 codes in hash families 5, 6 and 7; and
   2,518,000 FAEST-related types at `W_MAX = 512` and 2,268,358 at 256, counting the 371 types
@@ -141,7 +147,17 @@ Encoding and format:
 - [ ] `absorb168` decodes from custom-1 `funct7 = 0x28`, `funct3 = 0` to ADVICE 576, and the
   other words of that row stay unassigned.
 - [ ] Under the 256-word profile, a code whose span exceeds 256 words keeps its ADVICE value
-  and is rejected as the code of a disabled add-on.
+  and is rejected as the code of a disabled add-on. A code whose spans fit is accepted even
+  when its ordinal exceeds the number of codes that the profile admits: `gf2_matmul(128, 1, 1)`
+  in overwrite mode has ordinal 2,289,416, above the 2,179,456 `gf2_matmul` codes of that
+  profile, and spans of 128, 1 and 128 words.
+- [ ] With `absorb168` enabled, the base spec's enumeration of custom-1 gives 302 assigned
+  pairs, 722 unassigned pairs and 87 `funct7` rows with no assigned word. With only Xclmul
+  disabled it gives 248 executable pairs, 776 rejected pairs and 94 rows without an executable
+  pair. The zero-register check and the full inverse check stay on custom-1.
+- [ ] Fresh SHA and sponge `Absorb` calls enumerate two consecutive active ports, B at `x11`
+  and D at `x12`, with no dummy A pointer. A test drives such a call through decoding,
+  tracing and replay.
 
 Call semantics, each against a software reference and the cited vectors:
 
@@ -168,8 +184,15 @@ Call semantics, each against a software reference and the cited vectors:
 - [ ] Differential tests of raw and aligned signature encodings against the cited algorithms
   and guests: nonzero ignored bytes, mixed widths, aliased ports, tiled FORS indices, and
   BLAKE2 messages of 65 and 66 bytes that end in zeros.
-- [ ] Each grouped call with an output aimed at the signature fails in the prover, as the
+- [ ] The guest places every grouped output in writable scratch memory. For each grouped
+  call, a forced change of a protected word makes the prover fail, also after a later write
+  restores it. A separate write of the same value passes the memory protection check, as the
   existing advice test requires.
+- [ ] Hash record profile: for the base and grouped SHA-2 calls, the mixed-width tests of the
+  base spec (mixed widths, aliasing, untouched memory) run on the shapes per output width.
+  The advice tamper test corrupts a constrained carry or a written output in place of an
+  unwritten feed-forward bit, which the profile no longer stores. Keccak checkpoint tamper
+  tests run whenever checkpoints exist, that is, at depth 12.
 
 Soundness rejections (`tamper` suite and per-call tests), each with the error it expects:
 
@@ -179,17 +202,26 @@ Soundness rejections (`tamper` suite and per-call tests), each with the error it
 - [ ] Batched calls: an altered quotient bit (field vector), an altered counter or tweak sum
   bit (`aes_grid`), a `gather` with a source word in a hole, a set padding bit of D after an
   overwrite `transpose` or `gf2_matmul`, and an altered product bit.
-- [ ] `Bank`: b = 0, copy lanes, missing, repeated, out-of-range, cross-rank and disabled
-  edges, dead and gap outputs, one changed slack bit, a wrong sum in exact mode and an
-  exceeded budget in padded mode (both trap in the guest).
-- [ ] `Path` and `Forest`: a swapped sibling order, a wrong index bit, a handoff across a tree
-  or rank boundary, a `nodes` call with a different digest from its `leaves` call, and an
-  altered gap address.
-- [ ] `Final`: an extension word outside the span of port A. `Absorb`: a wrong BLAKE2 byte
-  count u, a nonzero byte after u, an overflowing byte total, the final mask without the
-  final bit, and a shortened output without the final bit.
-- [ ] Ports: a span of `W_MAX + 1` words, a wrapping span and a span past `K_ram`, at each lane
-  count from 6 to 9.
+- [ ] `Bank`: the verifier accepts a correct record with b = 0, copy lanes, and correctly
+  disabled events in padded mode. It rejects a changed copy; missing, repeated, out-of-range
+  or cross-rank enabled events; a disabled event whose contribution is not 1 or whose hash is
+  invalid; nonzero dead or gap storage; and changed output slack. A wrong sum in exact mode and
+  an exceeded budget in padded mode are tested as guest traps.
+- [ ] `Path` and `Forest`: two separate calls do not enforce a pairing. A guest test therefore
+  checks that the split guest keeps the selector digest, t, a, p and the B and D spans the same
+  between its `leaves` and `nodes` calls. With the execution fixed, the verifier rejects a
+  selector inconsistent with the authenticated read, a wrong sibling order or index bit, a
+  handoff across a tree or rank boundary, and a changed gap address.
+- [ ] `Final`: the verifier rejects an extension word outside the span of port A. `Absorb`:
+  with the execution fixed, the verifier rejects a byte count inconsistent with the
+  authenticated read of u, an illegal count, any nonzero byte in `[u, blockBytes)`, an
+  overflowing byte total, a wrong final mask and a shortened output of a call that is not
+  final, and it accepts the specified empty message.
+- [ ] Ports: shape admission rejects a span of `W_MAX + 1` words. For each supported lane count
+  from 6 to `log2 W_MAX`, the tests exercise a legal span of the largest width, address wrap
+  and a last word at `K_ram`. The 256-word profile rejects spans of nine lane bits. The cases
+  include mixed codes and split capacity spans, and they use synthetic wide fixtures before
+  the new calls land.
 
 Measurements owed (see [Measurements owed](#measurements-owed)):
 
@@ -200,9 +232,12 @@ Measurements owed (see [Measurements owed](#measurements-owed)):
   generated and compared in depth, product slots and prover time with the base spec's
   layouts.
 - [ ] H3: the hash guests run the grouped calls as software functions, every scheme of the
-  ledger is traced with each call counted as one row, and the result replaces the ledger.
-- [ ] W1: the port machinery is measured at eight and nine lane bits on the FAEST guest and
-  on both hash guests, which must not regress.
+  ledger is traced, and the projected rows derived from those traces replace the ledger's
+  estimates. The trace counts are measured; the projections stay derived.
+- [ ] B1: the same existing calls run at five-, eight- and nine-bit port limits on matched
+  hardware and thread counts, and the median prover time does not increase against the
+  five-bit baseline. Each fixture reports its occupied codes and its member count, which
+  stays within the 144-member bound.
 - [ ] R1: the prover cost per record of every new call is measured.
 - [ ] F1: the FAEST guest at `W_MAX = 256` is traced on all twelve sets with the current
   build.
@@ -230,10 +265,11 @@ suites keep passing, including
 `crates/binary-jolt-prover/tests/e2e/advice/ranges.rs::protected_ranges_accept_same_values_and_reject_changes_even_when_restored`.
 Whole-program proof tests run one at a time under `.config/nextest.toml`.
 
-The CUDA backend fixes 32 lanes today ([Wide ports](#wide-ports)). Until its port kernels
-move, a call above five lane bits runs on a checked CPU path, and `mock-cuda` covers that
-routing. Once a CUDA path for wide ports lands, its proof bytes are compared with the CPU
-proof bytes. Whether the Lean drift checks gain the new phases is open, as in the base spec.
+The CUDA backend fixes 32 lanes today ([Wide ports](#wide-ports)). Until its port kernels move,
+a call above five lane bits runs on a checked CPU path. A `mock-cuda` test of that routing
+takes keep class (a). Once a CUDA path for wide ports lands, a test that compares its proof
+bytes with the CPU proof bytes takes keep class (d). Whether the Lean drift checks gain the new
+phases is open, as in the base spec.
 
 ### Performance
 
@@ -241,20 +277,29 @@ proof bytes. Whether the Lean drift checks gain the new phases is open, as in th
 
 Every number in this spec carries one of three labels:
 
-- **Measured**: counted in an executed RISC-V trace. Row counts "with the calls" are
-  projections from such a trace: the guest runs each new call as a software function, and
-  the projection replaces each call body by one row and keeps every caller instruction. The
-  FAEST workloads are the verifier guests of
-  [pull request #37](https://github.com/a16z/binary-jolt/pull/37), which verify one signature
-  per run under configuration mask 31
-  (`crates/binary-jolt-arith/src/configuration.rs::Configuration::ALL_ON`). The hash
-  workloads are the signature guests of `crates/binary-jolt-prover/benches/guests/pq-sig`,
-  extended with the base calls as software functions on a branch that a later pull request
-  publishes, one signature per run.
-- **Derived**: counted on paper from the design, or computed from measured or specified
-  numbers. The whole hash ledger with the grouped calls is of this kind: no guest runs those
-  calls yet.
-- **Specified**: stated by a standard or a scheme's specification.
+- **Measured**: a count from an executed software trace, such as the total rows, the rows in
+  the call bodies, the number of calls of each kind and the rows of each stage, or a static
+  instruction count from the guest's disassembly. In these traces every new call runs as a
+  software function.
+- **Derived**: computed from measured or specified numbers, or counted on paper. Projected
+  rows are of this kind. For the batched FAEST traces and the base-call hash traces, the
+  projected rows are the total rows minus the rows in the software call bodies: the call-site
+  jump, which the trace retains, stands for the one row of the call. The older FAEST figures
+  on the base calls (the base spec's 1,334,177 and 2,257,158 rows) use a different
+  convention: they keep the caller instructions and add one row per emulated call. Padded
+  sizes, sums across call kinds, shapes inferred from parameters, percentages and all ledgers
+  on paper are derived too. The whole hash ledger with the grouped calls is of this kind: no
+  guest runs those calls yet.
+- **Specified**: stated by a standard or a scheme's specification. Proposed limits and
+  encodings are requirements of this spec, not measurements.
+
+The FAEST workloads are the verifier guests of
+[pull request #37](https://github.com/a16z/binary-jolt/pull/37), which verify one signature
+per run under configuration mask 31
+(`crates/binary-jolt-arith/src/configuration.rs::Configuration::ALL_ON`). The hash workloads
+are the signature guests of `crates/binary-jolt-prover/benches/guests/pq-sig`, extended with
+the base calls as software functions on a branch that a later pull request publishes, one
+signature per run. None of these projections measures an implemented epoch 2 proof.
 
 No number in this section is a prover time. The prover's cost per record of every new call
 is not measured (R1 of [Measurements owed](#measurements-owed)).
@@ -284,7 +329,7 @@ One verifier source serves all twelve sets through per-set tables. It uses only 
 exceeds 512 words, and it accepts and rejects the vectors of the reference implementation.
 At `W_MAX = 512`, per signature:
 
-| Set | Rows, calls in software (measured) | Rows with the calls (measured) | Padded rows (derived) | Calls (derived sum) | AES calls (measured) | AES blocks (derived) | Words written (derived) |
+| Set | Trace rows, calls in software (measured) | Projected rows (derived from trace) | Padded projection (derived) | Calls (derived sum) | AES calls (measured) | AES blocks (derived) | Words written (derived) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 128s | 657,370,181 | 81,097 | 2^17 | 14,641 | 2,117 | 337,918 | 1,585,458 |
 | 128f | 127,525,924 | 46,015 | 2^16 | 3,518 | 221 | 34,558 | 228,029 |
@@ -300,44 +345,49 @@ At `W_MAX = 512`, per signature:
 | EM-256f | 791,890,718 | 103,118 | 2^17 | 9,513 | 605 | 147,196 | 871,713 |
 
 The calls column sums the measured counts of every call kind, including `absorb168` (6,456 on
-128s, 4,309 on EM-128s; 682 and 461 on the fast 128-bit sets) and the epoch 1 Keccak calls
-(324 on 128s, 22,248 on 192s and 44,152 on 256s). For comparison, the FAEST-128s guest of the
-base spec runs 1,334,177 rows with the base calls and Xclmul (measured, see the base spec).
-The guest bytecode outside the call bodies is 7,190 to 9,890 instructions (measured): every
-stage is a loop, and the counts above are not the result of unrolled code.
+128s, 4,309 on EM-128s; 682 and 461 on the fast 128-bit sets) and the epoch 1 Keccak calls (324
+on 128s, 22,248 on 192s and 44,152 on 256s). For comparison, the trace of the FAEST-128s guest
+on the base calls and Xclmul projects to 1,334,177 rows under the older convention of [Kinds of
+numbers](#kinds-of-numbers) (derived, see the base spec). Outside the call bodies the guest has
+7,190 to 9,890 static instructions (measured from its disassembly). It is built from loops,
+with some local unrolling of the gate hashing and the word extraction.
 
-FAEST-EM takes 11.4% to 33.3% fewer rows than FAEST at the same level and speed, 19.7% to
-35.8% fewer calls and 20.0% to 43.3% fewer AES blocks (derived). EM generates two λ-bit
-blocks per leaf instead of four, commits all of them and uses the leaf seed as the stream key, and therefore needs no wide leaf product; its commitments are 2n words instead of 3n; and
-its verifier expands the public Rijndael key in software (768, 1,712 and 2,204 rows on
-EM-128f, EM-192f and EM-256f, measured). The one-way function of EM is Rijndael with block
-size λ under a public key, but the verifier only evaluates constraints over it and never encrypts a wide block. No Rijndael call is
-therefore needed.
+FAEST-EM projects to 11.4% to 33.3% fewer rows than FAEST at the same level and speed, 19.7% to
+35.8% fewer calls and 20.0% to 43.3% fewer AES blocks (derived). EM generates two λ-bit blocks
+per leaf instead of four, commits all of them and uses the leaf seed as the stream key, and
+therefore needs no wide leaf product; its commitments are 2n words instead of 3n; and its
+verifier expands the public Rijndael key in software (768, 1,712 and 2,204 rows on EM-128f,
+EM-192f and EM-256f, measured). The one-way function of EM is Rijndael with block size λ under
+a public key, but the verifier only evaluates constraints over it and never encrypts a wide
+block. No Rijndael call is therefore needed.
 
 #### The port limit: 512 against 256
 
-The measurements favour `W_MAX = 512`. At 256 words the same guest needs 4.5% to 29.0% more
-rows, and on the measured sets it stays below the same power of two:
+The traces favour `W_MAX = 512`. Relative to 256 words, 512 words reduce the projected rows
+by 7.7% on 128f, 4.3% on EM-128f and 22.5% on an earlier build of 128s; conversely, 256 words
+cost 4.5% to 29.0% more rows than 512. Each of the three pairs has the same padded projection
+at both widths. The other sets await F1.
 
-| Set | Rows at 512 (measured) | Rows at 256 (measured) | Change at 256 (derived) | Calls at 512 / 256 (measured) | Padded rows in both (derived) |
+| Set | Projected rows at 512 (derived from trace) | Projected rows at 256 (derived from trace) | Change at 256, relative to 512 (derived) | Calls at 512 / 256 (derived sums) | Padded projection at both widths (derived) |
 |---|---:|---:|---:|---:|---:|
 | 128f | 46,015 | 49,849 | +3,834 (+8.3%) | 3,518 / 4,215 | 2^16 |
 | EM-128f | 40,776 | 42,606 | +1,830 (+4.5%) | 2,672 / 3,029 | 2^16 |
 | 128s, earlier build of the guest | 97,043 | 125,209 | +28,166 (+29.0%) | 15,150 / 20,911 | 2^17 |
 
 On 128f most of the 3,834 extra rows are in streams and columns (1,584), leaves (595),
-universal hashes (588), key gathers (544), lift (332) and constraints (160). On EM-128f the leaves do
-not change, because its leaf grid already fits 256 words. The 128s pair comes from an earlier
-build of the guest that later optimizations of the code around the calls took from 97,043 to
-81,097 rows at 512 words; the current build has not run at 256 words on 128s or on the
-192-bit and 256-bit sets (F1). At 512 words two fast sets still split groups: the column
-tiles of 256f take 8 instead of 16 streams, because 16 streams of 36 words exceed 512, and
-the key gather of EM-192f takes 4 instead of 8 slices, because 8 × 25 × 3 = 600 words exceed
-512 (derived).
+universal hashes (588), key gathers (544), lift (332) and constraints (160). On EM-128f the
+leaves do not change, because its leaf grid already fits 256 words. The 128s pair comes from an
+earlier build of the guest that later optimizations of the code around the calls took from
+97,043 to 81,097 rows at 512 words; the current build has not run at 256 words on 128s or on
+the 192-bit and 256-bit sets (F1). At 512 words two fast sets still split groups: the column
+tiles of 256f take 8 instead of 16 streams, because 16 streams of 36 words exceed 512, and the
+key gather of EM-192f (`w = 3`, `c = 1`, `s = 25`) takes 4 slices per call instead of 8,
+because 8 slices would read `((8 − 1) × 25 + 1) × 3 = 528` words (derived).
 
 #### Where the rows are on the fast sets
 
-Rows by stage at `W_MAX = 512`, measured, with the per-item averages derived:
+Measured exclusive counts grouped by stage at `W_MAX = 512`, with the projected totals, the
+shares and the per-item costs derived:
 
 | Stage | 128f rows | 128f per item | EM-128f rows | EM-128f per item |
 |---|---:|---|---:|---|
@@ -355,10 +405,10 @@ Rows by stage at `W_MAX = 512`, measured, with the per-item averages derived:
 | Total | 46,015 | | 40,776 | |
 
 On all six fast sets, masks, the tree, constraints and commitment hashing take 58% to 75% of
-the rows (derived). The tree rows are mostly scalar control of the opened paths: sorting the
-hidden paths and patching the supplied seeds into the heap levels, about 76 instructions per
-opening (derived). [Open decisions](#open-decisions) lists the untested calls that would
-reduce the other three stages.
+the projected rows (derived). The tree rows are mostly scalar control of the opened paths:
+sorting the hidden paths and patching the supplied seeds into the heap levels, about 76
+instructions per opening (derived). [Open decisions](#open-decisions) lists the untested calls
+that would reduce the other three stages.
 
 #### FAEST committed bits
 
@@ -368,30 +418,34 @@ codes, without placement, static data and the scalar M records.
 
 | FAEST-128s | Rows | Trace bits | AES records | Other records | Total |
 |---|---:|---:|---:|---:|---:|
-| Base calls without Xclmul (rows measured) | 2,257,158 | 578 M | 497 M | 153 M | 1,228 M |
-| Base calls with Xclmul (rows measured) | 1,334,177 | 342 M | 497 M | 95 M | 934 M |
-| This spec at `W_MAX = 512`, a count on paper | about 99,000 | 25 M | 456 M | 77 M | 559 M |
+| Base calls without Xclmul (projected rows, derived from trace) | 2,257,158 | 578 M | 497 M | 153 M | 1,228 M |
+| Base calls with Xclmul (projected rows, derived from trace) | 1,334,177 | 342 M | 497 M | 95 M | 934 M |
+| An earlier model at `W_MAX = 512`, on paper | about 99,000 | 25 M | 456 M | 77 M | 559 M |
 
-The count on paper predates the measured 81,097 rows, which give 20.8 M trace bits (derived);
-its record bits have not been recounted for the measured call histogram. After batching, the
-AES records are over 80% of the committed bits: a FAEST-128s verification evaluates about
-338 thousand AES blocks whatever the instruction set.
+The 559 M estimate comes from an earlier model at 512 words that assumed pitched and
+transposed matrix views and unaligned copies. A second model, which gives the other ends of
+the ranges below, assumed a field-matrix call. Neither model prices this exact catalogue. The
+estimate predates the projected 81,097 rows, which give 20.8 M trace bits (derived), and its
+record bits have not been recounted for the traced call histogram. At 2^17 rows the estimate
+exceeds the 536,870,912 cells of sixteen sheets of 256 columns, and the actual records and
+their placement are recounted before a sheet count is chosen. After batching, the AES records
+are over 80% of the committed bits: a FAEST-128s verification evaluates about 338 thousand AES
+blocks whatever the instruction set.
 
-Two independent counts on paper, each under a call set close to this catalogue, give these
-committed bits per signature (derived, M bits): 547 to 559 for 128s, 72.0 to 76.6 for 128f,
-353 to 366 for EM-128s, 52.0 to 55.8 for EM-128f, 155 to 167.6 for EM-192f and 351 to 364.9
-for EM-256f. Neither count covers 192s, 192f, 256s, 256f, EM-192s or EM-256s. For
-aggregation, where the signature is private input, the parameter set changes the cost more
-than any further call: 128f has about a tenth of the AES blocks of 128s, takes 46,015 rows
-against 81,097 (measured) and commits about 75 M bits against about 550 M (derived), for a
-signature of 5,170 bytes against 4,066 (specified). Which set an aggregation statement
-fixes is the application's choice, and the signer and the statement must agree on it.
+The two models give these committed bits per signature (derived, M bits): 547 to 559 for 128s,
+72.0 to 76.6 for 128f, 353 to 366 for EM-128s, 52.0 to 55.8 for EM-128f, 155 to 167.6 for
+EM-192f and 351 to 364.9 for EM-256f. Neither model covers 192s, 192f, 256s, 256f, EM-192s or
+EM-256s. For aggregation, where the signature is private input, the parameter set changes the
+cost more than any further call: 128f has about a tenth of the AES blocks of 128s, projects to
+46,015 rows against 81,097 (derived from traces) and commits about 75 M bits against about 550
+M (derived), for a signature of 5,170 bytes against 4,066 (specified). Which set an aggregation
+statement fixes is the application's choice, and the signer and the statement must agree on it.
 
 #### Hash-based signatures on the base calls
 
 The hash guests with the base calls as software functions, one signature per run:
 
-| Scheme, set | Rows, calls in software (measured) | Rows with the calls (measured) | Calls (measured) |
+| Scheme, set | Trace rows, calls in software (measured) | Projected rows (derived from trace) | Emulated calls (measured) |
 |---|---:|---:|---:|
 | SLH-DSA-SHA2-128s | 11,928,775 | 16,644 | 2,575 |
 | SLH-DSA-SHA2-128f | 36,677,726 | 43,728 | 7,470 |
@@ -403,8 +457,11 @@ The hash guests with the base calls as software functions, one signature per run
 | leanXMSS | 28,965 | 4,194 | 193 |
 | leanSPHINCS | 170,399 | 13,168 | 1,057 |
 
-The calls are SHA-256 and SHA-512 derives, Keccak block hashes, Keccak absorbs with an offset
-and bulk copies. The base spec gives the rows of these schemes on the epoch 1 instructions.
+The calls column counts the emulated calls only: SHA-256 and SHA-512 derives, Keccak block
+hashes, Keccak absorbs with an offset and bulk copies. The traces also contain epoch 1 Keccak
+instructions: one in each SLH-DSA-SHA2 run, 39 in the SLH-DSA-SHAKE-128s run and two in each
+lean run (measured). The base spec reports rows on the epoch 1 instructions for
+SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s and both lean guests.
 
 #### Hash-based signatures on the grouped calls: the ledger
 
@@ -437,16 +494,21 @@ independently for every line. Keccak runs at depth 24 ([Open decisions](#open-de
 
 C256, C512, C2s and C2b count compressions of SHA-256, SHA-512, BLAKE2s and BLAKE2b. Notes:
 
-- **Specified totals.** The ZPQ-B2SB-160 count of 654 BLAKE2s and 33 BLAKE2b compressions,
-  the SHRINCS stateful range of 255 to 509 compressions and the stateless range of 467 to
-  2,792 are specified by the schemes' documents; the counts of the table add the cached seed
-  blocks and use the stateless mean of 1,579 (derived).
+- **Claim stream.** The compression counts exclude the claim stream. Its records and rows,
+  amortized over the batch, enter the cost columns.
+- **Seed blocks and specified totals.** The ZPQ-B2SB-160 count of 654 BLAKE2s and 33 BLAKE2b
+  compressions is specified and already includes both cached seed blocks. SHRINCS specifies
+  255 to 509 compressions for the stateful branch and 467 to 2,792 for the stateless branch,
+  without the seed compression. The table adds that compression, which gives 256 to 510 and
+  a stateless mean of 1,579 (derived).
 - **SP 800-230.** 102.469 mean chain steps, 150 FORS, 22 path, 20 final and 5 cold
   compressions give 299.469 compressions and 917.616 record kbit at 64 (derived). Its rows
   are a rougher estimate, by analogy with the SHRINCS schedule plus the FORS and checksum
-  work, and were not counted instruction by instruction. The SHA2-192-24 and SHA2-256-24 sets
-  take 244 C256 + 264 C512 and 212 C256 + 363 C512 mean compressions (derived); their ledger
-  lines and the SHAKE variants of the draft are not counted.
+  work, and were not counted instruction by instruction. With one seed compression per hash width,
+  the SHA2-192-24 and SHA2-256-24 sets take means of 245 C256 + 265 C512 and 213 C256 + 364
+  C512 compressions, from mean chain steps of 234.970856 and 200.015997 per signature and
+  k = 9 and 12 FORS leaves (derived). Their ledger lines and the SHAKE variants of the draft
+  are not counted.
 - **Other SHAKE sets.** With a multiply-based checksum schedule, SLH-DSA-SHAKE-128f, 192s,
   192f, 256s and 256f commit 2,272, 1,507, 4,479, 2,803 and 5,770 kbit at 64 (derived); their
   rows are not stated separately.
@@ -460,16 +522,19 @@ C256, C512, C2s and C2b count compressions of SHA-256, SHA-512, BLAKE2s and BLAK
   SLH-DSA-SHA2-128s layer occurs at checksum c = 480; seven such banks give 12.27 Mbit per
   signature at 64, and fixed padded budgets give 12.26 Mbit (derived). A guest bounds its
   trace by the maximum.
-- **Fixed sums.** Exact `Bank` enforces the target sum of leanXMSS, leanSPHINCS, SHRINCS and
-  ZPQ-B2SB-160 through its budget, and the ledger charges no second sum check.
+- **Fixed sums.** Only stateful SHRINCS, leanXMSS, leanSPHINCS and ZPQ-B2SB-160 fix the sum
+  of their digits. Exact `Bank` enforces each target through its budget, and the ledger
+  charges no second sum check. Stateless SHRINCS follows the `sha2-16` rules, and its budget
+  varies with the checksum.
 
-Against the measured base-call runs, the grouped calls cut the rows at batch 1 by 13 times on
-leanXMSS (4,194 to 314) up to 31 times on SLH-DSA-SHA2-256f (62,019 to 2,002); this ratio
-compares a measured projection with a count on paper and is derived.
+Against the base-call trace projections, the grouped calls cut the rows at batch 1 by 13 times
+on leanXMSS (4,194 to 314) up to 31 times on SLH-DSA-SHA2-256f (62,019 to 2,002). This ratio
+compares a projection from a trace with an estimate on paper and is derived.
 
 #### What the rows no longer decide
 
-At a batch of 64 every scheme of the ledger takes 175 to 2,048 rows per signature (derived),
+At a batch of 64 every scheme of the ledger takes about 175 to 2,048 rows per signature
+(derived),
 and the committed bits separate the schemes instead: one SHA-256 compression commits 2,832
 advice bits, one BLAKE2s compression 5,600 and one Keccak permutation at depth 24 none
 ([Hash record profile](#hash-record-profile)). Committed bits are not prover time either:
@@ -477,10 +542,11 @@ SLH-DSA-SHAKE-128s commits 8.9 times fewer bits than SLH-DSA-SHA2-128s but has a
 times more product slots, 82.7 M against 53.8 M, counted from 38,400 and 24,504 slots per
 hash before the new reductions and netlist changes (derived).
 
-For FAEST the same holds: at `T = 2^17` sixteen sheets of 256 columns have 537 M cells, so
-that the bit table of FAEST-128s may need 32 sheets, which is the area of 16 sheets at
-`T = 2^18`. Halving T still halves the dense trace work and removes one round per trace
-axis. Going from 99 thousand rows to 2^16 would save about 8.6 M logical bits (derived).
+For FAEST the same holds. At `T = 2^17` sixteen sheets of 256 columns have 536,870,912
+cells, and the bit table of FAEST-128s may therefore need 32 sheets, which is the area of 16
+sheets at `T = 2^18`. Halving T still halves the dense trace work and removes one round per
+trace axis. Going from the projected 81,097 rows to 2^16 would save about 4.0 M logical bits
+(derived).
 
 #### Measurements owed
 
@@ -490,16 +556,23 @@ axis. Going from 99 thousand rows to 2^16 would save about 8.6 M logical bits (d
   spacing and the combined variant of [Alternatives Considered](#alternatives-considered),
   and the BLAKE2 netlist at 8-bit spacing and with one segment: depth, product slots and
   prover time against the base spec's layouts.
-- **H3, hash guests.** The five grouped calls in the guests as software functions, every
-  scheme traced with each call counted as one row; both checksum schedules (30 and 23 rows per
-  layer) with the records of their multiplies; the grouped `Absorb` variants for the
-  ZPQ-B2SB-160 message hashes and the claim streams. The result replaces the ledger and is
-  still a projection.
+- **H3, hash guests.** The five grouped calls in the guests as software functions, and every
+  scheme traced; both checksum schedules (30 and 23 rows per layer) with the records of their
+  multiplies; the grouped `Absorb` variants for the ZPQ-B2SB-160 message hashes and the claim
+  streams. The trace counts are measured. The projected rows derived from them replace the
+  ledger's estimates and remain projections, not measurements of a proof.
 - **H4, occupied codes.** The cost of one more occupied code, and of the wide ports for
   `Forest` (364 words on SLH-DSA-SHA2-128s).
-- **W1, port machinery.** The slot host, the bridge, the tracer and the planner's sheets at
-  eight and nine lane bits, on the FAEST guest and on both hash guests, which must not
-  regress.
+- **B1, port machinery.** The same existing calls at port limits of five, eight and nine lane
+  bits, on matched hardware and thread counts, with the FAEST-128s guest, the two lean guests
+  and the SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s guests as fixtures. The median prover time
+  in paired runs must not increase against the five-bit baseline. Reports give the slot,
+  bridge and tracer times and the sheet counts separately. Each fixture also reports its
+  occupied codes and its native and hosted member count accumulated across all batches; the
+  144-member bound is checked before proof support is claimed, and an inadmissible shape is
+  recorded separately from the projected trace cost. Existing calls stop at five lane bits
+  and do not exercise the wide kernels; actual wide calls are measured once their guest paths
+  exist.
 - **R1, prover cost per record.** For each new call kind, the prover time per record and per
   committed bit at one thread and at the default thread count, in paired runs of
   `crates/binary-jolt-bench-prod`. None is measured.
@@ -517,24 +590,34 @@ projections.
 
 #### Call rules
 
-The call rules of the base spec hold with these changes:
+The call rules of the base spec apply with the following exceptions and additions.
 
-1. **Port limit** (replaces the 32-word bound of base rule 7). A call has three ports, each a
-   contiguous span of at most `W_MAX` words, and one written span. The bound applies to every
-   actual span, the `Final` extension included. Each operand starts on a word, and each row
-   or element of an operand is a whole number of words. A port of at most 32 words keeps
-   today's geometry.
-2. **Register fields as payload on custom-2** (an exception to base rule 1). A custom-2 word
-   carries part of its operation code in its register fields. The decoder lowers it to the
-   fixed registers `x10`, `x11` and `x12` for ports A, B and D, as for every port call, and
-   the call writes no register.
-3. **Shape fields are public constants of the word.** No call takes an address, a size or a
-   hash selector from memory, and no read view has a bit or byte offset or a pitch that is
-   not a whole number of words.
+1. **Port limit** (replaces the 32-word bound of base rule 7). A call has three ports and one
+   written span. Each port covers a contiguous span of at most `W_MAX` words, and the bound
+   applies to every span that a port actually covers, the `Final` extension included. A group
+   of ports uses the common geometry of its widest port and masks the shorter lanes, also for
+   a short operand. A group whose ports all cover at most 32 words keeps today's geometry.
+2. **Spans, pitches and offsets.** Base rule 6 stays for the offset blocks of the base spec.
+   For the calls of this spec, the instruction word fixes the span of every port and the
+   pitch of every row, slice or element, and each pitch is a whole number of words. Inside
+   those spans two selections remain: `Bank` reads its digits from a bit offset that its code
+   fixes, and a BLAKE2 `Absorb` reads an authenticated byte count u, which selects the bytes
+   of its last block that count ([Absorb](#absorb)). No call takes an address, a span or a
+   hash selector from memory.
+3. **Register fields as payload, on custom-2 only** (an exception to base rule 1). A custom-2
+   word carries part of its operation code in its register fields. The decoder lowers it to
+   the fixed registers `x10`, `x11` and `x12` for ports A, B and D, as for every port call, and
+   the call writes no register. Custom-1 words, `absorb168` included, keep zero register
+   fields.
+4. **More XOR-writers** (extends the list of base rule 3). `gather`, `transpose`,
+   `gf2_matmul` and the four field vector calls also admit XOR-write. Base rule 3's rules for
+   the access term, the stored increment and the protected-address term apply to them
+   unchanged. `aes_grid` and the grouped hash calls overwrite.
 
-Rules 2 (one writer and a pre-cycle snapshot), 3 (overwrite and XOR-write), 4 (caller-chosen
-destination), 8 (public codes, odd coverage) and 9 (dead ranks) apply unchanged, with the
-masked sources of this spec added in [Dead ranks and disabled events](#dead-ranks-and-disabled-events).
+The remaining base rules (2, the pre-cycle snapshot and one writer; 4, the caller-chosen
+destination; 5, written widths; 8, public codes and odd coverage; 9, dead ranks) apply to the
+new calls, with the slot rules of [Conventions](#conventions) and the masked sources of
+[Dead ranks and disabled events](#dead-ranks-and-disabled-events) added.
 
 #### Wide ports
 
@@ -567,12 +650,15 @@ is raised, and the others need new sizes:
 1. Carry entries are keyed by the exact `(port, chunk, kind, addend)`, address digits
    included. With the clamp of `read_slot`, two distinct addends of 32 or more would share
    one carry entry.
-2. Slot degrees come from `RecordCheck::degrees_for`, or all slot bytes and the call byte are
-   packed in a `u128`. A wider integer with the five-byte constant alone would count the
-   upper lanes as degree one.
-3. `MAX_RECORD_SLOTS`, `MAX_WORD_LANE_BITS` and the check in `PortFamily::check` rise to the
-   lane bits of `W_MAX` (eight or nine), and `ColumnLayout` sizes its carry digits from the
-   largest addend.
+2. Slot degrees come from `RecordCheck::degrees_for`, or from an equivalent packing in a
+   `u128` that covers every lane and the call byte. A wider integer with the five-byte
+   constant alone would count the upper lanes as degree one.
+3. The geometry limits rise to the lane bits of `W_MAX` (eight or nine) at their two sites,
+   `MAX_WORD_LANE_BITS` and the lane check of `PortFamily::check`, which validates geometry
+   and capacity, and `MAX_RECORD_SLOTS` rises with them. `ColumnLayout` sizes its carry
+   digits from the largest addend. The overflow member of each span,
+   `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::bounds`, stays
+   separate, with the last offset `words − 1` of the span.
 4. The tracer validates every span without wrap and snapshots it once before any write, gather
    gaps included. Its buffers hold `3·W_MAX` snapshot words and `W_MAX` post words, in the
    Rust and C segment layouts, the scout budgets and the replay.
@@ -588,18 +674,23 @@ is raised, and the others need new sizes:
    factor, or into further tiles, and keep the nine lane variables apart from the six bit
    variables (`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::MAX_TERMS` is 64 and
    `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::COMPACT_TENSOR_LOG_LIMIT` is 12;
-   one flat table of 15 variables would exceed the second).
+   one flat table of 15 variables would exceed the second). The verifier accumulates all
+   contributions to each source word in the public word table before it builds the tensors.
+   As base P7 requires,
+   `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::term_charge` then charges the
+   resulting windows over every live prefix before tensors merge, and the verifier splits
+   them into further tiles where the charge exceeds the limit.
 
 **Cost** (derived). At a fixed pointer geometry the access terms stay at most cubic and the
-write terms at most quadratic in the lanes. Short masks can change the actual degrees, and the schedules are
-therefore recomputed. The padded port width must be at most `K_ram`. A port member
-with capacity exponent h and ν lane bits has `h + ν` rounds. Grouping `2^k` items into one
-record lowers h by k and raises ν by k, and the checks over ranks alone (bounds, one-hot
+write terms at most quadratic in the lanes. Short masks can change the actual degrees, and the
+schedules are therefore recomputed. The padded port width must be at most `K_ram`. A port
+member with capacity exponent h and ν lane bits has `h + ν` rounds. Grouping `2^k` items into
+one record lowers h by k and raises ν by k, and the checks over ranks alone (bounds, one-hot
 digits, links) lose k rounds and `2^k` in pointer bits, provided that the capacity and the
-widest span scale together. The dense work per port is `nextpow2(C)·2^ν` slots: for 128s
-about 2^18 slots for the leaf AES ports and 2^20 for the stream ports, in either profile.
-A 364-word `Forest` at C = 64 takes 32,768 slots per port and 15 rounds. The slot, bridge
-and tracer costs are W1.
+widest span scale together. The dense work per port is `nextpow2(C)·2^ν` slots: for 128s about
+2^18 slots for the leaf AES ports and 2^20 for the stream ports, in either profile. A 364-word
+`Forest` at C = 64 takes 32,768 slots per port and 15 rounds. B1 measures the slot, bridge and
+tracer costs.
 
 **Format.** The record header widens again ([Changes to the format, the verifier and the base
 spec](#changes-to-the-format-the-verifier-and-the-base-spec)); the port bound itself is a
@@ -637,13 +728,16 @@ Further semantics:
 - **Bit matrices.** A matrix is row-major, each row is `⌈cols/64⌉` words, and bit j of a row
   is bit `j mod 64` of word `j div 64`. In `gf2_matmul` overwrite clears the padding bits of D
   and XOR-write leaves them unchanged.
-- **Field vector calls.** The ring is `F_2[y]/(y^{64n} + p)` with p one word, read as the
-  last word of port A, as for Xclmul in the base spec; it is a field when the modulus is
-  irreducible. Elements are n words, and the result is defined for every p. `mul(n, 1)` is
+- **Field vector calls.** Elements are n words, reduced modulo `y^{64n} + p`, except in
+  `scale_wide`: it takes a scalar of 3n words and elements of B of n words, and it returns
+  elements of 3n words reduced modulo `y^{192n} + p`. In every case p is one word, the last
+  word of port A, as for Xclmul in the base spec. The ring is a field when the modulus is
+  irreducible, and the result is defined for every p. `mul(n, 1)` is
   Xclmul `n × n`, and `scale_wide(n, 1)` is Xclmul `3n × n`; the base spec's single products
   that these do not cover stay.
-- **absorb168.** Port A is both read and written. The epoch 1 calls stay: the bare permutation
-  and the same absorb at rate 136.
+- **absorb168.** Port A is both read and written: the call XORs B into lanes 0 to 20 of the
+  pre-cycle state, keeps lanes 21 to 24 and permutes. The epoch 1 calls stay: the bare
+  permutation `KeccakF` and the absorb at rate 136 `KeccakFXor`.
 
 The calls cover all twelve FAEST sets: n = 2, 3, 4 and `j ≤ 19` fit even four keys per grid
 at `W_MAX = 256`, all six modulus tails fit one word, and the commitment hash is `absorb168`
@@ -656,10 +750,10 @@ bind a guest.
 | Stage | Calls |
 |---|---|
 | Tree | `aes_grid(k, n, 1)` on runs of contiguous parents, with the heap index of the first parent added to the high word of the IV; children written contiguously; calls split within levels; dummy keys on the hidden paths. The guest validates the opening and patches the supplied seeds in, in the required order, before it uses a level. A parent and its child are never in one call |
-| Leaves | `aes_grid(k, 2n, 0)` on the IV with `L_total − 1 + i` added to its high word for vector i (the low counter restarts per key); `gather` with w = n, s = 4 and c = 1 (x0) or c = 3 (x1, from word n); `scale_wide` in XOR-write forms `x1 ⊕ u·x0`; the hidden commitment is replaced last, before hashing. EM uses `aes_grid(k, n, 0)`, commits all 2λ bits and needs no `scale_wide` |
-| Streams and columns | `aes_grid(k, S, 0)` with S = 9, 15, 19 (18 on 256f; 6, 10, 15 for EM) on the IV with `2^31 + i` added to its high word, into a tile; `gf2_matmul` accumulates `U = Σ_j s_j` and `V_b = Σ_j bit_b(j)·s_j` over absolute indices, the dummy included; the output is `V_b ⊕ bit_b(hidden)·(U ⊕ c_i)` with `c_0 = 0`, one product per output row tile for the hidden correction. The first stream contribution to an output tile overwrites, later ones XOR, and the hidden correction is XORed last. No Gray walk |
+| Leaves | Leaves in natural order, with gathers split where the tree stride changes; `aes_grid(k, 2n, 0)` on the IV with `L_total − 1 + i` added to its high word for vector i (the low counter restarts per key); `gather` with w = n, s = 4 and c = 1 (x0) or c = 3 (x1, from word n); `scale_wide` in XOR-write forms `x1 ⊕ u·x0`; the hidden commitment is replaced last, before hashing. EM uses `aes_grid(k, n, 0)`, commits all 2λ bits, uses the leaf seed as the stream key, needs no `scale_wide` and also replaces the hidden commitment last, before hashing |
+| Streams and columns | `aes_grid(k, S, 0)` with S = 9, 15, 19 (18 on 256f; 6, 10, 15 for EM) on the IV with `2^31 + i` added to its high word, into a tile; `gf2_matmul` accumulates `U = Σ_j s_j` and `V_b = Σ_j bit_b(j)·s_j` over absolute indices, the dummy included; the output is `V_b ⊕ bit_b(hidden)·(U ⊕ c_i)` with `c_0 = 0`, and each witness correction `c_i` is zero-extended through the masks, on 256s including the high 32 bits of its last word; the hidden bits form a matrix of depth rows and one column, and the hidden correction is one product per output row tile. The first stream contribution to an output tile overwrites, later ones XOR, and the hidden correction is XORed last. No Gray walk |
 | Commitment hashing | `absorb168` at 128 bits, the epoch 1 rate-136 absorb at 192 and 256 bits, on blocks in place |
-| Masks and lift | `gf2_matmul`, `transpose`, `gather`; bare permutations for the gate hashes |
+| Masks and lift | `gf2_matmul`, `transpose`, `gather`; the epoch 1 `KeccakF` on a prepared state for the gate hashes, with the final SHAKE bit in lane 20 at 128 bits |
 | Constraints and universal hashes | `gf2_matmul` for the bit-linear layers and `d ⊗ Δ`; `scale`, `mul` and `dot`; tables of powers in place of Horner steps |
 
 #### Grouped hash calls
@@ -735,7 +829,7 @@ For FIPS 205, the SP 800-230 draft and stateless SHRINCS:
 
 | Item | Rule |
 |---|---|
-| Message (FIPS 205 Algorithms 20, 24) | Pure form `M′ = 0x00 ‖ byte(|ctx|) ‖ ctx ‖ M` with `|ctx| ≤ 255`. SHAKE: `H_msg = SHAKE256(R ‖ seed ‖ root ‖ M′)`. SHA-2: `inner = SHA-x(R ‖ seed ‖ root ‖ M′)`, then MGF1-SHA-x over `R ‖ seed ‖ inner` with BE32 counters from 0 (x = 256 at n = 16, else 512). The set's m bytes are taken |
+| Message (FIPS 205 Algorithms 20, 24) | Pure form `M′ = 0x00 ‖ byte(len(ctx)) ‖ ctx ‖ M` with `len(ctx) ≤ 255`. SHAKE: `H_msg = SHAKE256(R ‖ seed ‖ root ‖ M′)`. SHA-2: `inner = SHA-x(R ‖ seed ‖ root ‖ M′)`, then MGF1-SHA-x over `R ‖ seed ‖ inner` with BE32 counters from 0 (x = 256 at n = 16, else 512). The set's m bytes are taken |
 | Indices | The first `⌈ka/8⌉` bytes are the FORS digest. Tree and leaf follow as separately byte-rounded big-endian fields masked to `h − h′` and `h′` bits. Each next layer takes the low `h′` tree bits as its leaf and shifts the tree right by `h′` |
 | Digits | Layer 0 signs the FORS public key and each later layer the previous root. Digits of `log2(q + 1)` bits are read most significant first from successive bytes: FIPS 205 takes the high nibble of each byte first; q is the largest digit and `q + 1` the radix |
 | Checksum | `c = Σ(q − digit)` over the message digits, written most significant first and left-justified: 2n nibbles plus 3 for FIPS 205 and stateless SHRINCS (`BE16(c ≪ 4)` without its last nibble); for the SP 800-230 128-24, 192-24 and 256-24 sets, SHA2 and SHAKE alike, radices 4, 8 and 4 (q = 3, 7, 3) with 64 + 4, 64 + 3 and 128 + 5 digits (SP 800-230 draft, Table 1). Unused trailing bits are ignored |
@@ -771,7 +865,7 @@ signature for Zcash of draft ZIP 274 (specified):
 | Item | Rule |
 |---|---|
 | Keys and sizes | n = 20; public key seed ‖ root; signature 7,812 bytes; layer heights 8, 8 and 16. The guest compares the reconstructed root with PK.root |
-| Message hashes | `I` = BLAKE2b-512 personalized `ZPQMSGv1` over `R ‖ PK ‖ M′`, `62 + |ctx| + |M|` bytes; `D` = BLAKE2b-512 personalized `ZPQDGSv1` over `R ‖ seed ‖ I`, 104 bytes; both personalization strings zero-filled to 16 bytes. The guest can compute I, D and G with `Absorb` from personalized states that it computes; the ledger prices ordinary single-block calls |
+| Message hashes | `I` = BLAKE2b-512 personalized `ZPQMSGv1` over `R ‖ PK ‖ M′`, `62 + len(ctx) + len(M)` bytes; `D` = BLAKE2b-512 personalized `ZPQDGSv1` over `R ‖ seed ‖ I`, 104 bytes; both personalization strings zero-filled to 16 bytes. The guest can compute I, D and G with `Absorb` from personalized states that it computes; the ledger prices ordinary single-block calls |
 | Indices | Bits [0, 180) of D: 18 ten-bit FORS indices, most significant first. Bits [180, 212): the position; the three layers take its low 8, 8 and 16 bits in turn. Signer pruning is not enforced |
 | Digits per layer | G = the first 20 bytes of BLAKE2s-256 personalized `ZPQWOTv1` over `seed ‖ address (type 0, key pair = leaf, 0, 0) ‖ signed value (20) ‖ BE32(counter)`, byte totals 64 then 66. A set top bit rejects. `Bank` reads bits [1, 160) of G (digit offset 1) as 53 three-bit digits that sum to 232, which gives `b = 371 − 232 = 139`. Any qualifying counter is accepted |
 | F, H, T | [Hashing per suite](#hashing-per-suite), with the address roles of [Addresses](#addresses) |
@@ -816,7 +910,7 @@ Keccak, and U is the full state (256, 512 or 1,600 bits).
 | Item | Rule |
 |---|---|
 | Ports | A: the context, with the full selector digest in A[20..28). B: p interleaved groups of one secret slot and a sibling slots, bottom up, in every mode. D: p slots |
-| Semantics | Group g uses tree `i = t + g` and `x = (i ≪ a) | idx`, where idx is the a digest bits at absolute bit offset `i·a`, most significant first. Every hash keeps type 3, layer 0 and the bottom tree and key pair. `fors` hashes the secret with F at (0, x), folds a levels at `(j, x ≫ j)` in the order that bit `j − 1` of x sets, and writes the root to D[g]. `leaves` writes F(secret) at (0, x) to D[g]. `nodes` starts from the pre-cycle D[g], skips the secret slot, folds a levels and overwrites D[g] with the root; the old D[g] is bound once, as input and as overwrite source |
+| Semantics | Group g uses tree `i = t + g` and `x = (i ≪ a) + idx`, where `0 ≤ idx < 2^a` holds the a digest bits at absolute bit offset `i·a`, most significant first. Every hash keeps type 3, layer 0 and the bottom tree and key pair. `fors` hashes the secret with F at (0, x), folds a levels at `(j, x ≫ j)` in the order that bit `j − 1` of x sets, and writes the root to D[g]. `leaves` writes F(secret) at (0, x) to D[g]. `nodes` starts from the pre-cycle D[g], skips the secret slot, folds a levels and overwrites D[g] with the root; the old D[g] is bound once, as input and as overwrite source |
 | Split | Only `sha2-24` and `sha2-32` use `leaves` then `nodes`, because their F is SHA-256 and their H is SHA-512 and no record links two hash families; `shake-24` and `shake-32` use `fors`. Both calls of a split take the same digest, t, a, p and interleaved B span, and both check all gap addresses. The tiles cover trees 0 to `k − 1` once, in order, and the guest concatenates all roots before the `Final` over the roots |
 | Code and record | Code: suite, mode, a, t, p with `(t + p)·a ≤ 512` and `p·(a + 1)·w ≤ 512`; x stays below 2^32. Record: `fors` `4P + p·(v + a·e + f + a·h₀)`; `leaves` `4P + p·(v + f)`; `nodes` `4P + p·(v + (a − 1)·e + a·h₀)` |
 
@@ -850,8 +944,8 @@ concatenated low first). The operation code is
 
 `ADVICE = 2048 + 2^22·funct3 + x`,
 
-inverted by division after subtracting 2048 and validated by re-encoding. The two ranges are disjoint, because every
-ADVICE value of the base map is below 2,048 (block 7 ends at 1,919).
+inverted by division after subtracting 2048 and validated by re-encoding. The two ranges are
+disjoint, because every ADVICE value of the base map is below 2,048 (block 7 ends at 1,919).
 Fields are packed low first; unused bits are zero.
 
 | `funct3` | Family | Payload |
@@ -859,13 +953,17 @@ Fields are packed low first; unused bits are zero.
 | 0 | `aes_grid` | key size as `n − 2` (2 bits), `log2 k` (3), `j − 1` (5), δ (1) |
 | 1 | `gather` | mode (1), `w − 1` (2), `c − 1` (2), s (6), `L − 1` (9) |
 | 2 | `transpose` | mode (1), `m − 1` (10), `k − 1` (10) |
-| 3 | `gf2_matmul` | the zero-based ordinal of `(m, k, p, mode)` in lexicographic order over the domain of `W_MAX = 512`, 22 bits; 2,306,568 codes, with p in 1..63 or a positive multiple of 64 and p = 64 counted once |
+| 3 | `gf2_matmul` | the zero-based ordinal of `(m, k, p, mode)` in lexicographic order over the domain of `W_MAX = 512`, 22 bits; 2,306,568 codes, with p in 1..63 or a positive multiple of 64 and p = 64 counted once, which gives `2·(63 + ⌊512/max(m, k)⌋)` codes per (m, k) |
 | 4 | field vector | operation (2: `scale` 0, `mul` 1, `scale_wide` 2, `dot` 3), `n − 2` (2), `L − 1` (7), mode (1) |
 | 5 | `Bank` | the zero-based ordinal of `(suite, q, base, l, b, padded)` |
 | 6 | `Path`, then `Forest` | the ordinal of `Path (suite, z)`, then of `Forest (suite, mode, a, t, p)` |
 | 7 | `Final`, then `Absorb` | the ordinal of `Final (suite, j)`, then of `Absorb (function, m, continuing, output)` |
 
-Mode 0 is overwrite and mode 1 XOR-write in every family. The hash ordinals run over the
+The mode fields differ by family. In families 1 to 4, mode 0 selects overwrite and mode 1
+selects XOR-write. The grid and every grouped hash call overwrite. In `Bank`, padded false
+means an exact budget and true means an upper bound, and both modes overwrite. The `Forest`
+mode selects `fors`, `leaves` or `nodes`, in that order. The ordinals of families 3 and 5 to 7
+each start at zero and run over the domain of `W_MAX = 512`. The hash ordinals run over the
 family's admitted tuples in lexicographic order of the listed fields, with false before
 true, the suites in the order of [Hashing per suite](#hashing-per-suite), the `Forest` modes
 in the order `fors`, `leaves`, `nodes`, the `Absorb` functions in the order of
@@ -881,20 +979,24 @@ Admitted hash tuples, with their counts (derived):
 | 6 | `leaves` and `nodes` only for `sha2-24` and `sha2-32`, `fors` for the other suites, no `Forest` for `shrincs-sf`. 1,701 paths and 234,767 forests | 236,468 |
 | 7 | 1,224 finals and 1,692 absorbs | 2,916 |
 
-Each family stays below 2^22 = 4,194,304 ordinals. The catalogue of record types is public
-and fixed for the epoch: 2,518,000 types for the FAEST families at `W_MAX = 512` and 2,268,358
-at 256, each counting the 371 types of the base spec and `absorb168`, plus the 2,383,496 hash
-codes at 512 (derived). The hash families were counted at 512 only. The numbering never
-depends on the profile: the 256-word profile rejects the codes whose spans exceed 256 words,
-and two encodings with the same semantics, such as `gather` with `s = c` and the base bulk
-copy, are separate codes with distinct identifiers.
+Each family stays below 2^22 = 4,194,304 ordinals. The catalogue of record types is public and
+fixed for the epoch: 2,518,000 types for the FAEST families at `W_MAX = 512` and 2,268,358 at
+256, each counting the 371 types of the base spec and `absorb168`, plus the 2,383,496 hash
+codes at 512 (derived). The hash families were counted at 512 only. The numbering never depends
+on the profile. The decoder first decodes a word over the full domain, and then the profile
+rejects a code of a disabled family or a code whose spans exceed its `W_MAX`, without
+renumbering the others. For example, `gf2_matmul(128, 1, 1)` in overwrite mode has ordinal
+2,289,416 and spans of 128, 1 and 128 words. It is valid at `W_MAX = 256` although its ordinal
+exceeds 2,179,456, the number of matrix codes that fit that profile (derived). Two encodings
+with the same semantics, such as `gather` with `s = c` and the base bulk copy, are separate
+codes with distinct identifiers.
 
-Rejected on custom-2: a nonzero unused payload bit, an invalid size, an ordinal at or past the
-family's count, a span above `W_MAX`, a code of a disabled family, compressed forms, and
-`funct3` of a family whose add-on is disabled. As for custom-1 in the base spec, the
-instruction decoder and the strict ELF path report an unknown word as a malformed image and a
-valid word of a disabled add-on as an illegal instruction. An add-on enables its own families
-only.
+Rejected on custom-2: a nonzero unused payload bit, an invalid size, an ordinal outside the
+family's full domain at `W_MAX = 512`, a span above the profile's `W_MAX`, a code of a disabled
+family, compressed forms, and `funct3` of a family whose add-on is disabled. As for custom-1 in
+the base spec, the instruction decoder and the strict ELF path report an unknown word as a
+malformed image and a valid word of a disabled add-on as an illegal instruction. An add-on
+enables its own families only.
 
 #### Records and checks
 
@@ -932,7 +1034,8 @@ words of D. There are no sum-check rounds and no advice. h is the rank exponent.
 
 - **gather.** A source word x has the weight `Σ eq(u, i·cw + r)` over all `(i, r)` with
   `i·sw + r = x`, times `eq(v, b)` on bit b. Holes have weight zero; broadcast and
-  overlapping slices are sums, merged before the 64-term limit applies. Error at most
+  overlapping slices add their contributions to the source word in the public word table
+  before any tensor is built, and the 64-term charge applies to the resulting windows. Error at most
   `(h + ⌈log2 z⌉ + 6)/Q` for z written words.
 - **transpose.** The verifier draws v on the `⌈log2 k⌉` output-row bits and u on the
   `6 + ⌈log2 ⌈m/64⌉⌉` padded column bits of D. `D[j, i]` has the weight
@@ -957,9 +1060,9 @@ coordinates of D) and a rank point τ. With
 `Σ_{g,t} eq(τ, g)·(a(g, t)·b(g, t) + [t = 0]·r(g)) = 0`.
 
 - The member has degree 3 in the rank variables and 2 in t, runs `h + ⌈log2 k⌉` rounds and is
-  hosted in `spartan.outer`. Bits are the field elements 0 and 1, and the member
-  therefore needs no quotient and no advice. Indices `t ≥ k` are zero-extended, and the selector `[t = 0]` is
-  the multilinear `Π_b (1 + t_b)`.
+  hosted in `spartan.outer`. Bits are the field elements 0 and 1, and the member therefore
+  needs no quotient and no advice. Indices `t ≥ k` are zero-extended, and the selector `[t =
+  0]` is the multilinear `Π_b (1 + t_b)`.
 - `ρ_p` has `6 + ⌈log2 ⌈p/64⌉⌉` coordinates and covers every stored bit of D, and the weights
   of B are zero for `j ≥ p`. The padding of the product is therefore zero: overwrite clears
   the padding of D (the padding of `D_pre` enters through the routed read, which handles
@@ -971,36 +1074,41 @@ coordinates of D) and a rank point τ. With
 
 ##### Field vector checks
 
-As the base spec's Xclmul, with one fresh α per proof for all wide relations and, per
-element, `A(α)·B(α) + Q(α)·(α^{64n} + p(α)) + R(α) = 0` (`α^{192n}` for `scale_wide`), where
-`R = D_pre + Δ` (overwrite) or Δ (XOR-write).
+As for the base spec's Xclmul. The field vector calls share one fresh α per proof with
+Xclmul. In every call p is the last word of port A, and `R = D_pre + Δ` (overwrite) or Δ
+(XOR-write).
 
-- `scale` and `mul` commit Δ and a quotient per element and prove the residual on rank times
-  element with eq, degree 3 and `h + ⌈log2 L⌉` rounds; in `scale` the extension of a does not
-  depend on the element. `scale_wide` commits n quotient words and 3n result words per
-  element.
-- `dot` commits one Δ and one quotient: `Σ_i A_i·B_i` has degree at most `128n − 2`, and one
-  division by the monic modulus therefore determines `(Q, R)`. The member proves
+- `scale`, `mul` and `scale_wide` use the identity per element,
+  `A(α)·B(α) + Q(α)·(α^{64n} + p(α)) + R(α) = 0` (`α^{192n}` for `scale_wide`), and prove the
+  residual on rank times element with eq, degree at most 3 and `h + ⌈log2 L⌉` rounds. Both
+  scale operations broadcast a: the extension of a does not depend on the element. The proof
+  commits, per element, one quotient of n words and one Δ of the output width (3n words for
+  `scale_wide`, n words otherwise).
+- Only `dot` uses a summed identity, with one quotient and one Δ per rank: `Σ_i A_i·B_i` has
+  degree at most `128n − 2`, and one division by the monic modulus therefore determines
+  `(Q, R)`. The member proves
   `Σ_{g,i} eq(τ, g)·(a(g, i)·b(g, i) + [i = 0]·(q(g)·(α^{64n} + p(g)) + r(g))) = 0`. The
   selector applies to the quotient and the result only, and there is no random weighting
   over i.
 - Unused elements are zero-extended, Q and Δ included. Exponents restart per element, and p
   is logical word zero. On a dead rank the masked reads give `y^{64n}·Q + Δ = 0`
   (`y^{192n}·Q + Δ = 0` for `scale_wide`) with disjoint supports, and both therefore vanish; the
-  monic term is unmasked on every allocated rank.
+  monic coefficient, `α^{64n}` or `α^{192n}`, is unmasked on every allocated rank.
 - Error at most `(128n − 1 + h + ⌈log2 L⌉)/Q` for `scale` and `mul`,
   `(256n − 1 + h + ⌈log2 L⌉)/Q` for `scale_wide` and `(128n − 1 + h)/Q` for `dot`, with the
-  round, batching and link losses charged as for Xclmul. Example (derived): `scale_wide(4, 32)`,
-  the largest field relation of FAEST-256s, has 1,920 calls; at C = 2,048 (h = 11) its loss
-  numerator is 1,023 + 11 + 5 = 1,039, which alone charges 11 grind bits before the shared
-  squeeze adds the other relations.
+  round, batching and link losses charged as for Xclmul. Example: the FAEST-256s trace
+  counts 1,920 `scale_wide(4, 32)` calls (measured), the largest field relation of that set. At
+  C = 2,048 (h = 11) the loss numerator `256·4 − 1 + 11 + 5 = 1,039` requires 11 grind bits
+  before the other losses of the shared squeeze (derived).
 
 ##### absorb168
 
-The Keccak merge of the base spec with four more input weights (block lanes 17 to 20); it
-adds no layer and no round. The call is a bare permutation on a
-prepared state, not a block hash, because a gate hash of FAEST needs the whole 25-lane state:
-the final SHAKE bit is in lane 20 on 128s. The error terms are those of the base spec's Xkeccak.
+The call XORs the 21 words of B into lanes 0 to 20 of the pre-cycle state in A, keeps lanes
+21 to 24, applies Keccak-f[1600] and overwrites all 25 words of A. Relative to the epoch 1
+`KeccakFXor` it adds input weights for lanes 17 to 20 and no layer or round. The error terms of
+the base spec's Xkeccak apply at the selected depth. The FAEST gate hashes are a separate use:
+they call the epoch 1 `KeccakF` on a prepared state, with the final SHAKE bit in lane 20 at
+128 bits.
 
 ##### Order, discharge and grinding of the batched calls
 
@@ -1017,8 +1125,10 @@ the final SHAKE bit is in lane 20 on 128s. The error terms are those of the base
   before its coefficients are drawn. No call of this spec uses a post-state residual.
 - The grinding plan registers, per squeeze, the largest sum of losses over the relations in
   it: the point losses above, the shared powers of α, the linear mix, every round, split and
-  gather, slot sharing included. `RelationSet` is a 64-bit set today; the relation tags are
-  widened, or coalescing above 62 relations is priced.
+  gather, slot sharing included. `RelationSet` is a 64-bit set today, and
+  `crates/binary-jolt-verifier/src/grinding/phase.rs::RelationSet::of` maps every tag of 63 or
+  more to bit 63, whatever the number of active relations. The set is widened, or the plan
+  accounts for the tags that share bit 63.
 
 ##### Hash record profile
 
@@ -1054,12 +1164,22 @@ SHA-2 and BLAKE2 records.
 - **BLAKE2.** Two a sums and two sets of c boundary carries per G give `2G(m + m/8 − 1)` bits:
   5,600 and 13,632 at G = 80 and 96 (derived). The chronological induction of the base spec
   still applies. The depth is nine, excluding the variable control arithmetic of `Absorb`.
-- **Truncated outputs.** A terminal compression builds only the feed-forward sums that its
-  output width needs, in a separate circuit shape per width, because a public mask cannot
-  reach derived SHA wires (base spec, mixed widths). For a terminal SHA-256 compression the
-  output bits fall from 256 to 8n. Continuing blocks keep the full state, and RAM slack counts
-  separately from meaningful bits.
-- **Keccak at depth 24.** One segment of 24 layers removes the middle checkpoint and its loss.
+- **Truncated outputs.** For the SHA-2 calls of the base spec and the grouped SHA-2 calls, a
+  circuit shape per public output width replaces the base spec's terminal circuit, which
+  carries all eight feed-forward sums with advice for the unwritten ones. A terminal
+  compression builds only the feed-forward sums that its output width needs, because a public
+  mask cannot reach derived SHA wires (base spec, mixed widths), and it omits the unwritten
+  sums and their advice. For a terminal SHA-256 compression the output bits fall from 256 to
+  8n. Continuing blocks keep the full state and its updates, and RAM slack counts separately
+  from meaningful bits. The base tests of mixed widths, aliasing and untouched memory stay. In
+  this profile the base test that corrupts an unwritten feed-forward advice bit corrupts a
+  constrained carry or a written output instead, because that advice no longer exists.
+- **Keccak at depth 24.** The grouped Keccak record sizes of this spec assume depth 24. At
+  depth 12, which stays enabled until certification, every permutation adds a separate
+  1,600-bit middle checkpoint, including each `Bank` event, each internal block and each
+  ordinary call, and the base checkpoint check and its loss stay. Checkpoint tamper tests run
+  whenever checkpoints exist. One segment of 24 layers removes the middle checkpoint and its
+  loss, and the records omit those cells and that check only after certification.
   The capacity tiles, the height vectors bound before each draw, the public gaps, the
   independent output checks and the merge loss of the base spec's Xkeccak stay. The wrapper,
   admission, the ticked and unticked phase budgets and the grinding certificate need
@@ -1116,8 +1236,8 @@ A dead rank (s = 0) is not a disabled live event.
   literal: padding, lengths, seeds and IVs, flags, counters, the SHA complement units and the
   bits of `(4 − K_t) mod 2^m`, in addition to the sources of base rule 9. For the batched
   calls it masks the memory reads and the AES constants of base rule 9.
-- It does not mask Δ, committed advice, quotients, the coefficient `α^{64n}` or the Keccak
-  round constants.
+- It does not mask Δ, committed advice, quotients, the monic coefficients `α^{64n}` and
+  `α^{192n}` or the Keccak round constants.
 - Explicit residuals force dead labels, inputs, enables, handoffs and Δ to zero; dead
   factors are neutral, and live-only tests are gated.
 - Each Keccak output is checked against the stored handoff or `s·old_D ⊕ Δ`, plus
@@ -1134,7 +1254,7 @@ the native hashes before `spartan.outer` and absorbs dependent claims before the
 draws. Live reads, the old D included, go through the cycle and memory checks. Δ enters the
 write history once, both write-address checks stay, and the committed sources open through
 `reduce.cycles`, `open.columns` where it applies, and the commitment opening. The actual
-weight splits and distinct rank points of the widest ports still need pricing (W1, H4).
+weight splits and distinct rank points of the widest ports still need pricing (B1, H4).
 
 #### Placement of the records
 
@@ -1146,16 +1266,22 @@ grows as in the base spec, up to `log2(P_C·T) ≤ 32`
 
 The new records are much wider than the base spec's. A `Bank` record of SLH-DSA-SHA2-128s at
 the mean of 267 steps has `4,976 + 267 × 3,099`, about 832 thousand bits, and an `aes_grid`
-record of 64 AES-128 keys with j = 4 has 348,160 bits plus pointers and counters (derived).
-The base spec already lists the cost of placing wide rectangles as not measured; R1 and W1
-measure it for these widths. FAEST-128s needs about 559 M record and trace bits (derived),
-which at `T = 2^17` exceeds the 537 M cells of sixteen sheets.
+record of 64 AES-128 keys with j = 4 has 348,160 bits plus pointers and counters (derived). The
+base spec already lists the cost of placing wide rectangles as not measured; R1 and B1 measure
+it for these widths. An earlier estimate on paper put FAEST-128s at about 559 M record and
+trace bits under a different call catalogue ([FAEST committed bits](#faest-committed-bits)). At
+`T = 2^17` that estimate exceeds the 536,870,912 cells of sixteen sheets. The actual records
+and placement need a recount before a sheet count is chosen.
 
 #### Stage order
 
 This section places each new check in the terms of the
 [stage-declarations spec](stage-declarations.md), extending the stage order of the base
-spec. No step consumes a claim before it is bound. The proof runs the steps in this order:
+spec. No step consumes a claim before it is bound. The diagram gives one admissible order, in
+which AES immediately precedes `spartan.outer`. Any admissible order binds the hash claims
+before the reductions that depend on them, finishes every auxiliary exit and split before
+`router.slots`, and absorbs each claim before the verifier draws its mixing coefficients. The
+agreement test of the stage-declarations spec pins the order that the implementation chooses.
 
 ```text
 Bound statement, placement and bit table
@@ -1172,8 +1298,8 @@ Bound statement, placement and bit table
 | Check | Kind | Position | Claims handed on |
 |---|---|---|---|
 | Keccak-f for `absorb168` and the Keccak suites; SHA-2 and BLAKE2 compressions of the grouped calls | the bit-layer GKR of the chains phase, extended | before `spartan.outer`, after the statement, the placement and the bit table are bound | hash inputs and outputs to the grouped-hash reductions; RAM claims to `router.slots` gathers and `memory.read`; cells to `reduce.cycles` |
-| `Bank` products, Merkle order, ranges, successors and enables | auxiliary layered reductions, a new path with its own framing | after the hash chains, before `router.slots`; the order relative to AES is open | cell claims before the family coefficients of `reduce.cycles`; RAM claims before the gather mixing |
-| Handoffs | a public linear map in the verifier | inside the grouped-hash reductions | none: no cells |
+| `Bank` products, Merkle order, ranges, successors and enables | auxiliary layered reductions, a new path with its own framing | after the hash chains, before `router.slots`; before AES in the diagram's order | cell claims before the family coefficients of `reduce.cycles`; RAM claims before the gather mixing |
+| Handoffs | a public linear map in the verifier | inside the grouped-hash reductions | no cells of their own: their weights go to the authenticated predecessor cells, and the initial inputs and final outputs are routed separately |
 | AES grid | new regions of the AES zero test | the AES phase, immediately before `spartan.outer` | as for the base AES test |
 | `gf2_matmul` and field vector identities | hosted member groups of `spartan.outer`, one member per code with C > 0 | `spartan.outer` | a, b, p and `d_pre` to `router.slots` gathers; q and delta to `reduce.cycles` |
 | `gather` and `transpose` zero tests | adjacent bindings, each with an identity function, beside the base bulk tests | after the straddle value checks, before `router.slots` | pre-state reads to `router.slots` gathers; Δ to `reduce.cycles` |
@@ -1205,8 +1331,10 @@ All of these change proof bytes or interfaces in epoch 2.
 
 - **W1, port width.** Base rule 7 allows `W_MAX` words. The limits of
   [Wide ports](#wide-ports) change together: `MAX_RECORD_SLOTS`, `MAX_WORD_LANE_BITS`, the
-  check of `PortFamily::check`, the carry digits and keys of `ColumnLayout`, the slot degrees
-  of `RecordCheck`, and the term splits of the bridge.
+  geometry and capacity check of `PortFamily::check`, the carry digits and keys of
+  `ColumnLayout`, the slot degrees of `RecordCheck`, and the term splits of the bridge. The
+  per-span overflow member of `PortFamily::bounds` stays separate, with last offset
+  `words − 1`.
 - **W2, record header.** Base P1 widens the record type identifier and the type count to 16
   bits; this spec widens both to 32 bits, because the catalogue has millions of types. The
   catalogue-sized arrays become sorted sparse declarations whose lengths are checked before
@@ -1220,21 +1348,35 @@ All of these change proof bytes or interfaces in epoch 2.
   the fallback, because the key that it builds today holds only the opcode, `funct3` and
   `funct7`, and `Bytecode::source_row` rejects nonzero register fields. The digest, class,
   provider, cache and link keys are widened end to end. Base rules 3 and 4 and base P5 to P7
-  apply to the custom-2 calls.
+  apply to the custom-2 calls. On custom-1, `absorb168` changes the totals of the base spec's
+  decoder test: with it enabled, the enumeration gives 302 assigned pairs, 722 unassigned
+  pairs and 87 empty rows, and with only Xclmul disabled it gives 248 executable pairs, 776
+  rejected pairs and 94 rows without an executable pair. The zero-register and full inverse
+  checks stay on custom-1. Fresh SHA and sponge `Absorb` calls have B and D but no A. They
+  enumerate two consecutive active ports, B at `x11` and D at `x12`, with no dummy A pointer,
+  because `crates/binary-jolt-isa/src/ports.rs::PortCall::ports` stops at the first absent
+  port and base P5 covers only calls with A and D. Tests cover both through decode, tracing
+  and replay.
 - **W5, CUDA.** The routing of calls above five lane bits to a checked CPU path, then the
   device changes of [Wide ports](#wide-ports).
 - **W6, grinding.** Per-squeeze registration of the batched calls, the grouped-hash
-  reductions and, if adopted, the 24 Keccak layers; `RelationSet` widened or coalescing above
-  62 relations priced; the grinding certificate covers every new phase.
+  reductions and, if adopted, the 24 Keccak layers; `RelationSet` widened, or the grinding plan
+  accounts for every relation tag of 63 or more sharing bit 63, since `RelationSet::of` maps
+  those tags to the top bit whatever the number of active relations; the grinding certificate
+  covers every new phase.
 - **W7, Keccak depth.** If depth 24 is adopted: the wrapper of
   `crates/binary-jolt-keccak/src/wrapper.rs::PermutationStatement` and the schedule of
   `crates/binary-jolt-keccak/src/schedule.rs::EventSchedule` admit depth 24, the phase
   budgets and the certificate are rebuilt, and the wire bound of
   `crates/binary-jolt-verifier/src/admission/wire_bound.rs::FrontEndNonceInventory::PEAK_NATIVE_SITES`
-  follows.
+  follows. Only after certification do the records omit the middle checkpoint cells and the
+  checkpoint check. Until then depth 12 keeps them, with the base checkpoint tamper tests.
 - **W8, base hash records.** The SHA-2, BLAKE2 and Keccak records of the base spec follow the
   [Hash record profile](#hash-record-profile), and the base spec's 4-bit SHA-2 layout and its
   BLAKE carries every 4 bits are replaced for SHA-2 and BLAKE2 (BLAKE3 keeps the base layout).
+  For SHA-2 a shape per public output width replaces the base spec's eight-sum terminal
+  circuit. The base acceptance test that corrupts an unwritten feed-forward advice bit becomes
+  a test that corrupts a constrained carry or a written output.
 - **W9, port roles.** The base spec's `XorWrite` access and its new lowering roles serve the
   batched calls. `Bank` checks the slack of its output; `nodes` binds the old D once as input
   and overwrite source; `Final` reads its extension in port A.
@@ -1281,28 +1423,34 @@ These decisions are for the maintainers. Each lists what each side costs.
      `24·(29 − 4 + 11 + 2) + 13 = 925` native sites, and 997 at exponent 32, against 488 at
      depth 12 today (derived from the formulas in the code). `Shape::new` accepts depth 24
      at exponents 9 to 32, but `binary-jolt-keccak` admits only depth 12.
-   - *Depth 12* keeps today's proof and adds 1,600 bits per permutation: 3.45 Mbit per
-     SLH-DSA-SHAKE-128s signature, against 0.79 Mbit in the ledger at 64; 0.20 Mbit per
-     leanXMSS and 1.47 Mbit per leanSPHINCS signature; 10.8 Mbit per FAEST-128s signature, about
-     2% of its committed bits (derived).
+   - *Depth 12* keeps today's proof and adds 1,600 bits per permutation to the depth-24 hash
+     ledger. Per signature at batch 64, SLH-DSA-SHAKE-128s adds 3.45 Mbit to 0.79 Mbit for
+     4.23 Mbit in total, leanXMSS adds 0.20 Mbit to 0.12 Mbit for 0.32 Mbit, and leanSPHINCS
+     adds 1.47 Mbit to 0.53 Mbit for 2.00 Mbit (derived, totals before rounding). The earlier
+     FAEST-128s model already charges depth 12: moving its 6,780 permutations to depth 24
+     removes 10.848 Mbit, about 2% of its committed bits (derived).
    - H1 measures the prover time per permutation, the proof bytes and the recursion
      verifier at both depths.
 3. **The port limit.** `W_MAX` is 256 or 512.
-   - *512* takes 4.5% to 29.0% fewer rows on the measured FAEST sets
-     ([The port limit: 512 against 256](#the-port-limit-512-against-256)) and is the profile at
-     which the grouped hash calls are specified and counted. Its widest ports have nine lane
-     bits, one more round per port member at full width, a catalogue of 2,518,000 FAEST
-     types against 2,268,358, and tracer buffers of 1,536 snapshot and 512 post words.
-   - *256* changes no measured padded trace length (2^16 for 128f and EM-128f, 2^17 for 128s)
-     and keeps the widest port at eight lane bits. The grouped hash calls would need new
+   - *512*, relative to 256 words, reduces the projected rows by 7.7% on 128f, 4.3% on EM-128f
+     and 22.5% on the earlier 128s build; conversely 256 costs 4.5% to 29.0% more rows than 512
+     ([The port limit: 512 against 256](#the-port-limit-512-against-256), derived from traces).
+     It is the profile at which the grouped hash calls are specified and counted. Its widest
+     ports have nine lane bits, one more round per port member at full width, a catalogue of
+     2,518,000 FAEST types against 2,268,358, and tracer buffers of 1,536 snapshot and 512 post
+     words.
+   - *256* gives the same padded projection as 512 on each of the three pairs (2^16 for 128f
+     and EM-128f, 2^17 for the earlier 128s build); the other sets await F1. It keeps the
+     widest port at eight lane bits. The grouped hash calls would need new
      bounds and a new ledger: a layer of the 256-bit SLH-DSA sets has 67 lanes of four words,
      268 words (derived). Both profiles need the same changes to the port machinery, because
      both exceed five lane bits.
    - *1,024*, not costed in the port machinery, would save about 80 thousand rows on 256s,
      about 20 thousand on 192s and 2,000 to 4,000 on 192f and 256f, and little on the
      128-bit sets (derived, untested).
-4. **Further savings, untested.** None of these has a design that has been checked, and
-   none is in this spec's catalogue. The row and bit savings are derived:
+4. **Further savings, untested.** None of these has a design that has been checked. Some
+   candidates need new calls; others use the proposed `Absorb` and `gather` calls, different
+   guest schedules or other circuit layouts. The row and bit savings are derived:
    - A batch of independent single-block Keccak hashes with a shared prefix (gate hashes):
      about 4,800 rows on 128f and EM-128f and 8,000 to 11,000 on 192f and 256f; also Merkle
      hashing in SLH-DSA and XMSS.
@@ -1312,9 +1460,10 @@ These decisions are for the maintainers. Each lists what each side costs.
      8,000, 20,000 and 26,000 rows on an earlier build of 128s, 192s and 256s.
    - `Absorb` for FAEST commitment hashing, eight blocks per call: about 11,000 rows on an earlier
      build of 128s and 2,500 on 128f and EM-128f (F2).
-   - Replacing the guest's `memset` and `memcpy` of local buffers with `gather` or
-     uninitialized buffers: most of 6,566 to 9,240 `memset` rows on an earlier build of the
-     small sets, with no new call (measured rows).
+   - Remaining local copies: an earlier build of the small sets spent 6,566 to 9,240 rows in
+     `memset` (measured), but the current projections already reflect uninitialized scratch
+     buffers, and that saving cannot be counted again. The remaining copies need tracing
+     before any further saving is estimated.
    - A 23-row checksum schedule per layer against 30: 703 and 585 rows at 64 on
      SLH-DSA-SHA2-128s and SHAKE-128s, 6.5% and 7.7% fewer, before the records of its
      multiplies are charged (H3).
@@ -1324,7 +1473,10 @@ These decisions are for the maintainers. Each lists what each side costs.
      65 (H2).
    - A combined SHA-2 record with derived W and full words: 2,048 and 5,120 advice bits if
      generated correctly, about 1.72 Mbit less on SLH-DSA-SHA2-128s; its depth is unknown and
-     no speedup is verified (H2).
+     no speedup is verified (H2). The full-word savings of 448 and 1,200 bits in
+     [Alternatives Considered](#alternatives-considered) compare with the base layout that
+     stores the late schedule words; H2 evaluates full words combined with derived schedule
+     words separately.
    - An ordered `Bank`, in which each event takes its input from the previous event's output:
      about 239 kbit on SLH-DSA-SHAKE-128s and 12.8 kbit on leanXMSS before routing costs. It
      needs an authenticated indexed read of the start values, which no design provides.
@@ -1334,7 +1486,7 @@ These decisions are for the maintainers. Each lists what each side costs.
 #### Other open points
 
 - **Trap or false.** Exact `Bank` traps on a wrong sum or budget. A verifier that must return
-  false prices its own check.
+  false adds a check of its own, and the ledger does not include its cost.
 - **Moving specifications.** BIP-363 and ZIP 274 still change. The `shrincs-sf` and `zpq160`
   suites wait for pinned versions before their codes are frozen.
 - **Hash circuit soundness.** As in the base spec, the error and grinding charges of the
@@ -1349,7 +1501,7 @@ These decisions are for the maintainers. Each lists what each side costs.
 |---|---|---|
 | Calls that write registers, advancing their own addresses | A row has one register increment column and one write address; two or three writes need new committed columns, history terms and next-state arithmetic on every row. With batching, the address updates are under 15 thousand rows on FAEST-128s (derived) | |
 | A fourth port | A bytecode row carries three register indices; `crates/binary-jolt-isa/src/ports.rs::PortCall::ROW_OPERANDS` maps the ports to rs1, rs2 and rd | |
-| Read views with a bit or byte offset or a pitch, or envelopes of 4,096 words | A port weight must be a sum of at most 64 products of a word factor and a bit factor (`MAX_TERMS`); a pitch that is not a whole number of words does not factor | |
+| Read views with a bit or byte offset or a pitch, or envelopes of 4,096 words | A port weight must be a sum of at most 64 products of a word factor and a bit factor (`MAX_TERMS`). A pitch that is not a whole number of words can still be written in that form, as the sum over bits b of its column b times the unit selector of b, but it may need up to 64 bit selectors per rank factor and further tiling. The new views use whole-word pitches | |
 | A table of shapes that belongs to the program | It changes the program key, the digest, preprocessing and the recursion verifier; a fixed public catalogue with size fields in the word does not | |
 | Straight-line expansion of long loops | The bytecode table would have 2^16 to 2^18 entries for no smaller padded trace, and fixed addresses fail for several signatures | |
 | A separate reduction phase for the new product checks | Each member fits the outer host, which prepends rounds for a longer member | |
@@ -1360,8 +1512,8 @@ These decisions are for the maintainers. Each lists what each side costs.
 | Two hash families in one FORS record at n ≥ 24 | It could work with both verifiers bound to one leaf handoff; splitting into `leaves` and `nodes` avoids that new integration | |
 | The full FORS index x in port A | It works if the guest recomputes x; extracting it in the call avoids guest work and an index that the host selects | |
 | Outputs written in place into the signature | The prover rejects a changed word of untrusted advice | |
-| One SHA-2 carry segment per word | It needs depth 38 (SHA-256) or 70 (SHA-512) to save 448 or 1,200 bits (derived) | |
-| The base spec's records on the grouped calls | 35% to 44% more total bits and 31% to 40% more record bits on the six FIPS SHA2 sets at a batch of 64, and 13% more total bits on ZPQ-B2SB-160 (derived) | |
+| One SHA-2 carry segment per word | It needs depth 38 (SHA-256) or 70 (SHA-512) to save 448 or 1,200 bits (derived), compared with the base layout that stores the late schedule words. Full words combined with derived schedule words are a separate candidate, which H2 evaluates | |
+| A separate per-chain schedule with the base spec's records | 35% to 44% more total bits and 31% to 40% more record bits on the six FIPS SHA2 sets at a batch of 64, and 13% more total bits on ZPQ-B2SB-160 (derived). The comparison changes both the call selection and the guest schedule | |
 | A Rijndael call for FAEST-EM | The verifier never encrypts a wide block | |
 | A call that shares the key schedule of the leaf commitment and the stream in FAEST-EM | Two grid calls repeat it: about 3% of the leaf and stream record bits on EM-128, 2.3% of all AES record bits (derived) | |
 | Pitched or transposed matrix views, unaligned copies, a field-matrix call | Not needed by the measured guest at its row targets; see [Open decisions](#open-decisions) for the untested field calls | A measured guest that needs one |
@@ -1412,8 +1564,9 @@ tracks:
    outer members also use the hosted-only and outer outputs of slice 3, the new port links
    the `router.cycles` shape of slice 4, and the new gathers the `router.slots` prefix mode of
    slice 5. Implementation proceeds in this order:
-   1. W1 and W5, the port machinery above five lane bits, measured by W1 on the existing
-      calls before any new call uses it.
+   1. W1 and W5, the port machinery above five lane bits. Synthetic wide fixtures test it
+      before the new calls land, and B1 compares the existing calls at the five-, eight- and
+      nine-bit limits.
    2. `absorb168`, with the Keccak merge of the base spec.
    3. `gather` and `transpose`, with the base bulk calls.
    4. `aes_grid`, after the base AES test.
