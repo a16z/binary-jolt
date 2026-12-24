@@ -29,7 +29,7 @@ open Spec (frontierProductLimit primaryTotal rangeTotal)
 open BinaryJoltQed.Piop.Integer.Records (MLayout MOpcode Block Rectangle SlotSpan BitPiece
   p1Layout optimalWidenMask slotSpansWith dyadicExponents dyadicRanges isPowerOfTwo widenBit
   rectangleLogSize)
-open private frontProducts weightProducts constantForms from BinaryJoltQed.Spec.Defs.Plan
+open Spec.BitzPlanner (frontProducts weightProducts constantForms)
 open private maxLimit opcodeBounds from BinaryJoltQed.Spec.Proofs.SharedPlan
 
 /-! ### The pieces of one rank span -/
