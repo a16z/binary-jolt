@@ -59,6 +59,7 @@ queries of `B` from `B'`, so the claims about `B` still make sense after the nod
   data inside the script.
 * `output y k` is the value that the result `y` writes at the produced name `k`.
 * `keeps` says that the oracles of `B` are those the node started with, read through `back`.
+* `compErr`, `err` and `errBound` are the node's errors, which its certificate justifies.
 
 `crates/binary-jolt-verifier/src/stages/engine.rs:480-538` (`Batch`: inputs, points, outputs) -/
 structure Node (I : Type) {K : Type} [DecidableEq K] (V : K → Type) (B B' : OracleBundle) where
@@ -82,6 +83,12 @@ structure Node (I : Type) {K : Type} [DecidableEq K] (V : K → Type) (B B' : Or
   back : OracleMap B' B
   /-- The node hands on the oracles it started with, on every transcript. -/
   keeps : ∀ i pool d tr, back.f ((script i pool).eval d tr).2.2 = d
+  /-- The completeness error: a bound on the chance that the honest run fails. -/
+  compErr : ℝ≥0∞
+  /-- The soundness error of each challenge of the script. -/
+  err : Errors spec
+  /-- A bound on the sum of the errors `err` along one path of the script. -/
+  errBound : ℝ≥0∞
 
 attribute [instance] Node.uniform
 
@@ -134,8 +141,7 @@ variable {I : Type} {K : Type} [DecidableEq K] {V : K → Type} {B B' : OracleBu
 * `bound`: the errors `err` sum to at most `errBound` along every path.
 
 `crates/binary-jolt-verifier/src/stages/engine.rs:457-465` (`Checked`: what a batch leaves) -/
-structure Node.Cert (n : Node I V B B') (T : Table F B V) (T' : Table F B' V)
-    (compErr : ℝ≥0∞) (err : Errors n.spec) (errBound : ℝ≥0∞) : Prop where
+structure Node.Cert (n : Node I V B B') (T : Table F B V) (T' : Table F B' V) : Prop where
   /-- The tables agree outside the produced names. -/
   agree : T.Agree T' n.back n.produces
   /-- The honest run passes and leaves true produced claims, up to `compErr`. -/
@@ -143,31 +149,30 @@ structure Node.Cert (n : Node I V B B') (T : Table F B V) (T' : Table F B' V)
     (δ : ℝ≥0∞) (i : I) (d : B.Data) (pool : Pool V), T.HoldsOn pool d n.consumes →
     (∀ y d', n.back.f d' = d → T'.HoldsOn (n.next pool y) d' n.produces →
       1 - δ ≤ success (k (n.next pool y)) d') →
-    1 - (compErr + δ) ≤ success (n.run i pool q k) d
+    1 - (n.compErr + δ) ≤ success (n.run i pool q k) d
   /-- From true assumed claims, a false consumed claim leaves a false produced claim unless a
   challenge is bad. -/
   sound : ∀ i pool d, T.HoldsOn pool d n.assumes →
     Checked (n.script i pool) d (T.HoldsOn pool d n.consumes)
-      (fun y d' => T'.HoldsOn (n.next pool y) d' n.produces) err
+      (fun y d' => T'.HoldsOn (n.next pool y) d' n.produces) n.err
   /-- The errors along each path sum to at most `errBound`. -/
-  bound : ∀ path, ∑ c ∈ challengeNodesOn oracleRoles n.spec path, err c ≤ errBound
+  bound : ∀ path, ∑ c ∈ challengeNodesOn oracleRoles n.spec path, n.err c ≤ n.errBound
 
 namespace Node.Cert
 
-variable {n : Node I V B B'} {T : Table F B V} {T' : Table F B' V} {compErr : ℝ≥0∞}
-  {err : Errors n.spec} {errBound : ℝ≥0∞}
+variable {n : Node I V B B'} {T : Table F B V} {T' : Table F B' V}
 
 /-- **Completeness that keeps every untouched claim.** Let `G` be names that the node does not
 produce. From true consumed claims and true claims of `G`, the node followed by `k` accepts up to
 `compErr + δ`, when `k` accepts up to `δ` from every pool with true produced claims and true
 claims of `G`. -/
-theorem complete_framed (c : n.Cert T T' compErr err errBound) {G : Finset K}
+theorem complete_framed (c : n.Cert T T') {G : Finset K}
     (disj : Disjoint G n.produces) (q : OracleProtocolSpec) [Choreo.HasUniformChallenges q]
     (k : Pool V → Rest B' q) (δ : ℝ≥0∞) (i : I) (d : B.Data) (pool : Pool V)
     (pre : T.HoldsOn pool d (n.consumes ∪ G))
     (rest : ∀ y d', n.back.f d' = d → T'.HoldsOn (n.next pool y) d' (n.produces ∪ G) →
       1 - δ ≤ success (k (n.next pool y)) d') :
-    1 - (compErr + δ) ≤ success (n.run i pool q k) d := by
+    1 - (n.compErr + δ) ≤ success (n.run i pool q k) d := by
   rw [Table.holdsOn_union] at pre
   refine c.complete q k δ i d pool pre.1 fun y d' back hp => rest y d' back ?_
   refine Table.holdsOn_union.2 ⟨hp, ?_⟩
@@ -222,7 +227,7 @@ theorem checked_weaken_runs {M : OracleBundle} {A : Type} {p : OracleProtocolSpe
   exact ⟨tree.weaken (mt start) fun tr h => ⟨h.1, finish tr h.2⟩⟩
 
 /-- The facts below a threshold keep their truth across a node that produces no fact. -/
-theorem facts_after (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} {facts : Finset K}
+theorem facts_after (c : n.Cert T T') {rank : K → ℕ} {facts : Finset K}
     (kept : Disjoint facts n.produces) (t : ℕ) (pool : Pool V) (y : n.Out) {d : B.Data}
     {d' : B'.Data} (hb : n.back.f d' = d) :
     T'.HoldsOn (n.next pool y) d' (under rank t facts) ↔ T.HoldsOn pool d (under rank t facts) := by
@@ -239,7 +244,7 @@ Why: if the facts below `t` hold and a pending claim at or below `t` is false, e
 is untouched by the node and stays false, or the node consumes it. In the second case its
 assumed claims rank below it, so they are facts below `t` and hold, and the node's soundness
 leaves a false produced claim, whose rank is at most `t`. -/
-theorem sound_step (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} {facts P : Finset K}
+theorem sound_step (c : n.Cert T T') {rank : K → ℕ} {facts P : Finset K}
     (placed : Placed n rank facts P) (t : ℕ) (q : OracleProtocolSpec)
     [Choreo.HasUniformChallenges q] (k : Pool V → Rest B' q)
     (fin : Unit → OracleBundle.empty.Data → Prop) (cost : Errors q) (i : I) (d : B.Data)
@@ -248,7 +253,7 @@ theorem sound_step (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} {fa
       Checked (k (n.next pool y)) d' (Below T' rank facts (after n P) t (n.next pool y) d')
         fin cost) :
     Checked (n.run i pool q k) d (Below T rank facts P t pool d) fin
-      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles n.spec (fun _ => q) err fun _ => cost) := by
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles n.spec (fun _ => q) n.err fun _ => cost) := by
   classical
   by_cases good : Below T rank facts P t pool d
   · exact Checked.of_holds good
@@ -285,13 +290,13 @@ theorem sound_step (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} {fa
 /-- **The honest step at the pending claims.** If the pending claims hold before the node, the
 node followed by `k` accepts up to `compErr + δ`, when `k` accepts up to `δ` from every pool after
 the node whose pending claims hold. -/
-theorem complete_step (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} {facts P : Finset K}
+theorem complete_step (c : n.Cert T T') {rank : K → ℕ} {facts P : Finset K}
     (placed : Placed n rank facts P) (q : OracleProtocolSpec) [Choreo.HasUniformChallenges q]
     (k : Pool V → Rest B' q) (δ : ℝ≥0∞) (i : I) (d : B.Data) (pool : Pool V)
     (pre : T.HoldsOn pool d P)
     (rest : ∀ y d', n.back.f d' = d → T'.HoldsOn (n.next pool y) d' (after n P) →
       1 - δ ≤ success (k (n.next pool y)) d') :
-    1 - (compErr + δ) ≤ success (n.run i pool q k) d := by
+    1 - (n.compErr + δ) ≤ success (n.run i pool q k) d := by
   classical
   refine c.complete_framed placed.fresh q k δ i d pool ?_ fun y d' hb h => rest y d' hb ?_
   · exact pre.mono (Finset.union_subset placed.consumes_pending Finset.sdiff_subset)
@@ -299,12 +304,13 @@ theorem complete_step (c : n.Cert T T' compErr err errBound) {rank : K → ℕ} 
 
 end Node.Cert
 
-/-- **A perfectly complete script gives the completeness field at error zero.** Suppose that from
-true consumed claims, the script is complete with error zero towards outputs whose data reads
-back to the start and whose produced claims hold. Then the node followed by any rest that
-accepts up to `δ` from those outputs accepts up to `0 + δ`. -/
+/-- **A perfectly complete script gives the completeness field at error zero.** Suppose the
+node's completeness error is zero and, from true consumed claims, the script is complete with
+error zero towards outputs whose data reads back to the start and whose produced claims hold.
+Then the node followed by any rest that accepts up to `δ` from those outputs accepts up to
+`δ`. -/
 theorem Node.complete_of_perfect (n : Node I V B B') {T : Table F B V} {T' : Table F B' V}
-    (h : ∀ i d pool, T.HoldsOn pool d n.consumes →
+    (zero : n.compErr = 0) (h : ∀ i d pool, T.HoldsOn pool d n.consumes →
       (Choreo.oracleReduction fun (_ : Unit) => n.script i pool).completeness
         (.ofStateless ⟨Choreo.uniformDraw n.spec⟩) {z | z.1.2 = d}
         {z | n.back.f z.1.2 = d ∧ T'.HoldsOn (n.next pool z.1.1) z.1.2 n.produces} 0)
@@ -312,8 +318,8 @@ theorem Node.complete_of_perfect (n : Node I V B B') {T : Table F B V} {T' : Tab
     (δ : ℝ≥0∞) (i : I) (d : B.Data) (pool : Pool V) (pre : T.HoldsOn pool d n.consumes)
     (rest : ∀ y d', n.back.f d' = d → T'.HoldsOn (n.next pool y) d' n.produces →
       1 - δ ≤ success (k (n.next pool y)) d') :
-    1 - (0 + δ) ≤ success (n.run i pool q k) d := by
-  rw [zero_add]
+    1 - (n.compErr + δ) ≤ success (n.run i pool q k) d := by
+  rw [zero, zero_add]
   have tail : (Choreo.oracleReduction fun y => k (n.next pool y)).completeness
       (.ofStateless ⟨Choreo.uniformDraw q⟩)
       {z | n.back.f z.1.2 = d ∧ T'.HoldsOn (n.next pool z.1.1) z.1.2 n.produces} Set.univ δ := by
