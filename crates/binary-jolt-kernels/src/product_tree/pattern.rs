@@ -593,6 +593,26 @@ impl<'a> PatternRounds<'a> {
         endpoint: Endpoint,
         scratch: &mut HalfBucketScratch,
     ) -> [F128; 4] {
+        #[cfg(all(
+            target_arch = "aarch64",
+            target_feature = "aes",
+            not(feature = "binary-mul-count")
+        ))]
+        {
+            const JOINT_FACTORED_MIN_PAIRS: usize = 4096;
+            let active_pairs: usize = runs.iter().map(Range::len).sum();
+            if active_pairs >= JOINT_FACTORED_MIN_PAIRS && self.weights(z).len() >= 16 {
+                let joint = &mut scratch.joint;
+                if joint.len() == HALF_PATTERNS * HALF_PATTERNS {
+                    joint.fill(ZERO);
+                } else {
+                    joint.clear();
+                    joint.resize(HALF_PATTERNS * HALF_PATTERNS, ZERO);
+                }
+                self.visit_bytes::<2>(z, runs, |key, weight| joint[key] += weight);
+                return super::aarch64::contract_half_joint(joint, tables, endpoint);
+            }
+        }
         let entries = 1 << self.pattern_bits(1);
         // Row h's pair is `low | high << 2` (two columns each), and a half's
         // pattern puts its second row's pair at bit 4.

@@ -16,6 +16,16 @@
 //! rounds run on per-block pattern tables, and only the bound children are
 //! materialized afterwards.
 
+#[cfg(all(
+    target_arch = "aarch64",
+    target_feature = "aes",
+    not(feature = "binary-mul-count")
+))]
+#[expect(
+    unsafe_code,
+    reason = "compile-time NEON PMULL intrinsics for product-tree contraction"
+)]
+mod aarch64;
 mod batch;
 mod dense;
 mod layout;
