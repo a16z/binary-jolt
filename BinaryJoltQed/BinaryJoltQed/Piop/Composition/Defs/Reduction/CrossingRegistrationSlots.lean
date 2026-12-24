@@ -71,6 +71,7 @@ def register (earlier : Earlier frame bundle logT) (sources : Sources bundle)
   bigint := none
   bigint_kind := rfl
   fixed := by simp
+  products_trace := by simp
   bigint_classes := by simp
   hash := []
   hash_length := rfl
