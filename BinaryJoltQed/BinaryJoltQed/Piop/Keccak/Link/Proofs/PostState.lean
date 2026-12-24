@@ -14,11 +14,18 @@ point (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-140`,
 
 This module proves what that equation says about the viewed output table. Assume the bit point
 is the GKR's word tail, the record point is the first coordinates of the `KeccakLow` draw, the
-claimed flags are the committed flags at that point, every record below the capacity is a
-one-flag record or the dead record, and the viewed output table holds each one-flag record's
-written words and the dead output everywhere else. Then the endpoint's residual is the inverse
-word scale times the difference of two weighted sums: the output table's written lanes at the
-`KeccakLow` draw and the claimed lanes, each weighted by the lane factor.
+claimed flags are the committed flags at that point, and the viewed output table holds the words
+that the endpoint itself reads (`CornerRecords.outputWord`): below the capacity each record's
+written word, plus the dead output when the record's two flags are equal, and the dead output
+from the capacity on. Then the endpoint's residual is the inverse word scale times the
+difference of two weighted sums: the output table's written lanes at the `KeccakLow` draw and
+the claimed lanes, each weighted by the lane factor.
+
+Nothing is asked of the records. In characteristic two a record's flag sum is one when its two
+flags differ and zero when they are equal, so Rust's padding factor $1 + e (f_0 + f_1)$ adds the
+dead output exactly at the records with equal flags and at the instances past the capacity. A
+record with equal flags therefore needs neither zero increments nor the dead record's other
+fields: the table it is read against already carries its written word.
 
 Each factor of Rust's value uses one hypothesis:
 
@@ -28,16 +35,15 @@ Each factor of Rust's value uses one hypothesis:
 * the extension factor: the record point is the prefix of the `KeccakLow` draw, so the equality
   factor of a record below $2^{\text{local}}$ at the low draw is the record factor times the
   extension factor (`eqIndex_prefix`).
-* the flags: a one-flag record has flag sum one and a dead record zero, so the committed flag
-  reads sum to the record-weighted count of allocated records; the claimed flags are those reads.
-* the dead output: the output table holds it at every unallocated instance, and Rust's raw
-  reading of a dead word is its packed value (`DeadOutputPacked`).
+* the flags: a record's flag sum is one when its flags differ and zero when they are equal; the
+  claimed flags are the committed flag reads.
+* the dead output: the output table adds it where the flag sum is zero and past the capacity,
+  and Rust's raw reading of a dead word is its packed value (`DeadOutputPacked`).
 
 ## Main definitions
 
 * `packedWord`, `DeadOutputPacked`: the GKR's packed value of a word, and the premise that
   Rust's raw reading of the dead output words agrees with it.
-* `CornerRecords.PaddedDead`: every record below the capacity has one flag or is the dead record.
 * `CornerRecords.outputWord`, `OutputTableWritten`: the words the viewed output table holds.
 
 ## Main statements
@@ -76,27 +82,28 @@ as $\sum_z \xi^z w_z$. The two agree when $\xi$ is the polynomial basis element 
 def DeadOutputPacked (ξ : F128) : Prop :=
   ∀ ℓ, rawWord (deadOutputWord ℓ) = packedWord ξ (deadOutputWord ℓ)
 
-/-- **Every record below the capacity has one flag or is the dead record.** The records are the
-prover's calls, each with exactly the flag of its flavour, padded with the dead record up to the
-capacity (`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`,
-`KeccakPortShape::records`). -/
-def CornerRecords.PaddedDead (g : CornerRecords keccak entries) : Prop :=
-  ∀ c, ∀ j < g.capacity c, (g.records c j).flags[0] = (g.records c j).flags[1] →
-    g.records c j = KeccakPortRecord.dead
+/-- **The word that the output table holds** at record `j` of corner `c` and lane `ℓ`. Below the
+capacity it is the record's written word (old word XOR increment), XOR the dead output when the
+record's two flags are equal. From the capacity on it is the dead output.
 
-/-- **The word that the output table holds** at record `j` of corner `c` and lane `ℓ`: the
-written word (old word XOR increment) of a one-flag record below the capacity, and the dead
-output at every other record. -/
+How to read it: this is the word that Rust's post-state endpoint reads at each instance. Its
+weights read every record's written word below the capacity, and its value adds the dead output
+with factor $1 + e (f_0 + f_1)$, which in characteristic two is one exactly at the records with
+equal flags and past the capacity. For an honest record with one flag it is the written word; for
+the dead record it is the dead output.
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-141` (`RamGatherPoint::output`) -/
 def CornerRecords.outputWord (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
     (c : Fin keccak.partitions.length) (j ℓ : ℕ) : Word :=
-  if j < g.capacity c ∧ (g.records c j).flags[0] ≠ (g.records c j).flags[1] then
-    writtenWord (cornerPartition keccak c) (g.records c j) (ramAt (g.records c j).cycle) ℓ
+  if j < g.capacity c then
+    writtenWord (cornerPartition keccak c) (g.records c j) (ramAt (g.records c j).cycle) ℓ ^^^
+      (if (g.records c j).flags[0] ≠ (g.records c j).flags[1] then 0 else deadOutputWord ℓ)
   else deadOutputWord ℓ
 
-/-- **The viewed output table holds the written words.** At instance `j + 2^ℓ c` of an occupied
-corner `c`, with `ℓ` the number of low instance coordinates, each lane below the corner's written
-width holds `CornerRecords.outputWord` bit by bit. Lanes past the written width are free: no RAM
-endpoint reads them. -/
+/-- **The viewed output table holds the words the post-state endpoint reads.** At instance
+`j + 2^ℓ c` of an occupied corner `c`, with `ℓ` the number of low instance coordinates, each lane
+below the corner's written width holds `CornerRecords.outputWord` bit by bit. Lanes past the
+written width are free: no RAM endpoint reads them. The table read from the records meets it by
+construction (`CornerRecords.readTables_written`). -/
 def OutputTableWritten (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
     (tables : KeccakTables) : Prop :=
   ∀ c : Fin keccak.partitions.length, ∀ j < 2 ^ keccak.low, ∀ ℓ : Fin 25,
@@ -110,17 +117,14 @@ def OutputTableWritten (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
 theorem writerWords_le (p : Partition) : writerWords p ≤ 25 := by
   cases p <;> decide
 
-/-- The dead record writes the zero word. -/
-theorem writtenWord_dead (p : Partition) (ram : Ram) (ℓ : ℕ) :
-    writtenWord p KeccakPortRecord.dead ram ℓ = 0 := by
-  have hnone : KeccakPortRecord.dead.flavour? (partitionSponge p) = none := by
-    simp [KeccakPortRecord.flavour?, KeccakPortRecord.dead]
-  simp only [writtenWord, portWordAt, portWord, hnone, incrementWord]
-  simp [KeccakPortRecord.dead]
-
 /-- The zero word packs to zero. -/
 theorem packedWord_zero (ξ : F128) : packedWord ξ 0 = 0 := by
   simp [packedWord, bitOf]
+
+/-- The packed value of an XOR is the sum of the packed values. -/
+theorem packedWord_xor (ξ : F128) (v w : Word) :
+    packedWord ξ (v ^^^ w) = packedWord ξ v + packedWord ξ w := by
+  simp only [packedWord, bitOf_xor, mul_add, Finset.sum_add_distrib]
 
 /-- **At the word tail a word's bit extension is its packed value over the word scale.** -/
 theorem wordValue_wordTail (params : Params F128) (htail : params.WordTailDefined) (w : Word) :
@@ -167,10 +171,17 @@ theorem flagBit_sum_of_ne (r : KeccakPortRecord) (h : r.flags[0] ≠ r.flags[1])
   unfold flagBit
   by_cases h0 : r.flags[0] = true <;> by_cases h1 : r.flags[1] = true <;> simp_all
 
+/-- The flag sum of a record with equal flags is zero. -/
+theorem flagBit_sum_of_eq (r : KeccakPortRecord) (h : r.flags[0] = r.flags[1]) :
+    flagBit r 0 + flagBit r 1 = 0 := by
+  unfold flagBit
+  by_cases h0 : r.flags[0] = true <;> by_cases h1 : r.flags[1] = true <;>
+    simp_all [CharTwo.add_self_eq_zero]
+
 /-- **A record's output word, packed**: its written word plus one plus its flag sum times the
-dead output. -/
-theorem packedWord_outputWord (g : CornerRecords keccak entries) (padded : g.PaddedDead)
-    (ramAt : ℕ → Ram) (c : Fin keccak.partitions.length) (ξ : F128) (i ℓ : ℕ) :
+dead output, below the capacity, and the dead output from the capacity on. -/
+theorem packedWord_outputWord (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
+    (c : Fin keccak.partitions.length) (ξ : F128) (i ℓ : ℕ) :
     packedWord ξ (g.outputWord ramAt c i ℓ) =
       (if i < g.capacity c then packedWord ξ (writtenWord (cornerPartition keccak c)
           (g.records c i) (ramAt (g.records c i).cycle) ℓ) else 0) +
@@ -178,20 +189,18 @@ theorem packedWord_outputWord (g : CornerRecords keccak entries) (padded : g.Pad
           else 0) * packedWord ξ (deadOutputWord ℓ) := by
   unfold CornerRecords.outputWord
   by_cases hi : i < g.capacity c
-  · by_cases hne : (g.records c i).flags[0] ≠ (g.records c i).flags[1]
-    · rw [ite_eq_left ⟨hi, hne⟩, ite_eq_left hi, ite_eq_left hi, flagBit_sum_of_ne _ hne,
-        CharTwo.add_self_eq_zero, zero_mul, add_zero]
-    · rw [ite_eq_right fun h => hne h.2, ite_eq_left hi, ite_eq_left hi,
-        padded c i hi (not_not.1 hne), writtenWord_dead, packedWord_zero]
-      simp [flagBit, KeccakPortRecord.dead]
-  · rw [ite_eq_right fun h => hi h.1, ite_eq_right hi, ite_eq_right hi]
-    ring
+  · simp only [hi, ↓reduceIte, packedWord_xor]
+    by_cases hne : (g.records c i).flags[0] ≠ (g.records c i).flags[1]
+    · rw [ite_eq_left hne, flagBit_sum_of_ne _ hne, packedWord_zero, CharTwo.add_self_eq_zero,
+        zero_mul, add_zero]
+    · rw [ite_eq_right hne, flagBit_sum_of_eq _ (not_not.1 hne), add_zero, one_mul]
+  · simp only [hi, ↓reduceIte, zero_add, add_zero, one_mul]
 
 /-- **The output table's written lane at the `KeccakLow` draw.** It is the extension factor
 times the records' written words at the record point, plus one plus the extension factor times
 the committed flag reads, times the dead output. -/
 theorem writtenActual_eq (params : Params F128) (g : CornerRecords keccak entries)
-    (padded : g.PaddedDead) (ramAt : ℕ → Ram) (tables : KeccakTables)
+    (ramAt : ℕ → Ram) (tables : KeccakTables)
     (written : OutputTableWritten g ramAt tables) (low : Fin keccak.low → F128)
     (c : Fin keccak.partitions.length) (ℓ : Fin 25) (hℓ : ℓ.val < cornerWidth keccak c) :
     writtenActual params keccak low c tables ℓ =
@@ -212,7 +221,7 @@ theorem writtenActual_eq (params : Params F128) (g : CornerRecords keccak entrie
   rw [writtenActual, partialAt, Finset.sum_congr rfl fun i _ => by rw [hword i, eqAt_eq_eqIndex],
     ← Finset.sum_range (fun i => eqIndex low i *
       packedWord params.wordBasis (g.outputWord ramAt c i ℓ.val))]
-  simp only [packedWord_outputWord g padded, mul_add, add_mul, one_mul, Finset.sum_add_distrib]
+  simp only [packedWord_outputWord g, mul_add, add_mul, one_mul, Finset.sum_add_distrib]
   rw [sum_low_capacity g low c _ fun i hi => by rw [ite_eq_right (Nat.not_lt.2 hi)]]
   rw [← Finset.sum_mul, sum_eqIndex, one_mul]
   have hflags := sum_low_capacity g low c
@@ -256,19 +265,18 @@ theorem sum_maskLanes (lane : Fin 5 → F128) {W : ℕ} (hW : W ≤ 25) (x : Fin
 /-- **The multilinear identity of the post-state endpoint.** Take corner `c`'s post-state
 endpoint at an output point whose bit point is the word tail, whose record point is the first
 coordinates of the `KeccakLow` draw `low`, and whose claimed flags are the committed flag reads
-there. Let the RAM sources name the records' written words, every record below the capacity
-have one flag or be the dead record, and the viewed output table hold the written words of the
-one-flag records and the dead output elsewhere. Then the endpoint's residual is the inverse word
-scale times the output table's written lanes at `low` minus the claimed lanes, each weighted by
-the lane factor at the output point's lane point. Lanes past the written width do not enter.
+there. Let the RAM sources name the records' written words, and the viewed output table hold the
+words the endpoint reads (`CornerRecords.outputWord`). Then the endpoint's residual is the inverse
+word scale times the output table's written lanes at `low` minus the claimed lanes, each weighted
+by the lane factor at the output point's lane point. Lanes past the written width do not enter.
 
 So the endpoint closes exactly when the two weighted sums agree. The dead output cancels: the
-output table holds it at the unallocated instances, whose share at `low` is one plus the
-extension factor times the flag reads, which is Rust's padding factor.
+output table adds it at the records with equal flags and past the capacity, whose share at `low`
+is one plus the extension factor times the flag reads, which is Rust's padding factor.
 `crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-140` (`RamGatherPoint::output`) -/
 theorem outputEndpoint_residual_written (params : Params F128) (htail : params.WordTailDefined)
     (hdead : DeadOutputPacked params.wordBasis) (g : CornerRecords keccak entries)
-    (padded : g.PaddedDead) (ramAt : ℕ → Ram) (sources : RamSources bundle)
+    (ramAt : ℕ → Ram) (sources : RamSources bundle)
     (data : bundle.Data) (named : SourcesName keccak g.tables g.records ramAt sources data)
     (tables : KeccakTables) (written : OutputTableWritten g ramAt tables)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak) (q : OutputPoint keccak)
@@ -295,7 +303,7 @@ theorem outputEndpoint_residual_written (params : Params F128) (htail : params.W
   have hlane : laneAt (writtenActual params keccak low c tables) ℓ =
       writtenActual params keccak low c tables ⟨ℓ, lt_of_lt_of_le hℓ' hW⟩ :=
     dite_eq_left (lt_of_lt_of_le hℓ' hW)
-  rw [hlane, writtenActual_eq params g padded ramAt tables written low c _ hℓ', hflags, hflags,
+  rw [hlane, writtenActual_eq params g ramAt tables written low c _ hℓ', hflags, hflags,
     hdead]
   simp only [mul_left_comm _ (wordScale params.wordBasis)⁻¹, ← Finset.mul_sum]
   linear_combination

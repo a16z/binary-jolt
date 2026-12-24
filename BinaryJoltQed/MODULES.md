@@ -1814,6 +1814,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/PostState.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PostState.lean) | The multilinear identity of the post-state endpoint | hand-written |
 | [`Piop/Keccak/Link/Proofs/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Ram.lean) | Soundness and completeness of the two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/RamDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/RamDraw.lean) | The coefficient draw of the Keccak RAM gathers is checked | hand-written |
+| [`Piop/Keccak/Link/Proofs/ReadTables.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/ReadTables.lean) | The GKR's tables read from the records and the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Records.lean) | The early Keccak record phase agrees with the ledger | hand-written |
 | [`Piop/Keccak/Link/Proofs/SegmentZero.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SegmentZero.lean) | Segment 0 read from the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/Sources.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Sources.lean) | The honest Keccak RAM sources name the port words | hand-written |

@@ -1782,6 +1782,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PostState
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.RamDraw
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.ReadTables
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Records
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SegmentZero
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Sources

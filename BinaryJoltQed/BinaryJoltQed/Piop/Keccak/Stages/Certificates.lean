@@ -28,8 +28,9 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
    rounds, checks the middle word and the slices, and draws the slice vector.
    `stages/link/keccak/stream.rs:100` (`verify_reduction_stream`),
    `binary-jolt-keccak/src/wrapper.rs:376` (`verify_stream`),
-   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378` (`layer_prologue`),
-   `:404` (`layer_term`), `:459` (`verify_tail`).
+   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378`
+   (`VerificationClaim::layer_prologue`), `:404` (`VerificationClaim::layer_term`), `:459`
+   (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
    It makes no draw. `stages/link/keccak/stream.rs:158` (`NativeStatement::finish`),
