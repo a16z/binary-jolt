@@ -738,6 +738,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/Batch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Batch.lean) | The slot batch's split soundness from the lane test and the rounds | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean) | The closing gather's own facts, for a crossing gather and for a product gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean) | Exact pricing of the slot section with a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Handoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Handoff.lean) | The slot step after a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Pricing.lean) | Exact pricing of the slot batch | hand-written |
