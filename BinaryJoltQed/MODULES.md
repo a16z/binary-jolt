@@ -966,6 +966,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/Contents.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Contents.lean) | The Xbigint add-on in the slots | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Front.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Front.lean) | The Xbigint front on the host's bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Increment.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Increment.lean) | The Xbigint increment read of the committed columns | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/IncrementView.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/IncrementView.lean) | The Xbigint increment read from one bridge view | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prices.lean) | The ledger prices of the Xbigint slots where Xbigint is on | hand-written |
@@ -973,6 +974,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Proof.lean) | The proofs of Xbigint, as far as the stages certify them | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/RecordPhase.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/RecordPhase.lean) | The Xbigint record phase, as an exchange | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Registration.lean) | The Xbigint parts before `spartan.outer`: advice claims and registration | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/RouteFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/RouteFacts.lean) | The facts of an Xbigint route that header admission gives | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Slots.lean) | The Xbigint slot gathers and their provider | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Tail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Tail.lean) | The tail of the Xbigint front, and its ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/TailCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/TailCertificate.lean) | The certificate of the Xbigint front's tail | hand-written |
@@ -1509,6 +1511,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Forms.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Forms.lean) | The Xbigint classes read their forms on decoded bits | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
+| [`Piop/Integer/Proofs/Bigint/KeepsData.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/KeepsData.lean) | The BitZ front's head hands the committed oracles on unchanged | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Apart.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Apart.lean) | The Xbigint plan places logical bits apart | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Complete.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Complete.lean) | Completeness of the Xbigint front on the plan's layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Encoded.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Encoded.lean) | Completeness of the Xbigint front on encoded records | hand-written |

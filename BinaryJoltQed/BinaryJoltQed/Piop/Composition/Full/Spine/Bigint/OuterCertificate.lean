@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.TailCertificate
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 
 /-!
 # The Xbigint exchange before `spartan.outer`, certified
@@ -16,8 +17,9 @@ leaves. The registration ends with the router's sum over the slot gathers
 
 ## What stays unproved
 
-* `BigintParts.FrontKeeps`: the front returns the host's data it starts from. The tail commits
-  the auxiliary payload, an oracle that the host's bundle does not hold.
+* `BigintParts.TailKeeps`: the front's tail returns the host's data it starts from. The head
+  does (`Integer.FrontContext.bitzFront_keepsData`), so the front does (`front_keeps`); the tail
+  is a field of the parts, so its run on the data is not known.
 * `BigintParts.OuterRoute.lifts`: the whole verifier certifies what this exchange certifies.
   Between the registration and the record phase the host runs `spartan.outer` and the router
   stages, in which the slot gathers and the cycle member are registered; the record phase and
@@ -35,6 +37,7 @@ leaves. The registration ends with the router's sum over the slot gathers
 
 * `BigintParts.registrationStep_checked`: the advice claims' check and the registration are
   certified at the registration's ledger rows, from true native endpoints and memberships.
+* `BigintParts.front_keeps`: the front returns the host's data where its tail does.
 * `BigintParts.outerExchange_checked`: the exchange before `spartan.outer` is certified.
 * `BigintParts.sound_of_outer`: the `sound` field at one shape, from an `OuterRoute`.
 -/
@@ -200,13 +203,31 @@ theorem endpointsTrue_of_residuals {s : Shape} {i : H.Instance s} {f : C.Fronted
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem he
   exact h ⟨k, hk⟩
 
-/-- **The front returns the host's data it starts from.** This is unproved. The head reads the
-committed bits and sends and draws, and the tail commits the auxiliary payload, an oracle that the
-host's bundle does not hold.
-`crates/binary-jolt-verifier/src/bitz/front.rs:389` (`auxiliary::commit_stream`) -/
+/-- **The front returns the host's data it starts from**, where the shape has an Xbigint front:
+on every route, data and transcript the run of the front ends with the data it started from.
+`front_keeps` proves it from `TailKeeps`.
+`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
 def FrontKeeps : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter)
     (r : H.Route s) (d : (H.Bundle s).Data) tr, (((C.front s i t v).protocol r).eval d tr).2.2 = d
+
+/-- **The front's tail returns the host's data it starts from.** This is unproved: the tail is
+a field of the parts. Where the shape has an Xbigint front, at every bit query, transcript and
+route the tail's run ends with the data it started from. The tail receives the auxiliary
+payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`, `auxiliary::commit_stream`), an
+oracle that the host's bundle does not hold; the tail reads it from the transcript and hands the
+host's bundle on, and the claims on the auxiliary leaves go to `deferred`
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`). -/
+def TailKeeps : Prop :=
+  ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (q : Integer.BitQuery (C.system s))
+    (t : H.Transcript s) (v : H.Draws s .beforeOuter) (r : H.Route s),
+    Integer.KeepsData ((C.tail s i q t v).protocol r)
+
+/-- **The front returns the host's data where its tail does**: the head keeps the configured
+oracles (`Integer.FrontContext.bitzFront_keepsData`), and the tail keeps them by `keeps`. -/
+theorem front_keeps (keeps : C.TailKeeps) : C.FrontKeeps := fun s hs i t v r =>
+  Integer.KeepsData.bind (Integer.FrontContext.bitzFront_keepsData _ _ ())
+    fun q => keeps s hs i q (C.afterHead s t q) v r
 
 /-- **The advice claims' check and the registration are certified at the registration's ledger
 rows.** From true native endpoints (`EndpointsTrue`) and true memberships, the step ends with
@@ -266,15 +287,15 @@ on the committed bits where the front runs, or a class's membership fails, the e
 with `outerPost` only after a bad draw: the front's (`front_checked`), then the registration's
 (`registrationStep_checked`).
 
-Why each premise: `tail` and `keeps` are the front's unproved facts (`TailChecked`,
-`FrontKeeps`); `hFront` that the front runs where the family has records, as Rust rejects a
+Why each premise: `tail` and `keeps` are the tail's unproved facts (`TailChecked`,
+`TailKeeps`); `hFront` that the front runs where the family has records, as Rust rejects a
 shape with records and no front; `large` the head's prime bound; `hValid`, `hPos` and `hLog`
 those of `registrationStep_checked`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
 theorem outerExchange_checked
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
-    (tail : C.TailChecked deferred) (keeps : C.FrontKeeps) {s : Shape}
+    (tail : C.TailChecked deferred) (keeps : C.TailKeeps) {s : Shape}
     (hFront : occupied s = true → frontRuns s = true)
     (large : ∀ prime hPrime hLarge hFits, C.source s = .fixed prime hPrime hLarge hFits →
       2 ^ (C.system s).logBound ≤ prime)
@@ -293,8 +314,8 @@ theorem outerExchange_checked
     (fun f t' => C.registrationStep s i f t') (C.unfronted s) t r d
     (midR := fun f => C.EndpointsTrue s i f d ∧ C.MembershipsHold s i d)
     (midK := fun f => deferred s i f d)
-    (fun hr => keeps s hr i t v r d)
-    (fun hr => ((checked_kept (keeps s hr i t v r d)
+    (fun hr => C.front_keeps keeps s hr i t v r d)
+    (fun hr => ((checked_kept (C.front_keeps keeps s hr i t v r d)
       (C.front_checked tail hr large i t v r d)).and
         (checked_const _ d (C.MembershipsHold s i d) _)).weaken id
       fun _ _ h => ⟨⟨h.1.1, h.2⟩, h.1.2⟩)
@@ -302,9 +323,12 @@ theorem outerExchange_checked
 
 /-- **The facts at one shape that certify Xbigint's identities through the exchange before
 `spartan.outer`.** The first five are those of `outerExchange_checked` at every instance.
+Header admission gives `front` and `gathers` (`OuterRoute.ofAdmitted`); `large`, `valid` and
+`exponents` read the parts' prime source and classes, which are parameters.
 
 * `identities`: what the exchange certifies gives the identities under `premise`. `Identities`
-  is a field of the parts; this is what it must mean for the route.
+  is a field of the parts; the lift certifies `outerStart`, so the field holds with no premise
+  where `Identities` is `outerStart` (`identities_of_outerStart`).
 * `lifts` (unproved): the whole verifier certifies what the exchange certifies, for every
   transcript, draws and router residual it starts at. Between the registration and the record
   phase the host runs `spartan.outer` and the router stages, in which the slot gathers and the

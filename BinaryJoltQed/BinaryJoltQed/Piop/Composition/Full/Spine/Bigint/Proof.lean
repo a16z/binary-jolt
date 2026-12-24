@@ -90,10 +90,10 @@ theorem prices_of_disabled {s : Shape} (off : ext.semantics.enabled s.configurat
 /-- **The verifier certifies Xbigint's identities at one shape, from the exchange before
 `spartan.outer`.** Where Xbigint is on, the route's lift carries the exchange's certificate
 (`outerExchange_checked`) to the whole verifier, and its `identities` read the identities off
-what the exchange certifies. `tail` and `keeps` are the front's unproved facts. -/
+what the exchange certifies. `tail` and `keeps` are the tail's unproved facts. -/
 theorem sound_of_outer (C : BigintParts H.toHostObjects) (replay : C.Replay)
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
-    (tail : C.TailChecked deferred) (keeps : C.FrontKeeps) {s : Shape}
+    (tail : C.TailChecked deferred) (keeps : C.TailKeeps) {s : Shape}
     (premise : H.Instance s → (H.Bundle s).Data → Prop)
     (route : Addon.xbigint.enabled s.configuration = true → C.OuterRoute deferred s premise) :
     ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
@@ -113,8 +113,8 @@ other input is an unproved fact named after its field; what each needs:
 * `premise`: what Xbigint assumes on committed data. The registration assumes the membership
   of each class (`Bigint.ClassRecords.MembershipHolds`), and the record phase assumes true
   pushes and counts (`Bigint.RecordInputsTrue`), which the cycle member's certificate gives.
-* `deferred`, `tail`, `keeps`, `outer`: the front's unproved facts (`TailChecked`,
-  `FrontKeeps`) and, per shape where Xbigint is on, an `OuterRoute`: the exchange before
+* `deferred`, `tail`, `keeps`, `outer`: the tail's unproved facts (`TailChecked`,
+  `TailKeeps`) and, per shape where Xbigint is on, an `OuterRoute`: the exchange before
   `spartan.outer` is certified (`outerExchange_checked`); missing is its lift through the host
   stages to the whole verifier (`OuterRoute.lifts`), as `Products.ProductSegment.Lifts` is for
   the products.
@@ -132,7 +132,7 @@ other input is an unproved fact named after its field; what each needs:
 def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : SupportFlags)
     (premise : (s : Shape) → H.Instance s → (H.Bundle s).Data → Prop)
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
-    (tail : C.TailChecked deferred) (keeps : C.FrontKeeps)
+    (tail : C.TailChecked deferred) (keeps : C.TailKeeps)
     (outer : ∀ s, SupportedShape support s → Addon.xbigint.enabled s.configuration = true →
       C.OuterRoute deferred s (premise s))
     (honest : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →

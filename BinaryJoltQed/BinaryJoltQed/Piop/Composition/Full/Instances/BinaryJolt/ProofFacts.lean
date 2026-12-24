@@ -70,8 +70,8 @@ structure Spine.BigintParts.SoundFacts (C : BigintParts H.toHostObjects) where
   deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop
   /-- The front's tail is certified at its ledger rows. -/
   tail : C.TailChecked deferred
-  /-- The front returns the host's data it starts from. -/
-  keeps : C.FrontKeeps
+  /-- The front's tail returns the host's data it starts from. -/
+  keeps : C.TailKeeps
   /-- Where Xbigint is on, the exchange before `spartan.outer` gives the identities under the
   premise, and its certificate lifts to the whole verifier. -/
   outer : ∀ s, Addon.xbigint.enabled s.configuration = true → C.OuterRoute deferred s (premise s)

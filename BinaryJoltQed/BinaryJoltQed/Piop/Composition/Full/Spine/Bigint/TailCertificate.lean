@@ -16,7 +16,27 @@ The tail is an exchange that the slots take as a parameter (`BigintParts.tail`):
 `FrontTail.spec`, but its script is not the library's. The library certifies the lone exponent
 argument on its own bundle (`Integer.exponentFront_round_by_round_sound`), not the tail on the
 host's bundle, and has no certificate of the forest in shared ticks with the Keccak GKR. So the
-tail's certificate is the one named premise `BigintParts.TailChecked`.
+tail's certificate is the one named premise `BigintParts.TailChecked`, and that it keeps the
+host's data the premise `BigintParts.TailKeeps`.
+
+Where the forest shares no tick with the Keccak GKR, the tail's script is the library's
+`Integer.exponentFront` on the configured bits. Four parts are missing to define it there and
+prove `TailChecked`:
+
+1. A lift of that script to the host's bundle. `Integer.exponentFront` runs on the leaf sources'
+   own bundle and ends with the auxiliary payload added (`Integer.exponentOracles`). ArkLib's
+   `Choreo.liftContext` answers the inner input oracles from the outer ones but ends with the
+   inner output oracles, so no combinator runs the script on the host's bundle and hands that
+   bundle on; its soundness transfer would follow `Choreo.liftContext_rbrSoundnessUsing`.
+2. The tail's result: `Fronted` and `endpoints` are fields of the parts. They must be the
+   library's claims (`Integer.ExponentClaims`) and their native endpoints
+   (`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`), so that
+   `Integer.exponentClaimsLanguage` gives `EndpointsTrue` and the claim `deferred` on the
+   primitive, advice and auxiliary leaves.
+3. The error: the ledger's error of the tail's rows must bound
+   `Integer.exponentFrontRoundError`, row by row.
+4. With shared ticks, a script and certificate of the forest interleaved with the Keccak layers:
+   the merged ticks (`mergedTicks`) have a spec and prices, no script.
 
 ## What the tail hands on
 

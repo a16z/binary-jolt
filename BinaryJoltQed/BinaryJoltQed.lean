@@ -934,6 +934,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Contents
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.IncrementView
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prices
@@ -941,6 +942,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Proof
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.RecordPhase
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.RouteFacts
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Tail
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.TailCertificate
@@ -1477,6 +1479,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Affordable
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Apart
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Encoded
