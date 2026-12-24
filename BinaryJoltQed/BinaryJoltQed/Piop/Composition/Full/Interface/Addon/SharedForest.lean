@@ -16,7 +16,8 @@ runs that layer alone, as in the lone forest or the native Keccak GKR.
 
 A tick with both layers is a shared tick: one Sum-check batches the two layers. Its protocol is
 a parameter `shared` of the spec here, and its pricing is the named premise `SharedTickPriced`.
-Everything else is priced in this file.
+Everything else is priced in this file. The verifier's shared tick is the merged tick
+(`Chains.mergedTick`), and `mergedTicks_sharedTickPriced` discharges the premise for it.
 
 ## Main definitions
 
@@ -90,7 +91,7 @@ statement, head and first scalar, the ticks, the forest's leaves and combination
 Keccak tail and the routing finish.
 
 `shared bitz layer` is the protocol of a shared tick. It is a parameter: its pricing is the
-premise `SharedTickPriced`.
+premise `SharedTickPriced`. The verifier's shared tick is `mergedTicks`.
 `crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
 def sharedForestProtocolSpec (sources : LeafSources) (shared : ℕ → ℕ → OracleProtocolSpec) :
     OracleProtocolSpec :=
@@ -108,7 +109,7 @@ def sharedForestProtocolSpec (sources : LeafSources) (shared : ℕ → ℕ → O
 /-- **Each shared tick is exactly priced by its rows.** For each BitZ layer and each Keccak
 layer, the shared tick `shared bitz layer` is exactly priced by the ledger's tick rows.
 
-Read it as a premise: another file prices the shared tick. -/
+`mergedTicks_sharedTickPriced` proves it for the merged ticks. -/
 def SharedTickPriced (shared : ℕ → ℕ → OracleProtocolSpec) : Prop :=
   ∀ bitz layer, bitz < schedule.layerCount → layer < keccakDepth →
     ExactlyPricedBy (tickEvents schedule keccak (some bitz) (some layer)) (shared bitz layer)
@@ -211,21 +212,6 @@ theorem tick_exactlyPricedBy (points : 1 < params.productPoints.card)
   | none, some k, _, _ => keccakLayer_exactlyPricedBy params points keccak k
   | none, none, _, _ => exactlyPricedBy_done
 
-/-- **Exactly priced copies below `n` price a repetition of `n` copies.** As
-`exactlyPricedBy_repeat`, but each copy needs pricing only below the repetition count. -/
-theorem exactlyPricedBy_repeat_lt (p : ℕ → OracleProtocolSpec)
-    (rows : ℕ → List Ledger.Full.Event) :
-    ∀ (n : ℕ), (∀ i < n, ExactlyPricedBy (rows i) (p i)) →
-      ∀ {e : List Ledger.Full.Event} {q : OracleProtocolSpec}, ExactlyPricedBy e q →
-        ExactlyPricedBy ((List.range n).flatMap rows ++ e) (Choreo.repeatProtocolSpec p n q)
-  | 0, _, _, _, h => by simpa using h
-  | n + 1, each, _, _, h => by
-    have step := exactlyPricedBy_repeat_lt p rows n (fun i lt => each i (by omega))
-      (ExactlyPricedBy.append (each n (by omega)) fun _ => h)
-    rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.append_assoc]
-    exact step
-
 /-! ### The whole run -/
 
 /-- **The forest with the Keccak GKR in shared ticks is exactly priced by its rows**, given that
@@ -244,7 +230,7 @@ theorem sharedForest_exactlyPricedBy (front : FrontShape)
     (priced : SharedTickPriced schedule keccak shared) :
     ExactlyPricedBy (Ledger.Full.sharedExponentEvents front keccak)
       (sharedForestProtocolSpec params schedule keccak sources shared) := by
-  have ticks := exactlyPricedBy_repeat_lt (tickAt params schedule keccak shared)
+  have ticks := exactlyPricedBy_repeat (tickAt params schedule keccak shared)
     (tickRowsAt schedule keccak) (tickCount schedule)
     (fun index inside => tick_exactlyPricedBy params schedule keccak points priced _ _
       (fun _ aligned => alignedLayer_lt inside aligned)

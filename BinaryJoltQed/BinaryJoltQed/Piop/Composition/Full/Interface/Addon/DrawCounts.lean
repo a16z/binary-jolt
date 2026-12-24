@@ -9,10 +9,6 @@ run one after another and repetitions of equal copies. This file adds the counts
 front needs: a challenge of any width, a vector challenge, an oracle message, and repetitions
 whose copies take different numbers of nodes, in either order.
 
-## Main definitions
-
-* `unitRows`: a row list with `n` nodes, one per plain draw.
-
 ## Main results
 
 * `PricedByNodeCount.challengeWidth`, `PricedByNodeCount.vector`, `PricedByNodeCount.single`,
@@ -25,26 +21,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor Interaction.TwoParty.Lens
-
-/-- **A row list with `n` nodes**: `n` plain draws of one coefficient each. -/
-def unitRows (n : ℕ) : List Ledger.Full.Event :=
-  (List.replicate n 1).flatMap (Ledger.Full.plainLinear .bigintGathers)
-
-/-- `unitRows n` has `n` nodes. -/
-theorem length_ledgerNodes_unitRows (n : ℕ) : (ledgerNodes (unitRows n)).length = n := by
-  rw [unitRows, length_ledgerNodes_plainRun _ _ fun m mem => by
-    rw [List.eq_of_mem_replicate mem]; exact one_ne_zero, List.length_replicate]
-
-/-- **A vector of `k` values from a set with two points has one value exactly when `k = 0`.** -/
-theorem subsingleton_vector_iff' (X : Type) [Nontrivial X] (k : ℕ) :
-    Subsingleton (Fin k → X) ↔ k = 0 := by
-  constructor
-  · intro single
-    by_contra pos
-    obtain ⟨x, y, ne⟩ := exists_pair_ne X
-    exact ne (congrFun (single.elim (fun _ => x) (fun _ => y)) ⟨0, Nat.pos_of_ne_zero pos⟩)
-  · rintro rfl
-    infer_instance
 
 /-- An oracle message is sent by the prover, so it takes no row. -/
 theorem drawWidth_oracle (X : Type) (interface : OracleInterface X) :
@@ -86,9 +62,9 @@ theorem vector (X : Type) [Nontrivial X] (k : ℕ) {rest : OracleProtocolSpec} {
   refine (challengeWidth h).congr ?_
   rw [drawWidth_challenge]
   by_cases zero : k = 0
-  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff' X k).2 zero)]
+  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff X k).2 zero)]
   · rw [ite_eq_right zero,
-      ite_eq_right fun single => zero ((subsingleton_vector_iff' X k).1 single)]
+      ite_eq_right fun single => zero ((subsingleton_vector_iff X k).1 single)]
 
 /-- **A challenge from a set with two points in front adds one node.** -/
 theorem single (X : Type) [Nontrivial X] {rest : OracleProtocolSpec} {n : ℕ}

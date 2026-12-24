@@ -22,7 +22,6 @@ front's spec covers every value of the optional schedule.
 
 ## Main definitions
 
-* `ModularAgrees`: the spec's prime source and integer system give the ledger's dimensions.
 * `optionalForestFrontProtocolSpec`: the front, with or without a forest.
 
 ## Main results
@@ -64,26 +63,6 @@ theorem optionalForestFront_some (source : PrimeSource) (system : IntegerSystem)
   rfl
 
 /-! ### The pricing without a forest -/
-
-/-- **The spec's prime source and integer system give the ledger's dimensions.** These are the
-fields of `FrontAgrees` that do not involve the forest. -/
-structure ModularAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
-    (system : IntegerSystem) : Prop where
-  /-- Both sample the prime, or neither does. -/
-  prime : primeDraws arithmetic.front.plan.prime = sourceDraws source
-  /-- The record slots, in log. -/
-  logRecords : system.logRecords = arithmetic.front.plan.logSlots
-  /-- The bits, in log. -/
-  logBits : system.logBits = arithmetic.front.plan.logBits
-  /-- The equation slots of the Xbigint version. -/
-  equations : system.equationCount = arithmetic.equations
-
-/-- The agreement of the whole front gives the agreement without the forest. -/
-theorem FrontAgrees.toModularAgrees {arithmetic : ArithmeticFront} {source : PrimeSource}
-    {system : IntegerSystem} {bits : ℕ} {schedule : ExponentSchedule bits}
-    (agrees : FrontAgrees arithmetic source system schedule) :
-    ModularAgrees arithmetic source system :=
-  ⟨agrees.prime, agrees.logRecords, agrees.logBits, agrees.equations⟩
 
 /-- **Without a forest, the forest's rows are empty.** With Keccak on, the forest has no layer,
 so the rows are the lone forest's rows, which are empty too. -/

@@ -75,13 +75,14 @@ theorem ExactlyPricedBy.challenge {C : Type} {e₁ es : List Ledger.Full.Event}
     change drawWidth oracleRoles (OraclePos.challenge C) + drawsOn oracleRoles rest path = _
     rw [h.exact path, ledgerNodes_append, List.length_append, width]
 
-/-- **A vector of field elements has one value exactly when it is empty.** -/
-theorem subsingleton_vector_iff (n : ℕ) : Subsingleton (Fin n → F128) ↔ n = 0 := by
+/-- **A vector of `n` values from a set with two points has one value exactly when `n = 0`.** -/
+theorem subsingleton_vector_iff (X : Type) [Nontrivial X] (n : ℕ) :
+    Subsingleton (Fin n → X) ↔ n = 0 := by
   constructor
   · intro single
     by_contra pos
-    have : Nonempty (Fin n) := ⟨⟨0, Nat.pos_of_ne_zero pos⟩⟩
-    exact not_subsingleton (Fin n → F128) single
+    obtain ⟨x, y, ne⟩ := exists_pair_ne X
+    exact ne (congrFun (single.elim (fun _ => x) (fun _ => y)) ⟨0, Nat.pos_of_ne_zero pos⟩)
   · rintro rfl
     infer_instance
 
@@ -117,8 +118,9 @@ theorem exactlyPricedBy_vectorDraw (site : Ledger.Full.Site) {guard : Ledger.Epo
   refine ExactlyPricedBy.challenge ?_ h
   rw [ledgerNodes_draw_length site groups priced, drawWidth_challenge]
   by_cases zero : coordinates groups = 0
-  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff _).2 zero)]
-  · rw [ite_eq_right zero, ite_eq_right fun single => zero ((subsingleton_vector_iff _).1 single)]
+  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff F128 _).2 zero)]
+  · rw [ite_eq_right zero,
+      ite_eq_right fun single => zero ((subsingleton_vector_iff F128 _).1 single)]
 
 /-- **The coverage registration is exactly priced by its two draws.** The membership draw has the
 coordinates of the membership point. The plain draw has one coefficient per endpoint and per

@@ -12,6 +12,7 @@ This file gives that number for each way of building a protocol.
 ## Main definitions
 
 * `PricedByNodeCount`: every row list with `k` ledger nodes prices the protocol exactly.
+* `unitRows`: a row list with `n` nodes, one per plain draw.
 
 ## Main results
 
@@ -63,18 +64,20 @@ theorem ExactlyPricedBy.append {e₁ e₂ : List Ledger.Full.Event} {p : OracleP
   exact path := by
     rw [drawsOn_append, first.exact, (rest _).exact, ledgerNodes_append, List.length_append]
 
-/-- **Exactly priced copies price a repetition.** Copy `i` of the protocol, `p i`, is exactly
+/-- **Exactly priced copies price a repetition.** Copy `i < n` of the protocol, `p i`, is exactly
 priced by `rows i`. The protocol `q` that follows is exactly priced by `e`. Then the rows of the
-copies in order, followed by `e`, price the repetition exactly.
+copies in order, followed by `e`, price the repetition of `n` copies exactly.
 
 Read `Choreo.repeatProtocolSpec p n q` as `p 0`, then `p 1`, up to `p (n - 1)`, then `q`. -/
-theorem exactlyPricedBy_repeat (p : ℕ → OracleProtocolSpec) (rows : ℕ → List Ledger.Full.Event)
-    (each : ∀ i, ExactlyPricedBy (rows i) (p i)) :
-    ∀ (n : ℕ) {e : List Ledger.Full.Event} {q : OracleProtocolSpec}, ExactlyPricedBy e q →
-      ExactlyPricedBy ((List.range n).flatMap rows ++ e) (Choreo.repeatProtocolSpec p n q)
-  | 0, _, _, h => by simpa using h
-  | n + 1, _, _, h => by
-    have step := exactlyPricedBy_repeat p rows each n (ExactlyPricedBy.append (each n) fun _ => h)
+theorem exactlyPricedBy_repeat (p : ℕ → OracleProtocolSpec)
+    (rows : ℕ → List Ledger.Full.Event) :
+    ∀ (n : ℕ), (∀ i < n, ExactlyPricedBy (rows i) (p i)) →
+      ∀ {e : List Ledger.Full.Event} {q : OracleProtocolSpec}, ExactlyPricedBy e q →
+        ExactlyPricedBy ((List.range n).flatMap rows ++ e) (Choreo.repeatProtocolSpec p n q)
+  | 0, _, _, _, h => by simpa using h
+  | n + 1, each, _, _, h => by
+    have step := exactlyPricedBy_repeat p rows n (fun i lt => each i (by omega))
+      (ExactlyPricedBy.append (each n (by omega)) fun _ => h)
     rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
       List.append_assoc]
     exact step
@@ -86,17 +89,15 @@ priced draws, and every row list with `k` nodes prices each of them. -/
 def PricedByNodeCount (k : ℕ) (p : OracleProtocolSpec) : Prop :=
   ∀ e : List Ledger.Full.Event, (ledgerNodes e).length = k → ExactlyPricedBy e p
 
-/-- `k` rows of one node each. They stand in for any rows with `k` nodes. -/
-private def countRows (k : ℕ) : List Ledger.Full.Event :=
-  List.replicate k (.row ⟨.keccakSlices, 1, 1, .field⟩)
+/-- **A row list with `n` nodes**: `n` plain draws of one coefficient each. It stands in for
+any rows with `n` nodes. -/
+def unitRows (n : ℕ) : List Ledger.Full.Event :=
+  (List.replicate n 1).flatMap (Ledger.Full.plainLinear .bigintGathers)
 
-private theorem length_ledgerNodes_countRows (k : ℕ) : (ledgerNodes (countRows k)).length = k := by
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    have step : countRows (k + 1) = [.row ⟨.keccakSlices, 1, 1, .field⟩] ++ countRows k := rfl
-    rw [step, ledgerNodes_append, List.length_append, ih, Nat.add_comm]
-    rfl
+/-- `unitRows n` has `n` nodes. -/
+theorem length_ledgerNodes_unitRows (n : ℕ) : (ledgerNodes (unitRows n)).length = n := by
+  rw [unitRows, length_ledgerNodes_plainRun _ _ fun m mem => by
+    rw [List.eq_of_mem_replicate mem]; exact one_ne_zero, List.length_replicate]
 
 namespace PricedByNodeCount
 
@@ -125,13 +126,13 @@ theorem challenge {C : Type} {rest : OracleProtocolSpec} {k : ℕ} (many : ¬ Su
     (h : PricedByNodeCount k rest) :
     PricedByNodeCount (k + 1) (OracleProtocolSpec.challenge C rest) := by
   intro e count
-  have width : (ledgerNodes (countRows 1)).length =
+  have width : (ledgerNodes (unitRows 1)).length =
       drawWidth oracleRoles (OraclePos.challenge C) := by
-    rw [length_ledgerNodes_countRows, drawWidth_challenge, ite_eq_right many]
+    rw [length_ledgerNodes_unitRows, drawWidth_challenge, ite_eq_right many]
   refine (ExactlyPricedBy.challenge width
-    (h (countRows k) (length_ledgerNodes_countRows k))).of_length_eq ?_
-  rw [ledgerNodes_append, List.length_append, length_ledgerNodes_countRows,
-    length_ledgerNodes_countRows, count, Nat.add_comm]
+    (h (unitRows k) (length_ledgerNodes_unitRows k))).of_length_eq ?_
+  rw [ledgerNodes_append, List.length_append, length_ledgerNodes_unitRows,
+    length_ledgerNodes_unitRows, count, Nat.add_comm]
 
 /-- **Node counts add when protocols run one after another.** `p` takes `k₁` nodes and every
 protocol that may follow it takes `k₂`. Then `p` followed by `q` takes `k₁ + k₂`. -/
@@ -139,10 +140,10 @@ theorem append {p : OracleProtocolSpec} {q : FreeM.Path p → OracleProtocolSpec
     (first : PricedByNodeCount k₁ p) (rest : ∀ path, PricedByNodeCount k₂ (q path)) :
     PricedByNodeCount (k₁ + k₂) (p.append q) := by
   intro e count
-  refine (ExactlyPricedBy.append (first (countRows k₁) (length_ledgerNodes_countRows k₁))
-    fun path => rest path (countRows k₂) (length_ledgerNodes_countRows k₂)).of_length_eq ?_
-  rw [ledgerNodes_append, List.length_append, length_ledgerNodes_countRows,
-    length_ledgerNodes_countRows, count]
+  refine (ExactlyPricedBy.append (first (unitRows k₁) (length_ledgerNodes_unitRows k₁))
+    fun path => rest path (unitRows k₂) (length_ledgerNodes_unitRows k₂)).of_length_eq ?_
+  rw [ledgerNodes_append, List.length_append, length_ledgerNodes_unitRows,
+    length_ledgerNodes_unitRows, count]
 
 /-- **A repetition takes the nodes of its copies and of what follows.** Each copy takes `k`
 nodes and `q` takes `m`. Then `n` copies followed by `q` take `n * k + m`. -/

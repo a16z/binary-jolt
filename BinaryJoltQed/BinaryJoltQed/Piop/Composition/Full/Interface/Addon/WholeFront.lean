@@ -9,8 +9,9 @@ forest layer. This file drops that assumption. With Keccak on and a forest layer
 part of the front is the shared run `sharedForestProtocolSpec`, priced by
 `sharedForest_exactlyPricedBy`. Otherwise it is the lone exponent argument, as before.
 
-The shared ticks stay a parameter `shared` with the premise `SharedTickPriced`. Today's tick
-spec does not meet that premise (`fullTick_not_exactlyPricedBy`), so the premise stays.
+The shared ticks are a parameter `shared` with the premise `SharedTickPriced`. The verifier's
+shared ticks are merged ticks (`Chains.mergedTick`); `Addon/TickPricing.lean` instantiates
+`shared` with them and discharges the premise (`wholeFront_mergedTicks_exactlyPricedBy`).
 
 ## Main definitions
 

@@ -127,10 +127,12 @@ section EmptyProof
 
 variable (H : Host)
 
-/-- **The ledger prices the empty exchanges.** Each has no challenge, and no rows are needed. -/
+/-- **The ledger prices the empty exchanges.** Each has no challenge and no rows, and each is
+the empty one. -/
 theorem emptyContents_prices (a : Addon) (s : Shape) :
     AddonPricesMatch H a (emptyContents H.toHostObjects) s :=
-  fun _ => ⟨pricedBy_done _, fun _ _ => rfl⟩
+  fun p => ⟨⟨fun _ => ⟨pricedBy_done _, fun _ => rfl⟩,
+    fun _ => (emptyContents_empty H.toHostObjects s).skips p⟩, fun _ _ => rfl⟩
 
 /-- **The add-on that adds nothing passes on an honest run** when its identities hold on the
 honest commitment. Every exchange is empty and every list is empty. -/

@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostedEntries
+import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Integer.Defs.PrimePlan
@@ -28,6 +29,8 @@ An add-on proves five things against the host.
 * `AssembledRun`: the one honest run of all add-ons, with transcripts chained in order.
 * `Schedule.Addon.runsAt`: whether the exchange of an add-on at a position runs.
 * `Schedule.Addon.hostedAt`: whether the add-on's entry at a position runs in a host stage.
+* `AddonPricedAt`: the ledger prices the add-on's entry at one position: exactly at the anchor,
+  and by the host stage where the entry runs there.
 * `AddonPricesMatch`: the ledger prices the add-on's exchanges, and idle exchanges have no rows.
 * `LowerTierIdentities`: the core identities and the identities of earlier add-ons.
 * `ExtensionProof`: the proofs of one add-on.
@@ -36,6 +39,7 @@ An add-on proves five things against the host.
 ## Main results
 
 * `AddonPricesMatch.deterministic_of_nil`: an exchange without ledger rows draws nothing.
+* `AddonPricesMatch.exactlyPricedBy_callAt`: the pricing premise of the step certificate.
 * `AssembledRun.passes`: each add-on's honest pass holds on its slice of the assembled run.
 * `AssembledRun.output_eq_input_of_disabled`: a disabled add-on keeps the transcript.
 * `ExtensionProof.sound_of_checked`: a `Checked` certificate of the verifier gives the soundness
@@ -295,8 +299,8 @@ end AssembledRun
 /-- **The add-on's entry at a position runs in a host stage**, not at the position's anchor.
 M's registration and pointer certificate, and Zicclsm's crossing values and weights, are such
 entries (`Schedule.Stage.hostedEntry`, and `hostedAt_iff` below).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`Straddles::bind`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:277` (`register_integer`),
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:270` (`Straddles::bind`) -/
 def Schedule.Addon.hostedAt : Addon → ExchangePosition → Bool
   | .m, .beforeSlots | .m, .afterCycles | .zicclsm, .beforeSlots | .zicclsm, .afterCycles => true
   | _, _ => false
@@ -322,28 +326,59 @@ def Schedule.Addon.runsAt (facts : Schedule.DerivedFacts) (s : Shape) (a : Addon
     (p : ExchangePosition) : Bool :=
   a.enabled s.configuration && (a.callStage? facts s p).isSome
 
+/-- **The ledger prices the add-on's entry at one position.**
+
+* At a position where the entry runs at the anchor, the rows of the add-on price its exchange
+  exactly: each priced draw has a row at its position, and every path uses all the rows. The
+  schedule's step certificate (`SlotContents.checkedAt_callAt`) asks this, because the next
+  segment's draws start right after these rows.
+* At a position whose entry runs in a host stage (`Schedule.Addon.hostedAt`), the verifier runs
+  the host stage's step and no exchange of the add-on. So the add-on's exchange there is the
+  empty one. Its rows at the position are the host stage's rows, and the host stage's
+  certificate prices them.
+`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+structure AddonPricedAt (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape)
+    (p : ExchangePosition) : Prop where
+  /-- At the anchor, the rows price the exchange exactly. -/
+  exact : a.hostedAt p = false → ExactlyPricedBy (c.events s p) (c.spec s p)
+  /-- In a host stage, the add-on's exchange is the empty one. -/
+  hosted : a.hostedAt p = true → c.Skips s p
+
 /-- **The ledger prices the add-on's exchanges, and an idle exchange has no rows.** At every
-exchange position, the rows of the add-on `a` price each challenge of its exchange there. If the
-exchange does not run at the shape, it has no rows.
+exchange position the add-on's entry is priced (`AddonPricedAt`). If the exchange does not run
+at the shape, it has no rows.
 
 The second clause places the rows. With it, the rows the host reserves at a position are the
-add-ons' rows in body order (`EventsAssemble`). It exempts the entries that run in a host stage
-(`Schedule.Addon.hostedAt`). Those have no exchange at the anchor, but they have rows in their
-host stage. An active exchange cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
+add-ons' rows in body order (`EventsAssemble`). It exempts the entries that run in a host stage.
+Those have no exchange at the anchor, but they have rows in their host stage. An active exchange
+cannot pass with no rows (`AddonPricesMatch.deterministic_of_nil`).
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 def AddonPricesMatch (H : Host) (a : Addon) (c : SlotContents H.toHostObjects) (s : Shape) :
     Prop :=
-  ∀ p, PricedBy (c.events s p) (c.spec s p) ∧
+  ∀ p, AddonPricedAt H a c s p ∧
     (a.hostedAt p = false → a.runsAt s.derivedFacts s p = false → c.events s p = [])
 
-/-- **An exchange without ledger rows draws nothing.** Each of its challenges has a single
-possible value. -/
-theorem AddonPricesMatch.deterministic_of_nil {H : Host} {a : Addon}
-    {c : SlotContents H.toHostObjects} {s : Shape} (h : AddonPricesMatch H a c s)
-    (p : ExchangePosition) (nil : c.events s p = []) :
+namespace AddonPricesMatch
+
+variable {H : Host} {a : Addon} {c : SlotContents H.toHostObjects} {s : Shape}
+
+/-- **An exchange at its anchor without ledger rows draws nothing.** Each of its challenges has
+a single possible value. -/
+theorem deterministic_of_nil (h : AddonPricesMatch H a c s) {p : ExchangePosition}
+    (anchor : a.hostedAt p = false) (nil : c.events s p = []) :
     ∀ n : ChallengeNode oracleRoles (c.spec s p),
       Subsingleton ((challengeSpec oracleRoles (c.spec s p)).Range n) :=
-  (pricedBy_nil_iff _).1 (nil ▸ (h p).1)
+  (pricedBy_nil_iff _).1 (nil ▸ ((h p).1.exact anchor).priced)
+
+/-- **The rows price the call at an anchor exactly.** This is the pricing premise of the
+schedule's step certificate (`SlotContents.checkedAt_callAt`) for the call of the exchange. -/
+theorem exactlyPricedBy_callAt (h : AddonPricesMatch H a c s) {σ : Type}
+    (acc : Schedule.SlotAccess H.toHostObjects c s σ) {p : ExchangePosition}
+    (anchor : a.hostedAt p = false) :
+    ExactlyPricedBy (c.events s p) (c.callAt s acc p).spec := by
+  cases p <;> exact (h _).1.exact anchor
+
+end AddonPricesMatch
 
 /-- **The identities below an add-on.** These are the core identities and the identities of the
 add-ons placed before it. A premise that follows from them is certified by earlier blocks. -/

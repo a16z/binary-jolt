@@ -16,7 +16,8 @@ every path as the ledger's phase has nodes. The counts on the ledger side are in
 `Addon/FrontRows.lean`.
 
 The spec reads its dimensions from its own inputs: the prime source, the integer system and the
-exponent schedule. `FrontAgrees` says that these give the ledger's counts.
+exponent schedule. `FrontAgrees` says that these are the plan's: the prime source and the
+integer system give the ledger's counts, and the schedule is the plan's forest.
 
 With the Keccak GKR in shared ticks, the forest's rows hold the Keccak rows too. The spec of the
 front has no Keccak move, so this file does not price that case.
@@ -24,7 +25,8 @@ front has no Keccak move, so this file does not price that case.
 ## Main definitions
 
 * `sourceDraws`: the priced draws of a prime source.
-* `FrontAgrees`: the spec's inputs give the ledger's dimensions.
+* `ModularAgrees`: the spec's prime source and integer system give the ledger's dimensions.
+* `FrontAgrees`: the spec's inputs are the plan's.
 
 ## Main results
 
@@ -230,11 +232,11 @@ theorem forest_exactlyPricedBy (front : FrontShape) {bits : ℕ} (schedule : Exp
 
 /-! ### The whole front -/
 
-/-- **The spec's inputs give the ledger's dimensions.** The prime source is sampled when the
-plan's prime is. The integer system has the plan's $m$ and $n$ and the version's $E$. The
-exponent schedule has the counts of the plan's forest. -/
-structure FrontAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
-    (system : IntegerSystem) {bits : ℕ} (schedule : ExponentSchedule bits) : Prop where
+/-- **The spec's prime source and integer system give the ledger's dimensions.** The prime
+source is sampled when the plan's prime is. The integer system has the plan's $m$ and $n$ and
+the version's $E$. -/
+structure ModularAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
+    (system : IntegerSystem) : Prop where
   /-- Both sample the prime, or neither does. -/
   prime : primeDraws arithmetic.front.plan.prime = sourceDraws source
   /-- The record slots, in log. -/
@@ -243,8 +245,23 @@ structure FrontAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
   logBits : system.logBits = arithmetic.front.plan.logBits
   /-- The equation slots of the Xbigint version. -/
   equations : system.equationCount = arithmetic.equations
-  /-- The plan has a forest with the schedule's counts. -/
-  forest : arithmetic.front.plan.toExponentSchedule.map forestDraws = some (forestDraws schedule)
+
+/-- **The spec's inputs are the plan's.** The prime source and the integer system give the
+ledger's dimensions (`ModularAgrees`), and the exponent schedule is the plan's forest, not only
+one with the same draw count. Exact pricing reads only counts; this field ties the spec's forest
+to the forest whose rows the ledger lists.
+`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+structure FrontAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
+    (system : IntegerSystem) (schedule : ExponentSchedule system.logBits) : Prop
+    extends ModularAgrees arithmetic source system where
+  /-- The plan's forest is the schedule. -/
+  forest : arithmetic.front.plan.toExponentSchedule = some (logBits ▸ schedule)
+
+/-- Moving a schedule along an equation of bit counts keeps its draw count. -/
+theorem forestDraws_cast {a b : ℕ} (h : a = b) (schedule : ExponentSchedule a) :
+    forestDraws (h ▸ schedule : ExponentSchedule b) = forestDraws schedule := by
+  subst h
+  rfl
 
 /-- **The front under Xbigint, with the forest alone, is exactly priced by its rows.** The four
 phases are priced in order, and the spec runs the same four parts in that order.
@@ -252,7 +269,7 @@ phases are priced in order, and the spec runs the same four parts in that order.
 * `xbigint` and `occupied` say that the front exists.
 * `lone` says that the forest runs alone: no Keccak GKR, or no forest layer. With shared ticks the
   rows hold Keccak rows that the spec does not have.
-* `agrees` says that the spec's inputs give the ledger's dimensions.
+* `agrees` says that the spec's inputs are the plan's.
 
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
 `crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
@@ -277,6 +294,7 @@ theorem frontEvents_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticF
     integerArgument_exactlyPricedBy arithmetic system agrees.logRecords agrees.logBits
       agrees.equations).append fun _ =>
     (auxiliaryCommit_exactlyPricedBy arithmetic.front schedule schedule.hasAuxiliary).append
-      fun _ => forest_exactlyPricedBy arithmetic.front schedule sources agrees.forest
+      fun _ => forest_exactlyPricedBy arithmetic.front schedule sources (by
+        rw [agrees.forest, Option.map_some, forestDraws_cast])
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -102,8 +102,9 @@ theorem exactlyPricedBy_plainLinear (site : Ledger.Epoch1.Site) (n : ℕ)
   refine ExactlyPricedBy.challenge ?_ h
   rw [length_ledgerNodes_plainLinear, drawWidth_challenge]
   by_cases zero : n = 0
-  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff _).2 zero)]
-  · rw [ite_eq_right zero, ite_eq_right fun single => zero ((subsingleton_vector_iff _).1 single)]
+  · rw [ite_eq_left zero, ite_eq_left ((subsingleton_vector_iff F128 _).2 zero)]
+  · rw [ite_eq_right zero,
+      ite_eq_right fun single => zero ((subsingleton_vector_iff F128 _).1 single)]
 
 /-! ### The product reads after the cycle stage -/
 

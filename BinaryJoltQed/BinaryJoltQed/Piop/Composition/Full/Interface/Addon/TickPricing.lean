@@ -1,27 +1,30 @@
-import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
-import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 
 /-!
-# The pricing premise of a shared tick
+# The shared ticks of the front are merged ticks
 
 `SharedTickPriced` asks that each shared tick take exactly as many priced draws as its ledger
-rows have nodes. Those rows have three nodes more than batched rounds: the product row, the
-BitZ child draw and `β` (`length_ledgerNodes_tickEvents_shared`).
+rows have nodes. The verifier's shared ticks are merged ticks: `Schedule.sharedTicksStep` runs
+`Chains.mergedChains`, whose shared tick draws the Keccak product point and the two batching
+coefficients as one challenge (`Chains.mergedTick`). This file takes the merged tick of a BitZ
+layer and a Keccak GKR layer as the shared tick (`mergedTicks`), discharges the premise for it,
+and prices the whole front with it.
 
-The tick spec as wired today, `Chains.tickSpec`, does not meet the premise. It draws the
-product point and the batching coefficients as two challenges, where Rust and the ledger have
-one row (`fullTick_not_exactlyPricedBy`). So this file does not discharge the premise for it.
+The shared tick `mergedTicks … index bitz layer` pairs BitZ layer `bitz` with Keccak layer
+`index layer`, and the pricing holds for every pairing `index`. No theorem here equates the tick
+part of `sharedForestProtocolSpec` with `Chains.mergedChainsSpec` of the verifier's streams; that
+equation is what still ties this pricing to the wire.
 
-It discharges the premise for any tick spec that counts the right number of draws
-(`sharedTickPriced_of_nodeCount`). A tick that draws the product point and the coefficients as
-one challenge, then runs `Chains.tickSumcheckSpec`, counts that number (`mergedTick_pricedByNodeCount`).
-A merged-challenge tick spec of that form discharges the premise with no other change.
+## Main definitions
+
+* `mergedTicks`: the merged tick of BitZ layer `bitz` and Keccak layer `index layer`.
 
 ## Main results
 
-* `sharedTickPriced_of_nodeCount`: ticks with the ledger's node count meet the premise.
-* `mergedTick_pricedByNodeCount`: one merged opening draw, then the batched rounds, counts it.
-* `fullTick_not_exactlyPricedBy`: today's shared tick is not exactly priced by its rows.
+* `mergedTicks_sharedTickPriced`: the merged ticks meet the pricing premise.
+* `wholeFront_mergedTicks_exactlyPricedBy`: the whole front with merged shared ticks is exactly
+  priced by its rows.
 -/
 
 noncomputable section
@@ -30,66 +33,59 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor
 open Verifier.Transcript (F128)
-open Chains (Layer tickSpec tickSumcheckSpec tickRounds)
-open Ledger.Full (KeccakShape tickEvents keccakDepth)
+open Integer (PrimeSource IntegerSystem ExponentSchedule LeafSources)
+open Ledger.Full (FullShape ArithmeticFront KeccakShape)
 open Piop.Keccak (Params)
 open Piop.Keccak.Link (gkrShape)
 
-variable {O : OracleBundle} {X Y : Type}
+variable {bits : ℕ} {X : Type} (params : Params F128) [SampleableType params.productPoints]
 
-/-- **Ticks with the ledger's node count meet the pricing premise.** If each shared tick
-`shared bitz layer` takes one priced draw per batched round and three more on every path, then
-`SharedTickPriced` holds.
-
-The three more are the product row, the BitZ child draw and `β`. The premise `counted` is
-needed only for layers that exist in their chains.
+/-- **The merged shared ticks.** Tick `bitz layer` is the merged tick of BitZ layer `bitz`, with
+its steps `steps bitz`, and Keccak layer `index layer` of the GKR at the joint statement's
+shape, opened through `Piop.Keccak.layerSplitOpening`.
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
-theorem sharedTickPriced_of_nodeCount {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
-    (keccak : KeccakShape) (shared : ℕ → ℕ → OracleProtocolSpec)
-    (counted : ∀ bitz layer, bitz < schedule.layerCount → layer < keccakDepth →
-      PricedByNodeCount (max (schedule.parentVars bitz) keccak.layerRounds + 3)
-        (shared bitz layer)) :
-    SharedTickPriced schedule keccak shared := fun bitz layer inside inDepth =>
-  counted bitz layer inside inDepth _ (length_ledgerNodes_tickEvents_shared schedule keccak bitz layer)
+def mergedTicks (schedule : ExponentSchedule bits) (keccak : KeccakShape)
+    (steps : ∀ bitz, Integer.BitzLayerSteps (Piop.Keccak.keccakTables (gkrShape keccak) F128) X
+      schedule bitz)
+    (index : ℕ → Fin (gkrShape keccak).depth) (bitz layer : ℕ) : OracleProtocolSpec :=
+  Chains.mergedTickSpec (Integer.bitzLayer schedule (steps bitz))
+    (Piop.Keccak.chainLayer params (index layer))
+    (Piop.Keccak.layerSplitOpening params (index layer))
 
-/-- **A tick with one merged opening draw counts the ledger's nodes.** The opening `opening`
-takes one priced draw: the product point with the two coefficients, as Rust draws them. The
-batched rounds and the closings follow as in `Chains.tickSumcheckSpec`.
+/-- **The merged ticks meet the pricing premise.** Each is exactly priced by the ledger's rows of
+its shared tick (`keccakMergedTick_exactlyPricedBy`). -/
+theorem mergedTicks_sharedTickPriced (schedule : ExponentSchedule bits) (keccak : KeccakShape)
+    (steps : ∀ bitz, Integer.BitzLayerSteps (Piop.Keccak.keccakTables (gkrShape keccak) F128) X
+      schedule bitz)
+    (index : ℕ → Fin (gkrShape keccak).depth) :
+    SharedTickPriced schedule keccak (mergedTicks params schedule keccak steps index) :=
+  fun bitz layer _ _ =>
+    keccakMergedTick_exactlyPricedBy schedule keccak bitz layer (steps bitz) params (index layer)
 
-The premises fix the shape of the two layers: the BitZ layer has `parentVars bitz` rounds, the
-Keccak layer `layerRounds`, and each closing draws one priced challenge.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`) -/
-theorem mergedTick_pricedByNodeCount {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
-    (keccak : KeccakShape) (bitz : ℕ) {u : Layer O X} {v : Layer O Y}
-    {opening : OracleProtocolSpec}
-    (roundsFirst : u.rounds = schedule.parentVars bitz) (roundsSecond : v.rounds = keccak.layerRounds)
-    (merged : PricedByNodeCount 1 opening)
-    (closeFirst : PricedByNodeCount 1 u.closeSpec) (closeSecond : PricedByNodeCount 1 v.closeSpec) :
-    PricedByNodeCount (max (schedule.parentVars bitz) keccak.layerRounds + 3)
-      (FreeM.append opening fun _ => tickSumcheckSpec u v) :=
-  (merged.append fun _ => tickSumcheckSpec_pricedByNodeCount closeFirst closeSecond).congr (by
-    rw [tickRounds, roundsFirst, roundsSecond]
-    omega)
+/-- **The whole front with merged shared ticks is exactly priced by its rows.** This is
+`wholeFront_exactlyPricedBy` with the shared ticks `mergedTicks` of the occupied Keccak shape
+`keccak`, which discharge its premise `SharedTickPriced`.
 
-/-- **Today's shared tick is not exactly priced by its rows.** On any path it takes one priced
-draw more than its rows have nodes (`fullTick_drawsOn_eq_succ`). So `SharedTickPriced` fails for
-`Chains.tickSpec`, and the shared forest needs the merged-challenge tick.
-
-The premise `points` is needed: a product point set with one element draws nothing. The path
-`path` is any run of the tick. -/
-theorem fullTick_not_exactlyPricedBy {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
-    (keccak : KeccakShape) (bitz layer : ℕ)
-    (steps : Integer.BitzLayerSteps (Piop.Keccak.keccakTables (gkrShape keccak) F128) X schedule
-      bitz)
-    (params : Params F128) [SampleableType params.productPoints]
-    (points : 1 < params.productPoints.card) (k : Fin (gkrShape keccak).depth)
-    (path : FreeM.Path
-      (tickSpec (Integer.bitzLayer schedule steps) (Piop.Keccak.chainLayer params k))) :
-    ¬ ExactlyPricedBy (tickEvents schedule keccak (some bitz) (some layer))
-      (tickSpec (Integer.bitzLayer schedule steps) (Piop.Keccak.chainLayer params k)) := by
-  intro priced
-  have more := fullTick_drawsOn_eq_succ schedule keccak bitz layer steps params points k path
-  rw [priced.exact path] at more
-  omega
+* `points` is needed: a product point set with one element draws nothing, so a Keccak layer
+  that runs alone would draw less than its rows.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+theorem wholeFront_mergedTicks_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticFront)
+    (xbigint : full.xbigint = true) (occupied : full.arithmetic = some arithmetic)
+    (schedule : ExponentSchedule arithmetic.front.plan.logBits)
+    (forest : arithmetic.front.plan.toExponentSchedule = some schedule)
+    (source : PrimeSource) (system : IntegerSystem) (sources : LeafSources)
+    (agrees : ModularAgrees arithmetic source system) (points : 1 < params.productPoints.card)
+    (keccak : KeccakShape) (keccakOn : full.keccak = some keccak)
+    (steps : ∀ bitz, Integer.BitzLayerSteps (Piop.Keccak.keccakTables (gkrShape keccak) F128) X
+      schedule bitz)
+    (index : ℕ → Fin (gkrShape keccak).depth) :
+    ExactlyPricedBy full.frontEvents
+      (wholeFrontProtocolSpec params (mergedTicks params schedule keccak steps index) full.keccak
+        source system schedule sources) :=
+  wholeFront_exactlyPricedBy params _ full arithmetic xbigint occupied schedule forest source
+    system sources agrees points fun shape on => by
+      obtain rfl := Option.some.inj (on.symm.trans keccakOn)
+      exact mergedTicks_sharedTickPriced params schedule _ steps index
 
 end BinaryJoltQed.Piop.Composition.Full

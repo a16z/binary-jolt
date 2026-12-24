@@ -126,7 +126,7 @@ theorem keccakStatement_exactlyPricedBy (keccak : KeccakShape) :
   · rw [ite_eq_right Bool.false_ne_true]
     have width : (ledgerNodes []).length =
         drawWidth oracleRoles (OraclePos.challenge (Fin (false.toNat) → F128)) := by
-      rw [drawWidth_challenge, ite_eq_left ((subsingleton_vector_iff false.toNat).2 rfl)]
+      rw [drawWidth_challenge, ite_eq_left ((subsingleton_vector_iff F128 false.toNat).2 rfl)]
       rfl
     exact ExactlyPricedBy.challenge width exactlyPricedBy_done
   · rw [ite_eq_left rfl]
@@ -245,7 +245,7 @@ theorem keccakTail_exactlyPricedBy (keccak : KeccakShape) :
       decide
     rw [Piop.Keccak.Shape.middleRoundCount, ite_eq_left two, slot]
   have many : ¬ Subsingleton (Fin 6 → F128) := fun single =>
-    absurd ((subsingleton_vector_iff 6).1 single) (by decide)
+    absurd ((subsingleton_vector_iff F128 6).1 single) (by decide)
   have closing : PricedByNodeCount 1 (Piop.Keccak.closeTailProtocolSpec F128) :=
     PricedByNodeCount.message fun _ => PricedByNodeCount.challenge many PricedByNodeCount.done
   have word : PricedByNodeCount (0 + 0) (Piop.Keccak.middleWordProtocolSpec (gkrShape keccak) F128) :=
@@ -270,7 +270,7 @@ theorem keccakGkr_exactlyPricedBy (params : Params F128)
       (Piop.Keccak.keccakGkrProtocolSpec params (gkrShape keccak)) := by
   have layers := exactlyPricedBy_repeat
     (fun _ => Piop.Keccak.layerProtocolSpec params (gkrShape keccak)) keccak.layerEvents
-    (keccakLayer_exactlyPricedBy params points keccak) keccakDepth
+    keccakDepth (fun i _ => keccakLayer_exactlyPricedBy params points keccak i)
     (keccakTail_exactlyPricedBy keccak)
   have values : ExactlyPricedBy []
       (Piop.Keccak.valuesProtocolSpec F128 (gkrShape keccak).middleCount) :=

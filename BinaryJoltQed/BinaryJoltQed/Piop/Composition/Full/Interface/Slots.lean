@@ -56,7 +56,7 @@ citations below the table give the Rust place of every filled entry.
 * (c) `crates/binary-jolt-verifier/src/verifier/outer.rs:74` (`SparsePrologue::verify`). The
   front of M, or of Xbigint when it is on, adds the sparse prologue members.
 * (d) `crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`gf::rounds`).
-* (e) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`).
+* (e) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:277` (`register_integer`).
 * (f) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212` (`ValuePoint::draw`)
   and `:216` (`register`).
 * (g) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191`
@@ -323,6 +323,14 @@ def cycleProviders (s : Shape) (i : H.Instance s) (e : c.Early s) (r : c.Registe
     List (Provider (H.Bundle s) s.core.logT) :=
   registeredProviders (c.registrations s i e r)
 
+/-- **The exchange at the position `p` is the empty one at every input.** It returns the
+transcript it was given, with a result that may depend on its inputs. -/
+def Skips (s : Shape) : ExchangePosition → Prop
+  | .beforeOuter => ∀ i t v, (c.beforeOuter s i t v).SkipsAt t
+  | .beforeSlots => ∀ i e t v, (c.beforeSlots s i e t v).SkipsAt t
+  | .afterCycles => ∀ i e r t v, (c.afterCycles s i e r t v).SkipsAt t
+  | .beforeBytecode => ∀ i e r x t v, (c.beforeBytecode s i e r x t v).SkipsAt t
+
 end SlotContents
 
 /-- **The add-on fills nothing at the shape `s`.** Every exchange has the empty spec and is the
@@ -346,8 +354,25 @@ structure EmptySlots {H : HostObjects} (c : SlotContents H) (s : Shape) : Prop w
   cycleClaims : ∀ i e r x y v, c.cycleClaims s i e r x y v = []
   events : ∀ p, c.events s p = []
 
+/-- An add-on that fills nothing has the empty exchange at every position. -/
+theorem EmptySlots.skips {H : HostObjects} {c : SlotContents H} {s : Shape} (h : EmptySlots c s) :
+    ∀ p, c.Skips s p
+  | .beforeOuter => h.beforeOuter
+  | .beforeSlots => h.beforeSlots
+  | .afterCycles => h.afterCycles
+  | .beforeBytecode => h.beforeBytecode
+
 /-- **An add-on, as the verifier sees it.** It has a meaning, the contents it puts into the
-verifier, and the rule that it fills nothing where it is disabled. -/
+verifier, and the rule that it fills nothing where it is disabled.
+
+Some entries of an add-on run inside a host stage, not at their anchor position: M's
+registration (before `router.slots`) and pointer certificate (after `router.cycles`), and
+Zicclsm's crossing values and weights at the same two positions. At such a position the
+verifier runs the host stage's step and no exchange of the add-on. So the add-on's exchange
+there is the empty one (`SlotContents.Skips`), and its rows at the position are the host stage's
+rows. `AddonPricesMatch` asks both.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:277` (`register_integer`),
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:270` (`Straddles::bind`) -/
 structure ExtensionSlots (H : HostObjects) where
   /-- The add-on's meaning. -/
   semantics : ExtensionSemantics H
