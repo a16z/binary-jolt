@@ -127,7 +127,7 @@ def incOwnedOf (load : Bool) (phase : Option LinkPhase) : Bool :=
 
 /-- **The native opening message**: the configured router cells, then the exit cell when the
 configuration has the AP extension.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 structure NativeCells (advicePresent load store exitPresent : Bool) where
   /-- The configured router cells. -/
   cells : CycleValues advicePresent load store
@@ -146,7 +146,7 @@ structure FlagLinkCells (flavours : ℕ) where
 class, and the `Inc` link cell when a port link owns it. On the wire that cell follows the first
 flag family's weights, or the first class's weight without a flag family. A class sends no count
 here.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_ports` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 structure PortLinkCells (flagLinks : ℕ) (flavours : Fin flagLinks → ℕ) (classLinks : ℕ)
     (incOwned : Bool) where
   /-- The cells of each flag family. -/
@@ -179,7 +179,7 @@ per class, with the flavour counts `flavours` of the admitted flag families. The
 is `PortLinkCells`, and their terminal values read the shared `PortCells` as well as their own
 cells.
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports/members.rs::PortLinks::members`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_ports` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 structure PortLinks (admitted : Admitted) (B : OracleBundle) (Stmt : Type) (flags classes : ℕ)
     (flavours : Fin flags → ℕ) (incOwned : Bool) extends MemberData admitted B Stmt where
   /-- One member per flag family and per class. -/
@@ -199,7 +199,7 @@ def PortLinks.flagCount {admitted : Admitted} {B : OracleBundle} {Stmt : Type}
   ((cast ports.wire opening).flags flag).count
 
 /-- The flavour count of each port flag family of the admitted families.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_ports` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 def flavoursOf (families : Join.Families) : Fin (portFlagsOf families.phase) → ℕ :=
   fun flag => (families.flags.map (·.flavours)).getD flag 0
 
@@ -248,7 +248,7 @@ structure JoinHost (admitted : Admitted) (oracles : ConfiguredOracles admitted) 
     native.view statement = Join.cycleInput admitted (Join.slotOutput registered.gathers
       (slots statement))
   /-- The native opening message is the native cells.
-  `crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+  `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
   nativeWire : native.batch.Opening =
     NativeCells families.advice families.load.isSome families.store.isSome families.exit
   /-- Each registered binary product's advice count table, which the honest prover opens at
@@ -300,7 +300,6 @@ def values (opening : host.native.batch.Opening) :
 the port link's own when it owns one, and otherwise the native increment, which an occupied load
 opens. With a port link and no occupied load a port link owns it, so it is never missing; a
 missing Advice opening is rejected before the terminal check (`checkedCore`).
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs::PortLinkValues::inc_cell`,
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports/members.rs::PortLinks::members` -/
 def portCells (native : host.native.batch.Opening) (opening : host.ports.Opening) : PortCells :=
   let cells := host.values native
@@ -426,7 +425,7 @@ def gatherBatch : NativeBatch admitted oracles host.Statement host.phase where
 
 /-- **The native routers and port links without a joined member**, for a batch in which no
 provider joins. No joined output is sent, so the output carries none.
-`crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle::new` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::GatherReads::widths` -/
 def portBatch : NativeBatch admitted oracles host.Statement host.phase where
   count := host.native.batch.count + host.ports.count
   member linked := Fin.append (host.native.batch.member linked) (host.ports.member linked)

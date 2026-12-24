@@ -177,7 +177,7 @@ private theorem hooks_virtualRead (native : Memory.Bytecode.NativeConfiguration 
 /-- The occupied hooks read only cycles certified by the key identities.
 An accessor for a reserved but idle family has an empty record sum. No
 hypothesis about its padded values or the later read transcript is needed.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors` -/
 theorem portReadsDisjoint_of_keys (plan : Native o p)
     (y : CycleResult plan.host plan.source.links p) (d : o.bundle.Data)

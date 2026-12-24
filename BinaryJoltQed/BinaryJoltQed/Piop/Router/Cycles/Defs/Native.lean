@@ -116,7 +116,7 @@ structure MemberBatch (admitted : Admitted) (B : OracleBundle) (Stmt : Type)
 /-- The hosted members of a batch with native opening type `NativeOpening`. Their own message
 `Opening` contains only additional cells. For example, both straddle links read the same native
 `RdPre`, and the load link also reads the native `Inc`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 structure HostedBatch (admitted : Admitted) (B : OracleBundle) (Stmt NativeOpening : Type)
     extends MemberData admitted B Stmt where
   /-- Each hosted member reads the cycle point, the canonical native openings and all hosted

@@ -23,7 +23,7 @@ use binary_jolt_prover::prover::{
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::{prepare_router_cycles, LinkWitness};
-use binary_jolt_prover::state::{Host, RestoreHosted, TakeHosted};
+use binary_jolt_prover::state::{Host, HostCycles, RestoreHosted, TakeCycles, TakeHosted};
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
@@ -330,9 +330,9 @@ impl ProvingBackend for Probe {
             slots,
             Some(witness),
         )?;
-        let batch = Host::Cycles;
-        let members = kernels.apply_state(TakeHosted(batch)).unwrap();
-        for member in &members {
+        let queued = kernels.apply_state(TakeCycles);
+        let members = queued.members();
+        for member in members {
             if let Some(HostedDeviceSpec::NativeCycles(spec)) = member.device_spec() {
                 let terms = kernels.session().device_cycle_terms().unwrap();
                 let capacity = HostedCyclesCapacity::from_member(
@@ -351,14 +351,12 @@ impl ProvingBackend for Probe {
             checked,
             view,
             &self.cycles.borrow(),
-            &members,
+            members,
             kernels.session().device_cycle_terms(),
             &prepared,
         )
         .unwrap();
-        kernels
-            .apply_state(&mut RestoreHosted { batch, members })
-            .unwrap();
+        kernels.apply_state(HostCycles(queued)).unwrap();
         let result = prepared.prove_host_stream(checked, kernels, transcript, out, sends)?;
         self.has_zbc
             .set(checked.families().binary().iter().any(|family| {

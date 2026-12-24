@@ -68,7 +68,7 @@ weights and the registered sources. It never reads the record table or the route
 
 `PublicVerifier.decisionOn_run_eq_defaultRun` proves this on both branches. Its proof compares
 the two sparse reports, which share one packed input `PublicVerifier.input on i cursor`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 theorem decision_transport : ReservedDecisionTransport :=
   fun _ _ cursor π ρ i d tr => PublicVerifier.decisionOn_run_eq_defaultRun cursor π ρ i d tr
 

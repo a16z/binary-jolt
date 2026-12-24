@@ -107,7 +107,7 @@ variable (native : Memory.Bytecode.NativeConfiguration admitted)
 
 /-- The key links share the bytecode kind code and the lifted address. Each family's weight
 pushes the equality weight of its record point to the cycles of its live records.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def keyLinks : KeyLinks admitted bundle (LinkedStatement Unit (keyPhase geometry))
     (geometry.occupied .load) (geometry.occupied .store) where
   claim linked index := (linkTargets linked.links).getD index.val 0

@@ -76,7 +76,7 @@ def project (family : Family) (record : StraddleRecord) : Projected :=
 /-- The semantic record of a projected row of class `pair`, given the two old words and the store
 source that the commitment omits. The caller supplies them from the RAM history before the
 cycle and from the trace, and proves nothing about them here.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def Projected.lift (row : Projected) (pair : StraddlePair)
     (straddling : straddles pair.kind.width pair.offset = true) (oldLow oldHigh source : Word) :
     StraddleRecord where

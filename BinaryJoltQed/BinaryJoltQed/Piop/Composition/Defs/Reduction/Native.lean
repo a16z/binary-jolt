@@ -100,7 +100,7 @@ abbrev Cells := NativeCells false (plan.load.map (·.table.logRecords)).isSome
 
 /-- The common trace columns are unchanged. The RAM opening includes the earlier committed
 store increments, and each count interpolates the live rows of its own family.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 def opening (input : Input admitted) (point : Fin admitted.logT → F128)
     (data : oracles.bundle.Data) : plan.Cells :=
   let bits := fieldTable (plan.trace data)

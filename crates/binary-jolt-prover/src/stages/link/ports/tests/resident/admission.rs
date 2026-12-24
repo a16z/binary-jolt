@@ -193,6 +193,7 @@ fn straddle_link_sources() {
     use binary_jolt_verifier::stages::router::cycles::straddle::{
         StraddleFamilyValues, StraddleValues,
     };
+    use jolt_transcript::ClearDomain;
 
     let [code, address] = [7, 11].map(F128::from_raw);
     for occupied in [[false, false], [true, false], [false, true], [true, true]] {
@@ -211,10 +212,9 @@ fn straddle_link_sources() {
                 })
             }),
         };
-        let point = vec![F128::zero(); CYCLE_BITS];
-        let members = values.members(&draws, CYCLE_BITS).unwrap();
+        let terminal = |pairs: &Vec<(F128, F128)>| pairs.iter().map(|(x, y)| *x * *y).sum::<F128>();
+        let members = values.pairs(&ClearDomain, &draws).unwrap();
         let mut members = members.iter().enumerate();
-        let mut shared = values.cells;
         for (slot, kind) in Family::ALL.into_iter().enumerate() {
             let Some(bound) = values.bound(kind) else {
                 continue;
@@ -222,19 +222,12 @@ fn straddle_link_sources() {
             assert_eq!(bound.count, F128::zero());
             let (index, member) = members.next().unwrap();
             let [k, a] = draws.links[slot].as_ref().unwrap().alpha;
-            let mut expected = shared.take().into_iter().flatten().collect::<Vec<_>>();
-            expected.push(bound.weights);
-            assert_eq!(member.output_claims(), expected);
-            assert_eq!(member.input_claim(), bound.link);
-            let terminal = member.expected_final_claim(&point).unwrap();
-            assert_eq!(terminal, bound.weights * (k * code + a * address));
+            let value = terminal(member);
+            assert_eq!(value, bound.weights * (k * code + a * address));
             let mut changed = draws.clone();
             changed.links[slot].as_mut().unwrap().alpha[1] += F128::one();
-            let altered = values.members(&changed, CYCLE_BITS).unwrap();
-            assert_eq!(
-                altered[index].expected_final_claim(&point).unwrap() + terminal,
-                bound.weights * address
-            );
+            let altered = values.pairs(&ClearDomain, &changed).unwrap();
+            assert_eq!(terminal(&altered[index]) + value, bound.weights * address);
         }
         assert!(members.next().is_none());
     }

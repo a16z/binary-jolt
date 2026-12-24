@@ -89,7 +89,7 @@ plan. Each class must have at least as many live records as the run has steps of
 Parity coverage requires an odd number of records per covered cycle and permits duplicate pairs,
 so an extracted run can need fewer records than the header declares, never more.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage`,
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 structure FitsCapacity {n : ℕ} {configuration : Configuration} {logT : ℕ}
     (header : Header configuration logT) (bitzPlan : Option BitzPlan) (source : Program)
     (states : Fin (n + 1) → SailState) : Prop where

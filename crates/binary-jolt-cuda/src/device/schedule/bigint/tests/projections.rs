@@ -662,7 +662,6 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
         branch: z,
         should_branch: z,
         exit: None,
-        common_inc_link: None,
         ports: PortLinkValues::default(),
         straddle: None,
     };

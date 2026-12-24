@@ -317,7 +317,7 @@ def LinkTableSumEq : Prop :=
 
 /-- On the same decoded slots, LinkWeights evaluates the router's record weights at the
 link point, and LinkTable sums its record keys with this family's coefficient triple.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def RouterSumsEq : Prop :=
   ∀ {O : OracleBundle} (geometry : PortGeometry) (family : StraddleFamily)
     (view : O.Data → PortTables geometry) (data : O.Data) (input : PortInput geometry)

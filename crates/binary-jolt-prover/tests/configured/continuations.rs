@@ -36,6 +36,7 @@ use binary_jolt_verifier::{
     transcript::Identity,
 };
 use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 use jolt_transcript::Encoding;
 use std::collections::BTreeMap;
 
@@ -294,7 +295,7 @@ fn run_pad_chunks(traced: &Traced, mode: ProgramMode, log_T: u8, partial_index: 
                 &[],
             )
             .unwrap();
-            let cycles = router.read_cycles(&checked).unwrap();
+            let cycles = router.read_cycles(&checked, &mut ClearDomain).unwrap();
             let values = &cycles.values;
             assert_eq!(values.inc, None);
             let [gf] = router.products.as_slice() else {

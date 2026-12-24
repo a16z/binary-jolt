@@ -57,7 +57,10 @@ fn faces(
         &[],
     )
     .unwrap();
-    let router_cycles_output = router.read_cycles(&checked).unwrap().output;
+    let router_cycles_output = router
+        .read_cycles(&checked, &mut ClearDomain)
+        .unwrap()
+        .output;
     let router_slots_output = router.slots;
     let channel = &mut router.channel;
     let memory_read_output = memory_read::verify::verify_stream(

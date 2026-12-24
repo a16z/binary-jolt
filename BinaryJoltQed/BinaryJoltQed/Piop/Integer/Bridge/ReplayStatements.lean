@@ -118,7 +118,7 @@ def CycleReplayRefines : Prop :=
 /-- The configured gather and straddle links use the same native opening in replay
 and in the interactive core. The link phase has already supplied the statement. The
 serializer expands the native counts before the port, gather and straddle outputs.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::verify_drawn` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def GatherReplayRefines : Prop :=
   ∀ {O : OracleBundle} (host : CycleHost O) (portValues : host.ports.Opening → List F128)
     (linked : Cycles.LinkedStatement host.Statement host.phase)

@@ -211,6 +211,9 @@ impl<V: Clone> Sum<V> {
     }
 }
 
+/// Product pairs whose sum is a member's terminal.
+pub type Pairs<V> = Vec<(V, V)>;
+
 /// A derived leaf may include a private claim from an earlier stage.
 pub(crate) enum Factor<V> {
     Public(F128),

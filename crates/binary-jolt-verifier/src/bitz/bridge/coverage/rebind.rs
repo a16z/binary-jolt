@@ -115,9 +115,18 @@ fn run(
     assert_eq!(rs2.omega.term_count(), 4 * terms);
 
     let pushed = point(gathers.len());
-    let count = F128::from_raw(37);
-    let coverage =
-        check_coverage(placement, &[count], (&router(None, count), None), &mut tape).unwrap();
+    // The certificate input uses the clear count; the transcript binds the sent one.
+    let (count, sent) = (F128::from_raw(37), [F128::from_raw(41)]);
+    let coverage = check_coverage(
+        placement,
+        (&[count], &sent),
+        (&router(None, count), None),
+        &mut tape,
+    )
+    .unwrap();
+    let mut message = recorded_fixture(b"coverage");
+    message.append(&Fields128::new(&sent, 1).unwrap());
+    assert_eq!(tape.events().last(), message.events().last());
     let mut reductions = registered
         .prepare(
             &pushed,

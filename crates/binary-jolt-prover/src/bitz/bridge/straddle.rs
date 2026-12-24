@@ -13,7 +13,7 @@ use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::HostedProver;
 use crate::stages::link::ports::{straddle::StraddleRead, PortRecord};
 use crate::state::{
-    BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes, TakeStraddleFields,
+    BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
 use binary_jolt_transcript::event::Sends;
@@ -27,6 +27,7 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::memory::read::ports::{RamMemoryRead, RamMemoryWord};
+use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
@@ -412,6 +413,7 @@ impl Run {
         Ok(Some(CycleRegistration::new(
             terms,
             NativeCycles::new(completion, log_t, residual, pushed, None, Vec::new()),
+            GatherReads::scalar(&self.registrations),
         )))
     }
 
@@ -464,10 +466,8 @@ impl Run {
         transcript: &mut impl PreparedTranscript,
     ) -> ResultOf<()> {
         if !self.registrations.0.is_empty() {
-            let count = self.registrations.0.len();
-            let fields = kernels
-                .apply_state(TakeStraddleFields(count))
-                .ok_or_else(shape)?;
+            let piece = kernels.apply_state(TakeGatherPiece(GatherSource::Scalar));
+            let (_, fields) = piece.ok_or_else(shape)?;
             self.bound = self.registrations.bind(&fields, transcript)?;
         }
         Ok(())

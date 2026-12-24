@@ -75,7 +75,7 @@ each fold is the sum of its member over the cycles (`memberCubeSum`).
 
 The output claims are that the 18 values are the openings of their tables at $x$ and $r_3$, with
 the witness table still attached.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::verify_drawn` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def «protocol» (admitted : Admitted) :
     Choreo.OracleScript (Input admitted) (bitsOracle admitted) (Output admitted)
       (bitsOracle admitted) (routerCyclesProtocolSpec admitted.logT) Unit Unit :=

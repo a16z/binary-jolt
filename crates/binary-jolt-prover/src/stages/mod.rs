@@ -7,7 +7,7 @@
 // recorder forwards every call and the transcript is the upstream driver's.
 use crate::recorder::{StepRecorder, StreamRecorder};
 use binary_jolt_transcript::event::Sends;
-use hosted::{HostedProver, HostedRecorder};
+use hosted::{HostedOutcome, HostedProver, HostedRecorder};
 use jolt_field::{JoltField, F128};
 use jolt_kernels::{KernelContext, WitnessPlane};
 use jolt_prover::ProverError;
@@ -150,6 +150,8 @@ pub struct Proved<F: JoltField, Batch: StageAggregates<F>, P> {
     pub output_claims: Batch::OutputClaims,
     pub output_points: Batch::OutputPoints,
     pub final_claim: F,
+    /// The hosted members' outcomes in member order, when no host queue takes them.
+    pub outcomes: Vec<HostedOutcome>,
 }
 
 macro_rules! impl_binary_stage_prover {
@@ -367,17 +369,21 @@ macro_rules! impl_binary_stage_prover {
 
                 let (__recorded, __outcomes) =
                     recorder.finish_hosted(&__opening_values, transcript)?;
-                if let Some(batch) = $hosting {
+                let __outcomes = if let Some(batch) = $hosting {
                     kernels.apply_state($crate::state::PublishHosted {
                         batch,
                         outcomes: __outcomes,
                     })?;
-                }
+                    ::std::vec::Vec::new()
+                } else {
+                    __outcomes
+                };
                 ::core::result::Result::Ok($crate::stages::Proved {
                     recorded: __recorded,
                     output_claims: __output_claims,
                     output_points: __output_points,
                     final_claim: __proved.final_claim,
+                    outcomes: __outcomes,
                 })
             }
         }

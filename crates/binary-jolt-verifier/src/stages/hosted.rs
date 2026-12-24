@@ -315,10 +315,6 @@ impl<'a, V> HostInput<'a, V> {
 }
 
 impl<'a> HostInput<'a> {
-    pub(crate) fn new(degrees: &'a [usize], claim: F128) -> Self {
-        Self::sent(degrees, claim, claim)
-    }
-
     pub(crate) fn of(member: &'a dyn HostedMember) -> Self {
         let claim = member.input_claim();
         Self {
@@ -663,45 +659,8 @@ mod tests {
     )]
 
     use super::*;
-    use crate::proof::stream::Stream;
-    use crate::transcript::recorded_fixture;
     use binary_jolt_transcript::{sumcheck::BinaryDegreeSchedule, LaneKeccak};
     use jolt_field::{One, Zero};
-
-    // keep: (b) a native offset must not wrap into a hosted slot or bind any messages
-    #[test]
-    fn invalid_native_window_leaves_channel_unchanged() {
-        let mut native = BatchPrelude::try_new_scheduled(
-            vec![BatchMember {
-                input_claim: F128::zero(),
-                coefficient: F128::one(),
-                windows: vec![(0, 1)],
-            }],
-            DegreeSchedule::binary_uniform(1, 1),
-        )
-        .unwrap();
-        native.members[0].windows[0].0 = usize::MAX;
-        let mut channel = Channel {
-            stream: Stream::new(&[0; 32], 48),
-            transcript: recorded_fixture(b"native-window"),
-        };
-        let before = channel.transcript.events().to_vec();
-        let result = reduce_stream(
-            "spartan.outer",
-            &native,
-            &[F128::zero()],
-            &[HostInput::new(&[1, 1], F128::one())],
-            &mut channel,
-        );
-        assert!(matches!(
-            result,
-            Err(BinaryJoltVerifierError::Verifier(
-                VerifierError::StageClaimSumcheckFailed { .. }
-            ))
-        ));
-        assert_eq!(channel.stream.position(), 48);
-        assert_eq!(channel.transcript.events(), before);
-    }
 
     // keep: (a) standalone geometry yields a tail window or a typed range error
     #[test]

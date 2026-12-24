@@ -12,6 +12,7 @@ use crate::device::{placed_reduce_program, ExpandCapacity, StrictReleaseCapaciti
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::prepare_router_cycles_device;
+use binary_jolt_prover::state::{HostCycles, TakeCycles};
 use std::sync::{Mutex, OnceLock};
 
 struct CaptureReduce {
@@ -614,7 +615,8 @@ impl ProvingBackend for Audit<'_> {
             slots,
             Some(witness),
         )?;
-        let members = kernels.apply_state(TakeHosted(Host::Cycles)).unwrap();
+        let queued = kernels.apply_state(TakeCycles);
+        let members = queued.members();
         let layout = self
             .session
             .shape
@@ -622,23 +624,18 @@ impl ProvingBackend for Audit<'_> {
             .cycles
             .as_ref()
             .unwrap();
-        CyclesLayout::check_resident(checked, kernels, &prepared, self.resident, &members);
+        CyclesLayout::check_resident(checked, kernels, &prepared, self.resident, members);
         layout.check_hosted(
             checked,
             kernels,
-            &members,
+            members,
             &prepared,
             self.session,
             view,
             outer,
             slots,
         );
-        kernels
-            .apply_state(&mut RestoreHosted {
-                batch: Host::Cycles,
-                members,
-            })
-            .unwrap();
+        kernels.apply_state(HostCycles(queued)).unwrap();
         prepared.prove_host_stream(checked, kernels, transcript, wire, sends)
     }
 

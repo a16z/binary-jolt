@@ -1,4 +1,4 @@
-//! Hosted members in the Spartan and router batches.
+//! Hosted members in batch `spartan.outer`.
 //!
 //! A test member proves `A(x) · Π_j L_j(x_j)^(d_j - 1)` over its own tail
 //! window, where `A` is a random multilinear table, each `L_j` a random line
@@ -38,15 +38,13 @@ use binary_jolt_verifier::proof::BatchProof;
 use binary_jolt_verifier::stages::engine::{
     self, verify, Batch, Decoded, Endpoint, Evidence, Hosted, Instance, Members, Wire,
 };
-use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedEndpoint, HostedMember};
+use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
 use binary_jolt_verifier::stages::spartan::lane::verify::LaneValues;
 use binary_jolt_verifier::stages::spartan::lane::{
     Output as SpartanOuterOutput, SpartanLaneBatchOutputPoints,
 };
 use binary_jolt_verifier::stages::wire::Part;
-use binary_jolt_verifier::stages::{
-    router::cycles as router_cycles, router::slots as router_slots, spartan::lane as spartan_outer,
-};
+use binary_jolt_verifier::stages::{router::slots as router_slots, spartan::lane as spartan_outer};
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{preamble, BinaryJoltTranscript, RecordedTranscript};
 use binary_jolt_verifier::verifier::{Outer, OuterOutputs, OuterShape};
@@ -288,24 +286,6 @@ impl HostedMember for ProductClaim<'_> {
         }
         Ok(self.product.at(self.outputs[0], point))
     }
-}
-
-/// Members of a batch not yet on the engine.
-fn dyn_members<'a>(claims: &'a [ProductClaim<'_>]) -> Vec<&'a dyn HostedMember> {
-    claims
-        .iter()
-        .map(|claim| claim as &dyn HostedMember)
-        .collect()
-}
-
-fn weighed(endpoints: Vec<HostedEndpoint>) -> Vec<Endpoint> {
-    let weight = |endpoint: &HostedEndpoint| endpoint.coefficient * endpoint.scale;
-    (endpoints.into_iter())
-        .map(|endpoint| Endpoint {
-            weight: weight(&endpoint),
-            point: endpoint.point,
-        })
-        .collect()
 }
 
 type HostedFields = (OuterOutputs<F128>, Vec<F128>);
@@ -706,58 +686,14 @@ fn pipeline(
         (router_slots_output.x.clone(), transcript.state())
     );
 
-    let (run, proof, router_cycles_output) = hosted!(
-        "router.cycles",
-        MemberGroup::Gather,
-        router_cycles::verify::from_upstream(&checked, &spartan_outer_output, &router_slots_output)
-            .unwrap()
-            .batch
-            .geometry()
-            .unwrap(),
-        prover_stages::router::cycles::prove(
-            &checked,
-            &mut context,
-            (&mut transcript, &mut vectors),
-            &spartan_outer_output,
-            &router_slots_output
-        )
-    );
-    check(
-        run,
-        &|t, _, rounds, members| {
-            let inputs = router_cycles::verify::from_upstream(
-                &checked,
-                &spartan_outer_output,
-                &router_slots_output,
-            )
-            .unwrap();
-            let challenges = inputs.batch.draw_challenges(t).unwrap();
-            let claims = router_cycles::verify::expand(&proof.values);
-            inputs
-                .batch
-                .verify_hosted(
-                    &inputs.claims,
-                    &inputs.points,
-                    &challenges,
-                    &claims,
-                    rounds,
-                    &dyn_members(members),
-                    t,
-                    &inputs.batch.opening_values(&claims),
-                )
-                .map(|(_, endpoints)| weighed(endpoints))
-        },
-        &|t, v| {
-            router_cycles::verify::verify(
-                &checked,
-                &proof,
-                (t, v),
-                &spartan_outer_output,
-                &router_slots_output,
-            )
-            .map(drop)
-        },
-    );
+    let (_, router_cycles_output) = prover_stages::router::cycles::prove(
+        &checked,
+        &mut context,
+        (&mut transcript, &mut vectors),
+        &spartan_outer_output,
+        &router_slots_output,
+    )
+    .unwrap();
     if let Some([m, binary]) = native_probe {
         let batch = Host::Bytecode;
         host(&mut context, MemberGroup::M, std::slice::from_ref(&m));
@@ -865,7 +801,7 @@ fn pipeline(
     }
 }
 
-const HOSTS: [&str; 2] = ["spartan.outer", "router.cycles"];
+const HOSTS: [&str; 1] = ["spartan.outer"];
 
 // keep: (b) Empty plans preserve native transcripts, and router.slots and the memory stages
 // reject queued members, and the slot verifier gathers outside its shape, before drawing.

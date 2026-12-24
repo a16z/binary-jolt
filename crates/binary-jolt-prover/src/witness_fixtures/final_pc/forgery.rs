@@ -218,7 +218,7 @@ pub(super) fn prove_bypassed(
         gf,
         &router_cycles,
         &mut router_cycles_output,
-        (&mut transcript, &mut wire),
+        (&mut transcript, &mut wire, &mut sends),
     )
     .unwrap();
     let memory_read_output = memory_read::prove_stream(

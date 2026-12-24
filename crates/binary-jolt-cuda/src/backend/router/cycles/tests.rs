@@ -130,7 +130,7 @@ fn unoccupied_carryless_skips_image_and_arena() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-// keep: (a) GF, CL and mixed router schedules reserve only native openings.
+// keep: (a) GF, CL and mixed router schedules reserve only native openings, and the route translates the plan exactly: a load sends three fields and keeps a device-only Inc off the wire.
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
 #[test]
 fn occupied_binary_uses_only_native_router_openings() -> Result<(), Box<dyn Error>> {
@@ -174,11 +174,19 @@ fn occupied_binary_uses_only_native_router_openings() -> Result<(), Box<dyn Erro
             x,
             &families,
         )?;
-        assert_eq!(
-            batch.output_claim_count(),
-            cycles.terminals.openings().len()
-        );
         assert_eq!(batch.variant.sends_advice(), cycles.terminals.advice);
+        let links = PortLinks::default();
+        let plan = CyclesShape::new(&batch, &families, &links, config, None)?;
+        let native = cycles.job.schedule();
+        assert_translates(native, (&batch, &plan), &[])?;
+        let hosted = hosted_schedule(
+            native,
+            HostedWindow::Full {
+                members: 1,
+                fields: 3,
+            },
+        )?;
+        assert!(Translation::new(&hosted, (&plan, &plan.plan(&batch, 6)?), &[3]).is_err());
         let backend = CudaBackend::emulated(&shape)?;
         let session = backend.session(&shape)?;
         assert_eq!(
@@ -186,6 +194,104 @@ fn occupied_binary_uses_only_native_router_openings() -> Result<(), Box<dyn Erro
             0
         );
     }
+    // A load sends code, address and weight beside the scalar gather; a device
+    // Inc copy is a fourth, unsent slot.
+    let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+    let layout = Layout::new_with_configuration(8, 8, 0, zicclsm)?;
+    let entries = FamilyEntry::of(zicclsm);
+    let exponents: Vec<u8> = FamilyEntry::exponent_entries(&entries)
+        .map(|entry| {
+            3 * u8::from(FamilyKind::from_code(entry.kind) == Some(FamilyKind::StraddleLoad))
+        })
+        .collect();
+    let families = FamilyDescriptor::new(&layout, 6, &entries, &exponents)?;
+    let x = vec![F128::zero(); SHORT_VARIABLES];
+    let batch =
+        RouterCyclesBatchSumchecks::with_families(&layout, vec![F128::zero(); 6], x, &families)?;
+    let links = PortLinks::default();
+    // The scalar gather of one straddle registration sends its trace; each
+    // of its reads reuses a native opening.
+    let scalar = 1;
+    let cycle = CyclesShape::new(&batch, &families, &links, zicclsm, Some(vec![scalar]))?;
+    let native = schedule(&batch, cycle.native_sent())?;
+    for fields in [3, 4] {
+        assert_translates(&native, (&batch, &cycle), &[scalar, fields])?;
+    }
+    let fields = u32::try_from(scalar + 2)?;
+    let short = hosted_schedule(&native, HostedWindow::Full { members: 2, fields })?;
+    let plan = cycle.plan(&batch, 6)?;
+    assert!(Translation::new(&short, (&cycle, &plan), &[scalar, 2]).is_err());
+    Ok(())
+}
+
+/// Checks the translation of `cycle`'s plan onto `native` with hosted members
+/// of `device` fields against the slots written out by hand: the reused
+/// inputs and a device-only Inc copy are derived, and the replay writes
+/// exactly the sent inputs and computed cells.
+#[cfg(all(feature = "test-utils", not(feature = "cuda")))]
+fn assert_translates(
+    native: &Schedule,
+    (batch, cycle): (&RouterCyclesBatchSumchecks<F128>, &CyclesShape<'_>),
+    device: &[usize],
+) -> Result<(), Box<dyn Error>> {
+    use binary_jolt_transcript::schedule::ValueRange;
+    let (members, fields) = (u32::try_from(device.len())?, device.iter().sum::<usize>());
+    let schedule = match u32::try_from(fields)? {
+        0 => native.clone(),
+        fields => hosted_schedule(native, HostedWindow::Full { members, fields })?,
+    };
+    let plan = cycle.plan(batch, 6)?;
+    let translation = Translation::new(&schedule, (cycle, &plan), device)?;
+    let inputs = schedule.batch_claim().ok_or_else(shape_error)?.inputs;
+    let reused = 5 + usize::from(cycle.has_gather());
+    let mut expected = vec![Action::Skip; reused];
+    expected.resize(5 + device.len(), Action::Send);
+    let widths: Vec<_> = cycle.widths().collect();
+    let inc = widths
+        .iter()
+        .zip(device)
+        .any(|(width, fields)| fields > width);
+    let mut expected_computed =
+        vec![Action::Send; cycle.native_sent() + widths.iter().sum::<usize>()];
+    expected_computed.extend(inc.then_some(Action::Skip));
+    let slots = (inputs.start as usize..)
+        .take(inputs.len as usize)
+        .zip(expected);
+    let slots: Vec<_> = slots
+        .chain(
+            schedule
+                .computed_slots()
+                .map(|slot| slot as usize)
+                .zip(expected_computed),
+        )
+        .collect();
+    for &(slot, action) in &slots {
+        assert_eq!((slot, translation.slots[slot]), (slot, action));
+    }
+    let sent = slots.iter().filter(|(_, action)| *action == Action::Send);
+    let mut sent: Vec<_> = sent.map(|&(slot, _)| slot).collect();
+    sent.sort_unstable();
+    let writes = (0..translation.slots.len()).filter(|&slot| translation.writes(slot));
+    assert_eq!(writes.collect::<Vec<_>>(), sent);
+    let members = widths.iter().zip(device).map(|(width, &f)| (f, f > *width));
+    assert!(translation.members().iter().copied().eq(members));
+    let mut values = values(&schedule, &vec![F128::zero(); inputs.len as usize])?;
+    translation.derive(&mut values)?;
+    let len = u32::try_from(reused)?;
+    let mut derived = vec![ValueRange {
+        start: inputs.start,
+        len,
+    }];
+    let last = schedule.computed_slots().last();
+    derived.extend(
+        last.filter(|_| inc)
+            .map(|start| ValueRange { start, len: 1 }),
+    );
+    assert_eq!(values.derived_ranges(), derived);
+    let planned = (plan.events())
+        .filter(|(action, id)| *action == Action::Send && id.message != Message::Round)
+        .map(|(_, id)| id.width);
+    assert_eq!(sent.len(), planned.sum::<usize>());
     Ok(())
 }
 
@@ -493,7 +599,7 @@ impl CyclesLayout {
         let hosted = CyclesLayout::prepare_hosted(&session, &programs, None, None)?;
         assert_eq!(hosted.len(), programs.len());
         assert_eq!(
-            prepared.batch.output_claim_count(),
+            PreparedRouterCycles::shape(&prepared.batch, checked, None)?.native_sent(),
             layout.terminals.openings().len()
         );
         Ok(())
@@ -728,7 +834,7 @@ fn resident_gf_image_computes_device_claim_without_host_replay() -> Result<(), B
                 layout.terminals.advice
             );
             assert_eq!(
-                prepared.batch.output_claim_count(),
+                PreparedRouterCycles::shape(&prepared.batch, checked, None)?.native_sent(),
                 layout.terminals.openings().len()
             );
 

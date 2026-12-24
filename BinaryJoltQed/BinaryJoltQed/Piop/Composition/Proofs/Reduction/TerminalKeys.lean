@@ -31,7 +31,7 @@ variable {a : Admitted} {oracles : ConfiguredOracles a}
 
 /-- An index into the family vector ensures the shared cells are present,
 including when the store occupies the first and only position.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 private theorem key_terminal {B : OracleBundle} {S : Type} {load store : Bool}
     (links : KeyLinks a B S load store) (s : S) (point : Fin a.logT → F128)
     (data : B.Data) (i : Fin (straddleFamilies load store).length) :
