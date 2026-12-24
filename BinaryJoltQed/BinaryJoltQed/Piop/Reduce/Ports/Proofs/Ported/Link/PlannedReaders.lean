@@ -119,7 +119,7 @@ def flagLinkTerms (words : Fin flavours → Fin ports → ℕ) : List (Fin ports
 `registers` is the number of the class's used registers, which come first in port order.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape`,
-`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs::ClassLink`, `:356` (`registers`) -/
+`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs::ClassLink` (its field `registers`) -/
 def classLinkTerms (registers : ℕ) : List (Fin ports × LinkSelector) :=
   ((List.finRange ports).take registers).map fun π => (π, LinkSelector.live)
 
