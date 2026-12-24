@@ -424,6 +424,20 @@ impl<'a> PatternRounds<'a> {
                 for (i, &weight) in weights.iter().enumerate() {
                     let low = row(2 * i);
                     let high = row(2 * i + 1);
+                    #[cfg(all(
+                        target_arch = "aarch64",
+                        target_feature = "aes",
+                        not(feature = "binary-mul-count")
+                    ))]
+                    if A == 4 {
+                        let low4 = [low[0], low[1], low[2], low[3]];
+                        let high4 = [high[0], high[1], high[2], high[3]];
+                        sums.add_of::<4>(
+                            weight,
+                            super::aarch64::product_evals_endpoints(low4, high4, endpoint),
+                        );
+                        continue;
+                    }
                     let slopes = simd::xor(low, high);
                     sums.add_of::<A>(weight, product_evals(&low, &slopes, endpoint));
                 }
@@ -925,23 +939,38 @@ fn lut_nodes(
     [a, b, c, d]: [usize; 4],
     endpoint: Endpoint,
 ) -> [[F128; 4]; 2] {
-    let pairs = [
-        lut_coefficients(left, bits, a, b),
-        lut_coefficients(right, bits, c, d),
-    ];
-    #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
+    #[cfg(all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    ))]
     {
-        let [[_, b, c], [_, e, f]] = pairs;
-        let scaled = simd::mul_word([b, c, e, f], [2, 4, 2, 4]);
-        std::array::from_fn(|i| {
-            let [a, b, c] = pairs[i];
-            let two = a + scaled[2 * i] + scaled[2 * i + 1];
-            let delta = b + c;
-            [endpoint.select(a, a + delta), c, two, two + delta]
-        })
+        super::aarch64::lut_nodes(left, right, bits, [a, b, c, d], endpoint)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "binary-mul-count"))))]
-    pairs.map(|p| quadratic_nodes(p, endpoint))
+    #[cfg(not(all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    )))]
+    {
+        let pairs = [
+            lut_coefficients(left, bits, a, b),
+            lut_coefficients(right, bits, c, d),
+        ];
+        #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
+        {
+            let [[_, b, c], [_, e, f]] = pairs;
+            let scaled = simd::mul_word([b, c, e, f], [2, 4, 2, 4]);
+            std::array::from_fn(|i| {
+                let [a, b, c] = pairs[i];
+                let two = a + scaled[2 * i] + scaled[2 * i + 1];
+                let delta = b + c;
+                [endpoint.select(a, a + delta), c, two, two + delta]
+            })
+        }
+        #[cfg(not(all(target_arch = "x86_64", not(feature = "binary-mul-count"))))]
+        pairs.map(|p| quadratic_nodes(p, endpoint))
+    }
 }
 
 #[inline(always)]

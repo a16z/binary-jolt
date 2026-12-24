@@ -1,10 +1,9 @@
 use super::{Endpoint, ONE, ZERO};
 use jolt_field::F128;
 use std::arch::aarch64::{
-    uint64x2_t, vandq_u64, vdupq_n_u64, veorq_u64, vextq_u64, vgetq_lane_u64, vmull_high_p64,
-    vmull_p64, vreinterpretq_p128_u64, vreinterpretq_p64_u64, vreinterpretq_s64_u64,
-    vreinterpretq_u64_p128, vreinterpretq_u64_s64, vshlq_n_u64, vshrq_n_s64, vzip1q_u64,
-    vzip2q_u64,
+    uint64x2_t, vdupq_n_u64, veorq_u64, vextq_u64, vgetq_lane_u64, vmull_high_p64, vmull_p64,
+    vreinterpretq_p128_u64, vreinterpretq_p64_u64, vreinterpretq_u64_p128, vshlq_n_u64,
+    vshrq_n_u64, vzip1q_u64, vzip2q_u64,
 };
 
 type V = uint64x2_t;
@@ -50,13 +49,155 @@ fn xor3(a: V, b: V, c: V) -> V {
 
 #[inline(always)]
 fn double_v(v: V) -> V {
-    // SAFETY: module cfg guarantees NEON and AES.
+    pack(crate::simd::double(unpack(v)))
+}
+
+#[inline(always)]
+fn mul_x2_v(v: V) -> V {
+    // SAFETY: module cfg guarantees NEON and AES (PMULL).
     unsafe {
-        let mask = vreinterpretq_u64_p128((1u128 << 64) | u128::from(MODULUS128));
-        let signs = vreinterpretq_u64_s64(vshrq_n_s64::<63>(vreinterpretq_s64_u64(v)));
-        let carries = vandq_u64(vextq_u64::<1>(signs, signs), mask);
-        veorq_u64(vshlq_n_u64::<1>(v), carries)
+        let top2 = vshrq_n_u64::<62>(v);
+        let shl2 = vshlq_n_u64::<2>(v);
+        let carry_hi = vextq_u64::<1>(zero_v(), top2);
+        let mod_v = vdupq_n_u64(MODULUS128);
+        let red_lo = vreinterpretq_u64_p128(vmull_high_p64(
+            vreinterpretq_p64_u64(top2),
+            vreinterpretq_p64_u64(mod_v),
+        ));
+        xor3(shl2, carry_hi, red_lo)
     }
+}
+
+/// Precomputed `F128` scalar hoisted across a dense or sparse bind round.
+#[derive(Clone, Copy)]
+pub(super) struct Scalar {
+    k_lo: V,
+    k_hi: V,
+    k0: u64,
+    k1: u64,
+}
+
+impl Scalar {
+    #[inline(always)]
+    pub(super) fn new(r: F128) -> Self {
+        let (k_lo, k_hi, k0, k1) = ScalarPair::prepare(r);
+        Self { k_lo, k_hi, k0, k1 }
+    }
+
+    #[inline(always)]
+    fn mul_add(self, addend: V, rhs: V) -> V {
+        // SAFETY: module cfg guarantees NEON and AES (PMULL).
+        unsafe {
+            let r_lo = vgetq_lane_u64::<0>(rhs);
+            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, self.k0));
+            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.k_lo),
+            ));
+            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, self.k1));
+            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.k_hi),
+            ));
+            let low = xor3(addend, p0, p1);
+            let mid = veorq_u64(p2, p3);
+            xor3(low, low_to_high(mid), tail(mid))
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn bind_row<const A: usize>(self, low: [F128; A], high: [F128; A]) -> [F128; A] {
+        std::array::from_fn(|i| {
+            let l = pack(low[i]);
+            unpack(self.mul_add(l, xor2(l, pack(high[i]))))
+        })
+    }
+}
+
+#[inline(always)]
+fn quadratic_from_evals(p00: V, p11: V, p2: V, endpoint: Endpoint) -> [F128; 4] {
+    let p1 = xor3(p00, p11, p2);
+    let delta = xor2(p00, p11);
+    let at = match endpoint {
+        Endpoint::Zero => p00,
+        Endpoint::One => p11,
+    };
+    let two = xor3(p00, double_v(p1), mul_x2_v(p2));
+    [unpack(at), unpack(p2), unpack(two), unpack(xor2(two, delta))]
+}
+
+#[inline(always)]
+pub(super) fn quadratic_nodes([a, b, c]: [F128; 3], endpoint: Endpoint) -> [F128; 4] {
+    let av = pack(a);
+    let bv = pack(b);
+    let cv = pack(c);
+    let delta = xor2(bv, cv);
+    let at = match endpoint {
+        Endpoint::Zero => av,
+        Endpoint::One => xor2(av, delta),
+    };
+    let two = xor3(av, double_v(bv), mul_x2_v(cv));
+    [unpack(at), c, unpack(two), unpack(xor2(two, delta))]
+}
+
+#[inline(always)]
+pub(super) fn pair_evals_endpoints(
+    low: [F128; 2],
+    high: [F128; 2],
+    endpoint: Endpoint,
+) -> [F128; 4] {
+    let p00 = pack(low[0] * low[1]);
+    let p11 = pack(high[0] * high[1]);
+    let p2 = pack((low[0] + high[0]) * (low[1] + high[1]));
+    quadratic_from_evals(p00, p11, p2, endpoint)
+}
+
+#[inline(always)]
+pub(super) fn product_evals_endpoints(
+    low: [F128; 4],
+    high: [F128; 4],
+    endpoint: Endpoint,
+) -> [F128; 4] {
+    let left = pair_evals_endpoints([low[0], low[1]], [high[0], high[1]], endpoint);
+    let right = pair_evals_endpoints([low[2], low[3]], [high[2], high[3]], endpoint);
+    [
+        left[0] * right[0],
+        left[1] * right[1],
+        left[2] * right[2],
+        left[3] * right[3],
+    ]
+}
+
+#[inline(always)]
+fn lut_pair_nodes(lut: &[F128; 256], bits: usize, a: usize, b: usize, endpoint: Endpoint) -> [F128; 4] {
+    let mask = (1 << bits) - 1;
+    let low = (a & mask) << bits;
+    let high = a & (mask << bits);
+    let p00 = pack(lut[low | (b & mask)]);
+    let p11 = pack(lut[high | (b >> bits)]);
+    let middle = xor2(pack(lut[low | (b >> bits)]), pack(lut[high | (b & mask)]));
+    let p2 = xor3(p00, middle, p11);
+    let delta = xor2(p00, p11);
+    let at = match endpoint {
+        Endpoint::Zero => p00,
+        Endpoint::One => p11,
+    };
+    let two = xor3(p00, double_v(middle), mul_x2_v(p2));
+    [unpack(at), unpack(p2), unpack(two), unpack(xor2(two, delta))]
+}
+
+#[inline(always)]
+pub(super) fn lut_nodes(
+    left: &[F128; 256],
+    right: &[F128; 256],
+    bits: usize,
+    [a, b, c, d]: [usize; 4],
+    endpoint: Endpoint,
+) -> [[F128; 4]; 2] {
+    [
+        lut_pair_nodes(left, bits, a, b, endpoint),
+        lut_pair_nodes(right, bits, c, d, endpoint),
+    ]
 }
 
 #[inline(always)]
@@ -383,6 +524,75 @@ mod tests {
                 }
             }
             assert_eq!(contract_half_joint(&joint, &tables, endpoint), expected);
+        }
+    }
+
+    // keep: (c) NEON quadratic_nodes, product_evals_endpoints, lut_nodes and hoisted Scalar match portable formulas.
+    #[test]
+    fn neon_evals_and_hoisted_scalar_match_portable() {
+        let mut seed = 0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344_u128;
+        let mut next = || {
+            seed ^= seed << 23;
+            seed ^= seed >> 17;
+            seed ^= seed << 26;
+            F128::from_raw(seed)
+        };
+        let r = next();
+        let scalar = Scalar::new(r);
+        for _ in 0..64 {
+            let low: [F128; 4] = std::array::from_fn(|_| next());
+            let high: [F128; 4] = std::array::from_fn(|_| next());
+            let expected_bind: [F128; 4] =
+                std::array::from_fn(|i| low[i] + r * (low[i] + high[i]));
+            assert_eq!(scalar.bind_row(low, high), expected_bind);
+
+            let [a, b, c] = [low[0], low[1], low[2]];
+            for ep in [Endpoint::Zero, Endpoint::One] {
+                let delta = b + c;
+                let at = match ep {
+                    Endpoint::Zero => a,
+                    Endpoint::One => a + delta,
+                };
+                let two = a + (b + c.mul_x()).mul_x();
+                assert_eq!(quadratic_nodes([a, b, c], ep), [at, c, two, two + delta]);
+
+                let slopes: [F128; 4] = std::array::from_fn(|i| low[i] + high[i]);
+                let left = pair_evals([low[0], low[1]], [slopes[0], slopes[1]], ep);
+                let right = pair_evals([low[2], low[3]], [slopes[2], slopes[3]], ep);
+                assert_eq!(
+                    product_evals_endpoints(low, high, ep),
+                    mul_four(left, right)
+                );
+            }
+        }
+        let mut lut_l = [ZERO; 256];
+        let mut lut_r = [ZERO; 256];
+        for i in 0..256 {
+            lut_l[i] = next();
+            lut_r[i] = next();
+        }
+        for ep in [Endpoint::Zero, Endpoint::One] {
+            for [a, b, c, d] in [[0, 0, 0, 0], [0x3a, 0xf1, 0x84, 0x0c], [0xff, 0xaa, 0x55, 0x77]] {
+                let ref_pair = |lut: &[F128; 256], x: usize, y: usize| {
+                    let lo = (x & 15) << 4;
+                    let hi = x & 0xf0;
+                    let p00 = lut[lo | (y & 15)];
+                    let p11 = lut[hi | (y >> 4)];
+                    let mid = lut[lo | (y >> 4)] + lut[hi | (y & 15)];
+                    let p2 = p00 + mid + p11;
+                    let delta = mid + p2;
+                    let at = match ep {
+                        Endpoint::Zero => p00,
+                        Endpoint::One => p00 + delta,
+                    };
+                    let two = p00 + (mid + p2.mul_x()).mul_x();
+                    [at, p2, two, two + delta]
+                };
+                assert_eq!(
+                    lut_nodes(&lut_l, &lut_r, 4, [a, b, c, d], ep),
+                    [ref_pair(&lut_l, a, b), ref_pair(&lut_r, c, d)]
+                );
+            }
         }
     }
 }

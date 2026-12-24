@@ -134,13 +134,28 @@ fn pair_evals(values: [F128; 2], slopes: [F128; 2], endpoint: Endpoint) -> [F128
 
 #[inline(always)]
 fn quadratic_nodes([a, b, c]: [F128; 3], endpoint: Endpoint) -> [F128; 4] {
-    let delta = b + c;
-    let at = match endpoint {
-        Endpoint::Zero => a,
-        Endpoint::One => a + delta,
-    };
-    let two = a + simd::double(b + simd::double(c));
-    [at, c, two, two + delta]
+    #[cfg(all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    ))]
+    {
+        aarch64::quadratic_nodes([a, b, c], endpoint)
+    }
+    #[cfg(not(all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    )))]
+    {
+        let delta = b + c;
+        let at = match endpoint {
+            Endpoint::Zero => a,
+            Endpoint::One => a + delta,
+        };
+        let two = a + simd::double(b + simd::double(c));
+        [at, c, two, two + delta]
+    }
 }
 
 /// Weighted sums of [`product_evals`] over the pairs of one round.
@@ -161,6 +176,20 @@ impl RoundSums {
     ) {
         if low[1..].iter().chain(&high[1..]).all(|&v| v == ONE) {
             self.add_linear::<A>(weight, low[0], high[0], endpoint);
+            return;
+        }
+        #[cfg(all(
+            target_arch = "aarch64",
+            target_feature = "aes",
+            not(feature = "binary-mul-count")
+        ))]
+        if A == 4 {
+            let low4 = [low[0], low[1], low[2], low[3]];
+            let high4 = [high[0], high[1], high[2], high[3]];
+            self.add_of::<4>(
+                weight,
+                aarch64::product_evals_endpoints(low4, high4, endpoint),
+            );
             return;
         }
         let slopes = simd::xor(low, high);
