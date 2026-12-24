@@ -19,9 +19,11 @@ It then builds one check per sent output
   cycle block and keeps the blocks with a nonzero local column weight. The sent value plus the
   constant is claimed as the sum of the kept blocks' reads. The lift to the cells adds a public
   correction to the claimed value
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
+  `:117`).
 * If no block is kept, nothing is opened. Rust checks that the sent value plus the constant is
-  zero (`claims.rs:57`). A tensor claim with no read is rejected
+  zero (`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:57-61`). A
+  tensor claim with no read is rejected
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorClaim::check`).
 
 The claims go to the cycle reduction as tensor claims. That stage proves them about the
@@ -164,9 +166,8 @@ local weight. If some block is kept, it opens one claim: the kept blocks' cell w
 The test only decides whether a claim is opened. A dropped block lifts to zero. So both branches
 check the same equation (`outputCheck_holds_iff`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:37` (flag),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:46` (pointer output),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:57` (no block) -/
+`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:37` (flag),
+`:46` (pointer output) and `:57` (no block) -/
 def outputCheck {cycles columns : ℕ} (read : EarlyOutputRead cycles columns) (value : F128) :
     EarlyOutputCheck cycles columns :=
   match read with
@@ -197,8 +198,8 @@ def earlyLinkClaims {cycles columns wire : ℕ} (reads : Fin wire → EarlyOutpu
 /-- **The checks Rust makes at once pass.** The sent vector has one entry per early output.
 Every output that opens nothing has value plus constant zero.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:30` (length),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:59` (zero) -/
+`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:30` (length) and
+`:59` (zero) -/
 def ConstantChecksPass {cycles columns wire : ℕ} (reads : Fin wire → EarlyOutputRead cycles columns)
     (sent : List F128) : Prop :=
   sent.length = wire ∧ ∀ target, EarlyOutputCheck.constant target ∈ earlyLinkChecks reads sent →

@@ -180,7 +180,7 @@ structure PortedDescriptor (O : OracleBundle) (S : Type) where
   /-- The public value $c_u = \prod_h a_{u,h}(1 + a_{u,h})$ of base digit `u` of port `π`,
   over that digit's coordinates $a_{u,h}$ of the RAM address point $a_{\rm ram}$. The link
   point $r_3$ is the class link's cycle point, which a base certificate does not read
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:237`). -/
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::bind`, `:236`). -/
   mirrorTarget : S → (π : Fin ports) → Fin (baseChunks π) → F128
   /-- The flavours whose selector multiplies the padding of port `π`. -/
   paddingFlavours : Fin ports → Finset (Fin flavours)

@@ -88,8 +88,9 @@ $\mathrm{inc}$) on the committed trace rows at the cycle point $r_3$ (`bridge_co
 $\gamma \cdot \mathrm{inc} = \gamma \cdot \mathrm{inc}^*$ for the true read $\mathrm{inc}^*$
 through any layout that reads the view (`incrementClaim_holds_iff`): the end claim of
 `records_checkedAt_increment`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:460`
+(`increment_claim`), `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`
+-/
 theorem increment_of_bridge (view : BridgeView O) (record : StageInput view.admitted)
     (data : O.Data) {layout : PointerLayout O view.logT logRecords}
     (reads : ReadsView view layout) (bitPoint : Fin wordBits → F128) (gamma inc : F128)

@@ -45,9 +45,8 @@ open Spine (BigintParts KeccakParts GfParts CarrylessParts gatedContents)
 
 /-- **The slots of the add-ons with exchanges.** Each comes as its parts, whose slots the spine
 defines.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:134` (the Xbigint front),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` (the Keccak chain),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204` (the products) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:135` (the Xbigint front), `:124` (the Keccak chain) and `:214` (the products) -/
 structure AddonSlots (H : HostObjects) where
   /-- The Xbigint parts: the front, the registration and the record phase. -/
   bigint : BigintParts H

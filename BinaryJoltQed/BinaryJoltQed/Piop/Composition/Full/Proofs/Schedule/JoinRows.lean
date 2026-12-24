@@ -28,10 +28,8 @@ This file names the ledger rows of each stage and places them in the full ledger
   committed program, the advice reduction, then `memory.value`.
   `crates/binary-jolt-verifier/src/verifier.rs:94` (the stage mark),
   `crates/binary-jolt-verifier/src/verifier.rs:95` (the call of `memory::stream::verify`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory.read`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (the call of
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46` (`memory.read`), `:56`
+  (`memory.image`), `:66` (the advice reduction) and `:80` (the call of
   `memory_value::verify::verify_stream`). Its rows are the ledger's read, image, advice and value
   sections (`FullShape.memoryStreamRows`).
 

@@ -49,7 +49,8 @@ the pair identity.
 Why it is a named statement: Rust passes the value stage's `IncHi` opening on unchanged. The
 statement that this opening is the extension of `high` belongs to `memory.value`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162` -/
+`stages/memory/value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`,
+`:162` -/
 def BinaryHost.HighHandOver {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec)
     (high : Fin 64 → Fin (2 ^ view.logT) → F128) (z : host.Joined) : Prop :=

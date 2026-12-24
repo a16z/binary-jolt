@@ -104,8 +104,8 @@ record cube and its reported reads.
 
 Why a list of reads: the count depends on the record pointer's digits, which the shape does not
 fix in Lean yet.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:214` (`verify`, `g.record.read_count()`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:253` (`verify`, `product.finish`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:226` (`g.record.read_in`,
+which reads `read_count()` values) and `:264` (`product.finish`) -/
 structure ProductReduceEnd (logRecords : ℕ) : Type where
   /-- The record member's point. -/
   point : Fin logRecords → F128

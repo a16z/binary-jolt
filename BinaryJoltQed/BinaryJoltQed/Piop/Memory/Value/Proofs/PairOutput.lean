@@ -9,7 +9,8 @@ opening. This file reads that fact as a closed formula: the opening is the multi
 of the high increment table that the stage's pair identity uses.
 
 Rust opens `inc_hi` at the point $r_{\mathrm{bit}} \mathbin{+\!\!+} r_5$
-(`value/val_evaluation.rs:162`). The next stages read the value from the stage's output unchanged.
+(`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`, `:162`). The next stages
+read the value from the stage's output unchanged.
 
 ## Main statements
 

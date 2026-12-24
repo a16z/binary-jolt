@@ -19,7 +19,7 @@ Xbigint class, so with that count they read the header alone.
 The same search fixes the prime source and its projection grind. The verifier does not read a
 plan from the proof: admission runs the planner on the capacity header
 (`crates/binary-jolt-verifier/src/statement/bigint/shapes.rs::ShapePlans::integer`;
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:207`,
+`admission/descriptor/joint.rs::RegistrationDescriptor::joint_shape`, `:207`,
 `plan_bigint_with_frontier`). So the recorded grind that the replay reads is the one that the
 defect bound gives (`plannerPlan_grind`), and the grind premise of `primeSourceWith_eq_source`
 holds for every plan of the planner (`plannerPlan_primeSourceWith`).
@@ -207,7 +207,8 @@ def requestParts
 /-- **The work figures that Rust records with the selected schedule**: the best score's `work`
 and the sampler charge that the search priced for the best choice's row cap. `none` when the
 search aborts or selects nothing.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:530` (`sampler`),
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`, `:530`
+(`sampler`),
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` (`sampler_work`, `work`) -/
 def FrontendFacts.selectedFigures (facts : FrontendFacts)
     (extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras)

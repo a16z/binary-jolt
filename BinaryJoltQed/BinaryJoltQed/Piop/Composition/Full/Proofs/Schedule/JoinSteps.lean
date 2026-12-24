@@ -38,9 +38,8 @@ after the join is the pair read batch followed by that script. This is Rust's or
 `memory::stream::verify`, `memory_image::verify::verify_stream` runs when the program is
 committed and the role has no input, and `advice::reduction::verify_stream` runs when the chunk
 has an advice binding and a genesis
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`). The verifier calls the two
-checks nowhere else, so running the extension steps as well would run them twice.
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:56`, `:66`). The verifier
+calls the two checks nowhere else, so running the extension steps as well would run them twice.
 
 The five stages between the join and `memory.read` (the crossing weights, the Xbigint records,
 the product reads, the coverage check and M's pointer certificate) stay separate stages. They
@@ -182,8 +181,8 @@ def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B 
 /-- **The extensions with the memory stream left to the step after the join.** The step after
 the join runs the image and the advice reduction (`MemoryStream.memoryStream`), so those two
 extension stages are the empty step. Every other extension is that of `ext`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:56` (`memory.image`) and
+`:66` (the advice reduction) -/
 def Extensions.withJoinSteps (ext : Extensions I B σ) : Extensions I B σ := fun st =>
   if st = .memoryImage ∨ st = .adviceReduction then Step.pass else ext st
 

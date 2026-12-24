@@ -233,8 +233,8 @@ structure Instance (I : InstructionSet) (oracle : CommittedOracle I) (s : Shape)
   /-- A committed key's image starts at or above the RAM word of `RAM_START_ADDRESS`, so the
   public I/O and advice words lie below it. Rust's `ImageInsideIo` check passes. Read `floor`
   as Rust's `image_floor`, the remapped word index of `RAM_START_ADDRESS`.
-  `crates/binary-jolt-verifier/src/statement.rs:683` (`image_floor`),
-  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`, `:683`
+  (`image_floor`) -/
   keyAboveIo : ∀ key, s.index = .committed key →
     ∃ floor, frame.memoryLayout.remapped ramStart = .ok floor ∧ floor ≤ key.imageStart.toNat
   /-- The advice region starts at the remapped untrusted advice address and has its capacity. -/

@@ -11,10 +11,10 @@ member, under one more draw $\mu'$. This file states such a family as a port-fam
 ## What Rust does
 
 Both kinds of family have written ports. A Keccak state port is `ReadWrite`
-(`crates/binary-jolt-arith/src/keccak.rs:127`, `KeccakF` port A). An Xbigint class writes its
-result. A port with an output view leaves an increment residual
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:275`,
-`PortLowering::increment_residual`; `direction.rs::routes_output`).
+(`crates/binary-jolt-arith/src/keccak.rs::KeccakCall::port`, `:127`, `KeccakF` port A). An Xbigint
+class writes its result. A port with an output view leaves an increment residual
+(`stages/reduce/ports/direction.rs::FamilyLowering::increment_residual`;
+`direction.rs::routes_output`).
 
 *Draws.* The batch draws every family's parameters in key order, after one grind
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`).
@@ -33,7 +33,7 @@ family is protected when it writes and the read section has writers
 * `PortAccess`: $RA_P(a_{\rm ram}, r_4)$, the summand $\sum_\pi \omega_{P,\pi}\,\Phi_{r_4} H_\pi$
   (`ports/members.rs::PortFamily::access`).
 * `PortWrite`: $WA_P(a_{\rm ram}, b, r_5) + \mu\, WA_P(a_{\rm ram}, b, r_4) + \mu'\, c_{\Delta,P}$
-  (`batch/members.rs:178`). Its summand is
+  (`batch/members.rs::member_target`, `:177-180`). Its summand is
   $\sum_\pi W_\pi((\Phi_{r_5} + \mu\Phi_{r_4}) H_\pi + \mu'\,\omega_{{\rm Out},\pi})$
   (`ports/members.rs::PortFamily::write`). The $\mu'$ term is the selector times the
   increment word times the pushed `Out` weight (`ports/members.rs::plan_write`).
@@ -202,7 +202,7 @@ def clear (slice : Fin (groupDrawCount family.groups) → F128) :
 /-- **The write member of the family**: the write member, plus $\mu'$ times the increment
 summand, with target plus $\mu'$ times $c_{\Delta,P}$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:178` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target`, `:177-180` -/
 def writeClaim (statement : S) (slice : Fin (groupDrawCount family.groups) → F128) (first : ℕ) :
     HostedClaim O :=
   residualClaim ⟨family.writeShape, family.write statement (family.clear slice) first,

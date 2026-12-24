@@ -5,7 +5,8 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
 # The Xbigint record phase, as an exchange
 
 After `router.cycles` the verifier prepares the Xbigint record reductions
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:465`, `RegisteredBigint::prepare`).
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`,
+`RegisteredBigint::prepare`).
 
 1. It checks the shape of the cycle stage's Xbigint values: one coverage count per class, the
    obsolete lane value and tag zero, one pushed weight per gather weight, and each pushed weight
@@ -15,7 +16,8 @@ After `router.cycles` the verifier prepares the Xbigint record reductions
    (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483-528`,
    `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:151-153`).
 3. When the cycle stage sends the increment, it draws one coefficient for its column read
-   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:469`, `increment_claim`).
+   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:460`,
+   `increment_claim`).
 
 Each class's record member then takes the input $\mu_A P_A + \mu_I P_I + \beta\, c$
 (`Bigint.RecordReduction.inputClaim`), which the bytecode batch checks.
@@ -123,8 +125,9 @@ How to read it: `inc` is the cycle stage's increment value. `trueInc` is the tru
 `RamPost` increment columns at the word-bit and cycle points, the value of Rust's column claim
 divided by $\gamma$. `held` is any claim fixed before the draw, such as the record phase's end
 claim.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:460`
+(`increment_claim`), `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`
+-/
 theorem incrementRead_checked {M : OracleBundle} {A : Type} {tail : OracleProtocolSpec}
     [Choreo.HasUniformChallenges tail]
     {k : (Fin 1 → F128) → Choreo .oracle (.base O) M Unit Unit A tail} {data : O.Data}
@@ -158,8 +161,8 @@ coverage count. The phase vector has `Bigint.recordCoordinates classes` coordina
 How the draws split the error: a false record claim survives the phase vector with probability
 at most $1/q$ (`Bigint.prob_recordInputs_le`). Then a false increment survives its coefficient
 with probability at most $1/q$ (`incrementRead_checked`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`) and `:460` (`increment_claim`) -/
 theorem records_checked (classes : Fin n → RecordReduction O)
     (gathers : ∀ j, GatherDraws (classes j)) (bitPoint : Fin wordBits → F128)
     (cycles : ∀ j, Fin (classes j).logT → F128) (data : O.Data) (pushed : Fin 2 → Fin n → F128)
@@ -277,7 +280,8 @@ Why each premise:
 * `hClasses`: some class is placed. With no class Rust places no Xbigint record and runs no
   record phase; every placed class draws at least its coverage coefficient, so the phase vector
   is then not empty.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` (the phase) -/
 theorem records_checkedAt_rows (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))

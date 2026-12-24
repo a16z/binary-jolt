@@ -199,10 +199,12 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   /-- How the carried value takes the cycle reduction's output. -/
   cyclesMerge : σ → CyclesOutput (red.view s) (red.shape s) → σ
   /-- How the carried value takes the crossing weights.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:455-457` (`straddles.bind`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:446-448`
+  (`straddles.bind`) -/
   weightsMerge : σ → (Fin full.base.crossings.length → F128) → σ
   /-- Whether Advice is opened, which the product rounds check.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:473-486` (the product reads) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:464-477`
+  (the product reads) -/
   productAdvice : Bool
   /-- The honest advice count of each product, read from the committed oracles. -/
   productCount : ℕ → (committedBundle s).Data → F128
@@ -272,7 +274,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   certificateCyclePoint : I → σ → Fin w.bridge.logT → F128
   /-- The record input of M's record preparation at each read count: the pushed weights, the
   column reads, $\mathrm{Advice}(r_3)$ and the other families' counts.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:489-497` -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:480-485` -/
   certificateInput : I → σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n
   /-- How the carried value takes the record preparation's outcome. -/
   certificateMerge : σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n ×

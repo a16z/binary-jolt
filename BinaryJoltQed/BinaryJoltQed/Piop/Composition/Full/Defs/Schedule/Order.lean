@@ -208,7 +208,8 @@ def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
 /-- **Some crossing family is occupied**: the load or the store family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206` (`port_families`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:233`
+(`port_families`) -/
 def anyCrossing : Condition :=
   .or (.occupied .straddleLoad) (.occupied .straddleStore)
 
@@ -289,24 +290,26 @@ inductive Stage
   | commit
   /-- The integer front of M: the exponent forest and the arithmetic plan. Runs when M is on and
   Xbigint is off. Without M records it only checks that no pointer is placed.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142` (`verify_prepared_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:151`
+  (`verify_prepared_stream`) -/
   | mFront
   /-- Xbigint's version of the integer front, over the M and Xbigint classes. Runs when Xbigint
   is on and has an arithmetic front.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:130`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139`
   (`verify_arithmetic_stream`) -/
   | bigintFront
   /-- Xbigint's registration: one record point per class, then the gather coefficients. Runs
   when the header reserves an Xbigint class.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176`
   (`RegisteredBigint::register`) -/
   | bigintRegistration
   /-- The Keccak GKR chain, alone. Runs with Keccak records, unless the chain shares ticks with
-  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176`
+  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:185`
   (`verify_native_stream`) -/
   | keccakNative
   /-- The coefficients of Keccak's two RAM gathers. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178` (`register_ram`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187`
+  (`register_ram`) -/
   | keccakRam
   /-- Spartan's outer Sum-check. It batches the lane constraint with the front's sparse prologue,
   the auxiliary member and the binary products. Runs always.
@@ -317,11 +320,12 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
   | mRegistration
   /-- The registration of each occupied binary product, GF first.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:208`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:218`
   (`RegisteredProduct::register`) -/
   | productRegistration
   /-- For each occupied crossing family: the value point, the values, the identity and the gather.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+  (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`
@@ -511,7 +515,8 @@ of another source has the empty list. A source with no records adds no member.
 * `productRegistration`, `productReads`, `productPreparation`: GF before CL,
   `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:19`.
 * `routerSlots`: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`.
-* `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs:248`.
+* `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+  `:236`.
 * `coverage`: one term per source in a sum, so order does not matter,
   `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.

@@ -73,7 +73,8 @@ def widenCost (bits capacity : ℕ) : ℕ :=
 
 /-- **The number of set bits of `n`.** It is the number of dyadic spans of `n`.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:86` (`u32::count_ones`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask`, `:86`
+(`u32::count_ones`) -/
 def onesCount (n : ℕ) : ℕ :=
   (Full.capacitySpans n).length
 

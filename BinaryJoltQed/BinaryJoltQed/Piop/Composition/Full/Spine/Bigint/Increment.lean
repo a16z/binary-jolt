@@ -5,14 +5,14 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Reduction
 # The Xbigint increment read of the committed columns
 
 After the record phase the verifier draws one coefficient $\gamma$ and adds the column claim of
-the increment that the cycle stage sent (`crates/binary-jolt-verifier/src/verifier/lanes.rs:469`,
-`increment_claim`). The claim reads the 64 increment columns `INC_COLUMNS` of the committed
-`Bits` table at the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$: its support puts
-weight $\gamma\, \mathrm{eq}(r_{\mathrm{bit}}, y)$ on column $y < 64$ and its value is $\gamma$
-times the sent increment
-(`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`, its `Read::Inc`
-arm). The bits reduction then checks it against the committed cells, merged with the other column
-claims.
+the increment that the cycle stage sent
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:460`,
+`increment_claim`). The claim reads the 64 increment columns `INC_COLUMNS` of the committed `Bits`
+table at the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$: its support puts weight
+$\gamma\, \mathrm{eq}(r_{\mathrm{bit}}, y)$ on column $y < 64$ and its value is $\gamma$ times the
+sent increment (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`, its
+`Read::Inc` arm). The bits reduction then checks it against the committed cells, merged with the
+other column claims.
 
 This file names the true value of that read, $\mathrm{inc}^* = \sum_j \mathrm{eq}(r_3, j)
 \sum_{y < 64} \mathrm{eq}(r_{\mathrm{bit}}, y)\, \mathrm{Bits}(y, j)$, and states the record
@@ -105,8 +105,8 @@ column claim at the drawn coefficient (`incrementClaim_holds_iff`).
 How to read it: `layout` gives the committed cells, and `cycle` is the cycle stage's point
 $r_3$, at which the bits reduction checks the column claim. The other inputs and the premises
 `hD` and `hClasses` are those of `records_checkedAt_rows`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:469` (`increment_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`) and `:460` (`increment_claim`) -/
 theorem records_checkedAt_increment (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))
     (bitPoint : Fin wordBits → F128) (cycles : ∀ j, Fin (classes j).logT → F128)

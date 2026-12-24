@@ -30,7 +30,7 @@ positions in that list
 *Xbigint classes.* An Xbigint class has no early members. Only the router's Keccak chain draws
 them (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). The record-only members
 `LinkWeights`, `LinkCount`, `LinkTable` and `OneHot` of the port batch belong to straddle
-families (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:14`). An
+families (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs::RELATIONS`). An
 Xbigint record is not one
 (`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::straddle_family`). An
 Xbigint class has the link members `LinkAddr` and `LinkWeights` only

@@ -9,20 +9,20 @@ $P$, the transcript orders the other providers around $P$'s coefficients $\lambd
 
 * before $\lambda$: Xbigint's registration and Xkeccak's native stream and RAM registration,
   before the outer stage
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161-190`); then M's coverage
-  and the binary products registered before $P$
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:208-220`);
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:162-190`); then
+  M's coverage and the binary products registered before $P$
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:209-221`);
 * after $\lambda$: the binary products registered after $P$
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:213-220`), then the crossing
-  families, load then store
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:230-246`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214-221`), then
+  the crossing families, load then store
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:231-251`).
 
 The gathers' list in Rust is in another order: M's, the products', Xbigint's, Xkeccak's, the
-crossings' (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:210-245`). Only the
-sum matters, so the split states the sum: at the state after registration, the residual sum of
-the registered gathers is the residual through $P$ (the prior term plus $P$'s gather residual)
-plus the residuals of the later gathers (`RegisteredSplit`). The prior term is the residual of the
-earlier gathers only (`RegisteredSplit.ofPerm`).
+crossings' (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:211-250`). Only the sum matters, so the split states the sum: at the state after registration, the
+residual sum of the registered gathers is the residual through $P$ (the prior term plus $P$'s gather
+residual) plus the residuals of the later gathers (`RegisteredSplit`). The prior term is the
+residual of the earlier gathers only (`RegisteredSplit.ofPerm`).
 
 * With no later gather, the registered sum gives the join's gathered part
   (`RegisteredSplit.joinGathered_of_nil`).

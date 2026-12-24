@@ -22,7 +22,8 @@ certifies (`BinaryView.HighCertified`). This file reads that table at Boolean po
 * No check reads the committed high words as bits. They are cells of the committed bit table,
   which the commitment scheme authenticates as bits [8].
 
-[1] `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
+[1] `stages/memory/value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`,
+`:162`
 [2] `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
 [3] `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 [4] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`

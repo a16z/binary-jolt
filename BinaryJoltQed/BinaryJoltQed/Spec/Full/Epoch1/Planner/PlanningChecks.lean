@@ -17,10 +17,10 @@ Rust reaches the planner on two paths, both under `crates/binary-jolt-verifier/s
   execution model. It builds the present M classes, then each present Xbigint class, whose count
   must be at most `2^logT`.
 
-The execution model check (`plan/version.rs:217`) first validates the version with
-`plan/version.rs::check`. That asks, among other constant checks, that the weights, the GKR
-constants and the row cap lie in supported ranges. Then it compares the version with the default of
-its kind. The model leaves both out. It assumes that the planner runs a frozen version,
+The execution model check (`plan/version.rs::BitzVersion::check_execution_model`) first validates
+the version with `plan/version.rs::check`. That asks, among other constant checks, that the weights,
+the GKR constants and the row cap lie in supported ranges. Then it compares the version with the
+default of its kind. The model leaves both out. It assumes that the planner runs a frozen version,
 `BitzVersion::DEFAULT` or `BitzVersion::XBIGINT`, that passes the validation. No lemma here proves
 that.
 

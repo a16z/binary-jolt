@@ -27,8 +27,9 @@ of scope, so the inventory here reads the capacities of the record entries.
 The router's slot prefix carries the port exit: the memory claim and one increment claim per
 provider (`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit`). The
 cycle batch of `router.cycles` uses only their sum with the gather, the residual
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:83`, `PortExit::trace`). The memory read
-batch and the increment reductions check the claims themselves later.
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`,
+`PortExit::trace`). The memory read batch and the increment reductions check the claims
+themselves later.
 
 ## Main definitions
 
@@ -110,7 +111,8 @@ theorem committedInventory_plan :
 
 /-- **The stage of the port exit**: `router.cycles`. Its cycle batch takes the router prefix and
 reduces the residual, the gather plus the exit's claims.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`PortExit::trace`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`
+(`PortExit::trace`) -/
 def portExitStage : Schedule.Stage :=
   .routerCycles
 

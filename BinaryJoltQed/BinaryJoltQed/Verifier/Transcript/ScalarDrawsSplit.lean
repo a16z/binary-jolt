@@ -66,7 +66,7 @@ theorem ext_fields {d e : Duplex} (lanes : d.lanes = e.lanes) (absorbed : d.abso
 /-- **Two squeezes in a row are one squeeze of both lengths.** The bytes are those of the first
 squeeze, then those of the second, and the final states agree. Both lengths are positive: a
 squeeze of no bytes leaves the state as it is.
-`crates/binary-jolt-transcript/src/lane.rs:148` (`squeeze`) -/
+`crates/binary-jolt-transcript/src/lane.rs::LaneKeccak::squeeze` -/
 theorem squeeze_add (d : Duplex) {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
     d.squeeze (a + b) =
       ((d.squeeze a).1 ++ ((d.squeeze a).2.squeeze b).1, ((d.squeeze a).2.squeeze b).2) := by

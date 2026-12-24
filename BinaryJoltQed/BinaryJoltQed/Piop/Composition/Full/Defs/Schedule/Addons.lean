@@ -332,7 +332,8 @@ def addonOwned : Stage → Bool
 position of its exchange. A product stage serves the GF product, then the CL product.
 `keccakFinish` makes no draw and has no exchange.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RegisteredBigint::prepare`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`) -/
 def exchanges : Stage → List (Addon × ExchangePosition)
   | bigintFront | bigintRegistration => [(.xbigint, .beforeOuter)]

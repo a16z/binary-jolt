@@ -191,7 +191,8 @@ theorem reduceCycles_completesUpTo {pre post : I → (committedBundle s).Data �
 /-- **The stage `crossing.weights` completes with error zero.** The stage draws one weight per
 crossing family and checks nothing, so every run accepts and keeps the committed data. If every
 draw merges into a value that satisfies `post`, the stage completes from `pre` to `post`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455-457` (`straddles.bind`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:446-448`
+(`straddles.bind`) -/
 theorem crossingWeights_completesUpTo {pre post : I → (committedBundle s).Data → σ → Prop}
     (output : ∀ i d x v, pre i d x → post i d (h.weightsMerge x v)) :
     (h.stage .crossingWeights).CompletesUpTo pre post 0 :=

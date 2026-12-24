@@ -55,8 +55,9 @@ Rust checks M in the integer front
 and its registration
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`, and
 Zicclsm's crossing values
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`), all
-inside `read_body` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+(`ValuePoint::draw`), all inside `read_body`
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). -/
 theorem fullHost_rbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
     (base : List ((H).Block s)) (hbase : BlockChain base)

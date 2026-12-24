@@ -6,9 +6,10 @@ import BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 # The Xbigint front on the host's bundle
 
 Under Xbigint the verifier runs the BitZ front before `spartan.outer`, where the shape has an
-Xbigint arithmetic plan (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126`
-to `:139`). The front is `verify_arithmetic_stream`
-(`crates/binary-jolt-verifier/src/bitz/front.rs:372`), in two parts:
+Xbigint arithmetic plan
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135` to `:148`). The
+front is `verify_arithmetic_stream` (`crates/binary-jolt-verifier/src/bitz/front.rs:372`), in two
+parts:
 
 1. **The head**: the prime phase (`prime::verify_stream`, `front.rs:383`) and the integer
    argument over $\mathbb{F}_q$ (`integer_query_stream`, `front.rs:386`). It reads the committed

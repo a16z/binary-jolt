@@ -110,7 +110,8 @@ def keccakRow (records : List KeccakPortRecord) (row : ℕ) : KeccakPortRecord :
 
 /-- **The selector $s_f$ of flavour `f`** on a record row: the record's flag of `f`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:55` (`Selector::Flags`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`, `:55`
+(`Selector::Flags`) -/
 def keccakSelector {recordBits : ℕ} (records : List KeccakPortRecord) (f : Fin 2)
     (record : Vertex recordBits) : F128 :=
   if (keccakRow records (vertexIndex record)).flags[f] then 1 else 0

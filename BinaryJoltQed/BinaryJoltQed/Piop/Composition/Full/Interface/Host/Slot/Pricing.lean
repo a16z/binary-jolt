@@ -9,8 +9,8 @@ import BinaryJoltQed.Piop.Router.Slots.Defs.Virtual
 
 The host runs the step before the cycle join at the stage `router.slots`, and the scheduled host
 prices it by the ledger's rows of that stage (`FullShape.routerSlotsRows`). Rust runs the slot
-batch there (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:254`, the call of
-`slots::verify_stream`). The batch draws, in order
+batch there (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:254`,
+the call of `slots::verify_stream`). The batch draws, in order
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, then
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify`):
 

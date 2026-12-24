@@ -186,10 +186,9 @@ How to read it: the premise is the segment's certificate. So the statement holds
 whole verifier certifies the claim, and it cannot be proved by running the segment as one block:
 the verifier does not run it as one block. Rust runs five cycle stages that the segment does not
 contain between the cycle join and the step after it
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` to
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:501`, inside `read_cycles`, before
-`memory::stream::verify` at `crates/binary-jolt-verifier/src/verifier.rs:95`). A proof composes
-the segment's parts with those stages instead.
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:446` to `:492`,
+before `memory::stream::verify` at `crates/binary-jolt-verifier/src/verifier.rs:95`). A proof
+composes the segment's parts with those stages instead.
 
 Nothing proves this yet: `Host.remaining` is a field, not a run of concrete stages. Five facts
 would prove it.
@@ -218,7 +217,8 @@ The stages after the join (`Proofs/Products/StageOrder.lean`, stages 5 to 8):
   step after the join, with no Lean certificate. None is needed for this claim beyond fact 5:
   the count $C$ enters the record member's input, which the record draw checks. With M records,
   M's pointer certificate also draws among them
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:493`, `prepare`).
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484`,
+  `prepare`).
 * 7, `memory.read`, and 8, `memory.value`: the step after the join (`CycleJoin.after`) is the
   memory stream, which runs the read batch, the image, the advice reduction and `memory.value`
   as one call (`crates/binary-jolt-verifier/src/verifier.rs:95`), priced by the rows of all four

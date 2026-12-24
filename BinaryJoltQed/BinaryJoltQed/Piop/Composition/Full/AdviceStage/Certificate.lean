@@ -27,7 +27,7 @@ and uses it for the genesis term (`MemoryStream.genesisTerm_eq_of_streamRight`).
 
 The advice batch and the image batch enter the host as host stages beside the add-ons, not as
 `Addon`-like values. The reason is the Rust control flow. Both batches run inside the memory
-stream, between `memory.read` and `memory.value` (`stream.rs:47`, `stream.rs:53`). None of the
+stream, between `memory.read` and `memory.value` (`stream.rs::verify`, `:54`, `:62`). None of the
 four add-on exchanges sits there: `beforeOuter`, `beforeSlots`, `afterCycles` and
 `beforeBytecode` (`ExtensionSlots`). The two batches put no members, gathers, providers or claims
 into a shared batch. The advice batch runs its own Sum-check with no batching coefficient
@@ -37,7 +37,7 @@ Rust's hosted batch with its one member
 hosted batch draws one batching coefficient for each member
 (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The ledger charges that
 draw as the image batch's batching row. Their outputs go to the host's own value batch, as parts
-of the genesis term (`stream.rs:74`, `stream.rs:77`). No add-on reads them.
+of the genesis term (`stream.rs::verify`, `:85`, `:88`). No add-on reads them.
 
 Their gates also differ from an add-on's. An add-on is on when the configuration enables it. The
 image batch runs when the key has a static geometry and the role has no input. The advice batch
@@ -152,8 +152,7 @@ the value batch is the advice batch's input point. The advice part of its genesi
 
 Rust passes the point and $e$ directly. The memory stream's advice step satisfies it
 (`MemoryStream.adviceStep_valueReadsAdvice`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:66`, `:88` -/
 def ValueReadsAdvice (output : OutputStatement checked.toConfig R)
     (valuePoint : (Fin checked.toConfig.logKRam → F128) × (Fin 6 → F128))
     (genesisAdvice : Option F128) : Prop :=

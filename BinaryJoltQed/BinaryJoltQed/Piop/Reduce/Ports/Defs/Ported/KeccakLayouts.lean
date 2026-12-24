@@ -48,7 +48,8 @@ Rust's `Layout::from_widths` rejects any other width
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::base_widths`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:114` (`protected`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`, `:114`
+(`protected`) -/
 def keccakLayouts (sponge : Bool) (called : Fin 2 → Bool) (logT : ℕ)
     (widths : Protocol.Layout.ChunkWidths) (positive : ∀ w ∈ widths.ram, 0 < w)
     (protects : Bool) :
