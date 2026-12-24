@@ -282,7 +282,7 @@ stage). Over every claims value, raising the output opening's value by one close
 endpoints, so that form holds only where no split closes. A native tail fixes the output value
 (`NativeTail.output_eq`), and the routed claims fix the checkpoint values.
 
-`TailCertifiesBoundary.of_layout` proves it from the RAM sources' content, the layout of
+`TailCertifiesBoundary.of_halves` proves it from the RAM sources' content, the layout of
 segment 0 at both boundary points, the committed starts and the output half
 (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). -/
 def TailCertifiesBoundary (routedHold : List (RoutedClaim keccak) → Prop)
@@ -349,8 +349,8 @@ theorem afterStatement_checked [SampleableType params.productPoints]
 from `d` are not a correct Keccak trace, a run of the whole chain passes every check, closes the
 router's sum and ends with true routed claims only after a bad challenge: a bad low draw (at most
 $L/q$ of the routing row's $2L/q$), a bad top draw (at most $T/q$ of the statement row's $2T/q$),
-a bad GKR challenge, or a bad RAM draw ($1/q$). The errors are the routing and statement rows, then those of
-`afterStatement_checked`.
+a bad GKR challenge, or a bad RAM draw ($1/q$). The errors are the routing and statement rows,
+then those of `afterStatement_checked`.
 
 The premises: distinct words have distinct packed values, the packing is correct and the word
 tail is defined (`keccakGkr_rbrSound`), and true RAM equations and routed claims make a native
