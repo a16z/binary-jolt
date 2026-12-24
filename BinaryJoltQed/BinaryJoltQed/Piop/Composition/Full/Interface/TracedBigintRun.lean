@@ -15,8 +15,9 @@ from the states of a run, `tracedBigintRecords`, and proves what the hypothesis
 * The recorded result is `Bigint.compute` on the operands before the step, when that exists
   (`tracedBigintRecords_getElem`).
 
-The tracer's result exists because the run retires each Xbigint step. This module does not
-derive it from the Sail run. It names that fact `BigintStepsHaveResults`.
+The tracer's result exists because the run retires each Xbigint step. This module names that
+fact `BigintStepsHaveResults`. `BigintStepResults.lean` proves it for an admissible run of the
+full set (`bigintStepsHaveResults_of_admissibleRun`).
 
 ## Main definitions
 
@@ -90,16 +91,10 @@ def tracedLive
 /-- **Each Xbigint step of the run has a result.** A step whose record type is the Xbigint type
 of a call's flavour has a result of that call on its operands.
 
-Unproved. It is a named fact about the Sail run, and no definition needs to change. As stated,
-`states` is any sequence of states, so the fact can fail: a state may list `INVMOD` at its PC
-with a non-invertible operand. A proof takes the run premise `Full.AdmissibleRun` of
-`fullSet c` with `typing = fullTyping c`, and needs three lemmas that the library lacks.
-* Along the run, machine states represent the Sail states, so the fetched word is the listed
-  call (`Represents.of_retires` gives one step; the induction over the run is missing).
-* A step of the call's flavour lists that call. `bigintTyping` types a call by its flavour,
-  so this needs `Ports.bigintFlavour` to be injective, with `Ports.bigintCall` as inverse.
-* `Bigint.exec_isSome_of_retires` gives a result of the machine step. That result is
-  `Bigint.compute` on the operands that `bigintStepOperands` reads through `StateAgrees`.
+As stated, `states` is any sequence of states, so the fact can fail: a state may list `INVMOD`
+at its PC with a non-invertible operand. `bigintStepsHaveResults_of_admissibleRun` proves it for
+an admissible run of `fullSet c` with `typing = fullTyping c`, whose listed instructions are
+enabled and whose code lies in protected words.
 
 Rust agrees: the tracer rejects a step without a result, so an honest trace has one.
 `crates/binary-jolt-tracer/src/source_trace/bigint.rs:276`
@@ -193,7 +188,8 @@ true bit query, except with the sampler's abort probability.
 Why each premise is there:
 * `census` is the census of an honest run (`HonestRunsTo`).
 * `hcounts` says the plan's Xbigint counts are the header's live counts.
-* `hresults` says each Xbigint step has a result (`BigintStepsHaveResults`).
+* `hresults` says each Xbigint step has a result (`BigintStepsHaveResults`). For an admissible
+  run of the full set, `planFront_complete_of_admissibleRun` proves it from the run.
 * `hencoded` says each live M record is Rust's honest M record of some source words.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
 `crates/binary-jolt-prover/src/prover/bigint.rs:405` (`place_calls`) -/
