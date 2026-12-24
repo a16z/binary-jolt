@@ -646,9 +646,12 @@ import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedPlacement
 import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Geometry
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Law
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Projection
 import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
+import BinaryJoltQed.Piop.Composition.Full.Embedding.SelectionLaw
 import BinaryJoltQed.Piop.Composition.Full.Examples.Degenerate
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries

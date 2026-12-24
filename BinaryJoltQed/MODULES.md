@@ -678,9 +678,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/BaseWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/BaseWidths.lean) | Today's admission uses the native layout of its exponents | hand-written |
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Geometry.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Geometry.lean) | The placement mirror as executable Lean | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Law.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Law.lean) | The selection law at the placement mirror | hand-written |
 | [`Piop/Composition/Full/Embedding/Projection.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Projection.lean) | Full statements at a plain shape as epoch-1 instances | hand-written |
 | [`Piop/Composition/Full/Embedding/ProjectionRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/ProjectionRelation.lean) | The full relation at a projecting statement is the epoch-1 relation | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
+| [`Piop/Composition/Full/Embedding/SelectionLaw.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/SelectionLaw.lean) | The placement mirror runs today's allocation | hand-written |
 | [`Piop/Composition/Full/Examples/Degenerate.lean`](BinaryJoltQed/Piop/Composition/Full/Examples/Degenerate.lean) | Parts with no challenge satisfy the three headlines | hand-written |
 | [`Piop/Composition/Full/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Headline.lean) | The top statements of the full configuration | hand-written |
 | [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | At today's shapes the full top statements are the epoch-1 top statements | hand-written |

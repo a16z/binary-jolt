@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
 import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedLayout
 import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedPlacement
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Law
 import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
 
 /-!
@@ -15,12 +16,12 @@ the projection is defined on the statements that pass `Instance.Projects`. The m
 projection at a shape all of whose statements project (`ShapeProjects`), and `none` elsewhere.
 It cannot be total with a default: outside today's scope the epoch-1 instances form an empty type.
 
-Which statements project: at a plain shape that passes header admission, every full statement,
-when the placement mirror selects placements that today's check admits (`TodayPlacementLaw`,
-unproved). The four layout fields of `Instance.Projects` come from the admitted frame, and the
-rest from header admission (`ShapeProjects.of_headerAdmitted`). The headlines quantify over shapes
-that pass the plan checks, which contain header admission, so at every shape they read, the map is
-the projection and every statement projects.
+Which statements project: at a plain shape that passes header admission and whose registration
+follows the size law of the release rows (`ReleaseSizes`), every full statement, when the
+placement mirror selects today's placement (`TodaySelectionLaw`). The three layout fields of
+`Instance.Projects` come from the admitted frame, and the rest from header admission
+(`ShapeProjects.of_headerAdmitted`). At the concrete mirror `placementMirrors` the selection law
+reduces to the retained agreement `RetainedSelection`.
 
 ## Main definitions
 
@@ -31,9 +32,12 @@ the projection and every statement projects.
 ## Main results
 
 * `ShapeProjects.of_headerAdmitted`, `ShapeProjects.of_planLayoutAdmitted`: admitted plain shapes
-  project under `TodayPlacementLaw`.
+  within the size law project under `TodaySelectionLaw`.
 * `ShapeProjects.fullRelation`: a halting run of the projection is a witness of the full relation.
+* `projectedParts_rbrKnowledgeSoundAt`: knowledge soundness at one admitted shape within the size
+  law.
 * `projectedParts_fullRbrKnowledgeSound`: knowledge soundness of the plain parts at the projection.
+* `placementMirrors_fullRbrKnowledgeSound`: the same at the concrete placement mirror.
 * `projectedParts_fullPathErrorLe`: the path bound at the projection, with no premise.
 -/
 
@@ -42,7 +46,8 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open scoped ENNReal
-open Spec.Full.Epoch1 (Shape shapeOf slotSpanLogBits TodayPlacementLaw)
+open Spec.Full.Epoch1 (Shape shapeOf slotSpanLogBits TodaySelectionLaw ReleaseSizes
+  RetainedSelection OutsidePlacement TabledParts placementMirrors)
 open Spec.Epoch1 (HaltingSailRun)
 open Schedule (PlainShape)
 
@@ -86,16 +91,18 @@ theorem projectedMap_eq (h : ShapeProjects s) :
     projectedMap s = some fun x => (shapeOfStatement h.plain x).toEpoch1 (h.projects x) :=
   dite_eq_left h
 
-/-- **Every statement of an admitted plain shape projects, under the placement law.** At a plain
-shape that passes header admission, every full statement passes `Instance.Projects` when the
-placement mirror selects placements that today's check admits (`TodayPlacementLaw`, unproved).
-The plain flags give the scope, the admitted frame gives the native widths and the layout facts,
-and header admission gives the budgets and, through the law, the placement
-(`Instance.projects_of_headerAdmitted`).
+/-- **Every statement of an admitted plain shape within the size law projects, under the
+selection law.** At a plain shape that passes header admission and whose registration follows the
+size law of the release rows, every full statement passes `Instance.Projects` when the placement
+mirror selects today's placement (`TodaySelectionLaw`). The plain flags give the scope, the
+admitted frame gives the native widths and the layout facts, the size law bounds the trace and
+RAM exponents, and header admission gives the budgets and, through the selection law, the
+placement (`Instance.projects_of_headerAdmitted`).
 `crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
 `crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
 theorem ShapeProjects.of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
-    (plain : PlainShape s) (header : s.HeaderAdmitted mirrors) (law : TodayPlacementLaw mirrors) :
+    (plain : PlainShape s) (header : s.HeaderAdmitted mirrors)
+    (selection : TodaySelectionLaw mirrors) (release : ReleaseSizes s.core.registration) :
     ShapeProjects s where
   plain := plain
   projects x :=
@@ -103,18 +110,20 @@ theorem ShapeProjects.of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epo
       rw [← plain.eq_shapeOf]
       exact header
     let y := shapeOfStatement plain x
-    y.projects_of_headerAdmitted header' law
+    y.projects_of_headerAdmitted header' selection
       (Spec.Full.Epoch1.Instance.projects_scope
         ⟨plain.zbc, plain.xgf128, plain.xkeccak, plain.xbigint⟩)
-      y.projects_widths y.projects_layout y.projects_trace
+      y.projects_widths y.projects_layout release
 
-/-- **Every shape that the headlines read projects, under the placement law.** A supported shape
-at the plain flags that passes the plan checks is plain and passes header admission. -/
+/-- **Every shape that the headlines read projects, under the selection law and within the size
+law.** A supported shape at the plain flags that passes the plan checks is plain and passes
+header admission. -/
 theorem ShapeProjects.of_planLayoutAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
-    (law : TodayPlacementLaw mirrors) (supported : SupportedShape SupportFlags.plain s)
-    (checked : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : ShapeProjects s :=
+    (selection : TodaySelectionLaw mirrors) (supported : SupportedShape SupportFlags.plain s)
+    (checked : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
+    (release : ReleaseSizes s.core.registration) : ShapeProjects s :=
   .of_headerAdmitted (plainShape_of_planLayoutAdmitted supported checked)
-    checked.toPlanHeaderAdmitted.toHeaderAdmitted law
+    checked.toPlanHeaderAdmitted.toHeaderAdmitted selection release
 
 /-- **A halting run of the projection is a witness of the full relation.** At a shape all of
 whose statements project, a halting Sail run of the epoch-1 instance of `x` with step count
@@ -130,21 +139,77 @@ theorem ShapeProjects.fullRelation (h : ShapeProjects s) (x : PublicStatement s)
   obtain ⟨n, ⟨⟩⟩ := w
   exact fullRelation_of_toEpoch1 (shapeOfStatement h.plain x) (h.projects x) data n run
 
-/-- **Knowledge soundness of today's protocol at the projected statement.** Under the published
-prime count bound and the placement law, the plain parts at the projection map satisfy
-`FullRbrKnowledgeSound` at `SupportFlags.plain`. At every shape that the headline reads the map is
-the projection (`ShapeProjects.of_planLayoutAdmitted`), and a halting run of the projection is a
-witness of the full relation (`ShapeProjects.fullRelation`).
+/-- **Knowledge soundness of today's protocol at one admitted shape within the size law.** Take a
+supported shape at the plain flags that passes the plan checks and whose registration follows
+the size law of the release rows. Under the published prime count bound and the selection law,
+the plain parts at the projection map are round-by-round knowledge sound at the shape: the shape
+projects (`ShapeProjects.of_planLayoutAdmitted`), so the map is the projection, and a halting run
+of the projection is a witness of the full relation (`ShapeProjects.fullRelation`).
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+theorem projectedParts_rbrKnowledgeSoundAt {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
+    (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
+    (supported : SupportedShape SupportFlags.plain s)
+    (checked : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
+    (release : ReleaseSizes s.core.registration) :
+    (plainParts projectedMap).RbrKnowledgeSoundAt s :=
+  have h := ShapeProjects.of_planLayoutAdmitted selection supported checked release
+  plainParts_rbrKnowledgeSoundAt projectedMap h.plain (projectedMap_eq h)
+    (Epoch1.Soundness.rbrKnowledgeSound primeCount s.core)
+    fun x w run => h.fullRelation x.1 x.2 w run
 
-`TodayPlacementLaw` is unproved: the placement mirror is abstract
-(`crates/binary-jolt-verifier/src/statement.rs:268`, `FamilyDescriptor::with_retained_layout`).
+/-- **Every registration that the plain headline reads follows the size law of the release
+rows.** Unproved. Read `PlainReleaseSizes mirrors`: every supported shape at the plain flags that
+passes the plan checks has a registration whose trace mask lies within the exponents 1 to 28 and
+whose RAM mask within the exponents up to 31 (`ReleaseSizes`).
+
+Lean's admission does not imply it: registration validity bounds the masks only by the
+implementation ranges. Rust admits only the rows that the descriptor table builds, and every one
+of them follows the law, the node row included. So the premise restricts the headline to the
+registered rows; `projectedParts_rbrKnowledgeSoundAt` is the same statement shape by shape, with
+`ReleaseSizes` on the one registration it reads.
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
+`general_sizes`), `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174`
+(`node_fields`) -/
+def PlainReleaseSizes (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) : Prop :=
+  ∀ s : Shape, SupportedShape SupportFlags.plain s →
+    s.PlanLayoutAdmitted mirrors slotSpanLogBits → ReleaseSizes s.core.registration
+
+/-- **Knowledge soundness of today's protocol at the projected statement.** Under the published
+prime count bound, the selection law and the size law of the release rows, the plain parts at the
+projection map satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain`: at every shape that the
+headline reads, `projectedParts_rbrKnowledgeSoundAt` applies.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-    (primeCount : Integer.PublishedPrimeCountBound) (law : TodayPlacementLaw mirrors) :
+    (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
+    (release : PlainReleaseSizes mirrors) :
     FullRbrKnowledgeSound (plainParts projectedMap) mirrors SupportFlags.plain :=
-  plainParts_fullRbrKnowledgeSound projectedMap mirrors primeCount fun _ supported checked =>
-    have h := ShapeProjects.of_planLayoutAdmitted law supported checked
-    ⟨_, projectedMap_eq h, fun x w run => h.fullRelation x.1 x.2 w run⟩
+  fun s supported checked =>
+    projectedParts_rbrKnowledgeSoundAt primeCount selection supported checked
+      (release s supported checked)
+
+/-- **Knowledge soundness of today's protocol at the placement mirror.** The plain parts at the
+projection map satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain` and the concrete mirror
+`placementMirrors outside parts`, under three premises:
+
+* `primeCount` (`Integer.PublishedPrimeCountBound`): each published prime count floor is at most
+  the number of primes in its interval, an explicit prime-counting bound that Lean does not prove.
+* `release` (`PlainReleaseSizes`): every registration the headline reads has trace exponents
+  within 1 to 28 and RAM exponents within 31, as every registered row has.
+* `retained` (`RetainedSelection`): without M, the mirror's retained placement projects to
+  today's selected placement.
+
+The mirror's M step is today's selection lifted, so the selection law follows from `retained`
+(`todaySelectionLaw_placementMirrors`).
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (parts : TabledParts)
+    (primeCount : Integer.PublishedPrimeCountBound)
+    (release : PlainReleaseSizes (placementMirrors outside parts))
+    (retained : RetainedSelection (placementMirrors outside parts)) :
+    FullRbrKnowledgeSound (plainParts projectedMap) (placementMirrors outside parts)
+      SupportFlags.plain :=
+  projectedParts_fullRbrKnowledgeSound _ primeCount
+    (Spec.Full.Epoch1.todaySelectionLaw_placementMirrors retained) release
 
 /-- **The path bound of today's protocol at the projected statement.** The plain parts satisfy
 `FullPathErrorLe` at `SupportFlags.plain` along every statement map (`plainParts_fullPathErrorLe`),

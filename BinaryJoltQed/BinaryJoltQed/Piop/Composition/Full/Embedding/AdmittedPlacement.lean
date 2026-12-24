@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Projection
+import BinaryJoltQed.Piop.Composition.Full.Embedding.SelectionLaw
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Spec.Full.Epoch1.BaseGeometry
 
@@ -18,15 +19,20 @@ program.
   `fullSet` lowers to passes the codec checks. Under a base configuration every listed instruction
   is an RV64IM instruction with an even offset.
 * `placement`: the full check does not imply today's check, because the placement mirror is
-  abstract. `TodayPlacementLaw` is the unproved premise.
+  abstract. `TodaySelectionLaw` says that the mirror runs today's allocation. With it, today's
+  allocator gives every clause of today's check within the size law of the release rows
+  (`todayPlacementLaw_of_selectionLaw`), and the native layout has one sheet, where the full and
+  today's native-column clauses agree (`nativeLogSheets_eq_zero`).
 
 ## Main results
 
 * `boundOf_inScope`: in scope the resources of a placement are those of its projection.
 * `Instance.rowsEncoded`: the public rows satisfy the codec identities.
 * `Instance.configuredSourceRows`: every valid row is a configured source row.
-* `Instance.projects_of_headerAdmitted`: header admission, the layout fields and
-  `TodayPlacementLaw` give `Instance.Projects`.
+* `todayPlacementLaw_of_selectionLaw`: the selection law gives today's placement check.
+* `nativeLogSheets_eq_zero`: the native layout of an admitted in-scope placement has one sheet.
+* `Instance.projects_of_headerAdmitted`: header admission, the layout fields, the size law and
+  `TodaySelectionLaw` give `Instance.Projects`.
 -/
 
 noncomputable section
@@ -137,28 +143,121 @@ theorem boundOf_inScope {cfg : Configuration} {logT logKRam logKBytecode : ℕ}
 
 /-! ### Today's placement check -/
 
-/-- **On today's configurations the placement mirror selects a placement that today's check
-admits.** Unproved: `Full.Epoch1.Mirrors` keeps the allocator abstract, so header admission says
-only that the mirror chose the placement and that it passes the full placement check. Today's
-check adds two things that no lemma derives from those. First, `selectedPlacement`, today's model
-of the same allocation, returns the projected placement. Second, every rectangle avoids the native
-columns or lies above the trace rows, where the full check asks this only on a native layout of
-one sheet. Rust runs one allocation for both and does not recheck its output.
+/-- **The registration follows the size law of the registered rows.** Its trace mask lies
+within the exponents 1 to 28, and its RAM mask within the exponents up to 31.
 
-Read `TodayPlacementLaw mirrors`: for every shape in scope that passes header admission at a
-placement, today's placement check admits the projected placement at every final PC.
+Read `ReleaseSizes r`. Every row except the node's has the masks of `general_sizes`: traces
+`exponent_mask(1, 28)` and RAM `exponent_mask(min_log_ram, 31)`. The node row's masks are smaller
+(traces up to 26, RAM up to 24). Header admission does not check this law: it checks that the
+exponents are in the masks, and registration validity bounds the masks only by the
+implementation ranges (traces up to `logTMax`, RAM up to 32). So the law is a premise on the
+registration. It holds for every row that the descriptor table builds, the node's included.
+
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
+`general_sizes`), `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174`
+(`node_fields`), `crates/binary-jolt-verifier/src/continuation.rs:18` (`CHUNK_LOG_RAM_MAX`) -/
+def ReleaseSizes (r : Full.Epoch1.Registration) : Prop :=
+  r.sizes.traceBits &&& _root_.BinaryJoltQed.Full.exponentMask 1 28 = r.sizes.traceBits ∧
+    r.sizes.ramBits &&& _root_.BinaryJoltQed.Full.exponentMask 0 31 = r.sizes.ramBits
+
+/-- A mask within `allowed` contains only exponents that `allowed` contains. -/
+private theorem maskContains_of_submask {mask allowed bits : ℕ}
+    (contains : _root_.BinaryJoltQed.Full.maskContains mask bits = true)
+    (within : mask &&& allowed = mask) :
+    _root_.BinaryJoltQed.Full.maskContains allowed bits = true := by
+  rw [← within] at contains
+  simp only [_root_.BinaryJoltQed.Full.maskContains, Bool.and_eq_true, decide_eq_true_eq,
+    Nat.testBit_land] at contains ⊢
+  exact ⟨contains.1, contains.2.2⟩
+
+/-- **Header admission at a registration of the release size law bounds the trace exponent by
+28 and the RAM exponent by 31.** Admission puts both exponents in the registration's masks
+(`Shape.IndexCompatible.dimensions`), and the size law bounds the masks.
+
+Read `sizeBounds_of_headerAdmitted release header`.
+
+`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:140`
+(`RegistrationDescriptor::validate_dimensions`) -/
+theorem sizeBounds_of_headerAdmitted {mirrors : Full.Epoch1.Mirrors}
+    (release : ReleaseSizes core.registration)
+    (header : (shapeOf core placement plan).HeaderAdmitted mirrors) :
+    core.logT ≤ 28 ∧ core.logKRam.toNat ≤ 31 := by
+  obtain ⟨trace, ram, _⟩ := header.dimensions
+  simp only [Full.Epoch1.Registration.traceAdmitted, Bool.and_eq_true] at trace
+  have trace' := maskContains_of_submask trace.2 release.1
+  have ram' := maskContains_of_submask ram release.2
+  rw [_root_.BinaryJoltQed.Full.maskContains_exponentMask (by decide)] at trace' ram'
+  exact ⟨trace'.2, ram'.2⟩
+
+/-- **On today's configurations within the size law, today's placement check admits the
+projection of an admitted full placement.** Proved from `TodaySelectionLaw` by
+`todayPlacementLaw_of_selectionLaw`.
+
+Read `TodayPlacementLaw mirrors`: for every shape in scope whose registration follows the size
+law of the release rows (`ReleaseSizes`) and that passes header admission at a placement, today's
+placement check admits the projected placement at every final PC.
+
+Header admission says only that the mirror chose the placement and that it passes the full
+placement check. Today's check adds two things. First, `selectedPlacement`, today's model of the
+same allocation, returns the projected placement: this is `TodaySelectionLaw`. Second, every
+rectangle avoids the native columns or lies above the trace rows, where the full check asks this
+only on a native layout of one sheet. Rust's allocator meets the stronger form whenever the native
+layout has one sheet, since the spare rectangles of the trace rows start at the used columns
+(`crates/binary-jolt-arith/src/family/segments.rs:585-590`, `Placement::spare`), and every
+in-scope layout has one sheet (`nativeLogSheets_eq_zero`). Admission and the size law bound the
+trace exponent by 28 and the RAM exponent by 31 (`sizeBounds_of_headerAdmitted`), the range that
+the proof of today's allocator covers.
 
 `crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/statement/integer.rs:52`
 (`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/family/segments.rs:335` (`Placement::from_admitted_rects`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-48` (`general_sizes`) -/
 def TodayPlacementLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ (core : Spec.Epoch1.Shape) (placement : _root_.BinaryJoltQed.Full.Placement)
     (plan : Option _root_.BinaryJoltQed.Full.JointPlan),
-    core.configuration.InScope = true → (shapeOf core placement plan).HeaderAdmitted mirrors →
+    core.configuration.InScope = true → ReleaseSizes core.registration →
+    (shapeOf core placement plan).HeaderAdmitted mirrors →
     ∀ finalPc : UInt64, Spec.Epoch1.PlacementAdmitted core.registration
       ((shapeOf core placement plan).core.header finalPc) core.logKBytecode
       (basePlacement placement)
+
+/-- **The selection law gives today's placement law.** Read
+`todayPlacementLaw_of_selectionLaw selection`. -/
+theorem todayPlacementLaw_of_selectionLaw {mirrors : Full.Epoch1.Mirrors}
+    (selection : TodaySelectionLaw mirrors) : TodayPlacementLaw mirrors :=
+  fun _ _ _ scope release header =>
+    placementAdmitted_of_selectionLaw selection scope header
+      (sizeBounds_of_headerAdmitted release header).1
+      (sizeBounds_of_headerAdmitted release header).2
+
+/-- **An admitted in-scope placement has a native layout of one sheet.** Today's check at the
+projection gives one-sheet chunk widths, and the projection keeps the native chunk counts. So
+on these shapes the full check's native-column clause applies, and it is today's clause. Rust
+searches only one-sheet layouts here: the default layout and the M search filter
+`FIXED_COLUMNS + used ≤ SHEET_COLUMNS`, and the retained search keeps one sheet.
+
+Read `nativeLogSheets_eq_zero selection scope header trace ram`.
+
+`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`),
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
+theorem nativeLogSheets_eq_zero {mirrors : Full.Epoch1.Mirrors}
+    (selection : TodaySelectionLaw mirrors) (scope : core.configuration.InScope = true)
+    (header : (shapeOf core placement plan).HeaderAdmitted mirrors) (trace : core.logT ≤ 28)
+    (ram : core.logKRam.toNat ≤ 31) :
+    placement.native.logSheets core.logKBytecode core.logKRam.toNat = 0 := by
+  have admissible : Protocol.Layout.Admissible
+      ((basePlacement placement).widths core.logKBytecode core.logKRam.toNat) :=
+    (placementAdmitted_of_selectionLaw selection scope header trace ram 0).2.1.2.1
+  have low : Protocol.Layout.fixedColumns ≤ Protocol.Layout.usedColumns
+      ((basePlacement placement).widths core.logKBytecode core.logKRam.toNat) :=
+    Protocol.Layout.le_startAt _ _ _
+  have fixed : 0 < Protocol.Layout.fixedColumns := by decide
+  have width : Protocol.Layout.width = 256 := rfl
+  unfold Protocol.Layout.Admissible at admissible
+  rw [← basePlacement_nativeLogSheets]
+  unfold Spec.Placement.nativeLogSheets
+  rw [show (_ + 255) / 256 = 1 by omega]
+  exact Nat.clog_one_right 2
 
 namespace Instance
 
@@ -244,8 +343,10 @@ theorem configuredSourceRows (base : BaseConfiguration core.configuration) :
   exact ⟨i, row, evenOffset_of_sourceDecodes decodes, lower, x.storesRow_rows stores⟩
 
 /-- **Full header admission at a plain shape gives the placement, budget and codec fields of
-`Projects`.** The four layout fields (`scope`, `widths`, `layout`, `trace`) are premises. The
-placement clause comes from `TodayPlacementLaw`. Everything else is derived:
+`Projects`.** Three layout fields (`scope`, `widths`, `layout`) are premises. The size law
+bounds the trace exponent by 28 and the RAM exponent by 31, which gives the field `trace`. The
+placement clause comes from `TodaySelectionLaw` through `placementAdmitted_of_selectionLaw`, the
+one premise about the placement mirror. Everything else is derived:
 
 * the native sheets, digits and committed row exponent from the compiled geometry check, since
   the projected placement has the same native chunk counts and committed sheets;
@@ -255,14 +356,16 @@ placement clause comes from `TodayPlacementLaw`. Everything else is derived:
 
 `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
 (`RegistrationDescriptor::check_compiled_geometry`),
-`crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
+`crates/binary-jolt-verifier/src/program.rs::PublicProgram::new`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-54` (`general_sizes`) -/
 theorem projects_of_headerAdmitted {mirrors : Full.Epoch1.Mirrors}
     (header : (shapeOf core placement plan).HeaderAdmitted mirrors)
-    (law : TodayPlacementLaw mirrors) (scope : core.configuration.InScope = true)
+    (selection : TodaySelectionLaw mirrors) (scope : core.configuration.InScope = true)
     (widths : layoutOf core.logKBytecode core.logKRam.toNat = some x.frame.widths)
     (layout : Protocol.ExponentRange core.logT x.frame.widths ∧
       LayoutFacts core.logKBytecode core.logKRam.toNat x.frame.widths)
-    (trace : core.logT ≤ 31) : x.Projects := by
+    (release : ReleaseSizes core.registration) : x.Projects := by
+  obtain ⟨trace, ram⟩ := sizeBounds_of_headerAdmitted release header
   obtain ⟨sheets, digits, committed, bound, bounded, tiles, coefficients, reads⟩ :=
     geometryAdmitted_parts header.geometry
   have valid := header.placementValid
@@ -272,14 +375,15 @@ theorem projects_of_headerAdmitted {mirrors : Full.Epoch1.Mirrors}
     { scope := scope
       widths := widths
       layout := layout
-      trace := trace
+      trace := trace.trans (by decide)
       nativeSheets := ?_
       digits := digits
       committed := committed
       tiles := ?_
       coefficients := coefficientsEq ▸ coefficients
       reads := readsEq ▸ reads
-      placement := law core placement plan scope header x.frame.finalPc
+      placement :=
+        placementAdmitted_of_selectionLaw selection scope header trace ram x.frame.finalPc
       encoded := x.rowsEncoded
       sourceRows := x.configuredSourceRows (baseConfiguration_of_inScope scope) }
   · rw [basePlacement_nativeLogSheets]
