@@ -42,9 +42,12 @@ them along the block, and `Stage.Cert.of_inputs` collects them into a certificat
 ## Main definitions
 
 * `Stage`: a stage over the committed data, from input claims to output claims.
+* `holdsAt`: the claims true of one committed table, as a relation of ArkLib's completeness.
 * `SoundAt`: soundness at one input, a round-by-round soundness tree for one run.
 * `Stage.Cert`: its certificate: it keeps the data, it is perfectly complete, it is
   round-by-round sound, and its errors along a run sum to at most its error bound.
+* `verdict`, `honestOutput`: the verifier's verdict and the honest prover's output in an outcome
+  of a joint run.
 * `CompleteAt`: completeness at one input and one committed table.
 * `Stage.errThen`: the errors of a block that runs a stage and then the rest of the block.
 * `outputLine`, `Stage.specThenOutput`, `Stage.errThenOutput`: the `output` line of a block, and
@@ -53,6 +56,7 @@ them along the block, and `Stage.Cert.of_inputs` collects them into a certificat
 ## Main statements
 
 * `Stage.Cert.of_inputs`: a certificate from soundness and completeness at each input.
+* `Stage.Cert.soundAt`: a certified stage is sound at every input.
 * `Stage.Cert.soundAt_beside`: a certified stage is sound at one input beside any fact about the
   committed data, which it cannot change.
 * `Stage.Cert.completeAt`, `CompleteAt.bind`: completeness at one input, and along a block.
@@ -151,7 +155,9 @@ round-by-round sound from `Pre` to `Post` with the error `err`: from false input
 ends with true output claims only if some challenge `c` turns the claims true, which has
 probability at most `err c`. Along every run the errors sum to at most `errBound`. -/
 structure Stage.Cert (s : Stage O In Out) : Prop where
-  /-- Every run, accepting or not, outputs the committed data it was given. -/
+  /-- Every run, accepting or not, outputs the committed data it was given. The verifier's
+  evaluation `(s.script x).eval d tr` on the transcript `tr` is the triple of its checks, its
+  output claims and its output data; `.2.2` is the output data. -/
   keeps : ∀ x d tr, ((s.script x).eval d tr).2.2 = d
   /-- From input claims true of `d`, every honest run accepts with output claims true of `d`. -/
   complete : ∀ d, Choreo.PerfectlyComplete s.script (holdsAt s.Pre d) (holdsAt s.Post d)
@@ -165,12 +171,26 @@ structure Stage.Cert (s : Stage O In Out) : Prop where
 
 /-! ## Soundness and completeness at one input -/
 
-/-- **Completeness at one input**: every outcome of the honest run of `s` on the committed
-table `d` accepts, with an output claim and output data that satisfy `post`. -/
+/-- **The verifier's verdict** in an outcome `obs` of a joint run: `some` of its output claims
+and output data when every check passes, and `none` when a check fails. -/
+abbrev verdict {p : OracleProtocolSpec} {Y : Generic.Transcript oracleRoles p → Type} {Z : Type}
+    (obs : Outcome oracleRoles p Y Z) : Option Z :=
+  obs.2.2
+
+/-- **The honest prover's output** in an outcome `obs` of a joint run: the output claims and the
+output data that it computes, without its final private state. -/
+abbrev honestOutput {p : OracleProtocolSpec} {X Q Z : Type}
+    (obs : Outcome oracleRoles p (fun _ => X × Q) Z) : X :=
+  obs.2.1.1
+
+/-- **Completeness at one input**: in every outcome of the honest run of `s` on the committed
+table `d`, the verifier accepts with the honest prover's output, that is, its verdict is `some`
+of the output claims and output data that the honest prover computes, and these satisfy
+`post`. -/
 def CompleteAt (s : Choreo .oracle (.base O) M Unit Unit A p) (d : O.Data)
     (post : A → M.Data → Prop) : Prop :=
-  ∀ obs ∈ support (s.jointRunAux () d true), obs.2.2 = some obs.2.1.1 ∧
-    post obs.2.1.1.1 obs.2.1.1.2
+  ∀ obs ∈ support (s.jointRunAux () d true), verdict obs = some (honestOutput obs) ∧
+    post (honestOutput obs).1 (honestOutput obs).2
 
 /-- **Completeness along a block.** If every honest run of `s` accepts with an output in `mid`,
 and the rest `k` is complete from every output in `mid`, then `s` followed by `k` is complete.
@@ -183,7 +203,8 @@ theorem CompleteAt.bind {s : Choreo .oracle (.base O) M Unit Unit A p}
   obtain ⟨o₁, h₁, o₂, h₂, he⟩ :=
     Choreo.support_jointRunAux_bindPath (p₂ := fun _ => q) s (fun _ => k) () d true obs hobs
   obtain ⟨accept, out⟩ := hs o₁ h₁
-  rw [accept, Option.isSome_some] at h₂
+  rw [show o₁.2.2 = some o₁.2.1.1 from accept, Option.isSome_some] at h₂
+  dsimp only [verdict, honestOutput]
   rw [he]
   exact hk _ _ out o₂ h₂
 
