@@ -10,19 +10,29 @@
 ## Summary
 
 Guests that verify hash-based signatures, MPC-in-the-head signatures and other symmetric
-cryptography spend most of their rows outside the precompiles of epoch 1. The
-SLH-DSA-SHA2-128s guest spends 97.6% of its 6,986,568 rows in a software SHA-256
-compression. The Keccak-based signature guests store all 25 lanes of the state before every
-call, and more than half of their stores write zero. A FAEST-128s verifier runs 353 million
-rows with AES, bulk memory operations and wide binary-field products in software. All three
-facts are measured; [Workloads](#workloads) gives the runs.
+cryptography spend most of their rows outside the precompiles of epoch 1
+([Performance](#performance) gives the runs). This spec adds port calls for SHA-2, BLAKE,
+AES, bulk memory operations, wide products of binary polynomials and two more Keccak forms,
+grouped in six families: Xkeccak, Xsha2, Xblake, Xaes, Xmem and Xclmul
+([Goal](#goal) lists their calls). Every new instruction is a port call with a public
+operation code on the RISC-V custom-1 opcode (0x2b), and its record goes into the existing
+committed bit table. The check of each family is one of four kinds: a bit-layer GKR
+(Keccak, SHA-2 and BLAKE), a quadratic zero test over committed S-box inverses (AES), a
+linear zero test (bulk memory), or a polynomial identity at a random point, hosted in
+`spartan.outer` (Xclmul). Every part of this spec changes proof bytes. The families enter
+the format together with the redesign of the M extension, in one bump to epoch 2.
 
-This spec adds port calls for these operations, grouped in six families:
+## Intent
+
+### Goal
+
+This spec adds port calls in six families:
 
 - **Xkeccak** (existing add-on) gains a block hash with a byte offset and an output width,
   and an absorb with a byte offset.
-- **Xsha2** adds SHA-256 and SHA-512 compressions: an in-place update and a derive that
-  writes a truncated digest to a separate destination.
+- **Xsha2** adds SHA-256 and SHA-512 compression with an in-place update and a derive that
+  writes a full or truncated result to a caller-chosen destination. That destination may
+  overlap the input state.
 - **Xblake** adds the BLAKE2s and BLAKE2b compressions and the BLAKE3 compression and
   parent node.
 - **Xaes** adds AES-128, AES-192 and AES-256 counter ranges of 1 to 16 blocks, with
@@ -30,22 +40,6 @@ This spec adds port calls for these operations, grouped in six families:
 - **Xmem** adds bulk XOR and bulk copy of 2 to 32 words.
 - **Xclmul** adds the product of two binary polynomials of up to 16 words modulo
   `y^{64n} + p(y)`, with `p` a one-word polynomial read from memory.
-
-Every new instruction is a port call with a public operation code on the RISC-V custom-1
-opcode (0x2b). Its record goes into the existing committed bit table. Its check is one of
-four kinds: a bit-layer GKR (Keccak, SHA-2 and BLAKE), a quadratic zero test over committed
-S-box inverses (AES), a linear zero test (bulk memory), or a polynomial identity at a random
-point, hosted in `spartan.outer` (Xclmul).
-
-Every part of this spec changes proof bytes. The families enter the format together with
-the redesign of the M extension, in one bump to epoch 2. With the new calls, a hand count
-of the hash loops puts the SLH-DSA-SHA2-128s guest at about 21,000 rows (derived; the rows
-outside those loops may exceed it). The FAEST-128s verifier takes 1,334,177 rows when each
-call is a software function counted as one row (measured).
-
-## Intent
-
-### Goal
 
 Terms used throughout:
 
@@ -89,19 +83,21 @@ The goals:
 
 ### Invariants
 
-"New" marks a check or test that this spec adds; the others exist today and keep their
-role.
+These are requirements for epoch 2. The citations name existing code where each
+requirement is or will be enforced. The new code paths, phase registrations, masks and
+buffer sizes that the rows describe still have to be implemented. "New" marks a check or
+test that has no counterpart today.
 
 | Invariant | Enforced by |
 |---|---|
 | A port call takes its addresses from `x10`, `x11`, `x12`, has zero register fields and writes no register. | Decoder: the new custom-1 arm of `crates/binary-jolt-isa/src/decode.rs::decode_instruction` rejects non-zero register fields (new). Verifier: the port bound check of rule 7. Test: the decoder enumeration (new). |
 | Every read sees RAM before the cycle; a call writes through one port, and the write history includes its Δ once. | Verifier: `memory.read` checks the pre-state reads and `memory.value` the write history. Tracer: snapshot buffers sized from the catalogue (P3). Test: overlap cases per family (new). |
 | An XOR-write port has no old-word role, no post-state role and no output residual, and its Δ is checked on all ranks. | Type: the new `XorWrite` variant of `crates/binary-jolt-isa/src/ports.rs::PortAccess` and its lowering in `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering` (new). Test: tamper on a dead-rank Δ (new). |
-| Each active port is aligned, does not wrap, ends below `K_ram`, and has at most 32 words. | Verifier: the port bound check of rule 7; `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check` and `MAX_WORD_LANE_BITS = 5` in `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs`. |
+| Each active port is aligned, does not wrap, ends below `K_ram`, and has at most 32 words. | Verifier: the port bound check of rule 7; `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check` and `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::MAX_WORD_LANE_BITS` (5). |
 | The sorted list of admitted codes with their capacities, live counts and rank ranges is bound before any challenge. | Type: `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::new` requires strictly increasing record types. Verifier: transcript order (new codes). Test: the tamper suite on the record header. |
-| Every executed call of code c is covered by an odd number of live records of c, also when the new family is empty. | Verifier: the ADVICE coverage and count identity in `router.cycles`. Test: tamper with an even multiplicity and with a wrong L (new). |
+| Every executed call of code c is covered by an odd number of live records of c, also when the new family is empty. | Verifier: the ADVICE coverage and count identity in `router.cycles`. Test: tamper with a missing record, an even multiplicity and L greater than C (new); accept three consistent live copies of one call (new). |
 | On a dead rank the masked sources are exactly those of rule 9, and every check forces Δ = 0. | Verifier: masked constants in each family check. Test: tamper with a nonzero dead-rank Δ per family (new). |
-| The custom-1 map is injective, every unassigned or compressed word is rejected, and the epoch 1 words keep their encodings. | Test: decoder enumeration of all 1,024 `(funct7, funct3)` pairs (new); `advice_codes_are_injective_across_families` in `crates/binary-jolt-arith/src/bytecode/mode.rs`, extended to the new blocks. |
+| The custom-1 map is injective, every unassigned or compressed word is rejected, and the epoch 1 words keep their encodings. | Test: decoder enumeration of all 1,024 `(funct7, funct3)` pairs (new); `crates/binary-jolt-arith/src/bytecode/mode.rs::tests::advice_codes_are_injective_across_families`, extended to the new blocks. |
 | The record header holds every record type. | Type: the constant assertion in `crates/binary-jolt-verifier/src/format.rs::RecordBlock::write`, raised from `u8` to `u16` (P1). |
 | The tracer's port buffers hold the widest port of every enabled code. | Type: the size assertions in `crates/binary-jolt-tracer/src/transpile/generate/segment/access.h` and the Rust constants (P3). Test: segment replay (new). |
 | Every new phase draws its challenges after the values it tests are bound and is registered for grinding. | Verifier: phase registration in `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry` and `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite`. Test: transcript and grinding certificate tests (new). |
@@ -122,29 +118,42 @@ role.
 Encoding and format:
 
 - [ ] `FORMAT_EPOCH` is 2, and the epoch 2 bump also carries the M-extension change.
-- [ ] A decoder test enumerates all 1,024 `(funct7, funct3)` pairs of custom-1 and finds
-  301 active words with 301 distinct ADVICE values, 723 rejected pairs and 88 unused
-  `funct7` rows; with Xclmul disabled the counts are 247, 247, 777 and 95.
-- [ ] Every compressed form and every word with a non-zero register field is rejected; an
-  unknown custom-1 word is a malformed image; a valid word of a disabled add-on is an
-  illegal instruction; the word `0x0000102b` stays unassigned.
+- [ ] A decoder test enumerates all 1,024 `(funct7, funct3)` pairs of custom-1 with zero
+  register fields. With all add-ons enabled, 301 pairs decode to 301 distinct ADVICE
+  values, 723 pairs are unassigned and 88 `funct7` rows have no assigned word. Disabling
+  only Xclmul leaves 247 executable pairs and 95 rows without an executable pair. Its 777
+  rejected pairs are the same 723 unassigned pairs and the 54 Xclmul words, which stay
+  assigned but are disabled.
+- [ ] Every compressed form and every word with a non-zero register field is rejected, and
+  the word `0x0000102b` stays unassigned. For custom-1, the instruction decoder and the
+  strict ELF path report an unknown word as a malformed image and a valid word of a
+  disabled add-on as an illegal instruction. Under
+  `crates/binary-jolt-isa/src/elf.rs::DecodeMode::DataHoles`, a test verifies that the
+  rejected slots produce no instruction and that their bytes remain in memory.
 - [ ] The epoch 1 Keccak arm rejects compressed forms.
 - [ ] The ADVICE round trip holds for every active word, and the reverse lookup rejects the
   value 672, which the bit rearrangement alone would map to the word of 544.
-- [ ] The record catalogue has 371 types (317 without Xclmul), and the record header
-  carries type identifiers and counts as 16-bit values through transcript packing,
-  indexing, admission and continuation parsing.
+- [ ] The record catalogue has 371 types, 54 of them Xclmul types. The number of declared
+  types and each type identifier are encoded as u16 throughout the record header, the
+  transcript packing, admission, indexing and continuation parsing. Capacities and live
+  counts stay 32-bit, as `crates/binary-jolt-verifier/src/format.rs::RecordBlock::write`
+  writes them today. The format tests exercise type identifiers and entry counts on both
+  sides of 255/256.
 
 Call semantics, each against a software reference and the cited standard's vectors:
 
 - [ ] Xkeccak: the NIST example values for SHA3-256 and SHAKE256 (FIPS 202) through the
-  block hash and the absorb with offset; Keccak-256 against the existing `Keccak256_64` call; every o in 0..7
-  and w in 2, 3, 4 of the block hash; every o in 1..7 of the absorb with offset; the four
+  block hash and the absorb with offset; Keccak-256 against the existing `Keccak256_64`
+  call; every o in 0..7 and w in 2, 3, 4 of the block hash; every o in 1..7 of the absorb with offset; the four
   epoch 1 calls unchanged.
 - [ ] Xsha2: the NIST example values for SHA-256, SHA-512 and SHA-384 (FIPS 180-4)
   through the update;
   every (o, w) of both derives; a derive whose D overlaps A; SHA-384 at w = 8 overwrites
   the 16 bytes after the digest.
+- [ ] Xsha2, mixed widths: for each SHA variant, one proof combines the update and every
+  derive width, including a derive whose D overlaps A. The test compares every written
+  word with the reference and verifies that the words outside the destination keep their
+  old values.
 - [ ] Xblake: the RFC 7693 vectors for BLAKE2s-256 and BLAKE2b-512, including the final
   flag and the counter words; the official BLAKE3 test vectors through compress, parent and
   parent with ROOT.
@@ -159,9 +168,13 @@ Call semantics, each against a software reference and the cited standard's vecto
 
 Soundness rejections (`tamper` suite and per-family tests), each with the error it expects:
 
-- [ ] Per family: one flipped bit of Δ; one flipped advice bit (an S-box inverse, a SHA-2
-  or BLAKE carry, a committed sum, an Xclmul quotient bit); a nonzero Δ on a dead rank; a
-  live count that disagrees with the executed calls; an even coverage multiplicity.
+- [ ] For every family, the verifier rejects a flipped bit of Δ, a nonzero Δ on a dead
+  rank, L greater than C, a record inconsistent with the live prefix, and an executed call
+  with no live record or with an even number of them. With enough capacity, the verifier
+  accepts three consistent live copies of one executed call.
+- [ ] For each family with advice, the verifier rejects a corrupted constrained advice bit:
+  an S-box inverse, a SHA-2 or BLAKE carry, a committed sum, a Keccak checkpoint bit, an
+  unwritten SHA-2 feed-forward bit and an Xclmul quotient bit.
 - [ ] Ports: misaligned, wrapping and out-of-range addresses, and an offset block whose
   extra word is out of range.
 - [ ] Xkeccak: an altered tile output at a merge height; Xaes: an altered lane polynomial
@@ -170,8 +183,8 @@ Soundness rejections (`tamper` suite and per-family tests), each with the error 
 
 Fixtures and benchmarks:
 
-- [ ] The `proof_golden` fixtures, the compatibility golden file and the port-call
-  fixtures are regenerated once, with the epoch bump.
+- [ ] The `proof_golden` fixtures, the compatibility golden file, the port-call fixtures
+  and the fixtures of registered program keys are regenerated once, with the epoch bump.
 - [ ] The grinding certificate covers every new phase, including the n Keccak merge
   phases and the Xclmul powers group.
 - [ ] M2a is recorded before the AES lane count is frozen, and M2b before the SHA-2 and
@@ -181,67 +194,106 @@ Fixtures and benchmarks:
   number of Keccak calls at a fixed trace.
 - [ ] The cost of the Xclmul member against the Xgf128 and Zbc records it replaces is
   measured before Xclmul lands.
-- [ ] The signature profile of [Workloads](#workloads) is re-run on this tree with the
-  guests rewritten to use the new calls.
+- [ ] Each of the four hash-based signature guests of [Workloads](#workloads) is re-run
+  with one signature and the new calls. The run records the fixture, configuration,
+  revision, invocation, row count and the call count of each code. For FAEST, the same
+  inputs and the guest source, or a reproducible guest artifact, are published with the
+  results before the projection counts as a measured epoch 2 run.
 - [ ] Paired runs of `crates/binary-jolt-bench-prod` report prove time and proof size of
   the existing benchmark programs before and after the format change. This spec sets no
   threshold for them (open).
 
 ### Testing Strategy
 
-New tests follow the keep classes of the test policy:
+Each new test starts with `// keep: (x) <reason>` and uses the keep classes of the test
+policy:
 
 - **(a) public contract**: the semantics vectors per family, run through the tracer and
-  through a whole proof. They are parameterized over (key, n, mode), (operation, n) and,
-  for Xclmul, (n, m, mode), not enumerated per code.
+  through a whole proof, and the ELF, descriptor and segment replay behavior. The vectors
+  are parameterized over (key, n, mode), (operation, n) and, for Xclmul, (n, m, mode), not
+  enumerated per code.
 - **(c) ground-truth invariant**: the decoder enumeration; ADVICE injectivity across all
   blocks; record bit counts of the generated circuits against the formulas of
-  [Records and checks](#records-and-checks); the AES gate layout of the examples.
+  [Records and checks](#records-and-checks); the AES gate layout of the examples; valid
+  odd coverage, such as three live copies of one call; agreement of mixed SHA-2 widths;
+  the grinding calculations.
 - **(d) wire and format compatibility**: the regenerated `proof_golden` fixtures; the
-  16-bit record header; registration bytes of programs with each new add-on.
-- **(e) soundness rejection**: the tamper cases of the acceptance criteria.
+  16-bit record header; registration bytes of programs with each new add-on; the
+  transcript order; wire round trips.
+- **(e) soundness rejection**: the rejection cases of the acceptance criteria.
 
-Proof bytes change for every program at the epoch bump, and the record header widens.
-The fixtures are regenerated once, at the epoch bump. Whole-program proof tests run one at a
-time under `.config/nextest.toml`.
+Epoch 2 changes both the proof bytes and the bytes of registered program keys: the epoch
+is part of the key prefix (`crates/binary-jolt-verifier/src/key.rs::ProgramKey::to_bytes`
+and `crates/binary-jolt-verifier/src/format.rs::write_prefix`), and the record header
+widens. Both sets of fixtures are regenerated once, at the bump. The verifier, wire, tamper
+and port-call suites keep passing, including
+`crates/binary-jolt-verifier/src/format_tests.rs::record_block_rejects_bad_declarations`
+and
+`crates/binary-jolt-prover/src/stages/link/ports/tests/soundness.rs::port_bounds_reject_a_last_word_past_the_ram_domain`.
+Whole-program proof tests run one at a time under `.config/nextest.toml`.
 
 Each single-add-on configuration runs the checklist of P7 through ELF inputs and direct
-descriptors. The `mock-cuda` suite must pass whenever CUDA paths change. The CUDA kernels
-for the two new kernel kinds (bit layers and the packed quadratic zero test) are open:
-this spec does not say whether they land with each family or after. The Lean drift checks
-compare generated protocol tables; whether those tables gain the new phases is open.
+descriptors. The CPU cases run for every enabled family. The `mock-cuda` suite must pass
+whenever CUDA paths change, and once a CUDA path lands, its proof bytes are compared with
+the CPU proof bytes. The CUDA kernels for the two new kernel kinds (bit layers and the
+packed quadratic zero test) are open: this spec does not say whether they land with each
+family or after. The Lean drift checks compare generated protocol tables; whether those
+tables gain the new phases is open.
 
 ### Performance
 
-All numbers below carry a label: **measured** (with what was run), **derived** (from what)
-or **specified** (by which standard). The measured numbers come from tracer and prover runs
-on a development build that is not part of this repository's history. The FAEST verifier
-guest is not in this repository.
+Every number below carries a label: measured, derived or specified. Measured quantities are
+traced event counts and elapsed times, and each says what was run. Counts inferred from
+listings, shares, normalized timings, fits, hand estimates and model costs are derived.
+Standards supply the specified parameters. For the lean runs, the estimates per committed
+bit and per call divide by 256 times the rows required and by the next power of two of the
+call count. The runs did not report the committed size or the padded call count directly.
+The measured numbers come from tracer and prover runs on a development build that is not
+part of this repository's history. The FAEST verifier guest is not in this repository.
+
+In short, the SLH-DSA-SHA2-128s guest spends 97.6% of its 6,986,568 rows in a software
+SHA-256 compression (rows measured, share derived). The Keccak guests store all 25 lanes
+before each single-block permutation, and more than half the stores in each of the three
+profiled Keccak runs write zero (derived). A FAEST-128s verifier runs 353,062,506 rows when
+the AES and bulk memory operations are software functions and the wide binary-field
+products are built from Xgf128 instructions (measured). With the new calls, a hand count of
+the hash loops puts the SLH-DSA-SHA2-128s guest at about 21,000 rows, and the rows outside
+those loops may exceed that (derived). The FAEST-128s trace projects to 1,334,177 rows when
+each emulated call body, Xclmul included, costs one row and the caller instructions remain
+(derived).
 
 #### Workloads
 
-**Signature guests (measured).** Tracer runs of the four guests in
+**Signature guests.** Tracer runs of the four guests in
 `crates/binary-jolt-prover/benches/guests/pq-sig`, one verified signature each, rows
-including the claim digest and calls excluding it. The classification of instructions is
-the profiler's.
+including the claim digest and calls excluding it. The traces measure rows and calls. The
+instruction classifications and the percentages are derived from the profiler's histograms
+and listings.
 
 | | leanXMSS | leanSPHINCS | SLH-DSA-SHAKE-128s | SLH-DSA-SHA2-128s |
 |---|---:|---:|---:|---:|
 | Rows today (measured) | 9,939 | 53,276 | 72,138 | 6,986,568 |
 | Hash calls (measured) | 126 Keccak | 920 Keccak | 2,024 Keccak | 2,154 SHA-256 compressions in software |
-| Share of rows in chain steps (measured) | 34.6% | 54.5% | 74.8% | 1.3% outside the compression |
-| Stores, share of rows (measured) | 32% | 43% | 70% | not measured |
-| Rows left when block-building stores, output loads and lane assembly are removed (measured profile, scenario (a)) | 30.3% | 18.0% | 17.7% | 0.74% |
+| Share of rows in chain steps (derived) | 34.6% | 54.5% | 74.8% | 1.3% outside the compression |
+| Stores, share of rows (derived) | 32% | 43% | 70% | not measured |
+| Rows remaining in scenario (a) (derived) | 30.3% | 18.0% | 17.7% | 0.74% |
 | Rows with the new calls (derived by hand) | about 4,600 | about 14,400 | about 18,300 | about 21,000 |
 
-- Every single-block Keccak site stores all 25 lanes before each call, because `KeccakF`
-  permutes the state in place: per chain step 15 or 16 zero lanes, 5 to 7 lanes that do not
-  change inside the loop, and 3 or 4 lanes of data. More than half of all stores write
-  zero.
-- In the lean guests, shifts and ORs take about 27% of the rows (26.5% and 26.9%). Most
-  move 20-byte values by 16 bits; the count also includes address work.
+Scenario (a) removes the block-building stores, the state loads and the lane assembly for
+Keccak. For SHA-2 it replaces each compression with one row and removes selected
+instructions of the chain step and of the node fold. The 37,545 rows at the other 93
+compressions remain.
+
+- The Keccak guests store all 25 lanes before each single-block permutation, because
+  `KeccakF` permutes the state in place: per chain step 15 or 16 zero lanes, 5 to 7 lanes
+  that do not change inside the loop, and 3 or 4 lanes of data. More than half the stores
+  in each of the three profiled Keccak runs write zero (derived).
+- In the lean guests, shifts and ORs take about 27% of the rows (26.5% and 26.9%, derived
+  from the instruction histograms). Most move 20-byte values by 16 bits; the count also
+  includes address work.
 - The SHA-2 guest spends 97.6% of its rows in the software compression (3,166 rows per
-  call). An `H` node has 143 or 144 further rows, of which 38 byte-swap the sibling.
+  call, derived). An `H` node has 143 or 144 further rows, of which 38 byte-swap the
+  sibling (derived from the listing).
 - No guest executes the two existing 64-byte hash calls. The profile has no category for
   copies; their share of rows is not measured.
 
@@ -249,7 +301,7 @@ the profiler's.
 instruction and checked against listings of the two chain steps. No guest has been
 rewritten.
 
-| Loop | Rows today | Rows with the new calls | Call and placement |
+| Loop | Current rows from listings and site averages | Projected rows by hand | Call and placement |
 |---|---:|---:|---|
 | SLH-DSA-SHAKE chain step | 31 | 4 to 5 | block hash `[0, 2]`, destination = lanes 6–7 of the block; one byte store of the hash address, the call, an increment and a branch |
 | SLH-DSA-SHAKE node | 43–44 | 17 to 20 | block hash `[0, 2]`; two loads and two stores move the sibling to the other slot |
@@ -261,14 +313,14 @@ rewritten.
 The absorb with offset removes the 16-bit packing of chain ends into the multi-block
 buffers of the lean guests: 760 rows per leanXMSS signature and 1,302 per leanSPHINCS
 signature (derived by hand), which the estimates in the first table include. For the SHA-2
-guest the profile's scenario (a) keeps 37,545 rows at 93 other call sites, and the
-remaining 51,519 rows can exceed the estimate of 21,000.
+guest, the 51,519 rows that remain in scenario (a) can exceed the estimate of 21,000.
 
-**FAEST v3 small sets (measured).** A guest verifies FAEST-128s, 192s and 256s
+**FAEST v3 small sets.** A guest verifies FAEST-128s, 192s and 256s
 (specification v3.0) on the published known-answer vectors of the reference
 implementation (tags v3.0.0 and v3.1.1), alone and in a batch, and rejects each after a
-one-bit flip. The configuration is RV64IM with Zbc, Xgf128 and the epoch 1 Keccak calls
-(mask 31). The AES and bulk calls of this spec are software functions with the call
+one-bit flip. The configuration is RV64IM with Zicclsm, Zbc, Xgf128 and Xkeccak (mask 31,
+`crates/binary-jolt-arith/src/configuration.rs::Configuration::ALL_ON`). The AES and bulk
+calls of this spec are software functions with the call
 convention of [Call rules](#call-rules), and a streaming trace counts executed rows and the
 entries of each function. "Projected" replaces each call body by one row and keeps every
 caller instruction. Rows are unpadded and per signature.
@@ -284,17 +336,19 @@ caller instruction. Rows are unpadded and per signature.
 | Bulk copy calls, words (measured) | 872, 13,080 | 1,308, 35,316 | 3,612, 63,210 |
 | Keccak calls (measured) | 6,780 | 22,248 | 44,152 |
 | Trace bits at 256 per row (derived from the optimized projection) | 578 M | 1,765 M | 3,739 M |
-| AES record bits (derived, widths of [Xaes](#xaes)) | 495.5 M | 1,627.5 M | 3,685.5 M |
-| Bulk record bits (derived) | 61 M | 150 M | 310 M |
+| AES record bits (derived at 124 bits per pointer, including the 26-bit chain of [Xaes](#xaes)) | 497.2 M | 1,630.7 M | 3,691.9 M |
+| Bulk record bits (derived at 124 bits per pointer) | 61 M | 150 M | 310 M |
 
 AES call counts from the specification with the maximum number of boundary seeds are
 67,449, 122,670 and 245,447 (derived); the fixtures have 101, 161 and 225 boundary seeds.
 AES lengths used: 2, 4 and 9 blocks (128s); 3, 6 and 15 (192s); 4, 8, 16 and 3 (256s,
 whose 19-block stream splits). Stream pieces use XOR-write except the first of each small
 VOLE. Bulk XOR widths used: 4, 6, 15 and 18 words (128s); 9, 27 and 30 (192s); 3, 6, 12 and
-32 (256s). Bulk copy widths: 15, 27 and 32.
+32 (256s). Measured bulk copy widths are 15 words on 128s, 27 on 192s, and 3 and 32 on
+256s.
 
-Where the optimized projected rows are (measured, exclusive of call bodies):
+Where the optimized projected rows are. The counts are measured instructions outside the
+emulated bodies, with one projected row per call in the remainder:
 
 | Group | 128s | 192s | 256s |
 |---|---:|---:|---:|
@@ -307,8 +361,9 @@ Where the optimized projected rows are (measured, exclusive of call bodies):
 | Keccak block preparation and squeeze | 72,195 | 55,283 | 99,097 |
 | Calls, Keccak instructions and the rest | 161,088 | 285,941 | 590,209 |
 
-The wide product takes 42, 73 and 118 rows per leaf with the Xgf128 instructions; it and
-the base-field arithmetic are 45%, 62% and 66% of the projected rows (measured). Without a
+The wide product takes 42, 73 and 118 rows per leaf with the Xgf128 instructions
+(measured). The wide product and the base-field arithmetic account for 45%, 62% and 66% of
+the optimized projected rows (derived). Without a
 further call, a hand estimate puts the floor at 1.95 M, 6.0 M and 12.6 M rows (derived).
 FAEST-128s hashes its leaf commitments with SHAKE128: 6,446 absorbs of 168 bytes, each the
 existing `KeccakFXor` plus a four-word bulk XOR (measured). A rate-168 absorb would save
@@ -345,15 +400,19 @@ For one signature per proof the padded trace length would halve on all three set
 in `P_C·T` after joint placement, which these numbers do not determine and which must not
 be added to the model column.
 
-Measured with the call as a software function counted as one row plus the caller's jump:
-1,334,177, 2,739,734 and 5,056,997 rows per signature, which is 40.9%, 60.3% and 65.4%
-below the optimized projection. 128s is 216 rows from the derived figure. 192s and 256s
-are 189,210 and 306,580 rows below it, because the guest stores reused operands with the
+A second build of the guest calls Xclmul as a software function. Its software runs
+measured 564,984,393, 2,308,283,956 and 5,553,867,403 rows per signature. Replacing each
+emulated call body with one row and keeping the caller's jumps projects 1,334,177,
+2,739,734 and 5,056,997 rows per signature, which is 40.9%, 60.3% and 65.4% below the
+optimized projection. 128s is 216 rows from the derived figure above. 192s and 256s are
+189,210 and 306,580 rows below it, because the guest stores reused operands with the
 modulus word appended and needs no copy. Xclmul calls: 22,517, 83,239 and 112,817. No Zbc
 instruction runs on any set and no Xgf128 instruction on 192s and 256s (20,533 remain on
 128s, in the base field). Per leaf the loop is 15.06, 15.06 and 15.24 rows including two or
 three calls. After the call, VOLE reconstruction is 35%, 36% and 45% of the rows, leaf call
-setup 22%, 18% and 15%, and the commitment tree 13%, 13% and 11%.
+setup 22%, 18% and 15%, and the commitment tree 13%, 13% and 11%. In this paragraph the
+call and opcode counts are measured; the projections, differences, shares and per-leaf
+averages are derived.
 
 #### Cost per committed bit
 
@@ -366,14 +425,15 @@ measured:
 | Record that adds commitment area | about 1.09 ns per bit | 1.32 ns per padded bit (1.04–1.70) |
 | Record in spare columns of an existing sheet | 0.26 ns | 0.15–0.35 ns |
 
-Measured so far: on the lean guests, at one thread, without proof of work, on the four
-inputs with at least 1,024 padded calls, commitment plus opening takes 0.99 to 1.26 ns per
-committed bit averaged over the whole trace. This is not the marginal price of a record
-bit.
+Derived from the timings measured so far: on the lean guests, at one thread, without proof
+of work, on the four inputs with at least 1,024 padded calls, commitment plus opening takes
+0.99 to 1.26 ns per committed bit averaged over the whole trace. This is not the marginal
+price of a record bit.
 
 The planner's cost model weighs a cell of an added sheet 23.6 times an inside bit
-(`SHEET_CELL_WEIGHT` and `INSIDE_BIT_WEIGHT` in
-`crates/binary-jolt-arith/src/family/planner.rs`); it is a model, not a measured cost.
+(`crates/binary-jolt-arith/src/family/planner.rs::SHEET_CELL_WEIGHT` and
+`crates/binary-jolt-arith/src/family/planner.rs::INSIDE_BIT_WEIGHT`); it is a model, not a
+measured cost.
 
 #### Measurements owed
 
@@ -388,22 +448,22 @@ The planner's cost model weighs a cell of an added sheet 23.6 times an inside bi
   carry-segment scans and transposes for SHA-256 and BLAKE2s at four and eight bits, to
   freeze the segment length and decide the SHA-2 fallback. (c) Optional: a byte-wire AES
   prototype for the reopening rule.
-- **M3, one Keccak call against one trace row.** Measured on the lean guests without proof
-  of work and not settled. On the four inputs with at least 1,024 padded calls at one
-  thread, the Keccak span time per padded call is 9 to 15 times the remaining time per
-  padded row (about 21 on the smallest input). Estimates from total prove time give 150
-  rows per call at one thread and 24 at eight from paired inputs, and 183 and 27 from fits
-  over five inputs; they attribute every other difference between the two lean schemes to
-  the calls. A run that varies the number of calls at a fixed trace is owed.
+- **M3, one Keccak call against one trace row.** Not settled. The numbers are derived from
+  timings of the lean guests without proof of work. On the four inputs with at least 1,024
+  padded calls at one thread, the Keccak span time per padded call is 9 to 15 times the
+  remaining time per padded row (about 21 on the smallest input). Estimates from total
+  prove time give 150 rows per call at one thread and 24 at eight from paired inputs, and
+  183 and 27 from fits over five inputs; they attribute every other difference between the
+  two lean schemes to the calls. A run that varies the number of calls at a fixed trace is owed.
 - **Xclmul cost.** The prover and verifier cost of the Xclmul member (operands at α across
   ranks, the gathers with the `α^b` table, grinding, the planner's sheets) against the
-  Xgf128 and Zbc records it replaces. A guess of 6 to 10 ms exists without a work model.
+  Xgf128 and Zbc records it replaces.
 - **AES verifier.** One count puts the verifier at 6,800 to 9,300 field multiplications
-  for a FAEST proof, on the condition that a 64-bit word weight vector is contracted once
-  per source kind and scaled per tile (a word-table variant next to
+  for a FAEST proof (derived), on the condition that a 64-bit word weight vector is
+  contracted once per source kind and scaled per tile (a word-table variant next to
   `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::word_window`,
-  whose `MAX_TERMS = 64` the per-bit decomposition would exceed). An independent count did
-  not get below 20,000 without that contraction. M2 measures it.
+  whose `MAX_TERMS = 64` the per-bit decomposition would exceed). A second count did not
+  get below 20,000 without that contraction (derived). M2 measures it.
 - **Not measured.** The marginal price of a record bit in spare columns against an added
   sheet, and the cost of placing wide rectangles in words that hold indicator bits.
 
@@ -442,9 +502,12 @@ These rules hold for every port call of this spec. They extend the port calls of
 7. **Port bounds.** For each active port the proof shows that the register equals the
    lowest address plus 8·base without wrap, that it is aligned, and that
    `base + words − 1 < K_ram`, counting the extra word of an offset block. No port exceeds
-   32 words. The five-slot limit is `MAX_RECORD_SLOTS` in
-   `crates/binary-jolt-verifier/src/stages/link/record.rs`, with matching limits in `PortFamily::check`, `MAX_WORD_LANE_BITS` and
-   `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout`. A call
+   32 words. `crates/binary-jolt-verifier/src/stages/link/record.rs::MAX_RECORD_SLOTS`
+   sets the five-slot limit, and
+   `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check`,
+   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::MAX_WORD_LANE_BITS`
+   and `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout` hold
+   matching limits. A call
    uses `⌈log2(widest port)⌉` lane variables and a common stride at least the widest port.
    SHA-2 blocks with an offset (9 or 17 words) take one more lane variable than without.
 8. **Public operation codes, no committed flags.** Each code c has a public capacity C, a
@@ -460,8 +523,8 @@ These rules hold for every port call of this spec. They extend the port calls of
 
    Coverage is odd multiplicity, as for the epoch 1 families. Copies of one call read the
    same earlier history and compute the same Δ. An odd number of copies therefore
-   contributes one increment, and induction over cycles then gives execution. A code with C = 0 is omitted
-   and has L = 0; coverage then excludes any executed row of that code. A code with C > 0
+   contributes one increment, and induction over cycles then gives execution. A code with
+   C = 0 is omitted and has L = 0; coverage then excludes any executed row of that code. A code with C > 0
    and L = 0 runs the dead-rank checks, and its native tiles are allocated from C. An
    occupied code has a cost: `popcount(L)` live tiles, `popcount(C)` storage spans, its own
    pointer, bound and link work, and for AES one native tile of at least 32 ranks per block
@@ -522,9 +585,9 @@ RAM are the first `8w` digest bytes.
 
 SHA-256 widths serve 16-, 24- and 32-byte digests; SHA-512 widths serve 24-, 32- and
 64-byte digests. A SHA-384 caller uses w = 8, which also overwrites the 16 bytes after the
-48-byte digest. Derive keeps a precomputed midstate intact, which is the hot pattern of
-SLH-DSA-SHA2. Offset `o = 2` aligns the payload after the 22-byte compressed address of
-FIPS 205.
+48-byte digest. Derive preserves the midstate when D is disjoint from A, which serves the
+hot pattern of SLH-DSA-SHA2: many compressions from one precomputed midstate. Offset
+`o = 2` aligns the payload after the 22-byte compressed address of FIPS 205.
 
 ##### Xblake calls
 
@@ -562,11 +625,12 @@ their exact lengths; FAEST-256s needs 19 blocks and splits once into 16 + 3.
 | bulk copy, n in 2..32 | A[n] read; D[n] overwrite | `D[i] ← A[i]` with the pre-cycle snapshot (the behaviour of `memmove`) |
 
 Neither call has a circuit; [Bulk XOR and copy](#bulk-xor-and-copy) gives the zero test.
-n = 1 is excluded. A one-word call takes one trace row of 256 bits and 436 record bits; a
-one-word copy replaces two rows (load, store) and a one-word XOR replaces four (two loads,
-XOR, store). The copy loses and the XOR gains little. The profile of the signature guests
-did not count copies, and the length at which a copy call wins is not measured. The copy
-call is admitted for general `memcpy` and `memmove` of aligned words, not for those guests.
+n = 1 is excluded. At 124 bits per pointer, the excluded one-word call would cost 256 trace
+bits and 3 × 124 + 64 = 436 record bits (derived). A one-word copy replaces two rows (load,
+store) and a one-word XOR replaces four (two loads, XOR, store). The copy loses and the
+XOR gains little. The profile of the signature guests did not count copies, and the length
+at which a copy call wins is not measured. The copy call is admitted for general `memcpy`
+and `memmove` of aligned words, not for those guests.
 
 ##### Xclmul calls
 
@@ -605,9 +669,10 @@ every measured use reduces.
 Epoch 1 uses custom-0 (opcode 0x0b): `funct7` 0x60 is Xgf128, 0x61 is Xkeccak (four
 words, `funct3` 0 to 3) and 0x62–0x65 belongs to Xbigint (16 moduli with two operations,
 of which five moduli are assigned). These words keep their encodings. 0x66–0x6f stays
-unassigned and rejected, as today, and is left for Xbigint and Xgf128. The port fixture of
-`crates/binary-jolt-isa/src/port_fixture.rs::PortFixture` uses 0x70–0x7f on custom-0 and is
-left alone.
+unassigned and rejected, as today, and is left for Xbigint and Xgf128. On custom-0,
+`crates/binary-jolt-isa/src/port_fixture.rs::PortFixture::decode_instruction` intercepts
+`funct7` 0x70–0x7f, and only 0x70 with `funct3 = 0` can select the optional scalar
+fixture. This spec leaves that range alone.
 
 Every word that epoch 2 adds is on custom-1 (opcode 0x2b), which no Binary Jolt add-on
 uses today. The word is `(funct7 << 25) | (funct3 << 12) | 0x2b` with all register fields
@@ -635,6 +700,10 @@ A reverse lookup therefore first checks the full ADVICE value against the table.
 | 0x70–0x73 | Xmem (7) | `8·q + funct3 = n − 1` | bulk XOR, n in 2..32 | 1–31 |
 | 0x74–0x77 | Xmem (7) | `8·(q − 4) + funct3 = n − 1` | bulk copy, n in 2..32 | 33–63 |
 
+For both Xclmul shapes, an even `funct3` selects overwrite (mode 0) and an odd `funct3`
+selects XOR-write (mode 1). For example, at `funct7 = 0x02`, `funct3 = 2` overwrites D with
+a 128-bit result (ADVICE 18), and `funct3 = 3` XORs the same result into D (ADVICE 19).
+
 The AES index is `i = 2·(16·k + n − 1) + mode` for key index k (0, 1, 2 for AES-128,
 AES-192, AES-256), length n, and mode 0 for overwrite and 1 for XOR-write; i = 96, 97, 98
 are single-block decryption in key order. The new Keccak calls take block 2 indices 32–55
@@ -646,15 +715,20 @@ and 6, 7; the FAEST leaf products 384×128, 576×192 and 768×256 are `0x07` wit
 2, 3, then 4, 5, then 6, 7. `funct7` 0x09–0x0f is rejected, and its 54 codes (ADVICE
 74–127; 0x09 with `funct3` 0, 1 stays rejected) are reserved for the unreduced product.
 
-Rejected on custom-1: `funct7` 0x00 and 0x01; 0x27 with `funct3 = 0` (offset 0 is the
+Rejected on custom-1: `funct7` 0x00 and 0x01; 0x02 with `funct3` 0 or 1 (n = 1); 0x27
+with `funct3 = 0` (offset 0 is the
 existing `KeccakFXor` on custom-0); 0x46 with `funct3` 2–7; 0x50 with `funct3` 5–7 (5 is
 reserved for the BLAKE3 64-byte output); 0x6c with `funct3` 3–7; 0x70 and 0x74 with
 `funct3 = 0` (n = 1); every word in an unused `funct7` row; compressed forms; non-zero
-register fields; and the codes of a disabled add-on. An unknown word is a malformed image,
-and a valid word of a disabled add-on is an illegal instruction. An extension enables its
-own words only. Without Xclmul there are 247 active words and 247 distinct ADVICE values,
-777 rejected `(funct7, funct3)` pairs and 95 unused rows; with Xclmul the counts are 301,
-301, 723 and 88 (derived by enumeration). Admission in both directions uses the union. The
+register fields; and the codes of a disabled add-on. In the instruction decoder and the
+strict ELF path, an unknown word is a malformed image and a valid word of a disabled add-on
+is an illegal instruction. An extension enables its
+own words only. With every add-on enabled, 301 words decode to 301 distinct ADVICE values,
+723 `(funct7, funct3)` pairs are unassigned and 88 `funct7` rows have no assigned word
+(derived by enumeration). Disabling only Xclmul leaves 247 executable words and 95 rows
+without an executable word. Its 777 rejected pairs are the same 723 unassigned pairs and
+the 54 Xclmul words, which keep their assignment. Admission in both directions uses the
+union. The
 decoder tells the Xclmul port codes from the scalar codes of block 0 by the full ADVICE
 value.
 
@@ -700,8 +774,8 @@ GKR.
 
 The block hash reads its block through rule 6 and writes w lanes. The verifier tests only
 the written lanes against the destination. The two-partition parser, the flags and the
-split inventory in `crates/binary-jolt-verifier/src/stages/link/keccak.rs` (`SplitTargets`,
-`Routing`) are replaced.
+split inventory (`crates/binary-jolt-verifier/src/stages/link/keccak.rs::SplitTargets` and
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing`) are replaced.
 
 Error for one bad written tile of height h: at most `h/Q` that its discrepancy vanishes at
 the local point, `1/Q` for the batch of written lanes, and `(n − h)/Q` for the merges above
@@ -830,8 +904,38 @@ Single block: 2,096, 2,288 and 2,704 bits. AES-256 with 16 blocks: 30,075 bits (
 **Lanes.** Each rank tile has at least 32 ranks. The five low rank variables are the lane
 variables. The prover interpolates the four tables at the byte points emb(0) … emb(31) and
 sends the 63 coefficients of the lane polynomial P of degree at most 62. The verifier
-checks `Σ_i eq(τ[:5], i)·P(emb(i)) = 0`, then draws u uniformly in F. The ledger for one
-proof with gate-cube exponent n (derived):
+checks `Σ_i eq(τ[:5], i)·P(emb(i)) = 0`, then draws u uniformly in F.
+
+**Lane polynomial and reductions.** Write the residual point as `τ = (τ_low, r)`, with
+`τ_low = τ[:5]` on the lane variables and r on the `n − 5` high variables. Let `e_i` be the
+Lagrange basis on the 32 byte points `emb(0) … emb(31)`. For each table D in (U, V, W, Z)
+and each high index q, let `B_q(D, T) = Σ_i e_i(T)·D[32q + i]`. The prover sends the
+coefficients of
+
+`P(T) = Σ_q eq(r, q)·H(B_q(U, T), B_q(V, T), B_q(W, T), B_q(Z, T))`,
+
+constant term first. After the lane check the verifier sets `ν_i = e_i(u)` and starts the
+high rounds from the claim `P(u)`.
+
+- **High rounds.** Each of the `n − 5` rounds binds one high variable `j`. The round omits
+  the current equality factor: the prover sends the linear and quadratic coefficients of
+  the quadratic cofactor `φ_j`, and the verifier recovers its constant term from the
+  current claim v so that `v = (1 + r_j)·φ_j(0) + r_j·φ_j(1)` holds. The verifier then
+  draws a fresh challenge and continues with `φ_j` at that challenge. It never multiplies
+  the next claim by the dropped equality prefix.
+- **Terminal.** At the high point p the prover sends the four evaluations of `B_q(D, u)`,
+  extended in q to p, in the order U, V, W, Z. The verifier checks that H of these four
+  values equals the current claim and absorbs all four. It then draws four independent
+  coefficients β and continues with the dot product of β with the four values.
+- **Low rounds.** For lane i let `F_i = Σ_D β_D Σ_q eq(p, q)·D[32q + i]`. The five low
+  rounds are ordinary quadratic rounds on the product of the separate multilinear
+  extensions of ν and F. The prover sends the constant and quadratic coefficients of each
+  round polynomial, and the verifier recovers the linear one from the current claim. At
+  the low point l the verifier uses the extension of ν at l as the weight in the final
+  check `v = ν(l)·(constant + ram + cells)` (see the transcript order below) and
+  authenticates both source claims even when that weight is zero.
+
+The ledger for one proof with gate-cube exponent n (derived):
 
 | Phase | Loss numerator over Q = 2^128 | Grind bits |
 |---|---:|---:|
@@ -912,8 +1016,9 @@ or against another gate kind, the prover restores `U = u + ξ` and uses the full
 chain gates have the same form.
 
 **Transcript order.** The prover commits the bits before any native challenge. After the
-low rounds the verifier checks `v = ν(l)·(constant + ram + cells)` without division and
-absorbs both scalars. The native splits finish before `spartan.outer`, and every gather is
+low rounds the prover sends ram and cells in that order, even when either is zero, and the
+verifier checks `v = ν(l)·(constant + ram + cells)` without division and absorbs both
+scalars. The native splits finish before `spartan.outer`, and every gather is
 fixed before the `router.slots` rounds. `memory.read` verifies the pre-state reads, and
 `memory.value` includes Δ once in the write history, keeping the protected-address terms.
 All cells are authenticated through `reduce.cycles`, `open.columns` and the commitment
@@ -933,6 +1038,10 @@ first 64 powers of X. A nonzero residual passes with probability at most
 before the gather coefficients, and both are authenticated. On a dead rank Δ = 0. At A = D,
 XOR clears the words and copy preserves them; shifted overlaps use the snapshot. The
 protected-address check is kept for the XOR-write, which has no read of D.
+
+The draw of the rank and lane coordinates has loss numerator `m + ⌈log2 n⌉` per occupied
+code. The final grinding charges for these draws and for the independent gather mixes stay
+open until the phase grouping is fixed.
 
 ##### Xclmul
 
@@ -1015,8 +1124,10 @@ allocator (`crates/binary-jolt-arith/src/family/segments.rs::Site`). No family g
 commitment of its own; the auxiliary root holds the BitZ partial tables only. The table
 has 256 columns and `P_C·T` rows. Placement starts at `P_C = P_T` with the spare strips
 and padding gaps of the trace sheets, and doubles `P_C` when no free rectangle holds the
-next segment, up to `log2(P_C·T) ≤ 32` (`MAX_LOG_ROWS` in the same file). `open.columns`
-runs exactly when `P_C > P_T` (`crates/binary-jolt-verifier/src/statement.rs::Statement`).
+next segment, up to `log2(P_C·T) ≤ 32`
+(`crates/binary-jolt-arith/src/family/segments.rs::MAX_LOG_ROWS`). `open.columns` runs
+exactly when `P_C > P_T`
+(`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::grows`).
 No family has a preferred sheet: the joint planner decides from the actual T, layout,
 padded segments and capacities.
 
@@ -1033,7 +1144,16 @@ before other reservations, more than the AES record bits of FAEST-256s (3.7 G, d
 
 This section places each new check in the terms of the
 [stage-declarations spec](stage-declarations.md). No step consumes a claim before it is
-bound.
+bound. The proof runs the steps in this order:
+
+```text
+Bound statement, placement and bit table
+  → hash chains → AES → spartan.outer (includes Xclmul)
+  → straddle checks → bulk bindings → router.slots → router.cycles
+  → memory.read → applicable image, advice and continuation steps
+  → memory.value → memory.bytecode → reduce.cycles
+  → open.columns on growth → bit table and applicable auxiliary/advice openings
+```
 
 | Check | Kind | Position | Claims handed on |
 |---|---|---|---|
@@ -1101,7 +1221,7 @@ All of these change proof bytes or interfaces in epoch 2.
   four public codes in place of two flagged partitions, plus 24 Keccak block hash, 7 Keccak
   absorb with offset, 50 SHA-2, 5 BLAKE, 99 AES and 62 memory. With the 54 Xclmul codes it
   has 371. Both fields become 16 bits, with the transcript packing, indexing, admission and
-  continuation parsing.
+  continuation parsing. Capacities and live counts stay 32-bit.
 - **P2, record placement.** Pointers, increment lanes and advice are placed as separate
   rectangles of known width per segment and capacity span, as
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::PortGeometry`
@@ -1109,29 +1229,41 @@ All of these change proof bytes or interfaces in epoch 2.
   write addresses.
 - **P3, tracer buffers.** The native tracer's post buffer holds 25 words
   (`crates/binary-jolt-tracer/src/transpile/base_packets/execution/segment.rs::MAX_PORT_WORDS`
-  and `SegmentPort` in `access.h`), and the scout in
-  `crates/binary-jolt-tracer/src/source_trace/segment/scout.rs` budgets 25 post and 42
-  tape words. AES with 13 or more blocks and bulk calls with 26 or more words exceed them.
-  A 32-word bulk call needs 32 post words and 64 snapshot words, and the Keccak absorb
+  and `SegmentPort` in `crates/binary-jolt-tracer/src/transpile/generate/segment/access.h`),
+  and the scout budgets 25 post words
+  (`crates/binary-jolt-tracer/src/source_trace/segment/scout.rs::Scout::next_segment`) and
+  42 tape words
+  (`crates/binary-jolt-tracer/src/source_trace/segment/scout.rs::Scout::advance_with`).
+  AES with 13 or more blocks and bulk calls with 26 or more words exceed them. A 32-word
+  bulk call needs 32 post words and 64 snapshot words, and the Keccak absorb
   with offset needs 25 post words and 43 snapshot words. The sizes are derived from the
   catalogue. Both tracer paths assemble the 17 block words of the absorb with offset from
   18 reads; the aligned XOR loop is not reused with 18 words.
 - **P4, port roles and link.** The `XorWrite` access of rule 3 in `PortAccess`; one
   provider per occupied code (or selectors, applicability, word layout and link keyed by
-  class) in `stages/reduce/ports/family.rs`, `builder.rs`, `members.rs` (`PortMember`) and
-  `batch/links.rs` (`PortLink`) under `crates/binary-jolt-verifier/src/`; the new roles of
-  `PortLowering` (a routed old-word read with a stored increment and no routed output, and
-  a stored increment alone); a word-table weight variant next to
-  `OmegaTensor::word_window`; relation tags (`grinding/phase.rs::RelationSet`) and the
-  grinding certificate for every new phase.
+  class) in `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortMember` and
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::PortLink`; the new
+  roles of `PortLowering` (a routed old-word read with a stored increment and no routed
+  output, and a stored increment alone); a word-table weight variant next to
+  `OmegaTensor::word_window`; relation tags
+  (`crates/binary-jolt-verifier/src/grinding/phase.rs::RelationSet`) and the grinding
+  certificate for every new phase.
 - **P5, decoder and descriptors.** Exact dispatch of the new custom-1 words before the
   fallback in `decode_instruction`, with the compressed-form check on every arm and a
   malformed-image arm for unknown custom-1 words. The unassigned guard for custom-0
   0x62–0x6f stays, and the epoch 1 Keccak arm gains the compressed-form check that it lacks
-  today. The opcode test in
-  `crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` accepts custom-1;
-  `PortFixture::new` follows. `PortCall` and
-  `crates/binary-jolt-arith/src/bytecode/call.rs::MemoryCall` match the full key. Calls
+  today. `crates/binary-jolt-isa/src/ports.rs::PortCall::from_key` and
+  `crates/binary-jolt-arith/src/bytecode/call.rs::MemoryCall::from_key` extend to the
+  assigned custom-1 keys and match the full key.
+  `crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` dispatches memory
+  calls first and then rejects the remaining custom-1 keys, as it rejects unknown custom-0
+  keys today. `crates/binary-jolt-isa/src/port_fixture.rs::PortFixture::new` enables each
+  port family. For custom-1, the instruction decoder and the strict ELF path report an
+  unknown word as a malformed image and a valid word of a disabled add-on as an illegal
+  instruction. Under `crates/binary-jolt-isa/src/elf.rs::DecodeMode::DataHoles`, rejected
+  slots produce no instruction and their bytes remain in memory. Calls
   that use A and D only enumerate two consecutive active ports with bases `x10` and `x12`
   (the enumeration in `PortCall::ports` stops at a hole), with D on the pre-state
   destination role. SHA-2 and BLAKE2 updates use A and B at `x10` and `x11` and write A,
@@ -1152,16 +1284,22 @@ All of these change proof bytes or interfaces in epoch 2.
   ports use the widest lane count and mask short lanes. The 64-term budget
   (`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::term_charge`) is checked
   before merging. The Rust and C tracer layouts change together, including the size
-  assertion in `access.h`, the call counters in `transpile/generate.rs`, the fast dispatch
-  or a checked fallback, and the access fingerprints in `segment_cache.rs` and
-  `release.rs`, with a segment replay test. Inline eligibility (`Profile::supports_source`),
-  the configuration masks
-  (`crates/binary-jolt-arith/src/configuration.rs::Configuration`), source-profile
-  conversion and `port_calls` of `crates/binary-jolt-arith/src/configuration/port.rs::PortFixture`
-  are extended. Enabled calls are registered at aligned PCs
-  (`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceTracerBackend::for_bytecode`).
-  Malformed, disabled, compressed and misaligned inputs are tested through ELF and direct
-  descriptors.
+  assertion in `access.h`, the call counters that
+  `crates/binary-jolt-tracer/src/transpile/generate.rs::write_functions` emits, the fast
+  dispatch or a checked fallback, and the access fingerprints
+  (`crates/binary-jolt-tracer/src/transpile/base_packets/segment_cache.rs::GENERATOR_FINGERPRINT`
+  and
+  `crates/binary-jolt-tracer/src/transpile/base_packets/release.rs::BaseKey::plan_hash_with_workers`),
+  with a segment replay test. Inline eligibility (`Profile::supports_source`), the
+  configuration masks (`crates/binary-jolt-arith/src/configuration.rs::Configuration`),
+  source-profile conversion and
+  `crates/binary-jolt-arith/src/configuration/port.rs::Configuration::port_calls` are
+  extended.
+  `crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceTracerBackend::for_bytecode`
+  registers the enabled ADVICE rows, and
+  `crates/binary-jolt-tracer/src/source_trace/memory_call.rs::port_plan` checks that their
+  PCs are aligned and distinct and agree with the decoded calls. Malformed, disabled,
+  compressed and misaligned inputs are tested through ELF and direct descriptors.
 
 #### Open points
 
@@ -1169,12 +1307,16 @@ All of these change proof bytes or interfaces in epoch 2.
   and `Configuration::ALL` lists the 32 configurations admitted to proving. Which
   configurations with the five new add-ons are admitted, and how the certified continuation
   profiles of `grinding_policy --continuation-write` cover them, is open.
-- **Member limits.** Admission bounds hosted members by `MAX_FRONTEND_MEMBERS = 144`
-  (`crates/binary-jolt-verifier/src/admission/bounds.rs`). One Xclmul member per occupied
-  code and the new port links and checks count against it. How many codes a program may
-  occupy under that bound is open.
+- **Member limits.**
+  `crates/binary-jolt-verifier/src/proof/resources.rs::frontend_wire_bound` caps the
+  combined count of native and hosted members across batches at 144
+  (`crates/binary-jolt-verifier/src/admission/bounds.rs::MAX_FRONTEND_MEMBERS`). The
+  proposed Xclmul members, port links and port checks count toward that total. How many
+  codes a program may occupy under that bound is open.
 - **Soundness of the hash circuits.** The error and grinding charge of the SHA-2 and BLAKE
   phases follow from the generated netlists and are not stated here.
+- **Bulk grinding.** The final grinding charges of the bulk draws and of their gather
+  mixes wait until the phase grouping is fixed ([Bulk XOR and copy](#bulk-xor-and-copy)).
 - **Zero knowledge.** The proposed zero-knowledge specs cover the epoch 1 families. How the
   new families behave in zero-knowledge mode is open.
 - **CUDA.** Whether the CUDA kernels for bit layers and the quadratic zero test land with
@@ -1199,7 +1341,7 @@ All of these change proof bytes or interfaces in epoch 2.
 | Output width of 20 bytes that keeps the rest of the third word | The Keccak output is bound as one field element per 64-bit lane. The proof would need 32 more advice bits per call if all three increment words are kept as stored, or a masked logical increment that reuses the 32 high positions, or 32-bit lanes. An aligned 4-byte store restores the overwritten bytes in one row, which leaves a gain of one row per lean chain step | |
 | Two-pointer Merkle hash, unaligned copy, auto-padded short Keccak | No rows saved in the four signature guests, or specific to one scheme | An untweaked Keccak-256 tree workload |
 | Rate-168 Keccak block hash | No measured guest hashes one SHAKE128 block per call. A rate-168 absorb, a different call, would save about 56 thousand rows on FAEST-128s (2.5%, derived) and none on 192s and 256s | |
-| Bulk calls with n = 1 | A one-word copy replaces two rows and a one-word XOR four, against 436 record bits | |
+| Bulk calls with n = 1 | At 124 bits per pointer, the excluded one-word call would cost 256 trace bits and 3 × 124 + 64 = 436 record bits (derived); a one-word copy replaces two rows and a one-word XOR four | |
 | SHA-2 depth-5 layout | 5,632 bits and 24,440 slots for SHA-256; the four-bit segments save 1,600 bits for 64 products and five layers, 0.145 ns per bit at 0.34 ns per product and 42 ns per layer, which leaves about 1.37 μs per compression for extra linear work at 1 ns per bit (derived) | It is the fallback if the M2b scan benchmark fails |
 | Eight-bit carry segments for BLAKE | 640 fewer bits for BLAKE2s and four more layers | M2b times both |
 | Dropping the low `ctz(j)` counter bits of AES block j | At most 11 bits at b = 16 | |
@@ -1214,15 +1356,17 @@ chosen design), and a hybrid (4 layers, about 7 KiB, two kernels). All three are
 
 The chosen design commits 1,152 data bits per AES-128 block and 320 key-schedule bits per
 call. The one-checkpoint variant removes 1,024 of the data bits and 192 key bits and adds
-about 320 byte products per block and 14 or 15 layers. With optimistic kernel prices the
-AES part (advice plus circuit) of FAEST-128s takes 0.42 s against 0.56 s at 1.00 ns per
-committed bit, and 0.44 s against 0.70 s at 1.35 ns. With conservative kernel prices the
+about 320 byte products per block and 14 or 15 layers. Derived estimates under assumed
+prices follow. With optimistic kernel prices the AES part (advice plus circuit) of
+FAEST-128s takes 0.42 s against 0.56 s at 1.00 ns per committed bit, and 0.44 s against
+0.70 s at 1.35 ns. With conservative kernel prices the
 two are equal at about 1.18 ns per bit for a single block. None of these prices is
 measured, and the gain on a whole FAEST guest is smaller than on the AES part. The cost is
 certain: a second layer kernel in the prover, the verifier, the recursion guest and the
 CUDA backend, and the repairs to both blockers.
 
-Reopening rule, with the margin the project owner's call: with the flat kernel at 32 lanes
+Reopening rule, a proposed decision threshold whose margin is the project owner's call:
+with the flat kernel at 32 lanes
 and a byte-wire prototype that includes the counter check and the endpoint
 authentication, both measured on the same host, and with the price of a committed bit
 measured, the byte-wire variant lowers the prove time of a whole FAEST verification guest
@@ -1233,10 +1377,10 @@ on proof bytes and recursion cost.
 custom-1 was rejected: custom-0 0x60–0x6f would be full, the SHA-2 updates and the BLAKE
 calls would share one `funct7`, and the Keccak calls would sit in three places. With every
 new word on custom-1 the decoder for epoch 2 is one arm on one opcode, and custom-0
-0x66–0x6f stays in reserve for Xbigint and Xgf128. Numbering
-the custom-1 groups 0 to 4 in order of appearance is also collision-free and leaves
-0x50–0x7f free in one piece; this map instead sets the group equal to the ADVICE block, so
-that the code follows from the word without a block table or an offset for Keccak. The
+0x66–0x6f stays in reserve for Xbigint and Xgf128. Before Xclmul was added, assigning the
+five groups consecutively from 0 to 4 also avoided collisions and left 0x50–0x7f free.
+This map instead sets the group equal to the ADVICE block, so that the code follows from
+the word without a block table or an offset for Keccak. The
 cost is that the free rows are split. The choice is one of convenience and does not affect
 the proof. Moving the four epoch 1 Keccak words to custom-1 would force a rebuild of the
 guests that use them and save no proof work.
@@ -1280,15 +1424,18 @@ Two tracks:
    tests against the standards' vectors, and the measurements M1, M2 and M3. None of these
    touches the stage engine.
 2. **The proof side.** P2, P4 and each family's check start after the stage-declarations
-   slices that touch `stages/reduce/ports` and `stages/hosted.rs` have merged: slice 6
-   (`memory.bytecode`, which moves `stages/reduce/ports/batch/carrier.rs` and deletes
-   `stages/reduce/ports/check.rs::PortCheck`) and slice 7 (`reduce.cycles` and the rest of
-   the old engine in `stages/hosted.rs`). The new port links also use the `router.cycles`
-   shape of slice 4, and the new gathers the `router.slots` prefix mode of slice 5.
+   slices that touch `crates/binary-jolt-verifier/src/stages/reduce/ports/` and
+   `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` have merged: slice 6
+   (`memory.bytecode`, which moves
+   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyCheck` and
+   deletes `crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs::PortCheck`) and
+   slice 7 (`reduce.cycles` and the rest of the old engine around `HostedMember`). The new
+   port links also use the `router.cycles` shape of slice 4, and the new gathers the
+   `router.slots` prefix mode of slice 5.
 
 The epoch changes once, when every family of this spec and the M-extension change are
-ready, and the proof fixtures are regenerated in that change. How the families land before
-then is open (see [Open points](#open-points)).
+ready, and the proof and program-key fixtures are regenerated in that change. How the
+families land before then is open (see [Open points](#open-points)).
 
 Not frozen by this spec: the AES lane count (M2a), the SHA-2 and BLAKE segment length and
 the SHA-2 fallback (M2b). Xclmul lands only after its cost measurement and the tests of
