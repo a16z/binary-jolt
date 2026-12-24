@@ -139,7 +139,7 @@ theorem fullSpanPathErrorLe_of_segments {w : ∀ s, SpanMap (P.wire s)}
     (ledger_eq : ∀ s, SupportedShape support s → (P.ledger s).schedule =
       (Stage.body.flatMap (segs s)).flatMap Prod.fst ++ tail s) :
     P.FullSpanPathErrorLe mirrors support w := by
-  rintro s supported _ ⟨⟨⟩, path⟩
+  rintro s supported _ _ ⟨⟨⟩, path⟩
   rw [spanNodeError, sum_withMessageError]
   exact sum_spanLedgerError_le (fullWire_spanPricedBy_of_eq _ s _ _ (segs s) (wire s supported)
     (exact s supported) (tail s) (tailSpan s) (close s supported) (span_eq s supported)

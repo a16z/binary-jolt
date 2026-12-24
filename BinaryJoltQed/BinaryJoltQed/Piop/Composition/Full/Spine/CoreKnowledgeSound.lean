@@ -96,7 +96,7 @@ theorem fullRbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
           ∃ e ∈ l.map (·.slots), e.semantics.addon = a))
     (coreAddons : ∀ s, SupportedShape support s →
       ∀ a ∈ [Addon.m, .zicclsm], CoreChecksAddon (H).toHostObjects a s) :
-    FullRbrKnowledgeSound P mirrors support := fun s hs admitted =>
+    FullRbrKnowledgeSound P mirrors support := fun s hs admitted _ =>
   let ⟨base, l, hbase, core, follow, covers⟩ := blocks s hs admitted
   fullHost_rbrKnowledgeSound_of_coreBlocks P Q slotEvents slotEvents_infix decode
     expose batches_routeFree extensions_routeFree bound hs base hbase core l follow covers

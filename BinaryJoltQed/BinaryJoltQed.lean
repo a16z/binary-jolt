@@ -650,6 +650,7 @@ import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Geometry
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.IntegerCandidate
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Law
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Layouts
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Order
@@ -689,6 +690,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.CompleteUpTo
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Header
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Projected
+import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Release
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BridgeMember

@@ -22,9 +22,9 @@ shape's capacity profile read along the statement map.
 * `policyInput_of_honestRun`: the full honest input gives the epoch-1 input at the shape's
   capacity profile, with today's honest sheets.
 * `ShapeProjects.policyInput`: the same at every projecting shape, at the projection map.
-* `projectedPartsCompleteUpTo`: the selection law and the size law give
-  `ProjectedPartsCompleteUpTo` at every error at least the sampler's abort error.
-* `placementMirrors_completeUpTo`: the same at the concrete placement mirror.
+* `projectedPartsCompleteUpTo`: the selection law gives `ProjectedPartsCompleteUpTo` at every
+  error at least the sampler's abort error.
+* `placementMirrors_completeUpTo`: the same at the concrete placement mirror, with no premise.
 -/
 
 noncomputable section
@@ -33,8 +33,8 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open scoped ENNReal
 open Interactive Interaction
-open Spec.Full.Epoch1 (Shape shapeOf TodaySelectionLaw RetainedSelection OutsidePlacement
-  TabledParts placementMirrors)
+open Spec.Full.Epoch1 (Shape shapeOf TodaySelectionLaw OutsidePlacement TabledParts
+  placementMirrors)
 
 /-- **Completeness of today's protocol at the projected statement, up to the epoch-1 error.**
 The plain parts at the projection satisfy `FullCompleteUpTo` at `SupportFlags.plain`,
@@ -42,9 +42,8 @@ with the error `abort s.core cursor` at every lane cursor `cursor` of the prime 
 honest full input `HonestRun` of every shape that the headline reads, the honest prover convinces
 the verifier except with probability at most the epoch-1 error of the projected shape.
 
-`projectedPartsCompleteUpTo` proves it from the selection law and the size law of the release
-rows, when `abort` is at least the sampler's abort error: the epoch-1 reduction at `cursor` is
-complete with error `Epoch1.binaryJoltAbortError s.core cursor` at every capacity policy
+`projectedPartsCompleteUpTo` proves it from the selection law, when `abort` is at least the
+sampler's abort error: the epoch-1 reduction at `cursor` is complete with error `Epoch1.binaryJoltAbortError s.core cursor` at every capacity policy
 (`Epoch1.Completeness.policyComplete`), the plain parts are complete at the same error
 (`plainParts_complete`), and the full honest input is an epoch-1 input at the shape's capacity
 profile (`ShapeProjects.policyInput`).
@@ -114,11 +113,11 @@ theorem ShapeProjects.policyInput_sheets {s : Shape} (h : ShapeProjects s)
 
 /-- **Completeness of today's protocol at the projected statement.** Take an error for each
 epoch-1 shape and lane cursor that is at least the sampler's abort error
-`Epoch1.binaryJoltAbortError` (`dominates`). Under the selection law and the size law of the
-release rows, the plain parts at the projection satisfy `ProjectedPartsCompleteUpTo` at that
-error.
+`Epoch1.binaryJoltAbortError` (`dominates`). Under the selection law, the plain parts at the
+projection satisfy `ProjectedPartsCompleteUpTo` at that error.
 
-At every shape that the headline reads the map is the projection
+At every shape that the headline reads, release admission gives the size law of the release rows
+(`releaseSizes_of_releaseAdmitted`), so the map is the projection
 (`ShapeProjects.of_planLayoutAdmitted`). At the lane cursor `cursor` the epoch-1 reduction is
 complete with error `Epoch1.binaryJoltAbortError s.core cursor` on the inputs of every capacity
 policy under its uniform draws (`Epoch1.Completeness.policyComplete`), so with error
@@ -130,12 +129,11 @@ theorem projectedPartsCompleteUpTo
     {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞}
     (dominates : ∀ core cursor, Epoch1.binaryJoltAbortError core cursor ≤ abort core cursor)
-    (selection : TodaySelectionLaw mirrors) (release : PlainReleaseSizes mirrors) :
-    ProjectedPartsCompleteUpTo mirrors abort := by
-  intro s supported checked cursor uniform
+    (selection : TodaySelectionLaw mirrors) : ProjectedPartsCompleteUpTo mirrors abort := by
+  intro s supported checked released cursor uniform
   beta_reduce
   have h := ShapeProjects.of_planLayoutAdmitted selection supported checked
-    (release s supported checked)
+    (Spec.Full.Epoch1.releaseSizes_of_releaseAdmitted released.release)
   exact oracleCompleteness_of_subset
     (plainParts_complete _ cursor projectedMap h.plain (projectedMap_eq h)
       (Epoch1.Policy.Input (.profile s.core.records.capacityOf))
@@ -144,18 +142,18 @@ theorem projectedPartsCompleteUpTo
     fun input honest => h.policyInput_sheets cursor input.1.1 input.1.2 input.2 honest
 
 /-- **Completeness of today's protocol at the placement mirror, up to the epoch-1 error.** At the
-concrete mirror `placementMirrors outside parts`, at an error at least the sampler's abort error
-(`dominates`), under the size law of the release rows (`PlainReleaseSizes`) and the retained
-agreement (`RetainedSelection`, which gives the selection law by
-`todaySelectionLaw_placementMirrors`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+concrete mirror `placementMirrors outside parts`, for every `outside` and `parts`, at every
+error at least the sampler's abort error (`dominates`), with no other premise. The mirror selects
+today's placement (`selectionLaw_placementMirrors`, from the retained agreement
+`retainedSelection_placementMirrors`), and release admission gives the size law of the release
+rows (`releaseSizes_of_releaseAdmitted`).
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
+(`Certificate::covers`) -/
 theorem placementMirrors_completeUpTo (outside : OutsidePlacement) (parts : TabledParts)
     {abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞}
-    (dominates : ∀ core cursor, Epoch1.binaryJoltAbortError core cursor ≤ abort core cursor)
-    (release : PlainReleaseSizes (placementMirrors outside parts))
-    (retained : RetainedSelection (placementMirrors outside parts)) :
+    (dominates : ∀ core cursor, Epoch1.binaryJoltAbortError core cursor ≤ abort core cursor) :
     ProjectedPartsCompleteUpTo (placementMirrors outside parts) abort :=
-  projectedPartsCompleteUpTo dominates
-    (Spec.Full.Epoch1.todaySelectionLaw_placementMirrors retained) release
+  projectedPartsCompleteUpTo dominates Spec.Full.Epoch1.selectionLaw_placementMirrors
 
 end BinaryJoltQed.Piop.Composition.Full

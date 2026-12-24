@@ -164,7 +164,7 @@ theorem fullRbrKnowledgeSound_of_certificates {support : SupportFlags}
             batches_routeFree extensions_routeFree).error s) Ids ∧
         ∀ i d, Ids i d →
           FullRelation fullTyping s (i, d.1) (extractWith (Q.steps s) (i, d.1) d.2)) :
-    FullRbrKnowledgeSound P mirrors support := fun s hs admitted =>
+    FullRbrKnowledgeSound P mirrors support := fun s hs admitted _ =>
   let ⟨_, cert, holds⟩ := certified s hs admitted
   fullHost_rbrKnowledgeSound P Q slotEvents slotEvents_infix decode expose
     batches_routeFree extensions_routeFree s cert holds

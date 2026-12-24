@@ -173,6 +173,11 @@ the base layout when it has more than one sheet, and otherwise builds its layout
 `with_read_address_counts` from a pair of `chunk_count_candidates`; the padded replacement
 keeps that layout. The M placement calls it from `with_integer_capacities`, and the Xbigint
 placement from `place_classes`, which keeps the base layout without M.
+
+The RAM exponent is a byte: header admission passes the header's byte (`logKRam.toNat`), and a
+mirror may read the exponent through it, as the placement mirror does, so at 256 or more the fact
+need not hold. At the placement mirror it holds on today's configurations, and outside them it is
+the premise `OutsideLayoutCandidate` (`placementMirrors_integerLayoutCandidate`).
 `crates/binary-jolt-arith/src/integer/placement.rs:138` (no advice: `base.clone()`),
 `crates/binary-jolt-arith/src/integer/placement.rs:181` (`selected.layout`),
 `crates/binary-jolt-arith/src/family/unified_layout.rs:682` (`UnifiedPlan::select_with`),
@@ -182,7 +187,7 @@ incremental search), `crates/binary-jolt-verifier/src/statement/integer.rs:65`
 (`FamilyDescriptor::with_integer_capacities`),
 `crates/binary-jolt-verifier/src/statement/bigint.rs:444` (`FamilyDescriptor::place_classes`) -/
 def Mirrors.IntegerLayoutCandidate (mirrors : Mirrors) : Prop :=
-  ∀ cfg logT logKRam logKBytecode entries (base placement : Placement),
+  ∀ cfg logT logKRam logKBytecode entries (base placement : Placement), logKRam < 2 ^ 8 →
     mirrors.placeIntegers cfg logT logKRam logKBytecode entries base = some placement →
       placement.native = base.native ∨ ∃ key,
         (key, placement.native.bytecodeChunks, placement.native.ramChunks) ∈
@@ -217,12 +222,12 @@ theorem Mirrors.placeRetained_admissible {mirrors : Mirrors} {cfg : Configuratio
   · exact NativeLayout.admissible_of_default (Mirrors.placeEmpty_native chosen)
 
 /-- **The selected placement occupies one sheet**, when the M and Xbigint placement keeps its
-base layout or takes a chunk-count candidate.
+base layout or takes a chunk-count candidate, at a RAM exponent below 256.
 `crates/binary-jolt-verifier/src/statement/integer.rs:65`
 (`FamilyDescriptor::with_integer_capacities`) -/
 theorem Mirrors.choosePlacement_admissible {mirrors : Mirrors}
     (integers : mirrors.IntegerLayoutCandidate) {cfg : Configuration} {logT a b : ℕ}
-    {entries : RecordEntries} {placement : Placement}
+    (byte : a < 2 ^ 8) {entries : RecordEntries} {placement : Placement}
     (chosen : mirrors.choosePlacement cfg logT a b entries = some placement) :
     Protocol.Layout.Admissible (placement.native.widths b a) := by
   unfold Mirrors.choosePlacement at chosen
@@ -230,7 +235,7 @@ theorem Mirrors.choosePlacement_admissible {mirrors : Mirrors}
   obtain ⟨_, _, base, retained, placed⟩ := chosen
   have one := Mirrors.placeRetained_admissible retained
   split at placed
-  · rcases integers _ _ _ _ _ _ _ placed with kept | ⟨_, mem⟩
+  · rcases integers _ _ _ _ _ _ _ byte placed with kept | ⟨_, mem⟩
     · rw [kept]
       exact one
     · exact admissible_of_candidate mem
@@ -274,7 +279,7 @@ theorem Shape.HeaderAdmitted.placementLayoutFacts
     PlacementLayoutFacts s :=
   _root_.BinaryJoltQed.Full.NativeLayout.layoutFacts admitted.placementValid.nativeCounts
     (_root_.BinaryJoltQed.Full.Epoch1.Mirrors.choosePlacement_admissible integers
-      admitted.placementChosen)
+      (UInt8.toNat_lt _) admitted.placementChosen)
 
 /-- **The placement of an admitted header without M and Xbigint passes the layout facts**, with
 no premise on the mirrors: the default layout and the retained search select one sheet by

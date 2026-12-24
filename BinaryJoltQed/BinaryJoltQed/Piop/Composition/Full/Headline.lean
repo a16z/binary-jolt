@@ -8,6 +8,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
+import BinaryJoltQed.Spec.Full.Epoch1.Release
 import BinaryJoltQed.Spec.Full.Epoch1.SlotSpans
 
 /-!
@@ -35,9 +36,10 @@ protocol is the witness message, then the scheduled verifier `Schedule.fullRemai
   Rust draws as several consecutive ledger rows takes the sum of their errors (`wireSpan`).
 * A proof covers the shapes that `SupportedShape support` allows. The final theorem takes
   `SupportFlags.all`, which allows every shape.
-* Each statement covers only shapes on which Rust runs the verifier: header admission at the
-  mirrors, and the plan checks of `PinnedArithmetic::from_layout`
-  (`Shape.PlanLayoutAdmitted mirrors slotSpanLogBits`).
+* Each statement covers only shapes on which Rust's production verifier runs: header admission
+  at the mirrors, the plan checks of `PinnedArithmetic::from_layout`
+  (`Shape.PlanLayoutAdmitted mirrors slotSpanLogBits`), and release admission of the
+  registration (`Shape.ReleaseAdmitted mirrors`): the soundness certificate covers the row.
 
 ## What the statements take as parameters
 
@@ -219,7 +221,8 @@ end FullProtocolParts
 the honest prover succeeds with probability one on every honest input.
 
 Read the statement as ArkLib completeness with error zero for every stateful challenge oracle.
-The shape must pass `Shape.PlanLayoutAdmitted mirrors slotSpanLogBits`. An input is the
+The shape must pass `Shape.PlanLayoutAdmitted mirrors slotSpanLogBits` and
+`Shape.ReleaseAdmitted mirrors`. An input is the
 statement, the input oracle data and the witness. It is honest when `HonestRun` holds at the
 semantic instance of the statement and the data. For a public program, that is a halting run of
 the program. For a committed table, it names a program that the table encodes and its halting
@@ -241,24 +244,39 @@ checks Rust returns `ProofShape` and never runs the verifier. The statement is f
 verification. Replay-bound preprocessing also checks the replayed counts and trace mask
 (`Shape.ReplayBoundAdmitted`), which this statement does not.
 
+Why also `ReleaseAdmitted`: Rust admits a registration row under its production policy
+(`DescriptorPolicy::release`, which requires coverage) only when the soundness certificate covers
+it: the WHIR backend, the registered parameter set, today's placement rule version, and a
+certified domain of the configuration, hash suite, program mode and route that contains the
+row's trace and RAM exponent masks. Header admission checks only that the registration is valid,
+whose mask bounds are the implementation ranges, so a plan-admitted shape can carry a row that
+Rust never admits, such as traces up to 2^29 (`exists_planLayoutAdmitted_not_releaseSizes`). Release
+admission does not contain the plan checks, and the plan checks do not contain release
+admission, so the statement takes both.
+
 Not yet true as stated: where the Xbigint front samples its prime with the verifier's sampler,
 the honest run aborts with probability `Integer.primeAbortProbability` of that source
 (`planFront_complete_of_traced`), and error zero can fail. The joint plan does not yet carry
 the sampler's work reservation, so that error cannot be computed from the shape.
 `crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
+(`DescriptorPolicy::admit`),
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
+(`Certificate::covers`),
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`),
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:376` (`checked_levels`) -/
 def FullComplete (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (support : SupportFlags) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+    s.ReleaseAdmitted mirrors →
     ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
       (P.reduction s).completeness oracle
         {input | HonestRun (Program.committedSupplement fullTyping)
           (semanticInstance input.1.1 input.1.2) input.2} Set.univ 0
 
 /-- **Round-by-round knowledge soundness of the full protocol.** For every supported shape that
-passes header admission and the plan checks, the extractor recovers a witness of
+passes header admission, the plan checks and release admission, the extractor recovers a witness of
 `FullRelation`: a step count and the advice bytes. They form a halting run of the program that
 the statement and the input oracle give.
 
@@ -268,18 +286,22 @@ relation accepts every output. For a committed table the relation is conditional
 encodes no program, every witness satisfies it. The theorem that proves this statement will
 assume `Integer.PublishedPrimeCountBound`, as the epoch-1 theorem does.
 
-Why `PlanLayoutAdmitted`: as for `FullComplete`, Rust runs the verifier only on such shapes.
+Why `PlanLayoutAdmitted` and `ReleaseAdmitted`: as for `FullComplete`, Rust's production
+verifier runs only on such shapes.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
+(`DescriptorPolicy::admit`),
 `crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
 def FullRbrKnowledgeSound (P : FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+    s.ReleaseAdmitted mirrors →
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
 
 /-- **The path bound of the full protocol at span maps of the wire.** For every supported shape
-that passes header admission and the plan checks, on every path through the protocol, the
-challenge errors `P.spanNodeError s (w s)` sum to at most the ledger total.
+that passes header admission, the plan checks and release admission, on every path through the
+protocol, the challenge errors `P.spanNodeError s (w s)` sum to at most the ledger total.
 
 Read `path` as one path through the protocol tree, with every prover message chosen
 adaptively. The sum runs over the challenge nodes on that path. The admission premise is that of
@@ -289,14 +311,15 @@ def FullProtocolParts.FullSpanPathErrorLe (P : FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
     (w : ∀ s, SpanMap (P.wire s)) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+    s.ReleaseAdmitted mirrors →
     ∀ path : Path (P.spec s),
       ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.spanNodeError s (w s) node ≤
         P.total s
 
 /-- **The path bound of the full protocol.** For every supported shape that passes header
-admission and the plan checks, on every path through the protocol, the challenge errors
-`P.nodeError s` sum to at most the ledger total. It is `FullSpanPathErrorLe` at the parts' span
-map `P.wireSpan`, so a joint draw counts the errors of all its rows once.
+admission, the plan checks and release admission, on every path through the protocol, the
+challenge errors `P.nodeError s` sum to at most the ledger total. It is `FullSpanPathErrorLe` at
+the parts' span map `P.wireSpan`, so a joint draw counts the errors of all its rows once.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 def FullPathErrorLe (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (support : SupportFlags) : Prop :=

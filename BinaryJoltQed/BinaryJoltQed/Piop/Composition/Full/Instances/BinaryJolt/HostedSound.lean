@@ -296,7 +296,7 @@ of primes in each sampling interval.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem hostedSound_of_facts (primeCount : PublishedPrimeCountBound) (laws : inp.HostLaws)
     (addons : inp.AddonFacts laws) (core : inp.CoreFacts laws) : inp.HostedSound :=
-  fun s admitted plain =>
+  fun s admitted _ plain =>
     Spine.fullHost_rbrKnowledgeSound_of_coreBlocks inp.hostedParts inp.hosted.host inp.addonRows
       laws.rows_infix inp.hosted.decode inp.hosted.expose laws.batches_routeFree
       (addonStages_routeFree laws.imageAdvice_routeFree) primeCount (supportedShape_all s)

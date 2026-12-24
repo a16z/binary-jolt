@@ -26,14 +26,15 @@ Each premise below is one of: (a) a modelling premise that stays, (b) proved els
 needs wiring, (c) unproved. The hosted half's premises are stated at its host
 `BinaryJoltInputs.fullHost` (`Instances/BinaryJolt/HostedSound.lean`).
 
+The plain half takes no premise beyond `primeCount`. Release admission, which the top
+statements quantify over, gives the size law of the release rows
+(`releaseSizes_of_releaseAdmitted`); over plan admission alone the size law fails
+(`exists_planLayoutAdmitted_not_releaseSizes`). The placement mirror selects today's placement
+(`selectionLaw_placementMirrors`, from `retainedSelection_placementMirrors`).
+
 Knowledge soundness, `binaryJoltFullParts_fullRbrKnowledgeSound`:
 * `primeCount` (`Integer.PublishedPrimeCountBound`, `Piop/Integer/Defs/PrimePlan.lean:152`):
   each published prime count floor is at most the number of primes in its interval. (a)
-* `release` (`PlainReleaseSizes`, `Full/Instances/Plain/Projected.lean:173`): every registration
-  that the plain headline reads has trace exponents 1 to 28 and RAM exponents at most 31, as
-  Rust's descriptor rows have. (c)
-* `retained` (`RetainedSelection`, `Full/Embedding/Mirror/Law.lean:38`): without M, the mirror's
-  retained placement projects to today's selected placement. (c)
 * `laws` (`BinaryJoltInputs.HostLaws`): the add-ons' ledger rows sit inside the ledger, and the
   host batches and the image and advice stages ignore the route. (c) The host stages' scripts
   and those stages are inputs; a concrete value of each, as Rust's stage functions, would prove
@@ -69,9 +70,9 @@ The path bound, `binaryJoltFullParts_fullPathErrorLe`:
   definition.
 
 Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
-* `release`, `retained`: as for knowledge soundness. At a plain shape nothing else is assumed:
-  the error is the sampler's abort error `Epoch1.binaryJoltAbortError` of the projected shape at
-  the cursor (`placementMirrors_completeUpTo`).
+* At a plain shape nothing is assumed: the error is the sampler's abort error
+  `Epoch1.binaryJoltAbortError` of the projected shape at the cursor
+  (`placementMirrors_completeUpTo`).
 * `BinaryJoltInputs.HostedCompleteUpTo`: the hosted half is complete up to `fullAbortError` at
   every admitted shape that is not plain. (c) It is the restriction of
   `FullCompleteAtFrontSource` (`Full/CompleteWithAbort.lean`) to those shapes
@@ -101,8 +102,7 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open scoped ENNReal
 open Interactive Interaction PFunctor
-open Spec.Full.Epoch1 (Shape slotSpanLogBits RetainedSelection OutsidePlacement TabledParts
-  placementMirrors)
+open Spec.Full.Epoch1 (Shape slotSpanLogBits OutsidePlacement TabledParts placementMirrors)
 open Schedule (PlainShape Stage HostBatches Extensions SlotAccess Step guardedStep fullWire)
 open Reduce.Cycles (reduceCyclesProtocolSpec)
 open Integer (PublishedPrimeCountBound LaneCursor)
@@ -156,25 +156,25 @@ end Value
 variable (inp : BinaryJoltInputs)
 
 /-- **Knowledge soundness of the full protocol at every shape.** At every lane cursor the value is
-round-by-round knowledge sound for `FullRelation` at every shape that passes header admission
-and the plan checks at the inputs' mirror. At a plain shape this is
+round-by-round knowledge sound for `FullRelation` at every shape that passes header admission,
+the plan checks and release admission at the inputs' mirror. At a plain shape this is
 `placementMirrors_fullRbrKnowledgeSound`; elsewhere it is `hostedSound_of_facts`, from the host
 laws, the add-ons' proof hypotheses and the core's certificate.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem binaryJoltFullParts_fullRbrKnowledgeSound (primeCount : PublishedPrimeCountBound)
-    (release : PlainReleaseSizes inp.mirrors) (retained : RetainedSelection inp.mirrors)
     (laws : inp.HostLaws) (addons : inp.AddonFacts laws) (core : inp.CoreFacts laws)
     (cursor : LaneCursor) :
     FullRbrKnowledgeSound (binaryJoltFullParts inp cursor) inp.mirrors SupportFlags.all := by
-  intro s _ checked
+  intro s _ checked released
   refine (FullProtocolParts.byShape_rbrKnowledgeSoundAt_iff
     (binaryJoltShapeParts inp cursor) s).2 ?_
   by_cases plain : PlainShape s
   · rw [binaryJoltShapeParts_of_plain plain]
-    exact placementMirrors_fullRbrKnowledgeSound inp.outside inp.tabled primeCount release
-      retained cursor s (supportedShape_plain_of_plainShape plain) checked
+    exact placementMirrors_fullRbrKnowledgeSound inp.outside inp.tabled primeCount cursor s
+      (supportedShape_plain_of_plainShape plain) checked released
   · rw [binaryJoltShapeParts_of_not_plain plain]
-    exact BinaryJoltInputs.hostedSound_of_facts primeCount laws addons core s checked plain
+    exact BinaryJoltInputs.hostedSound_of_facts primeCount laws addons core s checked released
+      plain
 
 /-- **The path bound of the full protocol at every shape.** At every lane cursor, on every path
 the value's challenge errors sum to at most the ledger total. At a plain shape this is
@@ -183,31 +183,29 @@ header admission (`hostedAt_of_hostedPathAt`, `FullProtocolParts.HostedAt.pathEr
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem binaryJoltFullParts_fullPathErrorLe (hosted : inp.HostedPath) (cursor : LaneCursor) :
     FullPathErrorLe (binaryJoltFullParts inp cursor) inp.mirrors SupportFlags.all := by
-  intro s _ checked
+  intro s _ checked released
   refine (FullProtocolParts.byShape_pathErrorLeAt_iff (binaryJoltShapeParts inp cursor) s).2 ?_
   by_cases plain : PlainShape s
   · rw [binaryJoltShapeParts_of_plain plain]
     exact projectedParts_fullPathErrorLe inp.mirrors cursor s
-      (supportedShape_plain_of_plainShape plain) checked
+      (supportedShape_plain_of_plainShape plain) checked released
   · rw [binaryJoltShapeParts_of_not_plain plain]
     exact (BinaryJoltInputs.hostedAt_of_hostedPathAt (hosted s checked plain)
       checked.toPlanHeaderAdmitted.toHeaderAdmitted
       checked.toPlanHeaderAdmitted.toPlanShaped).pathErrorLeAt
 
 /-- **Completeness of the full protocol up to the abort error, at every shape.** At every lane
-cursor, on every honest input of a shape that passes header admission and the plan checks, the
-honest prover convinces the verifier under uniformly random challenges except with probability
-`binaryJoltAbort`. At a plain shape this is `placementMirrors_completeUpTo` at the sampler's
+cursor, on every honest input of a shape that passes header admission, the plan checks and
+release admission, the honest prover convinces the verifier under uniformly random challenges
+except with probability `binaryJoltAbort`. At a plain shape this is `placementMirrors_completeUpTo` at the sampler's
 abort error, with no further premise; elsewhere it is `HostedCompleteUpTo`.
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
-    {work : Shape → ℕ}
-    (release : PlainReleaseSizes inp.mirrors) (retained : RetainedSelection inp.mirrors)
-    (hosted : inp.HostedCompleteUpTo hCount work) :
+    {work : Shape → ℕ} (hosted : inp.HostedCompleteUpTo hCount work) :
     FullCompleteUpTo (binaryJoltFullParts inp) inp.mirrors SupportFlags.all
       (binaryJoltAbort hCount work) := by
-  intro s _ checked cursor
+  intro s _ checked released cursor
   show ∀ uniform : Choreo.HasUniformChallenges ((binaryJoltShapeParts inp cursor s).spec s),
     ((binaryJoltShapeParts inp cursor s).reduction s).completeness
       (.ofStateless ⟨@Choreo.uniformDraw _ uniform⟩)
@@ -217,9 +215,9 @@ theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
   by_cases plain : PlainShape s
   · rw [binaryJoltShapeParts_of_plain plain, binaryJoltAbort, ite_eq_left plain]
     exact placementMirrors_completeUpTo inp.outside inp.tabled
-      (abort := Epoch1.binaryJoltAbortError) (fun _ _ => le_rfl) release retained s
-      (supportedShape_plain_of_plainShape plain) checked cursor
+      (abort := Epoch1.binaryJoltAbortError) (fun _ _ => le_rfl) s
+      (supportedShape_plain_of_plainShape plain) checked released cursor
   · rw [binaryJoltShapeParts_of_not_plain plain, binaryJoltAbort, ite_eq_right plain]
-    exact hosted s checked plain cursor
+    exact hosted s checked released plain cursor
 
 end BinaryJoltQed.Piop.Composition.Full

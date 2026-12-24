@@ -116,25 +116,28 @@ variable {P}
 variable {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
 
 /-- Full completeness gives completeness at each supported shape that passes header admission
-and the plan checks. -/
+the plan checks and release admission. -/
 theorem completeAt_of_fullComplete (full : FullComplete P mirrors support) {s : Shape}
     (supported : SupportedShape support s)
-    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.CompleteAt s :=
-  full s supported admitted
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
+    (released : s.ReleaseAdmitted mirrors) : P.CompleteAt s :=
+  full s supported admitted released
 
 /-- Full knowledge soundness gives knowledge soundness at each supported shape that passes
-header admission and the plan checks. -/
+header admission, the plan checks and release admission. -/
 theorem rbrKnowledgeSoundAt_of_full (full : FullRbrKnowledgeSound P mirrors support) {s : Shape}
     (supported : SupportedShape support s)
-    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.RbrKnowledgeSoundAt s :=
-  full s supported admitted
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
+    (released : s.ReleaseAdmitted mirrors) : P.RbrKnowledgeSoundAt s :=
+  full s supported admitted released
 
 /-- The full path bound gives the path bound at each supported shape that passes header
-admission and the plan checks. -/
+admission, the plan checks and release admission. -/
 theorem pathErrorLeAt_of_full (full : FullPathErrorLe P mirrors support) {s : Shape}
     (supported : SupportedShape support s)
-    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.PathErrorLeAt s :=
-  full s supported admitted
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
+    (released : s.ReleaseAdmitted mirrors) : P.PathErrorLeAt s :=
+  full s supported admitted released
 
 end FullProtocolParts
 
@@ -289,7 +292,7 @@ theorem fullPathErrorLe_of_pricedBy {support : SupportFlags}
     (priced : ∀ s, SupportedShape support s →
       SpanPricedBy (P.ledger s).schedule (P.wire s) (P.wireSpan s)) :
     FullPathErrorLe P mirrors support :=
-  fun s supported _ => pathErrorLeAt_of_pricedBy (priced s supported)
+  fun s supported _ _ => pathErrorLeAt_of_pricedBy (priced s supported)
 
 /-- **Exact pricing of each stage's segments gives the full path bound.** At each supported
 shape `s`:

@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
 import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedLayout
 import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedPlacement
-import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Law
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Mirror.Release
 import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
 
 /-!
@@ -21,7 +21,11 @@ follows the size law of the release rows (`ReleaseSizes`), every full statement,
 placement mirror selects today's placement (`TodaySelectionLaw`). The three layout fields of
 `Instance.Projects` come from the admitted frame, and the rest from header admission
 (`ShapeProjects.of_headerAdmitted`). At the concrete mirror `placementMirrors` the selection law
-reduces to the retained agreement `RetainedSelection`.
+holds with no premise (`selectionLaw_placementMirrors`).
+
+The top statements quantify over release-admitted shapes, and release admission gives the size
+law (`releaseSizes_of_releaseAdmitted`). Over the plan-admitted shapes alone the size law fails
+(`exists_planLayoutAdmitted_not_releaseSizes`).
 
 ## Main definitions
 
@@ -37,7 +41,8 @@ reduces to the retained agreement `RetainedSelection`.
 * `projectedParts_rbrKnowledgeSoundAt`: knowledge soundness at one admitted shape within the size
   law.
 * `projectedParts_fullRbrKnowledgeSound`: knowledge soundness of the plain parts at the projection.
-* `placementMirrors_fullRbrKnowledgeSound`: the same at the concrete placement mirror.
+* `placementMirrors_fullRbrKnowledgeSound`: the same at the concrete placement mirror, under the
+  published prime count bound alone.
 * `projectedParts_fullPathErrorLe`: the path bound at the projection, with no premise.
 -/
 
@@ -47,7 +52,7 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open scoped ENNReal
 open Spec.Full.Epoch1 (Shape shapeOf slotSpanLogBits TodaySelectionLaw ReleaseSizes
-  RetainedSelection OutsidePlacement TabledParts placementMirrors)
+  OutsidePlacement TabledParts placementMirrors)
 open Spec.Epoch1 (HaltingSailRun)
 open Schedule (PlainShape)
 
@@ -157,60 +162,42 @@ theorem projectedParts_rbrKnowledgeSoundAt {mirrors : _root_.BinaryJoltQed.Full.
     (Epoch1.Soundness.rbrKnowledgeSound primeCount s.core)
     fun x w run => h.fullRelation x.1 x.2 w run
 
-/-- **Every registration that the plain headline reads follows the size law of the release
-rows.** Unproved. Read `PlainReleaseSizes mirrors`: every supported shape at the plain flags that
-passes the plan checks has a registration whose trace mask lies within the exponents 1 to 28 and
-whose RAM mask within the exponents up to 31 (`ReleaseSizes`).
-
-Lean's admission does not imply it: registration validity bounds the masks only by the
-implementation ranges. Rust admits only the rows that the descriptor table builds, and every one
-of them follows the law, the node row included. So the premise restricts the headline to the
-registered rows; `projectedParts_rbrKnowledgeSoundAt` is the same statement shape by shape, with
-`ReleaseSizes` on the one registration it reads.
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
-`general_sizes`), `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174`
-(`node_fields`) -/
-def PlainReleaseSizes (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) : Prop :=
-  ∀ s : Shape, SupportedShape SupportFlags.plain s →
-    s.PlanLayoutAdmitted mirrors slotSpanLogBits → ReleaseSizes s.core.registration
-
 /-- **Knowledge soundness of today's protocol at the projected statement.** Under the published
-prime count bound, the selection law and the size law of the release rows, the plain parts at the
-projection map satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain`: at every shape that the
-headline reads, `projectedParts_rbrKnowledgeSoundAt` applies.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+prime count bound and the selection law, the plain parts at the projection map satisfy
+`FullRbrKnowledgeSound` at `SupportFlags.plain`: at every shape that the headline reads,
+release admission gives the size law of the release rows (`releaseSizes_of_releaseAdmitted`),
+so `projectedParts_rbrKnowledgeSoundAt` applies.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
+(`Certificate::covers`) -/
 theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
-    (release : PlainReleaseSizes mirrors) (cursor : Integer.LaneCursor) :
+    (cursor : Integer.LaneCursor) :
     FullRbrKnowledgeSound (plainParts projectedMap cursor) mirrors SupportFlags.plain :=
-  fun s supported checked =>
+  fun _ supported checked released =>
     projectedParts_rbrKnowledgeSoundAt primeCount selection supported checked
-      (release s supported checked) cursor
+      (Spec.Full.Epoch1.releaseSizes_of_releaseAdmitted released.release) cursor
 
 /-- **Knowledge soundness of today's protocol at the placement mirror.** The plain parts at the
-projection map satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain` and the concrete mirror
-`placementMirrors outside parts`, under three premises:
+projection map are round-by-round knowledge sound at every supported shape at the plain flags
+that passes the plan checks and release admission at the concrete mirror
+`placementMirrors outside parts`, for every `outside` and `parts` and every lane cursor.
 
-* `primeCount` (`Integer.PublishedPrimeCountBound`): each published prime count floor is at most
-  the number of primes in its interval, an explicit prime-counting bound that Lean does not prove.
-* `release` (`PlainReleaseSizes`): every registration the headline reads has trace exponents
-  within 1 to 28 and RAM exponents within 31, as every registered row has.
-* `retained` (`RetainedSelection`): without M, the mirror's retained placement projects to
-  today's selected placement.
-
-The mirror's M step is today's selection lifted, so the selection law follows from `retained`
-(`todaySelectionLaw_placementMirrors`).
+The one premise is `primeCount` (`Integer.PublishedPrimeCountBound`): each published prime count
+floor is at most the number of primes in its interval, an explicit prime-counting bound that
+Lean does not prove. The mirror selects today's placement (`selectionLaw_placementMirrors`), and
+release admission gives the size law of the release rows. Release admission is needed: over the
+shapes that pass only the plan checks the size law fails
+(`exists_planLayoutAdmitted_not_releaseSizes`).
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
+(`Certificate::covers`) -/
 theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (parts : TabledParts)
-    (primeCount : Integer.PublishedPrimeCountBound)
-    (release : PlainReleaseSizes (placementMirrors outside parts))
-    (retained : RetainedSelection (placementMirrors outside parts))
-    (cursor : Integer.LaneCursor) :
+    (primeCount : Integer.PublishedPrimeCountBound) (cursor : Integer.LaneCursor) :
     FullRbrKnowledgeSound (plainParts projectedMap cursor) (placementMirrors outside parts)
       SupportFlags.plain :=
   projectedParts_fullRbrKnowledgeSound _ primeCount
-    (Spec.Full.Epoch1.todaySelectionLaw_placementMirrors retained) release cursor
+    Spec.Full.Epoch1.selectionLaw_placementMirrors cursor
 
 /-- **The path bound of today's protocol at the projected statement.** The plain parts satisfy
 `FullPathErrorLe` at `SupportFlags.plain` along every statement map (`plainParts_fullPathErrorLe`),

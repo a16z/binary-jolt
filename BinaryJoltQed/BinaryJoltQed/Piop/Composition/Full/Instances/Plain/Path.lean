@@ -354,7 +354,7 @@ the ledger parts that Rust computes; the plain parts leave them empty there.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem plainParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
     FullPathErrorLe (plainParts toEpoch1 cursor) mirrors SupportFlags.plain :=
-  fun s supported checked =>
+  fun s supported checked _ =>
     match hs : toEpoch1 s with
     | some _ =>
       plainParts_pathErrorLeAt toEpoch1 cursor

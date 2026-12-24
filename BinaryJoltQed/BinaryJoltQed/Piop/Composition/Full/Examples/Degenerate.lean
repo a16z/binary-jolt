@@ -378,7 +378,7 @@ theorem degenerateParts_rbrKnowledgeSound (sheets : (s : Shape) → FullInput s 
     (ledgerParts : Shape → Spec.Full.Epoch1.LedgerInputParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) :
     FullRbrKnowledgeSound (degenerateParts sheets ledgerParts) mirrors support :=
-  fun s _ _ => rbrKnowledgeSoundness_of_accepts _ _ _ _
+  fun s _ _ _ => rbrKnowledgeSoundness_of_accepts _ _ _ _
     fun x tr _ h => Degenerate.accepts sheets ledgerParts s x tr _ h
 
 /-- **The degenerate parts meet the path bound**: they draw no challenge, so every path sum is
@@ -388,7 +388,7 @@ theorem degenerateParts_pathErrorLe (sheets : (s : Shape) → FullInput s →
     (ledgerParts : Shape → Spec.Full.Epoch1.LedgerInputParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) :
     FullPathErrorLe (degenerateParts sheets ledgerParts) mirrors support := by
-  rintro s - - ⟨⟨⟩, path⟩
+  rintro s - - - ⟨⟨⟩, path⟩
   rw [FullProtocolParts.spanNodeError, sum_withMessageError]
   exact (sum_challengeNodesOn_of_eq_pass _
     (Degenerate.parts_fullStep_eq_pass sheets ledgerParts s) _ path).trans_le zero_le
@@ -400,7 +400,7 @@ theorem degenerateParts_complete (sheets : (s : Shape) → FullInput s →
     (ledgerParts : Shape → Spec.Full.Epoch1.LedgerInputParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) :
     FullComplete (degenerateParts sheets ledgerParts) mirrors support := by
-  intro s _ _ oracle
+  intro s _ _ _ oracle
   have run : Choreo.PerfectlyComplete ((degenerateParts sheets ledgerParts).remainingAt s ())
       {z | ∃ w, FullRelation fullTyping s (z.1.1, z.1.2.1) w} Set.univ :=
     perfectlyComplete_run_of_eq_pass _ (Degenerate.parts_fullStep_eq_pass sheets ledgerParts s)

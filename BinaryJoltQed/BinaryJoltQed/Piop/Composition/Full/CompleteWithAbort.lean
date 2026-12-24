@@ -105,21 +105,30 @@ theorem fullAbortError_of_fixed {hCount : PublishedPrimeCountBound} {work : Shap
 /-! ### Completeness up to an error -/
 
 /-- **Completeness of the full protocol up to an error.** For every supported shape that passes
-header admission and the plan checks, and every lane cursor `cursor` at which the prime phase
-starts, the honest prover of the parts `P cursor` convinces the verifier on every honest input
-under uniformly random challenges, except with probability at most `abort s cursor`.
+header admission, the plan checks and release admission, and every lane cursor `cursor` at
+which the prime phase starts, the honest prover of the parts `P cursor` convinces the verifier on
+every honest input under uniformly random challenges, except with probability at most
+`abort s cursor`.
 
 Read the statement as `FullComplete` with the uniform challenge oracle and the error
 `abort s cursor` in place of zero. The parts depend on the cursor because the prime phase's
 meter does. The statement quantifies over the evidence that every challenge type is sampled
 uniformly; at a shape whose challenge types have no uniform sampler it holds vacuously, and
-Rust's challenges are finite field elements and bit strings.
+Rust's challenges are finite field elements and bit strings. The shapes are those of
+`FullComplete`: Rust's production verifier admits the registration only where the soundness
+certificate covers it (`Shape.ReleaseAdmitted`), and runs only on plans that pass its checks
+(`Shape.PlanLayoutAdmitted`); neither contains the other.
 `crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
+(`DescriptorPolicy::admit`),
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
+(`Certificate::covers`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 def FullCompleteUpTo (P : LaneCursor → FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
     (abort : Shape → LaneCursor → ℝ≥0∞) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+    s.ReleaseAdmitted mirrors →
     ∀ (cursor : LaneCursor) (uniform : Choreo.HasUniformChallenges ((P cursor).spec s)),
       ((P cursor).reduction s).completeness
         (.ofStateless ⟨@Choreo.uniformDraw _ uniform⟩)
@@ -133,7 +142,7 @@ theorem fullCompleteUpTo_zero_of_fullComplete {P : FullProtocolParts}
     {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
     (full : FullComplete P mirrors support) :
     FullCompleteUpTo (fun _ => P) mirrors support 0 :=
-  fun s supported admitted _ _ => full s supported admitted _
+  fun s supported admitted released _ _ => full s supported admitted released _
 
 /-- **The prime phase is the only completeness loss of the full protocol.** For every supported
 admitted shape and lane cursor, the honest run of the parts `P cursor` under uniformly random

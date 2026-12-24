@@ -238,7 +238,7 @@ theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted
         (reductionRowSegments (view s) (shape s) (P.ledger s) (segs s))).map Prod.snd)
         (unitSpan oracleRoles (P.batches s).closeWire))) :
     P.FullSpanPathErrorLe mirrors support w := by
-  rintro s supported _ ⟨⟨⟩, path⟩
+  rintro s supported _ _ ⟨⟨⟩, path⟩
   rw [spanNodeError, sum_withMessageError]
   exact sum_spanLedgerError_le (spanPricedBy_of_reduction (view s) (shape s) (P.ledger s)
     s.derivedFacts s (P.batches s) (P.extensions s) (segs s) (tail s) (batch s supported)

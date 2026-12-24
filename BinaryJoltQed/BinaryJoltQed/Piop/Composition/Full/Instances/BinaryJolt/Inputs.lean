@@ -379,25 +379,28 @@ variable (inp)
 def HostedPath : Prop :=
   ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → ¬ PlainShape s → inp.HostedPathAt s
 
-/-- **Knowledge soundness of the hosted half at every admitted shape that is not plain.**
+/-- **Knowledge soundness of the hosted half at every admitted shape that is not plain**, among
+the shapes whose registration passes release admission, as in the top statements.
 The host batches, the Xbigint slots and the image and advice stages are inputs, and
 `FullProtocolParts.HostedAt` fixes their wires and pricing but not their checks. So it is proved
 from facts about the core and the add-ons at the hosted half's host
 (`BinaryJoltInputs.hostedSound_of_facts`).
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 def HostedSound : Prop :=
-  ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → ¬ PlainShape s →
-    inp.hostedParts.RbrKnowledgeSoundAt s
+  ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → s.ReleaseAdmitted inp.mirrors →
+    ¬ PlainShape s → inp.hostedParts.RbrKnowledgeSoundAt s
 
 /-- **Completeness of the hosted half up to the sampler's abort at every admitted shape that is
-not plain.** Unproved: no theorem composes a stage table's completeness from the add-ons'
+not plain**, among the shapes whose registration passes release admission, as in the top
+statements. Unproved: no theorem composes a stage table's completeness from the add-ons'
 honest obligations, and the host batches and the image and advice stages are inputs. The error
 is `fullAbortError`, the abort probability of the prime source of the shape's joint plan at the
 cursor.
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 def HostedCompleteUpTo (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) : Prop :=
-  ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → ¬ PlainShape s →
+  ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → s.ReleaseAdmitted inp.mirrors →
+    ¬ PlainShape s →
     ∀ (cursor : LaneCursor) (uniform : Choreo.HasUniformChallenges (inp.hostedParts.spec s)),
       (inp.hostedParts.reduction s).completeness (.ofStateless ⟨@Choreo.uniformDraw _ uniform⟩)
         {input | HonestRun (Program.committedSupplement fullTyping)
@@ -409,14 +412,14 @@ variable {inp}
 /-- **Knowledge soundness of the hosted half at every shape gives `HostedSound`.** -/
 theorem HostedSound.of_full (h : FullRbrKnowledgeSound inp.hostedParts inp.mirrors
     SupportFlags.all) : inp.HostedSound :=
-  fun s checked _ => h s (by simp [SupportedShape, SupportFlags.all]) checked
+  fun s checked released _ => h s (by simp [SupportedShape, SupportFlags.all]) checked released
 
 /-- **The composition premise `FullCompleteAtFrontSource` for the hosted half gives
 `HostedCompleteUpTo`.** -/
 theorem HostedCompleteUpTo.of_frontSource {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
     (h : FullCompleteAtFrontSource (fun _ => inp.hostedParts) inp.mirrors SupportFlags.all
       (fullPrimeSource hCount work)) : inp.HostedCompleteUpTo hCount work :=
-  fun s checked _ => h s (by simp [SupportedShape, SupportFlags.all]) checked
+  fun s checked released _ => h s (by simp [SupportedShape, SupportFlags.all]) checked released
 
 end BinaryJoltInputs
 

@@ -148,19 +148,20 @@ theorem plainParts_rbrKnowledgeSoundAt (plain : PlainShape s) (hs : toEpoch1 s =
 flags that passes the plan checks is plain (`plainShape_of_planLayoutAdmitted`). Under the
 published prime count bound the epoch-1 verifier is knowledge sound at every shape, so the plain
 parts satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain` when, at every shape that the
-headline covers (supported at the plain flags and passing the plan checks), the statement map is
+headline covers (supported at the plain flags, passing the plan checks and release admission),
+the statement map is
 `some f` and sends a halting run of the epoch-1 instance `f x` to a witness of the full relation
 at `x` (`rel`). The headline reads the map at no other shape.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem plainParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (primeCount : Integer.PublishedPrimeCountBound)
     (rel : ∀ s : Shape, SupportedShape SupportFlags.plain s →
-      s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+      s.PlanLayoutAdmitted mirrors slotSpanLogBits → s.ReleaseAdmitted mirrors →
       ∃ f, toEpoch1 s = some f ∧ ∀ x (w : Spec.Full.Epoch1.Witness s),
         HaltingSailRun (f x.1) w.1 → FullRelation fullTyping s x w) :
     FullRbrKnowledgeSound (plainParts toEpoch1 cursor) mirrors SupportFlags.plain :=
-  fun s supported checked =>
-    have ⟨_, hs, relAt⟩ := rel s supported checked
+  fun s supported checked released =>
+    have ⟨_, hs, relAt⟩ := rel s supported checked released
     plainParts_rbrKnowledgeSoundAt toEpoch1 cursor
       (plainShape_of_planLayoutAdmitted supported checked) hs
       (Soundness.rbrKnowledgeSound primeCount s.core) relAt

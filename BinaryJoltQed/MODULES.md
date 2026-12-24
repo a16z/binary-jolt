@@ -682,6 +682,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Geometry.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Geometry.lean) | The placement mirror as executable Lean | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/IntegerCandidate.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/IntegerCandidate.lean) | The M placement of the mirror takes a chunk-count candidate | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Law.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Law.lean) | The selection law at the placement mirror | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Layouts.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Layouts.lean) | The one-sheet layouts of the placement searches | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Order.lean) | The orders of the two placement searches | hand-written |
@@ -722,6 +723,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Plain/Header.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Header.lean) | The honest run declares the instance's header at the shape's capacities | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Path.lean) | The path bound of today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Projected.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Projected.lean) | Today's protocol as full protocol parts at the projected statement | hand-written |
+| [`Piop/Composition/Full/Instances/Plain/Release.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Release.lean) | Plan admission does not give the size law of the release rows | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Sound.lean) | Knowledge soundness of today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BridgeMember.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BridgeMember.lean) | The M record member of a shape's reserved table | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean) | The column point of the bytecode batch | hand-written |
