@@ -1010,6 +1010,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Keccak/GkrRows.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/GkrRows.lean) | The Keccak GKR's errors under its ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Native.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Native.lean) | The Keccak GKR as a script on the host's committed data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Proof.lean) | Xkeccak as a proved add-on, from its remaining certificates | hand-written |
+| [`Piop/Composition/Full/Spine/Keccak/RamBoundary.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/RamBoundary.lean) | The RAM equations do not certify the GKR's output opening | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Slots.lean) | Xkeccak in the add-on slots | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Statement.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Statement.lean) | The routing and the statement of the native Keccak chain, certified at their ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |
@@ -1768,6 +1769,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/GathersFeedPorts.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/GathersFeedPorts.lean) | The Keccak RAM gathers equal the port sums | hand-written |
 | [`Piop/Keccak/Link/Proofs/HonestGathers.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/HonestGathers.lean) | The Keccak RAM gathers read only what the sources name | hand-written |
 | [`Piop/Keccak/Link/Proofs/InputStates.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/InputStates.lean) | The Keccak input states are read from the RAM | hand-written |
+| [`Piop/Keccak/Link/Proofs/InputTargets.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/InputTargets.lean) | Closed pre-state endpoints give the input targets | hand-written |
 | [`Piop/Keccak/Link/Proofs/LaneRegroup.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/LaneRegroup.lean) | The endpoint lane weights, weight by weight | hand-written |
 | [`Piop/Keccak/Link/Proofs/MergedWeights.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/MergedWeights.lean) | Rust's merged gather weights give the same residual | hand-written |
 | [`Piop/Keccak/Link/Proofs/NativeRun.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeRun.lean) | A native tail from an accepting GKR run, and the input opening's point | hand-written |

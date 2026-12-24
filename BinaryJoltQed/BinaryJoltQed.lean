@@ -978,6 +978,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Gkr
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.GkrRows
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Native
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Proof
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.RamBoundary
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Statement
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
@@ -1736,6 +1737,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.FlaggedIncrements
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.GathersFeedPorts
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.HonestGathers
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.InputStates
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.InputTargets
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.LaneRegroup
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.MergedWeights
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
