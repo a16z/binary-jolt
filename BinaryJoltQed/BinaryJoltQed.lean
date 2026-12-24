@@ -756,6 +756,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixHandoff
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixRounds
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.StateBatch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.TraceRouting
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamBatches
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamPricing

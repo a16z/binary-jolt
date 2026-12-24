@@ -789,6 +789,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean) | The slot batch after its lane pair, from the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Pricing.lean) | Exact pricing of the slot batch | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Registration.lean) | The closing gather's certificate ends where the slot rounds start | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/StateBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/StateBatch.lean) | The epoch-1 slot batch read at the state after registration | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/TraceRouting.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/TraceRouting.lean) | The epoch-1 slot handoff at the routing of the epoch-1 trace | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamBatches.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamBatches.lean) | Exact pricing of the memory stream's image, advice and value batches | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamPricing.lean) | Exact pricing of the memory stream | hand-written |
