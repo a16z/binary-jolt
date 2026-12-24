@@ -41,7 +41,7 @@ checks against the deferred member's weighted value.
 * `BatchSpec.transcript`, `BatchSpec.checks`, `BatchSpec.output`: the transcript of a run, the
   verifier's checks on it and its output claims.
 * `BatchSpec.rbrError`, `BatchSpec.errBound`: the error of each challenge and their sum.
-* `Batch.Proof`: what an instance proves about its members.
+* `Batch.MemberFacts`: what an instance proves about its members.
 
 ## Main statements
 
@@ -49,7 +49,7 @@ checks against the deferred member's weighted value.
 * `Batch.eval_stage`: on a full transcript, the verifier's checks are the round checks and then
   the terminal check `v' = ∑_m β_m s_m(r) t_m`, and its output claims carry the residual of a
   deferred member; the statement writes the sum out.
-* `Batch.stage_cert`: a batch whose members satisfy `Batch.Proof` is certified.
+* `Batch.stage_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified.
 
 ## Implementation notes
 
@@ -196,13 +196,13 @@ def degreeBound : ℕ :=
 abbrev roundsSpec : OracleProtocolSpec :=
   Hosted.scheduledSumcheckProtocolSpec B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds
 
-/-- The messages and challenges of the rounds and the sent values. -/
-abbrev afterDrawSpec : OracleProtocolSpec :=
+/-- The messages and challenges after the coefficients: the rounds, then the sent values. -/
+abbrev roundsThenSentSpec : OracleProtocolSpec :=
   B.roundsSpec.append fun _ => OracleProtocolSpec.message B.SentOut fun _ => .done
 
 /-- **The messages and challenges of a batch**: the coefficients, the rounds, the sent values. -/
 abbrev spec : OracleProtocolSpec :=
-  OracleProtocolSpec.challenge (B.Member → F128) B.afterDrawSpec
+  OracleProtocolSpec.challenge (B.Member → F128) B.roundsThenSentSpec
 
 /-- **The combined claim** `∑_m β_m v_m`. -/
 def combinedClaim (x : In) (β : B.Member → F128) : F128 :=
@@ -259,7 +259,7 @@ def output (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.rounds
   B.makeOutput x (B.points x r) β sent (B.residual x r β value sent)
 
 /-- The errors of the rounds: `deg_j / |F|` at the challenge of round `j`. -/
-def roundsError : ChallengeNode oracleRoles B.afterDrawSpec → ℝ≥0∞ :=
+def roundsError : ChallengeNode oracleRoles B.roundsThenSentSpec → ℝ≥0∞ :=
   combineDraw (m := fun _ => ℝ≥0∞) oracleRoles B.roundsSpec _
     (Hosted.scheduledRbrError B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds) fun _ _ => 0
 
@@ -355,7 +355,7 @@ does not defer its value at the batch point as its term, and true output claims,
 deferred member's weighted value as the residual. Conversely, true output claims give each
 member that does not defer its value as its term, and the deferred member's weighted value as
 the residual. -/
-structure Proof : Prop where
+structure MemberFacts : Prop where
   /-- Each variable of a member has at most the degree of the round in which it is bound. -/
   degree_le : ∀ x d m (k : Fin (B.window m).len),
     (B.summand x d m).degreeOf k ≤ B.degree ((B.window m).coords k)
@@ -399,7 +399,7 @@ theorem cubeSum_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) :
   rw [← Finset.mul_sum, same]
 
 /-- The combined polynomial has degree at most `deg j` in round `j`. -/
-theorem degreeOf_combinedPoly_le (h : B.Proof) (x : In) (β : B.Member → F128) (d : O.Data)
+theorem degreeOf_combinedPoly_le (h : B.MemberFacts) (x : In) (β : B.Member → F128) (d : O.Data)
     (j : Fin B.rounds) : (B.combinedPoly x β d).degreeOf j ≤ B.degree j := by
   refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun m _ => ?_)
   exact (MvPolynomial.degreeOf_C_mul_le _ _ _).trans
@@ -430,7 +430,7 @@ theorem sum_eq_add_deferred (f : B.Member → F128) {m₀ : B.Member} (hm : B.de
 /-- **The final value from the terminal check and the output claims.** If the terminal check
 passes and the output claims are true, then the final value is the combined polynomial at the
 batch point. -/
-theorem value_of_post (h : B.Proof) {x : In} {d : O.Data} {r : Fin B.rounds → F128}
+theorem value_of_post (h : B.MemberFacts) {x : In} {d : O.Data} {r : Fin B.rounds → F128}
     {β : B.Member → F128} {value : F128} {sent : B.SentOut}
     (terminal : B.Terminal x r β value sent)
     (post : B.Post (B.makeOutput x (B.points x r) β sent (B.residual x r β value sent)) d) :
@@ -448,7 +448,7 @@ theorem value_of_post (h : B.Proof) {x : In} {d : O.Data} {r : Fin B.rounds → 
 
 /-- **The honest run passes the terminal check** and leaves the deferred member's weighted value
 as the residual. -/
-theorem honest_terminal (h : B.Proof) {x : In} {d : O.Data} (pre : B.Pre x d)
+theorem honest_terminal (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre x d)
     {r : Fin B.rounds → F128} {β : B.Member → F128} {value : F128}
     (hv : value = MvPolynomial.eval r (B.combinedPoly x β d)) :
     B.Terminal x r β value (B.honestSent x (B.points x r) d) ∧
@@ -498,13 +498,13 @@ theorem soundAt_sumcheckWithSchedule {n : ℕ} {g : O.Data → MvPolynomial (Fin
       (fun j => Finset.le_sup (Finset.mem_univ j)) deg Hosted.decodedDegree)
     (a := c.value) start fun _ hp => hp) fun _ _ h => h
 
-/-- **A batch is certified** when its members satisfy `Batch.Proof`. It is perfectly complete.
+/-- **A batch is certified** when its members satisfy `Batch.MemberFacts`. It is perfectly complete.
 From false input claims, the coefficients make the combined claim true with probability at most
 `1 / |F|`, since a nonzero linear form in independent uniform coefficients vanishes with that
 probability; from a false combined claim, a round of degree `deg_j` makes it true with
 probability at most `deg_j / |F|`; and from a false final claim, the terminal check and true
 output claims cannot both hold. The errors along a run sum to `B.errBound`. -/
-theorem stage_cert (h : B.Proof) : B.stage.Cert := by
+theorem stage_cert (h : B.MemberFacts) : B.stage.Cert := by
   refine Stage.Cert.of_inputs (fun x d tr => ?_) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
   · obtain ⟨β, rounds, sent, rfl⟩ : ∃ β rounds sent, tr = B.transcript β rounds sent :=
       ⟨tr.1, _, _, (congrArg (Sigma.mk tr.1) (Generic.Transcript.append_split _ _ tr.2).symm)⟩
@@ -534,7 +534,7 @@ theorem stage_cert (h : B.Proof) : B.stage.Cert := by
       fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
         ⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post⟩
   · change ∑ c ∈ challengeNodesOn oracleRoles
-      (OracleProtocolSpec.challenge (B.Member → F128) B.afterDrawSpec) path, B.rbrError c ≤ _
+      (OracleProtocolSpec.challenge (B.Member → F128) B.roundsThenSentSpec) path, B.rbrError c ≤ _
     obtain ⟨β, path⟩ := path
     rw [sum_challengeNodesOn_receiver (h := rfl)]
     refine add_le_add le_rfl ((sum_challengeNodesOn_combineDraw _ _ _ _ path).le.trans ?_)

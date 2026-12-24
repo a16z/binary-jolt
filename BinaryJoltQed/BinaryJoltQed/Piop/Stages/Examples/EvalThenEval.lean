@@ -47,7 +47,7 @@ protocol
 ## Implementation notes
 
 The certificate of the protocol is assembled from the certificates of the two batches: each
-batch gives its facts as a `Batch.Proof`, the seam between them is `assemble_holds` (forward,
+batch gives its facts as a `Batch.MemberFacts`, the seam between them is `assemble_holds` (forward,
 for completeness) and `holds_of_assemble` (backward, for soundness), and `Stage.Cert.bindScope`
 and `Stage.Cert.bindComplete` carry the claims across the first batch.
 
@@ -191,7 +191,7 @@ def eqSumsToEvals : Batch O (EqSumClaims ι n) (EvalClaims ι n) where
 variable {f}
 
 /-- The facts of the first batch's members. -/
-theorem sumsToEvals_proof (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) : (sumsToEvals f).Proof where
+theorem sumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) : (sumsToEvals f).MemberFacts where
   degree_le _ d m k := deg m d k
   claim_of_pre _ _ pre m := (pre m).symm
   pre_of_claim _ _ h m := (h m).symm
@@ -201,8 +201,8 @@ theorem sumsToEvals_proof (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) : (sumsToE
   residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
 
 /-- The facts of the second batch's members. -/
-theorem eqSumsToEvals_proof (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
-    (eqSumsToEvals f).Proof where
+theorem eqSumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
+    (eqSumsToEvals f).MemberFacts where
   degree_le c d m k := (MvPolynomial.degreeOf_mul_le _ _ _).trans
     (add_le_add (MvPolynomial.eqPolynomial_degreeOf _ _) (deg m d k))
   claim_of_pre _ _ pre m := (pre m).symm
@@ -283,8 +283,8 @@ run accepts with true evaluation claims, and from false sum claims a run ends wi
 evaluation claims only through a bad challenge of one of the two batches. -/
 theorem evalThenEval_cert (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
     (evalThenEvalStage f).Cert := by
-  have first := (sumsToEvals f).stage_cert (sumsToEvals_proof deg)
-  have second := (eqSumsToEvals f).stage_cert (eqSumsToEvals_proof deg)
+  have first := (sumsToEvals f).stage_cert (sumsToEvals_memberFacts deg)
+  have second := (eqSumsToEvals f).stage_cert (eqSumsToEvals_memberFacts deg)
   refine Stage.Cert.of_inputs ?_ ?_ ?_ ?_
   · exact fun c d => eval_bind_keeps (first.keeps c d) fun _ =>
       eval_bind_keeps (second.keeps _ d) fun _ _ => rfl
