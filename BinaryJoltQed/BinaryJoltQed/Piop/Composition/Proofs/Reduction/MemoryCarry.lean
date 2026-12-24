@@ -212,8 +212,8 @@ def Protects (state : Prop) : Prop :=
     @Checked (Original.bundle f) .empty Unit (moves plan).spec ⟨(moves plan).uniform⟩
       (rest.run (moves plan).spec h) d state (fun _ _ => True) (cost plan)
 
-/-- A separated memory route with its finish and return obligations protects both
-obligations. -/
+/-- Given the finish check `Finish` and the return bridge `AtReturns`, a separated memory route
+protects `O ∧ G`. -/
 theorem read_step {W O G : Prop}
     (occ : occupiedFamilies (portGeometry f) ≠ []) (separated : Separated plan y d)
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)

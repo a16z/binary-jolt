@@ -58,9 +58,9 @@ open Ledger Ledger.Epoch1
 open CrossingWeight (Combined)
 open Memory.Bytecode.HostComposition (errors)
 
-/-- **A failed key match is caught by the cycle run.** When the keys do not match for any
-point, the cycle run from a false assertion checks the adjusted native openings, the port
-and crossing openings, and the combined weights at the cycle weight error. -/
+/-- **A failed key match is caught by the cycle run.** If key matching fails for at least one
+vector of link draws, the cycle run from a false assertion checks the adjusted native openings,
+the port and crossing openings, and the combined weights at the cycle weight error. -/
 theorem adjusted_cycle {shape : ReplayShape} (dims : CycleDimensions p.host shape)
     (route : Straddle.Family → ℕ → ℕ)
     (sources : ∀ g ∈ p.registered.crossings, ∀ d,
@@ -335,7 +335,7 @@ private theorem projected_step (occ : occupiedFamilies (portGeometry f) ≠ [])
     exact ⟨⟨stable, values, vector, trivial⟩, fixed⟩
   · exact fun ⟨⟨_, input, _⟩, recover⟩ => recover input
 
-/-- **The adjusted openings hold after the memory read.** With the read correction
+/-- **The memory route checks the adjusted openings and combined weights.** With the read correction
 coefficient fixed for this result, the memory route protects the native opening adjusted by
 that coefficient, the port and crossing openings, and the combined weights. -/
 theorem adjusted_memory (occ : occupiedFamilies (portGeometry f) ≠ [])
