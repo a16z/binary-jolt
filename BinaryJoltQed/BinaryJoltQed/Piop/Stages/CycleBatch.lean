@@ -23,11 +23,16 @@ members. The stage itself is `cycleReduction` (`Stages/Cycles.lean`).
   one-hot form the batch tests; the number of added column claims; and the number of tensor
   claims, when a family record is live.
 
-**Tables.** The trace has `2^logT` cycles `j`, and each table is read cycle first.
+**Tables.** The trace has `2^logT` cycles `j`, and each table is read cycle first. The committed
+columns come in *sheets*, blocks of 256 columns: committed column `z` is column `z mod 256` of
+sheet `⌊z / 256⌋`. The table has `P_C` sheets, of which the first `P_T` hold the trace, so it has
+`W_T = 256 P_T` trace columns, and trace column `y` is committed column `y` (`traceColumn`). The
+sheets after the trace sheets are the *growth sheets*.
 * `Trace(j, y)`: the `W_T` trace columns `y` at cycle `j`.
-* `Cells(j, z)`: the committed columns `z` at cycle `j`, the trace columns and then the growth
-  sheets. The table *grows* when it has growth sheets, committed columns beyond the trace columns.
-* `Bits₀(j, y)`: the 256 columns of sheet 0 at cycle `j` (`tableBits`).
+* `Cells(j, z)`: the `256 P_C` committed columns `z` at cycle `j`, the trace columns and then the
+  growth sheets. The table *grows* when it has growth sheets.
+* `Bits₀(j, y)`: the 256 columns of sheet 0 at cycle `j`, the first 256 trace columns
+  (`tableBits`).
 * The tables read from `Bits₀`: the one-hot bytecode address table `BcRa(q, j)`, the one-hot RAM
   address table `RamRa(q, j)`, the router's tables `VariantBits(q, j)`, `Pos₀(q, j)`, `Pos₁(q, j)`
   and `ShouldBranch(j)`, the register increment table `Inc(q, j)`, and for each one-hot chunk `c`
@@ -65,21 +70,25 @@ Each member has an input claim, a sum over the cycles `j` of a summand built fro
 a *terminal term*, the value of its summand at the final cycle point `r₆` as the verifier
 computes it from the column values `C` that the prover sends. The verifier draws the member
 coefficients `θ = (δ, κ, γ, μ, γ_F)` (`CycleCoefficients`) before the batch, and the batching
-coefficients `β`, one per member, at its start. The members, in the order of their batching
-coefficients (`CycleBatchMember`):
+coefficients `β`, one per member present, at its start. The members, in the order of their
+batching coefficients (`CycleBatchMember`):
 
 * bytecode read: input `z_bc`, term `(∑_ℓ h_ℓ E_ℓ(r₆)) ∏_c Chunk_c(u_c, C)` over the `m_bc`
   bytecode chunks;
 * RAM address: input `γ₀ ramRa_read + γ₁ ramRa_val`, term
   `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the `m_ram` RAM chunks;
 * bits reduction: input `δ₀ VariantBits + δ₁ Pos₀ + δ₂ Pos₁ + δ₃ ShouldBranch + δ₄ Inc`, plus two
-  digit-zero corrections, plus `∑_i κ_i v_i` over the added column claims; term
+  digit-zero corrections (`CycleBatchMember.claim` says why), plus `∑_i κ_i v_i` over the added
+  column claims; term
   `∑_y (A_y eq(r₃, r₆) + B_y eq(r₅, r₆)) C_y + ∑_i κ_i ∑_y w_{i,y} eq(r₃, r₆) C_y`;
 * chunk mirror: input `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})` over the chunks `c_k` of the mirror
   set, term `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`;
-* family: input `∑_i γ_{F,i} t_i`, term `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y`.
+* family: input `∑_i γ_{F,i} t_i`, term `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y`, where
+  `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` is the weight of tensor claim `i` on trace column `y`,
+  read as a committed column, extended in the cycle.
 
-The family member is present when a family record is live. When the committed table also grows,
+The family member is present when a family record is live; when it is not, `β` has no coordinate
+for it. When the committed table also grows,
 the verifier cannot compute the family's terminal term from `C`, which holds only the trace
 columns: the member *defers*, and the batch hands its part of the final value to the opening
 stage as a residual.
@@ -91,14 +100,16 @@ stage as a residual.
   one challenge of `Reduce.Cycles` that carries them.
 * `CycleBatchMember`: the members of the batch, with their input claims (`claim`), terminal
   terms (`term`), batching coefficients (`weight`) and deferral (`defers`).
-* `CycleBatching`, `CycleRoundsTranscript`, `CycleHostPoint`, `CycleMemberOutputs`: the batching
-  coefficients `β`, the rounds of the batch's Sum-check, its point, and the members' output
-  claims `M`.
+* `CycleBatchingCoeffs`, `CycleRoundsTranscript`, `CycleHostPoint`, `CycleMemberOutputs`: the
+  batching coefficients `β`, the rounds of the batch's Sum-check, its point, and the members'
+  output claims `M`.
 * `finalCyclePoint`: the final cycle point `r₆`, the batch's point in the `logT` cycle variables.
 
 ## Main statements
 
+* `sum_cycleBatchMember`: a sum over the members is the sum of its five terms.
 * `combinedClaim_eq`: the batch's combined claim is `∑_m β_m · claim_m`.
+* `hostRounds_eq`: the batch has the `logT` rounds of the cycle variables.
 * `expectedFinalValue_eq`: the value that the terminal check expects is
   `∑_m β_m · term_m(r₆, C)` over the members that do not defer.
 * `familyEndpointOf_eq`, `deferredMember_isSome`, `deferralCount_le`: the family endpoint, the
@@ -109,8 +120,8 @@ stage as a residual.
 `Reduce.Cycles` places the members as a vector of native claims followed by the hosted members
 (`hostClaims`, `expectedFinalValue`). The theorems of this file read that placement back as one
 sum over the named members, so that no statement of this layer indexes it. The types of the
-batching coefficients and of the batch's point are sized by that placement; `CycleBatching` and
-`CycleHostPoint` name them.
+batching coefficients and of the batch's point are sized by that placement;
+`CycleBatchingCoeffs` and `CycleHostPoint` name them.
 
 ## References
 
@@ -153,7 +164,7 @@ def CycleCoefficients.toChallenge (θ : CycleCoefficients shape) : MemberCoeffic
 
 /-- **The batching coefficients** `β` of the batch, one per member present, in member order
 (`CycleBatchMember.weight`). -/
-abbrev CycleBatching : Type :=
+abbrev CycleBatchingCoeffs : Type :=
   Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128
 
 /-- **The rounds of the batch's Sum-check**: its compressed round messages and its challenges. -/
@@ -222,6 +233,16 @@ variable {view shape}
   chunks, plus `∑_i κ_i v_i` over the added column claims;
 * chunk mirror: `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})` over the chunks `c_k` of the mirror set;
 * family: `∑_i γ_{F,i} t_i` over the tensor claims, zero when no family record is live.
+
+The digit-zero corrections make the position claims linear in the committed columns. The table
+`Pos₀` restores digit zero as `Pos₀(0, j) = 1 + ∑_{q ≥ 1} Pos₀(q, j)`, and `∑_j eq(r₃, j) = 1`,
+so at `u = x_{s,6:9}` the claim `Pos₀(u, r₃)` is `eq(u, 0)` plus the linear form
+`∑_j eq(r₃, j) ∑_{q ≥ 1} (eq(u, q) + eq(u, 0)) Pos₀(q, j)` in the stored digits. Adding `eq(u, 0)`
+to the claim leaves that linear form, since adding and subtracting agree in characteristic two,
+and likewise for `Pos₁` at `x_{s,9:12}`. The verifier computes `eq(u, 0)` (`pos_zero`) and the
+digit weights at `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:105-140`,
+and adds the corrections to the input claim at
+`crates/binary-jolt-verifier/src/claims/bits_reduction.rs:252-256`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::ReduceCyclesBatchSumchecks` -/
 def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
     CycleBatchMember → F128
@@ -247,13 +268,16 @@ point `u` from sheet 0 of `C` (`chunkValueAt`, `flippedChunkValueAt`).
   `(∑_ℓ h_ℓ E_ℓ(r₆)) ∏_c Chunk_c(u_c, C)`;
 * RAM address: `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks;
 * bits reduction: `∑_y (A_y eq(r₃, r₆) + B_y eq(r₅, r₆)) C_y + ∑_i κ_i ∑_y w_{i,y} eq(r₃, r₆) C_y`
-  over the trace columns `y`, where `A_y` and `B_y` are the weights of column `y` in the five
-  column claims at `r₃` and at `r₅` (`bitsColumnWeight`) and `w_{i,y}` is the weight of column `y`
-  in the added column claim `v_i`;
+  over the trace columns `y`, where `A_y = bitsColumnWeight x δ 1 0 y` and
+  `B_y = bitsColumnWeight x δ 0 1 y` are the weights of column `y` in the five column claims at
+  the cycle factors `(e₃, e₅) = (1, 0)` and `(0, 1)`: `A_y` collects the claims read at `r₃`
+  (`VariantBits`, `Pos₀`, `Pos₁` and `ShouldBranch`) and `B_y` the claim read at `r₅` (`Inc`);
+  `w_{i,y}` is the weight of column `y` in the added column claim `v_i`;
 * chunk mirror: `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_k, C) Flip_{c_k}(u_k, C)` over the chunks
   `c_k` of the mirror set;
 * family: `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y` over the trace columns, where
-  `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` is the weight of tensor claim `i` extended in the cycle.
+  `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` is the weight of tensor claim `i` on trace column `y`,
+  read as the committed column `y` (`traceColumn`), extended in the cycle.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 def term (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
     (r₆ : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
@@ -379,7 +403,7 @@ four native claims, then the family's claim when the family is checked with them
 family's claim when it defers, and the family appears in at most one of these places.
 `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
 theorem combinedClaim_eq (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
-    (β : CycleBatching view shape) :
+    (β : CycleBatchingCoeffs view shape) :
     β ⬝ᵥ hostClaims view shape x θ.toChallenge =
       ∑ m : CycleBatchMember, m.weight β * m.claim x θ := by
   have bits : nativeInputs x θ.toChallenge 2 = bitsReduction.claim x θ := by
@@ -465,7 +489,7 @@ deferring family member, sends none and is not read.
 `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:64-67` -/
 theorem expectedFinalValue_eq (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
-    (β : CycleBatching view shape) (r : CycleHostPoint view shape)
+    (β : CycleBatchingCoeffs view shape) (r : CycleHostPoint view shape)
     (C : Fin view.traceColumns → F128) (M : CycleMemberOutputs view shape) :
     expectedFinalValue (nativePart view shape x θ.toChallenge) (familyMembers view shape) β r C M =
       ∑ m : CycleBatchMember, if m.defers view shape then 0 else
@@ -517,7 +541,7 @@ coefficients `γ_F` of the family context, the family's batching coefficient `β
 residual; otherwise none. The endpoint does not depend on the batch's point `r`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
 theorem familyEndpointOf_eq (context : FamilyContext view (familySize shape))
-    (β : CycleBatching view shape) (r : CycleHostPoint view shape) (residual : F128) :
+    (β : CycleBatchingCoeffs view shape) (r : CycleHostPoint view shape) (residual : F128) :
     familyEndpointOf context β r
         ((deferredMember (familyShapes view shape)).map fun _ => residual) =
       if familyDeferred view shape then some ⟨context.1, context.2, family.weight β, residual⟩
