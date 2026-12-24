@@ -151,7 +151,8 @@ Read `ReleaseSizes r`. Every row except the node's has the masks of `general_siz
 (traces up to 26, RAM up to 24). Header admission does not check this law: it checks that the
 exponents are in the masks, and registration validity bounds the masks only by the
 implementation ranges (traces up to `logTMax`, RAM up to 32). So the law is a premise on the
-registration. It holds for every row that the descriptor table builds, the node's included.
+registration. Release admission gives it (`releaseSizes_of_releaseAdmitted`), since every domain of
+the soundness certificate follows it, and the Node row follows it (`releaseSizes_nodeFields`).
 
 `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
 `general_sizes`), `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174`

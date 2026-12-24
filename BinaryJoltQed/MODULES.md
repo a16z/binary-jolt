@@ -680,6 +680,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Geometry.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Geometry.lean) | The placement mirror as executable Lean | hand-written |
 | [`Piop/Composition/Full/Embedding/Mirror/Law.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Law.lean) | The selection law at the placement mirror | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Layouts.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Layouts.lean) | The one-sheet layouts of the placement searches | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Order.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Order.lean) | The orders of the two placement searches | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Release.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Release.lean) | The size law of the registered rows | hand-written |
+| [`Piop/Composition/Full/Embedding/Mirror/Retained.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Mirror/Retained.lean) | The retained agreement at the placement mirror | hand-written |
 | [`Piop/Composition/Full/Embedding/Projection.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Projection.lean) | Full statements at a plain shape as epoch-1 instances | hand-written |
 | [`Piop/Composition/Full/Embedding/ProjectionRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/ProjectionRelation.lean) | The full relation at a projecting statement is the epoch-1 relation | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |

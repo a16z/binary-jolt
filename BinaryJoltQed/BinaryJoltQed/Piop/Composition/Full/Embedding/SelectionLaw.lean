@@ -32,8 +32,8 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 open Bytecode
 
 /-- **The placement mirror runs the allocation that today's model describes.** For the mirror
-`placementMirrors` it is `todaySelectionLaw_placementMirrors`; for an abstract mirror it is a
-premise.
+`placementMirrors` it holds with no premise (`selectionLaw_placementMirrors`); for an abstract
+mirror it is a premise.
 
 Read `TodaySelectionLaw mirrors`: for every in-scope configuration and epoch-1 header whose entries
 the configuration enables, if the mirror chooses a placement for the capacity header, then today's
