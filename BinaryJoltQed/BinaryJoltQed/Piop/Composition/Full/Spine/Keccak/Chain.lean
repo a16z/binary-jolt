@@ -4,6 +4,8 @@ import BinaryJoltQed.Piop.Composition.Full.KeccakLink.RamGathers
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
 import BinaryJoltQed.Piop.Keccak.Link.Routed
 import BinaryJoltQed.Piop.Keccak.ArkLib.KeepsTables
+import BinaryJoltQed.Piop.Keccak.ArkLib.ReductionAgreement
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 
 /-!
 # The native Keccak chain as one script on the host's data
@@ -27,18 +29,21 @@ certifies it from a correct Keccak trace: the low and top draws at their ledger 
 * `ramDrawOf`, `ramDrop`: the RAM draw at the routing pass's endpoints with the pass's routed
   claims, then the step that drops the GKR tables.
 * `nativeChain`: `routingStep`, `statementStep`, `gkrOnHost`, `finishScript`, then `ramDrop`.
+* `RoutedDrawCloses`: the RAM draw closes the router's sum and its routed claims hold.
+* `TailCertifiesBoundary`: the unproved fact the certificate takes, with what of it is proved.
 * `afterStatementError`: the errors of the chain after the statement.
-* `RamCertifiesBoundary`: the unproved fact the certificate takes, with what of it is proved.
 
 ## Main statements
 
 * `nativeChain_exactlyPricedBy`: the chain is exactly priced by the native rows, then the RAM row.
 * `gkrOnHost_keepsTables`: the GKR on the host's data ends with the host's data and its view.
 * `ramDrop_checked`: the RAM step is certified at its ledger row from "every endpoint closes".
-* `afterStatement_checked`: after the statement, the chain is certified from a true output claim
-  on the viewed tables, given `RamCertifiesBoundary`.
+* `ramDrop_routed_checked`: the same, from "every endpoint closes and the routed claims hold".
+* `gkrOnHost_nativeTail`: an accepting GKR run on the native statement is a native tail.
+* `afterStatement_checked`: after the statement, the chain is certified from a true native
+  statement on the viewed tables, given `TailCertifiesBoundary`.
 * `nativeChain_checked`: the whole chain is certified from a correct Keccak trace on the viewed
-  tables, given `RamCertifiesBoundary`.
+  tables, given `TailCertifiesBoundary`.
 -/
 
 noncomputable section
@@ -50,7 +55,7 @@ open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open Piop.Keccak (Params OutputClaim Claims ChainHolds keccakTables keccakGkrProtocolSpec
   keccakGkrRoundError keccakGkr_keepsData)
-open Piop.Keccak.Link (CheckedSplit SplitTargets NativeOutputs RamOpenings finishSpec
+open Piop.Keccak.Link (CheckedSplit SplitTargets NativeOutputs NativeTail RamOpenings finishSpec
   finishScript gkrShape nativeStatement ramEndpoints ramEndpoints_length routingOpenings
   routingOpenings_checked checkedOpenings RamGathersClose RoutedClaim routedOf ramGathers_checked
   ramEvents_rootError finishScript_bind_checked)
@@ -161,6 +166,16 @@ def RamDrawCloses {M : OracleBundle} (logT : ℕ) (sources : RamSources M) (othe
   ∃ res : NativeRouted keccak, out = some res ∧
     RamGathersClose logT sources d res.draw.endpoints other res.draw.coefficients
 
+variable {keccak} in
+/-- **The RAM draw closes the router's sum and its routed claims hold.** `routedHold` is what the
+opening stage certifies of the routed claims: the checkpoint values and flags read on the
+committed columns (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:447-451`,
+`RoutedClaims`). The chain hands the routed claims on, so its certificate ends with them. -/
+def RoutedDrawCloses {M : OracleBundle} (logT : ℕ) (sources : RamSources M) (other : F128)
+    (routedHold : List (RoutedClaim keccak) → Prop) (out : Option (NativeRouted keccak))
+    (d : M.Data) : Prop :=
+  RamDrawCloses logT sources other out d ∧ ∀ res ∈ out, routedHold res.routed
+
 /-- The RAM step at any count equal to the endpoint count, with any routed claims. -/
 theorem ramDrop_checked_of_eq {T : OracleBundle} (logT : ℕ) (r : RamOpenings keccak)
     (routed : List (RoutedClaim keccak))
@@ -198,6 +213,30 @@ theorem ramDrop_checked {T : OracleBundle} (logT : ℕ) {claims : Claims (gkrSha
   exact ramDrop_checked_of_eq keccak tables low outputs logT _ _ sources other m _
     (ramEvents_rootError keccak)
 
+/-- **The RAM step with its routed claims is certified at its ledger row.** At a checked split,
+if some endpoint of the routing pass does not close or the routed claims are false, the router's
+sum closes with true routed claims for at most a $1/q$ share of the drawn coefficients. The
+routed claims do not depend on the coefficients, so false routed claims fail at every draw.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:396-451` (`Routing::finish`) -/
+theorem ramDrop_routed_checked {T : OracleBundle} (logT : ℕ)
+    {claims : Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
+    (sources : RamSources (O.sum T)) (other : F128)
+    (routedHold : List (RoutedClaim keccak) → Prop) (m : (O.sum T).Data) :
+    Checked (ramDrop keccak tables low outputs T claims split.targets) m
+      ((∀ e ∈ ramEndpoints keccak tables low outputs (checkedOpenings keccak claims split),
+        e.residual sources m = 0) ∧
+        routedHold (routedOf split.targets outputs (checkedOpenings keccak claims split)))
+      (fun out _ => RoutedDrawCloses logT sources other routedHold out m)
+      (ledgerError keccak.ramEvents (keccakRamProtocolSpec (2 + keccak.partitions.length))) := by
+  by_cases holds : routedHold (routedOf split.targets outputs (checkedOpenings keccak claims split))
+  · exact (ramDrop_checked keccak tables low outputs logT split sources other m).weaken
+      (fun closes => ⟨closes, holds⟩) fun _ _ h => h.1
+  · refine Checked.impossible fun tr h => holds ?_
+    have routed := h.2
+    unfold ramDrop ramDrawOf at routed
+    rw [routingOpenings_checked keccak split] at routed
+    exact routed _ rfl
+
 /-- **The GKR on the host's data keeps the host's data and the viewed tables.** The Keccak GKR
 reads its tables and hands them on unchanged (`keccakGkr_keepsData`), so its run on the host's
 data ends with the host's data beside the tables it viewed.
@@ -210,28 +249,50 @@ theorem gkrOnHost_keepsTables [SampleableType params.productPoints]
   rw [gkrOnHost, eval_alongsideView, keccakGkr_keepsData params _ claim (view.f d) tr]
   rfl
 
-/-- **True RAM equations make the GKR's boundary openings true on the host's data (unproved).**
-At a checked split, if every endpoint of the routing pass closes on the RAM sources of the host's
-data `d` beside its viewed tables, the GKR claims hold on the tables `view` reads from `d`.
+/-- **An accepting GKR run on the native statement is a native tail.** If every check of the GKR
+on the host's data passes on `tr`, its claims are those of a native tail with the same low draw
+and outputs: the transcript decodes into an accepting run of the GKR verifier
+(`Piop.Keccak.exists_reduction_of_eval`), and `NativeTail.ofReduction` reads its tail.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:577` (`Routing::verify`) -/
+theorem gkrOnHost_nativeTail [SampleableType params.productPoints]
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+    (top : Fin keccak.top.toNat → F128) (d : O.Data) (tr)
+    (checks : ∀ chk ∈ ((gkrOnHost params (gkrShape keccak) view
+      (nativeStatement keccak low top outputs)).eval d tr).1, chk.holds = true) :
+    ∃ run : NativeTail keccak params, run.low = low ∧ run.outputs = outputs ∧
+      run.claims = ((gkrOnHost params (gkrShape keccak) view
+        (nativeStatement keccak low top outputs)).eval d tr).2.1 := by
+  obtain ⟨sameChecks, sameOut, -⟩ := gkrOnHost_runs params (gkrShape keccak) view
+    (nativeStatement keccak low top outputs) d tr
+  rw [sameChecks] at checks
+  obtain ⟨messages, challenges, -, accepts⟩ :=
+    Piop.Keccak.exists_reduction_of_eval params _ (view.f d) tr _ checks sameOut.symm
+  exact ⟨NativeTail.ofReduction low top outputs messages challenges accepts, rfl, rfl, rfl⟩
 
-Its boundary half is proved from named premises:
-`Piop.Keccak.Link.CheckedSplit.boundaryHolds_of_routed` gives
-`claims.BoundaryHolds (g.checkpointStates base)` for committed records `g`, from true routed
-checkpoint claims and from each input target being segment 0's value of `base`. What no module
-proves: (1) the viewed starts `(view.f d).start` are `g.checkpointStates base` for the records
-`g` committed in `d`, with segment 0 of `base` the records' input words; (2) closed pre-state
-endpoints then give each input target as that segment 0 value
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`); (3) closed post-state
-endpoints and true output flag claims give the output opening on `outputTable`
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). The routed
-claims are an output of `nativeChain` (`NativeRouted.routed`), and the opening stage certifies
-them later. -/
-def RamCertifiesBoundary (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+/-- **True RAM equations and true routed claims make a native tail's openings true on the host's
+data (unproved).** For every native tail and checked split of its claims: if every endpoint of
+the routing pass closes on the RAM sources of the host's data `d` beside its viewed tables, and
+the routed claims hold (`routedHold`), the tail's claims hold on the tables `view` reads from `d`.
+
+Why it ranges over native tails and asks for the routed claims: no endpoint reads the output
+opening's value (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:431` reads only its
+point), and no endpoint reads the checkpoint values of the split
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:396-428` routes them to the opening
+stage). Over every claims value, raising the output opening's value by one closes the same
+endpoints, so that form holds only where no split closes. A native tail fixes the output value
+(`NativeTail.output_eq`), and the routed claims fix the checkpoint values.
+
+`TailCertifiesBoundary.of_layout` proves it from the RAM sources' content, the layout of
+segment 0 at both boundary points, the committed starts and the output half
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). -/
+def TailCertifiesBoundary (routedHold : List (RoutedClaim keccak) → Prop)
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128))) (d : O.Data) : Prop :=
-  ∀ (claims : Claims (gkrShape keccak) F128) (split : CheckedSplit keccak claims),
-    (∀ e ∈ ramEndpoints keccak tables low outputs (checkedOpenings keccak claims split),
-      e.residual sources (d, view.f d) = 0) →
-    claims.Holds (view.f d).start (view.f d).outputs
+  ∀ (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims),
+    (∀ e ∈ ramEndpoints keccak tables run.low run.outputs
+      (checkedOpenings keccak run.claims split), e.residual sources (d, view.f d) = 0) →
+    routedHold (routedOf split.targets run.outputs (checkedOpenings keccak run.claims split)) →
+    run.claims.Holds (view.f d).start (view.f d).outputs
 
 /-- **The errors of the chain after the statement**: the GKR's, none for the finish, then the RAM
 row's. -/
@@ -250,45 +311,50 @@ abbrev afterStatementError : Router.Slots.Errors
           (keccakRamProtocolSpec (2 + keccak.partitions.length))
 
 /-- **The chain after the statement is certified.** Fix the low and partition draws and the
-outputs, so the native statement `claim` is fixed. If `claim` is false on the tables viewed from
-`d`, a run of the GKR, the finish and the RAM step passes every check and closes the router's
-sum only after a bad challenge. The errors are the GKR's, none for the finish, then $1/q$ at the
-RAM draw.
+outputs, so the native statement is fixed. If it is false on the tables viewed from `d`, a run of
+the GKR, the finish and the RAM step passes every check, closes the router's sum and ends with
+true routed claims only after a bad challenge. The errors are the GKR's, none for the finish,
+then $1/q$ at the RAM draw.
 
 The premises: the packing is correct and the word tail is defined (`keccakGkr_rbrSound`), and
-true RAM equations make the boundary openings true on `d` (`RamCertifiesBoundary`). -/
+true RAM equations and routed claims make a native tail's openings true on `d`
+(`TailCertifiesBoundary`). An accepting GKR run is a native tail (`gkrOnHost_nativeTail`). -/
 theorem afterStatement_checked [SampleableType params.productPoints]
     (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (view : OracleMap O (keccakTables (gkrShape keccak) F128))
-    (claim : OutputClaim (gkrShape keccak) F128)
+    (top : Fin keccak.top.toNat → F128)
     (honestSplit : Claims (gkrShape keccak) F128 →
       (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
     (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
-    (other : F128) (d : O.Data)
-    (bridge : RamCertifiesBoundary keccak tables low outputs view sources d) :
-    Checked ((gkrOnHost params (gkrShape keccak) view claim).bind fun claims =>
+    (other : F128) (routedHold : List (RoutedClaim keccak) → Prop) (d : O.Data)
+    (bridge : TailCertifiesBoundary keccak tables params routedHold view sources d) :
+    Checked ((gkrOnHost params (gkrShape keccak) view
+        (nativeStatement keccak low top outputs)).bind fun claims =>
         (finishScript keccak claims _ (honestSplit claims)).bind fun targets =>
           ramDrop keccak tables low outputs _ claims targets)
-      d (claim.Holds params (view.f d).start (view.f d).outputs)
-      (fun out _ => RamDrawCloses logT sources other out (d, view.f d))
+      d ((nativeStatement keccak low top outputs).Holds params (view.f d).start
+        (view.f d).outputs)
+      (fun out _ => RoutedDrawCloses logT sources other routedHold out (d, view.f d))
       (afterStatementError keccak params) := by
   refine Checked.bind_of_accepts (RunsGkr.checked params _ view hcorrect htail
-    (gkrOnHost_runs params (gkrShape keccak) view claim) d) fun tr _ => ?_
-  rw [gkrOnHost_keepsTables keccak params view claim d tr]
+    (gkrOnHost_runs params (gkrShape keccak) view _) d) fun tr checks => ?_
+  obtain ⟨run, rfl, rfl, claims_eq⟩ :=
+    gkrOnHost_nativeTail keccak low outputs params view top d tr checks
+  rw [gkrOnHost_keepsTables keccak params view _ d tr, ← claims_eq]
   refine finishScript_bind_checked fun split => ?_
-  exact (ramDrop_checked keccak tables low outputs logT split sources other _).weaken
-    (bridge _ split) fun _ _ h => h
+  exact (ramDrop_routed_checked keccak tables run.low run.outputs logT split sources other
+    routedHold _).weaken (fun h => bridge run split h.1 h.2) fun _ _ h => h
 
 /-- **The native Keccak chain is certified from a correct Keccak trace.** If the tables viewed
-from `d` are not a correct Keccak trace, a run of the whole chain passes every check and closes
-the router's sum only after a bad challenge: a bad low draw (at most $L/q$ of the routing row's
-$2L/q$), a bad top draw (at most $T/q$ of the statement row's $2T/q$), a bad GKR challenge, or a
-bad RAM draw ($1/q$). The errors are the routing and statement rows, then those of
+from `d` are not a correct Keccak trace, a run of the whole chain passes every check, closes the
+router's sum and ends with true routed claims only after a bad challenge: a bad low draw (at most
+$L/q$ of the routing row's $2L/q$), a bad top draw (at most $T/q$ of the statement row's $2T/q$),
+a bad GKR challenge, or a bad RAM draw ($1/q$). The errors are the routing and statement rows, then those of
 `afterStatement_checked`.
 
 The premises: distinct words have distinct packed values, the packing is correct and the word
-tail is defined (`keccakGkr_rbrSound`), and true RAM equations make the boundary openings true on
-`d` at every low draw and outputs (`RamCertifiesBoundary`).
+tail is defined (`keccakGkr_rbrSound`), and true RAM equations and routed claims make a native
+tail's openings true on `d` (`TailCertifiesBoundary`).
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
 theorem nativeChain_checked [SampleableType params.productPoints]
     (hwords : params.WordsInjective) (hcorrect : params.rmfe.Correct)
@@ -297,11 +363,11 @@ theorem nativeChain_checked [SampleableType params.productPoints]
     (honestSplit : Claims (gkrShape keccak) F128 →
       (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
     (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
-    (other : F128) (d : O.Data)
-    (bridge : ∀ low outputs, RamCertifiesBoundary keccak tables low outputs view sources d) :
+    (other : F128) (routedHold : List (RoutedClaim keccak) → Prop) (d : O.Data)
+    (bridge : TailCertifiesBoundary keccak tables params routedHold view sources d) :
     Checked (nativeChain keccak params view tables honestOutputs honestSplit) d
       (ChainHolds (gkrShape keccak) (view.f d).start (view.f d).outputs)
-      (fun out _ => RamDrawCloses logT sources other out (d, view.f d))
+      (fun out _ => RoutedDrawCloses logT sources other routedHold out (d, view.f d))
       (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (keccakRoutingProtocolSpec keccak) _
         (ledgerError keccak.routingEvents (keccakRoutingProtocolSpec keccak)) fun _ =>
           combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (keccakStatementProtocolSpec keccak) _
@@ -312,6 +378,6 @@ theorem nativeChain_checked [SampleableType params.productPoints]
   refine Checked.bind_of_accepts (statementStep_checked keccak params view _ honestOutputs d)
     fun trStatement _ => ?_
   exact afterStatement_checked keccak tables _ _ params hcorrect htail view _ honestSplit logT
-    sources other d (bridge _ _)
+    sources other routedHold d bridge
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

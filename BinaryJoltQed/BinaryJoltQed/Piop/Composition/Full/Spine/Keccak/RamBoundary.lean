@@ -1,26 +1,34 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Chain
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.InputTargets
 
 /-!
-# The RAM equations do not certify the GKR's output opening
+# The boundary premise of the native chain from the RAM equations
 
-`RamCertifiesBoundary` asks that closed RAM endpoints make every GKR claim true on the viewed
-tables, for every claims value and every checked split. No RAM endpoint reads the value of the
-output opening: Rust reads only its point
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:431`,
-`partition_point(&partition.records, &claims.output.point)`), and the split check reads only the
-boundary openings (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-428`). So two
-claims values that differ only in the output opening's value close the same endpoints, and at
-most one of them holds. The premise holds only where no checked split closes every endpoint,
-which an honest run does.
+`TailCertifiesBoundary` asks that closed RAM endpoints and true routed claims make a native
+tail's openings true on the viewed tables. This file splits it into its two halves. The boundary
+half follows from closed pre-state endpoints, true routed checkpoint claims and the layout of
+segment 0 (`CheckedSplit.boundaryHolds_of_closed`). The output half is the unproved fact
+`OutputHalf`: closed post-state endpoints and true output flag claims make the output opening
+true on `outputTable` (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`).
 
-The output opening's value is fixed by the GKR tail, not by the RAM: on the native statement it
-is the word claim of the joint output lanes at the head's lane point (`NativeTail.output_eq`).
-A true form of the premise must therefore range over the claims of a native tail with the given
-draws and outputs, not over all claims.
+The middle opening's input endpoint uses the output flags
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:408`), which the prover claims at the
+output opening's record point (`:445`). The layout of segment 0 at the middle opening reads the
+flags at the middle opening's record point. For a native tail both points are the low
+coordinates of the `KeccakLow` draw (`cornerRecordPoint_middle`), so the routed output flag
+claims are the flags that the layout needs.
+
+## Main definitions
+
+* `OutputHalf`: closed post-state endpoints and true routed claims make a native tail's output
+  opening true.
 
 ## Main statements
 
-* `RamCertifiesBoundary.not_closes`: under the premise, no checked split closes every endpoint.
+* `cornerRecordPoint_middle`: a native tail's middle record point is its output record point.
+* `TailCertifiesBoundary.of_halves`: the premise from the RAM sources' content, the committed
+  starts, the layout of segment 0 at both boundary points, true routed checkpoint claims and
+  `OutputHalf`.
 -/
 
 noncomputable section
@@ -29,39 +37,98 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 
 open Interactive
 open Verifier.Transcript (F128)
-open Piop.Keccak (Claims keccakTables)
-open Piop.Keccak.Link (CheckedSplit NativeOutputs gkrShape ramEndpoints checkedOpenings)
+open Piop.Keccak (Params States outputTable)
+open Piop.Keccak.Link (CheckedSplit CornerRecords InputLayout NativeTail RoutedClaim
+  RoutedCheckpointsHold SourcesName boundaryPoint checkedOpenings cornerPartition
+  cornerRecordPoint gkrShape ramEndpoints routedOf)
 open Ledger.Full (KeccakShape)
 open VirtualOperands (RecordTable)
 open Router.Slots.Virtual (RamSources)
+open BinaryJoltQed.Full.Epoch1 (RecordEntries)
 
-variable {O : OracleBundle} {keccak : KeccakShape}
-  {tables : Fin keccak.partitions.length → RecordTable} {low : Fin keccak.low → F128}
-  {outputs : NativeOutputs keccak}
+variable {O : OracleBundle} {keccak : KeccakShape} {params : Params F128}
 
-/-- **`RamCertifiesBoundary` holds only where the RAM equations never close.** Under the premise,
-no checked split closes every RAM endpoint.
+/-- **A native tail's middle record point is its output record point.** At every corner, the
+record coordinates of the middle opening are those of the output opening: both are the first
+coordinates of the `KeccakLow` draw. So the output flags, claimed and routed at the output
+record point, are the flags at the middle opening's record point that the middle input endpoint
+needs (`InputLayout`).
 
-Proof: raise the output opening's value by one. The checked split and the RAM endpoints stay the
-same, since neither reads that value. The premise then makes both output openings hold on the
-same table, so the two values are equal, and $1 = 0$ in the field.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:431` (the output points read only
-`claims.output.point`) -/
-theorem RamCertifiesBoundary.not_closes
-    {view : OracleMap O (keccakTables (gkrShape keccak) F128)}
-    {sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128))} {d : O.Data}
-    (bridge : RamCertifiesBoundary keccak tables low outputs view sources d)
-    (claims : Claims (gkrShape keccak) F128) (split : CheckedSplit keccak claims) :
-    ¬ ∀ e ∈ ramEndpoints keccak tables low outputs (checkedOpenings keccak claims split),
-      e.residual sources (d, view.f d) = 0 := by
-  intro closes
-  let shifted : Claims (gkrShape keccak) F128 :=
-    { claims with output := ⟨claims.output.point, claims.output.value + 1⟩ }
-  let shiftedSplit : CheckedSplit keccak shifted :=
-    ⟨split.targets, split.middle, split.middle_eq, split.middle_split, split.inputs_split⟩
-  have original := (bridge claims split closes).2
-  have raised := (bridge shifted shiftedSplit closes).2
-  unfold Piop.Keccak.Opening.Holds at original raised
-  exact one_ne_zero (add_eq_left.1 (raised.trans original.symm))
+Without the tail the two points are unrelated: a claims value whose middle opening has other low
+coordinates than its output opening has other flags at the two points.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:408` (the middle input endpoint takes the
+output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:445` (the output flags are
+routed at the output record point) -/
+theorem cornerRecordPoint_middle (run : NativeTail keccak params)
+    (split : CheckedSplit keccak run.claims) (c : Fin keccak.partitions.length) :
+    cornerRecordPoint (checkedOpenings keccak run.claims split).middle c =
+      fun i => (checkedOpenings keccak run.claims split).output.record c i.val := by
+  funext i
+  have hlow := lt_of_lt_of_le i.isLt (Piop.Keccak.Link.cornerLog_le_low keccak c)
+  simp only [cornerRecordPoint, Piop.Keccak.Link.checkedMiddle_low run split]
+  rw [Piop.Keccak.Link.checkedOutput_record run split c i.val
+    (lt_of_lt_of_le hlow (Piop.Keccak.Link.low_le_instanceLog keccak))]
+  exact ((congrArg (Fin.append run.low run.top) (Fin.ext rfl)).trans
+    (Fin.append_left run.low run.top ⟨i.val, hlow⟩)).symm
+
+variable (keccak) (tables : Fin keccak.partitions.length → RecordTable) (params)
+
+/-- **Closed RAM endpoints and true routed claims make a native tail's output opening true
+(unproved).** For every native tail and checked split of its claims, if every RAM endpoint
+closes on `sources` at `data` and the routed claims hold, the output opening holds on the
+output table of `outputs`.
+
+How to read it: the post-state endpoints equate the claimed output lanes with the written RAM
+words at the output point, and the routed output flags fix the dead-state padding. With
+`outputs` the written words of the committed records, the native statement's word claim
+(`NativeTail.output_eq`) is then the output table's value. No module proves the multilinear
+identity.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446` (`Routing::finish`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114` (`RamGatherPoint::output`) -/
+def OutputHalf {bundle : OracleBundle} (routedHold : List (RoutedClaim keccak) → Prop)
+    (sources : RamSources bundle) (data : bundle.Data) (outputs : ℕ → Piop.Keccak.BitState) :
+    Prop :=
+  ∀ (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims),
+    (∀ e ∈ ramEndpoints keccak tables run.low run.outputs
+      (checkedOpenings keccak run.claims split), e.residual sources data = 0) →
+    routedHold (routedOf split.targets run.outputs (checkedOpenings keccak run.claims split)) →
+    run.claims.output.Holds (outputTable (gkrShape keccak).nLog outputs)
+
+variable {keccak params}
+
+/-- **The boundary premise of the native chain from its two halves.** Let the viewed starts be
+the starts built from the committed records `g` and the table `base`, let the RAM sources name
+the records' port words, and let the routed claims include true checkpoint claims. If segment 0
+of `base` follows `InputLayout` at both boundary points of every native tail, and `OutputHalf`
+holds on the viewed outputs, closed endpoints and true routed claims make every native tail's
+openings true on the viewed tables.
+
+What remains unproved: `InputLayout` for a concrete `base`, `OutputHalf`, the identification
+of the viewed starts with the committed records (`starts`), and the routed claims, which the
+opening stage certifies.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
+theorem TailCertifiesBoundary.of_halves {entries : RecordEntries}
+    (g : CornerRecords keccak entries) (base : States) (nonempty : keccak.partitions ≠ [])
+    (ramAt : ℕ → Ports.Ram) (routedHold : List (RoutedClaim keccak) → Prop)
+    (checkpoints : ∀ routed, routedHold routed → RoutedCheckpointsHold g routed)
+    (view : OracleMap O (Piop.Keccak.keccakTables (gkrShape keccak) F128))
+    (sources : RamSources (O.sum (Piop.Keccak.keccakTables (gkrShape keccak) F128)))
+    (d : O.Data) (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (starts : (view.f d).start = g.checkpointStates base)
+    (layouts : ∀ (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims),
+      InputLayout g ramAt base run.outputs.flags (boundaryPoint split.middle) ∧
+        InputLayout g ramAt base
+          (fun c => if cornerPartition keccak c = .short then split.targets.shortFlags else 0)
+          (boundaryPoint run.claims.inputs))
+    (output : OutputHalf keccak params g.tables routedHold sources (d, view.f d)
+      (view.f d).outputs) :
+    TailCertifiesBoundary keccak g.tables params routedHold view sources d := by
+  intro run split closes holds
+  unfold Piop.Keccak.Claims.Holds
+  rw [starts]
+  exact ⟨split.boundaryHolds_of_closed run.low run.outputs g base nonempty
+      (checkpoints _ holds) ramAt sources (d, view.f d) named (layouts run split).1
+      (layouts run split).2 closes,
+    output run split closes holds⟩
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

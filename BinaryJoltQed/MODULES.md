@@ -1019,7 +1019,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Keccak/GkrRows.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/GkrRows.lean) | The Keccak GKR's errors under its ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Native.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Native.lean) | The Keccak GKR as a script on the host's committed data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Proof.lean) | Xkeccak as a proved add-on, from its remaining certificates | hand-written |
-| [`Piop/Composition/Full/Spine/Keccak/RamBoundary.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/RamBoundary.lean) | The RAM equations do not certify the GKR's output opening | hand-written |
+| [`Piop/Composition/Full/Spine/Keccak/RamBoundary.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/RamBoundary.lean) | The boundary premise of the native chain from the RAM equations | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Slots.lean) | Xkeccak in the add-on slots | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Statement.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Statement.lean) | The routing and the statement of the native Keccak chain, certified at their ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |
