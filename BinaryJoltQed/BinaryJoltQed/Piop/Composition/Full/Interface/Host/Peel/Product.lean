@@ -27,6 +27,7 @@ encoding and the packed claim (`productMembership`).
 * `gatherResidual_eq_dotProduct`: the product's residual is linear in its coefficients.
 * `productPeel_bound`: the vector peels the product off the residual at $m + 1$ losses.
 * `productMembership`: the record point's bound from the encoding and the packed claim.
+* `productMembership_encoded`: the same, with the encoding inside the claims.
 * `Schedule.productPeel_checkedAt`: the product's gather step, certified at its `BinaryGather`
   row.
 -/
@@ -125,6 +126,23 @@ theorem productMembership (digits : DigitPointer O view.logT) (data : O.Data)
     view.PackedClaim rho values data) fun _ held => ⟨held, packed⟩).trans
     ((view.prob_membershipBad_le digits data rho values encodes false_pair).trans_eq ?_)
   rw [Ledger.nodeError, Ledger.fieldSize]
+
+/-- **The record point's bound, with the encoding inside the claims.** With the claims "if the
+digits encode the view's pointers, the packed claim gives the endpoint claim and the membership
+relation", a false claim bounds the five claims at a uniform record point by $m$ losses
+(`productMembership`). So a closing product whose claims are these needs no premise
+`membership`.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
+(`RegisteredProduct::register`) -/
+theorem productMembership_encoded (digits : DigitPointer O view.logT) (data : O.Data)
+    (rho : Fin view.logRecords → F128) (values : Fin 4 → F128)
+    (false_claims : ¬ (digits.Encodes data view.logRecords (view.pointer data) →
+      view.PackedClaim rho values data →
+        view.EndpointClaim rho values data ∧ view.MembershipHolds data)) :
+    Pr{let sigma ← $ᵗ (Fin view.logRecords → F128)}[view.GatherClaims rho sigma values data] ≤
+      Ledger.nodeError view.logRecords :=
+  productMembership view digits data rho values (not_imp.mp false_claims).1
+    (not_imp.mp false_claims).2
 
 /-- **The loss of a product's gather phase that does not close is the record bits plus one**:
 the record point and the five coefficients enter one relation.

@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.LiveGathers
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StraddleShare
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StoreTensorPadding
 
 /-!
@@ -15,67 +16,14 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
 
 open Interactive Verifier Verifier.Transcript Router.Cycles
 open Spec.Epoch1 (PlacedHeader)
-open Straddle (Family ValueFields tileWeights trueFields)
-open VirtualOperands (Omega RecordTable pair pair_smul)
+open Straddle (Family ValueFields trueFields)
+open VirtualOperands (RecordTable pair)
 open Router.Slots.Virtual (RoutedGather liveWeight)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
 open BinaryJoltQed.Constraints.Run (MRecord RecordsRepresentable)
 open BinaryJoltQed.Rv64i (StraddleRecord)
 
 variable {bundle : OracleBundle} {frame : PlacedHeader} {family : Family}
-
-/-- The live mask removes only zero tile weights, even at zero live count. -/
-private theorem lane_pair (v : Straddle.ValueShape family) (valid : v.Valid)
-    (w : Straddle.ValueWitness F128) (u : Fin v.logRecords → F128)
-    (θ : Fin family.valueBits → F128) (k : Straddle.Component) (lane : ℕ) (a : F128) :
-    pair v.logRecords
-      (liveWeight (v.table w) (fun g b => a * Omega.eval (tileWeights family v.census u θ k) g b))
-      (fun g => w.oldWords g lane) =
-    a * Straddle.ramValue v w lane (tileWeights family v.census u θ k) := by
-  simp only [pair, Straddle.ramValue, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun g _ => Finset.sum_congr rfl fun b hb => ?_
-  let z := Omega.eval (tileWeights family v.census u θ k) g b
-  have mask : (if g < v.census.live then a * z else 0) = a * z := by
-    by_cases live : g < v.census.live
-    · exact ite_eq_left live
-    have absent : v.census.unrank g = none := by
-      cases hu : v.census.unrank g with
-      | none => rfl
-      | some p => exact (live ((v.census.unrank_isSome_iff g).mp (by simp [hu]))).elim
-    trans (0 : F128)
-    · exact ite_eq_right live
-    unfold z
-    rw [Straddle.tileWeights_eval (family := family) v.census (valid.1.trans valid.2) u θ k
-      (Finset.mem_range.mp hb), absent]
-    exact (mul_zero a).symm
-  exact (congrArg (fun t : F128 => t * w.oldWords g lane b) mask).trans
-    (mul_assoc a z (w.oldWords g lane b))
-
-private theorem paired (logT : ℕ) (c : Join.CrossingGather bundle) (data : bundle.Data)
-    (committed : VirtualOperands.Committed F128) :
-    let w := registeredWitness c data committed
-    let truth := trueFields logT c.shape w c.recordPoint c.theta
-    let δ := c.sent.discrepancy truth
-    c.gather.residual logT data = c.coefficients 0 * δ 0 ∧
-    c.ram.residual logT data = c.coefficients 1 * δ 1 + c.coefficients 2 * δ 2 := by
-  intro w truth δ
-  let ω := tileWeights c.family c.shape.census c.recordPoint c.theta
-  constructor
-  · change [pair logT (c.table.push (fun g b => c.coefficients 0 * Omega.eval (ω .trace) g b))
-      (c.source data)].sum - c.coefficients 0 * c.sent.trace =
-        c.coefficients 0 * (truth.trace - c.sent.trace)
-    rewrite [List.sum_singleton, RecordTable.push_smul, pair_smul, mul_sub]
-    rfl
-  · have lane := lane_pair c.shape c.valid w c.recordPoint c.theta
-    change [pair c.shape.logRecords (liveWeight (c.shape.table w)
-        (fun g b => c.coefficients 1 * Omega.eval (ω .low) g b)) (fun g => w.oldWords g 0),
-      pair c.shape.logRecords (liveWeight (c.shape.table w)
-        (fun g b => c.coefficients 2 * Omega.eval (ω .high) g b)) (fun g => w.oldWords g 1)].sum -
-      (c.coefficients 1 * c.sent.low + c.coefficients 2 * c.sent.high) =
-      c.coefficients 1 * (truth.low - c.sent.low) + c.coefficients 2 * (truth.high - c.sent.high)
-    rewrite [List.sum_cons, List.sum_singleton, lane .low 0 (c.coefficients 1),
-      lane .high 1 (c.coefficients 2), add_sub_add_comm, mul_sub, mul_sub]
-    rfl
 
 private theorem idle_pair (logT : ℕ) (c : Join.CrossingGather bundle) (data : bundle.Data)
     (idle : c.table.live = 0) :
@@ -132,14 +80,15 @@ theorem reported_shares (x : Sample p.frame family) :
   intro s c truth δ
   have h : c.gather.residual admitted.logT data = x.coefficients 0 * δ 0 ∧
       c.ram.residual admitted.logT data = x.coefficients 1 * δ 1 + x.coefficients 2 * δ 2 :=
-    paired admitted.logT c data (Placed.witness p prog data family).committed
+    ⟨c.gather_residual admitted.logT data (Placed.witness p prog data family).committed,
+      c.ram_residual admitted.logT data (Placed.witness p prog data family).committed⟩
   refine ⟨h.1, h.2, idle_pair admitted.logT c data, ?_⟩
   intro msg
   have checked := x.checked
   rw [msg] at checked
   have same : x.sent = truth := checked_encoding (family := family) truth x.sent
-    (Straddle.trueFields_delta admitted.logT (shape p.frame family) (Placed.witness p prog data family)
-      (records x.point) (theta x.point)) checked
+    (Straddle.trueFields_delta admitted.logT (shape p.frame family)
+      (Placed.witness p prog data family) (records x.point) (theta x.point)) checked
   have ht : δ 0 = 0 := sub_eq_zero.mpr (congrArg ValueFields.trace same.symm)
   have hl : δ 1 = 0 := sub_eq_zero.mpr (congrArg ValueFields.low same.symm)
   have hh : δ 2 = 0 := sub_eq_zero.mpr (congrArg ValueFields.high same.symm)

@@ -763,6 +763,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Affine
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Closing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.ClosingBlock
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.JoinBlock
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Later
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Product
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Split
