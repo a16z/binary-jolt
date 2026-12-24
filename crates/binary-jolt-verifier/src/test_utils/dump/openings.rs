@@ -18,6 +18,15 @@ pub(crate) trait Openings {
     fn record(&self, points: &Self::Points, dump: &mut Recorder);
 }
 
+impl<C: Openings> Openings for Option<C> {
+    type Points = C::Points;
+    fn record(&self, points: &C::Points, dump: &mut Recorder) {
+        if let Some(values) = self {
+            values.record(points, dump);
+        }
+    }
+}
+
 impl Recorder {
     pub(crate) fn openings<C: Openings>(&mut self, values: &C, points: &C::Points) {
         values.record(points, self);
@@ -165,40 +174,32 @@ batch!(
     }
 );
 
-batch!(
-    MemoryReadBatchOutputClaims,
-    MemoryReadBatchOutputPoints,
-    |self, p, d| {
-        cells!(
-            d,
-            self,
-            p,
-            registers_read_checking,
-            rs1_ra,
-            rs2_ra,
-            rd_wa,
-            registers_val
-        );
-        cells!(d, self, p, ram_read_checking, ram_ra, ram_val);
-        if let Some((value, point)) = self
-            .ram_output_check
-            .as_ref()
-            .zip(p.ram_output_check.as_ref())
-        {
-            d.member(value, [&point.ram_final]);
-        }
+batch!(ReadClaims, MemoryReadBatchOutputPoints, |self, p, d| {
+    cells!(
+        d,
+        self,
+        p,
+        registers_read_checking,
+        rs1_ra,
+        rs2_ra,
+        rd_wa,
+        registers_val
+    );
+    cells!(d, self, p, ram_read_checking, ram_ra, ram_val);
+    if let Some((value, point)) = self
+        .ram_output_check
+        .as_ref()
+        .zip(p.ram_output_check.as_ref())
+    {
+        d.member(value, [&point.ram_final]);
     }
-);
+});
 
-batch!(
-    MemoryValueBatchOutputClaims,
-    MemoryValueBatchOutputPoints,
-    |self, p, d| {
-        cells!(d, self, p, registers_val_evaluation, rd_wa, store, inc);
-        cells!(d, self, p, ram_val_evaluation, ram_ra, store, inc);
-        d.fields("r_5", &p.registers_val_evaluation.store);
-    }
-);
+batch!(ValueClaims, MemoryValueBatchOutputPoints, |self, p, d| {
+    cells!(d, self, p, registers_val_evaluation, rd_wa, store, inc);
+    cells!(d, self, p, ram_val_evaluation, ram_ra, store, inc);
+    d.fields("r_5", &p.registers_val_evaluation.store);
+});
 
 batch!(
     MemoryBytecodeBatchOutputClaims,

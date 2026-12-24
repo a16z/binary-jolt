@@ -20,8 +20,9 @@ use binary_jolt_verifier::stages::memory::read::verify::Output as MemoryReadBatc
 use binary_jolt_verifier::stages::memory::value::val_evaluation::{
     RamValEvaluation, RegistersValEvaluation,
 };
+use binary_jolt_verifier::stages::engine::Instance;
 use binary_jolt_verifier::stages::memory::value::verify::{
-    self, AdvisedRam, Output, SnapshotEvaluations,
+    self, AdvisedRam, Inputs, Output, Prepared, SnapshotEvaluations, ValueClaims,
 };
 use binary_jolt_verifier::stages::memory::value::{
     MemoryValueBatchChallenges, MemoryValueBatchInputClaims, MemoryValueBatchInputPoints,
@@ -35,7 +36,7 @@ use jolt_kernels::{
     KernelError, KernelSlots, PrepareKernelWithPlane, ProverInputs, SumcheckKernel,
 };
 use jolt_sumcheck::{SequentialRounds, SumcheckRecorder};
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use rayon::prelude::{ParallelIterator, ParallelSlice};
 
 pub use binary_jolt_verifier::stages::memory::value::MemoryValueBatchSumchecks;
@@ -61,7 +62,7 @@ impl<D: DigitWord> Default for MemoryValueBatchKernels<F128, D> {
         }
     }
 }
-binary_jolt_verifier::memory_value_batch_sumchecks_members!(impl_binary_stage_prover label="memory.value", hosting=None, driver={plane=BinaryJoltPlane, curate = |_batch, claims, _points| { Ok(claims.native_values()) },},);
+binary_jolt_verifier::memory_value_batch_sumchecks_members!(impl_binary_stage_prover label="memory.value", hosting=None, driver={plane=BinaryJoltPlane, curate = |_batch, claims, _points| { Ok(ValueClaims::from(claims.clone()).cells()) },},);
 
 /// Evaluates public RAM words with shared weights and ordered chunk reduction.
 /// A one-thread pool and small inputs use the serial verifier-owned fold.
@@ -169,7 +170,7 @@ pub fn prove_with_advice<
 where
     MemoryValueBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
-    let (rounds, output) = run(
+    let prepared = prepare(
         checked,
         kernels,
         transcript,
@@ -178,12 +179,9 @@ where
         memory_image,
         snapshots,
         advice,
-        ClaimRecorder::new(Steps::skip_inputs(STAGE, 2)),
     )?;
-    binary_jolt_verifier::stages::append_output_values(
-        transcript,
-        &output.claims.ram_val_evaluation.port_wa,
-    );
+    let recorder = ClaimRecorder::new(steps(&prepared.inputs, &prepared.challenges, snapshots, advice)?);
+    let (rounds, output) = prepared.run(kernels, transcript, recorder)?;
     let values = output.claims.clone().into_wire();
     Ok((BatchProof { rounds, values }, output))
 }
@@ -201,9 +199,7 @@ pub fn prove_stream<
     inputs: MemoryValueInputs<'_>,
     sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError> {
-    let mut steps = Steps::skip_inputs(STAGE, 2);
-    let recorder = StreamRecorder::new(wire, &mut steps, sends);
-    let (_, output) = run(
+    let prepared = prepare(
         checked,
         kernels,
         transcript,
@@ -212,28 +208,43 @@ pub fn prove_stream<
         inputs.memory_image,
         inputs.snapshots,
         inputs.advice,
-        recorder,
     )?;
-    for value in &output.claims.ram_val_evaluation.port_wa {
-        wire.append("memory.value.wa", "output", &value.to_raw().to_le_bytes());
-        transcript.append(value);
-    }
+    let mut steps = steps(
+        &prepared.inputs,
+        &prepared.challenges,
+        inputs.snapshots,
+        inputs.advice,
+    )?;
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
+    let (_, output) = prepared.run(kernels, transcript, recorder)?;
     Ok(output)
 }
 
 const STAGE: &str = "memory.value";
 
+/// The steps of batch `memory.value`, read from the verifier's plan.
+pub fn steps(
+    inputs: &Inputs,
+    challenges: &MemoryValueBatchChallenges<F128>,
+    snapshots: &SnapshotEvaluations,
+    advice: AdvisedRam,
+) -> Result<Steps, BinaryJoltProverError> {
+    let declared = Prepared::new(inputs, challenges, snapshots, advice);
+    let instance = Instance::<_, ClearDomain>::new(&declared)?;
+    Ok(Steps::new(STAGE, instance.plan().events()))
+}
+
+/// The batch's inputs with its drawn challenges.
+struct PreparedValue {
+    inputs: Inputs,
+    challenges: MemoryValueBatchChallenges<F128>,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per upstream claim source"
 )]
-fn run<
-    B: ?Sized,
-    R: SumcheckRecorder<F128> + StepRecorder,
-    D: DigitWord,
-    S: BitsCommitmentScheme,
-    T: FieldTranscript<F128> + ProverTranscript,
->(
+fn prepare<B: ?Sized, D: DigitWord, S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     transcript: &mut T,
@@ -242,12 +253,8 @@ fn run<
     memory_image: Option<&MemoryImageBatchOutput>,
     snapshots: &SnapshotEvaluations,
     advice: AdvisedRam,
-    recorder: R,
-) -> Result<(R::Proof, Output), BinaryJoltProverError>
-where
-    MemoryValueBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
-{
-    kernels.session().ensure_native("memory.value")?;
+) -> Result<PreparedValue, BinaryJoltProverError> {
+    kernels.session().ensure_native(STAGE)?;
     #[cfg(feature = "test-utils")]
     kernels
         .session()
@@ -264,26 +271,46 @@ where
         evaluate_words,
     )
     .map_err(BinaryJoltVerifierError::from)?;
-    let batch = inputs.batch;
-    let challenges = batch
+    let challenges = inputs
+        .batch
         .draw_ordered_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
-    let self_checks = kernels.session().prover_self_checks();
-    let proved = batch.prove_with_self_checks(
-        kernels,
-        &mut SequentialRounds,
-        &inputs.claims,
-        &inputs.points,
-        &challenges,
-        recorder,
-        transcript,
-        self_checks,
-    )?;
-    let output = Output {
-        claims: proved.output_claims,
-        points: proved.output_points,
-    };
-    Ok((proved.recorded.proof, output))
+    Ok(PreparedValue { inputs, challenges })
+}
+
+impl PreparedValue {
+    fn run<
+        B: ?Sized,
+        R: SumcheckRecorder<F128> + StepRecorder,
+        D: DigitWord,
+        T: FieldTranscript<F128> + ProverTranscript,
+    >(
+        self,
+        kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
+        transcript: &mut T,
+        recorder: R,
+    ) -> Result<(R::Proof, Output), BinaryJoltProverError>
+    where
+        MemoryValueBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
+    {
+        let Self { inputs, challenges } = self;
+        let self_checks = kernels.session().prover_self_checks();
+        let proved = inputs.batch.prove_with_self_checks(
+            kernels,
+            &mut SequentialRounds,
+            &inputs.claims.concrete(),
+            &inputs.points,
+            &challenges,
+            recorder,
+            transcript,
+            self_checks,
+        )?;
+        let output = Output {
+            claims: proved.output_claims.into(),
+            points: proved.output_points,
+        };
+        Ok((proved.recorded.proof, output))
+    }
 }
 
 impl<D: DigitWord>

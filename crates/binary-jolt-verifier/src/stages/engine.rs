@@ -354,6 +354,16 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
         Ok(self.sent.get(start..).unwrap_or_default())
     }
 
+    /// Reads every remaining span in plan order and lends all the fields read,
+    /// undecoded.
+    pub fn read_all(&mut self) -> Read<&[F128]> {
+        while let Some(&width) = self.part.reads.get(self.reads) {
+            self.evidence.fields(width, &mut self.sent)?;
+            self.reads += 1;
+        }
+        Ok(&self.sent)
+    }
+
     /// Decodes the next `width` read fields. The domain receives each sent
     /// event's identity before the first of its fields.
     pub fn decode(&mut self, width: usize) -> Read<Vec<D::Value>> {

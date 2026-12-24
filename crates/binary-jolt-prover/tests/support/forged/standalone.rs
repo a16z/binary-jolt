@@ -36,7 +36,7 @@ use binary_jolt_verifier::program::ProgramShape;
 use binary_jolt_verifier::proof::write_header;
 use binary_jolt_verifier::public::routes::RouteTensors;
 use binary_jolt_verifier::snapshot::SnapshotIdentity;
-use binary_jolt_verifier::stages::memory::read::MemoryReadBatchOutputClaims;
+use binary_jolt_verifier::stages::memory::read::{MemoryReadBatchOutputClaims, ReadClaims};
 use binary_jolt_verifier::stages::memory::value::verify::AdvisedRam;
 use binary_jolt_verifier::stages::spartan::lane::{
     verify as spartan_lane_verify, SpartanLaneBatchInputClaims, SpartanOuterOutputClaims,
@@ -517,8 +517,8 @@ pub(super) fn emit_forged_memory_read<
             inputs.router_cycles,
         )?
     };
+    let mut steps = prepared.steps()?;
     let batch = prepared.batch;
-    let mut steps = memory::read::steps(&batch);
     let mut sends = ClearSends;
     let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
@@ -602,21 +602,13 @@ pub(super) fn emit_forged_memory_read<
         .map(|k| k.output_claims(prepared.claims.ram_output_check.as_ref().unwrap()))
         .transpose()
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    let port_ra = ram_out.port_ra.clone();
-    let port_wa = ram_out.port_wa.clone();
     let claims = MemoryReadBatchOutputClaims {
         registers_read_checking: reg_out,
         ram_read_checking: ram_out,
         ram_output_check: output_out,
     };
     let _ = recorder
-        .finish(&claims.native_values(), transcript)
+        .finish(&ReadClaims::from(claims).cells(), transcript)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    for (label, values) in [("memory.read.ra", &port_ra), ("memory.read.wa", &port_wa)] {
-        for value in values {
-            wire.append(label, "output", &value.to_raw().to_le_bytes());
-            transcript.append(value);
-        }
-    }
     Ok(())
 }

@@ -314,6 +314,8 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
         &mut router.phases,
         &router_slots_output,
         &router_cycles_output,
+        memory_read::verify::ReadInputs::upstream(&router_slots_output, &router_cycles_output),
+        &mut ClearDomain,
     )
     .unwrap()
     .output;
@@ -357,6 +359,7 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
         &Default::default(),
         Default::default(),
         |_, _| None,
+        &mut ClearDomain,
     )
     .unwrap();
     let bytecode_inputs = memory_bytecode::verify::from_upstream(

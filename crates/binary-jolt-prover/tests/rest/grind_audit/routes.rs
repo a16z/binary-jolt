@@ -306,11 +306,15 @@ pub(crate) fn route_10_multi_family() {
     reject_wrong_phase_nonces(p, &fixture.statement, &proof, &table, &log);
 
     // Each mutation must be refused with the other writer's proof intact.
-    let mut outputs = log
+    // The plan of `memory.read` sends the writers' WA cells last.
+    let outputs: Vec<_> = log
         .iter()
-        .filter(|i| i.label == "memory.read.wa" && i.kind == "output");
-    for writer in [keccak, store] {
-        let item = outputs.next().unwrap();
+        .filter(|i| i.label == "memory.read" && i.kind == "output")
+        .collect();
+    for (writer, item) in [keccak, store]
+        .into_iter()
+        .zip(&outputs[outputs.len() - 2..])
+    {
         let mut changed = proof.clone();
         assert_eq!(item.range.len(), 16);
         *changed.get_mut(item.range.start).unwrap() ^= 1;
@@ -326,7 +330,6 @@ pub(crate) fn route_10_multi_family() {
             "accepted tampered WA for family {writer}"
         );
     }
-    assert!(outputs.next().is_none());
 }
 
 pub(crate) fn continuation_middle_replay() {

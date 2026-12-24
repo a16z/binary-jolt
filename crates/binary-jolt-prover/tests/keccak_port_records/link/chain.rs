@@ -1,6 +1,7 @@
 //! Bytecode-hosted Keccak link replay through the memory batches and port wire.
 
 use super::{transcript, Early};
+use crate::memory_verify::{verify_read, verify_value};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::plane::{BinaryJoltPlane, BinaryJoltWitness, TraceRef, WitnessTraceRef};
@@ -21,10 +22,7 @@ use binary_jolt_verifier::stages::link::keccak::framework as verifier;
 use binary_jolt_verifier::stages::link::keccak_port::link::{EarlyLink, KeccakPortProof};
 use binary_jolt_verifier::stages::memory::bytecode::verify as bytecode_verify;
 use binary_jolt_verifier::stages::memory::image::verify as image_verify;
-use binary_jolt_verifier::stages::memory::read::verify as read_verify;
-use binary_jolt_verifier::stages::memory::value::verify::{
-    self as value_verify, SnapshotEvaluations,
-};
+use binary_jolt_verifier::stages::memory::value::verify::SnapshotEvaluations;
 use binary_jolt_verifier::stages::router::cycles::verify::Output as RouterCycles;
 use binary_jolt_verifier::stages::router::slots::verify::Output as RouterSlots;
 use binary_jolt_verifier::statement::{CheckedInputs, KeccakPortFamily, Statement};
@@ -33,6 +31,7 @@ use binary_jolt_verifier::transcript::RecordedTranscript;
 use jolt_field::{One, F128};
 use jolt_kernels::KernelContext;
 use jolt_transcript::FieldTranscript;
+use jolt_verifier::VerifierError;
 
 type Kernels<'a> =
     KernelContext<'a, F128, BinaryJoltBackend<F128>, BinaryJoltPlane, BinaryProofState>;
@@ -248,7 +247,7 @@ impl Host {
             (&mut transcript, &mut vectors),
         )?;
         let (r_bit, r_3, slots) = (link.r_bit, link.r_3, &hosted.slots);
-        let read = read_verify::verify(
+        let read = verify_read(
             &checked,
             &hosted.read,
             &mut transcript,
@@ -264,17 +263,16 @@ impl Host {
             slots,
             memory_read_output,
         )?;
-        let memory_value_output = value_verify::verify_with_advice(
+        let memory_value_output = verify_value(
             &checked,
             &hosted.value.values,
-            RoundEvidence::Owned(&hosted.value.rounds),
+            &hosted.value.rounds,
             &mut transcript,
             slots,
             memory_read_output,
             Some(&memory_image_output),
             &SnapshotEvaluations::default(),
             Default::default(),
-            |_, _| None,
         )?;
         let (_, endpoints) = bytecode_verify::verify_hosting_with_rounds(
             &checked,
@@ -305,7 +303,9 @@ impl Host {
     }
 }
 
-// keep: (e) the Bytecode-hosted early link binds the port address and the next challenge
+// keep: (e) the Bytecode-hosted early link binds the port address and the next
+// challenge, and the structured read reports a missing final RAM claim after
+// the rounds with main's error, behind an earlier round fault
 #[test]
 fn keccak_port_link_proves_in_bytecode() {
     let mut early = Early::new();
@@ -323,4 +323,27 @@ fn keccak_port_link_proves_in_bytecode() {
     let mut perturbed = hosted.port.clone();
     perturbed.records[0].address += F128::one();
     assert!(verify(&perturbed).is_err());
+    let mut hosted = hosted;
+    let error = |hosted: &Hosted| {
+        let error = host
+            .verify(&early, &link, hosted, &hosted.port)
+            .unwrap_err();
+        format!("{error:?}")
+    };
+    let failed = |reason: &str| {
+        let (stage, reason) = ("memory.read".to_owned(), reason.to_owned());
+        let error = VerifierError::StageClaimSumcheckFailed { stage, reason };
+        format!("{:?}", BinaryJoltVerifierError::from(error))
+    };
+    hosted.read.values.ram_final = None;
+    let reason = "a present member is missing a claim, point or challenge for its final claim";
+    assert_eq!(error(&hosted), failed(reason));
+    let rounds = &mut hosted.read.rounds.round_polynomials;
+    let reason = format!(
+        "expected {} rounds, proof contains {}",
+        rounds.len(),
+        rounds.len() - 1
+    );
+    let _ = rounds.pop();
+    assert_eq!(error(&hosted), failed(&reason));
 }

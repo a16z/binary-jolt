@@ -711,7 +711,7 @@ $(a_{\rm ram},p)$ (Rust `RamValEvaluation`,
 with the input evaluator called at
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`). The
 verifier's evaluator reads the canonical input words `CheckedInputs::input_words`
-(`verify.rs::verify_with_advice`), and `ram_init::evaluate_words` sums each word's lift at
+(`verify.rs::prepared_inputs`), and `ram_init::evaluate_words` sums each word's lift at
 $p$ times its split address weight at $a_{\rm ram}$
 (`crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate`,
 `crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate_words`,
