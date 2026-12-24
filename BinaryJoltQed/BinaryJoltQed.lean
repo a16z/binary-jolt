@@ -892,6 +892,7 @@ import BinaryJoltQed.Piop.Composition.Full.Sound.Route
 import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
 import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
@@ -1555,6 +1556,7 @@ import BinaryJoltQed.Piop.Integer.Records.Proofs.Leaf.Tensors
 import BinaryJoltQed.Piop.Integer.Records.Proofs.LinearTests
 import BinaryJoltQed.Piop.Integer.Records.Proofs.NativeProgram
 import BinaryJoltQed.Piop.Integer.Records.Proofs.NativeTransfer
+import BinaryJoltQed.Piop.Integer.Records.Proofs.PlacedParts
 import BinaryJoltQed.Piop.Integer.Records.Proofs.PointerDigits
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Prepared.Leaves
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Prepared.Order

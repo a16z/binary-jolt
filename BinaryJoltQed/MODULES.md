@@ -924,6 +924,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Sound/Transport.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Transport.lean) | Knowledge soundness along maps of verifiers | hand-written |
 | [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records with the add-on values, and the record at each position | hand-written |
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prologue.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prologue.lean) | The sparse prologue under Xbigint | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Registration.lean) | The Xbigint parts before `spartan.outer`: advice claims and registration | hand-written |
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
@@ -1587,6 +1588,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Records/Proofs/LinearTests.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/LinearTests.lean) | Linear batches on disjoint intervals of the draw vector | hand-written |
 | [`Piop/Integer/Records/Proofs/NativeProgram.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/NativeProgram.lean) | The public program of the integer bridge | hand-written |
 | [`Piop/Integer/Records/Proofs/NativeTransfer.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/NativeTransfer.lean) | Native claims on the decoded sparse oracle | hand-written |
+| [`Piop/Integer/Records/Proofs/PlacedParts.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/PlacedParts.lean) | Decoder pieces from the block structure alone | hand-written |
 | [`Piop/Integer/Records/Proofs/PointerDigits.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/PointerDigits.lean) | Pointer digits and the opcode catalog | hand-written |
 | [`Piop/Integer/Records/Proofs/Prepared/Leaves.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Prepared/Leaves.lean) | The prepared sources of the original leaves | hand-written |
 | [`Piop/Integer/Records/Proofs/Prepared/Order.lean`](BinaryJoltQed/Piop/Integer/Records/Proofs/Prepared/Order.lean) | The read plan before the integer challenges | hand-written |
