@@ -882,6 +882,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/DefaultWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/DefaultWidths.lean) | The default native layout has the widths of `check_layout` | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Span/EmptyKey.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/EmptyKey.lean) | A committed key with no row | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Span/KeyProgram.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/KeyProgram.lean) | The RV64I view of a committed program key | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean) | From a unit-span step certificate to a span certificate | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/MetadataProgram.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/MetadataProgram.lean) | The RV64I view of a public program | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/NativeWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/NativeWidths.lean) | The cycle reduction at the placement's widths of an admitted statement | hand-written |

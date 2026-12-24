@@ -850,6 +850,8 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.DefaultWidths
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.EmptyKey
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.KeyProgram
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Lift
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.MetadataProgram
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.NativeWidths
