@@ -140,7 +140,8 @@ private theorem knowledgeSound_of_wire (plain : PlainShape s)
 statement at `s.core`, which `Epoch1.Soundness.rbrKnowledgeSound` proves from
 `Integer.PublishedPrimeCountBound`). Suppose the statement map at `s` is `some f` and a
 halting Sail run of the epoch-1 instance `f x` with the witness's step count is a witness of the
-full relation at `x` (`rel`, a fact about the statement map). Then the parts' verifier is round-by-round knowledge sound for
+full relation at `x` (`rel`, a fact about the statement map). Then the parts' verifier is
+round-by-round knowledge sound for
 `FullRelation` at the parts' node errors.
 
 The parts run the epoch-1 verifier at the public defaults, the zero record pointers and the zero
