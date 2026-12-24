@@ -58,30 +58,31 @@ is the whole of today's verifier after the sheet message. The record pointers `�
 crossing route `ρ` are those of `PublicVerifier.remaining`; the public verifier uses zero for
 both.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-def plainHost (core : Spec.Epoch1.Shape) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
+def plainHost (core : Spec.Epoch1.Shape) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance core) (SheetBundle core) Unit where
   start _ := ()
   bytecode := .plain Step.pass
   step _ := Step.pass
   closeWire := PublicVerifier.rest core
   closeUniform := PublicVerifier.restUniform core
-  close i _ := PublicVerifier.remaining π ρ i
+  close i _ := PublicVerifier.remaining cursor π ρ i
 
 variable {s : Shape} (plain : PlainShape s) {core : Spec.Epoch1.Shape} (facts : DerivedFacts)
-  (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+  (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
   (ext : Extensions (Spec.Epoch1.Instance core) (SheetBundle core) Unit)
 include plain
 
 /-- **On a plain shape every stage of the body is the empty step.** A host stage is empty in
 `plainHost`. An extension stage does not run, by `Stage.runs_of_plain`. The extensions are
 arbitrary, so no add-on can change the verifier of a plain shape. -/
-theorem fullStep_of_plain : fullStep facts s (plainHost core π ρ) ext = Step.pass := by
+theorem fullStep_of_plain : fullStep facts s (plainHost core cursor π ρ) ext = Step.pass := by
   apply Step.chain_eq_pass
   intro a mem
   obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
   rw [guardedStep, stageStep]
   cases h : st.isExtension
-  · have empty : (plainHost core π ρ).hostStep st = Step.pass := by
+  · have empty : (plainHost core cursor π ρ).hostStep st = Step.pass := by
       cases st <;> rfl
     simp only [Bool.false_eq_true, ↓reduceIte, empty]
     exact Step.when_pass _
@@ -91,8 +92,8 @@ theorem fullStep_of_plain : fullStep facts s (plainHost core π ρ) ext = Step.p
 
 /-- **On a plain shape the full wire is today's wire.** -/
 theorem fullWire_of_plain :
-    fullWire facts s (plainHost core π ρ) ext = PublicVerifier.rest core := by
-  rw [fullWire, fullStep_of_plain plain facts π ρ ext]
+    fullWire facts s (plainHost core cursor π ρ) ext = PublicVerifier.rest core := by
+  rw [fullWire, fullStep_of_plain plain facts cursor π ρ ext]
   rfl
 
 omit plain in
@@ -108,8 +109,8 @@ extension and every choice of record pointers and crossing route, the full verif
 sheet message is `PublicVerifier.remaining`. The two have the same wire by `fullWire_of_plain`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_of_plain :
-    HEq (fullRemaining facts s (plainHost core π ρ) ext)
-      (PublicVerifier.remaining (s := core) π ρ) :=
-  run_of_pass (fullStep_of_plain plain facts π ρ ext) (plainHost core π ρ).close
+    HEq (fullRemaining facts s (plainHost core cursor π ρ) ext)
+      (PublicVerifier.remaining (s := core) cursor π ρ) :=
+  run_of_pass (fullStep_of_plain plain facts cursor π ρ ext) (plainHost core cursor π ρ).close
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

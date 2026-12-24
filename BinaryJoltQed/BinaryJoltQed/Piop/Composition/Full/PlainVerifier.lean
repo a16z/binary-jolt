@@ -72,30 +72,32 @@ def todayStatement {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.
 closing script reading the sheets through `sheetMap`. Every host stage is the empty step. The
 record pointers `π` and the crossing route `ρ` are those of `PublicVerifier.remaining`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-def todayBatches (s : Shape) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
+def todayBatches (s : Shape) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route) :
     HostBatches (Spec.Epoch1.Instance s.core) (committedBundle s) Unit where
   start _ := ()
   bytecode := .plain Step.pass
   step _ := Step.pass
   closeWire := PublicVerifier.rest s.core
   closeUniform := PublicVerifier.restUniform s.core
-  close i _ := (PublicVerifier.remaining π ρ i).mapBundle (c' := .base (committedBundle s))
+  close i _ := (PublicVerifier.remaining cursor π ρ i).mapBundle (c' := .base (committedBundle s))
     (sheetMap s)
 
-variable {s : Shape} (plain : PlainShape s) (facts : DerivedFacts) (π : ℕ → ℕ)
+variable {s : Shape} (plain : PlainShape s) (facts : DerivedFacts) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ)
   (ρ : UnreservedVerifier.Route)
 include plain
 
 /-- **On a plain shape the body of the full verifier is the empty step**, for today's batches
 and any extensions. A host stage is empty in `todayBatches`. An extension stage does not run. -/
 theorem fullStep_today (ext : Extensions (Spec.Epoch1.Instance s.core) (committedBundle s) Unit) :
-    fullStep facts s (todayBatches s π ρ) ext = Step.pass := by
+    fullStep facts s (todayBatches s cursor π ρ) ext = Step.pass := by
   apply Step.chain_eq_pass
   intro a mem
   obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
   rw [guardedStep, stageStep]
   cases h : st.isExtension
-  · have empty : (todayBatches s π ρ).hostStep st = Step.pass := by
+  · have empty : (todayBatches s cursor π ρ).hostStep st = Step.pass := by
       cases st <;> rfl
     simp only [Bool.false_eq_true, ↓reduceIte, empty]
     exact Step.when_pass _
@@ -117,10 +119,10 @@ equal as a theorem, so the agreement is an `HEq`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_today
     (ext : Extensions (Spec.Epoch1.Instance s.core) (committedBundle s) Unit) :
-    HEq (fullRemaining facts s (todayBatches s π ρ) ext)
-      (fun i => (PublicVerifier.remaining π ρ i).mapBundle (c' := .base (committedBundle s))
+    HEq (fullRemaining facts s (todayBatches s cursor π ρ) ext)
+      (fun i => (PublicVerifier.remaining cursor π ρ i).mapBundle (c' := .base (committedBundle s))
         (sheetMap s)) :=
-  run_of_pass (fullStep_today plain facts π ρ ext) (todayBatches s π ρ).close
+  run_of_pass (fullStep_today plain facts cursor π ρ ext) (todayBatches s cursor π ρ).close
 
 /-- **Batches that pull back to today's run today's verifier.** Take batches over instances `I`
 and a map `f` from today's instances. If the batches read along `f` are `todayBatches`, the full
@@ -128,14 +130,14 @@ verifier at `f i` is today's verifier at `i`. The carried value is `Unit` only b
 pullback is an `HEq`. -/
 theorem fullRemaining_of_today {I σ : Type} (hσ : σ = Unit) (f : Spec.Epoch1.Instance s.core → I)
     (host : HostBatches I (committedBundle s) σ) (ext : Extensions I (committedBundle s) σ)
-    (pull : HEq (host.comap f) (todayBatches s π ρ)) :
+    (pull : HEq (host.comap f) (todayBatches s cursor π ρ)) :
     HEq (fun i => fullRemaining facts s host ext (f i))
-      (fun i => (PublicVerifier.remaining π ρ i).mapBundle (c' := .base (committedBundle s))
+      (fun i => (PublicVerifier.remaining cursor π ρ i).mapBundle (c' := .base (committedBundle s))
         (sheetMap s)) := by
   subst hσ
   refine (fullRemaining_comap f facts s host ext).trans ?_
   rw [eq_of_heq pull]
-  exact fullRemaining_today plain facts π ρ _
+  exact fullRemaining_today plain facts cursor π ρ _
 
 omit facts in
 /-- **At a plain shape the parts' verifier is today's verifier, under the two maps.** Take parts
@@ -149,11 +151,11 @@ statement map is `todayStatement`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem remainingAt_of_today (P : FullProtocolParts) (hσ : P.Carried s = Unit) (r : P.Route s)
     (toFull : Spec.Epoch1.Instance s.core → PublicStatement s)
-    (pull : HEq ((P.batches s).comap fun i => (r, toFull i)) (todayBatches s π ρ)) :
+    (pull : HEq ((P.batches s).comap fun i => (r, toFull i)) (todayBatches s cursor π ρ)) :
     HEq (fun i => P.remainingAt s r (toFull i))
-      (fun i => (PublicVerifier.remaining π ρ i).mapBundle (c' := .base (committedBundle s))
+      (fun i => (PublicVerifier.remaining cursor π ρ i).mapBundle (c' := .base (committedBundle s))
         (sheetMap s)) :=
-  fullRemaining_of_today plain s.derivedFacts π ρ hσ (fun i => (r, toFull i)) (P.batches s)
+  fullRemaining_of_today plain s.derivedFacts cursor π ρ hσ (fun i => (r, toFull i)) (P.batches s)
     (P.extensions s) pull
 
 end BinaryJoltQed.Piop.Composition.Full

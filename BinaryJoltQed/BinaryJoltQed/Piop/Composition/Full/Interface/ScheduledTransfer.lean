@@ -123,25 +123,26 @@ route `r`. The host's committed oracles are today's sheets (`hB`). Its threaded 
 shape is empty (`hσ`). Its batches, read along `i ↦ (r, ofEpoch1 i)`, are today's whole script
 (`pull`). Then its verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-theorem scheduledWithRunView_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem scheduledWithRunView_remaining_ofEpoch1 (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core)
     (hσ : σ (shapeOf core placement plan) = Unit)
     (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (plainHost core π ρ)) :
+      (plainHost core cursor π ρ)) :
     HEq (fun i => (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
         expose).remaining (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) :=
-  scheduled_remaining_ofEpoch1 base H σ facts batches ext hostFree extFree admitted π ρ hB
+      (PublicVerifier.remaining (s := core) cursor π ρ) :=
+  scheduled_remaining_ofEpoch1 base H σ facts batches ext hostFree extFree admitted cursor π ρ hB
     hσ r pull
 
 /-- **The same for the split reader without an M reservation.** This is
 `Host.scheduled_remaining_ofEpoch1_unreserved` for the run-view host. The host's stages
 `mFront` and `spartanOuter` run the empty-front check and the outer batch.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-theorem scheduledWithRunView_remaining_ofEpoch1_unreserved (π : ℕ → ℕ)
+theorem scheduledWithRunView_remaining_ofEpoch1_unreserved (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (off : core.placement.integer = none)
     (hB : H.Bundle (shapeOf core placement plan) = Bundle core)
     (hσ : σ (shapeOf core placement plan) = Unreserved.OuterResult core)
@@ -152,9 +153,9 @@ theorem scheduledWithRunView_remaining_ofEpoch1_unreserved (π : ℕ → ℕ)
     HEq (fun i => (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
         expose).remaining (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) :=
+      (PublicVerifier.remaining (s := core) cursor π ρ) :=
   scheduled_remaining_ofEpoch1_unreserved base H σ facts batches ext hostFree extFree
-    admitted π ρ off hB hσ r pull
+    admitted cursor π ρ off hB hσ r pull
 
 end Epoch1
 

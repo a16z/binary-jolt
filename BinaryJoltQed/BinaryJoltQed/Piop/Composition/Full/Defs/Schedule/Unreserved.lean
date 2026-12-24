@@ -228,10 +228,11 @@ theorem fullRemaining_unreserved :
 
 include plain cfg in
 /-- **The schedule of `host` is today's public verifier** on a shape without a reservation, for
-every choice of record pointers `π`. -/
-theorem fullRemaining_unreserved_public (π : ℕ → ℕ) :
+every lane cursor `cursor` and every choice of record pointers `π`: without a reservation the
+verifier draws no prime, so the cursor does not change it. -/
+theorem fullRemaining_unreserved_public (cursor : Integer.LaneCursor) (π : ℕ → ℕ) :
     HEq (fullRemaining facts t (host off route) ext)
-      (PublicVerifier.remaining (s := s) π route) := by
+      (PublicVerifier.remaining (s := s) cursor π route) := by
   refine (fullRemaining_unreserved plain cfg facts off route ext).trans ?_
   delta PublicVerifier.remaining PublicVerifier.rest
   rw [PublicVerifier.branch_off off]

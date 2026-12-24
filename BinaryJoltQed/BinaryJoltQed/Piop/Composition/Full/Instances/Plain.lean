@@ -70,9 +70,10 @@ def plainLedgerParts : LedgerInputParts where
 /-- **Today's protocol as full protocol parts**, along the statement map `toEpoch1`.
 
 * There is no hidden route and no carried value: `Route` and `Carried` are `Unit`.
-* The host batches are `todayBatches` at the public defaults (`π = 0` and the zero crossing
-  route) read along `toEpoch1`: every host stage is empty and the closing script is the epoch-1
-  verifier after the sheet message at `toEpoch1 x`.
+* The host batches are `todayBatches` at the lane cursor `cursor` of the prime phase and at the
+  public defaults (`π = 0` and the zero crossing route), read along `toEpoch1`: every host stage
+  is empty and the closing script is the epoch-1 verifier after the sheet message at
+  `toEpoch1 x`.
 * Every extension stage is the empty step. At a plain shape none runs.
 * The span map gives the joint draw of the cycle reduction its native row and one row per family
   group with a claim, and every other priced draw one row (`jointSpanFrom`).
@@ -82,13 +83,13 @@ def plainLedgerParts : LedgerInputParts where
 At a shape that is not plain the instance says nothing: the add-ons' stages are empty steps and
 the ledger parts are not Rust's there.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-def plainParts (toEpoch1 : ∀ s : Shape, PublicStatement s → Spec.Epoch1.Instance s.core) :
-    FullProtocolParts where
+def plainParts (toEpoch1 : ∀ s : Shape, PublicStatement s → Spec.Epoch1.Instance s.core)
+    (cursor : Integer.LaneCursor) : FullProtocolParts where
   Route _ := Unit
   defaultRoute _ := ()
   honestRoute _ _ _ := ()
   Carried _ := Unit
-  batches s := (todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap
+  batches s := (todayBatches s cursor (fun _ => 0) UnreservedVerifier.zeroRoute).comap
     fun x => toEpoch1 s x.2
   extensions _ _ := Step.pass
   wireSpan s := jointSpanFrom 0
@@ -99,23 +100,25 @@ def plainParts (toEpoch1 : ∀ s : Shape, PublicStatement s → Spec.Epoch1.Inst
   sheets s x w := encodeSheets (toEpoch1 s x.1) w.1
   ledgerParts _ := plainLedgerParts
 
-variable (toEpoch1 : ∀ s : Shape, PublicStatement s → Spec.Epoch1.Instance s.core) {s : Shape}
+variable (toEpoch1 : ∀ s : Shape, PublicStatement s → Spec.Epoch1.Instance s.core)
+  (cursor : Integer.LaneCursor) {s : Shape}
 
 /-- **At a plain shape the parts' verifier after the witness message is today's.** It runs the
-epoch-1 verifier after the sheet message at `toEpoch1 s x`, at the public defaults, and reads the
-sheets of the witness message (`plainRemaining`).
+epoch-1 verifier after the sheet message at `toEpoch1 s x`, at `cursor` and the public defaults,
+and reads the sheets of the witness message (`plainRemaining`).
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem plainParts_remainingAt (plain : PlainShape s) :
-    HEq ((plainParts toEpoch1).remainingAt s ())
-      (plainRemaining (toEpoch1 s) (fun _ => 0) UnreservedVerifier.zeroRoute) :=
-  remainingAt_eq_plainRemaining (toEpoch1 s) _ _ plain (plainParts toEpoch1) rfl () HEq.rfl
+    HEq ((plainParts toEpoch1 cursor).remainingAt s ())
+      (plainRemaining (toEpoch1 s) cursor (fun _ => 0) UnreservedVerifier.zeroRoute) :=
+  remainingAt_eq_plainRemaining (toEpoch1 s) _ _ _ plain (plainParts toEpoch1 cursor) rfl ()
+    HEq.rfl
 
 /-- **At a plain shape the parts' wire is the epoch-1 wire after the sheet message.** -/
 theorem plainParts_wire (plain : PlainShape s) :
-    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core := by
+    (plainParts toEpoch1 cursor).wire s = PublicVerifier.rest s.core := by
   let g : Unit × PublicStatement s → Spec.Epoch1.Instance s.core := fun x => toEpoch1 s x.2
   change fullWire s.derivedFacts s
-    ((todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap g)
+    ((todayBatches s cursor (fun _ => 0) UnreservedVerifier.zeroRoute).comap g)
     (Extensions.comap g fun _ => Step.pass) = _
   rw [fullWire_comap, fullWire, fullStep_today plain]
   rfl

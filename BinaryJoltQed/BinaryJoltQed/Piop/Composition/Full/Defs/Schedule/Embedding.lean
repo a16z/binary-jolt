@@ -85,32 +85,34 @@ include base
 /-- **A host whose pullback is today's verifier runs today's verifier at today's instances.**
 
 Read the statement as follows. The host `host` serves full instances at `shapeOf core placement
-plan`. Its pullback along `Instance.ofEpoch1` is `plainHost core π ρ` (`pull`). Then for every
-extension, the full verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`. The premise
+plan`. Its pullback along `Instance.ofEpoch1` is `plainHost core cursor π ρ` (`pull`). Then for
+every extension, the full verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`. The premise
 `base` says the configuration is one of masks 0 to 3. The two wires are equal as a theorem, so
 the agreement is an `HEq`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-theorem fullRemaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem fullRemaining_ofEpoch1 (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (host : HostBatches
       (Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle (shapeOf core placement plan))
       (SheetBundle core) Unit)
-    (pull : host.comap (ofEpoch1Map oracle admitted) = plainHost core π ρ)
+    (pull : host.comap (ofEpoch1Map oracle admitted) = plainHost core cursor π ρ)
     (ext : Extensions
       (Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle (shapeOf core placement plan))
       (SheetBundle core) Unit) :
     HEq (fun i => fullRemaining facts (shapeOf core placement plan) host ext
         (ofEpoch1Map oracle admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) := by
+      (PublicVerifier.remaining (s := core) cursor π ρ) := by
   refine (fullRemaining_comap _ facts _ host ext).trans ?_
   rw [pull]
-  exact fullRemaining_of_plain (plainShape_shapeOf base admitted) facts π ρ _
+  exact fullRemaining_of_plain (plainShape_shapeOf base admitted) facts cursor π ρ _
 
 /-- **The same for the split reader without an M reservation.** If the host pulls back to
 `Unreserved.host off ρ`, the full verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`.
 Here the host's stages `mFront` and `spartanOuter` run the empty-front check and the outer batch,
 and its closing script runs the slot exchange.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-theorem fullRemaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem fullRemaining_ofEpoch1_unreserved (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (off : core.placement.integer = none)
     (host : HostBatches
       (Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle (shapeOf core placement plan))
@@ -121,40 +123,43 @@ theorem fullRemaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : UnreservedVer
       (Bundle core) (Unreserved.OuterResult core)) :
     HEq (fun i => fullRemaining facts (shapeOf core placement plan) host ext
         (ofEpoch1Map oracle admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) := by
+      (PublicVerifier.remaining (s := core) cursor π ρ) := by
   refine (fullRemaining_comap _ facts _ host ext).trans ?_
   rw [pull]
   exact Unreserved.fullRemaining_unreserved_public (plainShape_shapeOf base admitted) rfl facts off
-    ρ _ π
+    ρ _ cursor π
 
 /-! ### Batches over routes, and the scheduled host -/
 
 /-- **Batches over a route and an instance, at a fixed route, run today's verifier.** Fix the
-route `r`. Read the batches along `i ↦ (r, ofEpoch1 i)`. If that pullback is `plainHost core π ρ`,
-the full verifier at `(r, ofEpoch1 i)` is `PublicVerifier.remaining` at `i`.
+route `r`. Read the batches along `i ↦ (r, ofEpoch1 i)`. If that pullback is `plainHost core cursor
+π ρ`, the full verifier at `(r, ofEpoch1 i)` is `PublicVerifier.remaining` at `i`.
 
 The bundle `B` and the threaded value `σ` are variables, with equations `hB` and `hσ` to today's.
 A host supplies them as fields, so they are not today's by definition. The pullback is therefore
 an `HEq`. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-theorem fullRemaining_routed_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) {R : Type}
+theorem fullRemaining_routed_ofEpoch1 (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route) {R : Type}
     {B : OracleBundle} {σ : Type} (hB : B = SheetBundle core) (hσ : σ = Unit) (r : R)
     (host : HostBatches (R × Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle
       (shapeOf core placement plan)) B σ)
-    (pull : HEq (host.comap fun i => (r, ofEpoch1Map oracle admitted i)) (plainHost core π ρ))
+    (pull : HEq (host.comap fun i => (r, ofEpoch1Map oracle admitted i))
+      (plainHost core cursor π ρ))
     (ext : Extensions (R × Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle
       (shapeOf core placement plan)) B σ) :
     HEq (fun i => fullRemaining facts (shapeOf core placement plan) host ext
         (r, ofEpoch1Map oracle admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) := by
+      (PublicVerifier.remaining (s := core) cursor π ρ) := by
   subst hB hσ
   refine (fullRemaining_comap (fun i => (r, ofEpoch1Map oracle admitted i)) facts _ host
     ext).trans ?_
   rw [eq_of_heq pull]
-  exact fullRemaining_of_plain (plainShape_shapeOf base admitted) facts π ρ _
+  exact fullRemaining_of_plain (plainShape_shapeOf base admitted) facts cursor π ρ _
 
 /-- **The same for the split reader without an M reservation**, over a route and an instance.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-theorem fullRemaining_routed_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem fullRemaining_routed_ofEpoch1_unreserved (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (off : core.placement.integer = none) {R : Type} {B : OracleBundle} {σ : Type}
     (hB : B = Bundle core) (hσ : σ = Unreserved.OuterResult core) (r : R)
     (host : HostBatches (R × Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle
@@ -165,13 +170,13 @@ theorem fullRemaining_routed_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : Unrese
       (shapeOf core placement plan)) B σ) :
     HEq (fun i => fullRemaining facts (shapeOf core placement plan) host ext
         (r, ofEpoch1Map oracle admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) := by
+      (PublicVerifier.remaining (s := core) cursor π ρ) := by
   subst hB hσ
   refine (fullRemaining_comap (fun i => (r, ofEpoch1Map oracle admitted i)) facts _ host
     ext).trans ?_
   rw [eq_of_heq pull]
   exact Unreserved.fullRemaining_unreserved_public (plainShape_shapeOf base admitted) rfl facts off
-    ρ _ π
+    ρ _ cursor π
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule
 
@@ -202,23 +207,25 @@ the scheduled host's verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `
 The premise `base` says the configuration is one of masks 0 to 3. The instances use the committed
 tables of the host's supplement.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-theorem scheduled_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem scheduled_remaining_ofEpoch1 (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core)
     (hσ : σ (shapeOf core placement plan) = Unit)
     (r : H.Route (shapeOf core placement plan))
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (plainHost core π ρ)) :
+      (plainHost core cursor π ρ)) :
     HEq (fun i => (H.scheduled σ facts batches ext hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) :=
-  fullRemaining_routed_ofEpoch1 base _ admitted _ π ρ hB hσ r _ pull _
+      (PublicVerifier.remaining (s := core) cursor π ρ) :=
+  fullRemaining_routed_ofEpoch1 base _ admitted _ cursor π ρ hB hσ r _ pull _
 
 /-- **The same for the split reader without an M reservation.** Here the host's stages `mFront`
 and `spartanOuter` run the empty-front check and the outer batch.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
-theorem scheduled_remaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+theorem scheduled_remaining_ofEpoch1_unreserved (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route)
     (off : core.placement.integer = none)
     (hB : H.Bundle (shapeOf core placement plan) = Bundle core)
     (hσ : σ (shapeOf core placement plan) = Unreserved.OuterResult core)
@@ -229,7 +236,7 @@ theorem scheduled_remaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : Unreser
     HEq (fun i => (H.scheduled σ facts batches ext hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
-      (PublicVerifier.remaining (s := core) π ρ) :=
-  fullRemaining_routed_ofEpoch1_unreserved base _ admitted _ π ρ off hB hσ r _ pull _
+      (PublicVerifier.remaining (s := core) cursor π ρ) :=
+  fullRemaining_routed_ofEpoch1_unreserved base _ admitted _ cursor π ρ off hB hσ r _ pull _
 
 end BinaryJoltQed.Piop.Composition.Full.Host
