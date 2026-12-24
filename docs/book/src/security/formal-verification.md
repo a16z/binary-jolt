@@ -29,12 +29,16 @@ Each theorem quantifies over every proof shape whose configuration is one of the
 (masks 0 to 3). Together they formalize the paper's theorem "The PIOP" for a single execution of a
 public program without advice.
 
-- **`binaryJolt_complete`** states perfect completeness. For every way of answering the
-  challenges, the verifier accepts on every honest input. Such an input is the honest encoding of a
-  halting Sail run, for an instance whose header is the one that the default capacity rule (the
-  ladder) gives for that run. A companion theorem, `binaryJolt_policyComplete`, proves the same for
+- **`binaryJolt_complete`** states completeness up to the prime sampler. Under uniformly random
+  challenges, the verifier accepts on every honest input except with the probability that one run
+  of the prime sampler aborts; that probability is zero when the shape reserves no M records. Such
+  an input is the honest encoding of a halting Sail run, for an instance whose header is the one
+  that the default capacity rule (the ladder) gives for that run. A companion theorem, `binaryJolt_policyComplete`, proves the same for
   every capacity rule, the ladder or a pinned profile of capacities, with the header that the rule
-  gives. No theorem shows that a given program has such an input.
+  gives. No theorem shows that a given program has such an input. A further theorem,
+  `binaryJolt_abortError_le`, bounds the completeness error by 0.2555 when the plan's work
+  reservation leaves room for one sampler attempt; Lean does not prove that premise for the
+  capacities that admission accepts.
 - **`binaryJolt_rbrKnowledgeSound`** states round-by-round knowledge soundness in ArkLib's
   definition, with an error for each challenge. If the verifier accepts and no challenge was bad,
   the extracted step count witnesses a halting run of RISC-V as Sail defines it, not only of the
@@ -58,14 +62,17 @@ statement's public I/O mask selects equals the statement's value for it, includi
   multilevel BitZ argument the prover commits intermediate partial sums as further bit tables,
   and sends them as a second ideal oracle ([BitZ](../protocol/bitz.md)). The paper proves the
   opening ([Soundness proofs](proofs.md)).
-- **Interactive protocol.** The soundness theorem draws each challenge uniformly. Completeness holds
-  for any choice of challenges. The Fiat–Shamir transformation and grinding lie outside the model.
+- **Interactive protocol.** Both theorems draw each challenge uniformly. The Fiat–Shamir
+  transformation and grinding lie outside the model.
 - **Prime counts.** The soundness theorem assumes that each published floor on the number of primes
   in a sampling interval of the M extension is at most the true count. The floors come from an
   explicit prime-counting bound that Lean does not prove.
-- **Ideal prime sampler.** A sampled prime in the model always succeeds. Rust's sampler can abort,
-  and it can accept a composite with a probability for which the error table adds a term. No
-  theorem transfers that term to the Rust code.
+- **Rust's prime sampler on uniform draws.** The model runs Rust's bounded prime sampler, with its
+  work meter, on raw values drawn as one uniform challenge rather than squeezed from the
+  transcript. The sampler can abort, which is the completeness error, and it can accept a
+  composite with a probability at most $2^{-128}$, for which the error table adds a term. When the
+  projection grind has bits, the Rust prover retries an aborted attempt at another nonce; these
+  retries lie outside the interactive model.
 
 ## Status
 

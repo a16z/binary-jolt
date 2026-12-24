@@ -1,10 +1,11 @@
 # BinaryJoltQed: a Lean proof of the Binary Jolt PIOP
 
-**This library, written in the proof assistant Lean 4, proves perfect completeness and
+**This library, written in the proof assistant Lean 4, proves completeness and
 round-by-round knowledge soundness of the Binary Jolt polynomial IOP. It also proves
 that the per-challenge errors sum to at most a public total on every path of the
 protocol.** No proof is left as `sorry`, Lean's placeholder for a missing proof. The
 soundness theorem assumes lower bounds on prime counts that Lean does not prove.
+Completeness holds up to the probability that one run of Rust's prime sampler aborts.
 
 The headline theorems are about an interactive model with ideal oracles in place of
 polynomial commitments. Their notion of a valid run is the Sail model of RISC-V, a
@@ -66,12 +67,15 @@ for every shape `s` in scope.
 
 | Theorem | Claim |
 | --- | --- |
-| `binaryJolt_complete` | Take a halting Sail run, an admitted instance whose header is the one the ladder gives for that run, and sheets that encode the run. For every way of choosing challenges, the verifier accepts with probability 1. |
+| `binaryJolt_complete` | Take a halting Sail run, an admitted instance whose header is the one the ladder gives for that run, and sheets that encode the run. With uniformly random challenges, the verifier rejects with probability at most `binaryJoltAbortError s cursor`, the probability that one run of Rust's prime sampler aborts at the lane cursor `cursor` (zero when the shape reserves no M records). |
 | `binaryJolt_rbrKnowledgeSound` | Assume `PublishedPrimeCountBound`. The verifier is round-by-round knowledge sound with error `binaryJoltNodeError s` at each challenge. The witness is a step count `n`. |
 | `binaryJolt_pathError_le` | On every path through the protocol, the per-challenge errors sum to at most `binaryJoltError s`, the total of a public error table. |
 
 A fourth theorem, `binaryJolt_policyComplete`, gives completeness for every capacity
-policy, with the header that the policy gives.
+policy, with the header that the policy gives. A fifth, `binaryJolt_abortError_le`, bounds
+the completeness error by 0.2555. It assumes `PublishedPrimeCountBound` and that the
+shape's plan leaves room in the work budget for one sampler attempt
+(`Integer.AllowanceCovers`), which Lean does not prove for admitted capacities.
 
 **Soundness.** Fix the transcript before a challenge and draw the challenge fresh and
 uniformly at random. The challenge is then
@@ -103,8 +107,10 @@ links its numbers to the Lean total.
   the WHIR commitment scheme, Fiat–Shamir or proof-of-work grinding. They make no
   zero-knowledge claim.
 * **Proof bytes.** The interactive verifier takes an admitted instance, not proof bytes.
-* **Sampling.** The model samples a prime modulus with an ideal sampler that always
-  returns a prime. Rust's bounded sampler can abort.
+* **Sampling.** The model runs Rust's bounded prime sampler, which can abort, on
+  uniformly random raw draws. Completeness therefore has the abort probability of one
+  attempt as error. When the projection grind has bits, the Rust prover retries an
+  aborted attempt at another nonce. These retries are outside the interactive model.
 * **Existence.** No theorem shows that a halting run, or an admitted instance, exists
   for a given program. Completeness is conditional on one.
 

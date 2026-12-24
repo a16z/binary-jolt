@@ -1,7 +1,7 @@
 # Trust review for the epoch-1 proof
 
 **Completeness, knowledge soundness and the path bound are proved for an interactive
-protocol with ideal oracles.** No proof is left as `sorry`, Lean's placeholder for a
+protocol with ideal oracles, in which BitZ draws its prime with Rust's sampler.** No proof is left as `sorry`, Lean's placeholder for a
 missing proof. The theorems cover one execution of a public program without advice,
 in RV64I with optional M and Zicclsm.
 This page lists what each theorem relies on and who must make it true. The
@@ -25,8 +25,17 @@ explains the statements. File links are relative to this page.
 * **A number-theory hypothesis.** The soundness theorem assumes
   `PublishedPrimeCountBound`, 60 lower bounds on prime counts that Lean does not
   prove ([checking the prime counts](#checking-the-prime-counts)).
-* **An ideal prime sampler.** When BitZ samples its prime, the model's sampler always
-  returns a prime. Rust's sampler tests random candidates and can abort.
+* **Completeness up to one sampler attempt.** When BitZ samples its prime, the
+  verifier runs a Lean model of Rust's sampler on uniformly random raw draws, metered
+  from the lane cursor where the prime phase starts. The sampler can abort, so
+  completeness has an error: the probability that one attempt aborts
+  (`binaryJoltAbortError`). `binaryJolt_abortError_le` bounds it by 0.2555, under
+  `PublishedPrimeCountBound` and the premise that the plan's work reservation leaves
+  room for one attempt (`Integer.AllowanceCovers`). No Rust check enforces that premise,
+  and Lean does not prove it for admitted capacities
+  (`Integer.AdmittedSelectedPlanAllowanceCovers` states it, unproved). When the
+  projection grind has bits, the Rust prover retries an aborted attempt at another
+  nonce. These retries are outside the interactive model.
 * **Narrow scope.** The theorems cover configuration masks 0 to 3 and one execution
   of a public program, proved by a single proof. They exclude executions with advice,
   committed programs, continuations (executions split into chunks with one proof
@@ -56,13 +65,15 @@ obligation outside Lean that applies when the result is used for the Rust system
 | The supplied input satisfies the honest-input relation (the set can be empty) | Premise | Completeness | The honest prover | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | `PublishedPrimeCountBound` | Premise | Soundness | Number theory | [Prime counts](#checking-the-prime-counts) |
 | Ideal oracles for the sheets and the BitZ bit tables | Model | All | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
-| Uniform challenges | Model | Soundness | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
-| An ideal prime sampler that always returns a prime | Model | Completeness, soundness | The model | [Prime counts](#checking-the-prime-counts) |
+| Uniform challenges | Model | Completeness, soundness | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
+| Rust's prime sampler, modelled in Lean, on uniformly random raw draws | Model | Completeness, soundness | The model | [Prime counts](#checking-the-prime-counts) |
+| `Integer.AllowanceCovers` for the shape's plan | Premise | The 0.2555 bound on the completeness error | Unproved (`AdmittedSelectedPlanAllowanceCovers`) | [Prime counts](#checking-the-prime-counts) |
 | The Lean protocol and error table model Rust's | Deployment | All, when applied to Rust | Reviewers, by reading | [Rust correspondence](#rust-correspondence-and-its-limits) |
 | A binding commitment and a sound Fiat–Shamir transform | Deployment | Soundness, when applied to Rust | Cryptographic analysis | [Non-interactive audit](noninteractive-audit.md) |
 
 The path bound needs no premise beyond the scope, and no admitted instance.
-Completeness holds for every way of choosing challenges.
+Completeness holds for uniformly random challenges, with the abort probability of one
+attempt of the prime sampler as error.
 
 ## Public inputs and explicit assumptions
 
@@ -143,7 +154,7 @@ The Rust entry point is `crates/binary-jolt-verifier/src/verifier/entry.rs::veri
 No theorem relates it to the Lean verifier. The Lean protocol is meant as an ideal
 model of Rust. A comparison therefore first transforms the Rust verifier: replace each
 commitment and opening by an ideal oracle, remove Fiat–Shamir and grinding, and
-replace the prime sampler by the ideal sampler. A reviewer who compares a Lean
+replace the raw draws that the prime sampler squeezes by uniform challenges. A reviewer who compares a Lean
 definition with Rust should check four points.
 
 1. The prover sends the same messages, with the same lengths, in the same order.
@@ -303,9 +314,9 @@ raw draws (`drawPrime_composite_le` in
 [`Piop/Integer/Proofs/Sampler.lean`](../BinaryJoltQed/Piop/Integer/Proofs/Sampler.lean)).
 `primeSchedule_abort_le` in `PrimePlan.lean` bounds the model's abort probability by
 0.2555. It assumes the prime-count hypothesis, uniform raw draws and a sampler work
-allowance of at least 34,612 units (`PrimeScheduleAbortLe`). No theorem transfers these
-bounds to Rust's sampler and its transcript, and the interactive theorems use the ideal
-sampler instead.
+allowance of at least 34,612 units (`PrimeScheduleAbortLe`). The interactive theorems run
+this model of the sampler, and `binaryJolt_abortError_le` applies the abort bound to the
+completeness error. No theorem relates the model's uniform raw draws to Rust's transcript.
 
 ## Kernel and axiom audit
 

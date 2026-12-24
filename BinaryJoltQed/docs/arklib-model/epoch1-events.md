@@ -420,14 +420,19 @@ same equality and then still draws λ. Its spec does not depend on the check
 `queryProtocolSpec` in
 [`ProtocolSpec.lean`](../../BinaryJoltQed/Piop/Integer/Defs/ProtocolSpec.lean)).
 
-For a sampled prime the Lean protocol draws one ideal prime. Rust draws raw values and
+For a sampled prime both verifiers run Rust's sampler. Rust squeezes raw values and
 tests candidates until one passes. It aborts if it exhausts its candidate budget, its
 raw-draw budget or its work meter first
 (`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::MAX_PRIME_CANDIDATES`,
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BUDGETED_PRIME_RAW_DRAWS`).
-The [trust review](../trust.md) lists this ideal sampler as a model choice, so this
-page does not count it as a difference.
+The Lean protocol draws all the raw values the sampler may read as one uniform
+challenge and runs a Lean model of the sampler on them (`drawPrime` in
+[`PrimeSampler.lean`](../../BinaryJoltQed/Piop/Integer/Defs/PrimeSampler.lean)), with
+the work meter that Rust starts at the lane cursor of the prime phase. The
+[trust review](../trust.md) lists the uniform raw draws as a model choice, so this page
+does not count the single challenge as a difference. An abort makes the honest prover
+fail, which is the completeness error `binaryJoltAbortError`.
 
 The ledger of a shape replays the front at zero auxiliary inputs: no extra sampler
 draws, no auxiliary sample positions and no auxiliary opening draws. One sampler node
@@ -1453,7 +1458,8 @@ The comparison has these limits of scope:
 - It stops at the oracle boundary. The Lean verifier reads the sheets and the
   auxiliary commitment of a BitZ front through ideal oracles. This page does not
   compare how Rust opens either commitment ([At the oracle boundary](#at-the-oracle-boundary)).
-- It assumes the ideal prime sampler of the Lean model, not Rust's sampler.
+- It models the raw draws of Rust's prime sampler as one uniform challenge, not as
+  squeezes of the transcript.
 - It follows the trust review in removing grinding. Rust reads a nonce at each
   positive grinding site, and the Lean protocol has no such absorb. The page compares
   grinding only as pricing: the ledger's grinding phases against Rust's grinding
