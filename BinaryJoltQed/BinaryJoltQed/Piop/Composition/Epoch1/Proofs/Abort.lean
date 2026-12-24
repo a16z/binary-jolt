@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.PrimePrice
 import BinaryJoltQed.Piop.Composition.Defs.Epoch1.Error
 import BinaryJoltQed.Piop.Integer.Proofs.Affordable
 import BinaryJoltQed.Piop.Integer.Proofs.PrimePlan
+import BinaryJoltQed.Piop.Integer.Proofs.SelectedCovers
 
 /-!
 # The completeness error of the epoch-1 PIOP when the work allowance covers one attempt
@@ -13,12 +14,17 @@ that probability by $0.2555$ when the meter has 34,612 weight units after the pr
 (`Integer.primeSchedule_affordable_return_gt`), and `Integer.sampledWork_affordable` gives that
 allowance at every lane cursor when the plan's reservation leaves room for one attempt
 (`Integer.AllowanceCovers`). The sampler reads only the endpoints of its interval, so the bound
-proved at the published interval holds at the interval of the protocol.
+proved at the published interval holds at the interval of the protocol. Every instance of a shape
+passes admission, which bounds the sum of its M capacities by $2^{27}$, so the plan of an instance
+leaves room for one attempt given the bound on the products of the P1 layout
+(`Integer.admittedSelectedPlanAllowanceCovers`).
 
 ## Main results
 
 * `sampledSource_abort_le`: the abort bound for the prime source of one plan.
 * `binaryJoltAbortError_le`: the abort bound for the completeness error of a shape.
+* `binaryJoltAbortError_le_of_products`: the same bound from the bound on the products of the P1
+  layout in place of the allowance premise.
 -/
 
 noncomputable section
@@ -80,5 +86,24 @@ theorem binaryJoltAbortError_le (primeCount : PublishedPrimeCountBound) {s : Sha
   · exact zero_le
   · exact iSup_le fun i => sampledSource_abort_le primeCount
       (fun choice prime => covers _ choice (PublicVerifier.input off i cursor).plan prime) _ cursor
+
+-- CHECK: crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected
+/-- **The completeness error is at most $0.2555$ given the bound on the products of the P1
+layout.** Every instance of the shape passes admission, which bounds the sum of the thirteen M
+capacities by $2^{27}$. The shape's plan is the planner's selection for those capacities, so it
+leaves room for one sampler attempt by `admittedSelectedPlanAllowanceCovers`.
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
+theorem binaryJoltAbortError_le_of_products (primeCount : PublishedPrimeCountBound)
+    (products : PrimaryProductsWithin) (s : Shape) (cursor : LaneCursor) :
+    binaryJoltAbortError s cursor ≤ 2555 / 10000 := by
+  rw [binaryJoltAbortError]
+  split_ifs with off
+  · exact zero_le
+  · refine iSup_le fun i => sampledSource_abort_le primeCount (fun choice prime => ?_) _ cursor
+    have total := Full.Epoch1.mCapacity_le_of_admitted (Bool.and_eq_true_iff.mp i.placed.1).2
+    rw [i.placed.reservation] at total
+    exact admittedSelectedPlanAllowanceCovers products _ _ choice total
+      (PublicVerifier.input off i cursor).plan prime
 
 end BinaryJoltQed.Piop.Composition.Epoch1

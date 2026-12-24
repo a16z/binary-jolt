@@ -38,9 +38,13 @@ public program without advice.
   profile of capacities, with the header that the rule gives. No theorem shows that a given
   program has such an input. A further theorem, `binaryJolt_abortError_le`, bounds the
   completeness error by 0.2555 under two premises: the published prime counts (see below), and
-  that the plan's work reservation leaves room for one sampler attempt. Lean does not prove the
-  second premise for the capacities that admission accepts; without it, Lean proves no bound
-  below 1 on the completeness error of a shape that samples a prime.
+  that the plan's work reservation leaves room for one sampler attempt. A corollary,
+  `binaryJolt_abortError_le_of_products`, replaces the second premise by a bound on the number
+  of prime-field products that the planner prices for the primary layout of admitted capacities;
+  Lean derives the room for one attempt from that bound, for every plan the planner selects, and
+  needs no premise on the shape because admission bounds the M capacities. Lean does not prove
+  the product bound; without it or the second premise, Lean proves no bound below 1 on the
+  completeness error of a shape that samples a prime.
 - **`binaryJolt_rbrKnowledgeSound`** states round-by-round knowledge soundness in ArkLib's
   definition, with an error for each challenge. If the verifier accepts and no challenge was bad,
   the extracted step count witnesses a halting run of RISC-V as Sail defines it, not only of the

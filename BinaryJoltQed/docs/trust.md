@@ -35,7 +35,10 @@ explains the statements. File links are relative to this page.
   room for one attempt (`Integer.AllowanceCovers`). No Rust check enforces that premise.
   For admitted capacities Lean proves it for every plan the planner selects
   (`Integer.admittedSelectedPlanAllowanceCovers`), from one unproved bound on the number
-  of prime-field products that the P1 layout prices (`Integer.PrimaryProductsWithin`). When the
+  of prime-field products that the P1 layout prices (`Integer.PrimaryProductsWithin`).
+  `binaryJolt_abortError_le_of_products` therefore bounds the error by 0.2555 for every
+  shape in scope under `PublishedPrimeCountBound` and `Integer.PrimaryProductsWithin`
+  alone: admission of each instance bounds the M capacities by 2^27. When the
   projection grind has bits, the Rust prover retries an aborted attempt at another
   nonce. These retries are outside the interactive model.
 * **Narrow scope.** The theorems cover configuration masks 0 to 3 and one execution
@@ -69,7 +72,7 @@ obligation outside Lean that applies when the result is used for the Rust system
 | Ideal oracles for the sheets and the BitZ bit tables | Model | All | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Uniform challenges | Model | Completeness, soundness | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Rust's prime sampler, modelled in Lean, on uniformly random raw draws | Model | Completeness, soundness | The model | [Prime counts](#checking-the-prime-counts) |
-| `Integer.AllowanceCovers` for the shape's plan | Premise | The 0.2555 bound on the completeness error | Proved for the plans selected for admitted capacities, from the unproved bound `Integer.PrimaryProductsWithin` | [Prime counts](#checking-the-prime-counts) |
+| `Integer.AllowanceCovers` for the shape's plan | Premise | The 0.2555 bound on the completeness error | Proved for the plans selected for admitted capacities, from the unproved bound `Integer.PrimaryProductsWithin`; `binaryJolt_abortError_le_of_products` states the 0.2555 bound with that premise instead | [Prime counts](#checking-the-prime-counts) |
 | The Lean protocol and error table model Rust's | Deployment | All, when applied to Rust | Reviewers, by reading | [Rust correspondence](#rust-correspondence-and-its-limits) |
 | A binding commitment and a sound Fiat–Shamir transform | Deployment | Soundness, when applied to Rust | Cryptographic analysis | [Non-interactive audit](noninteractive-audit.md) |
 
@@ -319,7 +322,8 @@ raw draws (`drawPrime_composite_le` in
 0.2555. It assumes the prime-count hypothesis, uniform raw draws and a sampler work
 allowance of at least 34,612 units (`PrimeScheduleAbortLe`). The interactive theorems run
 this model of the sampler, and `binaryJolt_abortError_le` applies the abort bound to the
-completeness error. No theorem relates the model's uniform raw draws to Rust's transcript.
+completeness error. `binaryJolt_abortError_le_of_products` does the same with the allowance
+premise replaced by the bound on the products of the P1 layout. No theorem relates the model's uniform raw draws to Rust's transcript.
 
 ## Kernel and axiom audit
 
