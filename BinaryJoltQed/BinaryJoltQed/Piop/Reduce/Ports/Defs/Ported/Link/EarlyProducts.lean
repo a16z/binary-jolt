@@ -40,6 +40,8 @@ Xbigint class has the link members `LinkAddr` and `LinkWeights` only
 ## Main definitions
 
 * `KeccakEarlyShape`, `KeccakEarlyDraws`: the shape and draws of the early members.
+* `KeccakEarlyDraws.mirror`, `KeccakEarlyDraws.padding`: the mirror and padding coefficients
+  of each chunk.
 * `KeccakEarlyShape.oneHotTerms`: the products of `OneHot`.
 * `registerTerms`, `positionalValue`: Rust's column lists and positional evaluation.
 * `recordCallDegree`, `registeredDegrees`: the round degrees Rust registers.
@@ -146,22 +148,50 @@ def oneHotColumnOrder : List (EarlyColumn shape.wire) :=
 
 end KeccakEarlyShape
 
-/-- **The draws of a Keccak partition's early members.**
+/-- **The coefficients of one cycle-pointer chunk**: the mirror coefficient $\beta_u$, present
+when the chunk needs a mirror, then the padding coefficient $\beta''_u$ of its dead records.
 
-How to read the fields. `rho` and `prefixCoefficient` are the flag coefficients and the
-`GroupFlags` prefix. `mirror` and `mirrorConstant` are the mirror certificate's coefficients and
-public constant at the cycle point.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:214` (`MirrorCoefficients`) -/
+structure MirrorCoefficients where
+  /-- The coefficient $\beta_u$ of the chunk's mirror residual, when the chunk needs a mirror. -/
+  mirror : Option F128
+  /-- The coefficient $\beta''_u$ of the chunk's dead-record padding. -/
+  padding : F128
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:40` (`KeccakPortLinkDraw`) -/
+/-- **The draws of a Keccak partition's early members**: two flag coefficients $\rho$, the
+prefix coefficient, then the coefficients of each cycle chunk, as the link's parameter block
+draws them. Rust's `MirrorCoefficients::split` gives a chunk a mirror coefficient exactly when
+the layout certifies it.
+
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:40` (`KeccakPortLinkDraw`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
 structure KeccakEarlyDraws (shape : KeccakEarlyShape) where
   /-- The flag coefficients $\rho_0, \rho_1$. -/
   rho : Fin 2 → F128
   /-- The prefix coefficient of `GroupFlags`. -/
   prefixCoefficient : F128
-  /-- The mirror coefficient $\beta_i$ of each cycle chunk, zero when it has none. -/
-  mirror : Fin shape.cycleChunks → F128
-  /-- The mirror certificate's public constant. -/
-  mirrorConstant : F128
+  /-- The coefficients of each cycle chunk, in chunk order. -/
+  certificate : Fin shape.cycleChunks → MirrorCoefficients
+
+namespace KeccakEarlyDraws
+
+variable {shape : KeccakEarlyShape} (draws : KeccakEarlyDraws shape)
+
+/-- **The mirror coefficient $\beta_u$ of chunk `u`**, zero when the chunk has none, as Rust
+reads it for a mirror product.
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:379` (`MirrorProducts::push`) -/
+def mirror (u : Fin shape.cycleChunks) : F128 :=
+  (draws.certificate u).mirror.getD 0
+
+/-- **The padding coefficient $\beta''_u$ of chunk `u`.**
+
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in `new_with_tables`) -/
+def padding (u : Fin shape.cycleChunks) : F128 :=
+  (draws.certificate u).padding
+
+end KeccakEarlyDraws
 
 /-! ### Rust's positional column lists -/
 

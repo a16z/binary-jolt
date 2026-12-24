@@ -1964,7 +1964,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BigintResidual.lean) | The port reduction checks a linked Xbigint class's increment residual | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/BlockReads.lean) | The early reads built from Rust's block weights | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CarryClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CarryClasses.lean) | The carry reads of a ported family have their class's coefficients | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedFlags.lean) | Re-export of the committed flag cells of the Keccak early link | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CommittedLink.lean) | The Keccak early link over the committed table | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleClaims.lean) | The early claims hold when the cycle reduction's family claims hold | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/CycleReads.lean) | The aux reads of the Keccak early link as Rust computes them | hand-written |
@@ -1975,7 +1974,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/EarlyProducts.lean) | The early members' positional columns and registered degrees | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/FamilyTerminal.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/FamilyTerminal.lean) | The sum that Rust's evaluation of the deferred families must give | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/HeadClasses.lean) | Rust's support and alias tests on a head read, and their facts | hand-written |
-| [`Piop/Reduce/Ports/Proofs/Ported/Link/HostInputs.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/HostInputs.lean) | Re-export of the Keccak early link's inputs from the host's values | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/KeccakWidths.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/KeccakWidths.lean) | The two cycle digit widths of a Keccak partition agree | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutAddress.lean) | A layout geometry's readers give the `LinkAddr` reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Link/LayoutCycle.lean) | A layout geometry's readers give the link cycle digits | hand-written |

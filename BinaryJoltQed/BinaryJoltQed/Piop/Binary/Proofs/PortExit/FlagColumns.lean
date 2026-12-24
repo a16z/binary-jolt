@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Binary.Proofs.PortExit.GroupFlags
 import BinaryJoltQed.Piop.Binary.Proofs.MirrorDigit
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Columns
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Increment
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 
 /-!
 # The flag columns of the Keccak link match the corner table, and the member's cube sum
@@ -18,7 +18,7 @@ equality polynomial is the cube weight of its rank.
 
 ## Main statements
 
-* `flagColumnsMatch_of_placed`: the early partition over the committed view matches the
+* `flagColumnsMatch_of_placed`: the early partition over the committed table matches the
   committed corners.
 * `equalityWeight_vertexPoint_eq_cubeWeight`: the equality weight at a vertex is the cube
   weight of its rank.
@@ -47,12 +47,12 @@ theorem vertexIndex_cast {a b : ℕ} (h : a = b) (x : Vertex a) :
   subst h
   rfl
 
-variable {admitted : Admitted}
+variable {logT : ℕ}
 
-/-- **The early partition over the committed view matches the committed corners.**
+/-- **The early partition over the committed table matches the committed corners.**
 
-How to read it. The partition is the Keccak early link's partition over the cycle reduction's
-table view. Its flag columns are the flag bits of corner `c` of `committedCorners`.
+How to read it. The partition is the Keccak early link's partition over the committed table of
+$2^{\log T}$ cycles. Its flag columns are the flag bits of corner `c` of `committedCorners`.
 
 Which clause comes from where. The column clause is
 `KeccakLinkInputs.flagColumn_eq_keccakFlagBit`, at every oracle data. The width clause is the
@@ -67,10 +67,10 @@ committed corners.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:519` (`KeccakPortShape::cell`) -/
 theorem flagColumnsMatch_of_placed {s : Shape} (admittedShape : s.IndexCompatible)
     {keccak : KeccakShape} (hlogs : LocalLogsOf keccak s.records)
-    {view : Reduce.Cycles.TableView admitted (committedBundle s)} {shape : KeccakEarlyShape}
+    {view : Reduce.Cycles.SizedTable logT (committedBundle s)} {shape : KeccakEarlyShape}
     (inputs : KeccakLinkInputs view shape) (draws : KeccakEarlyDraws shape)
     (c : Fin keccak.partitions.length) (bits : inputs.recordBits = cornerLog keccak c)
-    (placed : inputs.flagCell = cornerFlagCell s keccak c admitted.logT view.logCommittedSheets)
+    (placed : inputs.flagCell = cornerFlagCell s keccak c logT view.logCommittedSheets)
     (readsFlags : ∀ data, ViewReadsFlagCells keccak c view data) :
     FlagColumnsMatch (keccakEarlyPartition shape draws inputs.link)
       (committedCorners admittedShape hlogs (committedKeccakRecords (keccak := keccak))) c := by

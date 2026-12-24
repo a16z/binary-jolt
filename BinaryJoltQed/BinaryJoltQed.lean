@@ -1938,7 +1938,6 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.AliasLaw
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BigintResidual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.BlockReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CarryClasses
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedFlags
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedLink
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleClaims
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CycleReads
@@ -1949,7 +1948,6 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.Early
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.EarlyProducts
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.FamilyTerminal
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.HeadClasses
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.HostInputs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.KeccakWidths
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutAddress
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.LayoutCycle

@@ -279,6 +279,8 @@ structure KeccakEarlyLink (O : OracleBundle) (wire cycles columns : ℕ) where
   cells : O.Data → Fin cycles → Fin columns → F128
   /-- Each early output, with its aux read if it is a pointer output. -/
   outputs : Fin wire → EarlyLinkOutput
+  /-- The mirror certificate's public constant $c = \sum_u \beta_u c_u$ at the cycle point. -/
+  mirrorConstant : F128
   /-- The lift of the flag segment's two column weights, at each endpoint. -/
   flagLift : (Fin recordBits → F128) → (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128)
   /-- The flag lift is the equality combination of its vertex lifts. -/
@@ -335,7 +337,7 @@ def keccakEarlyPartition {cycles columns : ℕ} (shape : KeccakEarlyShape)
   wire := shape.wire
   flag := shape.flagPosition
   paths := shape.paths.map (List.map shape.cyclePosition)
-  oneHotTerms := shape.oneHotTerms draws.mirror draws.mirrorConstant
+  oneHotTerms := shape.oneHotTerms draws.mirror link.mirrorConstant
   linkPoint := link.linkPoint
   rho := draws.rho
   prefixCoefficient := draws.prefixCoefficient

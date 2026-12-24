@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Bigint.Defs.GatherWeight
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.HostInputs
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.HostInputs
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedClaims
 
 /-!
@@ -33,7 +33,8 @@ expects. The well-formedness predicates of `EndCounts` give these proofs for the
 * `listVector`: a list read as a vector of its length.
 * `ProductReduceEnd.recordPoint`, `ProductReduceEnd.readValues`, `ProductReduceEnd.ReadsHold`,
   `ProductReduceEnd.HostReadsHold`.
-* `earlyMemberCount`, `KeccakReduceEnd.earlyEndpoint`, `KeccakReduceEnd.hostEarlyEndpoint`.
+* `earlyMemberCount`, `KeccakReduceEnd.earlyEndpoint`, `KeccakReduceEnd.hostLinkDraws`,
+  `KeccakReduceEnd.hostEarlyEndpoint`.
 * `BigintRecordDraws.classDraws`, `BigintRegistrationDraws.gatherDraws`.
 * `BigintReduceEnd.recordPoint`, `BigintReduceEnd.recordValues`, `BigintReduceEnd.terminal`,
   `BigintReduceEnd.hostTerminal`.
@@ -56,7 +57,7 @@ open BinaryJoltQed.Piop.Binary (BinaryKind)
 open Schedule (Addon)
 open Ledger.Full (KeccakShape)
 open BinaryJoltQed.Piop.Keccak.Link (cornerCapacity)
-open Piop.Reduce.Ports.Ported (KeccakLinkValues hostCornerLinkInputs keccakRecordBits
+open Piop.Reduce.Ports.Ported (KeccakLinkValues hostLinkInputs keccakRecordBits
   keccakCycleWidths keccakCycleShape)
 
 variable {O : OracleBundle}
@@ -165,9 +166,9 @@ How to read the arguments: `link` is the partition's early link on the committed
 `hostEarlyEndpoint` builds it from the host records. The premise `h` says the members' point
 has one coordinate per record bit.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:259` (`finish_records`) -/
-def earlyEndpoint {admitted : Verifier.Admitted} (view : Piop.Reduce.Cycles.TableView admitted O)
+def earlyEndpoint {logT : ℕ} (view : Piop.Reduce.Cycles.SizedTable logT O)
     (c : ℕ) (wire : ℕ)
-    (link : Piop.Reduce.Ports.Ported.KeccakEarlyLink O wire (2 ^ admitted.logT)
+    (link : Piop.Reduce.Ports.Ported.KeccakEarlyLink O wire (2 ^ logT)
       (256 * 2 ^ view.logCommittedSheets))
     (h : (e.partitionPoint c).length = link.recordBits) :
     Piop.Reduce.Ports.Ported.KeccakEarlyEndpoint view where
@@ -177,9 +178,9 @@ def earlyEndpoint {admitted : Verifier.Admitted} (view : Piop.Reduce.Cycles.Tabl
   sent := e.partitionValues.getD c []
 
 /-- The sent outputs of partition `c` are its values in the endpoint record. -/
-theorem earlyEndpoint_sent {admitted : Verifier.Admitted}
-    (view : Piop.Reduce.Cycles.TableView admitted O) (c wire : ℕ)
-    (link : Piop.Reduce.Ports.Ported.KeccakEarlyLink O wire (2 ^ admitted.logT)
+theorem earlyEndpoint_sent {logT : ℕ}
+    (view : Piop.Reduce.Cycles.SizedTable logT O) (c wire : ℕ)
+    (link : Piop.Reduce.Ports.Ported.KeccakEarlyLink O wire (2 ^ logT)
       (256 * 2 ^ view.logCommittedSheets))
     (h : (e.partitionPoint c).length = link.recordBits) :
     (e.earlyEndpoint view c wire link h).sent = e.partitionValues.getD c [] :=
@@ -199,11 +200,19 @@ def hostLinkValues {s : Shape} (flag : KeccakFlagLink) (link : KeccakPartitionLi
   linkValue := flag.linkValue
   address := link.address
 
-/-- **The padding coefficients of a partition's link draw**, one per cycle chunk.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`) -/
-def hostPadding {s : Shape} (link : KeccakPartitionLink s) {n : ℕ}
-    (h : link.draw.certificate.length = n) : Fin n → F128 :=
-  fun u => (link.draw.certificate.get (Fin.cast h.symm u)).padding
+/-- **A partition's link draw over the cycle layout at $\log T$**: the host's draw, with one
+`MirrorCoefficients` per cycle chunk. The premise `h` says the draw has the layout's chunk
+count, as `MirrorCoefficients::split` checks.
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+def hostLinkDraws {s : Shape} (link : KeccakPartitionLink s)
+    (h : link.draw.certificate.length = (keccakCycleWidths s.core.logT).length) :
+    Piop.Reduce.Ports.Ported.KeccakEarlyDraws (keccakCycleShape s.core.logT) where
+  rho := link.draw.rho
+  prefixCoefficient := link.draw.prefixCoefficient
+  certificate u :=
+    let chunk := link.draw.certificate.get (Fin.cast h.symm u)
+    ⟨chunk.mirror, chunk.padding⟩
 
 /-- **Partition `c`'s early endpoint, with its link from the host records.**
 
@@ -213,39 +222,38 @@ the link draw's chunks and the members' point have the layout's lengths.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:101` (`keccak_port_link`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
 def hostEarlyEndpoint (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
-    {admitted : Verifier.Admitted}
-    (view : Piop.Reduce.Cycles.TableView admitted (committedBundle s))
+    (view : Piop.Reduce.Cycles.SizedTable s.core.logT (committedBundle s))
     (cycle : AddonCycleDraws s) (b : BytecodeDraws s)
-    (hOn : Addon.xkeccak.enabled s.configuration = true) (logT_eq : s.core.logT = admitted.logT)
+    (hOn : Addon.xkeccak.enabled s.configuration = true)
     (hFlag : c.val < cycle.keccakFlags.length)
     (hLink : c.val < (Gate.get _ hOn b.keccakLinks).length)
     (hPoint : (cycle.keccakFlags.get ⟨c, hFlag⟩).linkPoint.length =
       keccakRecordBits (cornerCapacity keccak s.records c))
-    (hPadding : ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩).draw.certificate.length =
-      (keccakCycleWidths admitted.logT).length)
+    (hChunks : ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩).draw.certificate.length =
+      (keccakCycleWidths s.core.logT).length)
     (hEnd : (e.partitionPoint c).length = keccakRecordBits (cornerCapacity keccak s.records c)) :
     Piop.Reduce.Ports.Ported.KeccakEarlyEndpoint view :=
   e.earlyEndpoint view c _
-    (hostCornerLinkInputs s keccak c view b logT_eq (hostPadding _ hPadding)
+    (hostLinkInputs s keccak c view b (hostLinkDraws _ hChunks)
       (hostLinkValues (cycle.keccakFlags.get ⟨c, hFlag⟩)
         ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩) hPoint)).link hEnd
 
 /-- **The output count of the host's early endpoint is that of the cycle layout at $\log T$.**
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:225` (`link_outputs`) -/
 theorem hostEarlyEndpoint_wire (s : Shape) (keccak : KeccakShape)
-    (c : Fin keccak.partitions.length) {admitted : Verifier.Admitted}
-    (view : Piop.Reduce.Cycles.TableView admitted (committedBundle s))
+    (c : Fin keccak.partitions.length)
+    (view : Piop.Reduce.Cycles.SizedTable s.core.logT (committedBundle s))
     (cycle : AddonCycleDraws s) (b : BytecodeDraws s)
-    (hOn : Addon.xkeccak.enabled s.configuration = true) (logT_eq : s.core.logT = admitted.logT)
+    (hOn : Addon.xkeccak.enabled s.configuration = true)
     (hFlag : c.val < cycle.keccakFlags.length)
     (hLink : c.val < (Gate.get _ hOn b.keccakLinks).length)
     (hPoint : (cycle.keccakFlags.get ⟨c, hFlag⟩).linkPoint.length =
       keccakRecordBits (cornerCapacity keccak s.records c))
-    (hPadding : ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩).draw.certificate.length =
-      (keccakCycleWidths admitted.logT).length)
+    (hChunks : ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩).draw.certificate.length =
+      (keccakCycleWidths s.core.logT).length)
     (hEnd : (e.partitionPoint c).length = keccakRecordBits (cornerCapacity keccak s.records c)) :
-    (e.hostEarlyEndpoint s keccak c view cycle b hOn logT_eq hFlag hLink hPoint hPadding
-      hEnd).wire = (keccakCycleShape admitted.logT).wire :=
+    (e.hostEarlyEndpoint s keccak c view cycle b hOn hFlag hLink hPoint hChunks hEnd).wire =
+      (keccakCycleShape s.core.logT).wire :=
   rfl
 
 end KeccakReduceEnd

@@ -122,9 +122,11 @@ theorem recordFlagLift_combination {recordBits cycles columns : ℕ}
 /-! ### The outputs in Rust's order -/
 
 /-- **The aux reads of a partition's pointer outputs** at the cycle point, as `link_reads`
-returns them: one per cycle read, mirrored read and padding piece.
+returns them: one per cycle read, mirrored read and padding piece. With them comes the public
+constant of the mirror certificate that `link_reads` builds at the same point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:467` (`new_with_tables`) -/
 structure KeccakCycleReads (shape : KeccakEarlyShape) where
   /-- The read of each cycle chunk. -/
   cycle : Fin shape.cycleChunks → EarlyAuxRead
@@ -132,6 +134,8 @@ structure KeccakCycleReads (shape : KeccakEarlyShape) where
   mirror : Fin shape.certified.length → EarlyAuxRead
   /-- The padding piece of each cycle block. -/
   padding : Fin shape.blocks → EarlyAuxRead
+  /-- The mirror certificate's public constant $c = \sum_u \beta_u c_u$ at the cycle point. -/
+  mirrorConstant : F128
 
 /-- **The early outputs in Rust's order**: the two flags, then the cycle reads, the mirrored
 reads and the padding pieces, each with its aux read.
@@ -214,6 +218,7 @@ def link : KeccakEarlyLink O shape.wire (2 ^ logT) (256 * 2 ^ view.logCommittedS
   lane := inputs.values.lane
   cells := view.cells
   outputs := inputs.reads.output
+  mirrorConstant := inputs.reads.mirrorConstant
   flagLift := recordFlagLift inputs.flagCell
   flagLift_combination := recordFlagLift_combination inputs.flagCell
   chunks := keccakCycleChunkPlaces logT

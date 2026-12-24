@@ -35,7 +35,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Binary
 
 open Interactive Hosted
-open Reduce.Cycles (TableView BatchShape ConfiguredInput TensorClaim familySize)
+open Reduce.Cycles (SizedTable TableView BatchShape ConfiguredInput TensorClaim familySize)
 open Reduce.Ports (HostedClaim claimShapes)
 open Reduce.Ports.General
 open Reduce.Ports.Ported (FamilyGroup orderedFamilyClaims familyOfGroups mem_orderedFamilyClaims
@@ -43,8 +43,11 @@ open Reduce.Ports.Ported (FamilyGroup orderedFamilyClaims familyOfGroups mem_ord
 open BinaryJoltQed.Piop.Ports (PortId)
 
 variable {admitted : Verifier.Admitted} {O : OracleBundle} {S A : Type}
-  {contracts : PortId → PortFamilyContract O S} {ids : List PortId}
-  {view : TableView admitted O} {sh : BatchShape admitted}
+  {contracts : PortId → PortFamilyContract O S} {ids : List PortId} {sh : BatchShape admitted}
+
+section Family
+
+variable {logT : ℕ} {view : SizedTable logT O}
 
 /-- **The exit's family claims from registered groups.** At the earlier output `a` and the port
 packet `out`, the claims are those of the groups `groups a out`, in Rust's order.
@@ -66,6 +69,14 @@ theorem exitFamily_of_mem {groups : A → PortOutput contracts ids → List (Fam
     ∃ i, exitFamily groups size a out i = claim := by
   obtain ⟨index, found⟩ := List.mem_iff_get.1 (mem_orderedFamilyClaims registered listed)
   exact ⟨Fin.cast (size a out) index, by simpa [exitFamily, familyOfGroups] using found⟩
+
+end Family
+
+/-! The Keccak and Xbigint groups read the table at an admitted statement: the port family's
+field claims (`FieldTensors`) and the cycle reduction's input (`ConfiguredInput`) are stated
+there. -/
+
+variable {view : TableView admitted O}
 
 section Keccak
 

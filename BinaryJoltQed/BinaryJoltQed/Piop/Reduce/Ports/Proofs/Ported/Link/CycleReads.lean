@@ -2,12 +2,14 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.CommittedLink
 import BinaryJoltQed.Piop.Integer.Defs.Multilinear
 import BinaryJoltQed.Piop.Integer.Records.Defs.Layout
 import BinaryJoltQed.Spec.Full.Defs.Placement.RecordCells
+import BinaryJoltQed.Protocol.Tables.Succinct
 
 /-!
 # The aux reads of the Keccak early link as Rust computes them
 
 `KeccakLinkInputs.reads` holds the aux reads of the cycle, mirrored and padding outputs. This
-file computes them from the trace height, the cycle point $r_3$ and the padding coefficients.
+file computes them, and the mirror certificate's constant, from the trace height, the cycle
+point $r_3$ and the partition's draw.
 
 ## What Rust does
 
@@ -27,6 +29,9 @@ file computes them from the trace height, the cycle point $r_3$ and the padding 
   indicator lies in the block. Its constant is zero, since the pointer is affine
   (`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs:99`, `padding_piece`;
   `crates/binary-jolt-verifier/src/stages/link/pointer.rs:125`, `add_padding`).
+* The certificate's public constant is $\sum_u \beta_u \pi(r_u)$ over the chunks with a mirror
+  coefficient, for the mirror target $\pi$
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:512`).
 * The blocks are the aligned spans of the pointer's packed cells, widest first
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:141`,
   `PackedPointer::segments`).
@@ -36,7 +41,8 @@ file computes them from the trace height, the cycle point $r_3$ and the padding 
 * `keccakCycleShape`: the early shape of a Keccak partition, fixed by $\log T$.
 * `affineDigitRead`: Rust's aux read of an affine digit, from its coefficient per digit value.
 * `cycleDirectRead`, `cycleMirrorRead`, `cyclePaddingPiece`: the three kinds of aux read.
-* `keccakCycleReads`: the aux reads of every pointer output.
+* `keccakMirrorConstant`: the mirror certificate's public constant at the cycle point.
+* `keccakCycleReads`: the aux reads of every pointer output, with that constant.
 
 ## Main statements
 
@@ -186,18 +192,33 @@ def cyclePaddingPiece (logT : ℕ) (padding : Fin (keccakCycleWidths logT).lengt
     (fun u => if h : u < (keccakCycleWidths logT).length then padding ⟨u, h⟩ else 0)
     block.1 (2 ^ block.2)
 
-/-- **The aux reads of the Keccak early link**, as `link_reads` returns them.
+/-- **The public constant of the cycle pointer's mirror certificate**:
+$c = \sum_u \beta_u \pi(r_u)$ over the chunks with a mirror coefficient, where $r_u$ is chunk
+`u`'s coordinates in the cycle point and $\pi$ the mirror target. A chunk without a mirror
+coefficient reads $\beta_u = 0$.
 
-How to read it. `point` is the cycle point $r_3$. `padding u` is the padding coefficient
-$\beta''_u$ of chunk `u`, drawn in the link's parameter block.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:512` (in `new_with_tables`),
+`crates/binary-jolt-arith/src/mirror.rs:55` (`mirror_target`) -/
+def keccakMirrorConstant {logT : ℕ} (point : Fin logT → F128)
+    (draws : KeccakEarlyDraws (keccakCycleShape logT)) : F128 :=
+  ∑ u, draws.mirror u * Protocol.mirrorTarget (keccakCycleChunkPoint point u)
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`) -/
+/-- **The aux reads of the Keccak early link**, as `link_reads` returns them, with the mirror
+certificate's constant.
+
+How to read it. `point` is the cycle point $r_3$. `draws` is the partition's draw in the link's
+parameter block: its padding coefficients weigh the padding pieces, and its mirror coefficients
+give the constant.
+
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:247` (`cycle_certificate`) -/
 def keccakCycleReads {logT : ℕ} (point : Fin logT → F128)
-    (padding : Fin (keccakCycleWidths logT).length → F128) :
+    (draws : KeccakEarlyDraws (keccakCycleShape logT)) :
     KeccakCycleReads (keccakCycleShape logT) where
   cycle u := cycleDirectRead point u
   mirror k := cycleMirrorRead point ((keccakCycleCertified logT)[k])
-  padding b := cyclePaddingPiece logT padding b
+  padding b := cyclePaddingPiece logT draws.padding b
+  mirrorConstant := keccakMirrorConstant point draws
 
 /-! ### The reads on one-hot digits -/
 
@@ -234,9 +255,9 @@ theorem affineDigitRead_oneHot (chunk : PointerChunkPlace) (coefficient : ℕ �
 /-- **A cycle read gives the equality weight of the digit.** On the stored indicators of digit
 value `v`, the direct read of chunk `u` is $\mathrm{eq}(r_u, v)$. -/
 theorem keccakCycleReads_cycle_oneHot {logT : ℕ} (point : Fin logT → F128)
-    (padding : Fin (keccakCycleWidths logT).length → F128)
+    (draws : KeccakEarlyDraws (keccakCycleShape logT))
     (u : Fin (keccakCycleWidths logT).length) {v : ℕ} (hv : v ≤ (keccakCycleChunk logT u).width) :
-    ((keccakCycleReads point padding).cycle u).chunkValue (keccakCycleChunk logT u)
+    ((keccakCycleReads point draws).cycle u).chunkValue (keccakCycleChunk logT u)
         (affineOneHot _ v) =
       cubeWeight (keccakCycleChunkPoint point u) v :=
   affineDigitRead_oneHot _ _ hv
@@ -245,10 +266,10 @@ theorem keccakCycleReads_cycle_oneHot {logT : ℕ} (point : Fin logT → F128)
 indicators of digit value `v`, the mirrored read of the `k`-th certified chunk is the equality
 weight at `v` with every bit flipped. -/
 theorem keccakCycleReads_mirror_oneHot {logT : ℕ} (point : Fin logT → F128)
-    (padding : Fin (keccakCycleWidths logT).length → F128)
+    (draws : KeccakEarlyDraws (keccakCycleShape logT))
     (k : Fin (keccakCycleCertified logT).length) {v : ℕ}
     (hv : v ≤ (keccakCycleChunk logT ((keccakCycleCertified logT)[k])).width) :
-    ((keccakCycleReads point padding).mirror k).chunkValue
+    ((keccakCycleReads point draws).mirror k).chunkValue
         (keccakCycleChunk logT ((keccakCycleCertified logT)[k])) (affineOneHot _ v) =
       cubeWeight (keccakCycleChunkPoint point ((keccakCycleCertified logT)[k]))
         (v ^^^ (2 ^ (keccakCycleWidths logT)[(keccakCycleCertified logT)[k]] - 1)) :=

@@ -17,8 +17,8 @@ the blocks of the cycle segment
 ## What stays an input
 
 `KeccakLinkValues` holds what the prover sends and the record point the router draws. The cycle
-point $r_3$ and the padding coefficients are draws as well. None of them is a function of the
-committed data.
+point $r_3$ and the partition's link draw `KeccakEarlyDraws` are draws as well. None of them is
+a function of the committed data.
 
 ## Main definitions
 
@@ -49,41 +49,42 @@ variable {logT : ℕ}
 How to read it. The record bits are those of the corner's capacity. The flag cells and the
 block lifts read the corner's committed cells. The aux reads are those `link_reads` computes.
 
-Why each argument is there. `point` is the cycle point $r_3$. `padding u` is the padding
-coefficient $\beta''_u$ of cycle chunk `u`. `values` holds the sent values and the record point.
+Why each argument is there. `point` is the cycle point $r_3$. `draws` is the partition's draw in
+the link's parameter block; the aux reads take its padding and mirror coefficients. `values` holds
+the sent values and the record point.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
 def cornerLinkInputs (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (view : Cycles.SizedTable logT (committedBundle s)) (point : Fin logT → F128)
-    (padding : Fin (keccakCycleWidths logT).length → F128)
+    (draws : KeccakEarlyDraws (keccakCycleShape logT))
     (values : KeccakLinkValues (keccakRecordBits (cornerCapacity keccak s.records c))) :
     KeccakLinkInputs view (keccakCycleShape logT) where
   recordBits := keccakRecordBits (cornerCapacity keccak s.records c)
   flagCell := cornerFlagCell s keccak c logT view.logCommittedSheets
-  reads := keccakCycleReads point padding
+  reads := keccakCycleReads point draws
   blocks := cornerCycleBlocks s keccak c _ logT view.logCommittedSheets
   values := values
 
 variable (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
   (view : Cycles.SizedTable logT (committedBundle s)) (point : Fin logT → F128)
-  (padding : Fin (keccakCycleWidths logT).length → F128)
+  (draws : KeccakEarlyDraws (keccakCycleShape logT))
   (values : KeccakLinkValues (keccakRecordBits (cornerCapacity keccak s.records c)))
 
 /-- **The flag cells are corner `c`'s.** -/
 theorem cornerLinkInputs_flagCell :
-    (cornerLinkInputs s keccak c view point padding values).flagCell =
+    (cornerLinkInputs s keccak c view point draws values).flagCell =
       cornerFlagCell s keccak c logT view.logCommittedSheets :=
   rfl
 
 /-- **The aux reads are those `link_reads` computes.** -/
 theorem cornerLinkInputs_reads :
-    (cornerLinkInputs s keccak c view point padding values).reads =
-      keccakCycleReads point padding :=
+    (cornerLinkInputs s keccak c view point draws values).reads =
+      keccakCycleReads point draws :=
   rfl
 
 /-- **The blocks are corner `c`'s cycle blocks.** -/
 theorem cornerLinkInputs_blocks :
-    (cornerLinkInputs s keccak c view point padding values).blocks =
+    (cornerLinkInputs s keccak c view point draws values).blocks =
       cornerCycleBlocks s keccak c _ logT view.logCommittedSheets :=
   rfl
 
@@ -98,15 +99,15 @@ premise of `KeccakLinkInputs.flagColumn_eq_keccakFlagBit` holds by definition.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38` (in `link_claims`) -/
 theorem cornerLinkInputs_flagColumn_eq_keccakFlagBit (admittedShape : s.IndexCompatible)
-    (hlogs : LocalLogsOf keccak s.records) (draws : KeccakEarlyDraws (keccakCycleShape logT))
-    (data : (committedBundle s).Data) (readsFlags : ViewReadsFlagCells keccak c view data)
+    (hlogs : LocalLogsOf keccak s.records) (data : (committedBundle s).Data)
+    (readsFlags : ViewReadsFlagCells keccak c view data)
     (f : Fin 2) (x : Vertex (keccakRecordBits (cornerCapacity keccak s.records c))) :
     (keccakEarlyPartition (keccakCycleShape logT) draws
-        (cornerLinkInputs s keccak c view point padding values).link).column data
+        (cornerLinkInputs s keccak c view point draws values).link).column data
         ((keccakCycleShape logT).flagPosition f) x =
       keccakFlagBit (cornerPortTable (committedCorners admittedShape hlogs
         (committedKeccakRecords (keccak := keccak)) data) c) f (vertexIndex x) :=
-  (cornerLinkInputs s keccak c view point padding values).flagColumn_eq_keccakFlagBit
+  (cornerLinkInputs s keccak c view point draws values).flagColumn_eq_keccakFlagBit
     admittedShape hlogs c rfl draws data readsFlags f x
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported
