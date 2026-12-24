@@ -284,12 +284,12 @@ def rust : BigintPart → String
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
   | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :226"
   | cycleMember =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member, :431"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :432"
   | recordPhase =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :469"
-  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :534"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :473"
+  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :538"
   | adviceCoverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :480"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :728"
   | portReads =>
     "crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::" ++
       "RamPortPlan::of_configuration, :86"

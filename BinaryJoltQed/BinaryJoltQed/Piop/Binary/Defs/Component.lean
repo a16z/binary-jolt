@@ -276,8 +276,8 @@ Why each field is there.
 * `pre_keeps` and `after_keeps` say that the steps around the join keep the oracle data.
 * `cycleOutput` and `after_output` let the component read the join's output after `after`.
 * `logT_eq` and `cyclePoint_eq` say that the component's $r_3$ is the join's.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (`JoinedCycle::new`,
-the binary gathers as hosted members),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
+(the binary gathers are sources of the joined gather, `lanes.rs::Gather`),
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles` (`r_3`) -/
 structure BinaryHost.CycleJoin {view : BinaryView O} {drawCount : ℕ}
     {outerSpec preSpec afterSpec bytecodeSpec : OracleProtocolSpec} (stage : CycleStage O)

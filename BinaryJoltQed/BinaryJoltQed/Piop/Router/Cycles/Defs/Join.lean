@@ -204,10 +204,10 @@ def traceCounts : ProviderKind → List ℕ
 
 end ProviderKind
 
-/-- **A provider of the join**, one `CycleGather` or the Xbigint cycle member in Rust: its kind,
-the gathers it registered in the slot prefix, and how its terminal computes each trace product's
-source value from the native openings and the reported trailing values. The kind fixes the
-trailing values.
+/-- **A provider of the join**, one source of the joined gather in Rust (M, a product or Xbigint):
+its kind, the gathers it registered in the slot prefix, and how its terminal computes each trace
+product's source value from the native openings and the reported trailing values. The kind fixes
+the trailing values.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 structure Provider (bundle : OracleBundle) (logT : ℕ) where

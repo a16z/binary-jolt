@@ -453,17 +453,17 @@ def rust : Stage → String
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :239"
   | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :254"
   | routerCycles =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :440"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :664"
   | crossingWeights =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :446"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :692"
   | bigintRecords =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :456"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :702"
   | productReads =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :467"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :715"
   | coverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :480"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :728"
   | pointerCertificate =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :484"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :732"
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :44"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :56"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :66"

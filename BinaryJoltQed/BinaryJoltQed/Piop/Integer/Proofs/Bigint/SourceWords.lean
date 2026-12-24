@@ -168,8 +168,8 @@ advice words are cells of the configured table, at the committed integer sheets.
 are not: they are the RAM state at the call's port accesses, which the RAM read-checking argument
 reduces to the table's address and increment columns and the initial memory image.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:130-163` (`BigintChunk::for_rectangle`),
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:332-345`
-(`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`
+(the `RdOut` and `RamPost` case) -/
 structure XbigintSourceWords where
   /-- The RAM word at a word offset, before or after the call. -/
   ram : XbigintRamSide → ℕ → ℕ
