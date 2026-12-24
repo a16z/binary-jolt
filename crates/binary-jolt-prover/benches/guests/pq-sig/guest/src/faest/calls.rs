@@ -53,14 +53,6 @@
 //! - `absorb168`: Port A reads and overwrites a 25-word Keccak-f[1600] state; Port B reads a
 //!   21-word SHAKE128 rate block; Port D is unused. Computes `A <- Keccak-f[1600](A ^ (B || 0^4))`.
 
-#![cfg_attr(
-    all(target_arch = "riscv64", target_os = "none"),
-    expect(
-        dead_code,
-        reason = "calls.rs declares software calls shared across all twelve parameter sets"
-    )
-)]
-
 use core::mem::MaybeUninit;
 
 /// Maximum port span in 64-bit words (`256` or `512`), selected at build time via `FAEST_W_MAX`.
@@ -75,6 +67,14 @@ pub const W_MAX: usize = match option_env!("FAEST_W_MAX") {
     }
     _ => 512,
 };
+
+/// Fail compilation when any active port span of a selected call exceeds the active [`W_MAX`].
+pub const fn assert_w_max(spans: [usize; 3]) {
+    assert!(
+        spans[0] <= W_MAX && spans[1] <= W_MAX && spans[2] <= W_MAX,
+        "selected call port span exceeds active FAEST_W_MAX"
+    );
+}
 
 const MAX_PORT_WORDS: usize = 512;
 
@@ -151,12 +151,11 @@ fn substitute(x: u32) -> u32 {
 
 #[inline(always)]
 fn expand_key<const NK: usize, const RK: usize>(
-    key: *const u32,
+    key: &[u32; NK],
     keys: &mut [MaybeUninit<u32>; RK],
 ) {
-    for (i, k) in keys[..NK].iter_mut().enumerate() {
-        // SAFETY: caller guarantees `key` holds `NK` 32-bit words.
-        k.write(unsafe { key.add(i).read() });
+    for (k, &w) in keys[..NK].iter_mut().zip(key) {
+        k.write(w);
     }
     let mut rc = 1u8;
     for i in NK..RK {
@@ -261,12 +260,23 @@ unsafe fn poly_mul_reduce<const N: usize, const M: usize>(
     }
 }
 
-/// Export a software call whose RISC-V entry preserves every register except `ra`.
+/// Export a software call whose RISC-V entry preserves every register except `ra`, along with a
+/// companion type carrying its `[A, B, D]` port spans in 64-bit words.
 macro_rules! call_fn {
-    ($name:ident, |$a:ident, $b:ident, $d:ident| $body:block) => {
-        call_fn!($name, |$a: *const u64, $b, $d| $body);
+    ($name:ident, $spans:expr, |$a:ident, $b:ident, $d:ident| $body:block) => {
+        call_fn!($name, $spans, |$a: *const u64, $b, $d| $body);
     };
-    ($name:ident, |$a:ident: $ta:ty, $b:ident, $d:ident| $body:block) => {
+    ($name:ident, $spans:expr, |$a:ident: $ta:ty, $b:ident, $d:ident| $body:block) => {
+        #[expect(
+            non_camel_case_types,
+            reason = "companion span metadata shares the call symbol name"
+        )]
+        pub enum $name {}
+        impl $name {
+            pub const fn spans() -> [usize; 3] {
+                $spans
+            }
+        }
         #[cfg(all(target_arch = "riscv64", target_os = "none"))]
         const _: () = {
             #[inline(never)]
@@ -334,7 +344,7 @@ macro_rules! with_snaps {
 
 macro_rules! aes_grid {
     ($name:ident, $nk:expr, $k:expr, $j:expr, $delta:expr) => {
-        call_fn!($name, |a, b, d| {
+        call_fn!($name, [$k * ($nk / 2), 2, 2 * $k * $j], |a, b, d| {
             const NK: usize = $nk;
             const NW: usize = NK / 2;
             const K: usize = $k;
@@ -350,6 +360,10 @@ macro_rules! aes_grid {
                     && 2 * K * J <= MAX_PORT_WORDS
             );
             with_snaps!(K * NW, 2, 1, |s_keys, s_ctr, _s2| {
+                // SAFETY: caller provides initialized aligned ranges `a[..K * NW]` and `b[..2]`,
+                // and writable `d[..2 * K * J]`. The shape assertion bounds `K * NW <= MAX_PORT_WORDS`
+                // and `2 * K * J <= MAX_PORT_WORDS`, so every `s_keys`, `s_ctr`, and `d` access is in
+                // bounds and `s_keys` is initialized before casting each key to `&[u32; NK]`.
                 unsafe {
                     copy_volatile(a, s_keys, K * NW);
                     copy_volatile(b, s_ctr, 2);
@@ -357,7 +371,8 @@ macro_rules! aes_grid {
                     let mut keys = [MaybeUninit::<u32>::uninit(); RK];
                     let mut i = 0;
                     while i < K {
-                        expand_key::<NK, RK>(s_keys.add(i * NW).cast::<u32>(), &mut keys);
+                        let key = &*s_keys.add(i * NW).cast::<[u32; NK]>();
+                        expand_key::<NK, RK>(key, &mut keys);
                         let rk = keys.as_slice().assume_init_ref();
                         let mut x = base_ctr;
                         x[3] = x[3].wrapping_add(DELTA.wrapping_mul(i as u32));
@@ -380,188 +395,221 @@ macro_rules! aes_grid {
 
 macro_rules! gather {
     ($name:ident, $w:expr, $c:expr, $s:expr, $l:expr, $xor:expr) => {
-        call_fn!($name, |a, _b, d| {
-            const W: usize = $w;
-            const C: usize = $c;
-            const STRIDE: usize = $s;
-            const L: usize = $l;
-            const SLICE_W: usize = C * W;
-            const OUT_W: usize = L * SLICE_W;
-            const A_SPAN: usize = if L == 0 {
-                0
-            } else {
-                ((L - 1) * STRIDE + C) * W
-            };
-            const _: () = assert!(
-                L >= 1
-                    && C >= 1
-                    && C <= 4
-                    && W >= 1
-                    && W <= 4
-                    && STRIDE <= 63
-                    && A_SPAN <= MAX_PORT_WORDS
-                    && OUT_W <= MAX_PORT_WORDS
-            );
-            with_snaps!(OUT_W, OUT_W, 1, |s_a, s_d, _s2| {
-                unsafe {
-                    let mut i = 0;
-                    while i < L {
-                        copy_volatile(a.add(i * STRIDE * W), s_a.add(i * SLICE_W), SLICE_W);
-                        i += 1;
-                    }
-                    if $xor {
-                        copy_volatile(d, s_d, OUT_W);
-                        let mut k = 0;
-                        while k < OUT_W {
-                            d.add(k)
-                                .write_volatile(s_d.add(k).read() ^ s_a.add(k).read());
-                            k += 1;
+        call_fn!(
+            $name,
+            [(($l - 1) * $s + $c) * $w, 0, $l * $c * $w],
+            |a, _b, d| {
+                const W: usize = $w;
+                const C: usize = $c;
+                const STRIDE: usize = $s;
+                const L: usize = $l;
+                const SLICE_W: usize = C * W;
+                const OUT_W: usize = L * SLICE_W;
+                const A_SPAN: usize = if L == 0 {
+                    0
+                } else {
+                    ((L - 1) * STRIDE + C) * W
+                };
+                const _: () = assert!(
+                    L >= 1
+                        && C >= 1
+                        && C <= 4
+                        && W >= 1
+                        && W <= 4
+                        && STRIDE <= 63
+                        && A_SPAN <= MAX_PORT_WORDS
+                        && OUT_W <= MAX_PORT_WORDS
+                );
+                with_snaps!(OUT_W, OUT_W, 1, |s_a, s_d, _s2| {
+                    // SAFETY: caller provides initialized aligned slices `a[i*STRIDE*W .. +SLICE_W]`
+                    // within `A_SPAN <= MAX_PORT_WORDS`, writable `d[..OUT_W]` (also initialized
+                    // before read when `$xor` is true), and `OUT_W <= MAX_PORT_WORDS` covers `s_a`
+                    // and `s_d`.
+                    unsafe {
+                        let mut i = 0;
+                        while i < L {
+                            copy_volatile(a.add(i * STRIDE * W), s_a.add(i * SLICE_W), SLICE_W);
+                            i += 1;
                         }
-                    } else {
-                        copy_volatile(s_a, d, OUT_W);
+                        if $xor {
+                            copy_volatile(d, s_d, OUT_W);
+                            let mut k = 0;
+                            while k < OUT_W {
+                                d.add(k)
+                                    .write_volatile(s_d.add(k).read() ^ s_a.add(k).read());
+                                k += 1;
+                            }
+                        } else {
+                            copy_volatile(s_a, d, OUT_W);
+                        }
                     }
-                }
-            });
-        });
+                });
+            }
+        );
     };
 }
 
 macro_rules! transpose {
     ($name:ident, $m:expr, $k:expr, $xor:expr) => {
-        call_fn!($name, |a, _b, d| {
-            const M: usize = $m;
-            const K: usize = $k;
-            const WA: usize = K.div_ceil(64);
-            const WD: usize = M.div_ceil(64);
-            const A_W: usize = M * WA;
-            const D_W: usize = K * WD;
-            const _: () =
-                assert!(M >= 1 && K >= 1 && A_W <= MAX_PORT_WORDS && D_W <= MAX_PORT_WORDS);
-            with_snaps!(A_W, D_W, D_W, |s_a, s_d, s_out| {
-                unsafe {
-                    copy_volatile(a, s_a, A_W);
-                    if $xor {
-                        copy_volatile(d, s_d, D_W);
-                    }
-                    zero_volatile(s_out, D_W);
-                    let mut i = 0;
-                    while i < M {
-                        let di_w = i / 64;
-                        let di_bit = 1u64 << (i % 64);
-                        let mut jw = 0;
-                        while jw < WA {
-                            let mut word = s_a.add(i * WA + jw).read();
-                            let base_j = jw * 64;
-                            let rem = K - base_j;
-                            if rem < 64 {
-                                word &= (1u64 << rem) - 1;
-                            }
-                            while word != 0 {
-                                let tz = word.trailing_zeros() as usize;
-                                let j = base_j + tz;
-                                let p = s_out.add(j * WD + di_w);
-                                p.write(p.read() | di_bit);
-                                word &= word - 1;
-                            }
-                            jw += 1;
+        call_fn!(
+            $name,
+            [
+                $m * ($k as usize).div_ceil(64),
+                0,
+                $k * ($m as usize).div_ceil(64)
+            ],
+            |a, _b, d| {
+                const M: usize = $m;
+                const K: usize = $k;
+                const WA: usize = K.div_ceil(64);
+                const WD: usize = M.div_ceil(64);
+                const A_W: usize = M * WA;
+                const D_W: usize = K * WD;
+                const _: () =
+                    assert!(M >= 1 && K >= 1 && A_W <= MAX_PORT_WORDS && D_W <= MAX_PORT_WORDS);
+                with_snaps!(A_W, D_W, D_W, |s_a, s_d, s_out| {
+                    // SAFETY: caller provides initialized aligned `a[..A_W]` and writable `d[..D_W]`
+                    // (initialized before read when `$xor` is true). `A_W, D_W <= MAX_PORT_WORDS`
+                    // covers `s_a`, `s_d`, and `s_out`; every bit index `j < K` and `i < M` indexes
+                    // within `D_W = K * WD`.
+                    unsafe {
+                        copy_volatile(a, s_a, A_W);
+                        if $xor {
+                            copy_volatile(d, s_d, D_W);
                         }
-                        i += 1;
-                    }
-                    if $xor {
-                        let mut t = 0;
-                        while t < D_W {
-                            d.add(t)
-                                .write_volatile(s_d.add(t).read() ^ s_out.add(t).read());
-                            t += 1;
+                        zero_volatile(s_out, D_W);
+                        let mut i = 0;
+                        while i < M {
+                            let di_w = i / 64;
+                            let di_bit = 1u64 << (i % 64);
+                            let mut jw = 0;
+                            while jw < WA {
+                                let mut word = s_a.add(i * WA + jw).read();
+                                let base_j = jw * 64;
+                                let rem = K - base_j;
+                                if rem < 64 {
+                                    word &= (1u64 << rem) - 1;
+                                }
+                                while word != 0 {
+                                    let tz = word.trailing_zeros() as usize;
+                                    let j = base_j + tz;
+                                    let p = s_out.add(j * WD + di_w);
+                                    p.write(p.read() | di_bit);
+                                    word &= word - 1;
+                                }
+                                jw += 1;
+                            }
+                            i += 1;
                         }
-                    } else {
-                        copy_volatile(s_out, d, D_W);
+                        if $xor {
+                            let mut t = 0;
+                            while t < D_W {
+                                d.add(t)
+                                    .write_volatile(s_d.add(t).read() ^ s_out.add(t).read());
+                                t += 1;
+                            }
+                        } else {
+                            copy_volatile(s_out, d, D_W);
+                        }
                     }
-                }
-            });
-        });
+                });
+            }
+        );
     };
 }
 
 macro_rules! gf2_matmul {
     ($name:ident, $m:expr, $k:expr, $p:expr, $xor:expr) => {
-        call_fn!($name, |a, b, d| {
-            const M: usize = $m;
-            const K: usize = $k;
-            const P: usize = $p;
-            const WA: usize = K.div_ceil(64);
-            const WB: usize = P.div_ceil(64);
-            const A_W: usize = M * WA;
-            const B_W: usize = K * WB;
-            const D_W: usize = M * WB;
-            const P_MASK: u64 = if P % 64 == 0 {
-                u64::MAX
-            } else {
-                (1u64 << (P % 64)) - 1
-            };
-            const _: () = assert!(
-                M >= 1
-                    && M <= 128
-                    && K >= 1
-                    && K <= 128
-                    && ((P >= 1 && P <= 63) || (P > 0 && P % 64 == 0))
-                    && A_W <= MAX_PORT_WORDS
-                    && B_W <= MAX_PORT_WORDS
-                    && D_W <= MAX_PORT_WORDS
-            );
-            with_snaps!(A_W, B_W, D_W, |s_a, s_b, s_d| {
-                unsafe {
-                    copy_volatile(a, s_a, A_W);
-                    copy_volatile(b, s_b, B_W);
-                    if P % 64 != 0 {
-                        let mut r = 0;
-                        while r < K {
-                            let p_last = s_b.add(r * WB + WB - 1);
-                            p_last.write(p_last.read() & P_MASK);
-                            r += 1;
-                        }
-                    }
-                    if $xor {
-                        copy_volatile(d, s_d, D_W);
-                    } else {
-                        zero_volatile(s_d, D_W);
-                    }
-                    let mut i = 0;
-                    while i < M {
-                        let dst_row = s_d.add(i * WB);
-                        let mut rw = 0;
-                        while rw < WA {
-                            let mut word = s_a.add(i * WA + rw).read();
-                            let base_r = rw * 64;
-                            let rem = K - base_r;
-                            if rem < 64 {
-                                word &= (1u64 << rem) - 1;
+        call_fn!(
+            $name,
+            [
+                $m * ($k as usize).div_ceil(64),
+                $k * ($p as usize).div_ceil(64),
+                $m * ($p as usize).div_ceil(64),
+            ],
+            |a, b, d| {
+                const M: usize = $m;
+                const K: usize = $k;
+                const P: usize = $p;
+                const WA: usize = K.div_ceil(64);
+                const WB: usize = P.div_ceil(64);
+                const A_W: usize = M * WA;
+                const B_W: usize = K * WB;
+                const D_W: usize = M * WB;
+                const P_MASK: u64 = if P % 64 == 0 {
+                    u64::MAX
+                } else {
+                    (1u64 << (P % 64)) - 1
+                };
+                const _: () = assert!(
+                    M >= 1
+                        && M <= 128
+                        && K >= 1
+                        && K <= 128
+                        && ((P >= 1 && P <= 63) || (P > 0 && P % 64 == 0))
+                        && A_W <= MAX_PORT_WORDS
+                        && B_W <= MAX_PORT_WORDS
+                        && D_W <= MAX_PORT_WORDS
+                );
+                with_snaps!(A_W, B_W, D_W, |s_a, s_b, s_d| {
+                    // SAFETY: caller provides initialized aligned `a[..A_W]` and `b[..B_W]`, and
+                    // writable `d[..D_W]` (initialized before read when `$xor` is true). The shape
+                    // assertions bound `A_W, B_W, D_W <= MAX_PORT_WORDS`, and masking `word` to
+                    // `K - base_r` bits ensures `base_r + tz < K` so every `s_b` row index is in
+                    // bounds.
+                    unsafe {
+                        copy_volatile(a, s_a, A_W);
+                        copy_volatile(b, s_b, B_W);
+                        if P % 64 != 0 {
+                            let mut r = 0;
+                            while r < K {
+                                let p_last = s_b.add(r * WB + WB - 1);
+                                p_last.write(p_last.read() & P_MASK);
+                                r += 1;
                             }
-                            while word != 0 {
-                                let tz = word.trailing_zeros() as usize;
-                                let b_row = s_b.add((base_r + tz) * WB);
-                                let mut c = 0;
-                                while c < WB {
-                                    let dp = dst_row.add(c);
-                                    dp.write(dp.read() ^ b_row.add(c).read());
-                                    c += 1;
+                        }
+                        if $xor {
+                            copy_volatile(d, s_d, D_W);
+                        } else {
+                            zero_volatile(s_d, D_W);
+                        }
+                        let mut i = 0;
+                        while i < M {
+                            let dst_row = s_d.add(i * WB);
+                            let mut rw = 0;
+                            while rw < WA {
+                                let mut word = s_a.add(i * WA + rw).read();
+                                let base_r = rw * 64;
+                                let rem = K - base_r;
+                                if rem < 64 {
+                                    word &= (1u64 << rem) - 1;
                                 }
-                                word &= word - 1;
+                                while word != 0 {
+                                    let tz = word.trailing_zeros() as usize;
+                                    let b_row = s_b.add((base_r + tz) * WB);
+                                    let mut c = 0;
+                                    while c < WB {
+                                        let dp = dst_row.add(c);
+                                        dp.write(dp.read() ^ b_row.add(c).read());
+                                        c += 1;
+                                    }
+                                    word &= word - 1;
+                                }
+                                rw += 1;
                             }
-                            rw += 1;
+                            i += 1;
                         }
-                        i += 1;
+                        copy_volatile(s_d, d, D_W);
                     }
-                    copy_volatile(s_d, d, D_W);
-                }
-            });
-        });
+                });
+            }
+        );
     };
 }
 
 macro_rules! field_scale {
     ($name:ident, $n:expr, $l:expr, $xor:expr) => {
-        call_fn!($name, |a, b, d| {
+        call_fn!($name, [$n + 1, $l * $n, $l * $n], |a, b, d| {
             const N: usize = $n;
             const L: usize = $l;
             const B_W: usize = L * N;
@@ -573,6 +621,10 @@ macro_rules! field_scale {
                     && B_W <= MAX_PORT_WORDS
             );
             with_snaps!(N + 1, B_W, B_W, |s_a, s_b, s_d| {
+                // SAFETY: caller provides initialized aligned `a[..N + 1]` (`a` then `p`) and
+                // `b[..B_W]`, and writable `d[..B_W]` (initialized before read when `$xor` is
+                // true). `N + 1, B_W <= MAX_PORT_WORDS` bounds all snapshot and output accesses,
+                // and `poly_mul_reduce` initializes all `N` words of `out`.
                 unsafe {
                     copy_volatile(a, s_a, N + 1);
                     copy_volatile(b, s_b, B_W);
@@ -607,7 +659,7 @@ macro_rules! field_scale {
 
 macro_rules! field_scale_wide {
     ($name:ident, $n:expr, $l:expr, $xor:expr) => {
-        call_fn!($name, |a, b, d| {
+        call_fn!($name, [3 * $n + 1, $l * $n, $l * 3 * $n], |a, b, d| {
             const N: usize = $n;
             const L: usize = $l;
             const A_W: usize = 3 * N + 1;
@@ -622,6 +674,10 @@ macro_rules! field_scale_wide {
                     && D_W <= MAX_PORT_WORDS
             );
             with_snaps!(A_W, B_W, D_W, |s_a, s_b, s_d| {
+                // SAFETY: caller provides initialized aligned `a[..3 * N + 1]` (`a` then `p`) and
+                // `b[..B_W]`, and writable `d[..D_W]` (initialized before read when `$xor` is
+                // true). `A_W, B_W, D_W <= MAX_PORT_WORDS` covers all snapshot and output accesses,
+                // and `poly_mul_reduce` initializes all `3 * N` words of `out`.
                 unsafe {
                     copy_volatile(a, s_a, A_W);
                     copy_volatile(b, s_b, B_W);
@@ -657,7 +713,7 @@ macro_rules! field_scale_wide {
 
 macro_rules! field_mul {
     ($name:ident, $n:expr, $l:expr, $xor:expr) => {
-        call_fn!($name, |a, b, d| {
+        call_fn!($name, [$l * $n + 1, $l * $n, $l * $n], |a, b, d| {
             const N: usize = $n;
             const L: usize = $l;
             const B_W: usize = L * N;
@@ -670,6 +726,10 @@ macro_rules! field_mul {
                     && B_W <= MAX_PORT_WORDS
             );
             with_snaps!(A_W, B_W, B_W, |s_a, s_b, s_d| {
+                // SAFETY: caller provides initialized aligned `a[..B_W + 1]` (`A[0..L]` then `p`)
+                // and `b[..B_W]`, and writable `d[..B_W]` (initialized before read when `$xor` is
+                // true). `A_W, B_W <= MAX_PORT_WORDS` bounds all snapshot and output accesses, and
+                // `poly_mul_reduce` initializes all `N` words of `out`.
                 unsafe {
                     copy_volatile(a, s_a, A_W);
                     copy_volatile(b, s_b, B_W);
@@ -704,7 +764,7 @@ macro_rules! field_mul {
 
 macro_rules! field_dot {
     ($name:ident, $n:expr, $l:expr, $xor:expr) => {
-        call_fn!($name, |a, b, d| {
+        call_fn!($name, [$l * $n + 1, $l * $n, $n], |a, b, d| {
             const N: usize = $n;
             const L: usize = $l;
             const B_W: usize = L * N;
@@ -717,6 +777,10 @@ macro_rules! field_dot {
                     && B_W <= MAX_PORT_WORDS
             );
             with_snaps!(A_W, B_W, N, |s_a, s_b, s_d| {
+                // SAFETY: caller provides initialized aligned `a[..B_W + 1]` (`A[0..L]` then `p`)
+                // and `b[..B_W]`, and writable `d[..N]` (initialized before read when `$xor` is
+                // true). `A_W, B_W <= MAX_PORT_WORDS` and `2 * N <= 8` bound every access into
+                // snapshots, `prod`, and `d`.
                 unsafe {
                     copy_volatile(a, s_a, A_W);
                     copy_volatile(b, s_b, B_W);
@@ -771,532 +835,526 @@ macro_rules! field_dot {
     };
 }
 
-call_fn!(absorb168, |a: *mut u64, b, _d| {
-    with_snaps!(25, 21, 1, |s_st, s_blk, _s2| {
-        unsafe {
-            copy_volatile(a.cast_const(), s_st, 25);
-            copy_volatile(b, s_blk, 21);
-            let mut state = MaybeUninit::<[u64; 25]>::uninit();
-            let sp = state.as_mut_ptr().cast::<u64>();
-            let mut k = 0;
-            while k < 21 {
-                sp.add(k)
-                    .write_volatile(s_st.add(k).read() ^ s_blk.add(k).read());
-                k += 1;
+#[expect(
+    dead_code,
+    reason = "software call catalogue and span metadata are shared across parameter sets and W_MAX profiles"
+)]
+mod decls {
+    use super::*;
+
+    call_fn!(absorb168, [25, 21, 0], |a: *mut u64, b, _d| {
+        with_snaps!(25, 21, 1, |s_st, s_blk, _s2| {
+            // SAFETY: caller provides initialized aligned read-write `a[..25]` and read-only
+            // `b[..21]`. Both fit inside `MAX_PORT_WORDS = 512`, and all 25 lanes of `state` are
+            // written before `assume_init_mut`.
+            unsafe {
+                copy_volatile(a.cast_const(), s_st, 25);
+                copy_volatile(b, s_blk, 21);
+                let mut state = MaybeUninit::<[u64; 25]>::uninit();
+                let sp = state.as_mut_ptr().cast::<u64>();
+                let mut k = 0;
+                while k < 21 {
+                    sp.add(k)
+                        .write_volatile(s_st.add(k).read() ^ s_blk.add(k).read());
+                    k += 1;
+                }
+                while k < 25 {
+                    sp.add(k).write_volatile(s_st.add(k).read());
+                    k += 1;
+                }
+                let state = state.assume_init_mut();
+                pq_sig_guest::keccak::permute(state);
+                copy_volatile(state.as_ptr(), a, 25);
             }
-            while k < 25 {
-                sp.add(k).write_volatile(s_st.add(k).read());
-                k += 1;
-            }
-            let state = state.assume_init_mut();
-            pq_sig_guest::keccak::permute(state);
-            copy_volatile(state.as_ptr(), a, 25);
-        }
+        });
     });
-});
 
-aes_grid!(aes128_g1_2_1, 4, 1, 2, 1);
-aes_grid!(aes128_g2_2_1, 4, 2, 2, 1);
-aes_grid!(aes128_g4_2_1, 4, 4, 2, 1);
-aes_grid!(aes128_g8_2_1, 4, 8, 2, 1);
-aes_grid!(aes128_g16_2_1, 4, 16, 2, 1);
-aes_grid!(aes128_g32_2_1, 4, 32, 2, 1);
-aes_grid!(aes128_g64_2_1, 4, 64, 2, 1);
-aes_grid!(aes128_g64_4_0, 4, 64, 4, 0);
-aes_grid!(aes128_g32_4_0, 4, 32, 4, 0);
-aes_grid!(aes128_g64_2_0, 4, 64, 2, 0);
-aes_grid!(aes128_g32_6_0, 4, 32, 6, 0);
-aes_grid!(aes128_g16_6_0, 4, 16, 6, 0);
-aes_grid!(aes128_g16_9_0, 4, 16, 9, 0);
-aes_grid!(aes128_g8_9_0, 4, 8, 9, 0);
+    aes_grid!(aes128_g1_2_1, 4, 1, 2, 1);
+    aes_grid!(aes128_g2_2_1, 4, 2, 2, 1);
+    aes_grid!(aes128_g4_2_1, 4, 4, 2, 1);
+    aes_grid!(aes128_g8_2_1, 4, 8, 2, 1);
+    aes_grid!(aes128_g16_2_1, 4, 16, 2, 1);
+    aes_grid!(aes128_g32_2_1, 4, 32, 2, 1);
+    aes_grid!(aes128_g64_2_1, 4, 64, 2, 1);
+    aes_grid!(aes128_g64_4_0, 4, 64, 4, 0);
+    aes_grid!(aes128_g32_4_0, 4, 32, 4, 0);
+    aes_grid!(aes128_g64_2_0, 4, 64, 2, 0);
+    aes_grid!(aes128_g32_6_0, 4, 32, 6, 0);
+    aes_grid!(aes128_g16_6_0, 4, 16, 6, 0);
+    aes_grid!(aes128_g16_9_0, 4, 16, 9, 0);
+    aes_grid!(aes128_g8_9_0, 4, 8, 9, 0);
 
-aes_grid!(aes192_g1_3_1, 6, 1, 3, 1);
-aes_grid!(aes192_g2_3_1, 6, 2, 3, 1);
-aes_grid!(aes192_g4_3_1, 6, 4, 3, 1);
-aes_grid!(aes192_g8_3_1, 6, 8, 3, 1);
-aes_grid!(aes192_g16_3_1, 6, 16, 3, 1);
-aes_grid!(aes192_g32_3_1, 6, 32, 3, 1);
-aes_grid!(aes192_g64_3_1, 6, 64, 3, 1);
-aes_grid!(aes192_g64_3_0, 6, 64, 3, 0);
-aes_grid!(aes192_g32_6_0, 6, 32, 6, 0);
-aes_grid!(aes192_g16_6_0, 6, 16, 6, 0);
-aes_grid!(aes192_g16_15_0, 6, 16, 15, 0);
-aes_grid!(aes192_g8_15_0, 6, 8, 15, 0);
-aes_grid!(aes192_g16_10_0, 6, 16, 10, 0);
+    aes_grid!(aes192_g1_3_1, 6, 1, 3, 1);
+    aes_grid!(aes192_g2_3_1, 6, 2, 3, 1);
+    aes_grid!(aes192_g4_3_1, 6, 4, 3, 1);
+    aes_grid!(aes192_g8_3_1, 6, 8, 3, 1);
+    aes_grid!(aes192_g16_3_1, 6, 16, 3, 1);
+    aes_grid!(aes192_g32_3_1, 6, 32, 3, 1);
+    aes_grid!(aes192_g64_3_1, 6, 64, 3, 1);
+    aes_grid!(aes192_g64_3_0, 6, 64, 3, 0);
+    aes_grid!(aes192_g32_6_0, 6, 32, 6, 0);
+    aes_grid!(aes192_g16_6_0, 6, 16, 6, 0);
+    aes_grid!(aes192_g16_15_0, 6, 16, 15, 0);
+    aes_grid!(aes192_g16_10_0, 6, 16, 10, 0);
 
-aes_grid!(aes256_g1_4_1, 8, 1, 4, 1);
-aes_grid!(aes256_g2_4_1, 8, 2, 4, 1);
-aes_grid!(aes256_g4_4_1, 8, 4, 4, 1);
-aes_grid!(aes256_g8_4_1, 8, 8, 4, 1);
-aes_grid!(aes256_g16_4_1, 8, 16, 4, 1);
-aes_grid!(aes256_g32_4_1, 8, 32, 4, 1);
-aes_grid!(aes256_g64_4_1, 8, 64, 4, 1);
-aes_grid!(aes256_g64_4_0, 8, 64, 4, 0);
-aes_grid!(aes256_g32_8_0, 8, 32, 8, 0);
-aes_grid!(aes256_g16_8_0, 8, 16, 8, 0);
-aes_grid!(aes256_g16_15_0, 8, 16, 15, 0);
-aes_grid!(aes256_g8_19_0, 8, 8, 19, 0);
-aes_grid!(aes256_g4_19_0, 8, 4, 19, 0);
-aes_grid!(aes256_g8_18_0, 8, 8, 18, 0);
+    aes_grid!(aes256_g1_4_1, 8, 1, 4, 1);
+    aes_grid!(aes256_g2_4_1, 8, 2, 4, 1);
+    aes_grid!(aes256_g4_4_1, 8, 4, 4, 1);
+    aes_grid!(aes256_g8_4_1, 8, 8, 4, 1);
+    aes_grid!(aes256_g16_4_1, 8, 16, 4, 1);
+    aes_grid!(aes256_g32_4_1, 8, 32, 4, 1);
+    aes_grid!(aes256_g64_4_1, 8, 64, 4, 1);
+    aes_grid!(aes256_g64_4_0, 8, 64, 4, 0);
+    aes_grid!(aes256_g32_8_0, 8, 32, 8, 0);
+    aes_grid!(aes256_g16_8_0, 8, 16, 8, 0);
+    aes_grid!(aes256_g16_15_0, 8, 16, 15, 0);
+    aes_grid!(aes256_g8_19_0, 8, 8, 19, 0);
+    aes_grid!(aes256_g8_18_0, 8, 8, 18, 0);
 
-gather!(gather_2_1_11_16, 2, 1, 11, 16, false);
-gather!(gather_2_1_11_8, 2, 1, 11, 8, false);
-gather!(gather_2_1_17_16, 2, 1, 17, 16, false);
-gather!(gather_2_1_17_8, 2, 1, 17, 8, false);
-gather!(gather_2_1_1_128, 2, 1, 1, 128, false);
-gather!(gather_3_1_16_8, 3, 1, 16, 8, false);
-gather!(gather_3_1_16_4, 3, 1, 16, 4, false);
-gather!(gather_3_1_24_8, 3, 1, 24, 8, false);
-gather!(gather_3_1_25_4, 3, 1, 25, 4, false);
-gather!(gather_3_1_9_16, 3, 1, 9, 16, false);
-gather!(gather_3_1_4_32, 3, 1, 4, 32, false);
-gather!(gather_3_1_4_16, 3, 1, 4, 16, false);
-gather!(gather_4_1_22_4, 4, 1, 22, 4, false);
-gather!(gather_4_1_22_2, 4, 1, 22, 2, false);
-gather!(gather_4_1_33_4, 4, 1, 33, 4, false);
-gather!(gather_4_1_17_8, 4, 1, 17, 8, false);
-gather!(gather_2_1_8_16, 2, 1, 8, 16, false);
-gather!(gather_3_1_8_16, 3, 1, 8, 16, false);
-gather!(gather_3_1_8_8, 3, 1, 8, 8, false);
-gather!(gather_4_1_8_16, 4, 1, 8, 16, false);
-gather!(gather_4_1_8_8, 4, 1, 8, 8, false);
+    gather!(gather_2_1_11_16, 2, 1, 11, 16, false);
+    gather!(gather_2_1_11_8, 2, 1, 11, 8, false);
+    gather!(gather_2_1_17_16, 2, 1, 17, 16, false);
+    gather!(gather_2_1_17_8, 2, 1, 17, 8, false);
+    gather!(gather_2_1_1_128, 2, 1, 1, 128, false);
+    gather!(gather_3_1_16_8, 3, 1, 16, 8, false);
+    gather!(gather_3_1_16_4, 3, 1, 16, 4, false);
+    gather!(gather_3_1_24_8, 3, 1, 24, 8, false);
+    gather!(gather_3_1_25_4, 3, 1, 25, 4, false);
+    gather!(gather_3_1_9_16, 3, 1, 9, 16, false);
+    gather!(gather_3_1_4_32, 3, 1, 4, 32, false);
+    gather!(gather_3_1_4_16, 3, 1, 4, 16, false);
+    gather!(gather_4_1_22_4, 4, 1, 22, 4, false);
+    gather!(gather_4_1_22_2, 4, 1, 22, 2, false);
+    gather!(gather_4_1_33_4, 4, 1, 33, 4, false);
+    gather!(gather_4_1_17_8, 4, 1, 17, 8, false);
+    gather!(gather_2_1_8_16, 2, 1, 8, 16, false);
+    gather!(gather_3_1_8_16, 3, 1, 8, 16, false);
+    gather!(gather_3_1_8_8, 3, 1, 8, 8, false);
+    gather!(gather_4_1_8_16, 4, 1, 8, 16, false);
+    gather!(gather_4_1_8_8, 4, 1, 8, 8, false);
 
-gather!(gather_2_1_4_64, 2, 1, 4, 64, false);
-gather!(gather_2_3_4_64, 2, 3, 4, 64, false);
-gather!(gather_2_1_4_32, 2, 1, 4, 32, false);
-gather!(gather_2_3_4_32, 2, 3, 4, 32, false);
-gather!(gather_3_3_4_32, 3, 3, 4, 32, false);
-gather!(gather_3_3_4_16, 3, 3, 4, 16, false);
-gather!(gather_4_1_4_32, 4, 1, 4, 32, false);
-gather!(gather_4_3_4_32, 4, 3, 4, 32, false);
-gather!(gather_4_1_4_16, 4, 1, 4, 16, false);
-gather!(gather_4_3_4_16, 4, 3, 4, 16, false);
+    gather!(gather_2_1_4_64, 2, 1, 4, 64, false);
+    gather!(gather_2_3_4_64, 2, 3, 4, 64, false);
+    gather!(gather_2_1_4_32, 2, 1, 4, 32, false);
+    gather!(gather_2_3_4_32, 2, 3, 4, 32, false);
+    gather!(gather_3_3_4_32, 3, 3, 4, 32, false);
+    gather!(gather_3_3_4_16, 3, 3, 4, 16, false);
+    gather!(gather_4_1_4_32, 4, 1, 4, 32, false);
+    gather!(gather_4_3_4_32, 4, 3, 4, 32, false);
+    gather!(gather_4_1_4_16, 4, 1, 4, 16, false);
+    gather!(gather_4_3_4_16, 4, 3, 4, 16, false);
 
-gather!(gather_2_4_9_16, 2, 4, 9, 16, false);
-gather!(gather_2_4_9_9, 2, 4, 9, 9, false);
-gather!(gather_2_4_9_8, 2, 4, 9, 8, false);
-gather!(gather_2_4_6_32, 2, 4, 6, 32, false);
-gather!(gather_2_4_6_25, 2, 4, 6, 25, false);
-gather!(gather_2_4_6_24, 2, 4, 6, 24, false);
-gather!(gather_1_4_18_16, 1, 4, 18, 16, false);
-gather!(gather_1_4_18_9, 1, 4, 18, 9, false);
-gather!(gather_1_4_18_8, 1, 4, 18, 8, false);
-gather!(gather_1_4_12_16, 1, 4, 12, 16, false);
-gather!(gather_1_4_12_8, 1, 4, 12, 8, false);
-gather!(gather_1_3_18_16, 1, 3, 18, 16, false);
-gather!(gather_1_3_18_9, 1, 3, 18, 9, false);
-gather!(gather_1_3_18_8, 1, 3, 18, 8, false);
-gather!(gather_1_2_18_28, 1, 2, 18, 28, false);
-gather!(gather_1_2_18_9, 1, 2, 18, 9, false);
-gather!(gather_1_2_18_8, 1, 2, 18, 8, false);
-gather!(gather_1_2_18_14, 1, 2, 18, 14, false);
-gather!(gather_1_2_18_7, 1, 2, 18, 7, false);
-gather!(gather_1_2_12_40, 1, 2, 12, 40, false);
-gather!(gather_1_2_12_32, 1, 2, 12, 32, false);
-gather!(gather_1_2_12_25, 1, 2, 12, 25, false);
-gather!(gather_1_2_12_24, 1, 2, 12, 24, false);
-gather!(gather_1_2_12_20, 1, 2, 12, 20, false);
-gather!(gather_1_2_12_16, 1, 2, 12, 16, false);
-gather!(gather_1_2_12_8, 1, 2, 12, 8, false);
-gather!(gather_1_2_12_1, 1, 2, 12, 1, false);
+    gather!(gather_2_4_9_16, 2, 4, 9, 16, false);
+    gather!(gather_2_4_9_9, 2, 4, 9, 9, false);
+    gather!(gather_2_4_9_8, 2, 4, 9, 8, false);
+    gather!(gather_2_4_6_32, 2, 4, 6, 32, false);
+    gather!(gather_2_4_6_25, 2, 4, 6, 25, false);
+    gather!(gather_2_4_6_24, 2, 4, 6, 24, false);
+    gather!(gather_1_4_18_16, 1, 4, 18, 16, false);
+    gather!(gather_1_4_18_9, 1, 4, 18, 9, false);
+    gather!(gather_1_4_18_8, 1, 4, 18, 8, false);
+    gather!(gather_1_4_12_16, 1, 4, 12, 16, false);
+    gather!(gather_1_4_12_9, 1, 4, 12, 9, false);
+    gather!(gather_1_4_12_8, 1, 4, 12, 8, false);
+    gather!(gather_1_3_18_16, 1, 3, 18, 16, false);
+    gather!(gather_1_3_18_9, 1, 3, 18, 9, false);
+    gather!(gather_1_3_18_8, 1, 3, 18, 8, false);
+    gather!(gather_1_2_18_28, 1, 2, 18, 28, false);
+    gather!(gather_1_2_18_9, 1, 2, 18, 9, false);
+    gather!(gather_1_2_18_8, 1, 2, 18, 8, false);
+    gather!(gather_1_2_18_14, 1, 2, 18, 14, false);
+    gather!(gather_1_2_12_40, 1, 2, 12, 40, false);
+    gather!(gather_1_2_12_32, 1, 2, 12, 32, false);
+    gather!(gather_1_2_12_25, 1, 2, 12, 25, false);
+    gather!(gather_1_2_12_24, 1, 2, 12, 24, false);
+    gather!(gather_1_2_12_20, 1, 2, 12, 20, false);
+    gather!(gather_1_2_12_16, 1, 2, 12, 16, false);
+    gather!(gather_1_2_12_9, 1, 2, 12, 9, false);
+    gather!(gather_1_2_12_8, 1, 2, 12, 8, false);
+    gather!(gather_1_2_12_1, 1, 2, 12, 1, false);
 
-gather!(gather_2_4_15_16, 2, 4, 15, 16, false);
-gather!(gather_2_4_15_10, 2, 4, 15, 10, false);
-gather!(gather_2_4_15_8, 2, 4, 15, 8, false);
-gather!(gather_2_4_15_4, 2, 4, 15, 4, false);
-gather!(gather_2_4_10_16, 2, 4, 10, 16, false);
-gather!(gather_2_4_10_8, 2, 4, 10, 8, false);
-gather!(gather_1_2_20_16, 1, 2, 20, 16, false);
-gather!(gather_1_2_20_8, 1, 2, 20, 8, false);
-gather!(gather_1_3_20_24, 1, 3, 20, 24, false);
-gather!(gather_1_3_20_16, 1, 3, 20, 16, false);
-gather!(gather_1_3_30_16, 1, 3, 30, 16, false);
-gather!(gather_1_3_30_8, 1, 3, 30, 8, false);
-gather!(gather_1_3_30_4, 1, 3, 30, 4, false);
-gather!(gather_1_4_30_16, 1, 4, 30, 16, false);
-gather!(gather_1_4_30_10, 1, 4, 30, 10, false);
-gather!(gather_1_4_30_8, 1, 4, 30, 8, false);
+    gather!(gather_2_4_15_16, 2, 4, 15, 16, false);
+    gather!(gather_2_4_15_10, 2, 4, 15, 10, false);
+    gather!(gather_2_4_15_8, 2, 4, 15, 8, false);
+    gather!(gather_2_4_15_4, 2, 4, 15, 4, false);
+    gather!(gather_2_4_10_16, 2, 4, 10, 16, false);
+    gather!(gather_2_4_10_8, 2, 4, 10, 8, false);
+    gather!(gather_1_2_20_16, 1, 2, 20, 16, false);
+    gather!(gather_1_2_20_8, 1, 2, 20, 8, false);
+    gather!(gather_1_3_20_24, 1, 3, 20, 24, false);
+    gather!(gather_1_3_20_16, 1, 3, 20, 16, false);
+    gather!(gather_1_3_30_16, 1, 3, 30, 16, false);
+    gather!(gather_1_3_30_8, 1, 3, 30, 8, false);
+    gather!(gather_1_3_30_4, 1, 3, 30, 4, false);
+    gather!(gather_1_4_30_16, 1, 4, 30, 16, false);
+    gather!(gather_1_4_30_10, 1, 4, 30, 10, false);
+    gather!(gather_1_4_30_8, 1, 4, 30, 8, false);
 
-gather!(gather_2_4_18_8, 2, 4, 18, 8, false);
-gather!(gather_1_3_36_8, 1, 3, 36, 8, false);
-gather!(gather_1_4_36_14, 1, 4, 36, 14, false);
-gather!(gather_1_4_36_10, 1, 4, 36, 10, false);
-gather!(gather_2_4_19_8, 2, 4, 19, 8, false);
-gather!(gather_2_4_19_2, 2, 4, 19, 2, false);
-gather!(gather_1_3_38_8, 1, 3, 38, 8, false);
-gather!(gather_1_3_38_2, 1, 3, 38, 2, false);
-gather!(gather_1_4_38_8, 1, 4, 38, 8, false);
-gather!(gather_1_4_38_2, 1, 4, 38, 2, false);
+    gather!(gather_2_4_18_8, 2, 4, 18, 8, false);
+    gather!(gather_1_3_36_8, 1, 3, 36, 8, false);
+    gather!(gather_1_4_36_14, 1, 4, 36, 14, false);
+    gather!(gather_1_4_36_10, 1, 4, 36, 10, false);
+    gather!(gather_2_4_19_8, 2, 4, 19, 8, false);
+    gather!(gather_2_4_19_2, 2, 4, 19, 2, false);
+    gather!(gather_1_3_38_8, 1, 3, 38, 8, false);
+    gather!(gather_1_3_38_2, 1, 3, 38, 2, false);
+    gather!(gather_1_4_38_8, 1, 4, 38, 8, false);
+    gather!(gather_1_4_38_2, 1, 4, 38, 2, false);
 
-gather!(gather_1_1_0_25, 1, 1, 0, 25, false);
-gather!(gather_1_1_1_25, 1, 1, 1, 25, false);
-gather!(gather_1_1_1_10_xor, 1, 1, 1, 10, true);
-gather!(gather_1_1_1_15_xor, 1, 1, 1, 15, true);
-gather!(gather_1_1_1_18_xor, 1, 1, 1, 18, true);
-gather!(gather_1_1_1_27_xor, 1, 1, 1, 27, true);
-gather!(gather_1_1_1_28_xor, 1, 1, 1, 28, true);
-gather!(gather_1_1_1_35_xor, 1, 1, 1, 35, true);
+    gather!(gather_1_1_0_25, 1, 1, 0, 25, false);
+    gather!(gather_1_1_1_25, 1, 1, 1, 25, false);
+    gather!(gather_1_1_1_10_xor, 1, 1, 1, 10, true);
+    gather!(gather_1_1_1_15_xor, 1, 1, 1, 15, true);
+    gather!(gather_1_1_1_18_xor, 1, 1, 1, 18, true);
+    gather!(gather_1_1_1_27_xor, 1, 1, 1, 27, true);
+    gather!(gather_1_1_1_28_xor, 1, 1, 1, 28, true);
+    gather!(gather_1_1_1_35_xor, 1, 1, 1, 35, true);
 
-gather!(gather_2_1_0_16, 2, 1, 0, 16, false);
-gather!(gather_2_1_0_16_xor, 2, 1, 0, 16, true);
-gather!(gather_2_1_0_64, 2, 1, 0, 64, false);
-gather!(gather_2_1_0_128, 2, 1, 0, 128, false);
-gather!(gather_3_1_0_16, 3, 1, 0, 16, false);
-gather!(gather_3_1_0_16_xor, 3, 1, 0, 16, true);
-gather!(gather_3_1_0_24, 3, 1, 0, 24, false);
-gather!(gather_3_1_0_24_xor, 3, 1, 0, 24, true);
-gather!(gather_3_1_0_64, 3, 1, 0, 64, false);
-gather!(gather_3_1_0_128, 3, 1, 0, 128, false);
-gather!(gather_4_1_0_16, 4, 1, 0, 16, false);
-gather!(gather_4_1_0_16_xor, 4, 1, 0, 16, true);
-gather!(gather_4_1_0_32, 4, 1, 0, 32, false);
-gather!(gather_4_1_0_32_xor, 4, 1, 0, 32, true);
-gather!(gather_4_1_0_64, 4, 1, 0, 64, false);
+    gather!(gather_2_1_0_16, 2, 1, 0, 16, false);
+    gather!(gather_2_1_0_16_xor, 2, 1, 0, 16, true);
+    gather!(gather_2_1_0_64, 2, 1, 0, 64, false);
+    gather!(gather_2_1_0_128, 2, 1, 0, 128, false);
+    gather!(gather_3_1_0_16, 3, 1, 0, 16, false);
+    gather!(gather_3_1_0_16_xor, 3, 1, 0, 16, true);
+    gather!(gather_3_1_0_24, 3, 1, 0, 24, false);
+    gather!(gather_3_1_0_24_xor, 3, 1, 0, 24, true);
+    gather!(gather_3_1_0_64, 3, 1, 0, 64, false);
+    gather!(gather_3_1_0_128, 3, 1, 0, 128, false);
+    gather!(gather_4_1_0_16, 4, 1, 0, 16, false);
+    gather!(gather_4_1_0_16_xor, 4, 1, 0, 16, true);
+    gather!(gather_4_1_0_32, 4, 1, 0, 32, false);
+    gather!(gather_4_1_0_32_xor, 4, 1, 0, 32, true);
+    gather!(gather_4_1_0_64, 4, 1, 0, 64, false);
 
-gather!(gather_1_1_1_16, 1, 1, 1, 16, false);
-gather!(gather_1_1_1_24, 1, 1, 1, 24, false);
-gather!(gather_1_1_1_32, 1, 1, 1, 32, false);
-gather!(gather_1_1_1_32_xor, 1, 1, 1, 32, true);
-gather!(gather_1_1_1_48, 1, 1, 1, 48, false);
-gather!(gather_1_1_1_48_xor, 1, 1, 1, 48, true);
-gather!(gather_1_1_1_64, 1, 1, 1, 64, false);
-gather!(gather_1_1_1_64_xor, 1, 1, 1, 64, true);
-gather!(gather_1_1_1_72, 1, 1, 1, 72, false);
-gather!(gather_1_1_1_72_xor, 1, 1, 1, 72, true);
-gather!(gather_1_1_1_96, 1, 1, 1, 96, false);
-gather!(gather_1_1_1_96_xor, 1, 1, 1, 96, true);
-gather!(gather_1_1_1_128, 1, 1, 1, 128, false);
-gather!(gather_1_1_1_128_xor, 1, 1, 1, 128, true);
-gather!(gather_1_1_1_192, 1, 1, 1, 192, false);
-gather!(gather_1_1_1_192_xor, 1, 1, 1, 192, true);
-gather!(gather_1_1_1_256, 1, 1, 1, 256, false);
-gather!(gather_1_1_1_256_xor, 1, 1, 1, 256, true);
-gather!(gather_1_1_1_384, 1, 1, 1, 384, false);
-gather!(gather_1_1_1_384_xor, 1, 1, 1, 384, true);
-gather!(gather_1_1_1_512, 1, 1, 1, 512, false);
-gather!(gather_1_1_1_512_xor, 1, 1, 1, 512, true);
+    gather!(gather_1_1_1_16, 1, 1, 1, 16, false);
+    gather!(gather_1_1_1_24, 1, 1, 1, 24, false);
+    gather!(gather_1_1_1_32, 1, 1, 1, 32, false);
+    gather!(gather_1_1_1_32_xor, 1, 1, 1, 32, true);
+    gather!(gather_1_1_1_48, 1, 1, 1, 48, false);
+    gather!(gather_1_1_1_48_xor, 1, 1, 1, 48, true);
+    gather!(gather_1_1_1_64, 1, 1, 1, 64, false);
+    gather!(gather_1_1_1_64_xor, 1, 1, 1, 64, true);
+    gather!(gather_1_1_1_72, 1, 1, 1, 72, false);
+    gather!(gather_1_1_1_72_xor, 1, 1, 1, 72, true);
+    gather!(gather_1_1_1_96, 1, 1, 1, 96, false);
+    gather!(gather_1_1_1_96_xor, 1, 1, 1, 96, true);
+    gather!(gather_1_1_1_128, 1, 1, 1, 128, false);
+    gather!(gather_1_1_1_128_xor, 1, 1, 1, 128, true);
+    gather!(gather_1_1_1_192, 1, 1, 1, 192, false);
+    gather!(gather_1_1_1_192_xor, 1, 1, 1, 192, true);
+    gather!(gather_1_1_1_256, 1, 1, 1, 256, false);
+    gather!(gather_1_1_1_256_xor, 1, 1, 1, 256, true);
+    gather!(gather_1_1_1_384, 1, 1, 1, 384, false);
+    gather!(gather_1_1_1_384_xor, 1, 1, 1, 384, true);
+    gather!(gather_1_1_1_512, 1, 1, 1, 512, false);
+    gather!(gather_1_1_1_512_xor, 1, 1, 1, 512, true);
 
-transpose!(trans_64_512, 64, 512, false);
-transpose!(trans_64_448, 64, 448, false);
-transpose!(trans_57_512, 57, 512, false);
-transpose!(trans_57_448, 57, 448, false);
-transpose!(trans_64_256, 64, 256, false);
-transpose!(trans_64_192, 64, 192, false);
-transpose!(trans_64_128, 64, 128, false);
-transpose!(trans_57_256, 57, 256, false);
-transpose!(trans_57_192, 57, 192, false);
-transpose!(trans_57_128, 57, 128, false);
-transpose!(trans_56_512, 56, 512, false);
-transpose!(trans_56_256, 56, 256, false);
-transpose!(trans_56_192, 56, 192, false);
-transpose!(trans_56_128, 56, 128, false);
-transpose!(trans_52_512, 52, 512, false);
-transpose!(trans_52_192, 52, 192, false);
-transpose!(trans_58_512, 58, 512, false);
-transpose!(trans_58_256, 58, 256, false);
-transpose!(trans_58_192, 58, 192, false);
+    transpose!(trans_64_512, 64, 512, false);
+    transpose!(trans_57_512, 57, 512, false);
+    transpose!(trans_64_256, 64, 256, false);
+    transpose!(trans_64_192, 64, 192, false);
+    transpose!(trans_64_128, 64, 128, false);
+    transpose!(trans_57_256, 57, 256, false);
+    transpose!(trans_57_192, 57, 192, false);
+    transpose!(trans_57_128, 57, 128, false);
+    transpose!(trans_56_512, 56, 512, false);
+    transpose!(trans_56_256, 56, 256, false);
+    transpose!(trans_56_192, 56, 192, false);
+    transpose!(trans_56_128, 56, 128, false);
+    transpose!(trans_52_512, 52, 512, false);
+    transpose!(trans_52_192, 52, 192, false);
+    transpose!(trans_58_512, 58, 512, false);
+    transpose!(trans_58_256, 58, 256, false);
+    transpose!(trans_58_192, 58, 192, false);
 
-transpose!(trans_128_10, 128, 10, false);
-transpose!(trans_120_10, 120, 10, false);
-transpose!(trans_64_10, 64, 10, false);
-transpose!(trans_312_10, 312, 10, false);
-transpose!(trans_256_10, 256, 10, false);
-transpose!(trans_56_10, 56, 10, false);
-transpose!(trans_504_10, 504, 10, false);
-transpose!(trans_512_10, 512, 10, false);
-transpose!(trans_184_10, 184, 10, false);
+    transpose!(trans_128_10, 128, 10, false);
+    transpose!(trans_120_10, 120, 10, false);
+    transpose!(trans_64_10, 64, 10, false);
+    transpose!(trans_312_10, 312, 10, false);
+    transpose!(trans_56_10, 56, 10, false);
 
-transpose!(trans_1_8, 1, 8, false);
-transpose!(trans_1_12, 1, 12, false);
-transpose!(trans_1_32, 1, 32, false);
-transpose!(trans_1_64, 1, 64, false);
-transpose!(trans_1_128, 1, 128, false);
-transpose!(trans_1_32_xor, 1, 32, true);
-transpose!(trans_57_192_xor, 57, 192, true);
+    transpose!(trans_1_8, 1, 8, false);
+    transpose!(trans_1_12, 1, 12, false);
+    transpose!(trans_1_32, 1, 32, false);
+    transpose!(trans_1_64, 1, 64, false);
+    transpose!(trans_1_128, 1, 128, false);
+    transpose!(trans_1_32_xor, 1, 32, true);
+    transpose!(trans_57_192_xor, 57, 192, true);
 
-gf2_matmul!(matmul_12_16_1152, 12, 16, 1152, false);
-gf2_matmul!(matmul_12_16_1152_xor, 12, 16, 1152, true);
-gf2_matmul!(matmul_12_8_1152, 12, 8, 1152, false);
-gf2_matmul!(matmul_12_8_1152_xor, 12, 8, 1152, true);
-gf2_matmul!(matmul_11_1_1152_xor, 11, 1, 1152, true);
-gf2_matmul!(matmul_8_16_1152, 8, 16, 1152, false);
-gf2_matmul!(matmul_8_16_1152_xor, 8, 16, 1152, true);
-gf2_matmul!(matmul_9_16_1152, 9, 16, 1152, false);
-gf2_matmul!(matmul_9_16_1152_xor, 9, 16, 1152, true);
-gf2_matmul!(matmul_8_8_1152, 8, 8, 1152, false);
-gf2_matmul!(matmul_8_8_1152_xor, 8, 8, 1152, true);
-gf2_matmul!(matmul_9_8_1152, 9, 8, 1152, false);
-gf2_matmul!(matmul_9_8_1152_xor, 9, 8, 1152, true);
-gf2_matmul!(matmul_7_1_1152_xor, 7, 1, 1152, true);
-gf2_matmul!(matmul_8_1_1152_xor, 8, 1, 1152, true);
-gf2_matmul!(matmul_8_32_768, 8, 32, 768, false);
-gf2_matmul!(matmul_8_32_768_xor, 8, 32, 768, true);
-gf2_matmul!(matmul_9_32_768, 9, 32, 768, false);
-gf2_matmul!(matmul_9_32_768_xor, 9, 32, 768, true);
-gf2_matmul!(matmul_8_16_768, 8, 16, 768, false);
-gf2_matmul!(matmul_8_16_768_xor, 8, 16, 768, true);
-gf2_matmul!(matmul_9_16_768, 9, 16, 768, false);
-gf2_matmul!(matmul_9_16_768_xor, 9, 16, 768, true);
-gf2_matmul!(matmul_7_1_768_xor, 7, 1, 768, true);
-gf2_matmul!(matmul_8_1_768_xor, 8, 1, 768, true);
-gf2_matmul!(matmul_12_32_768, 12, 32, 768, false);
-gf2_matmul!(matmul_12_32_768_xor, 12, 32, 768, true);
-gf2_matmul!(matmul_11_1_768_xor, 11, 1, 768, true);
+    gf2_matmul!(matmul_12_16_1152, 12, 16, 1152, false);
+    gf2_matmul!(matmul_12_16_1152_xor, 12, 16, 1152, true);
+    gf2_matmul!(matmul_12_8_1152, 12, 8, 1152, false);
+    gf2_matmul!(matmul_12_8_1152_xor, 12, 8, 1152, true);
+    gf2_matmul!(matmul_11_1_1152_xor, 11, 1, 1152, true);
+    gf2_matmul!(matmul_8_16_1152, 8, 16, 1152, false);
+    gf2_matmul!(matmul_8_16_1152_xor, 8, 16, 1152, true);
+    gf2_matmul!(matmul_9_16_1152, 9, 16, 1152, false);
+    gf2_matmul!(matmul_9_16_1152_xor, 9, 16, 1152, true);
+    gf2_matmul!(matmul_8_8_1152, 8, 8, 1152, false);
+    gf2_matmul!(matmul_8_8_1152_xor, 8, 8, 1152, true);
+    gf2_matmul!(matmul_9_8_1152, 9, 8, 1152, false);
+    gf2_matmul!(matmul_9_8_1152_xor, 9, 8, 1152, true);
+    gf2_matmul!(matmul_7_1_1152_xor, 7, 1, 1152, true);
+    gf2_matmul!(matmul_8_1_1152_xor, 8, 1, 1152, true);
+    gf2_matmul!(matmul_8_32_768, 8, 32, 768, false);
+    gf2_matmul!(matmul_8_32_768_xor, 8, 32, 768, true);
+    gf2_matmul!(matmul_9_32_768, 9, 32, 768, false);
+    gf2_matmul!(matmul_9_32_768_xor, 9, 32, 768, true);
+    gf2_matmul!(matmul_8_16_768, 8, 16, 768, false);
+    gf2_matmul!(matmul_8_16_768_xor, 8, 16, 768, true);
+    gf2_matmul!(matmul_9_16_768, 9, 16, 768, false);
+    gf2_matmul!(matmul_9_16_768_xor, 9, 16, 768, true);
+    gf2_matmul!(matmul_7_1_768_xor, 7, 1, 768, true);
+    gf2_matmul!(matmul_8_1_768_xor, 8, 1, 768, true);
+    gf2_matmul!(matmul_12_32_768, 12, 32, 768, false);
+    gf2_matmul!(matmul_12_32_768_xor, 12, 32, 768, true);
+    gf2_matmul!(matmul_12_16_768, 12, 16, 768, false);
+    gf2_matmul!(matmul_12_16_768_xor, 12, 16, 768, true);
+    gf2_matmul!(matmul_11_1_768_xor, 11, 1, 768, true);
 
-gf2_matmul!(matmul_12_16_1920, 12, 16, 1920, false);
-gf2_matmul!(matmul_12_16_1920_xor, 12, 16, 1920, true);
-gf2_matmul!(matmul_13_16_1920, 13, 16, 1920, false);
-gf2_matmul!(matmul_13_16_1920_xor, 13, 16, 1920, true);
-gf2_matmul!(matmul_11_1_1920_xor, 11, 1, 1920, true);
-gf2_matmul!(matmul_12_1_1920_xor, 12, 1, 1920, true);
-gf2_matmul!(matmul_8_16_1920, 8, 16, 1920, false);
-gf2_matmul!(matmul_8_16_1920_xor, 8, 16, 1920, true);
-gf2_matmul!(matmul_9_16_1920, 9, 16, 1920, false);
-gf2_matmul!(matmul_9_16_1920_xor, 9, 16, 1920, true);
-gf2_matmul!(matmul_7_1_1920_xor, 7, 1, 1920, true);
-gf2_matmul!(matmul_8_1_1920_xor, 8, 1, 1920, true);
+    gf2_matmul!(matmul_12_16_1920, 12, 16, 1920, false);
+    gf2_matmul!(matmul_12_16_1920_xor, 12, 16, 1920, true);
+    gf2_matmul!(matmul_13_16_1920, 13, 16, 1920, false);
+    gf2_matmul!(matmul_13_16_1920_xor, 13, 16, 1920, true);
+    gf2_matmul!(matmul_11_1_1920_xor, 11, 1, 1920, true);
+    gf2_matmul!(matmul_12_1_1920_xor, 12, 1, 1920, true);
+    gf2_matmul!(matmul_8_16_1920, 8, 16, 1920, false);
+    gf2_matmul!(matmul_8_16_1920_xor, 8, 16, 1920, true);
+    gf2_matmul!(matmul_9_16_1920, 9, 16, 1920, false);
+    gf2_matmul!(matmul_9_16_1920_xor, 9, 16, 1920, true);
+    gf2_matmul!(matmul_7_1_1920_xor, 7, 1, 1920, true);
+    gf2_matmul!(matmul_8_1_1920_xor, 8, 1, 1920, true);
 
-gf2_matmul!(matmul_8_16_1280, 8, 16, 1280, false);
-gf2_matmul!(matmul_8_16_1280_xor, 8, 16, 1280, true);
-gf2_matmul!(matmul_9_16_1280, 9, 16, 1280, false);
-gf2_matmul!(matmul_9_16_1280_xor, 9, 16, 1280, true);
-gf2_matmul!(matmul_7_1_1280_xor, 7, 1, 1280, true);
-gf2_matmul!(matmul_8_1_1280_xor, 8, 1, 1280, true);
-gf2_matmul!(matmul_12_16_1280, 12, 16, 1280, false);
-gf2_matmul!(matmul_12_16_1280_xor, 12, 16, 1280, true);
-gf2_matmul!(matmul_13_16_1280, 13, 16, 1280, false);
-gf2_matmul!(matmul_13_16_1280_xor, 13, 16, 1280, true);
-gf2_matmul!(matmul_11_1_1280_xor, 11, 1, 1280, true);
-gf2_matmul!(matmul_12_1_1280_xor, 12, 1, 1280, true);
+    gf2_matmul!(matmul_8_16_1280, 8, 16, 1280, false);
+    gf2_matmul!(matmul_8_16_1280_xor, 8, 16, 1280, true);
+    gf2_matmul!(matmul_9_16_1280, 9, 16, 1280, false);
+    gf2_matmul!(matmul_9_16_1280_xor, 9, 16, 1280, true);
+    gf2_matmul!(matmul_7_1_1280_xor, 7, 1, 1280, true);
+    gf2_matmul!(matmul_8_1_1280_xor, 8, 1, 1280, true);
+    gf2_matmul!(matmul_12_16_1280, 12, 16, 1280, false);
+    gf2_matmul!(matmul_12_16_1280_xor, 12, 16, 1280, true);
+    gf2_matmul!(matmul_13_16_1280, 13, 16, 1280, false);
+    gf2_matmul!(matmul_13_16_1280_xor, 13, 16, 1280, true);
+    gf2_matmul!(matmul_11_1_1280_xor, 11, 1, 1280, true);
+    gf2_matmul!(matmul_12_1_1280_xor, 12, 1, 1280, true);
 
-gf2_matmul!(matmul_8_8_2304, 8, 8, 2304, false);
-gf2_matmul!(matmul_8_8_2304_xor, 8, 8, 2304, true);
-gf2_matmul!(matmul_9_8_2304, 9, 8, 2304, false);
-gf2_matmul!(matmul_9_8_2304_xor, 9, 8, 2304, true);
-gf2_matmul!(matmul_7_1_2304_xor, 7, 1, 2304, true);
-gf2_matmul!(matmul_8_1_2304_xor, 8, 1, 2304, true);
+    gf2_matmul!(matmul_8_8_2304, 8, 8, 2304, false);
+    gf2_matmul!(matmul_8_8_2304_xor, 8, 8, 2304, true);
+    gf2_matmul!(matmul_9_8_2304, 9, 8, 2304, false);
+    gf2_matmul!(matmul_9_8_2304_xor, 9, 8, 2304, true);
+    gf2_matmul!(matmul_7_1_2304_xor, 7, 1, 2304, true);
+    gf2_matmul!(matmul_8_1_2304_xor, 8, 1, 2304, true);
 
-gf2_matmul!(matmul_12_8_2432, 12, 8, 2432, false);
-gf2_matmul!(matmul_12_8_2432_xor, 12, 8, 2432, true);
-gf2_matmul!(matmul_13_8_2432, 13, 8, 2432, false);
-gf2_matmul!(matmul_13_8_2432_xor, 13, 8, 2432, true);
-gf2_matmul!(matmul_11_1_2432_xor, 11, 1, 2432, true);
-gf2_matmul!(matmul_12_1_2432_xor, 12, 1, 2432, true);
+    gf2_matmul!(matmul_12_8_2432, 12, 8, 2432, false);
+    gf2_matmul!(matmul_12_8_2432_xor, 12, 8, 2432, true);
+    gf2_matmul!(matmul_13_8_2432, 13, 8, 2432, false);
+    gf2_matmul!(matmul_13_8_2432_xor, 13, 8, 2432, true);
+    gf2_matmul!(matmul_11_1_2432_xor, 11, 1, 2432, true);
+    gf2_matmul!(matmul_12_1_2432_xor, 12, 1, 2432, true);
 
-gf2_matmul!(matmul_1_121_128, 1, 121, 128, false);
-gf2_matmul!(matmul_1_120_128, 1, 120, 128, false);
-gf2_matmul!(matmul_128_64_128, 128, 64, 128, false);
-gf2_matmul!(matmul_128_57_128_xor, 128, 57, 128, true);
-gf2_matmul!(matmul_128_56_128_xor, 128, 56, 128, true);
-gf2_matmul!(matmul_64_64_128, 64, 64, 128, false);
-gf2_matmul!(matmul_64_57_128_xor, 64, 57, 128, true);
-gf2_matmul!(matmul_64_56_128_xor, 64, 56, 128, true);
+    gf2_matmul!(matmul_1_121_128, 1, 121, 128, false);
+    gf2_matmul!(matmul_1_120_128, 1, 120, 128, false);
+    gf2_matmul!(matmul_128_64_128, 128, 64, 128, false);
+    gf2_matmul!(matmul_128_57_128_xor, 128, 57, 128, true);
+    gf2_matmul!(matmul_128_56_128_xor, 128, 56, 128, true);
+    gf2_matmul!(matmul_64_64_128, 64, 64, 128, false);
+    gf2_matmul!(matmul_64_57_128_xor, 64, 57, 128, true);
+    gf2_matmul!(matmul_64_56_128_xor, 64, 56, 128, true);
 
-gf2_matmul!(matmul_1_128_192, 1, 128, 192, false);
-gf2_matmul!(matmul_1_52_192_xor, 1, 52, 192, true);
-gf2_matmul!(matmul_1_56_192_xor, 1, 56, 192, true);
-gf2_matmul!(matmul_128_64_192, 128, 64, 192, false);
-gf2_matmul!(matmul_128_64_192_xor, 128, 64, 192, true);
-gf2_matmul!(matmul_128_52_192_xor, 128, 52, 192, true);
-gf2_matmul!(matmul_128_56_192_xor, 128, 56, 192, true);
-gf2_matmul!(matmul_64_64_192, 64, 64, 192, false);
-gf2_matmul!(matmul_64_64_192_xor, 64, 64, 192, true);
-gf2_matmul!(matmul_64_52_192_xor, 64, 52, 192, true);
-gf2_matmul!(matmul_64_56_192_xor, 64, 56, 192, true);
+    gf2_matmul!(matmul_1_128_192, 1, 128, 192, false);
+    gf2_matmul!(matmul_1_52_192_xor, 1, 52, 192, true);
+    gf2_matmul!(matmul_1_56_192_xor, 1, 56, 192, true);
+    gf2_matmul!(matmul_128_64_192, 128, 64, 192, false);
+    gf2_matmul!(matmul_128_64_192_xor, 128, 64, 192, true);
+    gf2_matmul!(matmul_128_52_192_xor, 128, 52, 192, true);
+    gf2_matmul!(matmul_128_56_192_xor, 128, 56, 192, true);
+    gf2_matmul!(matmul_64_64_192, 64, 64, 192, false);
+    gf2_matmul!(matmul_64_64_192_xor, 64, 64, 192, true);
+    gf2_matmul!(matmul_64_52_192_xor, 64, 52, 192, true);
+    gf2_matmul!(matmul_64_56_192_xor, 64, 56, 192, true);
 
-gf2_matmul!(matmul_1_128_256, 1, 128, 256, false);
-gf2_matmul!(matmul_1_122_256_xor, 1, 122, 256, true);
-gf2_matmul!(matmul_1_120_256_xor, 1, 120, 256, true);
-gf2_matmul!(matmul_128_64_256, 128, 64, 256, false);
-gf2_matmul!(matmul_128_64_256_xor, 128, 64, 256, true);
-gf2_matmul!(matmul_128_58_256_xor, 128, 58, 256, true);
-gf2_matmul!(matmul_128_56_256_xor, 128, 56, 256, true);
-gf2_matmul!(matmul_32_64_256, 32, 64, 256, false);
-gf2_matmul!(matmul_32_64_256_xor, 32, 64, 256, true);
-gf2_matmul!(matmul_32_58_256_xor, 32, 58, 256, true);
-gf2_matmul!(matmul_32_56_256_xor, 32, 56, 256, true);
+    gf2_matmul!(matmul_1_128_256, 1, 128, 256, false);
+    gf2_matmul!(matmul_1_122_256_xor, 1, 122, 256, true);
+    gf2_matmul!(matmul_1_120_256_xor, 1, 120, 256, true);
+    gf2_matmul!(matmul_128_64_256, 128, 64, 256, false);
+    gf2_matmul!(matmul_128_64_256_xor, 128, 64, 256, true);
+    gf2_matmul!(matmul_128_58_256_xor, 128, 58, 256, true);
+    gf2_matmul!(matmul_128_56_256_xor, 128, 56, 256, true);
+    gf2_matmul!(matmul_32_64_256, 32, 64, 256, false);
+    gf2_matmul!(matmul_32_64_256_xor, 32, 64, 256, true);
+    gf2_matmul!(matmul_32_58_256_xor, 32, 58, 256, true);
+    gf2_matmul!(matmul_32_56_256_xor, 32, 56, 256, true);
 
-gf2_matmul!(matmul_10_21_128, 10, 21, 128, false);
-gf2_matmul!(matmul_10_21_128_xor, 10, 21, 128, true);
-gf2_matmul!(matmul_10_15_128, 10, 15, 128, false);
-gf2_matmul!(matmul_10_15_128_xor, 10, 15, 128, true);
-gf2_matmul!(matmul_10_13_128_xor, 10, 13, 128, true);
-gf2_matmul!(matmul_10_23_192, 10, 23, 192, false);
-gf2_matmul!(matmul_10_23_192_xor, 10, 23, 192, true);
-gf2_matmul!(matmul_10_21_192_xor, 10, 21, 192, true);
-gf2_matmul!(matmul_10_15_192, 10, 15, 192, false);
-gf2_matmul!(matmul_10_15_192_xor, 10, 15, 192, true);
-gf2_matmul!(matmul_10_13_192_xor, 10, 13, 192, true);
-gf2_matmul!(matmul_10_23_256, 10, 23, 256, false);
-gf2_matmul!(matmul_10_23_256_xor, 10, 23, 256, true);
-gf2_matmul!(matmul_10_21_256_xor, 10, 21, 256, true);
-gf2_matmul!(matmul_10_15_256, 10, 15, 256, false);
-gf2_matmul!(matmul_10_15_256_xor, 10, 15, 256, true);
-gf2_matmul!(matmul_10_13_256_xor, 10, 13, 256, true);
+    gf2_matmul!(matmul_10_21_128, 10, 21, 128, false);
+    gf2_matmul!(matmul_10_21_128_xor, 10, 21, 128, true);
+    gf2_matmul!(matmul_10_15_128, 10, 15, 128, false);
+    gf2_matmul!(matmul_10_15_128_xor, 10, 15, 128, true);
+    gf2_matmul!(matmul_10_13_128_xor, 10, 13, 128, true);
+    gf2_matmul!(matmul_10_23_192, 10, 23, 192, false);
+    gf2_matmul!(matmul_10_23_192_xor, 10, 23, 192, true);
+    gf2_matmul!(matmul_10_21_192_xor, 10, 21, 192, true);
+    gf2_matmul!(matmul_10_15_192, 10, 15, 192, false);
+    gf2_matmul!(matmul_10_15_192_xor, 10, 15, 192, true);
+    gf2_matmul!(matmul_10_13_192_xor, 10, 13, 192, true);
+    gf2_matmul!(matmul_10_23_256, 10, 23, 256, false);
+    gf2_matmul!(matmul_10_23_256_xor, 10, 23, 256, true);
+    gf2_matmul!(matmul_10_21_256_xor, 10, 21, 256, true);
+    gf2_matmul!(matmul_10_15_256, 10, 15, 256, false);
+    gf2_matmul!(matmul_10_15_256_xor, 10, 15, 256, true);
+    gf2_matmul!(matmul_10_13_256_xor, 10, 13, 256, true);
 
-gf2_matmul!(matmul_1_64_320, 1, 64, 320, false);
-gf2_matmul!(matmul_1_57_320_xor, 1, 57, 320, true);
-gf2_matmul!(matmul_1_56_320_xor, 1, 56, 320, true);
-gf2_matmul!(matmul_1_48_320, 1, 48, 320, false);
-gf2_matmul!(matmul_1_48_320_xor, 1, 48, 320, true);
-gf2_matmul!(matmul_1_25_320_xor, 1, 25, 320, true);
-gf2_matmul!(matmul_1_24_320_xor, 1, 24, 320, true);
-gf2_matmul!(matmul_1_64_512, 1, 64, 512, false);
-gf2_matmul!(matmul_1_64_512_xor, 1, 64, 512, true);
-gf2_matmul!(matmul_1_52_512_xor, 1, 52, 512, true);
-gf2_matmul!(matmul_1_56_512_xor, 1, 56, 512, true);
-gf2_matmul!(matmul_1_44_704, 1, 44, 704, false);
-gf2_matmul!(matmul_1_44_704_xor, 1, 44, 704, true);
-gf2_matmul!(matmul_1_30_704_xor, 1, 30, 704, true);
-gf2_matmul!(matmul_1_28_704_xor, 1, 28, 704, true);
+    gf2_matmul!(matmul_1_64_320, 1, 64, 320, false);
+    gf2_matmul!(matmul_1_57_320_xor, 1, 57, 320, true);
+    gf2_matmul!(matmul_1_56_320_xor, 1, 56, 320, true);
+    gf2_matmul!(matmul_1_48_320, 1, 48, 320, false);
+    gf2_matmul!(matmul_1_48_320_xor, 1, 48, 320, true);
+    gf2_matmul!(matmul_1_25_320_xor, 1, 25, 320, true);
+    gf2_matmul!(matmul_1_24_320_xor, 1, 24, 320, true);
+    gf2_matmul!(matmul_1_64_512, 1, 64, 512, false);
+    gf2_matmul!(matmul_1_64_512_xor, 1, 64, 512, true);
+    gf2_matmul!(matmul_1_52_512_xor, 1, 52, 512, true);
+    gf2_matmul!(matmul_1_56_512_xor, 1, 56, 512, true);
+    gf2_matmul!(matmul_1_44_704, 1, 44, 704, false);
+    gf2_matmul!(matmul_1_44_704_xor, 1, 44, 704, true);
+    gf2_matmul!(matmul_1_30_704_xor, 1, 30, 704, true);
+    gf2_matmul!(matmul_1_28_704_xor, 1, 28, 704, true);
 
-gf2_matmul!(matmul_128_121_128, 128, 121, 128, false);
-gf2_matmul!(matmul_56_121_128, 56, 121, 128, false);
-gf2_matmul!(matmul_128_120_128, 128, 120, 128, false);
-gf2_matmul!(matmul_56_120_128, 56, 120, 128, false);
-gf2_matmul!(matmul_128_128_192, 128, 128, 192, false);
-gf2_matmul!(matmul_120_128_192, 120, 128, 192, false);
-gf2_matmul!(matmul_120_52_192_xor, 120, 52, 192, true);
-gf2_matmul!(matmul_120_56_192_xor, 120, 56, 192, true);
-gf2_matmul!(matmul_128_128_256, 128, 128, 256, false);
-gf2_matmul!(matmul_128_122_256_xor, 128, 122, 256, true);
-gf2_matmul!(matmul_128_120_256_xor, 128, 120, 256, true);
-gf2_matmul!(matmul_56_128_256, 56, 128, 256, false);
-gf2_matmul!(matmul_56_122_256_xor, 56, 122, 256, true);
-gf2_matmul!(matmul_64_128_256, 64, 128, 256, false);
-gf2_matmul!(matmul_64_120_256_xor, 64, 120, 256, true);
+    gf2_matmul!(matmul_128_121_128, 128, 121, 128, false);
+    gf2_matmul!(matmul_56_121_128, 56, 121, 128, false);
+    gf2_matmul!(matmul_128_120_128, 128, 120, 128, false);
+    gf2_matmul!(matmul_56_120_128, 56, 120, 128, false);
+    gf2_matmul!(matmul_128_128_192, 128, 128, 192, false);
+    gf2_matmul!(matmul_120_128_192, 120, 128, 192, false);
+    gf2_matmul!(matmul_120_52_192_xor, 120, 52, 192, true);
+    gf2_matmul!(matmul_120_56_192_xor, 120, 56, 192, true);
+    gf2_matmul!(matmul_128_128_256, 128, 128, 256, false);
+    gf2_matmul!(matmul_128_122_256_xor, 128, 122, 256, true);
+    gf2_matmul!(matmul_128_120_256_xor, 128, 120, 256, true);
+    gf2_matmul!(matmul_56_128_256, 56, 128, 256, false);
+    gf2_matmul!(matmul_56_122_256_xor, 56, 122, 256, true);
+    gf2_matmul!(matmul_64_128_256, 64, 128, 256, false);
+    gf2_matmul!(matmul_64_120_256_xor, 64, 120, 256, true);
 
-gf2_matmul!(matmul_10_128_128_xor, 10, 128, 128, true);
-gf2_matmul!(matmul_10_56_128_xor, 10, 56, 128, true);
-gf2_matmul!(matmul_10_128_192_xor, 10, 128, 192, true);
-gf2_matmul!(matmul_10_120_192_xor, 10, 120, 192, true);
-gf2_matmul!(matmul_10_128_256_xor, 10, 128, 256, true);
-gf2_matmul!(matmul_10_56_256_xor, 10, 56, 256, true);
-gf2_matmul!(matmul_10_64_256_xor, 10, 64, 256, true);
+    gf2_matmul!(matmul_10_128_128_xor, 10, 128, 128, true);
+    gf2_matmul!(matmul_10_56_128_xor, 10, 56, 128, true);
+    gf2_matmul!(matmul_10_128_192_xor, 10, 128, 192, true);
+    gf2_matmul!(matmul_10_120_192_xor, 10, 120, 192, true);
+    gf2_matmul!(matmul_10_128_256_xor, 10, 128, 256, true);
+    gf2_matmul!(matmul_10_56_256_xor, 10, 56, 256, true);
+    gf2_matmul!(matmul_10_64_256_xor, 10, 64, 256, true);
 
-// Non-multiple-of-64 `p in 1..=63` test vectors for padding-bit semantics.
-gf2_matmul!(matmul_4_5_13, 4, 5, 13, false);
-gf2_matmul!(matmul_4_5_13_xor, 4, 5, 13, true);
+    // Non-multiple-of-64 `p in 1..=63` test vectors for padding-bit semantics.
+    gf2_matmul!(matmul_4_5_13, 4, 5, 13, false);
+    gf2_matmul!(matmul_4_5_13_xor, 4, 5, 13, true);
 
-gf2_matmul!(matmul_128_1_128, 128, 1, 128, false);
-gf2_matmul!(matmul_64_1_128, 64, 1, 128, false);
-gf2_matmul!(matmul_128_1_128_xor, 128, 1, 128, true);
-gf2_matmul!(matmul_64_1_128_xor, 64, 1, 128, true);
-gf2_matmul!(matmul_32_1_128_xor, 32, 1, 128, true);
-gf2_matmul!(matmul_32_32_128, 32, 32, 128, false);
-gf2_matmul!(matmul_128_128_128, 128, 128, 128, false);
-gf2_matmul!(matmul_16_16_128, 16, 16, 128, false);
+    gf2_matmul!(matmul_128_1_128, 128, 1, 128, false);
+    gf2_matmul!(matmul_64_1_128, 64, 1, 128, false);
+    gf2_matmul!(matmul_128_1_128_xor, 128, 1, 128, true);
+    gf2_matmul!(matmul_64_1_128_xor, 64, 1, 128, true);
+    gf2_matmul!(matmul_32_1_128_xor, 32, 1, 128, true);
+    gf2_matmul!(matmul_32_32_128, 32, 32, 128, false);
+    gf2_matmul!(matmul_128_128_128, 128, 128, 128, false);
+    gf2_matmul!(matmul_16_16_128, 16, 16, 128, false);
 
-gf2_matmul!(matmul_128_1_192, 128, 1, 192, false);
-gf2_matmul!(matmul_64_1_192, 64, 1, 192, false);
-gf2_matmul!(matmul_128_1_192_xor, 128, 1, 192, true);
-gf2_matmul!(matmul_64_1_192_xor, 64, 1, 192, true);
-gf2_matmul!(matmul_32_1_192_xor, 32, 1, 192, true);
-gf2_matmul!(matmul_32_32_192, 32, 32, 192, false);
-gf2_matmul!(matmul_16_16_192, 16, 16, 192, false);
-gf2_matmul!(matmul_24_24_192, 24, 24, 192, false);
-gf2_matmul!(matmul_64_128_192, 64, 128, 192, false);
+    gf2_matmul!(matmul_128_1_192, 128, 1, 192, false);
+    gf2_matmul!(matmul_64_1_192, 64, 1, 192, false);
+    gf2_matmul!(matmul_128_1_192_xor, 128, 1, 192, true);
+    gf2_matmul!(matmul_64_1_192_xor, 64, 1, 192, true);
+    gf2_matmul!(matmul_32_1_192_xor, 32, 1, 192, true);
+    gf2_matmul!(matmul_32_32_192, 32, 32, 192, false);
+    gf2_matmul!(matmul_16_16_192, 16, 16, 192, false);
+    gf2_matmul!(matmul_24_24_192, 24, 24, 192, false);
+    gf2_matmul!(matmul_64_128_192, 64, 128, 192, false);
 
-gf2_matmul!(matmul_128_1_256, 128, 1, 256, false);
-gf2_matmul!(matmul_64_1_256, 64, 1, 256, false);
-gf2_matmul!(matmul_128_1_256_xor, 128, 1, 256, true);
-gf2_matmul!(matmul_64_1_256_xor, 64, 1, 256, true);
-gf2_matmul!(matmul_32_1_256_xor, 32, 1, 256, true);
-gf2_matmul!(matmul_32_32_256, 32, 32, 256, false);
-gf2_matmul!(matmul_16_16_256, 16, 16, 256, false);
-gf2_matmul!(matmul_128_128_256_xor, 128, 128, 256, true);
+    gf2_matmul!(matmul_128_1_256, 128, 1, 256, false);
+    gf2_matmul!(matmul_64_1_256, 64, 1, 256, false);
+    gf2_matmul!(matmul_128_1_256_xor, 128, 1, 256, true);
+    gf2_matmul!(matmul_64_1_256_xor, 64, 1, 256, true);
+    gf2_matmul!(matmul_32_1_256_xor, 32, 1, 256, true);
+    gf2_matmul!(matmul_32_32_256, 32, 32, 256, false);
+    gf2_matmul!(matmul_16_16_256, 16, 16, 256, false);
+    gf2_matmul!(matmul_128_128_256_xor, 128, 128, 256, true);
 
-field_scale_wide!(scalew_2_64_xor, 2, 64, true);
-field_scale_wide!(scalew_2_32_xor, 2, 32, true);
-field_scale_wide!(scalew_2_4, 2, 4, false);
-field_scale_wide!(scalew_3_32_xor, 3, 32, true);
-field_scale_wide!(scalew_3_16_xor, 3, 16, true);
-field_scale_wide!(scalew_4_32_xor, 4, 32, true);
-field_scale_wide!(scalew_4_16_xor, 4, 16, true);
+    field_scale_wide!(scalew_2_64_xor, 2, 64, true);
+    field_scale_wide!(scalew_2_32_xor, 2, 32, true);
+    field_scale_wide!(scalew_2_4, 2, 4, false);
+    field_scale_wide!(scalew_3_32_xor, 3, 32, true);
+    field_scale_wide!(scalew_3_16_xor, 3, 16, true);
+    field_scale_wide!(scalew_4_32_xor, 4, 32, true);
+    field_scale_wide!(scalew_4_16_xor, 4, 16, true);
 
-field_scale!(scale_2_2, 2, 2, false);
-field_scale!(scale_2_4, 2, 4, false);
-field_scale!(scale_2_4_xor, 2, 4, true);
-field_scale!(scale_2_8, 2, 8, false);
-field_scale!(scale_2_16, 2, 16, false);
-field_scale!(scale_2_16_xor, 2, 16, true);
-field_scale!(scale_2_32, 2, 32, false);
-field_scale!(scale_2_64, 2, 64, false);
+    field_scale!(scale_2_2, 2, 2, false);
+    field_scale!(scale_2_4, 2, 4, false);
+    field_scale!(scale_2_4_xor, 2, 4, true);
+    field_scale!(scale_2_8, 2, 8, false);
+    field_scale!(scale_2_16, 2, 16, false);
+    field_scale!(scale_2_16_xor, 2, 16, true);
+    field_scale!(scale_2_32, 2, 32, false);
+    field_scale!(scale_2_64, 2, 64, false);
 
-field_scale!(scale_3_2, 3, 2, false);
-field_scale!(scale_3_4, 3, 4, false);
-field_scale!(scale_3_4_xor, 3, 4, true);
-field_scale!(scale_3_8, 3, 8, false);
-field_scale!(scale_3_16, 3, 16, false);
-field_scale!(scale_3_16_xor, 3, 16, true);
-field_scale!(scale_3_24_xor, 3, 24, true);
-field_scale!(scale_3_32, 3, 32, false);
-field_scale!(scale_3_64, 3, 64, false);
+    field_scale!(scale_3_2, 3, 2, false);
+    field_scale!(scale_3_4, 3, 4, false);
+    field_scale!(scale_3_4_xor, 3, 4, true);
+    field_scale!(scale_3_8, 3, 8, false);
+    field_scale!(scale_3_16, 3, 16, false);
+    field_scale!(scale_3_16_xor, 3, 16, true);
+    field_scale!(scale_3_24_xor, 3, 24, true);
+    field_scale!(scale_3_32, 3, 32, false);
+    field_scale!(scale_3_64, 3, 64, false);
 
-field_scale!(scale_4_2, 4, 2, false);
-field_scale!(scale_4_4, 4, 4, false);
-field_scale!(scale_4_4_xor, 4, 4, true);
-field_scale!(scale_4_8, 4, 8, false);
-field_scale!(scale_4_16, 4, 16, false);
-field_scale!(scale_4_16_xor, 4, 16, true);
-field_scale!(scale_4_32, 4, 32, false);
-field_scale!(scale_4_32_xor, 4, 32, true);
+    field_scale!(scale_4_2, 4, 2, false);
+    field_scale!(scale_4_4, 4, 4, false);
+    field_scale!(scale_4_4_xor, 4, 4, true);
+    field_scale!(scale_4_8, 4, 8, false);
+    field_scale!(scale_4_16, 4, 16, false);
+    field_scale!(scale_4_16_xor, 4, 16, true);
+    field_scale!(scale_4_32, 4, 32, false);
+    field_scale!(scale_4_32_xor, 4, 32, true);
 
-field_mul!(fmul_2_1, 2, 1, false);
-field_mul!(fmul_2_1_xor, 2, 1, true);
-field_mul!(fmul_2_4, 2, 4, false);
-field_mul!(fmul_2_16, 2, 16, false);
-field_mul!(fmul_2_64, 2, 64, false);
-field_mul!(fmul_2_128, 2, 128, false);
+    field_mul!(fmul_2_1, 2, 1, false);
+    field_mul!(fmul_2_1_xor, 2, 1, true);
+    field_mul!(fmul_2_4, 2, 4, false);
+    field_mul!(fmul_2_16, 2, 16, false);
+    field_mul!(fmul_2_64, 2, 64, false);
+    field_mul!(fmul_2_128, 2, 128, false);
 
-field_mul!(fmul_3_1, 3, 1, false);
-field_mul!(fmul_3_1_xor, 3, 1, true);
-field_mul!(fmul_3_4, 3, 4, false);
-field_mul!(fmul_3_16, 3, 16, false);
-field_mul!(fmul_3_24, 3, 24, false);
-field_mul!(fmul_3_64, 3, 64, false);
-field_mul!(fmul_3_128, 3, 128, false);
+    field_mul!(fmul_3_1, 3, 1, false);
+    field_mul!(fmul_3_1_xor, 3, 1, true);
+    field_mul!(fmul_3_4, 3, 4, false);
+    field_mul!(fmul_3_16, 3, 16, false);
+    field_mul!(fmul_3_24, 3, 24, false);
+    field_mul!(fmul_3_64, 3, 64, false);
+    field_mul!(fmul_3_128, 3, 128, false);
 
-field_mul!(fmul_4_1, 4, 1, false);
-field_mul!(fmul_4_1_xor, 4, 1, true);
-field_mul!(fmul_4_4, 4, 4, false);
-field_mul!(fmul_4_16, 4, 16, false);
-field_mul!(fmul_4_32, 4, 32, false);
-field_mul!(fmul_4_64, 4, 64, false);
+    field_mul!(fmul_4_1, 4, 1, false);
+    field_mul!(fmul_4_1_xor, 4, 1, true);
+    field_mul!(fmul_4_4, 4, 4, false);
+    field_mul!(fmul_4_16, 4, 16, false);
+    field_mul!(fmul_4_32, 4, 32, false);
+    field_mul!(fmul_4_64, 4, 64, false);
 
-field_dot!(fdot_2_2_xor, 2, 2, true);
-field_dot!(fdot_2_6, 2, 6, false);
-field_dot!(fdot_2_6_xor, 2, 6, true);
-field_dot!(fdot_2_8, 2, 8, false);
-field_dot!(fdot_2_16_xor, 2, 16, true);
-field_dot!(fdot_2_17, 2, 17, false);
-field_dot!(fdot_2_17_xor, 2, 17, true);
-field_dot!(fdot_2_64, 2, 64, false);
-field_dot!(fdot_2_64_xor, 2, 64, true);
-field_dot!(fdot_2_70, 2, 70, false);
-field_dot!(fdot_2_70_xor, 2, 70, true);
-field_dot!(fdot_2_80_xor, 2, 80, true);
-field_dot!(fdot_2_128, 2, 128, false);
-field_dot!(fdot_2_128_xor, 2, 128, true);
+    field_dot!(fdot_2_6_xor, 2, 6, true);
+    field_dot!(fdot_2_8, 2, 8, false);
+    field_dot!(fdot_2_16_xor, 2, 16, true);
+    field_dot!(fdot_2_17_xor, 2, 17, true);
+    field_dot!(fdot_2_64_xor, 2, 64, true);
+    field_dot!(fdot_2_70_xor, 2, 70, true);
+    field_dot!(fdot_2_80_xor, 2, 80, true);
+    field_dot!(fdot_2_128_xor, 2, 128, true);
 
-field_dot!(fdot_3_1, 3, 1, false);
-field_dot!(fdot_3_2_xor, 3, 2, true);
-field_dot!(fdot_3_6_xor, 3, 6, true);
-field_dot!(fdot_3_8, 3, 8, false);
-field_dot!(fdot_3_16_xor, 3, 16, true);
-field_dot!(fdot_3_64_xor, 3, 64, true);
-field_dot!(fdot_3_70, 3, 70, false);
-field_dot!(fdot_3_70_xor, 3, 70, true);
-field_dot!(fdot_3_128, 3, 128, false);
-field_dot!(fdot_3_128_xor, 3, 128, true);
+    field_dot!(fdot_3_6_xor, 3, 6, true);
+    field_dot!(fdot_3_8, 3, 8, false);
+    field_dot!(fdot_3_16_xor, 3, 16, true);
+    field_dot!(fdot_3_64_xor, 3, 64, true);
+    field_dot!(fdot_3_70_xor, 3, 70, true);
+    field_dot!(fdot_3_128_xor, 3, 128, true);
 
-field_dot!(fdot_4_2_xor, 4, 2, true);
-field_dot!(fdot_4_6_xor, 4, 6, true);
-field_dot!(fdot_4_8, 4, 8, false);
-field_dot!(fdot_4_9, 4, 9, false);
-field_dot!(fdot_4_9_xor, 4, 9, true);
-field_dot!(fdot_4_32_xor, 4, 32, true);
-field_dot!(fdot_4_38, 4, 38, false);
-field_dot!(fdot_4_38_xor, 4, 38, true);
-field_dot!(fdot_4_64, 4, 64, false);
-field_dot!(fdot_4_64_xor, 4, 64, true);
+    field_dot!(fdot_4_6_xor, 4, 6, true);
+    field_dot!(fdot_4_8, 4, 8, false);
+    field_dot!(fdot_4_9_xor, 4, 9, true);
+    field_dot!(fdot_4_32_xor, 4, 32, true);
+    field_dot!(fdot_4_38_xor, 4, 38, true);
+    field_dot!(fdot_4_64_xor, 4, 64, true);
+}
+
+pub use decls::*;

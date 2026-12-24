@@ -17,6 +17,171 @@ static TREE: [F; LIVE] = table(LIVE * B);
 static GATE: [F; GATES] = table(2 * LIVE * B);
 static G: [F; GATES] = table((2 * LIVE + GATES) * B);
 
+const _: () = {
+    use crate::calls::assert_w_max;
+    assert_w_max(tree_g1::spans());
+    assert_w_max(tree_g2::spans());
+    assert_w_max(tree_g4::spans());
+    assert_w_max(tree_g8::spans());
+    assert_w_max(tree_g16::spans());
+    assert_w_max(tree_g32::spans());
+    if !(W_MAX == 256 && TREE_K_LO == 32) {
+        assert_w_max(tree_g64::spans());
+    }
+    if W_MAX == 256 {
+        assert_w_max(gkey_lo_lo::spans());
+        if LONG_TREES != 0 {
+            assert_w_max(gkey_hi_lo::spans());
+        }
+        assert_w_max(leaf_g_lo::spans());
+        if !IS_EM {
+            assert_w_max(gx0_lo::spans());
+            assert_w_max(gx1_lo::spans());
+            assert_w_max(scalew_lo::spans());
+        }
+        assert_w_max(col_aes_lo::spans());
+        assert_w_max(col_mm_s_ow_lo::spans());
+        assert_w_max(col_mm_s_xor_lo::spans());
+        if LONG_TREES != 0 {
+            assert_w_max(col_mm_l_ow_lo::spans());
+            assert_w_max(col_mm_l_xor_lo::spans());
+        }
+        assert_w_max(mask_gamma_ow_lo::spans());
+        assert_w_max(mask_gamma_xor_lo::spans());
+        if !LIVE.is_multiple_of(GAMMA_K_LO) {
+            assert_w_max(mask_gamma_tail_lo::spans());
+        }
+        assert_w_max(head_g_full_lo::spans());
+        if !LIVE.is_multiple_of(HEAD_G_K_LO) {
+            assert_w_max(head_g_tail_lo::spans());
+        }
+    } else {
+        assert_w_max(gkey_lo_hi::spans());
+        if LONG_TREES != 0 {
+            assert_w_max(gkey_hi_hi::spans());
+        }
+        assert_w_max(leaf_g_hi::spans());
+        if !IS_EM {
+            assert_w_max(gx0_hi::spans());
+            assert_w_max(gx1_hi::spans());
+            assert_w_max(scalew_hi::spans());
+        }
+        assert_w_max(col_aes_hi::spans());
+        assert_w_max(col_mm_s_ow_hi::spans());
+        assert_w_max(col_mm_s_xor_hi::spans());
+        if LONG_TREES != 0 {
+            assert_w_max(col_mm_l_ow_hi::spans());
+            assert_w_max(col_mm_l_xor_hi::spans());
+        }
+        assert_w_max(mask_gamma_ow_hi::spans());
+        assert_w_max(mask_gamma_xor_hi::spans());
+        if !LIVE.is_multiple_of(GAMMA_K_HI) {
+            assert_w_max(mask_gamma_tail_hi::spans());
+        }
+        assert_w_max(head_g_full_hi::spans());
+        if !LIVE.is_multiple_of(HEAD_G_K_HI) {
+            assert_w_max(head_g_tail_hi::spans());
+        }
+    }
+    assert_w_max(col_corr_xor::spans());
+    if MAX_DEPTH <= 8 {
+        assert_w_max(crate::calls::trans_1_8::spans());
+    } else {
+        assert_w_max(crate::calls::trans_1_12::spans());
+    }
+    assert_w_max(col_hfix_s::spans());
+    assert_w_max(mask_tree_ow_s::spans());
+    assert_w_max(mask_tree_xor_s::spans());
+    if LONG_TREES != 0 {
+        assert_w_max(col_hfix_l::spans());
+        assert_w_max(mask_tree_ow_l::spans());
+        assert_w_max(mask_tree_xor_l::spans());
+    }
+    assert_w_max(lbl_lo_full::spans());
+    if !GATES.is_multiple_of(128) {
+        assert_w_max(lbl_lo_tail::spans());
+    }
+    if LIVE > 128 {
+        assert_w_max(lbl_hi_full_xor::spans());
+        if !GATES.is_multiple_of(128) {
+            assert_w_max(lbl_hi_tail_xor::spans());
+        }
+        assert_w_max(lift_delta_hi_xor::spans());
+    }
+    assert_w_max(crate::calls::trans_128_10::spans());
+    assert_w_max(mask_gate_128_xor::spans());
+    if !GATES.is_multiple_of(128) {
+        assert_w_max(mask_gate_tail_trans::spans());
+        assert_w_max(mask_gate_tail_xor::spans());
+    }
+    assert_w_max(lift_delta_lo::spans());
+    const W8: usize = if W_MAX == 256 { LIFT_W8_LO } else { LIFT_W8_HI };
+    const W4: usize = (WITNESS_WORDS - 8 * W8) / 4;
+    const WT: usize = WITNESS_WORDS - 8 * W8 - 4 * W4;
+    const C_FULL: usize = LIVE / 64;
+    const C_REM: usize = LIVE % 64;
+    if W8 != 0 {
+        assert_w_max(lift_g8_full::spans());
+        assert_w_max(lift_t8_full::spans());
+        if C_REM != 0 {
+            assert_w_max(lift_t8_rem::spans());
+            if C_REM > LIFT_G8_REM_FULL * LIFT_G8_K {
+                assert_w_max(lift_g8_rem::spans());
+            }
+        }
+    }
+    if W4 != 0 {
+        if W_MAX == 256 {
+            assert_w_max(lift_g4_full_lo::spans());
+            if C_REM > LIFT_G4_REM_FULL_LO * LIFT_G4_K_LO {
+                assert_w_max(lift_g4_rem_lo::spans());
+            }
+        } else {
+            assert_w_max(lift_g4_full_hi::spans());
+            if C_REM > LIFT_G4_REM_FULL_HI * LIFT_G4_K_HI {
+                assert_w_max(lift_g4_rem_hi::spans());
+            }
+        }
+        assert_w_max(lift_t4_full::spans());
+        if C_REM != 0 {
+            assert_w_max(lift_t4_rem::spans());
+        }
+    }
+    if WT != 0 {
+        if W_MAX == 256 {
+            assert_w_max(lift_gt_full_lo::spans());
+            if C_REM > LIFT_GT_REM_FULL_LO * LIFT_GT_K_LO {
+                assert_w_max(lift_gt_rem_lo::spans());
+            }
+        } else {
+            assert_w_max(lift_gt_full_hi::spans());
+            if C_REM > LIFT_GT_REM_FULL_HI * LIFT_GT_K_HI {
+                assert_w_max(lift_gt_rem_hi::spans());
+            }
+        }
+        assert_w_max(lift_tt_full::spans());
+        if C_REM != 0 {
+            assert_w_max(lift_tt_rem::spans());
+        }
+        if !(ELL - (W8 * 512 + W4 * 256)).is_multiple_of(128) {
+            assert_w_max(lift_mtail_64_ow::spans());
+            if C_FULL > 1 {
+                assert_w_max(lift_mtail_64_xor::spans());
+            }
+            if C_REM != 0 {
+                assert_w_max(lift_mtail_rem_xor::spans());
+            }
+        }
+    }
+    assert_w_max(lift_m128_64_ow::spans());
+    if C_FULL > 1 {
+        assert_w_max(lift_m128_64_xor::spans());
+    }
+    if C_REM != 0 {
+        assert_w_max(lift_m128_rem_xor::spans());
+    }
+};
+
 #[inline(always)]
 const fn lt(a: usize, b: usize) -> bool {
     a < b
@@ -157,6 +322,9 @@ fn tree(
     // All leaf positions are >= L - 1 and all parent positions are < L - 1, so walking sorted
     // leaves descending then parents FIFO visits every hidden node in strictly decreasing order
     // and emits sibling patch sites `sib` in strictly decreasing order.
+    // Each single-child step consumes one of `OPEN` seeds and each sibling merge reduces the active
+    // path count by one, so at most `OPEN + TAU - 1` parents are enqueued.
+    const _: () = assert!(OPEN + TAU - 1 <= TAU * MAX_DEPTH);
     let mut parents = MaybeUninit::<[u32; TAU * MAX_DEPTH]>::uninit();
     let pp = parents.as_mut_ptr().cast::<u32>();
     let mut p_head = 0usize;
@@ -166,7 +334,7 @@ fn tree(
     let mut n_patches = 0usize;
     let mut seed_idx = 0usize;
     let mut li = TAU;
-    // SAFETY: `li < TAU`, `p_tail < TAU * MAX_DEPTH` (at most `TAU` nodes per tree level),
+    // SAFETY: `li < TAU`, `p_tail <= OPEN + TAU - 1 <= TAU * MAX_DEPTH` by the event bound above,
     // and `n_patches == seed_idx < OPEN` is checked before every write to `pat`.
     unsafe {
         while li > 0 {
@@ -452,7 +620,7 @@ fn leaves(
     hidden: usize,
     u: &[u64; 3 * N],
     iv: [u8; 16],
-    out: &mut [u64; 2 * N],
+    out: &mut MaybeUninit<[u64; 2 * N]>,
 ) {
     let size = 1usize << depth(i);
     gather_keys(s, i, size);
@@ -1230,12 +1398,17 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
     let mut c_gates = MaybeUninit::<[[u64; GATES_W]; MASKS]>::uninit();
     let cg_base = sig_off + (TAU - 1) * (ELL / 8);
     let gate_bytes = GATES / 8;
-    // SAFETY: `extract_words` initializes every word of each row in `c_gates`.
+    // SAFETY: `extract_words_ptr` initializes every word of each row in `c_gates` directly via raw
+    // pointers without creating references to uninitialized storage.
     let c_gates = unsafe {
         let p = c_gates.as_mut_ptr().cast::<[u64; GATES_W]>();
         for m in 0..MASKS {
-            let row = core::slice::from_raw_parts_mut(p.add(m).cast::<u64>(), GATES_W);
-            extract_words(advice_words, cg_base + m * gate_bytes, row);
+            extract_words_ptr(
+                advice_words,
+                cg_base + m * gate_bytes,
+                p.add(m).cast::<u64>(),
+                GATES_W,
+            );
         }
         c_gates.assume_init()
     };
@@ -1340,7 +1513,6 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             );
         }
 
-        // 8-word blocks (512 witness rows each).
         let mut blk = 0;
         while lt(blk, W8) {
             let w_off = blk * 8;
@@ -1405,7 +1577,6 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             blk += 1;
         }
 
-        // 4-word blocks (256 witness rows each).
         let mut blk = 0;
         while lt(blk, W4) {
             let w_off = W8 * 8 + blk * 4;
@@ -1494,7 +1665,6 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             blk += 1;
         }
 
-        // Trailing witness words (`WT < 4`, `rem_rows = ELL - r_off`).
         if WT != 0 {
             const W_OFF: usize = W8 * 8 + W4 * 4;
             const R_OFF: usize = W8 * 512 + W4 * 256;
@@ -1644,19 +1814,17 @@ pub(super) fn reconstruct(
         let h = hash::<{ 3 * B }>(0, &[&iv]);
         core::array::from_fn(|i| u64::from_le_bytes(h[8 * i..8 * i + 8].try_into().unwrap()))
     };
-    let mut hashes = MaybeUninit::<[[u64; 2 * N]; TAU]>::uninit();
+    let mut hashes = [const { MaybeUninit::<[u64; 2 * N]>::uninit() }; TAU];
     let mut start = LIVE;
-    // SAFETY: `leaves` initializes every word of `hashes[i]` for each `i` in `0..TAU`.
-    let hashes = unsafe {
-        let hp = hashes.as_mut_ptr().cast::<[u64; 2 * N]>();
-        for i in (0..TAU).rev() {
-            let j = indices[i];
-            start -= depth(i);
-            leaves(s, i, j, &u, iv, &mut *hp.add(i));
-            columns(s, start, i, j, advice_words, sig_off, iv);
-        }
-        hashes.assume_init()
-    };
+    for i in (0..TAU).rev() {
+        let j = indices[i];
+        start -= depth(i);
+        leaves(s, i, j, &u, iv, &mut hashes[i]);
+        columns(s, start, i, j, advice_words, sig_off, iv);
+    }
+    // SAFETY: `leaves` initialized every entry `hashes[0..TAU]`, and `[MaybeUninit<T>; TAU]` has
+    // identical layout to `[T; TAU]`.
+    let hashes: &[[u64; 2 * N]; TAU] = unsafe { &*(&raw const hashes).cast() };
     masks(s, bits, advice_words, sig_off, iv);
     Some((hash(1, &[bytes(hashes.as_flattened())]), lift(s, bits)))
 }

@@ -94,3 +94,5 @@ mod verify;
 #[cfg(not(target_os = "none"))]
 pub use verify::SIGNATURE;
 pub use verify::verify_batch;
+#[cfg(test)]
+pub use verify::{CHALLENGE_BYTES, GRIND_BITS, check_grinding};

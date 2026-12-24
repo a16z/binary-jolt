@@ -8,6 +8,14 @@ use pq_sig_guest::keccak::{self, PAD_LAST, SHAKE_PAD, State};
 
 const RATE: usize = SHAKE_RATE;
 
+const _: () = {
+    crate::calls::assert_w_max(crate::calls::gather_1_1_0_25::spans());
+    crate::calls::assert_w_max(crate::calls::gather_1_1_1_25::spans());
+    if RATE == 21 {
+        crate::calls::assert_w_max(crate::calls::absorb168::spans());
+    }
+};
+
 #[inline(always)]
 fn zero_state_fast(state: &mut MaybeUninit<State>) -> &mut State {
     // SAFETY: `gather_1_1_0_25` broadcasts `ZERO_WORD` to all 25 lanes of `state`.
@@ -22,7 +30,7 @@ fn zero_state_fast(state: &mut MaybeUninit<State>) -> &mut State {
 }
 
 #[inline(never)]
-pub(super) fn commitments(c: &mut Commitments, size: usize, out: &mut [u64; 2 * N]) {
+pub(super) fn commitments(c: &mut Commitments, size: usize, out: &mut MaybeUninit<[u64; 2 * N]>) {
     let mut state = MaybeUninit::<State>::uninit();
     let state = zero_state_fast(&mut state);
     let total_w = size * COM_WORDS;
@@ -139,8 +147,12 @@ pub(super) fn commitments(c: &mut Commitments, size: usize, out: &mut [u64; 2 * 
             b += 1;
         }
     }
-    for (dst, &src) in out.iter_mut().zip(&state[..2 * N]) {
-        *dst = src;
+    let dst = out.as_mut_ptr().cast::<u64>();
+    // SAFETY: `out` is aligned and valid for writing `2 * N <= 25` words.
+    unsafe {
+        for (i, &src) in state[..2 * N].iter().enumerate() {
+            dst.add(i).write(src);
+        }
     }
 }
 

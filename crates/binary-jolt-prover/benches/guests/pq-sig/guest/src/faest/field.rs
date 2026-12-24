@@ -198,6 +198,57 @@ pub(super) const HORNER_C: usize = if N == 4 || (N == 2 && W_MAX == 256) {
     128
 };
 
+const _: () = {
+    use crate::calls::assert_w_max;
+    if N == 2 {
+        assert_w_max(crate::calls::fmul_2_1::spans());
+        assert_w_max(crate::calls::fmul_2_1_xor::spans());
+        assert_w_max(crate::calls::scale_2_2::spans());
+        assert_w_max(crate::calls::scale_2_4::spans());
+        assert_w_max(crate::calls::scale_2_8::spans());
+        assert_w_max(crate::calls::scale_2_16::spans());
+        assert_w_max(crate::calls::scale_2_32::spans());
+        if HORNER_C == 128 {
+            assert_w_max(crate::calls::scale_2_64::spans());
+            assert_w_max(crate::calls::fdot_2_128_xor::spans());
+            assert_w_max(crate::calls::fdot_2_70_xor::spans());
+            assert_w_max(crate::calls::fdot_2_80_xor::spans());
+        } else {
+            assert_w_max(crate::calls::fdot_2_64_xor::spans());
+        }
+        assert_w_max(crate::calls::fdot_2_6_xor::spans());
+        assert_w_max(crate::calls::fdot_2_16_xor::spans());
+        assert_w_max(crate::calls::fdot_2_17_xor::spans());
+    } else if N == 3 {
+        assert_w_max(crate::calls::fmul_3_1::spans());
+        assert_w_max(crate::calls::fmul_3_1_xor::spans());
+        assert_w_max(crate::calls::scale_3_2::spans());
+        assert_w_max(crate::calls::scale_3_4::spans());
+        assert_w_max(crate::calls::scale_3_8::spans());
+        assert_w_max(crate::calls::scale_3_16::spans());
+        assert_w_max(crate::calls::scale_3_32::spans());
+        assert_w_max(crate::calls::scale_3_64::spans());
+        assert_w_max(crate::calls::fdot_3_128_xor::spans());
+        assert_w_max(crate::calls::fdot_3_6_xor::spans());
+        assert_w_max(crate::calls::fdot_3_16_xor::spans());
+        assert_w_max(crate::calls::fdot_3_64_xor::spans());
+        assert_w_max(crate::calls::fdot_3_70_xor::spans());
+    } else {
+        assert_w_max(crate::calls::fmul_4_1::spans());
+        assert_w_max(crate::calls::fmul_4_1_xor::spans());
+        assert_w_max(crate::calls::scale_4_2::spans());
+        assert_w_max(crate::calls::scale_4_4::spans());
+        assert_w_max(crate::calls::scale_4_8::spans());
+        assert_w_max(crate::calls::scale_4_16::spans());
+        assert_w_max(crate::calls::scale_4_32::spans());
+        assert_w_max(crate::calls::fdot_4_64_xor::spans());
+        assert_w_max(crate::calls::fdot_4_6_xor::spans());
+        assert_w_max(crate::calls::fdot_4_9_xor::spans());
+        assert_w_max(crate::calls::fdot_4_32_xor::spans());
+        assert_w_max(crate::calls::fdot_4_38_xor::spans());
+    }
+};
+
 /// Descending powers `[z^{C-1}, ..., z, 1]` immediately followed by `POLY` so every suffix
 /// `&p[C - rem..]` is directly a valid Port A for `fdot(N, rem)`.
 #[repr(C)]

@@ -1,7 +1,8 @@
 //! FAEST v3 batch verifier for all twelve parameter sets.
 //!
-//! Claims are `count` (`u64` LE), then `pk || message` (76 bytes) per claim. Both streams end in
-//! zero padding to an 8-byte word and the `PQSIG` marker.
+//! Claims are `count` (`u64` LE), then `pk || message` (76 bytes) per claim. Each stream ends in
+//! zero padding to an 8-byte word and the `PQSIG` (`END`) marker, which defines its logical end;
+//! any trailing I/O-region capacity bytes beyond `END` are ignored.
 //!
 //! Verifier transcript and VOLE hashing follow `faest-ref`
 //! (https://github.com/faest-sign/faest-ref): `faest_impl.c` and `vole_hash.c` at `v3.1.1`
@@ -111,6 +112,10 @@ const CORRECTIONS: usize = (TAU - 1) * (ELL / 8) + GATES / 8 * MASKS;
 const DECOM: usize = (TAU * (if IS_EM { 2 } else { 3 }) + OPEN) * B;
 pub const SIGNATURE: usize = CORRECTIONS + 4 * B + ELL / 8 + 6 * B + DECOM + B + 20;
 
+const _: () = assert!(
+    W_MAX == 512 || N == 2,
+    "FAEST-192 and FAEST-256 parameter sets require FAEST_W_MAX=512"
+);
 const _: () = assert!(STREAM == 2 * (ELL + MASKS * MAX_DEPTH).div_ceil(128));
 const _: () = assert!(DATA.len() == (2 * LIVE + 2 * GATES + 16) * B + TAU * 8);
 const fn table<const M: usize>(offset: usize) -> [F; M] {
@@ -180,16 +185,22 @@ struct Scratch {
     zk_buf2: [F; ZK2_LEN],
 }
 
-/// Extract `dst.len()` little-endian 64-bit words starting at `byte_off` inside aligned `words`.
-/// Caller guarantees `byte_off + 8 * dst.len() <= 8 * words.len()` (and if `byte_off % 8 != 0`,
-/// `words` has at least one trailing word such as the stream `END` marker).
+/// Extract `n` little-endian 64-bit words starting at `byte_off` inside aligned `words` into `dst`.
+///
+/// # Safety
+/// `dst` must be 8-byte aligned and valid for writing `n` `u64` words. Caller guarantees
+/// `byte_off + 8 * n <= 8 * words.len()` (and if `byte_off % 8 != 0`, `words` has at least one
+/// trailing word such as the stream `END` marker).
 #[inline(always)]
-fn extract_words(words: &[u64], byte_off: usize, dst: &mut [u64]) {
-    let n = dst.len();
+unsafe fn extract_words_ptr(words: &[u64], byte_off: usize, dst: *mut u64, n: usize) {
     let wi = byte_off >> 3;
     let rem = byte_off & 7;
     if rem == 0 {
-        dst.copy_from_slice(&words[wi..wi + n]);
+        assert!(wi + n <= words.len());
+        // SAFETY: `wi + n <= words.len()` and caller guarantees `dst` is valid for `n` words.
+        unsafe {
+            core::ptr::copy_nonoverlapping(words.as_ptr().add(wi), dst, n);
+        }
     } else {
         assert!(wi + n < words.len());
         let sh = (rem * 8) as u32;
@@ -197,7 +208,7 @@ fn extract_words(words: &[u64], byte_off: usize, dst: &mut [u64]) {
         // SAFETY: `wi + n < words.len()` guarantees `words[wi..=wi + n]` is in bounds.
         unsafe {
             let mut sp = words.as_ptr().add(wi);
-            let mut dp = dst.as_mut_ptr();
+            let mut dp = dst;
             let mut cur = sp.read();
             let pairs = n >> 1;
             let end2 = dp.add(pairs << 1);
@@ -218,6 +229,19 @@ fn extract_words(words: &[u64], byte_off: usize, dst: &mut [u64]) {
     }
 }
 
+/// Extract `dst.len()` little-endian 64-bit words starting at `byte_off` inside aligned `words`.
+/// Caller guarantees `byte_off + 8 * dst.len() <= 8 * words.len()` (and if `byte_off % 8 != 0`,
+/// `words` has at least one trailing word such as the stream `END` marker).
+#[inline(always)]
+fn extract_words(words: &[u64], byte_off: usize, dst: &mut [u64]) {
+    // SAFETY: `dst` is 8-byte aligned and valid for writing `dst.len()` words.
+    unsafe { extract_words_ptr(words, byte_off, dst.as_mut_ptr(), dst.len()) }
+}
+
+/// Verify a batch of FAEST signatures and return the Keccak-256 digest of the claim prefix.
+///
+/// `END` marks the logical end of both `input` and `advice`; alignment padding before `END` must
+/// be zero, while trailing I/O-region capacity bytes after `END` are ignored.
 pub fn verify_batch(input: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
     let count = usize::try_from(input.array::<1>(0)?[0]).ok()?;
     let end = count.checked_mul(PK + MSG)?.checked_add(8)?;
@@ -281,6 +305,21 @@ pub fn verify_batch(input: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
     Some(keccak256_prefix(input, end))
 }
 
+#[inline(always)]
+fn grinding_ok(bits: F) -> bool {
+    bits.0[N - 1] >> (64 - GRIND) == 0
+}
+
+#[cfg(test)]
+pub const CHALLENGE_BYTES: usize = B;
+#[cfg(test)]
+pub const GRIND_BITS: usize = GRIND;
+
+#[cfg(test)]
+pub fn check_grinding(challenge: &[u8]) -> bool {
+    grinding_ok(F::read(challenge))
+}
+
 #[inline(never)]
 fn verify_one(
     claim: &[u8],
@@ -297,7 +336,7 @@ fn verify_one(
     let (challenge, rest) = rest.split_at(B);
     let (pre, ctr) = rest.split_at(16);
     let bits = F::read(challenge);
-    if bits.0[N - 1] >> (64 - GRIND) != 0 {
+    if !grinding_ok(bits) {
         return None;
     }
     let mu = Aligned(hash::<{ 2 * B }>(8, &[claim]));

@@ -8,6 +8,147 @@
 use super::*;
 use crate::calls::SBOX;
 use core::mem::MaybeUninit;
+
+const _: () = {
+    use crate::calls::assert_w_max;
+    assert_w_max(crate::calls::trans_1_128::spans());
+    assert_w_max(crate::calls::trans_1_64::spans());
+    if NST == 4 {
+        if N == 2 {
+            assert_w_max(crate::calls::gather_2_1_8_16::spans());
+            assert_w_max(crate::calls::gather_1_1_1_32::spans());
+            assert_w_max(crate::calls::gather_1_1_1_32_xor::spans());
+            assert_w_max(crate::calls::scale_2_16_xor::spans());
+            assert_w_max(crate::calls::gather_2_1_0_16::spans());
+            assert_w_max(crate::calls::gather_2_1_0_16_xor::spans());
+            assert_w_max(crate::calls::fmul_2_16::spans());
+            assert_w_max(crate::calls::matmul_16_16_128::spans());
+        } else if N == 3 {
+            assert_w_max(crate::calls::gather_3_1_8_16::spans());
+            assert_w_max(crate::calls::gather_1_1_1_48::spans());
+            assert_w_max(crate::calls::gather_1_1_1_48_xor::spans());
+            assert_w_max(crate::calls::scale_3_16_xor::spans());
+            assert_w_max(crate::calls::gather_3_1_0_16::spans());
+            assert_w_max(crate::calls::gather_3_1_0_16_xor::spans());
+            assert_w_max(crate::calls::fmul_3_16::spans());
+            assert_w_max(crate::calls::matmul_16_16_192::spans());
+        } else {
+            assert_w_max(crate::calls::gather_4_1_8_16::spans());
+            assert_w_max(crate::calls::gather_1_1_1_64::spans());
+            assert_w_max(crate::calls::gather_1_1_1_64_xor::spans());
+            assert_w_max(crate::calls::scale_4_16_xor::spans());
+            assert_w_max(crate::calls::gather_4_1_0_16::spans());
+            assert_w_max(crate::calls::gather_4_1_0_16_xor::spans());
+            assert_w_max(crate::calls::fmul_4_16::spans());
+            assert_w_max(crate::calls::matmul_16_16_256::spans());
+        }
+    } else if NST == 6 {
+        assert_w_max(crate::calls::gather_3_1_8_16::spans());
+        assert_w_max(crate::calls::gather_3_1_8_8::spans());
+        assert_w_max(crate::calls::gather_1_1_1_72::spans());
+        assert_w_max(crate::calls::gather_1_1_1_72_xor::spans());
+        assert_w_max(crate::calls::scale_3_24_xor::spans());
+        assert_w_max(crate::calls::gather_3_1_0_24::spans());
+        assert_w_max(crate::calls::gather_3_1_0_24_xor::spans());
+        assert_w_max(crate::calls::fmul_3_24::spans());
+        assert_w_max(crate::calls::matmul_24_24_192::spans());
+        assert_w_max(crate::calls::gather_1_1_1_192::spans());
+        assert_w_max(crate::calls::gather_1_1_1_192_xor::spans());
+        assert_w_max(crate::calls::matmul_128_64_192_xor::spans());
+        assert_w_max(crate::calls::matmul_64_128_192::spans());
+        assert_w_max(crate::calls::matmul_64_64_192::spans());
+        assert_w_max(crate::calls::matmul_64_64_192_xor::spans());
+        assert_w_max(crate::calls::matmul_64_1_192_xor::spans());
+    } else {
+        assert_w_max(crate::calls::gather_4_1_8_16::spans());
+        assert_w_max(crate::calls::gather_1_1_1_128::spans());
+        assert_w_max(crate::calls::gather_1_1_1_128_xor::spans());
+        assert_w_max(crate::calls::scale_4_32_xor::spans());
+        assert_w_max(crate::calls::gather_4_1_0_32::spans());
+        assert_w_max(crate::calls::gather_4_1_0_32_xor::spans());
+        assert_w_max(crate::calls::fmul_4_32::spans());
+        assert_w_max(crate::calls::matmul_32_32_256::spans());
+        assert_w_max(crate::calls::matmul_128_128_256_xor::spans());
+    }
+    if N == 2 {
+        assert_w_max(crate::calls::gather_1_1_1_256::spans());
+        assert_w_max(crate::calls::gather_1_1_1_256_xor::spans());
+        assert_w_max(crate::calls::matmul_128_128_128::spans());
+        assert_w_max(crate::calls::matmul_128_1_128::spans());
+        assert_w_max(crate::calls::matmul_128_1_128_xor::spans());
+        assert_w_max(crate::calls::matmul_64_1_128::spans());
+        assert_w_max(crate::calls::matmul_64_1_128_xor::spans());
+        assert_w_max(crate::calls::gather_2_1_0_64::spans());
+        assert_w_max(crate::calls::gather_1_1_1_128_xor::spans());
+        assert_w_max(crate::calls::fmul_2_64::spans());
+        if W_MAX != 256 {
+            assert_w_max(crate::calls::gather_2_1_0_128::spans());
+            assert_w_max(crate::calls::fmul_2_128::spans());
+        }
+        if !IS_EM {
+            assert_w_max(crate::calls::fdot_2_8::spans());
+            assert_w_max(crate::calls::gather_1_1_1_64::spans());
+            assert_w_max(crate::calls::gather_1_1_1_64_xor::spans());
+            assert_w_max(crate::calls::gather_1_1_1_48::spans());
+            assert_w_max(crate::calls::gather_1_1_1_16::spans());
+            assert_w_max(crate::calls::matmul_32_32_128::spans());
+            assert_w_max(crate::calls::matmul_32_1_128_xor::spans());
+            assert_w_max(crate::calls::fmul_2_4::spans());
+            assert_w_max(crate::calls::scale_2_4_xor::spans());
+        }
+    } else if N == 3 {
+        assert_w_max(crate::calls::gather_1_1_1_384::spans());
+        assert_w_max(crate::calls::gather_1_1_1_384_xor::spans());
+        assert_w_max(crate::calls::matmul_128_128_192::spans());
+        assert_w_max(crate::calls::matmul_128_1_192::spans());
+        assert_w_max(crate::calls::matmul_128_1_192_xor::spans());
+        assert_w_max(crate::calls::matmul_64_1_192::spans());
+        assert_w_max(crate::calls::matmul_64_1_192_xor::spans());
+        assert_w_max(crate::calls::gather_3_1_0_128::spans());
+        assert_w_max(crate::calls::fmul_3_128::spans());
+        assert_w_max(crate::calls::gather_3_1_0_64::spans());
+        assert_w_max(crate::calls::gather_1_1_1_192_xor::spans());
+        assert_w_max(crate::calls::fmul_3_64::spans());
+        if !IS_EM {
+            assert_w_max(crate::calls::fdot_3_8::spans());
+            assert_w_max(crate::calls::gather_1_1_1_96::spans());
+            assert_w_max(crate::calls::gather_1_1_1_96_xor::spans());
+            assert_w_max(crate::calls::gather_1_1_1_72::spans());
+            assert_w_max(crate::calls::gather_1_1_1_24::spans());
+            assert_w_max(crate::calls::matmul_32_32_192::spans());
+            assert_w_max(crate::calls::matmul_32_1_192_xor::spans());
+            assert_w_max(crate::calls::fmul_3_4::spans());
+            assert_w_max(crate::calls::scale_3_4_xor::spans());
+        }
+    } else {
+        assert_w_max(crate::calls::gather_1_1_1_512::spans());
+        assert_w_max(crate::calls::gather_1_1_1_512_xor::spans());
+        assert_w_max(crate::calls::matmul_128_128_256::spans());
+        assert_w_max(crate::calls::matmul_128_1_256::spans());
+        assert_w_max(crate::calls::matmul_128_1_256_xor::spans());
+        assert_w_max(crate::calls::matmul_64_1_256::spans());
+        assert_w_max(crate::calls::matmul_64_1_256_xor::spans());
+        assert_w_max(crate::calls::gather_4_1_0_64::spans());
+        assert_w_max(crate::calls::gather_1_1_1_256_xor::spans());
+        assert_w_max(crate::calls::fmul_4_64::spans());
+        assert_w_max(crate::calls::trans_1_32::spans());
+        assert_w_max(crate::calls::matmul_32_1_256_xor::spans());
+        assert_w_max(crate::calls::gather_4_1_0_32::spans());
+        assert_w_max(crate::calls::gather_1_1_1_128_xor::spans());
+        assert_w_max(crate::calls::fmul_4_32::spans());
+        if !IS_EM {
+            assert_w_max(crate::calls::fdot_4_8::spans());
+            assert_w_max(crate::calls::gather_1_1_1_128::spans());
+            assert_w_max(crate::calls::gather_1_1_1_128_xor::spans());
+            assert_w_max(crate::calls::gather_1_1_1_96::spans());
+            assert_w_max(crate::calls::gather_1_1_1_32::spans());
+            assert_w_max(crate::calls::matmul_32_32_256::spans());
+            assert_w_max(crate::calls::matmul_32_1_256_xor::spans());
+            assert_w_max(crate::calls::fmul_4_4::spans());
+            assert_w_max(crate::calls::scale_4_4_xor::spans());
+        }
+    }
+};
 use field::{F, Fp};
 
 const BASE: usize = (2 * LIVE + 2 * GATES) * B + 8 * TAU;
@@ -1057,7 +1198,6 @@ fn em_expand_key(s: &mut Scratch, pk: &[u8], delta: F) {
 fn schedule(s: &mut Scratch, delta: F, delta_p: &Fp) -> usize {
     const NK: usize = N * 2;
     let mut at = 32 * NK;
-    // Copy initial key bits `s.rows[..at]` into `s.keys[..at]`.
     // SAFETY: `at` is `128 / 192 / 256` elements (`256 / 576 / 1024` words).
     unsafe {
         let mut off = 0;
@@ -1103,7 +1243,6 @@ fn schedule(s: &mut Scratch, delta: F, delta_p: &Fp) -> usize {
                 at += 32;
                 let prev = keys_p.add(32 * (j - 1));
                 if rotate {
-                    // Rotate left by 1 byte (8 elements): bytes [1, 2, 3] then byte [0].
                     if N == 2 {
                         call2!(
                             crate::calls::gather_1_1_1_48,
@@ -1152,7 +1291,6 @@ fn schedule(s: &mut Scratch, delta: F, delta_p: &Fp) -> usize {
                         m &= m - 1;
                     }
                 }
-                // Apply `inverse_affine` to all 4 bytes at once.
                 if N == 2 {
                     call3!(
                         crate::calls::matmul_32_32_128,
@@ -1464,7 +1602,6 @@ fn encryption(
                 fmul_state_bytes_in_place(a_p.cast(), bprod_p);
             }
 
-            // Write `mix ^ bprod` into `s.zk_buf2[out_off..out_off+STATE_BYTES]`.
             let dst = s.zk_buf2.as_mut_ptr().add(out_off).cast::<u64>();
             if NST == 4 {
                 if N == 2 {
