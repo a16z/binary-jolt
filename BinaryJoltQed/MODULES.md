@@ -120,6 +120,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Proofs/Execution.lean`](BinaryJoltQed/Spec/Proofs/Execution.lean) | Reconstructing a machine step from the observed Sail successor | hand-written |
 | [`Spec/Proofs/Exponent.lean`](BinaryJoltQed/Spec/Proofs/Exponent.lean) | Recovery of the selected exponent schedule | hand-written |
 | [`Spec/Proofs/Frontier.lean`](BinaryJoltQed/Spec/Proofs/Frontier.lean) | An exponent schedule within the work budget for shared M tables of `2^n` bits with `7 ≤ n ≤ 36` | hand-written |
+| [`Spec/Proofs/FrontierReservation.lean`](BinaryJoltQed/Spec/Proofs/FrontierReservation.lean) | The reservation of every published level chain | hand-written |
 | [`Spec/Proofs/Geometry.lean`](BinaryJoltQed/Spec/Proofs/Geometry.lean) | Native dimensions and compiled geometry of a canonical header | hand-written |
 | [`Spec/Proofs/Header/Decoded.lean`](BinaryJoltQed/Spec/Proofs/Header/Decoded.lean) | The run relation at the decoded proof header | hand-written |
 | [`Spec/Proofs/Header/RecordWords.lean`](BinaryJoltQed/Spec/Proofs/Header/RecordWords.lean) | Transcript words of the checked epoch-1 record block | hand-written |

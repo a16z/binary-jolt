@@ -1552,6 +1552,7 @@ import BinaryJoltQed.Spec.Proofs.Counts
 import BinaryJoltQed.Spec.Proofs.Execution
 import BinaryJoltQed.Spec.Proofs.Exponent
 import BinaryJoltQed.Spec.Proofs.Frontier
+import BinaryJoltQed.Spec.Proofs.FrontierReservation
 import BinaryJoltQed.Spec.Proofs.Geometry
 import BinaryJoltQed.Spec.Proofs.Header.Decoded
 import BinaryJoltQed.Spec.Proofs.Header.RecordWords
