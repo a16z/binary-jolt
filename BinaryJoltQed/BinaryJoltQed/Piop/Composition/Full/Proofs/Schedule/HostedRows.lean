@@ -39,8 +39,9 @@ namespace Schedule
 
 /-- **The place of the host stage that runs the entry of `a` at `p`.** It is the stage's index in
 the decomposition `hostSegments`, or `none` if the entry runs at the anchor.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`Straddles::bind`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
+`Straddles::bind`) -/
 def Addon.hostedIndex? : Addon → ExchangePosition → Option ℕ
   | .m, .beforeSlots => some 7
   | .zicclsm, .beforeSlots => some 9

@@ -31,7 +31,8 @@ $2^m$ words, and it starts at word address `start`.
 How to read the Lean: the field `rowBits` is $m - 2$.
 Why each premise: `hWords` is Rust's lower bound $m \ge 2$, so $m = 2 +$ `rowBits`. `fits` is
 Rust's statement check that the image lies inside the RAM.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`ImageOutsideRam` check) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`
+(`ImageOutsideRam` check) -/
 def ImageShape.ofDimensions (logKRam imageBits start : ℕ) (hWords : 2 ≤ imageBits)
     (fits : start + 2 ^ imageBits ≤ 2 ^ logKRam) : ImageShape where
   logKRam := logKRam
@@ -78,7 +79,7 @@ theorem ImageShape.admitted_iff (shape : ImageShape) :
 
 /-- **An admitted start fits in 64 bits**, as Rust's `image_start : u64` does. The RAM has at
 most $2^{32}$ words, and the image starts inside it.
-`crates/binary-jolt-verifier/src/key.rs:199` (`image_start`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata` (`image_start`) -/
 theorem ImageShape.Admitted.start_lt {shape : ImageShape} (admitted : shape.Admitted) :
     shape.start < 2 ^ 64 := by
   have h1 := shape.fits

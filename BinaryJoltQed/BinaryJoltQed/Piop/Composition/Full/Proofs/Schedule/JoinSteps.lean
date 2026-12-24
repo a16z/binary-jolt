@@ -132,7 +132,7 @@ variable {d : CycleJoinStage I B σ} (r : JoinSlots d)
 /-- **The step before the join, at `router.slots`.** It runs on the outer output and gather
 draw read from the value, and stores its output.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 def preStep : Step I B σ :=
   Step.ofScript d.preSpec
     (fun i v => d.link.pre (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) r.setPre
@@ -249,7 +249,7 @@ Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `hPre`: the step before the join is sound for the ported exit, at the errors of the rows.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 theorem Schedule.JoinSlots.preStep_checkedAt
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
@@ -383,7 +383,7 @@ def Schedule.CycleJoinStage.JoinGathered (d : Schedule.CycleJoinStage I (committ
   (`StateBatch.closingBlock_checkedAt`).
 
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 inductive Schedule.JoinSlots.SlotsSound (full : FullShape)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
@@ -666,7 +666,7 @@ the binary product's share: the later providers' steps carry the join's gathered
 Why each premise is there:
 * `closing`: a gather closes the slot inputs, so the rows are the 17 rounds.
 * `reads`: a true join input gives a true batch output (`StateBatch.JoinInputReadsBatch`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def Schedule.SlotHandoff.StateBatch.joinSound {τ : Type}
     (q : Schedule.SlotHandoff.StateBatch d τ) (full : FullShape)
     (closing : full.base.gathered = true)

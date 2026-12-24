@@ -134,7 +134,7 @@ variable {I : Type} {B : OracleBundle} {σ : Type} {d : CycleJoinStage I B σ}
 /-- **The epoch-1 slot batch without a closing gather**, at the outer output `y` and the gather
 draw $(\sigma, \lambda)$: it draws the lane pair and the mix, then runs the handoff's rounds on
 them.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def openBatch (y : d.host.Outer) (sigma : Fin d.view.logRecords → F128)
     (lambdas : Fin 5 → F128) :
     Choreo .oracle (.base B) B Unit Unit d.link.Pre
@@ -146,7 +146,7 @@ its uniform draws and its script at every outer output and gather draw are those
 `openBatch`. This is a fact about the configuration's step before the join
 (`BinaryHost.CycleJoin.pre`), which the full configuration leaves abstract.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 abbrev OpenShape : Prop :=
   (⟨d.preSpec, d.preUniform, d.link.pre⟩ : Σ (P : OracleProtocolSpec)
       (_ : Choreo.HasUniformChallenges P), d.host.Outer → (Fin d.view.logRecords → F128) →
@@ -213,7 +213,7 @@ Why each premise is there:
 * `shape`: the step before the join is the lane pair, the mix and the handoff's rounds.
 * `registered`: the gathers' registered sum gives the gathered part.
 * `output`: a true batch output at the stored output gives the end condition.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem checked_open (full : FullShape) (noClosing : full.base.gathered = false)
     (shape : p.OpenShape) (registered : ∀ y sigma lambdas, p.Gathered data y sigma lambdas →
       gathered y sigma lambdas)

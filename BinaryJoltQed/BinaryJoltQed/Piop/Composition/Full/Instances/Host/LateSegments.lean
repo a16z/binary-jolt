@@ -29,7 +29,7 @@ shape's (`fullLinkPhase`): it draws the ledger's port and crossing link groups, 
 when there is none, as Rust skips the phase when `link_groups` is empty.
 
 `keccak.finish` checks the Keccak records at the cycle point and reads no transcript
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:294-299`, `finish_records`). It has
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `finish_records`). It has
 no row and, like `commit`, no segment.
 
 ## Main results
@@ -59,8 +59,8 @@ open VirtualOperands (ExitShape)
 /-- **The wire of `router.slots`**: the 17 rounds of the slot batch after a closing gather, else
 the configured slot batch with its own lane pair and mix.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`slots::verify_stream`),
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def routerSlotsWire (full : FullShape) {B : OracleBundle} (exit : ExitShape)
     (gathers : List (RoutedGather B)) : OracleProtocolSpec :=
   if full.base.gathered then slotRoundsSpec exit

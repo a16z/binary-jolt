@@ -259,10 +259,8 @@ the honest run aborts with probability `Integer.primeAbortProbability` of that s
 (`planFront_complete_of_traced`), and error zero can fail. The joint plan does not yet carry
 the sampler's work reservation, so that error cannot be computed from the shape.
 `crates/binary-jolt-prover/src/prover.rs::prove`,
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
-(`DescriptorPolicy::admit`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers`,
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout`,
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::checked_levels` -/
@@ -289,8 +287,7 @@ assume `Integer.PublishedPrimeCountBound`, as the epoch-1 theorem does.
 Why `PlanLayoutAdmitted` and `ReleaseAdmitted`: as for `FullComplete`, Rust's production
 verifier runs only on such shapes.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
-(`DescriptorPolicy::admit`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit`,
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 def FullRbrKnowledgeSound (P : FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) : Prop :=

@@ -53,7 +53,7 @@ variable {K : ℕ}
 applies `Ext.Keccak.step` to the RAM words. It keeps every register and advances the PC by 4.
 Otherwise there is no step.
 The registers are read with `State.read`. Only `x10`, `x11` and `x12` matter.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:75`,
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceProgram::execute_port_call_mode`,
 `InstructionTable::execute_port_call_mode` -/
 def exec (w : Window K) (c : Ext.Keccak.Call) (σ : State K) : Option (State K) :=
   if PortsInWindow w σ.read c.ports then
@@ -109,7 +109,7 @@ def sailMemoryStep (c : Ext.Keccak.Call) (regs : Reg → Word) (mem : SailMemory
 If every port byte is present and every port is addressable, it updates memory as
 `sailMemoryStep` says and retires. Otherwise it reports an illegal instruction and changes
 nothing. No register changes. Sail's prelude and finish come from `InstructionSet.RetiresBy`.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:75`,
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceProgram::execute_port_call_mode`,
 `InstructionTable::execute_port_call_mode` -/
 def sailExecute (c : Ext.Keccak.Call) : SailM ExecutionResult := do
   let x10 ← rX_bits (.Regidx 10)

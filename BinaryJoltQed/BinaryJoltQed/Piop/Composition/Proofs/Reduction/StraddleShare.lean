@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Straddle.Proofs.ValueCheck.Tiles
 
 A crossing family registers a trace gather and a RAM gather after its values, under the three
 coefficients $(\lambda, \ell, h)$ that it draws after them
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207`, `ValuePoint::register`). The
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`). The
 trace gather pushes the trace weight scaled by $\lambda$ to the cycles with share $\lambda t$; the
 RAM gather reads both old words, scaled by $\ell$ and $h$, with share $\ell l + h h'$. So the two
 residuals sum to $\lambda e_0 + \ell e_1 + h e_2$, where $e_k$ is the true value of the $k$-th
@@ -95,7 +95,7 @@ theorem lane_pair (c : CrossingGather bundle) (w : Straddle.ValueWitness F128)
 /-- **A crossing family's trace gather residual** is $\lambda e_0$: the trace weight scaled by
 its coefficient $\lambda$, minus $\lambda$ times the sent trace value, at the value witness the
 registration reads, for any committed table.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem gather_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128) :
     c.gather.residual logT data = c.coefficients 0 * c.sent.discrepancy
@@ -111,7 +111,7 @@ theorem gather_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.
 /-- **A crossing family's RAM gather residual** is $\ell e_1 + h e_2$: the two old words read
 with the low and high weights scaled by $\ell$ and $h$, minus the same combination of the sent
 values, at the value witness the registration reads, for any committed table.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem ram_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128) :
     c.ram.residual logT data =
@@ -137,7 +137,7 @@ theorem ram_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Dat
 its RAM gather sum to $\lambda e_0 + \ell e_1 + h e_2$, with $(\lambda, \ell, h)$ its coefficients
 and $e$ the errors of its three values at the value witness the registration reads, for any
 committed table (`gather_residual`, `ram_residual`).
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem share_eq (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128) :
     ([c.gather, c.ram].map fun g => g.residual logT data).sum =
@@ -151,7 +151,7 @@ theorem share_eq (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
 the registration's checks (`checked`), the residuals of the trace and RAM gathers sum to
 `Straddle.registeredResidual` at the value witness the registration reads and the family's
 coefficients (`share_eq`, `Straddle.registeredResidual_eq`).
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem share_eq_registeredResidual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128)
     (checked : VirtualOperands.validate c.shape.logRecords

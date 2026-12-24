@@ -55,7 +55,8 @@ column draw when the program is committed (`committed`), with its output merged 
 How to read it: this is `RunsPortBatch` with its two maps hidden. They are the host's choice:
 how the earlier stages' value gives the batch its statement, and how the batch's output joins
 that value.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the `prepare_ports_stream` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(the `prepare_ports_stream` call) -/
 def HostBatches.RunsPortBatchAt (committed : Bool) (hb : HostBatches I O σ) : Prop :=
   ∃ (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ),

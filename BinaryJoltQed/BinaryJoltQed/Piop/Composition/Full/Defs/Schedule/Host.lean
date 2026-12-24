@@ -55,7 +55,7 @@ lists Zbc, Xgf128, Xkeccak and Xbigint, but it is only an index. Rust runs the a
 3. After `router.cycles`, the Xbigint records come before the product reads.
    `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RegisteredBigint::prepare`).
 4. Before `memory.bytecode`, the Keccak record phase comes before the product preparation.
-   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100` (`draw_records`).
+   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`).
 
 `Schedule/Order.lean` lists every stage in this order, with its Rust line.
 

@@ -102,7 +102,7 @@ type `I` and passes values of type `σ` between stages.
   output checks, with everything before them that the host fuses into its last script.
 
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:167` (`finish`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
 structure HostBatches (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The value before the first stage. -/
   start : I → σ

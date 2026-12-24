@@ -73,7 +73,8 @@ How to read it: the capacity's rank spans, widest first, taken at position `k` m
 count.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims`,
 `crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::rank_spans`,
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:79` (`pointer_rects`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::placed_spans`
+(`pointer_rects`) -/
 def rankSpan (k : ℕ) : ℕ × ℕ :=
   (dyadicRanges R.capacity).getD (k % (dyadicRanges R.capacity).length) (0, 0)
 

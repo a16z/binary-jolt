@@ -41,7 +41,8 @@ def gfTau (s : Shape) (d : HostDraws s .outer) :
 
 /-- **The Xgf128 product's outer report**, read before `router.slots`: its point $\tau$, its
 endpoint $\rho$ and its values $a, b, v, h$. It is zero where the shape has no Xgf128 records.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:173` (`verify_batch`, the product checks),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`
+(the product endpoints),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 def gfReport (s : Shape) (d : HostDraws s .beforeSlots) :
     OuterReport (productLogRecords s .gfMultiply) :=

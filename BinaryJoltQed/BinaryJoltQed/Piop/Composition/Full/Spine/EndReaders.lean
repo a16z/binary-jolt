@@ -217,7 +217,7 @@ def hostLinkDraws {s : Shape} (link : KeccakPartitionLink s)
 How to read the premises: `hOn` opens the Keccak gate of `memory.bytecode`. `hFlag` and `hLink`
 say the host records list partition `c`. The three length premises say the flag link's point,
 the link draw's chunks and the members' point have the layout's lengths.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:101` (`keccak_port_link`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`keccak_port_link`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::finish_link` -/
 def hostEarlyEndpoint (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (view : Piop.Reduce.Cycles.SizedTable s.core.logT (committedBundle s))
@@ -325,7 +325,7 @@ How to read it: $r_3$ comes from `reduce.cycles`. Class `j`'s draws come from th
 draws, its class draws and $r_{\mathrm{bit}}$. Record `j` is class `j`, as Rust zips them.
 
 Why the premises: each says a host list has the length the reduction expects.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:241` (the zip of records and
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the zip of records and
 classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (the membership) -/
 def hostTerminal {s : Shape} (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)

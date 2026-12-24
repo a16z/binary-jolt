@@ -24,7 +24,7 @@ are not tied to the ledger's degree table.
 
 Rust: `verifier/memory.rs::BytecodeHosts::members` (`BytecodeHosts::members`: Keccak,
 integer, binary, bigint, then the ports),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs in that order),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the host inputs in that order),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`
 (`rounds`: GF before CL, positive capacity only),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`,
@@ -65,7 +65,7 @@ open Spec.Full.Epoch1 (Shape LedgerInputParts)
 early members of each occupied Keccak partition, the reserved M table's record member, the
 occupied GF and CL products' record members, and each occupied Xbigint class's record members.
 Zicclsm hosts its members only through the crossing port families.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the host inputs),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def addonInventory (full : FullShape) : Addon → List (List ℕ)
   | .xkeccak => full.keccakPartitions.flatMap (·.2.earlyMembers)
@@ -99,7 +99,7 @@ the add-on holds the record slot.
 
 Unproved for Xkeccak and Xbigint: Lean has no Keccak early or Xbigint record claims yet. For a
 binary product it says that the record member's degrees are the product's masked record degrees.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the host inputs),
 `crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::degrees` -/
 def AddonHostsInventory (full : FullShape)
     (A : AddonClaims (O := O) cfg (BytecodeStatement host)) (a : Addon) : Prop :=
@@ -144,8 +144,9 @@ segment's record member (`Schedule.RecordSlot`) and hosts the other among its ad
 The add-ons' order puts Xgf128 before Zbc whichever product holds the slot, so the hosted list
 has Rust's members in Rust's order; only the second member's typing is weaker.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs:179` (the product endpoints in that order),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` (the
+product endpoints in that order),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (one host input per product) -/
 
 namespace Schedule.AddonClaims
 

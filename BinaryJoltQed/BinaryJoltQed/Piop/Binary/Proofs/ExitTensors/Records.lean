@@ -7,10 +7,10 @@ import BinaryJoltQed.Piop.Binary.Proofs.FamilyTensors
 The host runs the earlier record claims before the port members. Rust turns each record
 member's outputs into tensor claims of the cycle reduction. It reads the member's reported
 outputs and the host endpoint point (`member.output_claims()` with `endpoint.point`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237`). Each claim's value is one
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). Each claim's value is one
 reported output plus a public constant (`value + read.constant()`,
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:193`). Its weight is fixed by the
-record's certificate and the point.
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims_with`). Its
+weight is fixed by the record's certificate and the point.
 
 This file models that step and proves `RecordMembersFromTensors` from true record claims.
 
@@ -75,7 +75,7 @@ variable {contracts ids preceding view A shape}
 /-- **One record member's tensor claims**: one claim per output, in output order. The value is
 the host output's reported output plus the public term.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:262` (`verifier_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`verifier_claims`) -/
 def RecordTensors.claims (t : RecordTensors contracts ids preceding view A shape) (a : A)
     (out : HostOutput shape (claimShapes preceding ++ portShapes contracts ids))
     (member : Fin (claimShapes preceding ++ portShapes contracts ids).length) :
@@ -120,7 +120,7 @@ Why each premise is there.
 * `reads`: the weights compute the record members' outputs.
 * `listed`: every record claim is one of the cycle reduction's family claims.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237` (the record claims),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the record claims),
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 theorem recordMembersFromTensors_of_records (t : RecordTensors contracts ids preceding view A shape)
     (reads : t.Reads) (project : X → ConfiguredInput view sh) (earlier : X → A)

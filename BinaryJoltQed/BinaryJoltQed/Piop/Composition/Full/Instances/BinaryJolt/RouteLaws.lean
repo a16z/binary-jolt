@@ -117,7 +117,7 @@ variable {R J σ : Type} {B : OracleBundle}
 /-- **The slot step is route-free** when the cycle join stage's readers of the outer output and
 the gather draw, and the handoff's readers of the lane pair and the mix, read only the
 statement. Each of its three scripts reads the instance only through them.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem routerSlotsStep_routeFree (closing : Bool) (gathers : List (RoutedGather B))
     {d : CycleJoinStage (R × J) B σ} (p : PrefixHandoff d) (setPre : σ → d.link.Pre → σ)
     (setNative : σ → Router.Slots.Output ⟨d.view.logT⟩ → σ)

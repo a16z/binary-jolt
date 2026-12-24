@@ -154,7 +154,7 @@ advice and auxiliary endpoints. Without it the statement is false: at a front wi
 endpoint, `EndpointsTrue` holds on every run, and the tail would have to reject a false query on
 its own.
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (`auxiliary::commit_stream`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def TailChecked
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (q : Integer.BitQuery (C.system s))

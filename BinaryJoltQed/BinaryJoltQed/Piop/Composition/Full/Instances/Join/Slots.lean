@@ -107,7 +107,7 @@ residual sum of `before` and `after` (`CycleJoinStage.withRegisteredPrior`). Its
 `before`, the binary product's gathers with the record table's pointer `pointer`, then `after`
 (`CycleJoinStage.slotGathers`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with` on the gather list) -/
+`slots::verify_stream` on the gather list) -/
 def Schedule.SlotHandoff.PrefixHandoff.ofRegistered (pointer : ℕ → ℕ) :
     Schedule.SlotHandoff.PrefixHandoff (d.withRegisteredPrior before after) :=
   Schedule.SlotHandoff.PrefixHandoff.ofSource source.placement source.native
@@ -211,7 +211,7 @@ as the outer facts. The gathers' part is proved (`gathersSplit_ofRegistered`); t
 left are `shape` (the step before the join is the epoch-1 batch,
 `PrefixHandoff.OpenShape`), the gather `gather` that the batch reads, and `placed`, `joined`
 and `ports` (`joinInputReadsBatch_ofRegistered`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem Schedule.JoinSlots.slotsSound_registered_open (full : FullShape)
     (noClosing : full.base.gathered = false)
     (shape : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit

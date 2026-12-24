@@ -204,7 +204,7 @@ add-on's claims in Rust's order, then the port claims. The record member is clai
 that the output reports.
 
 `crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:225` (the members in field order) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the members in field order) -/
 def portBatchScheduled (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :

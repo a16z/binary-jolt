@@ -333,7 +333,7 @@ def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
 
 /-- **The gathers at the registration's draws**: the endpoint coefficients first, then each
 class's two coefficients; the class points split from the point vector.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def gathersOf (s : Shape) (i : H.Instance s) (f : C.Fronted s) (reg : C.Registered s) :
     BigintGathers (H.Bundle s) :=
   BigintGathers.ofDraws (C.sources s) (C.endpoints s i f) (C.classes s i)

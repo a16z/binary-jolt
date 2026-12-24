@@ -122,10 +122,9 @@ So a top statement over the plan-admitted shapes alone would read today's protoc
 where the epoch-1 projection is undefined; the top statements also quantify over release
 admission, which gives the size law (`releaseSizes_of_releaseAdmitted`).
 `admission/descriptor/mod.rs::RegistrationDescriptor::check_parameters`,
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
-`general_sizes`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::TRACE_MAX`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 theorem exists_planLayoutAdmitted_not_releaseSizes (outside : OutsidePlacement)
     (parts : TabledParts) :
     ∃ s : Shape, SupportedShape SupportFlags.plain s ∧

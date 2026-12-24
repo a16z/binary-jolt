@@ -123,7 +123,7 @@ from `start` to `stop`. Rust skips a segment that covers none.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims`,
 `pieces.rs::RecordPieces::append_fused`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::PlacedEq::span_at`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/plan.rs:799` -/
+`stages/reduce/cycles/family/terminal/plan.rs::TerminalPlan::compile` -/
 def fusedRead (data : O.Data) (point : Fin R.logRecords → F128) (first len : ℕ)
     (table : ℕ → F128) (segment : ℕ) : F128 :=
   if head : segment * R.spanCount < R.pointer.spans.length then

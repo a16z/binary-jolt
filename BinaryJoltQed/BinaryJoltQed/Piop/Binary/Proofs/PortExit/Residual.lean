@@ -159,7 +159,7 @@ are those of `incrementsChecked_of_ports` at the statement `statement a`.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `batch/pipeline.rs::prepare_ports_stream`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:161` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem holds_checked_of_ports (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

@@ -79,7 +79,7 @@ How to read the column claim: Rust stores a sparse support of column weights. Th
 stores the weight of every trace column, zero off the support.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:467` (`merge_columns` calls),
 `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:93` (`lane_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`lane_claims`) -/
 inductive CycleExport (s : Shape) : Type
   /-- A product's count, bound into the advice residual. -/
   | adviceCount (c : F128)

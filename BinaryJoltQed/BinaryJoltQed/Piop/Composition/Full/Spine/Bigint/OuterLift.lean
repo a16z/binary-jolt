@@ -14,8 +14,9 @@ statement (`BigintParts.lifts_of_split`) from a split of the host's verifier aro
 The exchange's certificate ends with `outerPost`: the router's sum over the slot gathers and the
 claim `deferred` of the front's other leaves. No check of the exchange tests them;
 `router.slots` and `router.cycles` test the sum
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357`, `gathers`), and later stages the
-leaves. So the lift is false without the later stages' soundness (`Spine/SegmentLift.lean`),
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`), and later
+stages the leaves. So the lift is false without the later stages' soundness
+(`Spine/SegmentLift.lean`),
 and the split carries it as `OuterSplit.after_checks` and `OuterSplit.close_checks`. Those two
 fields are unproved: no Lean statement certifies `spartan.outer`, the router stages, the record
 phase, `reduce.cycles` and the openings as one run.
@@ -69,7 +70,7 @@ script, reject a false `outerPost` after a bad draw only. `router.slots` and `ro
 check the router's sum over the slot gathers, at the router residual `other` of the rest of the
 router, fixed before the registration's draws.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure OuterSplit
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)
     (i : H.Instance s) where

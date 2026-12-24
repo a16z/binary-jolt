@@ -77,7 +77,7 @@ live counts `live`. This is `ledgerShape_outerEvents_exactlyPricedBy_xbigint` wi
 premise discharged by `decodersPlanned_of_arithmeticPlan`, so it holds with and without an M
 reservation. `lengths` says that the members' windows have the lengths of the ledger's outer
 members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify_in` -/
 theorem ledgerShape_outerEvents_exactlyPricedBy_jointPlan (s : Shape) (parts : LedgerInputParts)
     (on : s.configuration.xbigint = true) {jp : _root_.BinaryJoltQed.Full.JointPlan}

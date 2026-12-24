@@ -105,7 +105,7 @@ def keccakRamWire (full : FullShape) : OracleProtocolSpec :=
   | none => OracleProtocolSpec.done
 
 /-- **The inputs of Spartan's outer stage that the shape does not list.**
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 structure OuterInputs where
   /-- The coefficients of the front's sparse prologue. -/
   sparseDraws : ℕ
@@ -114,7 +114,7 @@ structure OuterInputs where
 
 /-- **The wire of `spartan.outer`**: the front's sparse prologue when a front exists, the F2
 point, then the hosted outer batch.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerWire (full : FullShape) (outer : OuterInputs) : OracleProtocolSpec :=
   (if full.front.isSome then sparseDrawProtocolSpec outer.sparseDraws
     else OracleProtocolSpec.done).append fun _ =>

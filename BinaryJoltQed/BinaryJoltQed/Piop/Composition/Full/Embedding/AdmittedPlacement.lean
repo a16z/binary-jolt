@@ -153,8 +153,9 @@ implementation ranges (traces up to `logTMax`, RAM up to 32). So the law is a pr
 registration. Release admission gives it (`releaseSizes_of_releaseAdmitted`), since every domain of
 the soundness certificate follows it, and the Node row follows it (`releaseSizes_nodeFields`).
 
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
-`general_sizes`), `admission/descriptor/rows.rs::node_fields`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::TRACE_MAX`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes`,
+`admission/descriptor/rows.rs::node_fields`,
 `crates/binary-jolt-verifier/src/continuation.rs::CHUNK_LOG_RAM_MAX` -/
 def ReleaseSizes (r : Full.Epoch1.Registration) : Prop :=
   r.sizes.traceBits &&& _root_.BinaryJoltQed.Full.exponentMask 1 28 = r.sizes.traceBits ∧

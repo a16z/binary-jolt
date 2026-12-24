@@ -239,7 +239,8 @@ Why each premise is there:
   folds are true and the gather residual is $\alpha$ times the joint polynomial at
   $r_{\mathrm{bit}}$.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176-189` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem prefixRounds_tail
     (rounds_eq : h.rounds = prefixRounds h.routing h.inputOf h.exit gathersOf toPre)
     (sums : h.routing.SumsToClaim) (terminal : h.routing.FinalValueMatches)
@@ -295,7 +296,7 @@ theorem prefixRoundError_mix (exit : ExitShape) :
 by `prefixRounds_tail`. The prefix charges the mix one loss (`prefixRoundError_mix`) and each
 round at most two losses, which its row charges (`prefixRoundError_le`,
 `nodeError_two_le_routerSlotsRows`). The premises are those of `prefixRounds_tail`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def BatchSound.ofPrefixRounds (full : FullShape) (closing : full.base.gathered = true)
     (rounds_eq : h.rounds = prefixRounds h.routing h.inputOf h.exit gathersOf toPre)
     (sums : h.routing.SumsToClaim) (terminal : h.routing.FinalValueMatches)

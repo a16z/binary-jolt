@@ -79,7 +79,7 @@ structure OuterDraws (s : Shape) : Type where
 
 /-- **The host values before `router.slots`**: the outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$,
 the lane values $a_z, b_z, c_z$, then each product's outer report.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:142` (`verify_batch`, the lane values),
+`crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::outputs` (the lane values),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 structure SlotsDraws (s : Shape) : Type where
   /-- The outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$. -/
@@ -129,8 +129,8 @@ structure BytecodeDraws (s : Shape) : Type where
 
 /-- **The host values at `reduce.cycles`**: the cycle point $r_3$ of the cycle output, then
 Xbigint's record endpoints of `memory.bytecode`, one per record reduction.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:47` (`bigint_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`
+(the read of `router.bigint_claims`) -/
 structure ReduceDraws (s : Shape) : Type where
   /-- The cycle point $r_3$. -/
   cyclePoint : Fin s.core.logT → F128

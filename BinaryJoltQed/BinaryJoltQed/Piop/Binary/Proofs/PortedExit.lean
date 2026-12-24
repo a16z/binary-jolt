@@ -247,7 +247,7 @@ structure PortInventory (O : OracleBundle) where
 
 /-- **Rust's provider order**: the ten Xbigint classes in class order, then the short and the
 sponge Keccak partitions. No crossing family is listed: it has no output port, so no residual.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:30` (`PortExit::deltas`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` (its `deltas` field),
 `direction.rs::FamilyLowering::increment_residual` -/
 def providerOrder : List PortId :=
   (List.finRange 10).map PortId.bigint ++ [.keccak false, .keccak true]

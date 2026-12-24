@@ -62,7 +62,8 @@ $\gamma$ with probability at most $1/q$.
 * The true increment value $\mathrm{inc}^*$. `incrementColumns`
   (`Full/Spine/Bigint/Increment.lean`) reads it from the committed columns, and
   `records_checkedAt_increment` states this certificate at it
-  (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157`, `Read::Inc`).
+  (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`, its `Read::Inc`
+  arm).
 * The sizes: `records_checkedAt_rows` asks that the ledger's record groups draw as many
   coordinates as the classes' phase vector, and that some class is placed.
   `coordinates_recordGroups_eq` gives the first from the size of each class's certificate

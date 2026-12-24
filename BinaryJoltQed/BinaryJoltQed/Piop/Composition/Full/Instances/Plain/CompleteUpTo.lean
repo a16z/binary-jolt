@@ -149,8 +149,7 @@ today's placement (`selectionLaw_placementMirrors`, from the retained agreement
 `retainedSelection_placementMirrors`), and release admission gives the size law of the release
 rows (`releaseSizes_of_releaseAdmitted`).
 `crates/binary-jolt-prover/src/prover.rs::prove`,
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 theorem placementMirrors_completeUpTo (outside : OutsidePlacement) (parts : TabledParts)
     {abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞}
     (dominates : ∀ core cursor, Epoch1.binaryJoltAbortError core cursor ≤ abort core cursor) :

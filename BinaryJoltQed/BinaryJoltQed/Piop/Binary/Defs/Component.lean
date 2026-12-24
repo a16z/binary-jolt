@@ -163,7 +163,7 @@ How to read the fields:
 The protocol specs are parameters, so the segment's spec is fixed before any draw.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output::r_5` -/
 structure BinaryHost (view : BinaryView O) (drawCount : ℕ)
     (outerSpec joinSpec bytecodeSpec : OracleProtocolSpec) : Type 1 where
@@ -276,9 +276,9 @@ Why each field is there.
 * `pre_keeps` and `after_keeps` say that the steps around the join keep the oracle data.
 * `cycleOutput` and `after_output` let the component read the join's output after `after`.
 * `logT_eq` and `cyclePoint_eq` say that the component's $r_3$ is the join's.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:363` (`JoinedCycle::new`, the binary
-gathers as hosted members), `crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles` (`r_3`)
--/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (`JoinedCycle::new`,
+the binary gathers as hosted members),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles` (`r_3`) -/
 structure BinaryHost.CycleJoin {view : BinaryView O} {drawCount : ℕ}
     {outerSpec preSpec afterSpec bytecodeSpec : OracleProtocolSpec} (stage : CycleStage O)
     (host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec)

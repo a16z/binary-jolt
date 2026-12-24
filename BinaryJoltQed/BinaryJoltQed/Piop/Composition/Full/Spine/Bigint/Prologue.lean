@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
 # The sparse prologue under Xbigint
 
 With Xbigint on, the outer stage starts with the sparse prologue of the Xbigint version of the
-BitZ front (`crates/binary-jolt-verifier/src/verifier/outer.rs:70`, `verify_batch`). The
+BitZ front (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`). The
 prologue has no Xbigint member and draws nothing for an Xbigint class:
 
 * it walks the M blocks of the integer layout only, and draws a comparison, the decoder
@@ -238,7 +238,7 @@ Xbigint (`not_admitted_of_unreserved`), and the pricing needs only
 every recovered plan, and `ledgerShape_outerEvents_exactlyPricedBy_jointPlan` is this statement
 without it. `lengths` says that the members' windows have the lengths of the ledger's outer
 members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify_in` -/
 theorem ledgerShape_outerEvents_exactlyPricedBy_xbigint (s : Shape) (parts : LedgerInputParts)
     (on : s.configuration.xbigint = true) {jp : _root_.BinaryJoltQed.Full.JointPlan}

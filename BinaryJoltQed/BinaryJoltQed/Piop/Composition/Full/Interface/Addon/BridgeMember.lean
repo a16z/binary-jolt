@@ -77,7 +77,7 @@ theorem digitCount :
 /-- **The M record member of a registered bridge**, at the bridge plan of the shape's record
 windows. The data fields are what the earlier stages hand the batch: the gather weights, the word
 bit point, the cycle point, the pointer draws and the target.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:175-179` (`cycles.integer`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`cycles.integer`) -/
 def member {s : Shape} {plan : Spec.BitzPlan} (b : ReservedBridge O s.logT reservation)
     (weights : S → Fin b.view.sourceCount → Fin (2 ^ b.view.logRecords) →
       Fin (2 ^ Integer.Bridge.wordBits) → F128)

@@ -9,9 +9,10 @@ the increment that the cycle stage sent (`crates/binary-jolt-verifier/src/verifi
 `increment_claim`). The claim reads the 64 increment columns `INC_COLUMNS` of the committed
 `Bits` table at the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$: its support puts
 weight $\gamma\, \mathrm{eq}(r_{\mathrm{bit}}, y)$ on column $y < 64$ and its value is $\gamma$
-times the sent increment (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157`,
-`Read::Inc`). The bits reduction then checks it against the committed cells, merged with the
-other column claims.
+times the sent increment
+(`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`, its `Read::Inc`
+arm). The bits reduction then checks it against the committed cells, merged with the other column
+claims.
 
 This file names the true value of that read, $\mathrm{inc}^* = \sum_j \mathrm{eq}(r_3, j)
 \sum_{y < 64} \mathrm{eq}(r_{\mathrm{bit}}, y)\, \mathrm{Bits}(y, j)$, and states the record
@@ -58,7 +59,8 @@ $w_y = \mathrm{eq}(r_{\mathrm{bit}}, y)$ for $y < 64$ and zero for the other col
 
 How to read it: `layout` gives the committed cells. Every class's pointer layout reads the same
 commitment, so any of them serves. `BridgeRead.weight` of `BridgeRead.increment` is $w_y$.
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157` (`Read::Inc`),
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`
+(its `Read::Inc` arm),
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::INC_COLUMNS` -/
 def incrementColumns (layout : PointerLayout O logT logRecords) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cycle : Fin logT → F128) : F128 :=

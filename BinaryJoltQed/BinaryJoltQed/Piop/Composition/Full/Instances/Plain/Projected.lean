@@ -168,8 +168,7 @@ prime count bound and the selection law, the plain parts at the projection map s
 release admission gives the size law of the release rows (`releaseSizes_of_releaseAdmitted`),
 so `projectedParts_rbrKnowledgeSoundAt` applies.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
     (cursor : Integer.LaneCursor) :
@@ -190,8 +189,7 @@ release admission gives the size law of the release rows. Release admission is n
 shapes that pass only the plan checks the size law fails
 (`exists_planLayoutAdmitted_not_releaseSizes`).
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (parts : TabledParts)
     (primeCount : Integer.PublishedPrimeCountBound) (cursor : Integer.LaneCursor) :
     FullRbrKnowledgeSound (plainParts projectedMap cursor) (placementMirrors outside parts)

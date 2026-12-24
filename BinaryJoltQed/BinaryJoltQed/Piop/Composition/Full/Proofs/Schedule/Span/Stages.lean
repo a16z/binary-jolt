@@ -121,7 +121,7 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 /-- **The step before the join, against a rest at any span map.** The premises and conditions
 are those of `Schedule.JoinSlots.preStep_checkedAt`. The step's own draws take one row each.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 theorem Schedule.JoinSlots.preStep_spanCheckedAt
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
@@ -252,8 +252,8 @@ slot batch without a closing gather (`routerSlotsRows_exactlyPricedBy`), its 17 
 (`routerSlotsRows_exactlyPricedBy_rounds`). So its certificate lifts to any span map, at the span
 maps `Schedule.CycleJoinStage.slotSegs`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
-(`reduce_prefix_in`) -/
+`slots::verify_stream`),
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem Schedule.JoinSlots.slotStep_spanCheckedAt (full : FullShape)
     {d : Schedule.CycleJoinStage I (committedBundle s) σ} (r : JoinSlots d)
     {handoff : Option (Schedule.SlotHandoff.SlotRounds d)}

@@ -19,7 +19,7 @@ $e = \tilde A(a, p)$, the genesis term is the evaluation of the RAM that holds a
 
 How the value batch reads $e$. The value batch must read $e$ and the same point from this
 stage's output. Rust passes them directly
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77`). `ValueReadsAdvice` names that
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). `ValueReadsAdvice` names that
 wiring. The memory stream proves it for its advice step (`MemoryStream.adviceStep_valueReadsAdvice`)
 and uses it for the genesis term (`MemoryStream.genesisTerm_eq_of_streamRight`).
 

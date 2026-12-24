@@ -240,7 +240,8 @@ def GfRecordsHold {T : ℕ} (sourcesAt : Fin T → GfSources) (records : List Gf
 /-- The field element in the destination pair after the cycle. Its low word is the trace
 source `rdOut`. Its high word is the old high word XOR the record's high increment. The register
 value check adds that increment to the high register of the pair.
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:195` (`inc_hi`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::ValEvaluationValues::expand`
+(`inc_hi`) -/
 def GfSources.writtenPair (s : GfSources) (r : GfRecord) : ConcreteBF128Ghash :=
   ofBitVec (pair s.rdOut (s.rdPreHi ^^^ r.highIncrement))
 

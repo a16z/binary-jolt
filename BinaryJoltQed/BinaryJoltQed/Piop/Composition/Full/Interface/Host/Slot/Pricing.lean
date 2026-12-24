@@ -147,7 +147,7 @@ theorem count_slotRoundsSpec (exit : ExitShape) : Count (slotRoundsSpec exit) 17
 
 /-- **The slot batch takes 19 draws on every path**: the lane pair, the mix and 17 rounds, with
 or without gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem count_configuredSlots {B : OracleBundle} (exit : ExitShape) :
     (gathers : List (RoutedGather B)) →
       Count (Router.Slots.Virtual.configuredProtocolSpec exit gathers) (2 + 17)
@@ -168,7 +168,7 @@ This describes the step at `router.slots` only when no gather closes the slot in
 pair and the mix, and the step at `router.slots` is the 17 rounds after them
 (`SlotRoundsHaveShape`, `Schedule.SlotHandoff.roundsStep`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 def SlotBatchHasShape {I : Type} {B : OracleBundle} {σ : Type}
     (d : Schedule.CycleJoinStage I B σ) : Prop :=
   ∃ (exit : ExitShape) (gathers : List (RoutedGather B)),
@@ -230,8 +230,8 @@ batch draws the lane pair, the mix and 17 rounds on every path, and the rows hav
 each: the premise `preExact` of the host's router stages
 (`Schedule.HostBatches.withJoinSteps_checkedAt`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`slots::verify_stream`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem routerSlotsRows_exactlyPricedBy (h : SlotBatchHasShape d)
     (noClosing : full.base.gathered = false) :
     ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec :=

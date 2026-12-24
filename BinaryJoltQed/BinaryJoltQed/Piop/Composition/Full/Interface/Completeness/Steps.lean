@@ -129,7 +129,7 @@ script accepts up to `closeErr` from every value after the body (`close`). Then 
 the full verifier accepts except with probability at most the sum of the stages' errors and
 `closeErr`.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:167` (`finish`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
 theorem fullRemaining_success (facts : DerivedFacts) (s : Spec.Full.Epoch1.Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ)
     (inv : List Stage → I → B.Data → σ → Prop) (err : Stage → ℝ≥0∞) (closeErr : ℝ≥0∞)

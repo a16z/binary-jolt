@@ -40,9 +40,9 @@ core identities on a statement `i` and committed data `d` make every step and re
 This is a fact about the core of the verifier and is not proved yet. The host leaves
 `CoreIdentities` abstract, and the full configuration takes it as an open field. It is
 meant for M and Zicclsm, whose checks are host stages. Rust checks M in the integer front
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142` (`verify_prepared_stream`)
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`
 and its registration
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`register_integer`). It
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`. It
 checks Zicclsm's crossing families in the crossing values
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`) and
 the crossing weights `crates/binary-jolt-verifier/src/verifier/lanes.rs:457` (`Straddles::bind`).

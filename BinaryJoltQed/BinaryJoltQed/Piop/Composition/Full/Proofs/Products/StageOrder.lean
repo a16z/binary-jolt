@@ -15,8 +15,8 @@ product's record exponent, the bit width of its capacity minus one.
 1. **`spartan.outer`** (host stage).
    Draw, one phase `PhaseSite::F2`: the lane point, then one point $\tau$ of $m$ coordinates per
    occupied product (`stages/spartan/lane/verify.rs::draw_outer`;
-   `crates/binary-jolt-verifier/src/verifier/outer.rs:102`). Check: the product member's final claim
-   in the outer Sum-check. It reports four values $a, b, v, h$ at the endpoint $\rho$
+   `crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::draw`). Check: the product member's
+   final claim in the outer Sum-check. It reports four values $a, b, v, h$ at the endpoint $\rho$
    (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost::terminal`).
 2. **Product registration**, after M's registration.
    Draw, one phase `PhaseSite::BinaryGather` per product: the membership point $\sigma$ of $m$

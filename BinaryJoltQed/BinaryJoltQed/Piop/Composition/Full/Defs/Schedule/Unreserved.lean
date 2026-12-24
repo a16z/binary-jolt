@@ -59,7 +59,7 @@ variable {s : Spec.Epoch1.Shape}
 
 /-- **The value the steps pass on: the result of Spartan's outer batch.** It holds the outer
 point, the claims at that point and the values the slot exchange reads.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 abbrev OuterResult (s : Spec.Epoch1.Shape) : Type :=
   HostOutput (outerShape s.logT) []
 
@@ -83,7 +83,7 @@ theorem frontStep_eq_pass (off : s.configuration.m = false) :
 
 /-- **Spartan's outer batch, as a step.** It runs today's `IndexedOuter.run` and passes the outer
 result on. The premise `off` says the placement reserves no integer pointer.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerStep (off : s.placement.integer = none) : Step (Instance s) (Bundle s) (OuterResult s) :=
   Step.ofScript (IndexedOuter.spec s) (fun i _ => IndexedOuter.run off i) fun _ out => out
 

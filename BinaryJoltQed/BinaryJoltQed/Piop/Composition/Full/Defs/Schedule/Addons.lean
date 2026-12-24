@@ -306,7 +306,7 @@ registrations, crossing values and the M pointer certificate run in host stages 
 `crossingValues`, `crossingWeights`, `pointerCertificate`). The schedule never calls an M or
 Zicclsm slot's exchange entry. The host batches own that work.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def addons : ExchangePosition → List Addon
   | .beforeOuter => [.xbigint, .xkeccak]
   | .beforeSlots => [.xgf128, .zbc]
@@ -333,7 +333,7 @@ position of its exchange. A product stage serves the GF product, then the CL pro
 `keccakFinish` makes no draw and has no exchange.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100` (`draw_records`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`) -/
 def exchanges : Stage → List (Addon × ExchangePosition)
   | bigintFront | bigintRegistration => [(.xbigint, .beforeOuter)]
   | keccakNative | keccakRam => [(.xkeccak, .beforeOuter)]

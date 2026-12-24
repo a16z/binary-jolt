@@ -16,7 +16,7 @@ merged tick takes, on every path, one priced draw per node of the ledger's rows 
 
 Exact pricing compares counts and positions of draws and nodes. It does not compare a node's
 charge with the error of the draw at its position. Rust prices the product row in `keccak_rows`
-(`crates/binary-jolt-verifier/src/grinding/coverage.rs:185`); no theorem here compares that
+(`crates/binary-jolt-verifier/src/grinding/coverage.rs::keccak_rows`); no theorem here compares that
 charge with the merged draw's error in `Chains.mergedTickError`.
 
 ## Main results

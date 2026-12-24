@@ -93,7 +93,7 @@ instance (w : Window K) (base : Word) (words : ℕ) : Decidable (PortInWindow w 
 
 /-- **Every port of a list lies in the window.** The base address of each port is read from
 `regs`. Read `ports` as the ports of one memory call, `c.ports`.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:101`,
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceProgram::execute_port_call_mode`,
 `InstructionTable::execute_port_call_mode` -/
 def PortsInWindow (w : Window K) (regs : Reg → Word) (ports : List Port) : Prop :=
   ∀ p ∈ ports, PortInWindow w (regs p.base) p.words

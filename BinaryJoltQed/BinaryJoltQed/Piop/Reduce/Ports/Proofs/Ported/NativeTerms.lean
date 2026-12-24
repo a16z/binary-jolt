@@ -7,8 +7,8 @@ import BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Hosted
 # The native terms of the port batch's host agree
 
 The port members close the host of `memory.bytecode`
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`). That host's native part is the
-configured bytecode address claim, `bytecodeNative`. Its terms agree by
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). That host's native part is
+the configured bytecode address claim, `bytecodeNative`. Its terms agree by
 `bytecode_native_terms_agree`, at every trace, configuration, occupancy, point and coefficient
 vector. So the premise `nativeAgree` of the port batch holds whenever the native part is the
 bytecode native part (`bytecode_nativeTermsAgree`).

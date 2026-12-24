@@ -63,7 +63,7 @@ variable (s : StreamConfig) (config : ReadConfig) (plan : PortPlan) (hasImage ha
 
 /-- **The wire of the step after the join**: the pair read batch, then the memory stream, then
 an empty step that packs the outputs.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamAfterSpec : OracleProtocolSpec :=
   FreeM.append (pairReadProtocolSpec plan config.logKRam config.logT) fun _ =>

@@ -56,7 +56,7 @@ theorem portBatchHostedOutput (hr : A.record = some r)
 
 Why the premise `laws` is there: `portBatchHostedOutput` needs it. The premise `RunsPortBatch`
 inside the statement is not used: the hosted output is a fact about the batch alone.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`prepare_ports_stream`) -/
 theorem runsPortBatchHosted (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :

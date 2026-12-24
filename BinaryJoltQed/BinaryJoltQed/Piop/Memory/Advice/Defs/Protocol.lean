@@ -50,7 +50,7 @@ modeled.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`.
+* `crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`.
 * `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion`, `AdviceRegion`.
 -/
 

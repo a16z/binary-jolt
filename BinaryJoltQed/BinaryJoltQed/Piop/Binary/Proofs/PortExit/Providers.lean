@@ -61,7 +61,7 @@ providers are the class and then the partition.
 Why the premise is there. `occupied` says which families other than the crossing families the
 run has. Crossing families are never providers, so the premise does not mention them.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:30` (`PortExit::deltas`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` (its `deltas` field) -/
 theorem providerIds_of_two (sponge : Bool) (flavour : Fin 10)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (inventory.present id = true ↔ id = .bigint flavour ∨ id = .keccak sponge)) :

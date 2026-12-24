@@ -116,7 +116,7 @@ Why each parameter is there.
 * `added`: the added column claims, from `router.cycles` and the integer bridge.
 * `family`: the tensor claims, in the order of `FamilyClaims::ordered`. They read the port packet
   and the host output. Rust builds the record claims from the host members' outputs at the host
-  endpoint (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237`).
+  endpoint (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`).
 
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/

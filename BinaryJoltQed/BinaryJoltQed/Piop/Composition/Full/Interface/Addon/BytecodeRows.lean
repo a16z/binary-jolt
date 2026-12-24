@@ -230,7 +230,7 @@ variable (full : FullShape)
 verifier checks the public halt, which draws nothing, then draws all `bytecodeChallenges`
 coefficients as one vector: the 17 native coefficients and the configured extra ones.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:99` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem bytecodeChallenges_exactlyPricedBy :
     ExactlyPricedBy (stageRows full .bytecodeChallenges)
       (Memory.Bytecode.configuredCoefficientProtocolSpec (full.bytecodeChallenges - 17)) := by
@@ -296,7 +296,7 @@ have the ledger's bytecode member degree lists in host order (`members`).
 
 These are not proved: no module builds the port batch from the full shape yet. Rust's draws and
 members: `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219`
-(`draw_parameters`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosted
+(`draw_parameters`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosted
 inputs in order). -/
 structure PortBatchHasShape {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
     (d : Schedule.PortBatchStage I B σ) : Prop where

@@ -231,7 +231,7 @@ structure BinaryJoltInputs where
   access : ∀ s a, SlotAccess hosted.objects (addons.contents a) s (hosted.Carried s)
   /-- The image of a committed program and the advice stages. Concrete once those stages are
   written as Rust's stage functions.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100` (`draw_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`) -/
   imageAdvice : (s : Shape) →
     Extensions (hosted.Route s × PublicStatement s) (committedBundle s) (hosted.Carried s)
 

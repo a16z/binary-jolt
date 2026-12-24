@@ -69,7 +69,8 @@ It fixes every field from the view and the kind.
 How to read the premises: `digits` is the commitment to the record pointers. Its layout is the
 descriptor's, so it stays an argument. The component's relation ties it to the view's pointers.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:161` (`Omega::add_scaled`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
 `crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::sources` -/
 def canonicalRecords (digits : DigitPointer O view.logT) (rho sigma : Fin view.logRecords → F128)
@@ -103,7 +104,7 @@ def recordClaims (pushed : Fin view.kind.sources.length → F128) (count highInc
 * The cycle join reports $C = \sum_{i < \mathit{live}} \mathrm{eq}(r_3, p_i)$.
 * For Xgf128, `memory.value` reports $I = \sum_i \mathrm{eq}(r_5, p_i) W(i)$, with $W$ the
   committed word read at $r_{\mathrm{bit}}$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def honestClaims (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin view.logT → F128)

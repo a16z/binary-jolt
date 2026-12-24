@@ -62,7 +62,7 @@ pair and mix, the routing with its two facts and the native input at an outer ou
 `PrefixHandoff`; the outer output at a state; and the gathers and the stored output at a state.
 For a provider registered after the binary product's coefficients, the state is the one after
 its registration, so the gathers include its own at its drawn coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the slot
 batch after every registration) -/
 structure StateBatch (d : CycleJoinStage I B σ) (τ : Type) where
@@ -160,7 +160,7 @@ def NativeClaimsHold (data : B.Data) (t : τ) : Prop :=
 /-- **The slot batch is sound at every state, with its lane check stated**: the split soundness
 of `SlotHandoff.BatchSound`, read at a state. `gathered` is the part that the gathers carry,
 `native` the part that the lane pair tests.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 structure Sound (data : B.Data) (gathered native : τ → Prop)
     (post : d.link.Pre → B.Data → Prop)
     (roundsErr : Errors (slotRoundsSpec q.exit)) extends LaneMixSound τ gathered native where
@@ -172,7 +172,7 @@ structure Sound (data : B.Data) (gathered native : τ → Prop)
 the gathers' registered sum at the state and the native slot claims to any end condition `post`
 that gives a true batch output (`output`). Each state's batch is the handoff at that state
 (`atState`), sound by `BatchSound.ofPrefixRoundsAt`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def batchSound {rows : List Ledger.Full.Event}
     (errors : (ledgerNodes rows).map (·.charge.error) = List.replicate 17 (Ledger.nodeError 2))
     (data : B.Data) {post : d.link.Pre → B.Data → Prop}

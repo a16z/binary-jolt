@@ -69,7 +69,7 @@ Keccak shape; `front` is the ledger's BitZ front, whose plan has the forest.
   with its steps `steps bitz` on the bundle `J`, and Keccak layer `index keccak layer`, which
   reads the Keccak tables through `route keccak`.
 
-`crates/binary-jolt-verifier/src/bitz/front.rs:396` (`verify_exponent`),
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`,
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 structure FrontTail (J : OracleBundle) (full : FullShape) (front : FrontShape) where
   /-- The exponent forest of the plan. -/
@@ -107,7 +107,7 @@ def ticks : ℕ → ℕ → OracleProtocolSpec :=
 /-- **The tail's protocol**: the auxiliary payload, then the forest, in shared ticks with the
 Keccak GKR where both run.
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment),
-`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def spec : OracleProtocolSpec :=
   FreeM.append (Integer.payloadProtocolSpec T.schedule T.schedule.hasAuxiliary) fun _ =>
     frontForestProtocolSpec T.params T.ticks full.keccak T.schedule T.sources

@@ -89,8 +89,10 @@ join stage `d`, on the outer output and gather draw that `d` reads from the carr
   port exit with a memory target before any draw, as Rust does.
 
 `setPre` stores the batch's output for the cycle join, and `setNative` the native batch's.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`: the
-`ProofShape` check at line 161, the native rounds at lines 178-181, the prefix at line 185) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the `ProofShape`
+check of `SlotsShape::admits`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::mode` (the native
+rounds without a gather, the prefix with one) -/
 def routerSlotsStep (closing : Bool) (gathers : List (RoutedGather B))
     {d : CycleJoinStage I B σ} (p : PrefixHandoff d) (setPre : σ → d.link.Pre → σ)
     (setNative : σ → Router.Slots.Output ⟨d.view.logT⟩ → σ) : Step I B σ :=

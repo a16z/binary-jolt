@@ -87,7 +87,7 @@ def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecod
 
 /-- **The ledger's bytecode members before the ports**: the Keccak early members, the M record
 member, the product members and the Xbigint record members, in host order.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def addonMembers (full : FullShape) : List (List ℕ) :=
   full.keccakPartitions.flatMap (·.2.earlyMembers) ++
     full.base.reserved.toList.map Ledger.BridgePlan.degrees ++
@@ -130,7 +130,7 @@ shape's Keccak early, M record, product and Xbigint record degree lists.
 Proved for the add-on claims of a shape with no Keccak and no Xbigint record
 (`addonMembersOf_products`, used by `shapePortBatch`). Unproved with a Keccak or Xbigint record:
 Lean has no Keccak early or Xbigint record claims yet.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def AddonMembersOf (full : FullShape) (A : AddonClaims (O := O) cfg (BytecodeStatement host)) :
     Prop :=
   memberDegrees A.precedingShapes = addonMembers full

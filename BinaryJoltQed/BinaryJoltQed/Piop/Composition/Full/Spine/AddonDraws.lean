@@ -82,7 +82,7 @@ def AddonCycleDraws.recordDraws {s : Shape} (d : AddonCycleDraws s) : BigintReco
 How to read a record draw: the source coefficients, $\beta$, the write coefficient for Xgf128,
 the point $\tau$, then the mirror coefficients. Rust draws Xgf128's, then the carry-less
 product's, after the Keccak record draws.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`prepare`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`prepare`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure AddonBytecodeDraws (s : Shape) : Type extends BytecodeDraws s where
   /-- The Xgf128 product's record draw, if the shape has Xgf128 records. -/
@@ -140,7 +140,7 @@ def HostDraws (s : Shape) : HostPosition → Type
 `router.cycles`. They are `none` where Xbigint is off or has no records, as in Rust.
 
 How to read the Lean: `Gate.get` opens the gate where Xbigint is on.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:95` (`lane_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`lane_claims`) -/
 def hostBigintLanes (s : Shape) (d : HostDraws s .afterCycles) : Option BigintLaneClaims :=
   let c : CycleDraws s := (show AddonCycleDraws s from d).toCycleDraws
   if h : Addon.xbigint.enabled s.configuration = true then

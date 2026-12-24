@@ -129,7 +129,7 @@ trace exponent, with the cycles that its committed pointer decodes. `base` gives
 sources and the cycle of a record where the digits do not decode. Every other field comes from
 the shape.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:593` (`RetainedShape::new`) -/
+`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed` -/
 def recordSlotView (base : BinaryView B) (table : B.Data → ℕ × ℕ → Bool)
     (admitted : s.HeaderAdmitted mirrors) (listed : (s.ledgerBase.gf.or s.ledgerBase.cl).isSome) :
     BinaryView B :=

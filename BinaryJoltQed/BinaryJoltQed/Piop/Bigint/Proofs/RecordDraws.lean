@@ -11,7 +11,7 @@ with coefficient $j$ and the `Imm` push with coefficient $n + j$
 draws its coverage coefficient $\beta$
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518`), its certificate point $\tau$ and
 its mirror coefficients
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:151-153`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`).
 
 This file names that split, as `splitGammas` does for the registration's coefficients.
 

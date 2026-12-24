@@ -17,7 +17,7 @@ to `:139`). The front is `verify_arithmetic_stream`
    (`bundleContext`), so the head's proved soundness
    (`Integer.frontContext_bitzFront_round_by_round_sound`) is its certificate there.
 2. **The tail**: the auxiliary commitment (`front.rs:389`), the terminal partials and the
-   exponent forest (`front.rs:396`, `verify_exponent`), in shared ticks with the Keccak GKR when
+   exponent forest (`front.rs::verify_exponent`), in shared ticks with the Keccak GKR when
    both run (`chains`). The tail stays an exchange given by the caller: the auxiliary commitment
    adds an oracle that the host's bundle does not hold, so the library's whole front
    (`Integer.fullBitzFront`) changes the bundle, and the shared ticks interleave Keccak layers.

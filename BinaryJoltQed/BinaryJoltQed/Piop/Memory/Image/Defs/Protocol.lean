@@ -58,7 +58,8 @@ How to read the Lean: `fits` says that the image lies inside the RAM.
 Why the premise: Rust's statement check 6 bounds the image region, so `start + j` never wraps.
 Each row holds four words, so $m \ge 2$. The fit bounds $m$ by `logKRam`
 (`ImageShape.image_le_ram`). Admission also caps $m$ at $26$; `ImageShape.Admitted` states it.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`ImageOutsideRam` check),
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`
+(`ImageOutsideRam` check),
 `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs::ImageInitEval::new` -/
 structure ImageShape where
   /-- The number of RAM address bits, Rust `log_K_ram`. -/

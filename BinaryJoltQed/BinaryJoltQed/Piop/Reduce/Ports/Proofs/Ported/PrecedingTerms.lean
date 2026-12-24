@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
 # The record members before the port families agree
 
 The port members close the host of `memory.bytecode`. Rust lists the host's members in this
-order (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`):
+order (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`):
 1. the early Keccak link members, when the program calls Keccak;
 2. the integer record member, at most one;
 3. one binary record member per binary product group;

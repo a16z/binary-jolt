@@ -36,7 +36,7 @@ the ledger needs. `Schedule.grindBitsAgree_of_valid` proves it for every valid s
 counts them.
 
 * Rust's transcript draws them when it reads the commitment, before the opening
-  (`crates/binary-jolt-verifier/src/whir/verify.rs:624`, `draw_samples`).
+  (`crates/binary-jolt-verifier/src/whir/verify.rs::draw_samples`).
 * Rust's coverage table prices the auxiliary root's samples as their own row
   (`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:333`) and skips them in the
   opening's rows.

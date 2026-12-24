@@ -80,7 +80,7 @@ Xkeccak before `spartan.outer` and `memory.bytecode`, and the two products at th
 positions. Each add-on's exchange at the remaining positions is the empty one, gated by the
 add-on's flag; M's and Zicclsm's exchanges are empty everywhere.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem AddonFacts.placed_or_keeps {laws : inp.HostLaws} (f : inp.AddonFacts laws) {s : Shape}
     {x : (inp.fullHost laws).Input s} {w : (inp.fullHost laws).Witness s}
     (g : AssembledRun (inp.fullHost laws) f.slotsOf ExchangePosition.addons s x w) (a : Addon)

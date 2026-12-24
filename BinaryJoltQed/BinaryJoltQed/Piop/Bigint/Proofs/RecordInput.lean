@@ -7,8 +7,9 @@ import BinaryJoltQed.Piop.Memory.Read.Proofs.DrawBounds
 
 At the record phase, Rust hands each class's record member the input
 $\mu_A P_A + \mu_I P_I + \beta\, c$
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511-523`). $P_A$ and $P_I$ are the
-class's two pushed weights and $c$ its coverage count, all sent by the prover in the cycle stage.
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`). $P_A$ and
+$P_I$ are the class's two pushed weights and $c$ its coverage count, all sent by the prover in
+the cycle stage.
 $\mu_A$, $\mu_I$ and $\beta$ are the class's coefficients in the `BigintRecord` phase vector
 (`recordDraws`).
 

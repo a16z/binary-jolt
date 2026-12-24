@@ -53,9 +53,10 @@ citations below the table give the Rust place of every filled entry.
   (`verify_native_stream`) and `:161` (`register_ram`).
 * (b) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:150`
   (`RegisteredBigint::register`).
-* (c) `crates/binary-jolt-verifier/src/verifier/outer.rs:74` (`SparsePrologue::verify`). The
-  front of M, or of Xbigint when it is on, adds the sparse prologue members.
-* (d) `crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`gf::rounds`).
+* (c) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`
+  (`SparsePrologue::verify`). The front of M, or of Xbigint when it is on, adds the sparse
+  prologue members.
+* (d) `crates/binary-jolt-verifier/src/verifier/outer.rs::outer_groups` (`gf::rounds`).
 * (e) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`.
 * (f) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212` (`ValuePoint::draw`)
   and `:216` (`register`).
@@ -91,8 +92,8 @@ citations below the table give the Rust place of every filled entry.
 * (w) `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry::binary_gathers` and
   `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`. The last
   registering add-on draws the lane pair and slot multipliers. The shape decides which it is.
-* (x) `crates/binary-jolt-verifier/src/verifier/lanes.rs:476` (`RouterSession::cycle_batch`)
-  and `:483` (`column_claim`). Each product reads its count and reduces its columns.
+* (x) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+  (`column_claim`). Each product reads its count and reduces its columns.
 * (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:141` (`LateInputs`). The
   Keccak addresses feed the shared port preparation.
 * (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`) and `:497`

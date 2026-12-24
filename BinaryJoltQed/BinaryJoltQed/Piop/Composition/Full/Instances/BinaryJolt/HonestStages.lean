@@ -86,7 +86,7 @@ native slot claims that are true of the committed data, and each true output mer
 that satisfies `post`. Then the step completes from `pre` to `post` with error zero: the honest
 run accepts with true folds (`Router.Slots.Virtual.configured_complete`) and keeps the data
 (`nilProtocol_keeps`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem routerSlotsStep_native_completesUpTo {I σ : Type} {B : OracleBundle}
     {join : CycleJoinStage I B σ} (p : PrefixHandoff join) (setPre : σ → join.link.Pre → σ)
     (setNative : σ → Router.Slots.Output ⟨join.view.logT⟩ → σ)

@@ -102,7 +102,7 @@ pointer.
 
 Read `s.product k` for the family `k`, the GF or the CL product. A listed family always has a
 binary pointer, so the default of zero digits is never used.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:593` (`RetainedShape::new`),
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::with_precomputed`,
 `crates/binary-jolt-verifier/src/stages/link/binary.rs::shapes` -/
 def Shape.product (s : Shape) (k : _root_.BinaryJoltQed.Full.FamilyKind) : Option ProductShape :=
   if familyOccupied s k then

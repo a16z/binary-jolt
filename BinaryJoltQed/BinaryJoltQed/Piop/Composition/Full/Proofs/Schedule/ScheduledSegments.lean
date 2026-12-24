@@ -58,7 +58,7 @@ port members' input claims are the router steps' increment claims is a fact abou
 input language (`BinaryHost.BytecodeBatch.HostsPorts`), and no field of `S` gives it. `hRead`
 and `hHosts` let the final claims leave the port exit out (`checked_segment_checkingPorts`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the port hosts) -/
 theorem checked_placedZbcSegment_of_scheduled (base : BinaryView O)
     (pointer : CommittedPointer O base.logT)
     (hLive : base.live ≤ 2 ^ _root_.BinaryJoltQed.Full.clog2 pointer.family.capacity)
@@ -221,7 +221,7 @@ port members' input claims are the router steps' increment claims is a fact abou
 input language (`BinaryHost.BytecodeBatch.HostsPorts`), and no field of `S` gives it. `hRead`
 and `hHosts` let the final claims leave the port exit out (`checked_segment_checkingPorts`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the port hosts) -/
 theorem checked_tiledGfSegment_of_scheduled {table : O.Data → ℕ × ℕ → Bool}
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)

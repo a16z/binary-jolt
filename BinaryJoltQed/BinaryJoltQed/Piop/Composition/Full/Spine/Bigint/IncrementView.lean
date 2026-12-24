@@ -42,7 +42,8 @@ variable {O : OracleBundle} {logRecords : ℕ}
 /-- **The layout reads the trace cells of the view's commitment**: on every data its sheet-zero
 cells are those of the view's pointer layout, which the bits reduction checks. Every Xbigint
 class's pointer reads the host's one commitment.
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157` (`Read::Inc`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`
+(its `Read::Inc` arm) -/
 def ReadsView (view : BridgeView O) (layout : PointerLayout O view.logT logRecords) : Prop :=
   ∀ data, traceBit layout data = traceBit view.pointer data
 

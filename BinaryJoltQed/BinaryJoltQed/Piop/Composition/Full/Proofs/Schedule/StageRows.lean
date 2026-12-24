@@ -111,7 +111,8 @@ def bytecodeChallengesRows : List Ledger.Epoch1.Event :=
     Ledger.Epoch1.plainLinear (.challenges .bytecode) full.bytecodeChallenges
 
 /-- **The record preparation of each occupied product.**
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:140` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(`RegisteredProduct::prepare`) -/
 def productPreparationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
     Ledger.Epoch1.draw (.binaryRecords product) (.phase 1) [dims.storedRecordGroups product]

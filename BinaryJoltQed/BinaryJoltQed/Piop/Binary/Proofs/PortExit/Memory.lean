@@ -90,7 +90,8 @@ Why each premise is there.
 * `atPoint`: the batch's word-bit point is the router's $r_{\mathrm{bit}}$. Rust checks that
   the router output point starts with $r_{\mathrm{bit}}$.
 * `opened`, `cycles`, `inRam`: as in `memoryHolds_of_virtualReadsHold`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:136` (`verify_inputs`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::finish`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::clear`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 theorem memoryHolds_of_pairInput (reads : PairReads config O)
     (opened : ∀ (k : Fin (2 ^ config.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ config.logT)),

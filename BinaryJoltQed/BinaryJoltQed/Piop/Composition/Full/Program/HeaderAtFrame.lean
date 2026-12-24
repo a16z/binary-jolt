@@ -36,8 +36,8 @@ each pointer group. `basePlacement` keeps them in its rectangles. The epoch-1 se
 empty crossing prefix and selects none of them. So the rectangle clause of `s.core.Placed`
 fails, although the shape is admitted. This was argued from the definitions, not computed.
 Rust builds the retained segments in `RetainedShape::new`
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:595`), one per group width
-and capacity span (`BinaryRecordShape::segment_exponents`,
+(`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed`), one per group
+width and capacity span (`BinaryRecordShape::segment_exponents`,
 `descriptor.rs::BinaryRecordShape::segment_exponents`). Its test
 `retained_entries_place_only_present_record_pieces`
 (`descriptor/tests.rs::retained_entries_place_only_present_record_pieces`) counts three rectangles

@@ -61,7 +61,8 @@ open BinaryJoltQed.Piop.Binary (BinaryView DigitPointer RecordInput drawStep pro
 
 /-- **The host's outputs of `spartan.outer` that the carry-less product reads**: its zero-check
 point $\tau$, its product endpoint $\rho$ and its reported values $a, b, v, h$.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:173` (`verify_batch`, the product checks) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`
+(the product endpoints) -/
 structure OuterReport (logRecords : ℕ) where
   /-- The zero-check point $\tau$. -/
   tau : Fin logRecords → F128

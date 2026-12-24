@@ -62,7 +62,7 @@ Why each premise is there:
 * `noClosing`, `shape`: the step before the join is the whole epoch-1 batch.
 * `carry`: the gathers' registered sum gives the join's gathered part.
 * `reads`: a true join input and true port exit claims give a true batch output.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem Schedule.SlotHandoff.PrefixHandoff.preSound_open (full : FullShape)
     (noClosing : full.base.gathered = false) (shape : p.OpenShape)
     (carry : p.GathersCarry digits data)
@@ -81,10 +81,10 @@ as the outer facts.
 
 Why each premise is there:
 * `gather`: the batch reads a gather. Without one Rust runs the native rounds, not the prefix
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:178-181`), and the wire is not
+  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::mode`), and the wire is not
   that of the batch with gathers.
 * the others: those of `preSound_open`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem Schedule.JoinSlots.slotsSound_prefixHandoff_open (full : FullShape)
     (noClosing : full.base.gathered = false) (shape : p.OpenShape)
     (gather : RoutedGather (committedBundle s)) (i : I)

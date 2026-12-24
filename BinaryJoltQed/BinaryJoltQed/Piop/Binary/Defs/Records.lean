@@ -156,7 +156,8 @@ def bitWeight (weight : Weight F128) (bitPoint : Fin wordBits → F128) (record 
 
 /-- **The mixed record weight** $\Omega_\mu(i)$: the gather weights at the word-bit point, mixed
 by the source coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:160` (`Omega::add_scaled`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`) -/
 def mixedWeight (draws : Fin R.drawCount → F128) (bitPoint : Fin wordBits → F128)
     (record : ℕ) : F128 :=
   ∑ source : Fin R.sources.length,
@@ -280,7 +281,7 @@ def terminal (bitPoint : Fin wordBits → F128) (cyclePoint : Fin R.logT → F12
 /-- **The record member of `memory.bytecode`**: $m$ rounds over `summand`, one output per read,
 and the Rust terminal. Its input claim is not absorbed into the transcript.
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179` (`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`prepare_ports_stream`) -/
 def member (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) : HostedMember O R.shape where
   summand data := boundedPolynomial R.degree
@@ -364,8 +365,8 @@ honest output of its producer for those cycles.
 
 This is what a caller needs: the records the reduction speaks about are the committed ones, at
 cycles inside the trace.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`inc_hi`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`RegisteredProduct::prepare`),
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (`inc_hi`) -/
 def traceLanguage (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (cycle : O.Data → ℕ → ℕ) : Set (RecordInput R.sources.length × O.Data) :=
   {input |

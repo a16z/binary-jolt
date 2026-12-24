@@ -49,7 +49,7 @@ open Schedule
 
 /-- **The outer stage has no front, no product and no outer member.** Then the outer stage draws
 only the point $\tau$ and runs the routed host with no member, as the epoch-1 outer batch.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63-84` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 structure OuterFits (full : FullShape) (outer : OuterInputs) : Prop where
   /-- The ledger has no BitZ front, so no sparse prologue runs. -/
   front : full.front = none
@@ -74,7 +74,7 @@ step runs the epoch-1 outer batch `IndexedOuter.run` on the instance that `inst`
 sheet queries answered from the committed oracles (`sheetMap`), keeps the committed oracles and
 folds the outer result into the carried value with `merge`. `off` says that the placement
 reserves no integer pointer, and `logT` that the ledger has the shape's trace exponent.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def indexedOuterScripts (s : Shape) (full : FullShape) {admitted : Verifier.Admitted}
     {O : OracleBundle} (view : Reduce.Cycles.TableView admitted O)
     (w : StageWires s) (fits : OuterFits full w.outer) (logT : full.base.logT = s.core.logT)

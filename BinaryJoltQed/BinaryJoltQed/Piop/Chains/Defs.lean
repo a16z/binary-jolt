@@ -106,7 +106,7 @@ stream's statement and the second stream's statement.
 
 `crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains`,
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:103` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def chains : (first : Option (LayerStream O X)) → (second : Option (LayerStream O Y)) →
     Step O (X × Y) (X × Y) (chainsSpec first second)
   | some a, some b => alignedRev a.layers.reverse b.layers.reverse

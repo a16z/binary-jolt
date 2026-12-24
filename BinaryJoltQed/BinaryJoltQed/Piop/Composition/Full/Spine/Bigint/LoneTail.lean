@@ -100,7 +100,7 @@ theorem loneUniform_heq (lone : T.Lone) (bits : front.plan.logBits = T.sources.s
 the host's bundle through `configured`, maps the claims it returns with `result`, and hands the
 host's bundle on. Its challenges are the library's uniform draws (`loneUniform`). It commits the
 auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`) and runs the forest
-(`crates/binary-jolt-verifier/src/bitz/front.rs:397`). The route does not change it. -/
+(`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`). The route does not change it. -/
 def loneExchange {R Out : Type} (lone : T.Lone)
     (bits : front.plan.logBits = T.sources.system.logBits)
     (configured : OracleMap J T.sources.bundle) (query : BitQuery T.sources.system)

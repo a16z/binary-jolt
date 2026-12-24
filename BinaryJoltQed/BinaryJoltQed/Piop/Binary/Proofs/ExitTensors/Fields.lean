@@ -7,8 +7,8 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedFamily
 Rust turns each sent field of a port family into one tensor claim of the cycle reduction
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`).
 The claim's value is the sent value, plus a public term for the stored zero records
-(`value += suffix * dead`, `claims.rs:117`). Its weight is fixed by the family's geometry, the
-draws and the point.
+(`value += suffix * dead`, `claims.rs::tensor_claims_with`). Its weight is fixed by the family's
+geometry, the draws and the point.
 
 This file models that step for any family and proves that true field claims give the family's
 member outputs.

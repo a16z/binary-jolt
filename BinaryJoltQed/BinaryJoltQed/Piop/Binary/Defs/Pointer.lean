@@ -77,7 +77,8 @@ def start (digit : Fin layout.digitCount) : ℕ :=
   ∑ earlier ∈ Finset.Iio digit, layout.width earlier
 
 /-- **The coordinates of a digit** in a point of $\log T$ coordinates.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:36` (`PointerChunk::bits`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::PointerChunk` (its `bits`
+field) -/
 def chunkPoint (point : Fin logT → F128) (digit : Fin layout.digitCount) :
     Fin (layout.width digit) → F128 :=
   Integer.Records.subPoint point (layout.start digit) (layout.width digit)

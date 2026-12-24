@@ -89,7 +89,8 @@ zero elsewhere hold the family's claims at `slice`. So the family's claims are t
 value of its draws, and `PortedFamily.residual_eq_of_claims` compares $\mu' = 0$ with
 $\mu' = 1$.
 `batch/pipeline.rs::PortBatchInputs::new`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:158` (`PortWrite_P`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::write`
+(`PortWrite_P`) -/
 theorem portFamiliesCheckIncrements_of_ported [Choreo.HasUniformChallenges preSpec]
     [Choreo.HasUniformChallenges afterSpec]
     {link : (portHost A contracts ids native nativeTargets).CycleJoin stage}

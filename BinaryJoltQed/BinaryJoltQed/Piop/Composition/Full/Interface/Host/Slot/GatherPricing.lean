@@ -9,16 +9,19 @@ The slot section of the ledger (`FullShape.slotEvents`) holds the gather registr
 (`FullShape.slotRegistrationRows`), then the rows of `router.slots`
 (`FullShape.routerSlotsRows`). Rust runs the registrations in `read_body` before the slot batch:
 M's gathers (`verifier/commitments/stream.rs::read_body`), the binary
-products (line 208), then per occupied crossing family its value point (line 229), its values
-(line 231) and its gather (line 233). It runs the slot batch at line 245.
+products (`RegisteredProduct::register`), then per occupied crossing family its value point
+(`ValuePoint::draw`), its values and its gather (`register`). It then runs the slot batch
+(`slots::verify_stream`).
 
 ## Where the lane pair and the mix sit
 
 The slot batch draws the lane pair
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`) and then the mix (line 176)
-before its 17 rounds. With a closing gather, Rust's grinding phase of
-that gather accounts for both draws: the phase's groups are the gather's coefficients widened by
-the two lane coordinates, then a group of the two mix coordinates
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`) and then the mix
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`) before its 17 rounds. With a
+closing gather, Rust's grinding phase of that gather accounts for both draws: the phase's groups
+are the gather's coefficients widened by the two lane coordinates, then a group of the two mix
+coordinates
 (`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`). The gather
 itself squeezes only its own coefficients, and leaves the lane pair and the mix to the slot
 reader (`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`).
@@ -231,9 +234,8 @@ variable {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
 /-- **Without a closing gather the slot section prices the registrations, then the slot batch,
 exactly.** No gather phase accounts for the lane pair or the mix, so the registrations end with
 the last gather's own coefficients and the slot batch makes its 19 draws.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
-registrations), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:245` (the call of
-`slots::verify_stream_with`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the registrations
+and the call of `slots::verify_stream`) -/
 theorem slotEvents_exactlyPricedBy_open (h : SlotBatchHasShape d)
     (noClosing : full.base.gathered = false) :
     ExactlyPricedBy full.slotEvents

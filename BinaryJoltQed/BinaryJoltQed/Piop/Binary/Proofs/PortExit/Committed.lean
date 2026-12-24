@@ -110,7 +110,7 @@ with $m$ the corner's record bits.
 
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::draw_flag`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::draw_link`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:173` (`hosts.extend(early.inputs())`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`hosts.extend(early.inputs())`,
 before the port hosts),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members` -/
 def GroupFlagsAccepted {O : OracleBundle} {keccak : KeccakShape}

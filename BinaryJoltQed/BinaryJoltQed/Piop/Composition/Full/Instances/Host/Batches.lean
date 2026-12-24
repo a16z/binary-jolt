@@ -215,7 +215,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   `crates/binary-jolt-verifier/src/verifier/openings.rs:67` (`columns::verify_stream`) -/
   openingInput : I → σ → CyclesOutput (red.view s) (red.shape s)
   /-- The check of `keccak.finish` on the Keccak records at the cycle point.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:294-298` (`finish_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`finish_records`) -/
   keccakFinish : I → σ → Bool
   /-- The scripts of `m.front`. -/
   mFront : SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .mFront)
@@ -316,7 +316,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   adviceOpening :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .adviceOpening)
   /-- The closing script: the end of the proof stream and the public output checks. It draws
-  nothing. `crates/binary-jolt-verifier/src/verifier/openings.rs:166-167` (`finish`) -/
+  nothing. `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
   finish : I → σ → Schedule.Rest (committedBundle s) OracleProtocolSpec.done
 
 namespace HostScripts

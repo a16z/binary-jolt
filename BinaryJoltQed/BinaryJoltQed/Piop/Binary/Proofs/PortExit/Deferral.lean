@@ -20,7 +20,7 @@ in `open.columns` (`family/hosted.rs::HostedFamily::defers`).
 The port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` and
 `stages/reduce/ports/check.rs::PortCheck` keep the default. So no port family defers in this sense.
 The Bytecode host that runs the port members has no deferring member either. Its other members are
-the early link, integer, product and Xbigint members (`verifier/memory/stream.rs:161`). None of
+the early link, integer, product and Xbigint members (`verifier/memory/stream.rs::verify`). None of
 their types overrides `defers`.
 
 ## A deferred port endpoint

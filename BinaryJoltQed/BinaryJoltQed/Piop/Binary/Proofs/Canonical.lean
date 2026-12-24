@@ -111,7 +111,8 @@ variable (view : BinaryView O) (digits : DigitPointer O view.logT)
 
 /-- **The canonical weight of each source is its gather weight** at $(\rho, \sigma, \lambda)$.
 Its product claims read the kind's role tables.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:161` (`Omega::add_scaled`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`) -/
 @[simp] theorem canonicalRecords_weight :
     (view.canonicalRecords digits rho sigma lambdas).weight = view.gatherWeight rho sigma lambdas :=
   rfl

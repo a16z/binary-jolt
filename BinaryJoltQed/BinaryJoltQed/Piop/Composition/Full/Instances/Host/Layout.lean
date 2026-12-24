@@ -121,7 +121,7 @@ placement's record placement: the record exponent is the placement's, the regist
 must be the prepared composition's sources in order (else `ProofShape`), and the pointer digits
 are the placement's pointer.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:68-112` (`RegisteredCoverage::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
 structure BridgeHasWindows {O : OracleBundle} (view : BridgeView O) (windows : RecordWindows) :
     Prop where
   /-- The record exponent is the windows'. -/

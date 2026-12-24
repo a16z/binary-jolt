@@ -119,10 +119,8 @@ Rust's challenges are finite field elements and bit strings. The shapes are thos
 certificate covers it (`Shape.ReleaseAdmitted`), and runs only on plans that pass its checks
 (`Shape.PlanLayoutAdmitted`); neither contains the other.
 `crates/binary-jolt-prover/src/prover.rs::prove`,
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
-(`DescriptorPolicy::admit`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers`,
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def FullCompleteUpTo (P : LaneCursor → FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)

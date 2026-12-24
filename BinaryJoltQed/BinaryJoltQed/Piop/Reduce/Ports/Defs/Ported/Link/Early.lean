@@ -28,7 +28,7 @@ The prover sends them once per partition
 `GroupFlags`, the partition's fifth member. `GroupFlags` reads its own block.
 
 *Order in the host.* The early members of all partitions come first in the host, partition by
-partition (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171`). So the members of
+partition (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). So the members of
 partition `p` sit at indices `5p` to `5p + 4`.
 
 ## How the Lean reads it

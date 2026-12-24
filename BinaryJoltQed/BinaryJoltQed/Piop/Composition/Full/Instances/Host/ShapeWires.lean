@@ -9,7 +9,7 @@ The layout reads the BitZ front's and the outer batch's dimensions from `StageWi
 computes both from the shape: the front from the pinned arithmetic
 (`PinnedArithmetic::from_layout`, `bitz/prepared.rs::PinnedArithmetic::from_layout`) and
 the outer members from the degree lists of the sparse geometry and the product records
-(`outer_plan`, `crates/binary-jolt-verifier/src/verifier/outer.rs:180-206`). This file builds
+(`crates/binary-jolt-verifier/src/verifier/outer.rs::outer_plan`). This file builds
 them the same way (`pinnedInputs`, `OuterInputs.ofShape`), so that their agreement with the
 ledger follows from `pinnedInputs_agrees` and `OuterInputs.ofShape_agrees`.
 

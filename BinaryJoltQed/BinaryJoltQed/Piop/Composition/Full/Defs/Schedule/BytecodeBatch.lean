@@ -87,7 +87,7 @@ variable {O : OracleBundle}
 `bytecodeAddons` gives its claims `memberOf a`, one add-on after another. The port claims
 `ports` come last.
 `crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:190` (the port members) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the port members) -/
 def scheduledClaims (memberOf : Addon → List (HostedClaim O)) (ports : List (HostedClaim O)) :
     List (HostedClaim O) :=
   bytecodeAddons.flatMap memberOf ++ ports
@@ -137,7 +137,7 @@ abbrev recordAt (batch : host.BytecodeBatch digits writes)
 
 /-- **The record member of the binary segment at the batch's output `w`**, at the join's points
 that `w` reports and at the record draw `draws w`.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:292` (`RecordCheck`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck` -/
 abbrev recordMemberAt (batch : host.BytecodeBatch digits writes)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)
     (draws : (w : host.Output) → Fin (recordAt batch sigma lambdas w).drawCount → F128)

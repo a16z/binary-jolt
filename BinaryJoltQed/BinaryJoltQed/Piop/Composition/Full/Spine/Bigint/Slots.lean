@@ -90,8 +90,7 @@ namespace BigintGathers
 variable (g : BigintGathers O)
 
 /-- **The four Xbigint gathers, in Rust's order**: `RamPre`, `RamPost`, `Advice`, `Imm`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:397` (`gathers.extend(members)`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def gathers : List (RoutedGather O) :=
   Keccak.Link.registerGathers g.sources g.endpoints g.coefficients ++
     [adviceGather g.classes g.advice, immGather g.classes g.imm]

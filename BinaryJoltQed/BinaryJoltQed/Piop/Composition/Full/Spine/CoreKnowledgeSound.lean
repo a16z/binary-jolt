@@ -51,9 +51,9 @@ errors `P.nodeError s`.
 
 `coreAddons` is a fact about the core stages that no module proves yet (`CoreChecksAddon`).
 Rust checks M in the integer front
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142` (`verify_prepared_stream`)
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`
 and its registration
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`register_integer`), and
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`, and
 Zicclsm's crossing values
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`), all
 inside `read_body` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). -/

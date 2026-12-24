@@ -22,7 +22,7 @@ with no record member then takes no binary parameter (`FullPortBatch.noRecord`).
 Rust has no binary segment in that case: it hosts no product member when no binary product
 family has a positive record capacity.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product)
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (one host input per product)
 
 ## Main definitions
 

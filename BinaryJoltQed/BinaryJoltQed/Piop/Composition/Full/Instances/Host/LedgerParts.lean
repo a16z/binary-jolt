@@ -60,16 +60,14 @@ structure LedgerPartsParams where
   /-- The tensor claims and deferred claim values of the Keccak port families. They depend on
   how the port plan groups the endpoints, which no Lean layer computes.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:238-243`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205-221`
-  (`PortClaims::join`) -/
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join` -/
   keccakPortClaims : Shape → ℕ
   /-- The number of native Xbigint endpoints. It depends on the levels of the joint BitZ plan.
   `crates/binary-jolt-verifier/src/bitz/leaves.rs::planned_classes` -/
   endpoints : Shape → ℕ
   /-- The claims of the Xbigint family group: the advice claims, each class's record claims and
   the port claims. They depend on the BitZ advice endpoints and the port plan's grouping.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205-221`
-  (`PortClaims::join`) -/
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join` -/
   familyClaims : Shape → ℕ
 
 section Dimensions

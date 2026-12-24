@@ -52,7 +52,7 @@ M searches keep one sheet), and this allocator returns `none` there.
 
 `crates/binary-jolt-arith/src/family/segments.rs::Site::new`,
 `crates/binary-jolt-arith/src/family/segments.rs::Placement::spare`,
-`crates/binary-jolt-arith/src/family/segments.rs:317-322` (`Site::place`),
+`crates/binary-jolt-arith/src/family/segments.rs::Site::place`,
 `crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 def todayAllocate (_cfg : Configuration) (native : _root_.BinaryJoltQed.Full.NativeLayout)
     (logKBytecode logKRam logT : ℕ) (segments : List ℕ) :

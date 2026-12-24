@@ -34,7 +34,7 @@ Rust runs `router.cycles`, then `memory.read`, then `openings::verify_stream`
 `reduce.cycles` reads the bytecode output in
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`. It reads the port
 packet and the Keccak and Xbigint claims as family claims
-(`crates/binary-jolt-verifier/src/verifier/reduce.rs:19`, `verify_stream`, via `family_claims`).
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`, via `family_claims`).
 
 ## Which certificates cover each stage
 

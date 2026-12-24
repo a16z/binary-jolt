@@ -129,7 +129,7 @@ requires. Then a listed record type is an occupied family, as in Rust.
 
 `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::with_bigint_counts`,
 `crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs:86` (`AuxDraw::new`),
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`,
 `crates/binary-jolt-verifier/src/statement/ports.rs::FamilyDescriptor::key_port_plan`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/

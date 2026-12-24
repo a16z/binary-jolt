@@ -67,7 +67,7 @@ def carrylessReport (s : Shape) (d : HostDraws s .beforeSlots) :
 /-- **The host values that the carry-less record member reads at `memory.bytecode`**: the
 points $r_{\mathrm{bit}}$, $r_3$, $r_5$ and the product's record input. The input is zero where
 the shape has no carry-less records.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:87` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`from_upstream`) -/
 def carrylessJoined (s : Shape) (d : HostDraws s .bytecode) : JoinedReport s.core.logT 5 :=
   let b : BytecodeDraws s := (show AddonBytecodeDraws s from d).toBytecodeDraws
   { bitPoint := b.bitPoint

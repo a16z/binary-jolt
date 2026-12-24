@@ -151,7 +151,7 @@ variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
 /-- **The native slot claims hold** at the outer output `y` on the committed data `data`: the
 three claims $v_A, v_B, v_C$ are the true values of $\tilde A, \tilde B, \tilde C$ at the outer
 point. This is the native part of the slot batch's start, the part that the lane pair tests.
-`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs:110` (`input_in`, its `inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs` -/
 def NativeClaimsHold (data : B.Data) (y : d.host.Outer) : Prop :=
   (h.inputOf y, data) ∈ Router.Slots.inputLanguage h.routing
 
@@ -164,7 +164,7 @@ def trueInputOf (data : B.Data) (y : d.host.Outer) : Router.Slots.Input ⟨d.vie
 claim $c_A v_A + c_B v_B + v_C + \mathrm{ControlOne}(c_A, c_B)$ equals the same combination of
 the true values. By the batch's identity (`Router.Slots.NativeRouting.SumsToClaim`) the right
 side is the true sum of the slot summand, so this is the claim that the rounds test.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:168` (`input_in`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs`,
 `crates/binary-jolt-verifier/src/public/routes/lane.rs::LaneWeights::input_claim` -/
 def LaneTest (data : B.Data) (y : d.host.Outer) (lanes : Fin 2 → F128) : Prop :=
   Router.Slots.slotClaim (h.inputOf y) lanes = Router.Slots.slotClaim (h.trueInputOf data y) lanes
@@ -227,7 +227,7 @@ variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
 output, the gather draw, the lane pair and the mix read from the value, and stores its output
 with `setPre`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`),
+`slots::verify_stream`),
 `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def roundsStep (setPre : σ → d.link.Pre → σ) : Step I B σ :=
   Step.ofScript (slotRoundsSpec h.exit)

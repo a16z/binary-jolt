@@ -60,7 +60,7 @@ open private native_keeps from BinaryJoltQed.Piop.Composition.Configured.Proofs.
 /-- **The native batch hands the committed data on unchanged**, at every exit shape, input,
 data and transcript: the exit check and the final return change nothing, and the native rounds
 read the routing only.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem nilProtocol_keeps {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     (routing : Router.Slots.NativeRouting domain B) (exit : VirtualOperands.ExitShape)
     (input : Router.Slots.Input domain) (data : B.Data) (tr : OracleTranscript nilProtocolSpec) :
@@ -151,7 +151,7 @@ private theorem chargedBelow_nativeRounds {rounds : List Ledger.Full.Event}
 at least its error.** The rows are the lane row and the mix row at one loss each, then 17 rounds
 at two losses each (`routerSlotsRows_split_of_open`). The native batch errs at $1/q$ at the lane
 pair and at the batching coefficient, and at $2/q$ at each round (`nilRoundError`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem chargedBelow_routerSlotsRows_nil (full : FullShape)
     (noClosing : full.base.gathered = false) :
     ChargedBelow (FullShape.routerSlotsRows full) nilProtocolSpec nilRoundError := by
@@ -194,7 +194,7 @@ gives a true batch output. The 17 rows price the rounds exactly and charge each 
 (`routerSlotsRows_errors_of_closing`), and the handoff's prefix rounds are sound there
 (`PrefixHandoff.batchSound`).
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem routerSlotsStep_checkedAt_closing (closing : full.base.gathered = true)
     (gathers : List (RoutedGather B))
     (finish_post : ∀ v u, finish (setPre v u) → p.BatchOutputHolds u data) (i : I) :
@@ -303,7 +303,7 @@ gather draw read from the value, to `finish`, when `finish` at the stored output
 batch output. The rows are the lane row and the mix row at one loss each, then the 17 rounds
 (`routerSlotsRows_split_of_open`), and the batch is certified there
 (`checked_laneMixRounds`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem routerSlotsStep_checkedAt_open (noClosing : full.base.gathered = false)
     (g : RoutedGather B) (gs : List (RoutedGather B))
     (finish_post : ∀ v u, finish (setPre v u) → p.BatchOutputHolds u data) (i : I) :
@@ -324,8 +324,9 @@ claims at the outer output read from the value, to `finish`, when `finish` at th
 output puts it in the native output language. The rows price the native batch exactly and charge
 each of its draws at least its error (`chargedBelow_routerSlotsRows_nil`), and the native batch
 is round-by-round sound at its errors (`Router.Slots.Virtual.configured_rbr_sound`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`: the
-`ProofShape` check at line 161, the native rounds at lines 178-181) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (the `ProofShape`
+check of `SlotsShape::admits`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::mode` (the native rounds) -/
 theorem routerSlotsStep_checkedAt_native (noClosing : full.base.gathered = false)
     (finish_post : ∀ v out, finish (setNative v out) →
       (out, data) ∈ Router.Slots.outputLanguage p.routing) (i : I) :

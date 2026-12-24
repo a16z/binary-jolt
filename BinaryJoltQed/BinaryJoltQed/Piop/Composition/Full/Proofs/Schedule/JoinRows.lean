@@ -12,9 +12,8 @@ This file names the ledger rows of each stage and places them in the full ledger
 * **The slot batch** (the step before the join). Rust runs it as `router.slots`, the last step
   of `read_body`, before `router.cycles` starts.
   `crates/binary-jolt-verifier/src/verifier.rs:89` (`verify_body`, the call of `read_body`),
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:243` (`read_body`, the stage
-  mark), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (the call of
-  `slots::verify_stream_with`). Its rows are the tail of the ledger's slot section
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the stage mark and
+  the call of `slots::verify_stream`). Its rows are the tail of the ledger's slot section
   (`FullShape.slotEvents`): the lane and mix draws, the slot Sum-check and its exit
   (`FullShape.routerSlotsRows`). The head of that section holds the gather registrations, which
   Rust runs earlier in `read_body` (`FullShape.slotRegistrationRows`).
@@ -95,7 +94,7 @@ def slotRegistrationRows : List Ledger.Full.Event :=
 draws. Then the slot Sum-check of 17 rounds, with the port prefix when some port family gathers,
 and its exit.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
-`slots::verify_stream_with`) -/
+`slots::verify_stream`) -/
 def routerSlotsRows : List Ledger.Full.Event :=
   lift ((if full.base.gathered then [] else
         Ledger.Epoch1.plainLinear .slotLanes 2 ++

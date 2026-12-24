@@ -105,7 +105,7 @@ cut never applies. The host supplies the input claim as a fixed zero target, for
 witness, as Rust does. Only honest completeness uses that the true sum is zero
 (`cubeSum_productPolynomial_eq_zero`).
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs:174` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::hosted` -/
 def productMember (view : BinaryView O) (tau : Fin view.logRecords → F128) :
     HostedMember O (productShape view.logRecords) where
   summand data := boundedPolynomial 3 (productPolynomial view tau data)

@@ -126,7 +126,7 @@ theorem m_enabled_of_reserved {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirror
 /-- **The CL product's own record member when both binary products are listed**, and nothing
 otherwise. With both listed, the GF product holds the record slot and the CL product hosts its
 own member.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (one host input per product) -/
 def SecondProductMember (O : OracleBundle) (S : Type) :
     Option ProductShape → Option ProductShape → Type
   | some _, some c => ProductRecordMember O S c
@@ -143,7 +143,8 @@ def SecondProductMember.part : {gf cl : Option ProductShape} →
 five per occupied partition in Rust's order (`earlyClaims`). Their shapes are fixed before any
 draw.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early members come first) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(the early members come first) -/
 structure XkeccakPart (O : OracleBundle) (S : Type) where
   /-- The occupied Keccak partitions at each statement. -/
   partitions : S → List (EarlyPartition O)
@@ -182,7 +183,7 @@ end XkeccakPart
 /-- **The add-on parts of a shape**: the M table's record member for M, the CL product's own
 record member for Zbc, the Keccak partitions' early members for Xkeccak, and no claim for the
 other add-ons. The record slot's product hosts its record member through the slot, not its part.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def addonParts {reserved : Option Ledger.BridgePlan} {gf cl : Option ProductShape}
     (m : MTableMember O S reserved) (p : SecondProductMember O S gf cl) (k : XkeccakPart O S) :
     Addon → AddonPart O S
@@ -293,7 +294,7 @@ end Law
 dimension is the bit width of the family capacity minus one, and its pointer has the digits of
 the placement's binary pointer. The family must sit on the shape's placement and entries.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:593` (`RetainedShape::new`) -/
+`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed` -/
 theorem onPlacedFamily_dimensions {table : O.Data → ℕ × ℕ → Bool} {gf : Bool} {s : Shape}
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT gf)
     (placement : family.placement = s.placement) (entries : family.entries = s.records)

@@ -127,7 +127,7 @@ The proof chains the library's soundness (`Integer.exponentFront_round_by_round_
 to the host (`Integer.onHostJoin_checked`) and the price bound
 (`BigintParts.loneTail_chargedBelow`).
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (`auxiliary::commit_stream`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem loneJoin_checked {s : Shape} (runs : frontRuns s = true) (lone : (C.tailParts s).Lone)
     (bits : (xbigintArithmeticFront s).front.plan.logBits =
       (C.tailParts s).sources.system.logBits)

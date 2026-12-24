@@ -49,11 +49,11 @@ The binary stage checks none of these claims. Each is checked by a later stage.
   `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim`.
 * The memory claim $c_{\mathrm{mem}}$: `memory.read` takes it as one more read target of the
   RAM read check.
-  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:136` (`verify_inputs`),
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::clear`,
   `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`.
 * The increment claims $c_{\Delta,P}$: `reduce.ports`, in the `memory.bytecode` stream, takes
   each as the residual of its provider's family.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:151` (`verify`, the
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
   `port_prefix` call), `batch/pipeline.rs::PortBatchInputs::new`.
 
 The reduced claims of the record reduction are not host obligations. The pushed weights, the
@@ -342,7 +342,7 @@ Why each field is there.
 * `claim_of_input`: a true input of the batch makes the record member's claim true. For a
   batch with one member, the input language is that member's sum, so this holds.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call) -/
 structure BinaryHost.BytecodeBatch (digits : DigitPointer O view.logT) (writes : Bool)
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec) :
     Type 1 where

@@ -121,7 +121,7 @@ def CommittedSlotCycleHolds : Prop :=
 /-- **The lane rows hold.** Every cycle's lane witness satisfies all 64 lane rows. The lowest
 address of the window `W` anchors the base words. It is the sixth conjunct of
 `CommittedIdentities`.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:59` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 def CommittedLanesHold : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   let tables := f.decodeTable sheets

@@ -100,7 +100,7 @@ theorem guardedStep_portParameters_wireIs (facts : DerivedFacts) (s : Shape)
 
 /-- **At `memory.bytecode` a host that runs the port batch `d` has the scheduled port batch's
 wire**: the port batch, then the column draw of a committed program. The stage always runs.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the `prepare_ports_stream`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare_ports_stream`
 call) -/
 theorem guardedStep_memoryBytecode_wireIs (facts : DerivedFacts) (s : Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ) (d : PortBatchStage I B σ)

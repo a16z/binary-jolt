@@ -24,7 +24,7 @@ All paths are under `crates/binary-jolt-verifier/src/`.
    (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:324`, `:371` and `:388`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
-   `verifier/commitments/stream.rs:166` (`verify_outer_with_products`).
+   `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
    `verifier/commitments/stream.rs:202` (`prefix_claims`).
@@ -52,7 +52,7 @@ All paths are under `crates/binary-jolt-verifier/src/`.
     `verifier/memory/stream.rs:184`, `verifier/memory/stream.rs:241` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
-    `verifier/reduce.rs:47` (`family_claims`), `verifier/reduce.rs:114` (`PortClaims::join`),
+    `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,
     `stages/reduce/cycles/family/claims.rs::FamilyClaims::extend_bigint`.
 
 The trace opening then opens the columns these claims reduce to. Xbigint adds no draw of its own

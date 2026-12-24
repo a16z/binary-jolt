@@ -6,9 +6,9 @@ import BinaryJoltQed.Piop.Binary.Proofs.ColumnWords
 # The committed Xgf128 high words are bits
 
 An Xgf128 family commits its high increment as the word group of its records
-(`binary/descriptor.rs:447`). A view on its placement reads each word bit from a committed Boolean
-cell, or reads zero where the word group has no cell. So the premise on the committed words of
-`BinaryView.highBoolean_of_certified` holds with no further fact.
+(`binary/descriptor.rs::BinaryRecordShape::word_layouts`). A view on its placement reads each word
+bit from a committed Boolean cell, or reads zero where the word group has no cell. So the premise
+on the committed words of `BinaryView.highBoolean_of_certified` holds with no further fact.
 
 ## Main statements
 

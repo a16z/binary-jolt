@@ -192,7 +192,7 @@ def MembershipsHold (s : Shape) (i : H.Instance s) (d : (H.Bundle s).Data) : Pro
 /-- **The router's sum closes with the slot gathers**: the residuals of the four Xbigint gathers
 at the registration's draws `reg`, plus the residual `other` of the rest of the router, sum to
 zero. `router.slots` and `router.cycles` check this sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def RegistrationCloses (s : Shape) (i : H.Instance s) (f : C.Fronted s) (d : (H.Bundle s).Data)
     (other : F128) (reg : C.Registered s) : Prop :=
   ((C.gathersOf s i f reg).gathers.map fun g => g.residual s.core.logT d).sum + other = 0

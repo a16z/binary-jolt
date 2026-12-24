@@ -213,7 +213,7 @@ theorem frontWire_exactlyPricedBy (full : FullShape) (inputs : FrontInputs)
 prologue draws no coefficient exactly when the front's prologue groups have no coordinate, as
 for the sparse plan that the verifier recovers (`OuterInputs.prologue_of_recovered`). The
 members have the window lengths of the ledger's outer members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63-77` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 structure OuterInputs.Agrees (inputs : OuterInputs) (full : FullShape) : Prop where
   /-- The prologue draws nothing exactly when its nonce row has no coordinate. -/
   prologue : ∀ front, full.front = some front →
@@ -222,7 +222,7 @@ structure OuterInputs.Agrees (inputs : OuterInputs) (full : FullShape) : Prop wh
   lengths : full.outerMembers.map List.length = inputs.members.map MemberShape.windowLength
 
 /-- **The outer wire draws exactly the outer stage's rows** at inputs that agree with it.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerWire_exactlyPricedBy (full : FullShape) (inputs : OuterInputs)
     (agrees : inputs.Agrees full) : ExactlyPricedBy full.outerEvents (outerWire full inputs) := by
   unfold outerWire
@@ -240,7 +240,7 @@ reservation and a selected BitZ plan `b`, take an admitted instance `i` of the s
 projection. If the outer inputs draw the count of the sparse plan that the verifier recovers
 from `b` at the declared capacities and live counts (`draws`), then the prologue draws nothing
 exactly when the ledger front's prologue groups have no coordinate.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:71-77` (`verify_batch`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem OuterInputs.prologue_of_recovered (s : Spec.Full.Epoch1.Shape)
     (ledger : Spec.Full.Epoch1.LedgerInputs) (off : s.configuration.xbigint = false)
@@ -267,7 +267,7 @@ verifier recovers a sparse plan from the joint plan's M form. If the outer input
 plan's count (`draws`), the prologue draws nothing exactly when the ledger front's prologue
 groups have no coordinate. Sparse admission is not assumed: it fails when no M class is
 reserved (`not_admitted_of_unreserved`), and this holds with and without an M reservation.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:70-84` (`verify_batch`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts` -/
 theorem OuterInputs.prologue_of_joint (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.LedgerInputParts) (on : s.configuration.xbigint = true)

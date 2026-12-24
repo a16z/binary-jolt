@@ -62,7 +62,7 @@ theorem cl_enabled (admitted : s.HeaderAdmitted mirrors) :
 /-- **The add-on claims of an admitted shape**: the M table's record member, the CL product's own
 record member when both products are listed, the early members of the Keccak partitions `k`
 when Xkeccak is on (none by default), and the record slot of the listed products.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def shapeAddons (admitted : s.HeaderAdmitted mirrors)
     (binary : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec)
     (m : MTableMember B (BytecodeStatement binary) s.ledgerBase.reserved)

@@ -28,7 +28,7 @@ positions in that list
 `OneHot` registers all its columns before its products.
 
 *Xbigint classes.* An Xbigint class has no early members. Only the router's Keccak chain draws
-them (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:102`). The record-only members
+them (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). The record-only members
 `LinkWeights`, `LinkCount`, `LinkTable` and `OneHot` of the port batch belong to straddle
 families (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:14`). An
 Xbigint record is not one
