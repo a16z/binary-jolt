@@ -366,12 +366,14 @@ private theorem arithmetic (u : FrontPacking) (b : Spec.BitzPlan)
 
 /-- Positive M capacity selects the configured reader and the ordered sparse
 catalogue on the original commitment. The arithmetic decoder drops precisely
-the crossing prefix. Its input still includes every sheet of the frame.
+the crossing prefix. Its input still includes every sheet of the frame. The packing carries
+any given lane cursor for the prime phase.
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::m_rects`,
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
-theorem selectedPacking (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM) :
+theorem selectedPacking (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
+    (cursor : LaneCursor) :
     ∃ (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic),
-      u.frame = i.frame ∧ HEq u.layout.pub (reader i).program.pub ∧
+      u.cursor = cursor ∧ u.frame = i.frame ∧ HEq u.layout.pub (reader i).program.pub ∧
       s.bitzPlan = some a.plan ∧
       u.layout.layout = a.plan.boundLayout s.integerCapacity i.header.integerCount ∧
       u.registration = registration s.registration ∧ u.records = entries s.records ∧
@@ -406,14 +408,15 @@ theorem selectedPacking (pos : 0 < Full.Epoch1.familyCapacity s.records .integer
       registration := registration s.registration
       records := entries s.records
       live := fun op => (keyed s.records op.index).2.trans (congrFun census op).symm
-      reserved := fun op => (keyed s.records op.index).1 }
+      reserved := fun op => (keyed s.records op.index).1
+      cursor := cursor }
   have v : u.ReaderValid :=
     ⟨i.scope, decoder_admitted i onM, i.dimensions.hTrace, i.selectedLayout.2.1⟩
   obtain ⟨a, plan, sparse⟩ := arithmetic u b hb sp recov rfl valid
   have pub : HEq (rows i) i.base.pub :=
     (Constraints.Run.Epoch1.selectedRowsOfFrame i.frame i.base i.source i.sourceProgram rfl
       i.baseChecks.2.2.1 i.selectedLayout i.baseChecks.2.1).1
-  refine ⟨u, v, a, rfl, pub.trans (reader i).pub.symm, hb.trans (congrArg some plan.symm),
+  refine ⟨u, v, a, rfl, rfl, pub.trans (reader i).pub.symm, hb.trans (congrArg some plan.symm),
     ?_, rfl, rfl, heq_of_eq (words i onM), HEq.rfl, caps, census, hp, u.physical_eq,
     rfl, u.admitted v, ?_, ?_, u.pinned v a, Equiv.refl s.Sheets,
     fun w => ⟨HEq.rfl, (u.front v a).projection_eq w⟩⟩

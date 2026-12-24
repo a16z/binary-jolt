@@ -59,8 +59,8 @@ open ReservedExtraction (ReservedClause reservation reservedRate)
 open Obligations (LaneResidualZero ChunksHold BytecodeHolds SlotCycleHolds LanesHold
   MemoryHolds)
 
-variable {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
-
+variable {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : Route)
 /-- **A soundness tree on the reserved wire after the sheets.** If `state` is false, the
 reserved reader rarely accepts. Each challenge adds at most its price.
 
@@ -71,7 +71,7 @@ is `reservedRate on`, the row of `reservedNodes s` at each challenge. The premis
 the reserved branch, where this reader is defined.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 def ReservedChecked (i : Instance s) (d : (Bundle s).Data) (state : Prop) : Prop :=
-  Checked (PublicVerifier.reservedRemaining on π ρ i) d state (fun _ _ => True)
+  Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d state (fun _ _ => True)
     (reservedRate on)
 
 /-- **The reserved outer block.** Given one-hot chunks, sheets with a nonzero lane residual are
@@ -83,7 +83,7 @@ reject both, but they read the trace correctly only when the chunks are one-hot.
 `ReductionBlock` supplies that premise.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 def OuterBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
-  ChunksHold i d.2 → ReservedChecked on π ρ i d (LaneResidualZero i d)
+  ChunksHold i d.2 → ReservedChecked on cursor π ρ i d (LaneResidualZero i d)
 
 /-- **The reserved reduction and opening block.** Sheets whose chunk columns are not one-hot are
 rejected.
@@ -94,7 +94,7 @@ it to the final openings. These openings also open the record columns of the M r
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def ReductionBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
-  ReservedChecked on π ρ i d (ChunksHold i d.2)
+  ReservedChecked on cursor π ρ i d (ChunksHold i d.2)
 
 /-- **The reserved bytecode block.** Sheets with a wrong entry PC or a final row that does not
 halt are rejected.
@@ -106,7 +106,7 @@ valid halt for the panic flag.
 The bytecode batch of this wire also adds the Advice member port of the M records.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 def BytecodeBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
-  ReservedChecked on π ρ i d (BytecodeHolds i d.2)
+  ReservedChecked on cursor π ρ i d (BytecodeHolds i d.2)
 
 /-- **The reserved slot and cycle block.** Sheets whose crossing records break the key link, the
 value identity or the coverage identity are rejected.
@@ -118,7 +118,7 @@ M sources and reads.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def SlotCycleBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
   ReservedClause i d.2 (reservation on) → LaneResidualZero i d → ChunksHold i d.2 →
-    BytecodeHolds i d.2 → ReservedChecked on π ρ i d (SlotCycleHolds i d.2)
+    BytecodeHolds i d.2 → ReservedChecked on cursor π ρ i d (SlotCycleHolds i d.2)
 
 /-- **The reserved memory block.** Sheets with wrong outputs, a changed protected word or a base
 word out of range are rejected.
@@ -130,6 +130,6 @@ hypotheses.
 def MemoryBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
   ReservedClause i d.2 (reservation on) → LaneResidualZero i d → ChunksHold i d.2 →
     BytecodeHolds i d.2 → SlotCycleHolds i d.2 → LanesHold i d.2 →
-      ReservedChecked on π ρ i d (MemoryHolds i d.2)
+      ReservedChecked on cursor π ρ i d (MemoryHolds i d.2)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative

@@ -33,7 +33,7 @@ open Interactive Interaction OracleComp Verifier.Transcript
 open Choreo (VerifierCheck)
 open PFunctor
 
-open private complete_bind_perfect sound_bind_uniform from BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
+open private sound_bind_uniform from BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
 open private lifted_eval bitz_sameRun from BinaryJoltQed.Piop.Integer.Proofs.Composition
 open private evalFront from BinaryJoltQed.Piop.Integer.Proofs.Refinement
 

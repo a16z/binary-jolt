@@ -44,7 +44,8 @@ local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
 section Report
 
-variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i) (a : Auxiliary)
+variable {s : Shape} {i : Instance s} {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    (k : PackedInput.Input i) (a : Auxiliary)
     (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -111,7 +112,7 @@ the sheets. If a base point fails, the memory batches reject, except with the ro
 Otherwise the base residuals vanish initially exactly when the memory polynomial is zero. They
 then give the outputs and protected words.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
-theorem report_memory (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
+theorem report_memory (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i cursor)
     (w : s.Sheets) (chunks : ChunksHold i w) (lanes : LanesHold i w)
     (slots : SlotCycleHolds i w) (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
@@ -126,13 +127,13 @@ theorem report_memory (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
       (atNode tail.uniform ((reservedNodes s).drop before.length)) := by
   subst hk
   intro r before tail
-  let κ := PublicVerifier.input on i
+  let κ := PublicVerifier.input on i cursor
   let _ : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
   by_cases original : (SparseReport.selected κ.u κ.v κ.a).queries.original.f d = κ.read w
   case neg =>
     exact (BatchPoly.report_batch_facts κ a route d split x output).weaken
       (fun _ h => absurd h original) (fun _ _ h => h)
-  obtain ⟨rd⟩ := exists_reader_reading on π i w
+  obtain ⟨rd⟩ := exists_reader_reading on cursor π i w
   let view := ((FrontPacking.Host.setup κ.host).rebind split x output).order.registeredView
   let p : Placement (committedTable view) := (FrontPacking.Host.setup κ.host).placed
   have frame : p.frame = i.frame := κ.selected.frame
@@ -144,7 +145,7 @@ theorem report_memory (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
   have tables := MemoryTransfer.decode_eq p d w frame
     (MemoryTransfer.witness_heq p d w frame cells)
   have trace : view.trace d = fun j => w ⟨0, Nat.two_pow_pos _⟩
-      (Fin.cast (congrArg (2 ^ ·) rd.1.logT) j) := reader_trace on π i w rd d original
+      (Fin.cast (congrArg (2 ^ ·) rd.1.logT) j) := reader_trace on cursor π i w rd d original
   obtain ⟨listed, hot, rows, keys⟩ := MemoryTransfer.sheet_facts i w chunks lanes slots _ _
     view.bytecode.pub _ _ rd.1.logT rd.1.widths rd.1.rows rd.1.configuration (congrArg
       UInt64.toBitVec ((congrArg Admitted.lowestAddress admitted).trans (Commitment.reader i).low))
@@ -186,13 +187,14 @@ end Report
 tests `MemoryHolds` on a datum with the original cells of the sheets. The chunk, lane and slot
 obligations are premises.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
-theorem memory_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
+theorem memory_checked {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
     (chunks : ChunksHold i d.2) (lanes : LanesHold i d.2) (slots : SlotCycleHolds i d.2) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d (MemoryHolds i d.2) (fun _ _ => True)
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d (MemoryHolds i d.2)
+    (fun _ _ => True)
       (reservedRate on) := by
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   exact selected_carries k ⟨⟨0, 0⟩, 0, []⟩ ρ d.2 _
     (fun e => (SparseReport.selected k.u k.v k.a).queries.original.f e = k.read d.2 →
       MemoryHolds i d.2)

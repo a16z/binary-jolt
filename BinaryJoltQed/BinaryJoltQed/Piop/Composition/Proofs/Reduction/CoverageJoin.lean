@@ -394,14 +394,16 @@ def run (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : input.A
     | .fixed => attach (single one) pointer original
         (stage.singleFront one (fixedSource arithmetic.plan.rank) ())
     | .sampled choice => attach (single one) pointer original
-        (stage.idealSingleFront one (idealInterval arithmetic.plan.rank choice) ())
+        (stage.singleFront one (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor)) ())
   else
     let extended : stage.extended.Data := (original, fun _ => false)
     match arithmetic.plan.prime with
     | .fixed => attach (multiple one) pointer extended
         (stage.bitzFront (fixedSource arithmetic.plan.rank) ())
     | .sampled choice => attach (multiple one) pointer extended
-        (stage.idealBitzFront (idealInterval arithmetic.plan.rank choice) ())
+        (stage.bitzFront (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor)) ())
 
 end Arithmetic
 

@@ -128,7 +128,8 @@ end Coverage
 
 section Report
 
-variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} {π : ℕ → ℕ}
+variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} {cursor : Integer.LaneCursor}
+    {π : ℕ → ℕ}
     (k : PackedInput.Input i) (a : Auxiliary) (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -181,15 +182,15 @@ variable {s : Spec.Epoch1.Shape}
 /-- **The batch facts on the reader's datum give the chunk and bytecode conclusions.** Take a
 datum whose original cells are the sheets. A reading of the sheets has the same pointer cells.
 Its trace is sheet zero, with the dimensions, rows and configuration of the instance. -/
-theorem batch_facts_of_reading (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (i : Spec.Epoch1.Instance s) (w : s.Sheets) :
-    let k := PublicVerifier.input on i
+theorem batch_facts_of_reading (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (i : Spec.Epoch1.Instance s) (w : s.Sheets) :
+    let k := PublicVerifier.input on i cursor
     ∀ e, (SparseReport.selected k.u k.v k.a).queries.original.f e = k.read w →
       BatchFacts k.host.bridge e → ChunksHold i w ∧ BytecodeHolds i w := by
   intro k e original facts
-  obtain ⟨r⟩ := exists_reader_reading on π i w
+  obtain ⟨r⟩ := exists_reader_reading on cursor π i w
   let b := k.host.bridge
-  have trace : b.trace e = _ := reader_trace on π i w r e original
+  have trace : b.trace e = _ := reader_trace on cursor π i w r e original
   unfold BatchFacts at facts
   rw [trace] at facts
   obtain ⟨hot, entry, halt⟩ := NativeObligations.reindex_batch_facts b.bytecode r.1.logT.symm
@@ -209,13 +210,13 @@ the batch facts on every datum after the sparse report. A datum with the origina
 sheets gives `ChunksHold` and `BytecodeHolds`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem batch_facts_checked {s : Spec.Epoch1.Shape} (on : s.placement.integer ≠ none)
-    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Spec.Epoch1.Instance s)
-    (d : (Commitment.Bundle s).Data) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
+    (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
+    (i : Spec.Epoch1.Instance s) (d : (Commitment.Bundle s).Data) :
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
       (ChunksHold i d.2 ∧ BytecodeHolds i d.2) (fun _ _ => True) (reservedRate on) := by
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   exact selected_carries k ⟨⟨0, 0⟩, 0, []⟩ ρ d.2 _ (BatchFacts k.host.bridge)
-    (report_batch_facts k _ ρ) (batch_facts_of_reading on π i d.2)
+    (report_batch_facts k _ ρ) (batch_facts_of_reading on cursor π i d.2)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.BatchPoly

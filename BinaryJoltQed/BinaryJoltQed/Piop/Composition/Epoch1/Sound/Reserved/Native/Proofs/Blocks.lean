@@ -58,7 +58,7 @@ theorem integerClauseHolds_of_reserved {i : Instance s} {sheets : s.Sheets}
     exact clause
   · next same => exact absurd (same.symm.trans reserved) (by simp)
 
-variable {on} {π : ℕ → ℕ} {ρ : Route}
+variable {on} {cursor : Integer.LaneCursor} {π : ℕ → ℕ} {ρ : Route}
 
 /-- **The five blocks give the native certificate.** Let every block hold at every instance and
 sheet datum. Then `ReservedExtraction.NativeBlock` holds for the same pointer and route.
@@ -71,18 +71,20 @@ because it has no premise and the outer block assumes its conclusion. The lane r
 block's tree serves, with a true state. The clause itself gives the integer group.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem nativeBlock_of_blocks
-    (outer : ∀ i d, OuterBlock on π ρ i d) (reduction : ∀ i d, ReductionBlock on π ρ i d)
-    (bytecode : ∀ i d, BytecodeBlock on π ρ i d) (slots : ∀ i d, SlotCycleBlock on π ρ i d)
-    (memory : ∀ i d, MemoryBlock on π ρ i d) :
-    NativeBlock on π ρ := by
+    (outer : ∀ i d, OuterBlock on cursor π ρ i d)
+    (reduction : ∀ i d, ReductionBlock on cursor π ρ i d)
+    (bytecode : ∀ i d, BytecodeBlock on cursor π ρ i d)
+    (slots : ∀ i d, SlotCycleBlock on cursor π ρ i d)
+    (memory : ∀ i d, MemoryBlock on cursor π ρ i d) :
+    NativeBlock on cursor π ρ := by
   intro i d
-  change ReservedChecked on π ρ i d
+  change ReservedChecked on cursor π ρ i d
     (ReservedClause i d.2 (reservation on) → SheetExtraction.identitiesRelation i d.2)
   by_cases clause : ReservedClause i d.2 (reservation on)
   swap
   · exact Obligations.held.weaken (fun _ h => (clause h).elim) fun _ _ h => h
-  have reject {A : Prop} (false : ¬A) (cert : ReservedChecked on π ρ i d A) :
-      ReservedChecked on π ρ i d
+  have reject {A : Prop} (false : ¬A) (cert : ReservedChecked on cursor π ρ i d A) :
+      ReservedChecked on cursor π ρ i d
         (ReservedClause i d.2 (reservation on) → SheetExtraction.identitiesRelation i d.2) :=
     cert.weaken (fun h => (false h).elim) fun _ _ h => h
   by_cases c : ChunksHold i d.2
@@ -131,8 +133,8 @@ the report checks them instead, by `PostReport.afterReport_checked`. Its slot in
 native values, by `OuterReports.native_values`. Coverage, the advice tensors and the last opening
 fix the member outputs, by `OuterReports.member_outputs`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
-theorem outerBlock : ∀ i d, OuterBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
-  fun i d chunks => OuterBlock.outer_checked on _ _ i d chunks
+theorem outerBlock : ∀ i d, OuterBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
+  fun i d chunks => OuterBlock.outer_checked on _ _ _ i d chunks
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
 -- opens the trace sheet, the record columns and any auxiliary column at the last point.
@@ -147,8 +149,8 @@ polynomial along the reserved wire.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 theorem reductionBlock :
-    ∀ i d, ReductionBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d := fun i d =>
-  (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ i d).weaken And.left
+    ∀ i d, ReductionBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d := fun i d =>
+  (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ _ i d).weaken And.left
     fun _ _ h => h
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points
@@ -163,8 +165,8 @@ public data. If the program has a final row, that row must be a valid halt for t
 The proof is the second half of `ReservedExtraction.BatchPoly.batch_facts_checked`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem bytecodeBlock :
-    ∀ i d, BytecodeBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d := fun i d =>
-  (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ i d).weaken And.right
+    ∀ i d, BytecodeBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d := fun i d =>
+  (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ _ i d).weaken And.right
     fun _ _ h => h
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles
@@ -185,8 +187,8 @@ residuals and one-hot chunks then clear every crossing bit, by `clear_of_lanes`.
 holds without any test.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem slotCycleBlock :
-    ∀ i d, SlotCycleBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
-  fun i d _ lanes chunks _ => SlotAssembly.slot_cycle_checked i d on _ _ lanes chunks
+    ∀ i d, SlotCycleBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
+  fun i d _ lanes chunks _ => SlotAssembly.slot_cycle_checked i d on _ _ _ lanes chunks
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify
 -- runs the memory read and value batches after record preparation.
@@ -206,8 +208,8 @@ sheet obligations then separate the reads from the store increments. The base re
 give `MemoryHolds`, by `MemoryReport.report_memory`. Finally `selected_carries` passes this test
 through the selected prefix.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
-theorem memoryBlock : ∀ i d, MemoryBlock on (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
+theorem memoryBlock : ∀ i d, MemoryBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d _ _ chunks _ slots lanes =>
-    MemoryReport.memory_checked on _ _ i d chunks lanes slots
+    MemoryReport.memory_checked on _ _ _ i d chunks lanes slots
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative

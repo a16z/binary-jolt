@@ -27,7 +27,8 @@ open Spec.Epoch1 (Shape Instance)
 open PathBudget (atNode)
 open private membership_iff from BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
 
-variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i)
+variable {s : Shape} {i : Instance s} {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    (k : PackedInput.Input i)
     (a : Auxiliary) (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -173,13 +174,13 @@ private theorem membership_selected (w : s.Sheets) (_chunks : Obligations.Chunks
 
 /-- The common certificate on the public defaults. Every reading uses exactly
 the original cells retained by the arithmetic reader. -/
-theorem pointer_parity_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
-      (∀ r : ReaderReading on π i d.2, r.1.Pointers ∧ r.1.Parity) (fun _ _ => True)
+theorem pointer_parity_checked (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
+      (∀ r : ReaderReading on cursor π i d.2, r.1.Pointers ∧ r.1.Parity) (fun _ _ => True)
       (reservedRate on) := by
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   let b := k.host.bridge
   refine selected_carries k ⟨⟨0, 0⟩, 0, []⟩ ρ d.2 _
     (fun e => b.pointer.OneHot b.live e ∧ ParityCoverage b e) (reported k _ ρ) ?_
@@ -194,17 +195,17 @@ reading takes membership from the reported data, which the suffix after the repo
 `Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
 challenge. Given the transcript before it, each challenge is bad with probability at most
 `reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
-theorem membership_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
-      (Obligations.ChunksHold i d.2 → ∀ r : ReaderReading on π i d.2, r.1.Membership)
+theorem membership_checked (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
+      (Obligations.ChunksHold i d.2 → ∀ r : ReaderReading on cursor π i d.2, r.1.Membership)
       (fun _ _ => True) (reservedRate on) := by
   by_cases chunks : Obligations.ChunksHold i d.2
-  · refine public_reserved_checked on π ρ i d _ ?_
-    refine membership_selected (PublicVerifier.input on i) ρ d.2 chunks _ ?_
+  · refine public_reserved_checked on cursor π ρ i d _ ?_
+    refine membership_selected (PublicVerifier.input on i cursor) ρ d.2 chunks _ ?_
     intro e original hot parity member _ r
     exact (reading_inherits_tests r e original hot parity).2.2 member
-  · exact (pointer_parity_checked on π ρ i d).weaken (fun _ held => (chunks held).elim)
+  · exact (pointer_parity_checked on cursor π ρ i d).weaken (fun _ held => (chunks held).elim)
       (fun _ _ ok => ok)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction

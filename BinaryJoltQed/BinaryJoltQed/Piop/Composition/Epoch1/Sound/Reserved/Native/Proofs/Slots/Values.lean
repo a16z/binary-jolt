@@ -109,7 +109,8 @@ end Wire
 
 section Report
 
-variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i) (a : Auxiliary)
+variable {s : Shape} {i : Instance s} {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    (k : PackedInput.Input i) (a : Auxiliary)
     (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -161,7 +162,7 @@ implication. Assume the original cells of the datum equal those of the sheets. E
 nonzero rank then has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If the
 assertion fails, the verifier accepts with at most the round errors of the listed rounds. The value
 identity of each reserved family gives its value reads on the sheets. -/
-theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
+theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i cursor)
     (w : s.Sheets) (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -180,12 +181,12 @@ theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
       (atNode tail.uniform ((reservedNodes s).drop before.length)) := by
   subst hk
   intro r before tail t rows
-  let κ := PublicVerifier.input on i
+  let κ := PublicVerifier.input on i cursor
   let _ : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
   by_cases original : (SparseReport.selected κ.u κ.v κ.a).queries.original.f d = κ.read w
   case neg =>
     exact (Obligations.held (S := True)).weaken (fun _ h => absurd h original) (fun _ _ _ => trivial)
-  obtain ⟨rd⟩ := exists_reader_reading on π i w
+  obtain ⟨rd⟩ := exists_reader_reading on cursor π i w
   let view := ((FrontPacking.Host.setup κ.host).rebind split x output).order.registeredView
   let p : Placement (committedTable view) := (FrontPacking.Host.setup κ.host).placed
   have frame : p.frame = i.frame := κ.selected.frame
@@ -206,18 +207,18 @@ nonzero rank. It has a view and a witness satisfying both `ValueReads` and `Valu
 `Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
 challenge. Given the transcript before it, each challenge is bad with probability at most
 `reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
-theorem values_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
+theorem values_checked {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     let t := i.frame.decodeTable d.2
     let rows := (t .load).live ++ (t .store).live
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
       (∀ f, i.frame.ranks f ≠ 0 → ∃ view u,
         ValueReads (t f) view (fun n => (rowAt i d.2 (Fin.ofNat _ n)).1)
           (scanPairs (d.2 ⟨0, Nat.two_pow_pos _⟩) i.frame.widths (selectedRows i) rows (t f)) u ∧
           ValueHolds (t f) view u) (fun _ _ => True) (reservedRate on) := by
   intro t rows
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   exact selected_carries k ⟨⟨0, 0⟩, 0, []⟩ ρ d.2 _
     (fun e => (SparseReport.selected k.u k.v k.a).queries.original.f e = k.read d.2 →
       ∀ f, i.frame.ranks f ≠ 0 → ∃ view u,

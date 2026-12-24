@@ -1,4 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Defs.Reduction.FrontPacking
+import BinaryJoltQed.Piop.Composition.Defs.SampledArithmetic
+import BinaryJoltQed.Piop.Composition.Defs.SampledPhases
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Suffix
 import BinaryJoltQed.Spec.Proofs.Selection.Epoch1
 
@@ -397,9 +399,11 @@ def run (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : input.A
     | .fixed => Batches.applyBatch (stage.singleFront one (fixedSource arithmetic.plan.rank)) ()
         (PhaseMap.single stage (PhaseMap.fixed stage.plan.system arithmetic.plan.rank)) next
     | .sampled choice => Batches.applyBatch
-        (stage.idealSingleFront one (idealInterval arithmetic.plan.rank choice)) ()
-        (PhaseMap.single stage (PhaseMap.sampled stage.plan.system
-          (idealInterval arithmetic.plan.rank choice))) next
+        (stage.singleFront one (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor))) ()
+        (PhaseMap.single stage (PhaseMap.sampledRaw stage.plan.system
+          (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor))) next
   else
     let next := fun result : Unit × stage.Split =>
       Batches.applyBatch (sparseDraw Unit stage.extended (stage.sparseShape result.2).drawCount)
@@ -408,8 +412,10 @@ def run (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : input.A
     | .fixed => Batches.applyBatch (stage.bitzFront (fixedSource arithmetic.plan.rank)) ()
         (PhaseMap.multiple stage (PhaseMap.fixed stage.plan.system arithmetic.plan.rank)) next
     | .sampled choice => Batches.applyBatch
-        (stage.idealBitzFront (idealInterval arithmetic.plan.rank choice)) ()
-        (PhaseMap.multiple stage (PhaseMap.sampled stage.plan.system
-          (idealInterval arithmetic.plan.rank choice))) next
+        (stage.bitzFront (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor))) ()
+        (PhaseMap.multiple stage (PhaseMap.sampledRaw stage.plan.system
+          (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor))) next
 
 end BinaryJoltQed.Piop.Composition.Epoch1.FrontPacking

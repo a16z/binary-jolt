@@ -26,7 +26,7 @@ open private LocalMachine.joint_at LocalMachine.joint_facts from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Machine
 open private LocalInput.stage_input LocalInput.registered from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Input
-open private reader_passes split_passes align_last from
+open private reader_within split_passes align_last from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Prefix
 open private report_facts from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Report
@@ -45,8 +45,9 @@ private theorem joint_outer {B : OracleBundle} {bridge : BridgeView B}
 variable {s : Shape} (i : Instance s) (d : (Bundle s).Data)
     {π : ℕ → ℕ} (ρ : UnreservedVerifier.Route) (k : PackedInput.Input i)
 
-/-- Every supported reader play reaches a registered cycle batch with the
-reported endpoints, the pending opening, and the checked slot output. -/
+/-- Every supported play after the BitZ front reaches a registered cycle batch with the
+reported endpoints, the pending opening, and the checked slot output. The honest play of the
+reader therefore succeeds except when the front's prime sampler aborts. -/
 private theorem supported (committed : Committed i d) (names : NamesCycles i d.2 π ρ)
     (resume :
       let stage := (k.u.front k.v k.a).stage
@@ -77,14 +78,16 @@ private theorem supported (committed : Committed i d) (names : NamesCycles i d.2
         Native.Counted (domain := ⟨b.logT⟩) (exit := (families k.host.placed.frame).exitShape)
           (CoveredCycles.gathers front π ρ cov xs) out →
         (CoveredCycles.batches front fit π ρ cov r.certificate r.access xs out).CompleteAt x) :
-    ∀ obs ∈ support ((SparseReport.run k.host π ρ k.seed).jointRunAux () (k.read d.2) true),
-      obs.2.2 = some obs.2.1.1 := by
+    1 - primeAbortProbability
+        (sampledSource k.a.plan (k.u.front k.v k.a).stage.plan.system k.u.cursor) ≤
+      honestSuccess (SparseReport.run k.host π ρ k.seed) (SparseReport.moves k.host).uniform.draw
+        () (k.read d.2) true Set.univ := by
   let stage := (k.u.front k.v k.a).stage
   let reader := SparseReport.selected k.u k.v k.a
   let setup := k.host.setup
   have cfg := FrontPacking.Host.bytecode_configuration k.host
   obtain ⟨input, checks⟩ := LocalInput.stage_input i d k committed
-  refine reader_passes π ρ k.host k.seed _ input ?_
+  refine reader_within π ρ k.host k.seed _ input ?_
   rintro ⟨earlier, split⟩ x original valid
   have joint := LocalMachine.joint_at i d k x original
   obtain ⟨lanes, rs, reads⟩ := LocalMachine.joint_facts i d k x committed joint

@@ -83,27 +83,32 @@ structure Input (i : Instance s) where
   selected : FrontPacking.Selected i host
   seed : (SparseReport.selected u v a).bundle.Data
 
-/-- Admission and capacity suffice for both the decoder and its selected host.
-No record has to be live.
+/-- Admission and capacity suffice for both the decoder and its selected host, at any lane
+cursor of the prime phase. No record has to be live.
 `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::with_arithmetic` -/
-theorem existsInput (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM) :
-    Nonempty (Input i) := by
-  obtain ⟨u, v, a, frame, pub, plan, layout, registration, records, words, geometry,
+theorem existsInput (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
+    (cursor : Integer.LaneCursor) : ∃ k : Input i, k.u.cursor = cursor := by
+  obtain ⟨u, v, a, lane, frame, pub, plan, layout, registration, records, words, geometry,
     capacities, counts, reservation, physical, rectangles, _, sparse, uses, _, read, laws⟩ :=
-    PackingAdapter.selectedPacking i pos
+    PackingAdapter.selectedPacking i pos cursor
   obtain ⟨host, selected⟩ := u.selectedHost v a i frame pub
     (SparseReport.selected u v a).queries (selectedBranch u v a)
   obtain ⟨seed⟩ := seedExists u v a
   exact ⟨⟨u, v, a, frame, pub, plan, layout, registration, records, words, geometry,
     capacities, counts, reservation, physical, rectangles, sparse, uses, read,
-    fun w => (laws w).1, fun w => (laws w).2, host, selected, seed⟩⟩
+    fun w => (laws w).1, fun w => (laws w).2, host, selected, seed⟩, lane⟩
 
 /-- Fix all dependent choices together before receiving any prover message.
-The choice reads the public instance alone. -/
-def input (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM) :
-    Input i :=
-  Classical.choice (existsInput i pos)
+The choice reads the public instance and the lane cursor of the prime phase alone. -/
+def input (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
+    (cursor : Integer.LaneCursor) : Input i :=
+  Classical.choose (existsInput i pos cursor)
+
+/-- The chosen input runs the prime sampler at the given lane cursor. -/
+theorem input_cursor (i : Instance s) (pos : 0 < Full.Epoch1.familyCapacity s.records .integerM)
+    (cursor : Integer.LaneCursor) : (input i pos cursor).u.cursor = cursor :=
+  Classical.choose_spec (existsInput i pos cursor)
 
 variable {i : Instance s}
 

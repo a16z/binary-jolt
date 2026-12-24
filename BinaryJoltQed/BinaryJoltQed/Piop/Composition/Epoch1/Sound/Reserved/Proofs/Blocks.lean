@@ -29,20 +29,20 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction
 
 open Spec.Epoch1 (Shape Instance)
 
-variable {s : Shape} (on : s.placement.integer ≠ none)
+variable {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::prepare
 -- fixes the bridge, pointer layout and arithmetic layout before the first draw.
-/-- **The reader's bridge reads the sheets.** For every instance, pointer policy and sheets,
-some reading agrees with the reserved reader.
+/-- **The reader's bridge reads the sheets.** For every lane cursor, instance, pointer policy
+and sheets, some reading agrees with the reserved reader.
 
 The structural equations, including the pointer spans and digit widths, come from the fields
 of the reader's host: `digits`, `rectangles`, `commitment` and `cells`. The datum restricts to
 the packed sheets. The arithmetic witness takes the reader's layout, sparse shape and advice
 words. No challenge is involved. -/
 theorem reading_nonempty (π : ℕ → ℕ) (i : Instance s) (sheets : s.Sheets) :
-    Nonempty (ReaderReading on π i sheets) := by
-  exact exists_reader_reading on π i sheets
+    Nonempty (ReaderReading on cursor π i sheets) := by
+  exact exists_reader_reading on cursor π i sheets
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream
 -- runs the BitZ front before the sparse prologue, with a fixed or sampled prime.
@@ -52,9 +52,10 @@ rejects unless every such reading satisfies the integer equations, or a bad chal
 
 The proof is `FrontBlock.arithmetic_checked`. If a premise fails, the pointer or membership
 certificate already covers the claim. Otherwise `FrontChecked.front_checked` applies. The
-selected front rejects false packed integer equations unless its output claims fail. Its errors
-are the ideal prices of the front phases. The reserved ledger charges each phase at least that
-price. After the exponent split, `SparseBlock.sparse_report` rejects false output claims of the
+selected front rejects false packed integer equations unless its output claims fail. Rust's
+sampler draws a sampled prime at the work meter of the lane cursor. The errors of the front are
+at most the ledger prices of its phases, and the reserved ledger charges each phase that price.
+After the exponent split, `SparseBlock.sparse_report` rejects false output claims of the
 front.
 
 The three premises make the record bits of every reading equal the packed bits, by
@@ -62,9 +63,10 @@ The three premises make the record bits of every reading equal the packed bits, 
 every reading. The premise `primeCount` bounds the probability of a bad sampled prime.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_block (primeCount : Integer.PublishedPrimeCountBound) :
-    ArithmeticBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
+    ArithmeticBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
-  exact FrontBlock.arithmetic_checked primeCount on (fun _ => 0) UnreservedVerifier.zeroRoute i d
+  exact FrontBlock.arithmetic_checked primeCount on cursor (fun _ => 0)
+    UnreservedVerifier.zeroRoute i d
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw
 -- draws the decoder and auxiliary coefficients after the front fixes its split.
@@ -84,9 +86,9 @@ The suffix after the outer report fixes the member outputs and the sign-extensio
 The three premises transfer the packed record checks to every reading, by
 `SparseEndpoints.record_bits_of` and `sparse_of_packed`.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
-theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
+theorem sparse_block : SparseBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
-  exact SparseBlock.sparse_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d
+  exact SparseBlock.sparse_checked on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare
 -- checks the pointer certificate together with the record claim in one shared draw.
@@ -101,9 +103,9 @@ Shared record preparation then checks these residuals, by
 `Ledger.shared_records_round_by_round_sound`. Both tests read only the original cells. So every
 agreeing reading passes them, by `reading_inherits_tests`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare` -/
-theorem pointer_block : PointerBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
+theorem pointer_block : PointerBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
-  exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
+  exact (pointer_parity_checked on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
     (fun h r => (h r).1) (fun _ _ ok => ok)
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles
@@ -116,9 +118,9 @@ digits, false parity makes the sum of the two count tables differ from the Advic
 This difference is multilinear: it has degree at most one in each cycle variable. The cycle rounds
 and shared record preparation then reject it as in `pointer_block`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
-theorem parity_block : ParityBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
+theorem parity_block : ParityBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
-  exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
+  exact (pointer_parity_checked on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
     (fun h r => (h r).2) (fun _ _ ok => ok)
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register
@@ -136,8 +138,9 @@ facts after the outer report. It needs one-hot chunks so that the later batches 
 correctly. The same suffix tests one-hot pointer digits, which select the pointer for the
 residual. Every agreeing reading then has membership, by `reading_inherits_tests`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
-theorem membership_block : MembershipBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
+theorem membership_block :
+    MembershipBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
-  exact membership_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d
+  exact membership_checked on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction

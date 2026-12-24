@@ -203,7 +203,7 @@ theorem sameSpec (k : Input i) (l : Input j) :
 
 private def representative (on : s.placement.integer ≠ none) (i : Instance s) :
     Input i :=
-  PackedInput.input i (Nat.pos_of_ne_zero fun h => on (i.placed.integer_none_iff.mpr h))
+  PackedInput.input i (Nat.pos_of_ne_zero fun h => on (i.placed.integer_none_iff.mpr h)) ⟨0, 0⟩
 
 open Classical in
 /-- Choose dimensions and uniform samplers together. A shape with no instance

@@ -13,7 +13,7 @@ the path bound.
 
 ## Main results
 
-* `binaryJolt_complete` gives perfect completeness with the ideal prime sampler.
+* `binaryJolt_complete` gives completeness up to the abort probability of Rust's prime sampler.
 * `binaryJolt_rbrKnowledgeSound` gives knowledge soundness against Sail.
 * `binaryJolt_pathError_le` bounds the sum of the errors on each path.
 -/
@@ -21,17 +21,19 @@ the path bound.
 namespace BinaryJoltQed.Piop.Composition.Epoch1
 
 -- CHECK: crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records
-/-- For mask 3, the prover with the ideal prime sampler always succeeds. This holds on every
-honest table of a Sail run with its matching ladder header.
+/-- For mask 3 and every lane cursor of the prime phase, the honest prover fails with
+probability at most the abort probability of one run of Rust's prime sampler, under uniformly
+random challenges. This holds on every honest table of a Sail run with its matching ladder
+header.
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem binaryJolt_complete : Epoch1.BinaryJoltComplete := by
   intro s mask
   exact Configured.Epoch1.binaryJolt_complete s (Configured.inScope_of_mask mask)
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
-/-- For mask 3, the verifier satisfies ArkLib's variant of round-by-round knowledge soundness
-([BCFW25], Definition 4.2) with the node errors `binaryJoltNodeError`. The proof assumes the
-published lower bounds on prime counts in the sampling intervals.
+/-- For mask 3 and every lane cursor, the verifier satisfies ArkLib's variant of round-by-round
+knowledge soundness ([BCFW25], Definition 4.2) with the node errors `binaryJoltNodeError`. The proof
+assumes the published lower bounds on prime counts in the sampling intervals.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem binaryJolt_rbrKnowledgeSound (primeCount : Integer.PublishedPrimeCountBound) :
     Epoch1.BinaryJoltRbrKnowledgeSound := by

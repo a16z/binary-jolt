@@ -74,13 +74,13 @@ theorem clause_of_reading {i : Instance s} {sheets : s.Sheets} {m : IntegerPlace
     r.sheetsLog, r.cells, r.counts, r.capacities, arithmetic, sparse, r.ranks, r.digits,
     pointers, parity, membership, r.spans⟩
 
-variable {on} {π : ℕ → ℕ} {ρ : Route}
+variable {on} {cursor : Integer.LaneCursor} {π : ℕ → ℕ} {ρ : Route}
 
 /-- Two certificates with the same reader and price give one for the conjunction. When the
 first part holds, the second certificate applies. Otherwise the first does. -/
 theorem block_and {first second : Instance s → s.Sheets → Prop}
-    (hf : Block on π ρ first) (hs : Block on π ρ second) :
-    Block on π ρ fun i sheets => first i sheets ∧ second i sheets := by
+    (hf : Block on cursor π ρ first) (hs : Block on cursor π ρ second) :
+    Block on cursor π ρ fun i sheets => first i sheets ∧ second i sheets := by
   intro i d
   by_cases holds : first i d.2
   · exact (hs i d).weaken (fun h => ⟨holds, h⟩) fun _ _ h => h
@@ -88,8 +88,8 @@ theorem block_and {first second : Instance s → s.Sheets → Prop}
 
 /-- A certificate for a stronger initial test is one for a weaker test. -/
 theorem block_mono {strong weak : Instance s → s.Sheets → Prop}
-    (implies : ∀ i sheets, strong i sheets → weak i sheets) (cert : Block on π ρ strong) :
-    Block on π ρ weak :=
+    (implies : ∀ i sheets, strong i sheets → weak i sheets) (cert : Block on cursor π ρ strong) :
+    Block on cursor π ρ weak :=
   fun i d => (cert i d).weaken (implies i d.2) fun _ _ h => h
 
 /-- **Assembly of the reserved certificates.** The one-hot chunk certificate, the five integer
@@ -101,13 +101,13 @@ reduction block of `ReservedNative`. The membership, sparse and arithmetic certi
 its conclusion. The sparse and arithmetic certificates also assume the pointer digits and class
 membership.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-theorem identities_of_blocks (readings : ∀ i sheets, Nonempty (ReaderReading on π i sheets))
-    (chunks : Block on π ρ Obligations.ChunksHold)
-    (pointers : PointerBlock on π ρ) (parity : ParityBlock on π ρ)
-    (membership : MembershipBlock on π ρ) (sparse : SparseBlock on π ρ)
-    (arithmetic : ArithmeticBlock on π ρ) (native : NativeBlock on π ρ) :
-    ReservedIdentities on π ρ := by
-  have integer : Block on π ρ fun i sheets => ReservedClause i sheets (reservation on) := by
+theorem identities_of_blocks (readings : ∀ i sheets, Nonempty (ReaderReading on cursor π i sheets))
+    (chunks : Block on cursor π ρ Obligations.ChunksHold)
+    (pointers : PointerBlock on cursor π ρ) (parity : ParityBlock on cursor π ρ)
+    (membership : MembershipBlock on cursor π ρ) (sparse : SparseBlock on cursor π ρ)
+    (arithmetic : ArithmeticBlock on cursor π ρ) (native : NativeBlock on cursor π ρ) :
+    ReservedIdentities on cursor π ρ := by
+  have integer : Block on cursor π ρ fun i sheets => ReservedClause i sheets (reservation on) := by
     refine block_mono ?_ (block_and chunks (block_and pointers (block_and parity
       (block_and membership (block_and sparse arithmetic)))))
     rintro i sheets ⟨c, p, q, m, b, a⟩
@@ -115,16 +115,16 @@ theorem identities_of_blocks (readings : ∀ i sheets, Nonempty (ReaderReading o
     exact clause_of_reading r.1 (a c p (m c) r) (b c p (m c) r) (p r) (q r) (m c r)
   exact block_mono (fun _ _ h => h.2 h.1) (block_and integer native)
 
-variable (on π ρ)
+variable (on cursor π ρ)
 
 /-- On the reserved branch the remaining verifier evaluates the reserved reader on the moved
 transcript. -/
 theorem remaining_eval (i : Instance s) (data : (Bundle s).Data)
     (t : OracleTranscript (PublicVerifier.rest s)) :
-    (PublicVerifier.remaining π ρ i).eval data t =
-      (PublicVerifier.reservedRemaining on π ρ i).eval data
+    (PublicVerifier.remaining cursor π ρ i).eval data t =
+      (PublicVerifier.reservedRemaining on cursor π ρ i).eval data
         (GroupedSlots.pull (PublicVerifier.rest_on on) t) :=
-  PublicVerifier.branch_eval (PublicVerifier.branch_on on) π ρ i data t
+  PublicVerifier.branch_eval (PublicVerifier.branch_on on) cursor π ρ i data t
 
 /-- Moving a lookup of ledger rows across an equality of wires gives the same lookup. The
 uniform draws on the two sides need no relation, because positions count challenges. -/
@@ -142,14 +142,14 @@ theorem along_reservedRate :
 
 /-- A certificate on the reserved wire is a certificate for the remaining verifier, priced by
 the lookup in `reservedNodes s` along the public wire. -/
-theorem checked_remaining (cert : ReservedIdentities on π ρ) (i : Instance s)
+theorem checked_remaining (cert : ReservedIdentities on cursor π ρ) (i : Instance s)
     (d : (Bundle s).Data) :
-    Checked (PublicVerifier.remaining π ρ i) d (identitiesRelation i d.2) (fun _ _ => True)
+    Checked (PublicVerifier.remaining cursor π ρ i) d (identitiesRelation i d.2) (fun _ _ => True)
       (PathBudget.atNode (PublicVerifier.restUniform s).uniform (reservedNodes s)) := by
   have moved := ExtractionRate.checked_transport (PublicVerifier.rest_on on)
     (PublicVerifier.restUniform s) (CommonSchedule.reservedUniform s on)
-    (PublicVerifier.remaining π ρ i) (PublicVerifier.reservedRemaining on π ρ i) d
-    (fun t => remaining_eval on π ρ i d t) (cert i d)
+    (PublicVerifier.remaining cursor π ρ i) (PublicVerifier.reservedRemaining on cursor π ρ i) d
+    (fun t => remaining_eval on cursor π ρ i d t) (cert i d)
   rwa [along_reservedRate] at moved
 
 /-- **Soundness of the remaining verifier on the reserved branch.** Given the certificate for
@@ -159,14 +159,14 @@ the position of the challenge.
 
 The premise `cert` is the certificate of `identities_of_blocks`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-theorem reserved_remaining_sound (cert : ReservedIdentities on π ρ) :
-    (Choreo.oracleVerifier (PublicVerifier.remaining (s := s) π ρ)).rbrSoundness
+theorem reserved_remaining_sound (cert : ReservedIdentities on cursor π ρ) :
+    (Choreo.oracleVerifier (PublicVerifier.remaining (s := s) cursor π ρ)).rbrSoundness
       {input | identitiesRelation input.1 input.2.2} Set.univ
       (PathBudget.atNode (PublicVerifier.restUniform s).uniform (reservedNodes s)) := by
   rw [Choreo.rbrSoundness_iff_uniformDraw]
-  refine Router.Slots.Checked.sound (s := PublicVerifier.remaining π ρ) ?_
+  refine Router.Slots.Checked.sound (s := PublicVerifier.remaining cursor π ρ) ?_
   intro i d
-  exact checked_remaining on π ρ cert i d
+  exact checked_remaining on cursor π ρ cert i d
 
 /-- **Extraction of a halting Sail run on the reserved branch.** Some knowledge state function
 of the whole verifier is locally bounded by `binaryJoltNodeError s`. Its extractor decodes a
@@ -176,27 +176,28 @@ Read the conclusion as in `ExtractionRate.extract_run`. The extractor reads the 
 even on a rejected transcript. The step count it returns need not then witness a halting run.
 The premise `cert` is the certificate of `identities_of_blocks`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-theorem reserved_extract_run (cert : ReservedIdentities on π ρ) :
-    ∃ state : (Choreo.oracleVerifier (PublicVerifier.run (s := s) π ρ)).KnowledgeStateFunction
+theorem reserved_extract_run (cert : ReservedIdentities on cursor π ρ) :
+    ∃ state : (Choreo.oracleVerifier
+        (PublicVerifier.run (s := s) cursor π ρ)).KnowledgeStateFunction
         (fun input steps => HaltingSailRun input.1 steps) (fun _ _ _ (_ : Unit) => True),
       state.LocallyBounded ⟨Choreo.uniformDraw (binaryJoltProtocolSpec s)⟩
         (binaryJoltNodeError s) ∧
       ∀ input tr, state.extractAlong input tr () =
         some (stepsOfSheets input.1.frame input.1.source (selectedRows input.1) tr.1) := by
   rw [PathBound.nodeError_of_on on]
-  exact SheetExtraction.extract_run (PublicVerifier.remaining π ρ)
+  exact SheetExtraction.extract_run (PublicVerifier.remaining cursor π ρ)
     (PathBudget.atNode (PublicVerifier.restUniform s).uniform (reservedNodes s))
-    (reserved_remaining_sound on π ρ cert)
+    (reserved_remaining_sound on cursor π ρ cert)
 
 /-- **Knowledge soundness on the reserved branch.** Given the certificate for the whole
 relation, the whole verifier is round-by-round knowledge sound against Sail. The node errors
 are `binaryJoltNodeError s`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-theorem reserved_knowledge_sound (cert : ReservedIdentities on π ρ) :
-    (Choreo.oracleVerifier (PublicVerifier.run (s := s) π ρ)).rbrKnowledgeSoundness
+theorem reserved_knowledge_sound (cert : ReservedIdentities on cursor π ρ) :
+    (Choreo.oracleVerifier (PublicVerifier.run (s := s) cursor π ρ)).rbrKnowledgeSoundness
       (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True)
       (binaryJoltNodeError s) := by
-  obtain ⟨state, bounded, _⟩ := reserved_extract_run on π ρ cert
+  obtain ⟨state, bounded, _⟩ := reserved_extract_run on cursor π ρ cert
   rw [Choreo.rbrKnowledgeSoundness_iff_uniformDraw,
     OracleVerifier.rbrKnowledgeSoundnessUsing_iff_exists_locallyBounded]
   exact ⟨state, bounded⟩
