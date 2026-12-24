@@ -379,6 +379,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/ClaimGraph/Claim.lean`](BinaryJoltQed/Piop/ClaimGraph/Claim.lean) | Claims over committed oracles, and the pool of claims the verifier holds | hand-written |
 | [`Piop/ClaimGraph/Graph.lean`](BinaryJoltQed/Piop/ClaimGraph/Graph.lean) | A chain of nodes, and its completeness and soundness from the nodes' certificates | hand-written |
 | [`Piop/ClaimGraph/Node.lean`](BinaryJoltQed/Piop/ClaimGraph/Node.lean) | One stage as a node of claims, and its certificate | hand-written |
+| [`Piop/ClaimGraph/SumToEval.lean`](BinaryJoltQed/Piop/ClaimGraph/SumToEval.lean) | A chain of two nodes: a draw, then a sum-check from a sum claim to an evaluation claim | hand-written |
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Bridge.lean) | The integer bridge of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Correspondence.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Correspondence.lean) | Matching the challenges of a configured path to Rust's phases | hand-written |

@@ -46,7 +46,8 @@ holds a value of type `T`. The claim says how that value relates to the oracle d
 
 * `eval f`: the value is a point `r` and a scalar `v`, and the polynomial `f d` of the data `d`
   takes the value `v` at `r`.
-* `sum f`: the value is a scalar `v`, and the sum of `f d` over the Boolean cube is `v`.
+* `sum f`: the value is a scalar `v`, and the sum of `f d` over the Boolean cube `{0, 1}ⁿ` is
+  `v`.
 * `residual n f`: the value is weights `w`, points `r` and a scalar `v`, and
   `∑ j, w j * f j d (r j) = v`. A deferred member leaves this claim instead of a checked
   terminal, and a later stage discharges it without dividing by the weight
@@ -69,14 +70,10 @@ namespace Claim
 
 variable {F : Type} [CommSemiring F] {B B' : OracleBundle} {T : Type}
 
-/-- The point of the Boolean cube `x` as a point of `F`. -/
-def cubePoint {n : ℕ} (x : Fin n → Bool) : Fin n → F :=
-  fun i => if x i then 1 else 0
-
 /-- **The truth of a claim at the public value `t` and the oracle data `d`.** -/
 def Holds : {T : Type} → Claim F B T → T → B.Data → Prop
   | _, eval f, t, d => MvPolynomial.eval t.1 (f d) = t.2
-  | _, sum f, v, d => ∑ x, MvPolynomial.eval (cubePoint x) (f d) = v
+  | _, sum f, v, d => ∑ x : Fin _ → Fin 2, MvPolynomial.eval ((![0, 1] : Fin 2 → F) ∘ x) (f d) = v
   | _, residual _ f, t, d => ∑ j, t.1 j * MvPolynomial.eval (t.2.1 j) (f j d) = t.2.2
   | _, fact P, t, d => P t d
 

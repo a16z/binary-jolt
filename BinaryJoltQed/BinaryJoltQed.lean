@@ -347,6 +347,7 @@ import BinaryJoltQed.Piop.Chains.Proofs
 import BinaryJoltQed.Piop.ClaimGraph.Claim
 import BinaryJoltQed.Piop.ClaimGraph.Graph
 import BinaryJoltQed.Piop.ClaimGraph.Node
+import BinaryJoltQed.Piop.ClaimGraph.SumToEval
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Bridge
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Correspondence
