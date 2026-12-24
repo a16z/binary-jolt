@@ -24,6 +24,21 @@ protocol
   output e', oracles o
 ```
 
+A batch whose prover sends its input claims is the one-send stage `sendStage` on the line before
+it. If the prover sent the sums `v_m` with honest values `∑_y f_m(y)`, the block would start
+
+```
+protocol
+  input u
+  run s ← fun _ => (sendStage (ι → F128) (fun _ d m => Hosted.cubeSum (f m d))
+    (fun _ _ => True) fun s d => SumClaims.Holds f ⟨s.2⟩ d).script u
+  run e ← fun _ => (sumsToEvals f).stage.script ⟨s.2⟩
+  …
+```
+
+and `sendStage_cert` certifies the first line: the honest sums make the output claims true, and
+the input claims `True` follow from any output claims.
+
 ## Main definitions
 
 * `SumClaims`, `EvalClaims`, `EqSumClaims`: the claims of the protocol and what they say about
