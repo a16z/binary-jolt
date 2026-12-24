@@ -801,6 +801,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StageRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.TableShapes
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
 import BinaryJoltQed.Piop.Composition.Full.ScheduledParts
