@@ -114,7 +114,7 @@ private theorem start_iff :
   ring
 
 /-- Little-endian multilinear extension agrees with ArkLib's Boolean interpolation. -/
-private theorem mleAt_cube {n : ℕ} (x : Fin n → F128) (f : (Fin n → Fin 2) → F128) :
+theorem mleAt_cube {n : ℕ} (x : Fin n → F128) (f : (Fin n → Fin 2) → F128) :
     mleAt x (fun j => f (finFunctionFinEquiv.symm j)) =
       MvPolynomial.eval x (MvPolynomial.MLE f) := by
   rw [mleAt, MvPolynomial.MLE_eval, ← finFunctionFinEquiv.sum_comp]
@@ -140,7 +140,7 @@ private theorem cycle_at_point (fixed : FixedCycles config 0)
   simp only [Function.comp_apply, Equiv.apply_symm_apply]
 
 /-- Interpolating the strict-prefix table in the earlier cycle gives the comparison polynomial. -/
-private theorem before_at_point (x : Fin config.logT → F128) :
+theorem before_at_point (x : Fin config.logT → F128) :
     mleAt x (beforeTable input.r₄) = Protocol.lt x input.r₄ := by
   let indicator := fun a b : Fin (2 ^ config.logT) => if a < b then (1 : F128) else 0
   have hSplit (point : Fin config.logT → F128) := (mleAt_cube (Fin.append point input.r₄)
@@ -155,7 +155,7 @@ private theorem before_at_point (x : Fin config.logT → F128) :
     Finset.mem_univ, ite_true]
 
 /-- The equality table interpolates to the equality polynomial in the new cycle point. -/
-private theorem equality_at_point (x : Fin config.logT → F128) :
+theorem equality_at_point (x : Fin config.logT → F128) :
     mleAt x (equalityTable input.r₄) = Protocol.eq input.r₄ x := by
   let f := fun v : Fin config.logT → Fin 2 => equalityTable input.r₄ (finFunctionFinEquiv v)
   have hPoly : MvPolynomial.eqPolynomial input.r₄ = MvPolynomial.MLE f := by
@@ -169,7 +169,7 @@ private theorem equality_at_point (x : Fin config.logT → F128) :
   simp only [f, Equiv.apply_symm_apply]
 
 /-- Extension is linear in a cycle table, including a constant offset. -/
-private theorem affine_extension {n : ℕ} (x : Fin n → F128) (a b : F128)
+theorem affine_extension {n : ℕ} (x : Fin n → F128) (a b : F128)
     (table : Fin (2 ^ n) → F128) :
     mleAt x (fun j => a * table j + b) = a * mleAt x table + b := by
   have hOne := Exec.mleAt_one x
