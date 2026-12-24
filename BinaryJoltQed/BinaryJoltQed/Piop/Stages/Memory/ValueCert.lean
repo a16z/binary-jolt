@@ -21,14 +21,6 @@ to `lt(r₅, r₄)` and `eq(r₄, r₅)`.
 * `valueBatch_memberFacts`: the members of `valueBatch` satisfy `Batch.MemberFacts`.
 * `ramCoefficients_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
 * `memoryValue_cert`: `memory.value` is certified.
-
-## Implementation notes
-
-The extensions of the cycle tables `lt(·, r₄)` and `eq(r₄, ·)` and the affine extension
-(`mleAt_beforeTable`, `mleAt_equalityTable`, `mleAt_affine`) restate the lemmas
-`before_at_point`, `equality_at_point` and `affine_extension` of
-`Piop/Memory/Value/Proofs/Soundness.lean`, which `Piop/Memory/Value/Proofs/Pair.lean` opens as
-private lemmas.
 -/
 
 noncomputable section
@@ -47,43 +39,6 @@ attribute [local instance] Memory.Value.fieldComparison Memory.Value.lawfulField
 variable {config : ValueConfig}
 
 /-! ## The cycle tables -/
-
-/-- `lt(j, r₄)` extends to `lt(x, r₄)`. -/
-private theorem mleAt_beforeTable (r₄ x : Fin config.logT → F128) :
-    mleAt x (beforeTable r₄) = lt x r₄ := by
-  let indicator := fun a b : Fin (2 ^ config.logT) => if a < b then (1 : F128) else 0
-  have split (point : Fin config.logT → F128) := (mleAt_cube (Fin.append point r₄)
-    (BooleanTable.ofTwo _ _ indicator).eval).symm.trans
-      (Exec.BooleanTable.extension_ofTwo indicator point r₄)
-  rw [lt_eq_MLE]
-  refine Eq.trans ?_ (split x).symm
-  refine congrArg (mleAt x) (funext fun a => ?_)
-  rw [beforeTable, lt_eq_MLE]
-  refine (split (bits a)).trans ?_
-  simp only [mleAt, eq_bits, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq,
-    Finset.mem_univ, ite_true]
-
-/-- `eq(r₄, j)` extends to `eq(r₄, x)`. -/
-private theorem mleAt_equalityTable (r₄ x : Fin config.logT → F128) :
-    mleAt x (equalityTable r₄) = eq r₄ x := by
-  let f := fun v : Fin config.logT → Fin 2 => equalityTable r₄ (finFunctionFinEquiv v)
-  have poly : MvPolynomial.eqPolynomial r₄ = MvPolynomial.MLE f := by
-    refine MvPolynomial.eq_MLE_of_degreeOf_le_one_of_eval_zeroOne_eq _ _
-      (MvPolynomial.eqPolynomial_degreeOf _) fun v => ?_
-    unfold f equalityTable
-    rw [eq_eq_eqTilde, show (bits (finFunctionFinEquiv v) : Fin config.logT → F128) =
-      fun i => ((v i : ℕ) : F128) from funext (Exec.bits_finFunctionFinEquiv v)]
-    rfl
-  rw [eq_eq_eqTilde, MvPolynomial.eqTilde, poly, ← mleAt_cube]
-  simp only [f, Equiv.apply_symm_apply]
-
-/-- Extension is affine in a table. -/
-private theorem mleAt_affine {n : ℕ} (x : Fin n → F128) (a b : F128) (t : Fin (2 ^ n) → F128) :
-    mleAt x (fun j => a * t j + b) = a * mleAt x t + b := by
-  have one := Exec.mleAt_one x
-  simp only [mleAt, mul_one] at one
-  simp only [mleAt, mul_add, Finset.sum_add_distrib, ← Finset.sum_mul, one, one_mul,
-    Finset.mul_sum, mul_left_comm]
 
 /-- At a vertex `v` of the cycle cube, a cycle table takes its value at the cycle `v`. -/
 private theorem eval_cycle_vertex (t : Fin (2 ^ config.logT) → F128)
@@ -140,7 +95,7 @@ private theorem eval_registers (x : MemberData config) (d : config.Oracle.Data)
     (r₅ : Fin config.logT → F128) :
     (valueBatch config).term x r₅ ((valueBatch config).honestSent x r₅ d) .registers =
       MvPolynomial.eval r₅ (valuePolynomial config x d .registers) := by
-  simp only [valuePolynomial, registerResidual, map_add, map_mul, eval_cycle, mleAt_beforeTable]
+  simp only [valuePolynomial, registerResidual, map_add, map_mul, eval_cycle, before_at_point]
   rfl
 
 /-- At `r₅`, the RAM polynomial is its term at the true openings. -/
@@ -149,13 +104,13 @@ private theorem eval_ram (x : MemberData config) (d : config.Oracle.Data)
     (valueBatch config).term x r₅ ((valueBatch config).honestSent x r₅ d) .ram =
       MvPolynomial.eval r₅ (valuePolynomial config x d .ram) := by
   have weight : mleAt r₅ (ramWeightTable x) = x.γ 0 * lt r₅ x.input.r₄ + x.γ 1 :=
-    (mleAt_affine r₅ (x.γ 0) (x.γ 1) (beforeTable x.input.r₄)).trans
-      (by rw [mleAt_beforeTable])
+    (affine_extension r₅ (x.γ 0) (x.γ 1) (beforeTable x.input.r₄)).trans
+      (by rw [before_at_point])
   have protection : mleAt r₅ (protectionTable config x) =
       x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam * eq x.input.r₄ r₅ := by
-    have h := mleAt_affine r₅ (x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam) 0
+    have h := affine_extension r₅ (x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam) 0
       (equalityTable x.input.r₄)
-    simp only [add_zero, mleAt_equalityTable] at h
+    simp only [add_zero, equality_at_point] at h
     exact h
   have ports : mleAt r₅ (portWriteTable config d x.input.aRam x.input.p) =
       ∑ P, portValuesAt config x.input.aRam x.input.p r₅ d P := by
