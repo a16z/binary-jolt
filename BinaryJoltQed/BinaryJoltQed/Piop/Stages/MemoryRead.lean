@@ -44,6 +44,11 @@ The prover then sends the seven values of `ReadValues` in wire order, and the ou
 ## Main statements
 
 * `memoryRead_eq_bind`: the block is the draw stage bound to the batch, by `rfl`.
+* `readBatch_expected`: the batch's expected final value is `terminalClaim` of `Memory.Read`,
+  since the idle factors of the registers member and the output check are the registers and
+  output scales (`ReadMember.idleScale_registers`, `ReadMember.idleScale_output`).
+* `eval_memoryRead`: the verifier's checks on a full transcript, in transcript order, with the
+  terminal check written as `terminalClaim` in the seven sent values.
 
 ## Implementation notes
 
@@ -72,6 +77,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp PFunctor FreeM
+open Sumcheck (sumcheckChallenges sumcheckTarget)
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier.Transcript
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
@@ -127,6 +133,12 @@ inductive ReadMember
 instance : Fintype ReadMember :=
   ⟨{.registers, .ram, .output}, fun m => by cases m <;> simp⟩
 
+/-- A sum over the members is the sum of its three terms. -/
+theorem ReadMember.sum_univ {M : Type} [AddCommMonoid M] (f : ReadMember → M) :
+    ∑ m, f m = f .registers + f .ram + f .output := by
+  rw [show (Finset.univ : Finset ReadMember) = {.registers, .ram, .output} from rfl]
+  simp [add_assoc]
+
 /-- The index of a member in `memberFactors`. -/
 def ReadMember.index : ReadMember → Fin 3
   | .registers => 0
@@ -140,7 +152,8 @@ rounds, and the output check in the `a` address rounds.
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::point_offset`
 (lines 195-203) -/
 def ReadMember.window : ReadMember → MemberWindow (config.logKRam + config.logT)
-  | .registers => .range (config.logKRam - 5) (5 + config.logT) (by have : 5 ≤ config.logKRam := config.ramBound; omega)
+  | .registers => .range (config.logKRam - 5) (5 + config.logT)
+      (by have : 5 ≤ config.logKRam := config.ramBound; omega)
   | .ram => .full
   | .output => .range 0 config.logKRam (by omega)
 
@@ -212,6 +225,80 @@ def readBatch :
   Pre x d := ReadSumsHold config x (bitsOf d)
   Post y d := y.values = trueValues config (bitsOf d) y.p y.γp y.aRam y.r₄
 
+/-! ## The terminal check -/
+
+omit bitsOf in
+/-- The registers member is idle in the low `a − 5` address rounds. -/
+theorem ReadMember.mem_idle_registers {j : Fin (config.logKRam + config.logT)} :
+    j ∈ (ReadMember.window config .registers).idle ↔ j.val < config.logKRam - 5 := by
+  have : 5 ≤ config.logKRam := config.ramBound
+  rw [MemberWindow.mem_idle]
+  refine ⟨fun h => by_contra fun hj => h ⟨j.val - (config.logKRam - 5), ?_⟩ ?_, ?_⟩
+  · change _ < 5 + config.logT
+    omega
+  · exact Fin.ext (by simp only [ReadMember.window, MemberWindow.range]; omega)
+  · intro hj k he
+    have := congrArg Fin.val he
+    simp only [ReadMember.window, MemberWindow.range] at this
+    omega
+
+omit bitsOf in
+/-- The output check is idle in the `t` cycle rounds. -/
+theorem ReadMember.mem_idle_output {j : Fin (config.logKRam + config.logT)} :
+    j ∈ (ReadMember.window config .output).idle ↔ config.logKRam ≤ j.val := by
+  rw [MemberWindow.mem_idle]
+  refine ⟨fun h => by_contra fun hj => h ⟨j.val, by change _ < config.logKRam; omega⟩ ?_, ?_⟩
+  · exact Fin.ext (by simp only [ReadMember.window, MemberWindow.range]; omega)
+  · intro hj k he
+    have := congrArg Fin.val he
+    have := k.isLt
+    simp only [ReadMember.window, MemberWindow.range] at *
+    omega
+
+omit bitsOf in
+/-- The registers member's idle factor is the registers scale `∏_{j < a−5} (1 + (a_ram)_j)`. -/
+theorem ReadMember.idleScale_registers (r : Fin (config.logKRam + config.logT) → F128) :
+    (ReadMember.window config .registers).idleScale r =
+      registerPlacementWeight (config := config) fun i => r (Fin.castAdd config.logT i) := by
+  have high (i : Fin config.logT) : ¬ config.logKRam + i.val < config.logKRam - 5 := by omega
+  rw [MemberWindow.idleScale, ← Finset.univ_inter (MemberWindow.idle _), ← Finset.prod_ite_mem,
+    Fin.prod_univ_add]
+  simp only [ReadMember.mem_idle_registers, Fin.val_castAdd, Fin.val_natAdd, high, ite_false,
+    Finset.prod_const_one, mul_one, CharTwo.sub_eq_add, registerPlacementWeight]
+
+omit bitsOf in
+/-- The output check's idle factor is the output scale `∏_i (1 + (r₄)_i)`. -/
+theorem ReadMember.idleScale_output (r : Fin (config.logKRam + config.logT) → F128) :
+    (ReadMember.window config .output).idleScale r =
+      outputPlacementWeight (config := config) fun i => r (Fin.natAdd config.logKRam i) := by
+  rw [MemberWindow.idleScale, ← Finset.univ_inter (MemberWindow.idle _), ← Finset.prod_ite_mem,
+    Fin.prod_univ_add]
+  have low (i : Fin config.logKRam) : ¬ config.logKRam ≤ i.val := by omega
+  simp only [ReadMember.mem_idle_output, Fin.val_castAdd, Fin.val_natAdd, low, ite_false,
+    Nat.le_add_right, ite_true, Finset.prod_const_one, one_mul, CharTwo.sub_eq_add,
+    outputPlacementWeight]
+
+omit bitsOf in
+/-- The RAM member is never idle. -/
+theorem ReadMember.idleScale_ram (r : Fin (config.logKRam + config.logT) → F128) :
+    (ReadMember.window config .ram).idleScale r = 1 := by
+  exact Finset.prod_eq_one fun j hj => ((ReadMember.window config .ram).mem_idle.mp hj j rfl).elim
+
+/-- **The expected final value is the terminal claim** of `Memory.Read`: with the coefficients
+`β` of the members, `terminalClaim` at the batch point `(a_ram, r₄)` and the sent values. -/
+theorem readBatch_expected (x : WithValue (ReadInput config) (ReadDraws config))
+    (r : Fin (config.logKRam + config.logT) → F128) (β : ReadMember → F128) (v : ReadValues) :
+    (readBatch config bitsOf).expected x r β v =
+      terminalClaim config x.claims.p x.claims.r₃ x.value.τ x.value.γ
+        ![β .registers, β .ram, β .output] (fun i => r (Fin.castAdd config.logT i))
+        (fun i => r (Fin.natAdd config.logKRam i)) v := by
+  simp only [BatchSpec.expected, readBatch]
+  erw [ReadMember.sum_univ]
+  simp only [reduceCtorEq, ite_false, ReadMember.idleScale_registers, ReadMember.idleScale_ram,
+    ReadMember.idleScale_output, terminalClaim, Matrix.cons_val_zero, Matrix.cons_val_one,
+    Matrix.cons_val_two, Matrix.tail_cons, Matrix.head_cons]
+  ring
+
 end Batch
 
 /-! ## The draw stage and the block -/
@@ -250,6 +337,50 @@ theorem memoryRead_eq_bind :
       ((readDraw admitted bitsOf).script x).bind fun drawn =>
         ((readBatch (ReadConfig.native admitted) bitsOf).stage.script drawn).bind fun y =>
           outputLine y :=
+  rfl
+
+/-- **The transcript of the block**: the draws `(τ, γ, γ_p)`, then the batch's coefficients `β`,
+rounds and sent values. -/
+def readTranscript (drawn : ReadDraws (ReadConfig.native admitted)) (β : ReadMember → F128)
+    (rounds : OracleTranscript (readBatch (ReadConfig.native admitted) bitsOf).roundsSpec)
+    (sent : ReadValues) : OracleTranscript (memoryReadSpec admitted bitsOf) :=
+  Generic.Transcript.append _ (fun _ => _) ⟨drawn, ⟨⟩⟩ (Generic.Transcript.append _ (fun _ => _)
+    ((readBatch (ReadConfig.native admitted) bitsOf).transcript β rounds sent) ⟨⟩)
+
+/-- **The verifier's checks.** On the draws `(τ, γ, γ_p)`, the coefficients `β`, the rounds and
+the seven sent values `v`, the draw checks nothing. The verifier decodes the rounds from the
+combined claim `β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M ramRead`, makes the round checks, and checks
+that the final value `v'` is `terminalClaim` at the batch point `(a_ram, r₄)` and `v`. It outputs
+the seven values at `(a_ram, r₄)` and keeps the committed data.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 353-405) -/
+theorem eval_memoryRead (x : InputStatement admitted) (d : O.Data)
+    (drawn : ReadDraws (ReadConfig.native admitted)) (β : ReadMember → F128)
+    (rounds : OracleTranscript (readBatch (ReadConfig.native admitted) bitsOf).roundsSpec)
+    (sent : ReadValues) :
+    (memoryRead admitted bitsOf x).eval d (readTranscript admitted bitsOf drawn β rounds sent) =
+      let B := readBatch (ReadConfig.native admitted) bitsOf
+      let tr := B.decodedRounds ⟨x, drawn⟩ β rounds
+      let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
+      let v' := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim ⟨x, drawn⟩ β) tr
+      let aRam := fun i => r (Fin.castAdd admitted.logT i)
+      let r₄ := fun i => r (Fin.natAdd (ReadConfig.native admitted).logKRam i)
+      (roundChecks B.degreeBound B.rounds (B.combinedClaim ⟨x, drawn⟩ β) tr ++
+          [⟨"terminal", decide (v' = terminalClaim (ReadConfig.native admitted) x.p x.r₃ drawn.τ
+            drawn.γ ![β .registers, β .ram, β .output] aRam r₄ sent)⟩],
+        ⟨x.p, aRam, r₄, drawn.γp, sent⟩, d) := by
+  have run : (memoryRead admitted bitsOf x).eval d (readTranscript admitted bitsOf drawn β rounds
+      sent) = ((readBatch (ReadConfig.native admitted) bitsOf).checks ⟨x, drawn⟩ β rounds sent,
+        (readBatch (ReadConfig.native admitted) bitsOf).output ⟨x, drawn⟩ β rounds sent, d) := by
+    rw [memoryRead_eq_bind, readTranscript]
+    erw [Choreo.eval_bind]
+    dsimp only
+    erw [Choreo.eval_bind, Batch.eval_stage]
+    exact Prod.ext ((List.nil_append _).trans (List.append_nil _)) (Prod.ext rfl rfl)
+  have none : (readBatch (ReadConfig.native admitted) bitsOf).deferred = none := rfl
+  rw [run]
+  simp only [BatchSpec.checks, BatchSpec.output, BatchSpec.Terminal, BatchSpec.residual, none,
+    ne_eq, not_true_eq_false, false_or, Option.map_none]
+  erw [readBatch_expected]
   rfl
 
 end Block
