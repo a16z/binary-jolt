@@ -29,6 +29,9 @@ a bad challenge. Each challenge is bad with probability at most its error.
 * `Step.ofScript_checkedAt`: a script that keeps the data is a step certificate.
 * `Step.ofScript_carriesClaim`: such a script carries every fixed claim.
 * `stageCertificateLifts`: `StageCertificateLifts` holds for every schedule.
+
+A claim that several consecutive pieces check, with conditions on the value passed between
+them, lifts in the same way (`Program/StageRunLift.lean`: `fullRemaining_checked_of_run`).
 -/
 
 noncomputable section

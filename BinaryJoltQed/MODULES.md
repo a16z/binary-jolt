@@ -790,6 +790,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Program/SelectedRows.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SelectedRows.lean) | A committed frame's rows and window at the selected widths | hand-written |
 | [`Piop/Composition/Full/Program/SourceRuns.lean`](BinaryJoltQed/Piop/Composition/Full/Program/SourceRuns.lean) | The committed-program theorem and what it still assumes | hand-written |
 | [`Piop/Composition/Full/Program/StageLift.lean`](BinaryJoltQed/Piop/Composition/Full/Program/StageLift.lean) | Lifting one stage's certificate for a fixed claim to the full verifier | hand-written |
+| [`Piop/Composition/Full/Program/StageRunLift.lean`](BinaryJoltQed/Piop/Composition/Full/Program/StageRunLift.lean) | Lifting a claim checked by several consecutive body pieces to the full verifier | hand-written |
 | [`Piop/Composition/Full/Program/Statements.lean`](BinaryJoltQed/Piop/Composition/Full/Program/Statements.lean) | What a committed program gives the full verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Bigint/StageChain.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Bigint/StageChain.lean) | The Xbigint add-on's verifier, part by part, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Proofs/CrossingRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/CrossingRows.lean) | The crossing-row decoder inverts the pointer encoder | hand-written |

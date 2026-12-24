@@ -764,6 +764,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.ScheduledSources
 import BinaryJoltQed.Piop.Composition.Full.Program.SelectedRows
 import BinaryJoltQed.Piop.Composition.Full.Program.SourceRuns
 import BinaryJoltQed.Piop.Composition.Full.Program.StageLift
+import BinaryJoltQed.Piop.Composition.Full.Program.StageRunLift
 import BinaryJoltQed.Piop.Composition.Full.Program.Statements
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Bigint.StageChain
 import BinaryJoltQed.Piop.Composition.Full.Proofs.CrossingRows
