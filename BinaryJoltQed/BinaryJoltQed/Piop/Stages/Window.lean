@@ -44,11 +44,13 @@ namespace BinaryJoltQed.Piop.Stages
 open Verifier.Transcript (F128)
 
 /-- **The window of a member** in a batch of `rounds` rounds: the member has `len` variables, and
-its variable `k` is bound in round `coords k`. Distinct variables are bound in distinct rounds. -/
+its variable `k` is bound in round `coords k`. Distinct variables are bound in distinct rounds.
+Rounds are numbered in draw order: round `0` is drawn first, and round `j` binds the variable
+`X_j` of the combined polynomial. -/
 structure MemberWindow (rounds : ℕ) where
   /-- The number of variables of the member. -/
   len : ℕ
-  /-- The round in which each variable is bound. -/
+  /-- The round in which each variable is bound, in draw order from `0`. -/
   coords : Fin len → Fin rounds
   /-- Distinct variables are bound in distinct rounds. -/
   injective : Function.Injective coords
@@ -57,7 +59,9 @@ namespace MemberWindow
 
 variable {rounds : ℕ} (w : MemberWindow rounds)
 
-/-- The window of `len` consecutive rounds from round `offset`. -/
+/-- The window of `len` consecutive rounds from round `offset`: variable `k` is bound in round
+`offset + k`. This is a Rust window `(offset, len)`; a tail-aligned window of a hosted member has
+`offset = rounds − len` (`specs/stage-declarations.md`, "Windows and weights"). -/
 def range (offset len : ℕ) (fits : offset + len ≤ rounds) : MemberWindow rounds where
   len := len
   coords k := ⟨offset + k, by omega⟩

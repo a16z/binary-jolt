@@ -6,20 +6,21 @@ import BinaryJoltQed.Piop.Stages.Sumcheck
 # One batch of Sum-checks as a stage
 
 A *batch* runs several Sum-checks at once, on one combined polynomial over one set of rounds. Each
-Sum-check of the batch is a *member*. Member `m` has an input claim `∑_{y ∈ {0,1}^ℓ} f_m(y) = v_m`
-about a polynomial `f_m` in `ℓ` variables of the committed data. Its variables occupy `ℓ` of the
-`n` rounds of the batch, its *window*, given by an injective map from its variables to the rounds.
-In every round outside its window the member is idle: it is extended to all `n` rounds by the
-*idle factor* `∏_{j ∉ window} (1 − X_j)`, which is `1` at `X_j = 0` and `0` at `X_j = 1`, so
-that the extended polynomial `f̂_m` has the same sum over `{0,1}ⁿ` as `f_m` over `{0,1}^ℓ`.
+Sum-check of the batch is a *member*. Member `m` has an input claim `∑_{y ∈ {0,1}^ℓ_m} f_m(y) =
+v_m` about a polynomial `f_m` in `ℓ_m` variables of the committed data. Its variables occupy `ℓ_m`
+of the `n` rounds of the batch, its *window*, given by an injective map from its variables to the
+rounds. Rounds are numbered in draw order from `0`, and round `j` binds the variable `X_j`. In
+every round outside its window the member is idle: it is extended to all `n` rounds by the *idle
+factor* `∏_{j ∉ window} (1 − X_j)`, which is `1` at `X_j = 0` and `0` at `X_j = 1`, so that the
+extended polynomial `f̂_m` has the same sum over `{0,1}ⁿ` as `f_m` over `{0,1}^ℓ_m`.
 
 The verifier runs the batch as follows.
 
 1. It draws one *batching coefficient* `β_m` for every member, uniformly and independently. The
    *combined claim* is `∑_m β_m v_m`, the sum over `{0,1}ⁿ` of `g = ∑_m β_m f̂_m`.
-2. The Sum-check over `g` reduces the combined claim to the claim `g(r) = v'` at the point `r` of
-   its challenges.
-3. The prover sends the values the members leave as output claims (a record `SentOut`).
+2. The Sum-check over `g` reduces the combined claim to the claim `g(r) = v'` at the point
+   `r = (r₀, …, r_{n−1})` of its challenges, the *batch point*.
+3. The prover sends the values the members leave as output claims, of a type `SentOut`.
 4. The *terminal check*: from these values the verifier computes each member's *term* `t_m`, the
    value of `f_m` at the member's point `r|_window` that they imply, and checks
    `v' = ∑_m β_m · s_m(r) · t_m`, where `s_m(r) = ∏_{j ∉ window} (1 − r_j)` is the idle factor at
@@ -28,6 +29,39 @@ The verifier runs the batch as follows.
 A member may *defer* its terminal: then its term is not computed, the verifier checks nothing,
 and it outputs the *residual* `v' − ∑_{m not deferred} β_m s_m(r) t_m`, which a later stage
 checks against the deferred member's weighted value.
+
+```
+protocol
+  input x
+  verifier sends challenge β : B.Member → F128
+  run e, oracles o' ← fun _ =>
+    sumcheckWithSchedule (B.combinedPoly x β) B.degree ⟨B.combinedClaim x β⟩
+  prover sends sent : B.SentOut := B.honestSent x (B.points x e.point) o'
+  verifier checks "terminal" : B.Terminal x e.point β e.value sent
+  output B.makeOutput x (B.points x e.point) β sent (B.residual x e.point β e.value sent),
+    oracles o'
+```
+
+The `run` line is the Sum-check over `g` from the combined claim, and its output `e` is the
+evaluation claim `g(e.point) = e.value`; `B.Terminal` is the terminal check above and
+`B.residual` the residual.
+
+**An example.** A batch of three members over `n = 4` rounds, from input claims `v_a, v_b, v_c`:
+`f_a` in four variables on all rounds (`MemberWindow.full`); `f_b` in two variables on rounds `2`
+and `3` (`MemberWindow.range 2 2`, a tail-aligned window); and `eq(τ, ·) · f_c` with `f_c` in two
+variables on rounds `0` and `1` (`MemberWindow.range 0 2`), for a public `τ`. The prover sends the
+named evaluations `A = f_a(r)`, `B = f_b(r₂, r₃)` and `C = f_c(r₀, r₁)`. One writes:
+
+* `SentOut`: a record with the fields `A`, `B`, `C`.
+* `Points`: a record with the members' points `r`, `(r₂, r₃)` and `(r₀, r₁)`, and `points x r`
+  reads them from `r`.
+* `term`: `t_a = A`, `t_b = B`, `t_c = eq(τ, (r₀, r₁)) · C`, each read from the points and the
+  sent values, with no coefficient and no idle factor.
+* `makeOutput`: the claims `f_a(r) = A`, `f_b(r₂, r₃) = B`, `f_c(r₀, r₁) = C`.
+
+The idle factors are `s_a(r) = 1`, `s_b(r) = (1 − r₀)(1 − r₁)` and `s_c(r) = (1 − r₂)(1 − r₃)`,
+and the terminal check is
+`v' = β_a A + β_b (1 − r₀)(1 − r₁) B + β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) C`.
 
 ## Main definitions
 
@@ -38,16 +72,21 @@ checks against the deferred member's weighted value.
 * `Batch`: a batch with the members' polynomials, the honest prover's values and the meaning of
   its input and output claims.
 * `Batch.script`: the batch, one `protocol` block; `Batch.stage`: the batch as a stage.
+* `BatchSpec.Terminal`, `BatchSpec.residual`: the terminal check and the residual of a deferred
+  member.
 * `BatchSpec.transcript`, `BatchSpec.checks`, `BatchSpec.output`: the transcript of a run, the
   verifier's checks on it and its output claims.
 * `BatchSpec.rbrError`, `BatchSpec.errBound`: the error of each challenge and their sum.
 
 ## Main statements
 
-* `Batch.script_eq_bind`: the block is the draw, the rounds and the terminal, by `rfl`.
+* `Batch.script_eq_bind`: the block is the draw, the Sum-check and the terminal, by `rfl`.
 * `Batch.eval_stage`: on a full transcript, the verifier's checks are the round checks and then
   the terminal check `v' = ∑_m β_m s_m(r) t_m`, and its output claims carry the residual of a
   deferred member; the statement writes the sum out.
+
+`BatchCert.lean` proves that a batch is certified (`Batch.stage_cert`) from the facts that its
+instance proves about its members (`Batch.MemberFacts`).
 
 ## Implementation notes
 
@@ -115,8 +154,8 @@ def sumcheckWithSchedule {O : OracleBundle} {n : ℕ} (g : O.Data → MvPolynomi
 
 /-- **The verifier of the Sum-check with a degree schedule** on the transcript `tr` from the sum
 claim `c`: with `gᵢ`, `rᵢ` the decoded rounds from the claimed sum `v`, it makes the round checks
-`gᵢ(0) + gᵢ(1) = targetᵢ`, outputs the evaluation claim at `r = (r₁, …, rₙ)` with the value
-`v' = gₙ(rₙ)`, and keeps the committed data. -/
+`gᵢ(0) + gᵢ(1) = targetᵢ`, outputs the evaluation claim at `r = (r₀, …, r_{n−1})` with the value
+`v' = g_{n−1}(r_{n−1})`, and keeps the committed data. -/
 theorem eval_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     (g : O.Data → MvPolynomial (Fin n) F128) (degree : Fin n → ℕ) (c : SumClaim) (d : O.Data)
     (tr : OracleTranscript
@@ -135,37 +174,57 @@ theorem eval_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
 /-! ## The batch -/
 
 /-- **The public data of a batch**, from input claims of type `In` to output claims of type
-`Out`: what the verifier knows before any proof. Rust's `engine.rs::Batch` with its members'
-`Hosted` parts.
-`crates/binary-jolt-verifier/src/stages/engine.rs::Batch` -/
+`Out`: what the verifier knows before any proof. It models Rust's `Batch` with its prelude, the
+members' windows and degrees; a hosted member of Rust is a member like any other here, whose claim
+and term the fields give.
+`crates/binary-jolt-verifier/src/stages/engine.rs::Batch` (lines 493-551) -/
 structure BatchSpec (In Out : Type) where
-  /-- The members, one Sum-check each. -/
+  /-- The members, one Sum-check each: a finite type with one element per member, such as
+  `Fin 3` or an inductive type that names them. -/
   Member : Type
   [fintype : Fintype Member]
   [decEq : DecidableEq Member]
-  /-- The number of rounds `n`. -/
+  /-- The number of rounds `n`, the number of variables of the combined polynomial. -/
   rounds : ℕ
-  /-- The window of each member. -/
+  /-- The window of each member: its variable `k` is bound in round `(window m).coords k`, where
+  round `0` is drawn first. A Rust window `(offset, len)` is `MemberWindow.range offset len`; a
+  hosted member is tail-aligned, at offset `n − len`, and a native member's offset is its offset in
+  the native block plus the block's offset (`native_offset`, `engine.rs::verify`, line 727). -/
   window : Member → MemberWindow rounds
-  /-- The degree of the round polynomial in each round. -/
+  /-- The degree of the round polynomial in round `j`. It bounds the degree in `X_j` of every
+  member, which `MemberFacts.degree_le` asks of the instance, and is Rust's degree schedule
+  (`engine.rs::verify`, line 721). -/
   degree : Fin rounds → ℕ
   /-- Every round has degree at least one, the degree of an idle factor. -/
   degree_pos : ∀ j, 1 ≤ degree j
-  /-- The member whose terminal is deferred, if any. -/
+  /-- The member `m₀` whose terminal is deferred, if any. The verifier then skips the terminal
+  check, and the output claims carry the residual `v' − ∑_{m ≠ m₀} β_m s_m(r) t_m`, which a later
+  stage checks against `β_{m₀} s_{m₀}(r) f_{m₀}(r|_window)`. -/
   deferred : Option Member
-  /-- What the output claims need to know of the batch point `r`. -/
+  /-- What the terms and the output claims read of the batch point `r`. They see `r` only through
+  `points x r`, so `Points` must give each member's point `r|_window` that its term or output
+  claim names, and what a later stage needs to recompute the weight of a deferred member. The
+  simplest choice is `r` itself, `Fin n → F128`; a record of the members' points is Rust's
+  `Batch::Points`. -/
   Points : Type
-  /-- The values the prover sends after the rounds. -/
+  /-- The values the prover sends after the rounds, of any type: for a concrete batch, a record or
+  a function of the members with the evaluations that the output claims name. -/
   SentOut : Type
-  /-- The points of the output claims, from the batch point `r`. -/
+  /-- The points, from the input claims and the batch point `r`; Rust's `Batch::points`
+  (`engine.rs::verify`, line 727). -/
   points : In → (Fin rounds → F128) → Points
-  /-- The input claim `v_m` of each member. -/
+  /-- The input claim `v_m` of each member, read from the input claims. -/
   claim : In → Member → F128
-  /-- The term `t_m` of each member: the value of its polynomial at its point that the sent values
-  imply. -/
+  /-- The term `t_m` of each member: the value of `f_m` at its point `r|_window` that the sent
+  values imply, read from the points. It is unweighted: it carries neither the coefficient `β_m`
+  nor the idle factor `s_m(r)`, which the verifier applies. The term of a deferred member is not
+  read. Rust's `Batch::native_terminal` and `Hosted::terminal` (`engine.rs::verify`, lines 741
+  and 757). -/
   term : In → Points → SentOut → Member → F128
-  /-- The output claims, from the points, the coefficients, the sent values and the residual of
-  the deferred member. -/
+  /-- The output claims, from the points, the coefficients `β`, the sent values and the residual.
+  The residual is `none` when no member defers and `some (v' − ∑_{m ≠ m₀} β_m s_m(r) t_m)` when
+  `m₀` defers; the coefficients are passed so that the output claim of a deferred member can say
+  that the residual is `β_{m₀} s_{m₀}(r) f_{m₀}(r|_window)`. -/
   makeOutput : In → Points → (Member → F128) → SentOut → Option F128 → Out
 
 attribute [instance] BatchSpec.fintype BatchSpec.decEq
@@ -173,13 +232,19 @@ attribute [instance] BatchSpec.fintype BatchSpec.decEq
 /-- **A batch** over the committed data `O`: its public data, the polynomial `f_m` of each member,
 the values the honest prover sends, and what the input and output claims say about the data. -/
 structure Batch (O : OracleBundle) (In Out : Type) extends BatchSpec In Out where
-  /-- The polynomial `f_m` of each member, in the member's own variables. -/
+  /-- The polynomial `f_m` of each member in its own `(window m).len` variables, from the input
+  claims and the committed data. -/
   summand : In → O.Data → (m : Member) → MvPolynomial (Fin (window m).len) F128
-  /-- The values the honest prover sends. -/
+  /-- The values the honest prover sends, from the input claims, the points and the committed
+  data. -/
   honestSent : In → Points → O.Data → SentOut
-  /-- The input claims are true of the committed data. -/
+  /-- The input claims are true of the committed data. `MemberFacts` asks that `Pre x d` hold
+  exactly when `v_m = ∑_y f_m(y)` for every member, so `Pre` can say nothing else; a fact that
+  does not follow from these sums belongs in the frame of the block (`Stage.Cert.bindScope`). -/
   Pre : In → O.Data → Prop
-  /-- The output claims are true of the committed data. -/
+  /-- The output claims are true of the committed data. `MemberFacts` asks that true output
+  claims give each member's value as its term, and the deferred member's weighted value as the
+  residual. -/
   Post : Out → O.Data → Prop
 
 namespace BatchSpec
@@ -236,7 +301,8 @@ def transcript (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
 
 /-- **The verifier's checks** on a transcript: with `gᵢ`, `rᵢ` the decoded rounds from the
 combined claim, the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check at
-`r = (r₁, …, rₙ)` with the final value `v' = gₙ(rₙ)`. -/
+`r = (r₀, …, r_{n−1})` with the final value `v' = g_{n−1}(r_{n−1})`. `Batch.eval_stage` writes
+them out. -/
 def checks (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : List Choreo.VerifierCheck :=
   let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
@@ -309,7 +375,10 @@ theorem script_eq_bind (x : In) :
             (B.makeOutput x (B.points x e.point) β sent (B.residual x e.point β e.value sent)) :=
   rfl
 
-/-- **The batch as a stage.** -/
+/-- **The batch as a stage**, from the input claims `B.Pre` to the output claims `B.Post`, run by
+`B.script`. The verifier charges `1 / |F|` at the coefficients and `deg_j / |F|` at the challenge
+of round `j` (`rbrError`), so a run charges at most `errBound = 1 / |F| + ∑_j deg_j / |F|`.
+`Batch.stage_cert` certifies it when the members satisfy `Batch.MemberFacts`. -/
 def stage : Stage O In Out where
   spec := B.spec
   script := B.script
@@ -319,12 +388,12 @@ def stage : Stage O In Out where
   errBound := B.errBound
 
 /-- **The verifier's checks**, in transcript order. On the coefficients `β`, the rounds and the
-sent values, let `gᵢ`, `rᵢ` be the decoded rounds from the combined claim `∑_m β_m v_m`, `r` the
-batch point and `v' = gₙ(rₙ)` the final value. The verifier makes the round checks
-`gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check `v' = ∑_m β_m s_m(r) t_m` over the members
-that do not defer, which passes at once when a member defers. It outputs the output claims at
-the points of `r`, with the residual `v' − ∑_m β_m s_m(r) t_m` when a member defers, and keeps
-the committed data. -/
+sent values, let `gᵢ`, `rᵢ` be the decoded rounds from the combined claim `∑_m β_m v_m`, let
+`r = (r₀, …, r_{n−1})` be the batch point and `v' = g_{n−1}(r_{n−1})` the final value. The
+verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check
+`v' = ∑_m β_m s_m(r) t_m` over the members that do not defer, which passes at once when a member
+defers. It outputs the output claims at the points of `r`, with the residual
+`v' − ∑_m β_m s_m(r) t_m` when a member defers, and keeps the committed data. -/
 theorem eval_stage (x : In) (d : O.Data) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :
     (B.stage.script x).eval d (B.transcript β rounds sent) =

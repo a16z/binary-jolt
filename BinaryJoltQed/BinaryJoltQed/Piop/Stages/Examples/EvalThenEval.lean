@@ -19,8 +19,8 @@ multilinear polynomials in `n` variables, computed from the committed data.
 ```
 protocol
   input c
-  run e ← fun _ => (sumsToEvals f).script c
-  run e', oracles o ← fun _ => (eqSumsToEvals f).script (assemble e)
+  run e ← fun _ => (sumsToEvals f).stage.script c
+  run e', oracles o ← fun _ => (eqSumsToEvals f).stage.script (assemble e)
   output e', oracles o
 ```
 

@@ -104,7 +104,8 @@ structure MemberFacts : Prop where
   /-- The honest values give each member that does not defer its value as its term. -/
   honest_term : ∀ x d r m, B.Pre x d → B.deferred ≠ some m →
     B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m
-  /-- The honest values give true output claims. -/
+  /-- The honest values give true output claims, with the deferred member's weighted value
+  `β_m s_m(r) f_m(r|_window)` as the residual. -/
   honest_post : ∀ x d r β, B.Pre x d →
     B.Post (B.makeOutput x (B.points x r) β (B.honestSent x (B.points x r) d)
       (B.deferred.map fun m => β m * (B.window m).idleScale r * B.memberValue x d r m)) d
