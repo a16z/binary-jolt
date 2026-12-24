@@ -628,6 +628,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/AdviceStage/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Ledger.lean) | The advice stage's error against the full ledger | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Sites.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Sites.lean) | Where the Rust verifier runs, opens and prices the advice batch | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
+| [`Piop/Composition/Full/CompleteWithAbort.lean`](BinaryJoltQed/Piop/Composition/Full/CompleteWithAbort.lean) | Completeness of the full configuration up to the prime sampler's abort probability | hand-written |
 | [`Piop/Composition/Full/CorollaryPremises.lean`](BinaryJoltQed/Piop/Composition/Full/CorollaryPremises.lean) | What the two unproved corollaries still need | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/CrossingRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CrossingRecords.lean) | The crossing records of a run, read from the full placement | hand-written |

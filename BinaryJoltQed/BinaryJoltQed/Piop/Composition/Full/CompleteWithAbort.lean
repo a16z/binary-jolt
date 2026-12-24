@@ -1,0 +1,206 @@
+import BinaryJoltQed.Piop.Composition.Full.Headline
+import BinaryJoltQed.Piop.Integer.Proofs.Proth
+import BinaryJoltQed.Spec.Full.Defs.Placement.SamplerWork
+
+/-!
+# Completeness of the full configuration up to the prime sampler's abort probability
+
+Rust's verifier draws the prime of the integer argument with a sampler that tests random
+candidates under a work meter and can abort. The honest prover's single attempt therefore fails
+with the sampler's abort probability, and the full protocol is complete only up to that
+probability on a shape that samples its prime. `FullComplete` states perfect completeness, which
+is right only for shapes that sample no prime.
+
+## What the abort error reads
+
+The prime source of a shape is the joint plan's source (`JointPlan.primeSourceWith`). It reads:
+* the plan, with its prime source and recorded projection grind, which the shape holds;
+* the BitZ version, which the configuration fixes (`bitzVersionOf`);
+* the planner's total work for the shape's header, a parameter here (`work`);
+* the transcript's lane cursor when the prime phase starts, a parameter of the statement.
+
+No input of the source depends on the instance, so the abort error needs no supremum over
+instances.
+
+## Main definitions
+
+* `bitzVersionOf`, `fullPrimeSource`, `fullAbortError`: the version, the prime source and the
+  completeness error of a shape at a lane cursor.
+* `FullCompleteUpTo`: completeness of the full protocol up to an error per shape and cursor.
+* `FullCompleteAtFrontSource`: the unproved composition premise.
+* `PlanMeterAbortLe`: the unproved single-attempt bound at the plan's meter.
+
+## Main results
+
+* `fullCompleteUpTo_zero_of_fullComplete`: `FullComplete` gives the case of error zero.
+* `fullCompleteUpTo_of_frontSource`: the composition premise gives completeness up to
+  `fullAbortError`.
+* `fullAbortError_le`: the error is at most 2555/10000 when the meter leaves one attempt's
+  allowance.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Full
+
+open scoped ENNReal
+open Interactive Interaction
+open Spec.Full.Epoch1 (Shape slotSpanLogBits)
+open _root_.BinaryJoltQed.Full (PlanWork)
+open Integer (BitzVersion LaneCursor PublishedPrimeCountBound meterScale primeAbortProbability
+  publishedInterval laneRate)
+
+/-! ### The abort error of a shape -/
+
+/-- **The BitZ version that Rust runs for a shape**: the Xbigint version exactly when the
+configuration enables Xbigint. A full shape always carries its registration row, so the
+registration test of Rust holds.
+`crates/binary-jolt-verifier/src/statement/registration.rs:63` (`bitz_version`) -/
+def bitzVersionOf (s : Shape) : BitzVersion :=
+  BitzVersion.select true s.configuration.xbigint
+
+/-- **The prime source of a shape** at the lane cursor `cursor` when the prime phase starts,
+`none` when the shape has no joint plan and runs no prime phase. `work` is the total work that
+Rust's planner records for a shape's header (`JointPlan.plannedWork` computes it from the plan,
+the request and the frontend facts). The source is the plan's, at the version of the
+configuration and at the work figures of the plan.
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:26` (`Meter::new`) -/
+def fullPrimeSource (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) (s : Shape)
+    (cursor : LaneCursor) : Option Integer.PrimeSource :=
+  s.plan.map fun plan =>
+    plan.primeSourceWith (bitzVersionOf s) Integer.publishedFixedPrime_prime hCount
+      (plan.planWork (work s)) cursor
+
+/-- **The completeness error of the full configuration** at a shape and at the lane cursor
+`cursor` when the prime phase starts: the probability that one run of Rust's prime sampler
+aborts on uniformly random raw draws. It is zero when no prime is sampled: without a joint plan
+(no M or Xbigint capacity) and for a fixed prime. The meter is that of the plan's work figures
+at `cursor`; the shape and the planner's total work fix everything else, so no supremum over
+instances is needed. The value is a single attempt's abort probability. The prover's retries of
+an aborted attempt are outside the interactive model.
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+def fullAbortError (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) (s : Shape)
+    (cursor : LaneCursor) : ℝ≥0∞ :=
+  ((fullPrimeSource hCount work s cursor).map primeAbortProbability).getD 0
+
+/-- Without a joint plan the abort error is zero. -/
+theorem fullAbortError_of_plan_none {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
+    {s : Shape} (h : s.plan = none) (cursor : LaneCursor) :
+    fullAbortError hCount work s cursor = 0 := by
+  simp only [fullAbortError, fullPrimeSource, h, Option.map_none, Option.getD_none]
+
+/-- With a fixed prime the abort error is zero. -/
+theorem fullAbortError_of_fixed {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
+    {s : Shape} {plan : _root_.BinaryJoltQed.Full.JointPlan} (h : s.plan = some plan)
+    {r q w : ℕ} (hFixed : plan.prime = .fixed r q w) (cursor : LaneCursor) :
+    fullAbortError hCount work s cursor = 0 := by
+  simp only [fullAbortError, fullPrimeSource, h, Option.map_some, Option.getD_some,
+    _root_.BinaryJoltQed.Full.JointPlan.primeSourceWith]
+  split
+  · rfl
+  · simp_all
+
+/-! ### Completeness up to an error -/
+
+/-- **Completeness of the full protocol up to an error.** For every supported shape that passes
+header admission and the plan checks, and every lane cursor `cursor` at which the prime phase
+starts, the honest prover of the parts `P cursor` convinces the verifier on every honest input
+under uniformly random challenges, except with probability at most `abort s cursor`.
+
+Read the statement as `FullComplete` with the uniform challenge oracle and the error
+`abort s cursor` in place of zero. The parts depend on the cursor because the prime phase's
+meter does. The statement quantifies over the evidence that every challenge type is sampled
+uniformly; at a shape whose challenge types have no uniform sampler it holds vacuously, and
+Rust's challenges are finite field elements and bit strings.
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+def FullCompleteUpTo (P : LaneCursor → FullProtocolParts)
+    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
+    (abort : Shape → LaneCursor → ℝ≥0∞) : Prop :=
+  ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
+    ∀ (cursor : LaneCursor) (uniform : Choreo.HasUniformChallenges ((P cursor).spec s)),
+      ((P cursor).reduction s).completeness
+        (.ofStateless ⟨@Choreo.uniformDraw _ uniform⟩)
+        {input | HonestRun (Program.committedSupplement fullTyping)
+          (semanticInstance input.1.1 input.1.2) input.2} Set.univ (abort s cursor)
+
+/-- **Perfect completeness is completeness up to error zero.** `FullComplete` holds for every
+challenge oracle, so it holds for the uniform one with error zero, at parts that do not depend
+on the cursor. -/
+theorem fullCompleteUpTo_zero_of_fullComplete {P : FullProtocolParts}
+    {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
+    (full : FullComplete P mirrors support) :
+    FullCompleteUpTo (fun _ => P) mirrors support 0 :=
+  fun s supported admitted _ _ => full s supported admitted _
+
+/-- **The prime phase is the only completeness loss of the full protocol.** For every supported
+admitted shape and lane cursor, the honest run of the parts `P cursor` under uniformly random
+challenges is accepted except with probability at most the abort probability of the prime
+source `source s cursor` that their integer front runs, and with probability one when the
+front runs none.
+
+Unproved here. It composes the integer front's completeness up to
+`primeAbortProbability source` (`planFront_complete_of_traced`, at any source) with the perfect
+completeness of every other stage of the full protocol, which no module of this configuration
+proves yet. The sampler model of the epoch-1 route, not yet in this development, proves the
+corresponding statement for today's shapes with an M reservation.
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
+`crates/binary-jolt-verifier/src/bitz/front.rs` (`verify_arithmetic_stream`) -/
+def FullCompleteAtFrontSource (P : LaneCursor → FullProtocolParts)
+    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
+    (source : Shape → LaneCursor → Option Integer.PrimeSource) : Prop :=
+  FullCompleteUpTo P mirrors support fun s cursor =>
+    ((source s cursor).map primeAbortProbability).getD 0
+
+/-- **Completeness of the full configuration up to the sampler's abort.** When the integer front
+of the parts runs the plan's prime source at the planner's work figures, the full protocol is
+complete up to `fullAbortError`. -/
+theorem fullCompleteUpTo_of_frontSource {P : LaneCursor → FullProtocolParts}
+    {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
+    {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
+    (h : FullCompleteAtFrontSource P mirrors support (fullPrimeSource hCount work)) :
+    FullCompleteUpTo P mirrors support (fullAbortError hCount work) :=
+  h
+
+/-! ### The numeric bound -/
+
+/-- **One attempt at the plan's meter aborts with probability at most 0.2555** when the meter
+leaves 34,612 weight units for sampling and the lane cursor lies within the rate.
+
+Unproved here. The integer argument proves the same bound for the meter of a candidate schedule
+of the default version (`Integer.primeSchedule_abort_le`). That meter is `PlanWork.samplerWorkAt`
+at the schedule's reservation, projection grind and entry cursor
+(`primeSourceWith_eq_source`), and its proof reads only the meter's allowance and per-draw
+charges. The statement here covers every version, reservation and recorded grind.
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:26` (`Meter::new`) -/
+def PlanMeterAbortLe : Prop :=
+  ∀ (hCount : PublishedPrimeCountBound) (rank : Fin 12) (choice : Fin 5) (figures : PlanWork)
+    (version : BitzVersion) (grind : ℕ) (cursor : LaneCursor),
+    cursor.absorbed ≤ laneRate → cursor.squeezed ≤ laneRate →
+    34612 * meterScale ≤ (figures.samplerWorkAt version grind cursor).allowance →
+      primeAbortProbability (.sampled (publishedInterval hCount rank choice)
+        (figures.samplerWorkAt version grind cursor)) ≤ 2555 / 10000
+
+/-- **The abort error is at most 0.2555** when the plan's reservation leaves the allowance one
+attempt needs: 34,612 weight units on the meter after the projection grind. The cursor must lie
+within the rate, as Rust's lane cursor does. -/
+theorem fullAbortError_le (hBound : PlanMeterAbortLe) {hCount : PublishedPrimeCountBound}
+    {work : Shape → ℕ} {s : Shape} {cursor : LaneCursor}
+    (hAbsorbed : cursor.absorbed ≤ laneRate) (hSqueezed : cursor.squeezed ≤ laneRate)
+    (hAllowance : ∀ plan, s.plan = some plan →
+      34612 * meterScale ≤ ((plan.planWork (work s)).samplerWorkAt (bitzVersionOf s)
+        plan.prime.projectionGrind cursor).allowance) :
+    fullAbortError hCount work s cursor ≤ 2555 / 10000 := by
+  rcases hPlan : s.plan with _ | plan
+  · rw [fullAbortError_of_plan_none hPlan]
+    exact zero_le
+  · simp only [fullAbortError, fullPrimeSource, hPlan, Option.map_some, Option.getD_some,
+      _root_.BinaryJoltQed.Full.JointPlan.primeSourceWith]
+    split
+    · exact zero_le
+    · exact hBound hCount _ _ _ _ _ _ hAbsorbed hSqueezed (hAllowance plan hPlan)
+
+end BinaryJoltQed.Piop.Composition.Full

@@ -597,6 +597,7 @@ import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Certificate
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Ledger
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Sites
 import BinaryJoltQed.Piop.Composition.Full.AdviceStage.Soundness
+import BinaryJoltQed.Piop.Composition.Full.CompleteWithAbort
 import BinaryJoltQed.Piop.Composition.Full.CorollaryPremises
 import BinaryJoltQed.Piop.Composition.Full.Defs.CommittedRecords
 import BinaryJoltQed.Piop.Composition.Full.Defs.CrossingRecords
