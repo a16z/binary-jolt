@@ -42,7 +42,7 @@ protocol is the witness message, then the scheduled verifier `Schedule.fullRemai
 No module defines the host batches, the extension stages, the routes or the honest sheets of a
 full shape yet, nor the ledger dimensions that `Shape.ledgerInputs` leaves as parameters.
 `FullProtocolParts` collects them. The rest of the ledger is computed from the shape. Each
-field says what it must be. The statements hold for the parts that later packages supply.
+field says what it must be. The statements hold for the parts that later modules supply.
 
 ## Main definitions
 
@@ -67,7 +67,7 @@ open Spec.Full.Epoch1 (Shape LedgerInputParts slotSpanLogBits)
 open Schedule (HostBatches Extensions fullWire fullRemaining)
 
 /-- **The parts of the full protocol that no module defines yet.** The top statements hold for
-the parts that later packages supply. Each field says what it must be. The record is a scaffold
+the parts that later modules supply. Each field says what it must be. The record is a scaffold
 for one value built from Rust's stages, and for arbitrary parts the statements are false.
 
 Read the fields in four groups.
