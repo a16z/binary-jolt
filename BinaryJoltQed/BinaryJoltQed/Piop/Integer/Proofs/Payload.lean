@@ -346,7 +346,7 @@ private theorem catalogue_block (stage : IntegerStage) (source : Fin stage.sourc
     obtain ⟨column, hc, ht⟩ := List.mem_flatten.mp ht
     have col := List.mem_of_mem_drop (List.mem_of_mem_take hc)
     exact ⟨(decoder_read _ _ col _ ht decoder).1, List.mem_map.mp
-      ((LayoutProof.class_opcodes stage.plan.admitted _).mp (List.mem_map_of_mem mem))⟩
+      ((LayoutProof.class_opcodes stage.plan.admitted.placed _).mp (List.mem_map_of_mem mem))⟩
   simp only [sourceOrder, List.mem_reverse, List.mem_dedup] at member
   split at member
   · obtain ⟨b, mem, reads⟩ := List.mem_flatMap.mp member

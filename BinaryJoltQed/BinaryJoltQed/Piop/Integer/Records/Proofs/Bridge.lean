@@ -594,7 +594,7 @@ private theorem original_reserved (layout : MLayout) (admitted : layout.Admitted
     intro entry he
     obtain ⟨_, _, hm⟩ := List.mem_flatMap.mp he
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
-    have mem := (LayoutProof.class_opcodes admitted b.opcode).mp
+    have mem := (LayoutProof.class_opcodes admitted.placed b.opcode).mp
       (List.mem_map.mpr ⟨b, hb, rfl⟩)
     obtain ⟨other, ho, heq⟩ := List.mem_map.mp mem
     simpa only [heq] using (blocks other ho).1

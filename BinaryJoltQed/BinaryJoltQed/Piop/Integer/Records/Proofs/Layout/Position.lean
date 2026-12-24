@@ -38,7 +38,7 @@ theorem rectangle_position (hp : l.placement = .perClass rs) (ha : l.Admitted)
     {c : ℕ} (hc : c < 2 ^ r.logWidth) :
     l.bitPosition (b.offset + j) (r.firstBit + c) =
       some (r.offset + c + 2 ^ r.logWidth * j) := by
-  obtain ⟨n, _, perm⟩ := rectangle_columns hp ha get
+  obtain ⟨n, _, perm⟩ := rectangle_columns hp ha.placed get
   have nd := perm.nodup_iff.mpr List.nodup_range
   obtain ⟨mem, key⟩ := List.mem_filter.mp hr
   have hit : r.firstBit ≤ r.firstBit + c ∧ r.firstBit + c < r.firstBit + 2 ^ r.logWidth := by omega
@@ -49,7 +49,7 @@ theorem rectangle_position (hp : l.placement = .perClass rs) (ha : l.Admitted)
     obtain ⟨hkey, hspan⟩ := of_decide_eq_true h
     exact unique_span nd (List.mem_filter.mpr ⟨hx, decide_eq_true hkey⟩) hr
       (mem_span.mpr hspan) (mem_span.mpr hit)
-  simp only [MLayout.bitPosition, hp, block_index hp ha get hj, get, find,
+  simp only [MLayout.bitPosition, hp, block_index hp ha.placed get hj, get, find,
     Option.map_some, Nat.add_sub_cancel_left]
 
 /-- A successful position search locates a cell inside a single rectangle. -/
@@ -88,8 +88,8 @@ theorem position_exists (ha : l.Admitted) {op : MOpcode} (hs : s < 2 ^ l.logSlot
     ∃ p < 2 ^ l.logBits, l.bitPosition s bit = some p := by
   cases hp : l.placement with
   | shared w ts =>
-    obtain ⟨_, _, _, hw, hn⟩ := shared_geometry hp ha
-    have lt := hbit.trans_le (stride_le hw (slot_class ha hrec))
+    obtain ⟨_, _, _, hw, hn⟩ := shared_geometry hp ha.placed
+    have lt := hbit.trans_le (stride_le hw (slot_class ha.placed hrec))
     refine ⟨bit + 2 ^ w * s, ?_, by simp [MLayout.bitPosition, hp, lt]⟩
     rw [hn, Nat.add_comm l.logSlots, pow_add]
     exact cell_lt lt hs
@@ -98,7 +98,7 @@ theorem position_exists (ha : l.Admitted) {op : MOpcode} (hs : s < 2 ^ l.logSlot
     obtain ⟨index, found, mapped⟩ := Option.bind_eq_some_iff.mp hrec
     obtain ⟨a, get, eq⟩ := Option.map_eq_some_iff.mp mapped
     obtain ⟨hi, hit, _⟩ := List.findIdx?_eq_some_iff_getElem.mp found
-    obtain ⟨n, width, perm⟩ := rectangle_columns hp ha get
+    obtain ⟨n, width, perm⟩ := rectangle_columns hp ha.placed get
     rw [(Prod.mk.inj eq).1] at width
     obtain ⟨r, hr, mem⟩ := List.mem_flatMap.mp (perm.mem_iff.mpr
       (List.mem_range.mpr (hbit.trans_le width)))
@@ -114,7 +114,7 @@ theorem position_exists (ha : l.Admitted) {op : MOpcode} (hs : s < 2 ^ l.logSlot
       rw [Nat.add_sub_of_le slot.1, Nat.add_sub_of_le lo] at atCell
       exact atCell
     obtain ⟨rect, member, _, _, _, _, _, _, _, bound⟩ := locate hp pos
-    exact ⟨_, bound.trans_le ((per_geometry hp ha).2.2.1.bound member), pos⟩
+    exact ⟨_, bound.trans_le ((per_geometry hp ha.placed).2.2.1.bound member), pos⟩
 
 /-- Even padded columns cannot alias another cell. -/
 theorem position_injective (ha : l.Admitted) {s' bit' : ℕ}
@@ -126,7 +126,7 @@ theorem position_injective (ha : l.Admitted) {s' bit' : ℕ}
     split at h <;> split at h' <;> try contradiction
     exact cell_inj (by assumption) (by assumption) ((Option.some.inj h).trans (Option.some.inj h').symm)
   | perClass rs =>
-    obtain ⟨_, _, pack, _⟩ := per_geometry hp ha
+    obtain ⟨_, _, pack, _⟩ := per_geometry hp ha.placed
     obtain ⟨r, hr, b, get, hs, hb, hc, eq, hit⟩ := locate hp h
     obtain ⟨r', hr', b', get', hs', hb', hc', eq', hit'⟩ := locate hp h'
     obtain rfl := pack.unique hr hr' hit hit'

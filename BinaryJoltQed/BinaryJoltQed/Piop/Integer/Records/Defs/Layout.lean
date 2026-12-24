@@ -26,6 +26,7 @@ moved to the bit positions of the layout, and each unused slot carries zero form
 * `liveBlocks`, `p1Layout`: the shared layout's class blocks and the P1 layout.
 * `canonicalTiles`: the shared layout's ordering of live records.
 * `MLayout.Admitted`: the layouts that Rust's constructors return.
+* `MLayout.Placed`: the geometry the leaf compiler reads, without the bit-exponent check.
 * `MLayout.slotRecord`, `MLayout.bitPosition`: the record of each slot and the position of each
   of its logical bits.
 * `MLayout.slotForm`, `MLayout.ResidualBounded`, `MLayout.toIntegerSystem`: the integer system of
@@ -360,6 +361,44 @@ def MLayout.Admitted (layout : MLayout) : Prop :=
         ((layout.blocks.map fun block => block.opcode.integerClass.logicalBits).foldr max 0) ∧
       layout.logBits = layout.logSlots + logWidth ∧
       TilesAdmitted layout.counts layout.logSlots tiles
+
+/-- **A placed M layout**: the geometry that the leaf compiler reads. It is `MLayout.Admitted`
+without the bit-exponent check of a per-class layout: the widen mask may give more bits than
+the default mask of the M classes alone. Rust makes that check only for a layout of M classes
+alone (`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:497-511`). For the M classes of a
+joint layout it checks the exponent of the joint layout instead, so their layout is placed but
+need not be admitted.
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_shared` -/
+def MLayout.Placed (layout : MLayout) : Prop :=
+  layout.logBits ≤ maxLogBits ∧
+  ((∃ op, layout.capacities op ≠ 0) ∧ (∀ op, layout.capacities op < 2 ^ 32) ∧
+    (∀ op, layout.counts op ≤ layout.capacities op)) ∧
+  match layout.placement with
+  | .perClass _ => ∃ widenMask, layout = p1Layout layout.capacities layout.counts widenMask
+  | .shared logWidth tiles =>
+      layout.blocks = layout.classBlocks ∧
+      layout.logSlots = Nat.clog 2 ((MOpcode.all.map layout.capacities).sum) ∧
+      logWidth = Nat.clog 2
+        ((layout.blocks.map fun block => block.opcode.integerClass.logicalBits).foldr max 0) ∧
+      layout.logBits = layout.logSlots + logWidth ∧
+      TilesAdmitted layout.counts layout.logSlots tiles
+
+/-- An admitted layout is placed: admission adds only the bit-exponent check. -/
+theorem MLayout.Admitted.placed {layout : MLayout} (h : layout.Admitted) : layout.Placed := by
+  obtain ⟨bits, capacities, selected⟩ := h
+  refine ⟨bits, capacities, ?_⟩
+  generalize layout.placement = placement at selected ⊢
+  cases placement with
+  | perClass rectangles =>
+      obtain ⟨widenMask, _, eq⟩ := selected
+      exact ⟨widenMask, eq⟩
+  | shared logWidth tiles => exact selected
+
+/-- The live prefix of a placed layout fits in its reservation.
+`crates/binary-jolt-arith/src/family/capacity/maps.rs::Reserved::bind` -/
+theorem MLayout.Placed.live_le {layout : MLayout} (h : layout.Placed) (op : MOpcode) :
+    layout.counts op ≤ layout.capacities op := h.2.1.2.2 op
 
 /-- The live prefix fits even when no record of this opcode executes.
 `crates/binary-jolt-arith/src/family/capacity/maps.rs::Reserved::bind` -/

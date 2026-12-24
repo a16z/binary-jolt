@@ -60,7 +60,8 @@ private theorem covered (plan : ConfiguredLayout) {s c p : ℕ} {op : MOpcode} {
     have low := (List.getElem?_eq_some_iff.mp column).choose
     rw [column_count] at low
     obtain ⟨r, hr, first, b, hb, opcode, start, stop⟩ :=
-      LayoutProof.first_rectangle hp plan.admitted (LayoutProof.slot_class plan.admitted slot) low
+      LayoutProof.first_rectangle hp plan.admitted.placed
+        (LayoutProof.slot_class plan.admitted.placed slot) low
     refine List.mem_flatMap.mpr ⟨r, List.mem_filter.mpr ⟨hr, beq_iff_eq.mpr first⟩, ?_⟩
     simp only [hb, opcode]
     refine List.mem_map.mpr ⟨term, List.mem_flatten.mpr ⟨reads, ?_, mem⟩, rfl⟩
@@ -68,12 +69,12 @@ private theorem covered (plan : ConfiguredLayout) {s c p : ℕ} {op : MOpcode} {
     rw [List.getElem?_take, ite_eq_left (by omega), List.getElem?_drop,
       Nat.add_sub_of_le start, column]
   | shared w ts =>
-    obtain ⟨blocks, tiles, _⟩ := LayoutProof.shared_geometry hp plan.admitted
+    obtain ⟨blocks, tiles, _⟩ := LayoutProof.shared_geometry hp plan.admitted.placed
     simp only [MLayout.slotRecord, hp] at slot
     obtain ⟨tile, ht, eq⟩ := Option.map_eq_some_iff.mp slot
     cases eq
     obtain ⟨block, member, opcode⟩ := List.mem_map.mp
-      (LayoutProof.tile_block plan.admitted blocks tiles (List.mem_of_find?_eq_some ht))
+      (LayoutProof.tile_block plan.admitted.placed blocks tiles (List.mem_of_find?_eq_some ht))
     refine List.mem_flatMap.mpr ⟨block, member, ?_⟩
     rw [opcode]
     refine List.mem_map.mpr ⟨term, List.mem_flatten.mpr ⟨reads, ?_, mem⟩, rfl⟩

@@ -123,7 +123,7 @@ private theorem primary_iff {s i col pos : ℕ} {op : MOpcode} {e : Entry}
     p.leafSources.pieceOf ⟨pos, hpos⟩ = k ↔
       op = e.1 ∧ (op.sourceReads col).head?.map Prod.fst = some e.2 := by
   obtain ⟨⟨src, b⟩, tail, eq⟩ := List.exists_cons_of_ne_nil (read_facts op col hc).2.1
-  obtain ⟨a, ha, he⟩ := List.mem_map.mp (slot_class h.1 get)
+  obtain ⟨a, ha, he⟩ := List.mem_map.mp (slot_class h.1.placed get)
   subst op
   have mem := original_mem h.1 ha hc (src := src) (bit := b) (by simp [eq])
   have lt := List.idxOf_lt_length_iff.mpr mem
@@ -339,7 +339,7 @@ private theorem transfer_pair (op : MOpcode) (ne : t.signTransfer o op ≠ 0) :
     split at ns
     · next live =>
       obtain ⟨rfl, _⟩ := live
-      obtain ⟨a, ha, eq⟩ := List.mem_map.mp (slot_class h.1 get)
+      obtain ⟨a, ha, eq⟩ := List.mem_map.mp (slot_class h.1.placed get)
       subst owner
       obtain ⟨c, hc, nc⟩ := Finset.exists_ne_zero_of_sum_ne_zero ns
       split at nc

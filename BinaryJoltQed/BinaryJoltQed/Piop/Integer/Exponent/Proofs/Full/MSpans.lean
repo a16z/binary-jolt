@@ -389,7 +389,7 @@ theorem planMLayout_slotRecord {capacities counts : CatalogueClass → ℕ}
     simp only [planMLayout, Records.p1Layout, List.getElem?_map, hsp, Option.map_some]
   obtain ⟨rs, hp⟩ : ∃ rs, (planMLayout capacities counts).placement = .perClass rs :=
     ⟨_, by unfold planMLayout; rfl⟩
-  have block := Records.LayoutProof.slot_block hp ha get (j := slot - sp.slotBase)
+  have block := Records.LayoutProof.slot_block hp ha.placed get (j := slot - sp.slotBase)
     (by show slot - sp.slotBase < 2 ^ sp.logHeight; omega)
   dsimp only at block
   rw [show sp.slotBase + (slot - sp.slotBase) = slot by omega] at block

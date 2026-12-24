@@ -76,7 +76,7 @@ is positive and every M capacity fits in 32 bits, with the M records among the l
 that give the base's bits, read through `view`. -/
 noncomputable def planMSources : LeafSources where
   layout := planMLayout capacities counts
-  admitted := planMLayout_admitted counts fits present
+  placed := (planMLayout_admitted counts fits present).placed
   bounded := Records.mLayout_residualBounded _ (planMLayout_admitted counts fits present)
   logRows := logRows
   records := fun table op rank => h.live (view.symm table) (.m op) rank

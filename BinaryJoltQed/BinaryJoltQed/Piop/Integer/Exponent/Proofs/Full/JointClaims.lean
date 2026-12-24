@@ -62,7 +62,7 @@ is positive and every M capacity fits in 32 bits, with the M record of opcode `o
 the record `read table (.m op) i` of the projection. -/
 def planReadMSources (present : ∃ op, capacities (.m op) ≠ 0) : LeafSources where
   layout := planMLayout capacities counts
-  admitted := planMLayout_admitted counts fits present
+  placed := (planMLayout_admitted counts fits present).placed
   bounded := Records.mLayout_residualBounded _ (planMLayout_admitted counts fits present)
   logRows := logRows
   records table op rank := read table (.m op) rank
