@@ -684,6 +684,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Path.lean) | The path bound of today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Sound.lean) | Knowledge soundness of today's protocol as full protocol parts | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/BridgeMember.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BridgeMember.lean) | The M record member of a shape's reserved table | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean) | The column point of the bytecode batch | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BytecodeRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeRows.lean) | Exact pricing of the host's bytecode stages | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ContractsAddons.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ContractsAddons.lean) | The add-ons' claims that Lean defines, and their members | hand-written |
@@ -709,6 +710,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/SharedForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedForest.lean) | The exponent forest with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean) | The priced draws of a shared tick | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SingleDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SingleDraws.lean) | Single draws in a row are one squeeze, at every length | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/SlotView.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SlotView.lean) | The binary view of a shape's record slot | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/TickPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/TickPricing.lean) | The shared ticks of the front are merged ticks | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/WholeFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/WholeFront.lean) | The whole BitZ front, with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |

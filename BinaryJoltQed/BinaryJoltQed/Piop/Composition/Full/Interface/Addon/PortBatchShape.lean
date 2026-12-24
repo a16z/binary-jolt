@@ -31,8 +31,11 @@ The full shape fixes four things, as the Rust verifier computes them.
 A port batch of the full shape (`FullPortBatch`) carries the claims of `Schedule.PortBatchStage`
 with the native shape and the committed flag read from the full shape, and two laws that tie its
 add-on claims and port contracts to the shape's members and draws (`AddonMembersOf`,
-`PortFamiliesOf`). No Lean contract of a Keccak, Xbigint or crossing family discharges those laws
-yet: a host that builds the batch from concrete contracts proves them.
+`PortFamiliesOf`). For an admitted shape whose header lists no Keccak and no Xbigint record,
+`shapePortBatch` and `shapePortBatchOfNone` build the batch with both laws proved, from the
+shape's add-on parts and its crossing contracts. With a Keccak or an Xbigint record the laws
+are not proved: Lean has no Keccak early or Xbigint record claims and no Keccak or Xbigint port
+contract yet.
 
 ## Main definitions
 
@@ -124,7 +127,9 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 Rust's order, with the binary record member among its product add-on's claims, have the full
 shape's Keccak early, M record, product and Xbigint record degree lists.
 
-Unproved for any concrete add-on claims: Lean has no Keccak early or Xbigint record claims yet.
+Proved for the add-on claims of a shape with no Keccak and no Xbigint record
+(`addonMembersOf_products`, used by `shapePortBatch`). Unproved with a Keccak or Xbigint record:
+Lean has no Keccak early or Xbigint record claims yet.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
 def AddonMembersOf (full : FullShape) (A : AddonClaims (O := O) cfg (BytecodeStatement host)) :
     Prop :=
@@ -133,8 +138,9 @@ def AddonMembersOf (full : FullShape) (A : AddonClaims (O := O) cfg (BytecodeSta
 /-- **The port contracts are the shape's port families.** The listed families, in order, draw as
 many parameters as the ledger's families and host members with their degree lists.
 
-Unproved for any concrete contracts: Lean has no Keccak or Xbigint port contract yet, and the
-crossing contracts are not tied to the ledger's degree table.
+Proved for the crossing contracts of a shape with no Keccak and no Xbigint record
+(`portFamiliesOf_crossings`, used by `shapePortBatch`). Unproved with a Keccak or Xbigint
+record: Lean has no Keccak or Xbigint port contract yet.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 def PortFamiliesOf (full : FullShape)

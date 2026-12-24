@@ -1,4 +1,5 @@
-import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NoRecordBatch
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SlotView
 
 /-!
 # The port batch of a shape with no Keccak and no Xbigint
@@ -6,14 +7,17 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
 This file builds the port batch of a full shape (`FullPortBatch`) for an admitted shape whose
 header lists no Keccak and no Xbigint record, with both of its laws proved: the add-on claims are
 the shape's parts (`shapeAddons`), and the port families are the crossing families
-(`crossingContracts`). Its scheduled port batch is then exactly priced by the ledger's rows
-(`shapePortBatch_exactlyPricedBy`, and `shapePortBatch_exactlyPricedBy_of_none` with no binary
-product).
+(`crossingContracts`). No dimension is assumed. With a listed binary product the binary view is
+the view of the product in the record slot, built from the shape (`recordSlotView`). With no
+binary product the batch has no record member and takes no binary parameter. Its scheduled port
+batch is then exactly priced by the ledger's rows (`shapePortBatch_exactlyPricedBy`, and
+`shapePortBatch_exactlyPricedBy_of_none` with no binary product).
 
 ## Main definitions
 
 * `shapeAddons`: the add-on claims of the shape.
-* `shapePortBatch`: the port batch of the shape.
+* `shapePortBatch`, `shapePortBatchOfNone`: the port batch of the shape, with a listed binary
+  product and with none.
 
 ## Main results
 
@@ -90,29 +94,9 @@ variable (parts : LedgerInputParts) (admitted : s.HeaderAdmitted mirrors)
     ((shapePortFamilies s parts).map Prod.fst) s.ledgerBase.committed
     (shape := bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode) → σ)
 
-/-- **The port batch of an admitted shape with no Keccak and no Xbigint**, with both laws proved.
-
-The parameters are what no definition of the shape fixes, and each is a Rust verifier input.
-* `view`, `outerSpec`, `joinSpec`, `spec`, `digits`, `writes`, `binary`: the binary segment
-  that hands the batch its statement, with its record view and committed pointer
-  (`crates/binary-jolt-verifier/src/stages/link/binary.rs::shapes`).
-* `dims`: the view and pointer have the dimensions of the product that holds the record slot.
-  `onPlacedFamily_dimensions` proves it for the view of a placed family.
-* `m`: the M record check of a reserved table, `cycles.integer`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177`).
-* `p`: the CL product's record check when both products are listed, one of `products`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181`).
-* `tables`, `input`: the crossing families' committed rows and the points and weights handed to
-  their contracts, the port hosts `ports`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:254`, `FamilyInput`).
-* `bytecode`: the program table has at least two rows.
-* `native`, `nativeTargets`: the bytecode batch's own claim and its target
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501`, `reduce_in`).
-* `stmtOf`, `merge`: the batch's statement from the earlier stages' value, and the value passed
-  on after it (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`,
-  `prepare_ports_stream`). -/
-def shapePortBatch :
+/-- The port batch of the shape at any binary view whose dimensions are those of the product in
+the record slot. `shapePortBatch` and `shapePortBatchOfNone` give the view. -/
+private def shapePortBatchAt :
     FullPortBatch (s.ledgerShape (s.ledgerInputs parts)) I B σ where
   view := view
   outerSpec := outerSpec
@@ -137,10 +121,72 @@ def shapePortBatch :
       (addonParts_off (m_enabled_of_reserved admitted) (cl_enabled admitted) m p) dims
   port_families := portFamiliesOf_crossings s parts keccak bigint tables input
 
-include keccak bigint dims native nativeTargets stmtOf merge in
-/-- **The scheduled port batch of an admitted shape with no Keccak and no Xbigint is exactly
-priced** by the rows of the port parameters and the batch, for both kinds of program. Its only
-premises are those of the value: no law is assumed. -/
+/-- With neither binary product listed, the add-on claims of the shape host no record member. -/
+theorem shapeAddons_record (gf : s.ledgerBase.gf = none) (cl : s.ledgerBase.cl = none) :
+    (shapeAddons admitted binary m p).record = none :=
+  productSlot_none gf cl (gf_enabled admitted) (cl_enabled admitted)
+
+end Value
+
+section Listed
+
+variable (parts : LedgerInputParts) (admitted : s.HeaderAdmitted mirrors)
+  (keccak : familyOccupied s .keccak = false) (bigint : familyOccupied s .bigint = false)
+  {I σ : Type} (base : BinaryView B) (table : B.Data → ℕ × ℕ → Bool)
+  (listed : (s.ledgerBase.gf.or s.ledgerBase.cl).isSome)
+  (binary : BinaryHost (recordSlotView base table admitted listed)
+    ((recordSlotView base table admitted listed).recordDrawCount
+      (recordSlotDigits base table admitted listed) writes) outerSpec joinSpec spec)
+  (m : MTableMember B (BytecodeStatement binary) s.ledgerBase.reserved)
+  (p : SecondProductMember B (BytecodeStatement binary) s.ledgerBase.gf s.ledgerBase.cl)
+  (tables : B.Data → Tables s.crossingGeometry)
+  (input : BytecodeStatement binary → Input s.crossingGeometry)
+  (bytecode : 0 < s.logKBytecode)
+  (native : BytecodeStatement binary →
+    Hosted.NativePart B (bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode))
+  (nativeTargets : BytecodeStatement binary → Fin 1 → F128)
+  (stmtOf : I → σ → BytecodeStatement binary)
+  (merge : σ → ScheduledPortBatchOutput (shapeAddons admitted binary m p)
+    (crossingContracts s.crossingGeometry tables input)
+    ((shapePortFamilies s parts).map Prod.fst) s.ledgerBase.committed
+    (shape := bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode) → σ)
+
+/-- **The port batch of an admitted shape with no Keccak and no Xbigint and a listed binary
+product**, with both laws proved and no premise on its dimensions.
+
+The binary view is the view of the product in the record slot (`recordSlotView`): its record
+dimension and pointer come from the shape's placement and entries, so they are the ledger
+product's (`recordSlotView_dimensions`). The parameters are what no definition of the shape
+fixes, and each is a Rust verifier input.
+* `base`, `table`: the trace sources, and the committed Boolean table that holds the records and
+  the pointer (`crates/binary-jolt-verifier/src/stages/link/binary.rs:155`, `shapes`).
+* `outerSpec`, `joinSpec`, `spec`, `writes`, `binary`: the binary segment that hands the batch
+  its statement, over that view and pointer.
+* `m`: the M record check of a reserved table, `cycles.integer`
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177`).
+  `ReservedBridge.tableMember` builds it from a bridge registered on the shape's M reservation.
+* `p`: the CL product's record check when both products are listed, one of `products`
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181`).
+* `tables`, `input`: the crossing families' committed rows and the points and weights handed to
+  their contracts, the port hosts `ports`
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:254`, `FamilyInput`).
+* `bytecode`: the program table has at least two rows.
+* `native`, `nativeTargets`: the bytecode batch's own claim and its target
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501`, `reduce_in`).
+* `stmtOf`, `merge`: the batch's statement from the earlier stages' value, and the value passed
+  on after it (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`,
+  `prepare_ports_stream`). -/
+def shapePortBatch : FullPortBatch (s.ledgerShape (s.ledgerInputs parts)) I B σ :=
+  shapePortBatchAt parts admitted keccak bigint binary
+    (recordSlotView_dimensions base table admitted listed) m p tables input bytecode native
+    nativeTargets stmtOf merge
+
+include keccak bigint native nativeTargets stmtOf merge in
+/-- **The scheduled port batch of an admitted shape with no Keccak and no Xbigint and a listed
+binary product is exactly priced** by the rows of the port parameters and the batch, for both
+kinds of program. Its only premises are those of the value: no law and no dimension is assumed.
+-/
 theorem shapePortBatch_exactlyPricedBy :
     ExactlyPricedBy (FullShape.stageRows (s.ledgerShape (s.ledgerInputs parts)) .portParameters ++
         FullShape.stageRows (s.ledgerShape (s.ledgerInputs parts)) .memoryBytecode)
@@ -148,27 +194,57 @@ theorem shapePortBatch_exactlyPricedBy :
         (crossingContracts s.crossingGeometry tables input)
         ((shapePortFamilies s parts).map Prod.fst) s.ledgerBase.committed
         (shape := bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode)) :=
-  (shapePortBatch parts admitted keccak bigint binary dims m p tables input bytecode native
-    nativeTargets stmtOf merge).scheduledPortBatch_exactlyPricedBy
+  (shapePortBatch parts admitted keccak bigint base table listed binary m p tables input bytecode
+    native nativeTargets stmtOf merge).scheduledPortBatch_exactlyPricedBy
 
-/-- With neither binary product listed, the add-on claims of the shape host no record member. -/
-theorem shapeAddons_record (gf : s.ledgerBase.gf = none) (cl : s.ledgerBase.cl = none) :
-    (shapeAddons admitted binary m p).record = none :=
-  productSlot_none gf cl (gf_enabled admitted) (cl_enabled admitted)
+end Listed
 
-/-- **With no binary product, the scheduled port batch of an admitted shape with no Keccak and
-no Xbigint is exactly priced** by the rows of the port parameters and the batch, with the wire
+section None
+
+open Schedule (noRecordView noRecordDigits noRecordHost noRecordStatement)
+
+variable (parts : LedgerInputParts) (admitted : s.HeaderAdmitted mirrors)
+  (keccak : familyOccupied s .keccak = false) (bigint : familyOccupied s .bigint = false)
+  {I σ S : Type} (gf : s.ledgerBase.gf = none) (cl : s.ledgerBase.cl = none)
+  (m : MTableMember B (BytecodeStatement (noRecordHost B S)) s.ledgerBase.reserved)
+  (p : SecondProductMember B (BytecodeStatement (noRecordHost B S)) s.ledgerBase.gf
+    s.ledgerBase.cl)
+  (tables : B.Data → Tables s.crossingGeometry)
+  (input : BytecodeStatement (noRecordHost B S) → Input s.crossingGeometry)
+  (bytecode : 0 < s.logKBytecode)
+  (native : BytecodeStatement (noRecordHost B S) →
+    Hosted.NativePart B (bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode))
+  (nativeTargets : BytecodeStatement (noRecordHost B S) → Fin 1 → F128)
+  (stmtOf : I → σ → S)
+  (merge : σ → ScheduledPortBatchOutput (shapeAddons admitted (noRecordHost B S) m p)
+    (crossingContracts s.crossingGeometry tables input)
+    ((shapePortFamilies s parts).map Prod.fst) s.ledgerBase.committed
+    (shape := bytecodeNativeShape (s.ledgerShape (s.ledgerInputs parts)) bytecode) → σ)
+
+/-- **The port batch of an admitted shape with no Keccak, no Xbigint and no binary product**,
+with both laws proved. The record slot is empty, so the batch takes no binary parameter: its
+binary fields are those of a batch with no record member (`FullPortBatch.noRecord`), and the
+earlier stages hand it a value of `S` (`stmtOf`). The other parameters are those of
+`shapePortBatch`. -/
+def shapePortBatchOfNone : FullPortBatch (s.ledgerShape (s.ledgerInputs parts)) I B σ :=
+  shapePortBatchAt parts admitted keccak bigint (noRecordHost B S)
+    (fun _ listed => by rw [gf, cl] at listed; exact absurd listed (Option.not_mem_none _)) m p
+    tables input bytecode native nativeTargets (fun i value => noRecordStatement (stmtOf i value))
+    merge
+
+include gf cl in
+/-- **The scheduled port batch of an admitted shape with no Keccak, no Xbigint and no binary
+product is exactly priced** by the rows of the port parameters and the batch, with the wire
 written over the add-ons' own shapes, for both kinds of program. -/
-theorem shapePortBatch_exactlyPricedBy_of_none (gf : s.ledgerBase.gf = none)
-    (cl : s.ledgerBase.cl = none) :
+theorem shapePortBatch_exactlyPricedBy_of_none :
     ExactlyPricedBy (FullShape.stageRows (s.ledgerShape (s.ledgerInputs parts)) .portParameters ++
         FullShape.stageRows (s.ledgerShape (s.ledgerInputs parts)) .memoryBytecode)
-      (noRecordPortBatchSpec (shapePortBatch parts admitted keccak bigint binary dims m p tables
+      (noRecordPortBatchSpec (shapePortBatchOfNone parts admitted keccak bigint gf cl m p tables
         input bytecode native nativeTargets stmtOf merge).toStage) :=
-  (shapePortBatch parts admitted keccak bigint binary dims m p tables input bytecode native
+  (shapePortBatchOfNone parts admitted keccak bigint gf cl m p tables input bytecode native
     nativeTargets stmtOf merge).scheduledPortBatch_exactlyPricedBy_of_none
-    (shapeAddons_record admitted binary m p gf cl)
+    (shapeAddons_record admitted (noRecordHost B S) m p gf cl)
 
-end Value
+end None
 
 end BinaryJoltQed.Piop.Composition.Full

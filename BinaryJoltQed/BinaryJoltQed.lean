@@ -653,6 +653,7 @@ import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BridgeMember
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BytecodeColumns
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BytecodeRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ContractsAddons
@@ -678,6 +679,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeBatch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SlotView
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.TickPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
