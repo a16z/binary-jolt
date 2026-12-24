@@ -22,11 +22,15 @@ lane pair must not be charged for it.
 * `Schedule.SlotHandoff.afterLanesScript`: the slot batch after its lane pair.
 * `Schedule.SlotHandoff.BatchSound.ofTail`: the batch's split soundness from the lane test and
   the certificate after the lane pair.
+* `Schedule.SlotHandoff.BatchSound.ofLaneTest`: the same with Rust's lane test, from the
+  certificate after the lane pair alone.
 
 ## Main results
 
 * `checked_challenge_inv`: a certificate of a draw gives the state after the draw, its bound and
   the certificates of the branches.
+* `Schedule.SlotHandoff.prEvent_laneTest_le`: from false native slot claims, a uniform lane pair
+  passes the lane test with chance at most one loss.
 -/
 
 noncomputable section
@@ -82,7 +86,7 @@ variable {h} {data : B.Data}
 
 * `laneOk y sigma lambdas lanes` is the lane test: the native slot input claims combined with
   the lane pair. From a false native part, a uniform lane pair passes it with chance at most one
-  loss (`lanesBound`): the combination is linear in $(c_A, c_B)$.
+  loss (`lanesBound`): the combination is affine in $(c_A, c_B)$.
 * `tail`: the batch after the lane pair is certified from the gathered part and the lane test,
   at an error that charges the mix one loss (`mixErr`) and the rounds at most `roundsErr`
   (`roundsLe`).
@@ -115,6 +119,61 @@ def BatchSound.ofTail
   rounds_checked y sigma lambdas lanes mix := checked_of_errors_le
     ((Classical.choose_spec (checked_challenge_inv (tail y sigma lambdas lanes))).2 mix)
     (roundsLe mix)
+
+/-- **A false native part passes the lane test rarely.** If the three native slot claims are not
+the true lane factor values at the outer point, the lane test is a nonzero affine form in the lane
+pair, $c_A (v_A - t_A) + c_B (v_B - t_B) + (v_C - t_C) = 0$: the control term is the same on both
+sides. A uniform lane pair passes it with chance at most one loss.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
+`input_in` at line 168) -/
+theorem prEvent_laneTest_le (h : SlotHandoff d) (data : B.Data) (y : d.host.Outer)
+    (false_native : ¬ h.NativeClaimsHold data y) :
+    Pr{let c ← $ᵗ (Fin 2 → F128)}[h.LaneTest data y c] ≤ Ledger.nodeError 1 := by
+  let v := h.routing.factorTriple (h.inputOf y).outerPoint data
+  let diff : Fin 3 → F128 :=
+    ![(h.inputOf y).valueC - v.2.2, (h.inputOf y).valueA - v.1, (h.inputOf y).valueB - v.2.1]
+  have nonzero : diff ≠ 0 := by
+    intro zero
+    apply false_native
+    exact Prod.ext (sub_eq_zero.mp (congrFun zero 1))
+      (Prod.ext (sub_eq_zero.mp (congrFun zero 2)) (sub_eq_zero.mp (congrFun zero 0)))
+  have event (c : Fin 2 → F128) :
+      h.LaneTest data y c ↔
+        dotProduct (CoreDefinitions.AffineSpaceGenerator F128 2 c) diff = 0 := by
+    rw [dotProduct, Fin.sum_univ_three]
+    change c 0 * (h.inputOf y).valueA + c 1 * (h.inputOf y).valueB + (h.inputOf y).valueC + _ =
+      c 0 * v.1 + c 1 * v.2.1 + v.2.2 + _ ↔
+      1 * ((h.inputOf y).valueC - v.2.2) + c 0 * ((h.inputOf y).valueA - v.1) +
+        c 1 * ((h.inputOf y).valueB - v.2.1) = 0
+    dsimp only [trueInputOf]
+    rw [add_left_inj, ← sub_eq_zero]
+    apply iff_of_eq
+    congr 1
+    ring
+  refine (prEvent_mono _ _ _ fun c held => (event c).1 held).trans
+    ((CoreDefinitions.prob_dotProduct_affineSpaceGenerator_eq_zero_le 2 diff nonzero).trans_eq ?_)
+  change _ = ((1 : ℕ) : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞)
+  rw [Nat.cast_one]
+
+/-- **The slot batch's split soundness from the batch after the lane pair alone.** The native
+part is that the native slot claims hold (`NativeClaimsHold`), and the lane test is Rust's
+combination of those claims with the lane pair (`LaneTest`), whose one-loss bound is
+`prEvent_laneTest_le`. What is left is the certificate `tail` of the batch after the lane pair
+(`afterLanesScript`): the mix and the carried rounds, from the gathered part and the lane test,
+at an error that charges the mix one loss (`mixErr`) and the rounds at most `roundsErr`
+(`roundsLe`).
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`, then
+`input_in` at line 168), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176`
+(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185`
+(`reduce_prefix_in`) -/
+def BatchSound.ofLaneTest
+    (tail : ∀ y sigma lambdas lanes, Checked (h.afterLanesScript y sigma lambdas lanes) data
+      (gathered y sigma lambdas ∧ h.LaneTest data y lanes) post tailErr)
+    (mixErr : tailErr ⟨.inl ⟨⟩, rfl⟩ ≤ Ledger.nodeError 1)
+    (roundsLe : ∀ mix c, errChild oracleRoles tailErr mix c ≤ roundsErr c) :
+    h.BatchSound data gathered (fun y _ _ => h.NativeClaimsHold data y) post roundsErr :=
+  BatchSound.ofTail (fun y _ _ lanes => h.LaneTest data y lanes)
+    (fun y _ _ false_native => prEvent_laneTest_le h data y false_native) tail mixErr roundsLe
 
 end SlotHandoff
 

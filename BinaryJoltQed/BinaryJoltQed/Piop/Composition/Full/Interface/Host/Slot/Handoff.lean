@@ -116,8 +116,13 @@ the slot batch on a lane pair and a mix that the closing registration drew.
 * `rounds y sigma lambdas lanes mix` is the batch after its lane pair and mix, at the outer
   output `y` and the gather draw $(\sigma, \lambda)$. It returns the output of the step before
   the join and keeps the committed data (`rounds_keeps`).
+* `routing` fixes the true values of the lane factors $\tilde A, \tilde B, \tilde C$ at a point,
+  and `inputOf y` is the batch's native input at the outer output `y`: the outer point
+  $(\rho_1, r_1)$ and the three claims $v_A, v_B, v_C$ there.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:168` (`input_in`, the native input
+claims `inputs`),
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`),
 `crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
 structure SlotHandoff (d : CycleJoinStage I B σ) where
@@ -133,10 +138,35 @@ structure SlotHandoff (d : CycleJoinStage I B σ) where
   /-- The rounds keep the committed data. -/
   rounds_keeps : ∀ y sigma lambdas lanes mix (data : B.Data) tr,
     ((rounds y sigma lambdas lanes mix).eval data tr).2.2 = data
+  /-- The slot batch's routing: the true lane factor values at a point. -/
+  routing : Router.Slots.NativeRouting ⟨d.view.logT⟩ B
+  /-- The slot batch's native input at the outer output: the outer point and the three claims. -/
+  inputOf : d.host.Outer → Router.Slots.Input ⟨d.view.logT⟩
 
 namespace SlotHandoff
 
 variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
+
+/-- **The native slot claims hold** at the outer output `y` on the committed data `data`: the
+three claims $v_A, v_B, v_C$ are the true values of $\tilde A, \tilde B, \tilde C$ at the outer
+point. This is the native part of the slot batch's start, the part that the lane pair tests.
+`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs:110` (`input_in`, its `inputs`) -/
+def NativeClaimsHold (data : B.Data) (y : d.host.Outer) : Prop :=
+  (h.inputOf y, data) ∈ Router.Slots.inputLanguage h.routing
+
+/-- **The native input with its three claims replaced by their true values** at the outer point. -/
+def trueInputOf (data : B.Data) (y : d.host.Outer) : Router.Slots.Input ⟨d.view.logT⟩ :=
+  let values := h.routing.factorTriple (h.inputOf y).outerPoint data
+  { h.inputOf y with valueA := values.1, valueB := values.2.1, valueC := values.2.2 }
+
+/-- **The lane test** at the outer output `y` and the lane pair $(c_A, c_B)$: the batch's input
+claim $c_A v_A + c_B v_B + v_C + \mathrm{ControlOne}(c_A, c_B)$ equals the same combination of
+the true values. By the batch's identity (`Router.Slots.NativeRouting.SumsToClaim`) the right
+side is the true sum of the slot summand, so this is the claim that the rounds test.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:168` (`input_in`),
+`crates/binary-jolt-verifier/src/public/routes/lane.rs:209` (`LaneWeights::input_claim`) -/
+def LaneTest (data : B.Data) (y : d.host.Outer) (lanes : Fin 2 → F128) : Prop :=
+  Router.Slots.slotClaim (h.inputOf y) lanes = Router.Slots.slotClaim (h.trueInputOf data y) lanes
 
 /-- **The slot batch with gathers is sound, with its lane check stated.** This is the batch's
 round-by-round tree at its first two draws, with the start condition split in two parts, at every
@@ -146,8 +176,9 @@ outer output `y` and gather draw $(\sigma, \lambda)$.
   closing gather's residual vanishes. The lane pair does not test it, and the batch's state after
   the lane pair keeps it (`lanes_gathered`).
 * `native y sigma lambdas` is the part that the lane pair tests: the native slot input claims.
-  The lane pair combines the two native claims linearly, so from a false `native` a uniform lane
-  pair makes the state after it true with chance at most one loss (`lanes_bound`).
+  The lane pair combines the three native claims affinely ($c_A v_A + c_B v_B + v_C$), so from a
+  false `native` a uniform lane pair makes the state after it true with chance at most one loss
+  (`lanes_bound`).
 * The mix is one linear group: from a false state after the lane pair, a uniform mix makes the
   state after it true with chance at most one loss (`mix_bound`).
 * From the state after the mix, the 17 rounds are sound at `roundsErr` (`rounds_checked`).

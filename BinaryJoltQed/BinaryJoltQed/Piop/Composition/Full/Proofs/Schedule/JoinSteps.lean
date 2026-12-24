@@ -349,8 +349,9 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 
 /-- **The part of the router steps' start condition that the gathers' sum carries**: if the
 digits encode the view's pointers, with cycle zero at every dead record, then the prior term plus
-the gather residual is zero. `JoinStart` is this part and the outer facts, and the slot batch's
-lane pair tests the outer facts only (`SlotHandoff.BatchSound`). -/
+the gather residual is zero. `JoinStart` is this part and the outer facts. With a closing gather,
+the slot batch's lane pair tests the native slot claims only (`SlotHandoff.NativeClaimsHold`,
+`SlotHandoff.BatchSound`). -/
 def Schedule.CycleJoinStage.JoinGathered (d : Schedule.CycleJoinStage I (committedBundle s) σ)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
     (y : d.host.Outer) (sigma : Fin d.view.logRecords → Verifier.Transcript.F128)
@@ -369,11 +370,11 @@ def Schedule.CycleJoinStage.JoinGathered (d : Schedule.CycleJoinStage I (committ
   at the errors of those rows, and the step starts from `JoinStart`.
 * `closing`: a gather closes the slot inputs. The step is the 17 rounds on the lane pair and
   mix that `h` reads from the value (`SlotHandoff.roundsStep`). The premise is the soundness of
-  the slot batch with gathers (`SlotHandoff.BatchSound`) from `JoinStart`, split into its
-  gathered part (`JoinGathered`) and the outer facts, with the rounds at the errors of the 17
-  rows of `router.slots`. The step starts from the batch's state after the carried lane pair and
-  mix (`BatchSound.afterMix`): the closing registration, which draws them, must end there
-  (`SlotHandoff.closingBlock_checkedAt`).
+  the slot batch with gathers (`SlotHandoff.BatchSound`) from its gathered part
+  (`JoinGathered`) and the native slot claims (`SlotHandoff.NativeClaimsHold`), with the rounds
+  at the errors of the 17 rows of `router.slots`. The step starts from the batch's state after
+  the carried lane pair and mix (`BatchSound.afterMix`): the closing registration, which draws
+  them, must end there (`SlotHandoff.closingBlock_checkedAt`).
 
 `crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
@@ -399,7 +400,8 @@ inductive Schedule.JoinSlots.SlotsSound (full : FullShape)
           (d.lambdasOf i v)
   /-- A gather closes the slot inputs. -/
   | closing (h : Schedule.SlotHandoff d) (closing : full.base.gathered = true)
-      (sound : h.BatchSound data (d.JoinGathered digits data) (fun y _ _ => outerOk y)
+      (sound : h.BatchSound data (d.JoinGathered digits data)
+        (fun y _ _ => h.NativeClaimsHold data y)
         (fun u out => d.stage.InputHolds (d.link.statement u) out ∧
           (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
             sent reported reported_after).Holds (sent u) out)
@@ -530,13 +532,13 @@ The statement gives the registration rows before the closing gather's, `preRows`
 the block for every certificate of `pre` at `preRows`.
 
 Why each premise is there:
-* `sound`: the slot batch with gathers is sound from `JoinStart`, split into its gathered part
-  and the outer facts, with the rounds at the errors of the rows of `router.slots`.
+* `sound`: the slot batch with gathers is sound from its gathered part (`JoinGathered`) and the
+  native slot claims, with the rounds at the errors of the rows of `router.slots`.
 * `closing`, `phase`: a gather closes the slot inputs, at the ledger's closing phase.
 * `g`, `regForm`: the host's registration stages run the registrations before the closing
   gather, `pre`, and then the closing gather, which stores the lane pair, the mix, the outer
-  output and $(\sigma, \lambda)$ where the rounds read them, leaves the outer facts as they were,
-  and has its own bound on its coefficients.
+  output and $(\sigma, \lambda)$ where the rounds read them, leaves the native slot claims
+  as they were, and has its own bound on its coefficients.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
 registrations, and line 245, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullShape)
@@ -550,8 +552,9 @@ theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullSh
     (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
       reported ((d.link.after u out).eval data tr).2.1 = sent u)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
-    {outerOk : d.host.Outer → Prop} (i : I)
-    (sound : h.BatchSound data (d.JoinGathered digits data) (fun y _ _ => outerOk y)
+    (i : I)
+    (sound : h.BatchSound data (d.JoinGathered digits data)
+      (fun y _ _ => h.NativeClaimsHold data y)
       (fun u out => d.stage.InputHolds (d.link.statement u) out ∧
         (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
           sent reported reported_after).Holds (sent u) out)
@@ -561,7 +564,7 @@ theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullSh
     (phase : FullShape.closingPhase full = some (site, guard, head, claims))
     {gatherStart : σ → Prop}
     (g : SlotHandoff.ClosingGather h i (Ledger.Epoch1.coordinates head + claims)
-      (d.JoinGathered digits data) (fun y _ _ => outerOk y) gatherStart
+      (d.JoinGathered digits data) (fun y _ _ => h.NativeClaimsHold data y) gatherStart
       (Ledger.phaseLoss (head ++ Ledger.group (.linear (claims + 2)) 0)))
     (pre : Step I (committedBundle s) σ)
     (regForm : (stageStep (hb.withJoinSteps d r (some h)) ext.withJoinSteps .mRegistration).andThen

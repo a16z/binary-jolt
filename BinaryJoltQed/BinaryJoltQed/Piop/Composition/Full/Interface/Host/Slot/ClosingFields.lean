@@ -7,13 +7,13 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
 `Schedule.SlotHandoff.ClosingGather` asks two facts of the closing gather besides how it stores
 its draws: its coefficients leave the native part of the slot batch's start as it was
 (`native_const`), and from a false start its uniform coefficients make the gathered part true
-rarely (`coefficients`). The full configuration's router steps start from `JoinStart`, whose
-native part is the outer facts at the outer output and whose gathered part is
+rarely (`coefficients`). With a closing gather, the slot batch's native part is the native slot
+claims at the outer output (`SlotHandoff.NativeClaimsHold`) and its gathered part is
 `CycleJoinStage.JoinGathered`: the prior term plus the binary gather residual at
 $(\sigma, \lambda)$ vanishes.
 
-* A closing gather never changes the outer output, so the native part does not move
-  (`native_const_of_outer`).
+* A closing gather never changes the outer output, so the native part, a fact about the outer
+  output, does not move (`native_const_of_outer`).
 * A closing crossing gather leaves $(\sigma, \lambda)$ as they were. Its coefficients then do not
   enter the gathered part at all, and the bound holds from the start "the gathered part holds at
   the stored draw" (`crossing_coefficients`).
@@ -34,6 +34,7 @@ the closing gather, the three stages are the registrations before it, then the c
 * `prEvent_prod_le_add`: a union bound over a uniform pair.
 * `native_const_of_outer`, `crossing_coefficients`, `product_coefficients`: the closing gather's
   two facts.
+* `crossing_share_coefficients`: a crossing gather's bound once the prior term exposes its share.
 * `product_phaseLoss`: the loss of a product gather's first part is the record bits plus one.
 * `regForm_of_crossing`, `regForm_of_product`: the registration stages end with the closing
   gather.
@@ -68,9 +69,9 @@ theorem prEvent_prod_le_add {α β : Type} [SampleableType α] [SampleableType �
 
 namespace Schedule.SlotHandoff
 
-/-- **A gather that keeps the outer output leaves the outer facts as they were.** The native part
-of the router steps' start is the outer facts at the outer output, so a closing gather, which
-draws no outer output, cannot change it. -/
+/-- **A gather that keeps the outer output leaves a fact about it as it was.** The native part of
+the slot batch's start is such a fact (the native slot claims, `NativeClaimsHold`), so a closing
+gather, which draws no outer output, cannot change it. -/
 theorem native_const_of_outer {Y S L : Type} {n : ℕ} (outerOk : Y → Prop)
     (drawOf : (Fin n → F128) → Y × S × L) (keeps : ∀ c c', (drawOf c).1 = (drawOf c').1)
     (c c' : Fin n → F128) :
@@ -91,6 +92,28 @@ theorem crossing_coefficients {Y S L : Type} {n : ℕ} (gathered : Y → S → L
     Pr{let c ← $ᵗ (Fin n → F128)}[onDraw gathered (drawOf c)] ≤ ε := by
   rw [prEvent_eq_zero_of_forall_not _ _ fun c held => false_start (keeps c ▸ held)]
   exact zero_le
+
+/-- **A crossing gather's coefficients are charged once its share is exposed.** A crossing gather
+batches its three claims (the trace value and the RAM low and high offsets) with its coefficients
+$(\lambda, \ell, h)$, so its share in the gathers' sum is $\sum_k c_k e_k$, where $e_k$ is the
+error of the $k$-th claim and the rest of the sum, `rest`, is fixed before the draw. If some claim
+is false, uniform coefficients make `rest` plus the share vanish with chance at most one loss.
+The gathered part reads this share only when the prior term takes the crossing coefficients:
+`crossing_coefficients` is the form for a prior term that does not.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:189` (`gather_lambdas::<3>`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+theorem crossing_share_coefficients {n : ℕ} (rest : F128) (errors : Fin n → F128)
+    (false_claims : errors ≠ 0) :
+    Pr{let c ← $ᵗ (Fin n → F128)}[rest + dotProduct c errors = 0] ≤ Ledger.nodeError 1 := by
+  have nonzero : (Fin.cons rest errors : Fin (n + 1) → F128) ≠ 0 := fun zero =>
+    false_claims (funext fun k => by simpa using congrFun zero k.succ)
+  refine (prEvent_mono _ _ _ fun c held => ?_).trans
+    ((CoreDefinitions.prob_dotProduct_affineSpaceGenerator_eq_zero_le n _ nonzero).trans_eq ?_)
+  · rw [dotProduct, Fin.sum_univ_succ]
+    simpa only [dotProduct, CoreDefinitions.AffineSpaceGenerator, Fin.cons_zero, Fin.cons_succ,
+      one_mul] using held
+  · change _ = ((1 : ℕ) : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞)
+    rw [Nat.cast_one]
 
 section Product
 
