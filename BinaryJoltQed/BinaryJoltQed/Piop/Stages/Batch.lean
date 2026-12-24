@@ -72,11 +72,12 @@ and the terminal check is
 **Where the input claims come from.** `In` holds everything the batch reads before its
 coefficients, and the batch's `run` line builds it from names bound on earlier lines of the
 block. A challenge such as `τ` comes from the one-draw stage `drawStage` on an earlier line,
-whose output `t` holds it as `t.value`. A value that the prover sends before the batch, such as
-an input claim of Rust's input message, comes from the one-send stage `sendStage`, whose output
-`s` holds it as `s.value`. If the block's input `x` held `v_a` and `v_c` and the prover sent
-`v_b`, the batch's line would read
-`run e ← fun _ => B.stage.script ⟨t.value, x.v_a, s.value, x.v_c⟩`, with `B` the batch.
+whose output `drawn` holds it as `drawn.value`. A value that the prover sends before the batch,
+such as an input claim of Rust's input message, comes from the one-send stage `sendStage`, whose
+output `message` holds it as `message.value`. If the block's input `x` held `v_a` and `v_c` and
+the prover sent `v_b`, the batch's line would read
+`run e ← fun _ => B.stage.script ⟨drawn.value, x.v_a, message.value, x.v_c⟩`, with `B` the
+batch.
 
 **A deferred member.** If `b` deferred (`deferred := some b`), because a later stage checks
 `f_b(r₂, r₃)`, the verifier would not read `t_b` and would check nothing at the end of the batch.
@@ -144,6 +145,11 @@ a block:
   one-draw stage `drawStage`, a draw of the transcript (`engine.rs::Evidence::draw`, lines
   49-52).
 
+`verify` has no deferral: it always makes the terminal check (lines 763-769). Deferral comes from
+the hosted rounds, `hosted.rs::HostedRounds::check_terminal` (lines 540-628), which gives the
+residual to the member that defers (`HostedMember::defers`, line 75); the `batch_geometry!`
+macro of `proof.rs` calls it (line 655).
+
 The prefix mode, which `router.slots` uses when it has gathers, replaces the rounds by a head, an
 exit message and a tail; it is outside `Batch`. In `verify` it is the gathers (lines 706-709) and
 the call of `engine/prefix.rs::reduce` in place of the rounds (lines 716-718).
@@ -152,7 +158,7 @@ the call of `engine/prefix.rs::reduce` in place of the rounds (lines 716-718).
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784), as above.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`
-  (lines 541-632): the idle factor `1 − r_j` (`idle_selector`, lines 528-531) and the deferral of
+  (lines 540-628): the idle factor `1 − r_j` (`idle_selector`, lines 528-531) and the deferral of
   a member (lines 565-570 and 626-630), whose residual is the final value minus the expected sum.
 * `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/
@@ -174,8 +180,8 @@ variables, from the sum claim `∑_{y ∈ {0,1}ⁿ} g(y) = v` to the evaluation 
 Round `j` (round `0` is drawn first) binds the variable `X_j`: the prover sends the round
 polynomial of degree at most `degree j` without its coefficient of `X`, and the verifier draws
 `r_j`. The output claim is at the point `r` of the challenges with the final value `v'`. It is
-the Sum-check stage `sumcheck` with a degree for each round: with `degree j = b` for every `j`,
-its rounds are those of `sumcheck`.
+the Sum-check stage `sumcheck` with a degree for each round: with at least one round and
+`degree j = b` for every `j`, its rounds are those of `sumcheck`.
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 720-723) -/
 def sumcheckWithSchedule {O : OracleBundle} {n : ℕ} (g : O.Data → MvPolynomial (Fin n) F128)
     (degree : Fin n → ℕ) :

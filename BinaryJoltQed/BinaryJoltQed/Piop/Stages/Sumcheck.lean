@@ -140,7 +140,7 @@ theorem eval_scheduledSumcheck {bound : ℕ} (S : Sumcheck.Summand F128 bound)
       (ih (evaluate F128 bound g r, S.fixStmt r x) ((S.fixOracle r).f o) tr)
 
 /-- The challenges recorded in draw order, read back as a point. -/
-theorem pointOfChallenges_ofFn (r : Fin n → F128) :
+private theorem pointOfChallenges_ofFn (r : Fin n → F128) :
     Hosted.pointOfChallenges n (List.ofFn r) = r := by
   funext i
   simp [Hosted.pointOfChallenges, List.getD, i.isLt]
@@ -166,7 +166,7 @@ abbrev sumcheckSchedule : ℕ → ℕ :=
   degreeLeft fun _ : Fin n => b
 
 /-- Every run of the Sum-check over the summand keeps the committed data. -/
-theorem scheduledSumcheck_keeps (degree : ℕ → ℕ) :
+private theorem scheduledSumcheck_keeps (degree : ℕ → ℕ) :
     ∀ (k : ℕ) (input : F128 × (sumcheckSummand O b).Stmt k) (d : O.Data)
       (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b degree k)),
       ((Hosted.scheduledSumcheck (sumcheckSummand O b) degree k Unit input).eval d tr).2.2 = d
@@ -331,7 +331,7 @@ theorem sumcheckChecks_holds (pos : 1 ≤ b) (c : SumClaim)
   roundChecks_decodeRounds pos _ n c.value tr
 
 /-- Every round of the schedule has degree at most `b`. -/
-theorem sumcheckSchedule_le (k : ℕ) : sumcheckSchedule n b k ≤ b := by
+private theorem sumcheckSchedule_le (k : ℕ) : sumcheckSchedule n b k ≤ b := by
   unfold sumcheckSchedule degreeLeft Hosted.degreeLeftOf
   split_ifs
   exacts [le_rfl, Nat.zero_le _]
