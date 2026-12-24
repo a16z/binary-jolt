@@ -292,6 +292,7 @@ import BinaryJoltQed.Piop.Composition.Defs.Reduction
 import BinaryJoltQed.Piop.Composition.Defs.Registration
 import BinaryJoltQed.Piop.Composition.Defs.Rounds
 import BinaryJoltQed.Piop.Composition.Defs.Router
+import BinaryJoltQed.Piop.Composition.Defs.SampledArithmetic
 import BinaryJoltQed.Piop.Composition.Defs.Schedule
 import BinaryJoltQed.Piop.Composition.Defs.Selection
 import BinaryJoltQed.Piop.Composition.Defs.SparseWindows
@@ -718,6 +719,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WireBudget
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WireShape
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WriterLink
 import BinaryJoltQed.Piop.Composition.Proofs.Registration
+import BinaryJoltQed.Piop.Composition.Proofs.SampledArithmetic
 import BinaryJoltQed.Piop.Composition.Proofs.Schedule
 import BinaryJoltQed.Piop.Composition.Proofs.Selection
 import BinaryJoltQed.Piop.Composition.Proofs.SparseWindows
@@ -920,6 +922,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.PreparedEndpoints
 import BinaryJoltQed.Piop.Integer.Proofs.PrimePlan
 import BinaryJoltQed.Piop.Integer.Proofs.Proth
 import BinaryJoltQed.Piop.Integer.Proofs.Rare
+import BinaryJoltQed.Piop.Integer.Proofs.RawDraws
 import BinaryJoltQed.Piop.Integer.Proofs.Refinement
 import BinaryJoltQed.Piop.Integer.Proofs.ReplayBytes
 import BinaryJoltQed.Piop.Integer.Proofs.Risk

@@ -293,6 +293,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Defs/Registration.lean`](BinaryJoltQed/Piop/Composition/Defs/Registration.lean) | Counting the claims before registration | hand-written |
 | [`Piop/Composition/Defs/Rounds.lean`](BinaryJoltQed/Piop/Composition/Defs/Rounds.lean) | The public order of registration, routing and memory | hand-written |
 | [`Piop/Composition/Defs/Router.lean`](BinaryJoltQed/Piop/Composition/Defs/Router.lean) | The five routers of RV64IM_Zicclsm | hand-written |
+| [`Piop/Composition/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Composition/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
 | [`Piop/Composition/Defs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Defs/Schedule.lean) | The schedule fixed by a mask-3 header | hand-written |
 | [`Piop/Composition/Defs/Selection.lean`](BinaryJoltQed/Piop/Composition/Defs/Selection.lean) | Reading the selected placement | hand-written |
 | [`Piop/Composition/Defs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Defs/SparseWindows.lean) | Windows of the sparse outer members | hand-written |
@@ -719,6 +720,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/WireShape.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WireShape.lean) | Transport laws for the public wire without an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/WriterLink.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WriterLink.lean) | Store writes at the two memory returns | hand-written |
 | [`Piop/Composition/Proofs/Registration.lean`](BinaryJoltQed/Piop/Composition/Proofs/Registration.lean) | The schedule after registration | hand-written |
+| [`Piop/Composition/Proofs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Composition/Proofs/SampledArithmetic.lean) | The meter of a sampled plan is the meter of its selected schedule | hand-written |
 | [`Piop/Composition/Proofs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Schedule.lean) | The schedule determined by the header | hand-written |
 | [`Piop/Composition/Proofs/Selection.lean`](BinaryJoltQed/Piop/Composition/Proofs/Selection.lean) | The public choices of the configured batches | hand-written |
 | [`Piop/Composition/Proofs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Proofs/SparseWindows.lean) | Agreement of the sparse reports and the public windows | hand-written |
@@ -921,6 +923,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/PrimePlan.lean`](BinaryJoltQed/Piop/Integer/Proofs/PrimePlan.lean) | Proofs of the statements about the admitted prime schedule | hand-written |
 | [`Piop/Integer/Proofs/Proth.lean`](BinaryJoltQed/Piop/Integer/Proofs/Proth.lean) | Primality certificates for the fixed moduli | hand-written |
 | [`Piop/Integer/Proofs/Rare.lean`](BinaryJoltQed/Piop/Integer/Proofs/Rare.lean) | Bounding the density of composites that often pass a strong test | hand-written |
+| [`Piop/Integer/Proofs/RawDraws.lean`](BinaryJoltQed/Piop/Integer/Proofs/RawDraws.lean) | The raw draws of the prime sampler have two values | hand-written |
 | [`Piop/Integer/Proofs/Refinement.lean`](BinaryJoltQed/Piop/Integer/Proofs/Refinement.lean) | Proofs of the refinement statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/ReplayBytes.lean`](BinaryJoltQed/Piop/Integer/Proofs/ReplayBytes.lean) | Byte streams for the prime sampler and the modular front | hand-written |
 | [`Piop/Integer/Proofs/Risk.lean`](BinaryJoltQed/Piop/Integer/Proofs/Risk.lean) | Exponential bounds for the remaining sampler work | hand-written |
