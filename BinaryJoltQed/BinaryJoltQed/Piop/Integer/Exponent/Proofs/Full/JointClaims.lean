@@ -19,10 +19,17 @@ Xbigint endpoints on the source words, true M leaf claims on `mRead`, and true a
 give the pending claims of that front (`planSourceJoint_claims_of_endpoints`), which is the claim
 part of the front's output language (`planSourceJoint_output_of_endpoints`).
 
-What this file does not show: that `mRead` and the source words are what Rust opens. The M leaf
-claims are checked by the native gathers, the advice opening and the decoder after
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`), and the
-Xbigint RAM endpoints by the gathers of
+What this file does not show. The M leaf claims are a premise of
+`planSourceJoint_claims_of_endpoints`: they are the M half of its conclusion, in the form the
+M-only reductions prove, so the content of that theorem is the Xbigint half. Rust checks the M
+leaves in steps this file does not model: the decoder pieces go through the sparse prologue
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::normalize`, which calls
+`split_decoder`), and the native gathers and the advice opening take the endpoints of
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`). The M classes
+here take their order and weights from the M-only layout, a device of the proof; that they agree
+with Rust's compile on the joint layout, whose widen mask may widen an M class, is not proved.
+Nor is it shown that `mRead` and the source words are what Rust opens. The Xbigint RAM endpoints
+are those of the gathers of
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:359-380` (`RegisteredBigint::register`).
 
 ## Main definitions
@@ -270,7 +277,9 @@ variable {schedule : ExponentSchedule
 class's opcode and source, the weight the leaf compiler gives that source under the joint
 logical weight read on the M-only layout, and the value the prover sends for the class. It holds
 when the value is the weighted sum of that source's bits over the live M records of the
-projection.
+projection. The class order and the weights are those of the M-only layout, which widens no
+class. Rust compiles the M classes in place on the joint layout; that the two agree is not
+proved here.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:581-643` (`original`),
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::CompiledLeaves::bind` -/
 noncomputable def planReadMPiece
@@ -327,10 +336,14 @@ language of `planReadFront_complete` and `planReadFront_round_by_round_sound`.
 The Xbigint endpoints are those of the RAM gathers and the advice opening
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:359-380`, `RegisteredBigint::register`,
 and `crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97-167`, `advice_claims_with_plan`).
-The M leaf claims are the input of the M endpoints that
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`) builds for the
-native gathers, the advice opening and the decoder; this theorem does not derive them from those
-endpoints. Nor does it show that `mRead` and the source words are what Rust opens. -/
+The premise `mLeaves` is the M half of the conclusion, unfolded to the leaf claims: the content
+of this theorem is the Xbigint half. Rust checks the M leaf claims through the sparse prologue
+for the decoder pieces
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::normalize`) and through the
+native gathers and the advice opening on the endpoints
+of `crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`); this theorem
+derives them from none of these. Nor does it show that `mRead` and the source words are what
+Rust opens. -/
 theorem planSourceJoint_claims_of_endpoints
     {schedule : ExponentSchedule
       (planSourceJointSources capacities counts widenMask fits mRead sources).system.logBits}
