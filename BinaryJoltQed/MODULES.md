@@ -839,6 +839,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessProof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessProof.lean) | The proofs of the carry-less product, as far as they exist | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessSlots.lean) | The carry-less product in the add-on slots | hand-written |
+| [`Piop/Composition/Full/Spine/CoreKnowledgeSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CoreKnowledgeSound.lean) | Knowledge soundness of the full verifier when the core checks M and Zicclsm | hand-written |
 | [`Piop/Composition/Full/Spine/CycleTable.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CycleTable.lean) | The committed table that the final cycle reduction reads, for a full shape | hand-written |
 | [`Piop/Composition/Full/Spine/Draws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Draws.lean) | The host values exposed at each position | hand-written |
 | [`Piop/Composition/Full/Spine/EndCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndCounts.lean) | How many values each `reduce.cycles` endpoint carries | hand-written |
@@ -855,6 +856,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Readers.lean) | The carry-less product's readers of the host values | hand-written |
 | [`Piop/Composition/Full/Spine/StageInputs.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/StageInputs.lean) | The add-on stage inputs that the host records add | hand-written |
+| [`Piop/Composition/Full/Spine/SupportedCertificates.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/SupportedCertificates.lean) | Knowledge soundness of the full verifier from certificates at the supported shapes | hand-written |
 | [`Piop/Composition/Full/Spine/TraceWidth.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/TraceWidth.lean) | The full shape's trace width against a committed table's column counts | hand-written |
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcPrices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcPrices.lean) | The ledger prices of the carry-less product | hand-written |

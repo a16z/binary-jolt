@@ -812,6 +812,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessProof
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
+import BinaryJoltQed.Piop.Composition.Full.Spine.CoreKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Spine.CycleTable
 import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
 import BinaryJoltQed.Piop.Composition.Full.Spine.EndCounts
@@ -828,6 +829,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
 import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
+import BinaryJoltQed.Piop.Composition.Full.Spine.SupportedCertificates
 import BinaryJoltQed.Piop.Composition.Full.Spine.TraceWidth
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
 import BinaryJoltQed.Piop.Composition.Full.Spine.ZbcPrices
