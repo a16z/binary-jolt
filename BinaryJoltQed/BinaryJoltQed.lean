@@ -664,6 +664,10 @@ import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Addons
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedSound
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlySegments
@@ -896,6 +900,8 @@ import BinaryJoltQed.Piop.Composition.Full.ScheduledParts
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Cast
 import BinaryJoltQed.Piop.Composition.Full.Sound.FirstMessage
+import BinaryJoltQed.Piop.Composition.Full.Sound.JointMessage
+import BinaryJoltQed.Piop.Composition.Full.Sound.PlainComplete
 import BinaryJoltQed.Piop.Composition.Full.Sound.PlainFirstMessage
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.BlockChain
 import BinaryJoltQed.Piop.Composition.Full.Sound.Proofs.ReservedInstance

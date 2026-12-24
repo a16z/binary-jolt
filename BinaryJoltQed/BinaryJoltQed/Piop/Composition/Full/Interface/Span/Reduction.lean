@@ -11,8 +11,9 @@ row. When the host's `reduce.cycles` stage is the reduction's protocol at the sh
 `reductionWireSpan` is the joint span on the reduction's segment and the unit span on every
 other segment and on the closing script. It is valid (`validSpan_reductionWireSpan`).
 
-At that span map the path bound holds when every other segment is exactly priced by its rows and
-the ledger lists the stages' rows in order, the reduction's rows at its stage
+At that span map the ledger prices the full wire when every other segment is exactly priced by its
+rows and the ledger lists the stages' rows in order, the reduction's rows at its stage
+(`spanPricedBy_of_reduction`, at one shape). The path bound follows at every supported shape
 (`FullProtocolParts.fullSpanPathErrorLe_of_reduction`). The reduction's rows price its segment
 exactly at the joint span with no further premise (`reductionEvents_spanExactlyPricedBy`).
 
@@ -25,6 +26,7 @@ exactly at the joint span with no further premise (`reductionEvents_spanExactlyP
 ## Main results
 
 * `validSpan_reductionWireSpan`: the span map is valid.
+* `spanPricedBy_of_reduction`: the ledger prices the full wire at that span map, at one shape.
 * `FullProtocolParts.fullSpanPathErrorLe_of_reduction`: the path bound at that span map.
 * `FullProtocolParts.fullPathErrorLe_of_reduction`: `FullPathErrorLe` for parts whose span map is
   that span map.
@@ -160,6 +162,48 @@ theorem validSpan_reductionWireSpan (facts : DerivedFacts) (s : Shape)
   · obtain ⟨z, -, rfl⟩ := List.mem_map.1 y_mem
     exact validSpan_unitSpan oracleRoles _
 
+/-- **The ledger prices the full wire at the span map with the joint draw, at one shape.**
+
+* the host's cycle reduction is the reduction's protocol at `view` and `shape` (`batch`);
+* every other body stage's wire is the segments `segs st` (`wire`), each exactly priced by its
+  rows (`exact`);
+* the rows `tail` price the closing script (`close`);
+* the ledger lists the stages' rows in order, the reduction's rows at `reduce.cycles`
+  (`ledger_eq`);
+* the span map `w` is the joint span on the reduction's segment and the unit span elsewhere
+  (`span_eq`; `reductionWireSpan_heq` gives it for `reductionWireSpan`).
+
+Then every challenge's run of rows lies inside the ledger, so on every path the challenge errors
+sum to at most the ledger total (`sum_spanLedgerError_le`). The reduction's rows price its segment
+exactly at the joint span with no premise beyond `batch` (`reductionEvents_spanExactlyPricedBy`).
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+theorem spanPricedBy_of_reduction (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
+    (ext : Extensions I B σ) (segs : Stage → List (List Ledger.Full.Event × OracleProtocolSpec))
+    (tail : List Ledger.Full.Event) (batch : ReductionBatchHasShape view shape full host)
+    (wire : ∀ st ∈ Stage.body, st ≠ .reduceCycles →
+      (guardedStep facts s host ext st).toRawStep.WireIs ((segs st).map Prod.snd))
+    (exact : ∀ st ∈ Stage.body, st ≠ .reduceCycles → ∀ x ∈ segs st,
+      ExactlyPricedBy x.1 x.2)
+    (close : PricedBy tail host.closeWire)
+    (ledger_eq : full.schedule =
+      (Stage.body.flatMap (reductionRowSegments view shape full segs)).flatMap Prod.fst ++ tail)
+    {w : SpanMap (fullWire facts s host ext)}
+    (span_eq : HEq w (appendAllSpan
+      ((Stage.body.flatMap (reductionRowSegments view shape full segs)).map Prod.snd)
+      (unitSpan oracleRoles host.closeWire))) :
+    SpanPricedBy full.schedule (fullWire facts s host ext) w := by
+  refine fullWire_spanPricedBy_of_eq facts s host ext (reductionRowSegments view shape full segs)
+    (wireIs_reductionRowSegments view shape full facts s host ext segs batch wire)
+    (fun st mem x x_mem => ?_) tail (unitSpan oracleRoles _)
+    (spanPricedBy_unitSpan_iff.2 close) span_eq ledger_eq
+  unfold reductionRowSegments at x_mem
+  split at x_mem
+  · obtain rfl := List.mem_singleton.1 x_mem
+    exact reductionEvents_spanExactlyPricedBy view shape full batch.logT
+  · obtain ⟨y, y_mem, rfl⟩ := List.mem_map.1 x_mem
+    exact spanExactlyPricedBy_unitSpan_iff.2 (exact st mem ‹_› y y_mem)
+
 end Batch
 
 namespace FullProtocolParts
@@ -168,22 +212,9 @@ variable {P : FullProtocolParts} {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mir
   {support : SupportFlags}
 
 /-- **The path bound at the span map with the joint draw of the cycle reduction.** At each
-supported shape `s`:
-
-* the host's cycle reduction is the reduction's protocol at `view s` and `shape s` (`batch`);
-* every other body stage's wire is the segments `segs s st` (`wire`), each exactly priced by its
-  rows (`exact`);
-* the rows `tail s` price the closing script (`close`);
-* the ledger lists the stages' rows in order, the reduction's rows at `reduce.cycles`
-  (`ledger_eq`);
-* the span map `w s` is the joint span on the reduction's segment and the unit span elsewhere
-  (`span_eq`; `reductionWireSpan_heq` gives it for `reductionWireSpan`).
-
-Then on every path the challenge errors at `w` sum to at most the ledger total. The reduction's
-rows price its segment exactly at the joint span with no premise beyond `batch`
-(`reductionEvents_spanExactlyPricedBy`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws),
+supported shape `s` the premises of `spanPricedBy_of_reduction` hold at `view s`, `shape s`,
+`segs s` and `tail s`. Then on every path the challenge errors at `w` sum to at most the ledger
+total.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted}
     {O : Shape → OracleBundle} (view : ∀ s, TableView (admitted s) (O s))
@@ -207,20 +238,12 @@ theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted
         (reductionRowSegments (view s) (shape s) (P.ledger s) (segs s))).map Prod.snd)
         (unitSpan oracleRoles (P.batches s).closeWire))) :
     P.FullSpanPathErrorLe mirrors support w := by
-  refine fullSpanPathErrorLe_of_segments
-    (fun s => reductionRowSegments (view s) (shape s) (P.ledger s) (segs s)) tail
-    (fun s => unitSpan oracleRoles _)
-    (fun s supported => wireIs_reductionRowSegments (view s) (shape s) (P.ledger s) _ s _ _
-      (segs s) (batch s supported) (wire s supported))
-    (fun s supported st mem x x_mem => ?_)
-    (fun s supported => spanPricedBy_unitSpan_iff.2 (close s supported)) span_eq ledger_eq
-  unfold reductionRowSegments at x_mem
-  split at x_mem
-  · obtain rfl := List.mem_singleton.1 x_mem
-    exact reductionEvents_spanExactlyPricedBy (view s) (shape s) (P.ledger s)
-      (batch s supported).logT
-  · obtain ⟨y, y_mem, rfl⟩ := List.mem_map.1 x_mem
-    exact spanExactlyPricedBy_unitSpan_iff.2 (exact s supported st mem ‹_› y y_mem)
+  rintro s supported _ ⟨⟨⟩, path⟩
+  rw [spanNodeError, sum_withMessageError]
+  exact sum_spanLedgerError_le (spanPricedBy_of_reduction (view s) (shape s) (P.ledger s)
+    s.derivedFacts s (P.batches s) (P.extensions s) (segs s) (tail s) (batch s supported)
+    (wire s supported) (exact s supported) (close s supported) (ledger_eq s supported)
+    (span_eq s supported)) path
 
 /-- **The full path bound for parts whose span map is the one with the joint draw.** This is
 `fullSpanPathErrorLe_of_reduction` at the parts' span map `P.wireSpan`, so each challenge takes

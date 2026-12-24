@@ -696,6 +696,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt.lean) | The full protocol as one value, and its three top statements | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Addons.lean) | The add-on stages of the full protocol, from the add-ons' slots | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean) | Knowledge soundness of the hosted half, from the core and the add-ons' proofs | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
@@ -928,6 +932,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
 | [`Piop/Composition/Full/Sound/Cast.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Cast.lean) | Knowledge soundness along an equality of protocol specs | hand-written |
 | [`Piop/Composition/Full/Sound/FirstMessage.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/FirstMessage.lean) | Knowledge soundness across a larger first message | hand-written |
+| [`Piop/Composition/Full/Sound/JointMessage.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/JointMessage.lean) | The honest run across a larger first message | hand-written |
+| [`Piop/Composition/Full/Sound/PlainComplete.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/PlainComplete.lean) | Completeness of today's script behind the full witness message | hand-written |
 | [`Piop/Composition/Full/Sound/PlainFirstMessage.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/PlainFirstMessage.lean) | Knowledge soundness of today's script behind the full witness message | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/BlockChain.lean) | A chain of soundness blocks certifies all its claims | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean) | The reserved certificates of epoch 1 form a block chain | hand-written |
