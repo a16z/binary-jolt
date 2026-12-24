@@ -376,6 +376,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Proofs/Tick.lean`](BinaryJoltQed/Piop/Chains/Proofs/Tick.lean) | Security of a shared tick | hand-written |
 | [`Piop/Chains/Proofs/TickOrder.lean`](BinaryJoltQed/Piop/Chains/Proofs/TickOrder.lean) | The chain with merged ticks, tick by tick | hand-written |
 | [`Piop/Chains/Proofs/Widen.lean`](BinaryJoltQed/Piop/Chains/Proofs/Widen.lean) | The layers of a layer stream on a larger oracle bundle | hand-written |
+| [`Piop/ClaimGraph/Claim.lean`](BinaryJoltQed/Piop/ClaimGraph/Claim.lean) | Claims over committed oracles, and the pool of claims the verifier holds | hand-written |
+| [`Piop/ClaimGraph/Node.lean`](BinaryJoltQed/Piop/ClaimGraph/Node.lean) | One stage as a node of claims, and its certificate | hand-written |
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Bridge.lean) | The integer bridge of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Correspondence.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Correspondence.lean) | Matching the challenges of a configured path to Rust's phases | hand-written |
