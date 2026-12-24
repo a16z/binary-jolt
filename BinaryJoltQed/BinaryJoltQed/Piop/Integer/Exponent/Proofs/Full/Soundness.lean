@@ -107,12 +107,21 @@ theorem accumulate_sound (h : ExponentFrontSoundOn s a) (p : OracleProtocolSpec)
   erw [eval_mapStmt]
   exact ha
 
-/-- Soundness with Rust's prime source, followed by the exponent challenges. -/
-theorem sound (h : ExponentFrontRoundByRoundSound) : FullBitzFrontRoundByRoundSound := by
-  intro s a ctx source hlarge
-  exact accumulate_sound s a ctx (h s a) (primeProtocolSpec source)
+/-- Soundness with Rust's prime source, followed by the exponent challenges, on split sources
+and a schedule on which the exponent argument is round-by-round sound. -/
+theorem sound_on (h : ExponentFrontSoundOn s a) (source : PrimeSource)
+    (hlarge : ∀ prime hPrime hLarge hFits, source = .fixed prime hPrime hLarge hFits →
+      2 ^ s.system.logBound ≤ prime) :
+    (oracleVerifier (fullBitzFront s a ctx source)).rbrSoundness
+      (FullFrontContext.inputLanguage s ctx) (FullFrontContext.outputLanguage s a ctx)
+      (fullBitzFrontRoundError source s.system a s) := by
+  exact accumulate_sound s a ctx h (primeProtocolSpec source)
     (bitzFrontOn s.system s.bundle s.bitsOf source) (bitzFrontRoundError source s.system)
     (frontContext_bitzFront_round_by_round_sound s.system (prefixContext s ctx) source hlarge)
+
+/-- Soundness with Rust's prime source, followed by the exponent challenges. -/
+theorem sound (h : ExponentFrontRoundByRoundSound) : FullBitzFrontRoundByRoundSound :=
+  fun s a ctx source hlarge => sound_on s a ctx (h s a) source hlarge
 
 /-- Soundness with an ideal prime, followed by the exponent challenges. -/
 theorem ideal_sound (h : ExponentFrontRoundByRoundSound) : IdealFullBitzFrontRoundByRoundSound := by

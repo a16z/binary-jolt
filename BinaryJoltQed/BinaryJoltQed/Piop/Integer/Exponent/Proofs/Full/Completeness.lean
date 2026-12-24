@@ -163,12 +163,18 @@ theorem sampled_success (interval : SamplingInterval) (work : SamplerWork)
       decide_true]
     exact ⟨rfl, rfl, hpos, hhi.trans interval.high_lt, hhi.trans_le hadm⟩
 
-/-- The full Rust front loses only the probability that its sampler aborts. -/
-theorem complete (h : ExponentFrontPerfectlyComplete) : FullBitzFrontComplete := by
-  intro s a ctx source hadm
+/-- The full Rust front loses only the probability that its sampler aborts, on split sources and
+a schedule on which the exponent argument is perfectly complete. -/
+theorem complete_on (h : ExponentFrontCompleteOn s a) (source : PrimeSource)
+    (hadm : a.AdmitsSource source) :
+    (oracleReduction (fullBitzFront s a ctx source)).completeness
+      (.ofStateless ⟨uniformDraw (fullBitzFrontProtocolSpec source s.system a s)⟩)
+      {input | input.1 ∈ FullFrontContext.inputLanguage s ctx}
+      {output | output.1 ∈ FullFrontContext.outputLanguage s a ctx}
+      (primeAbortProbability source) := by
   cases source with
   | fixed q hq hlarge hfits =>
-    exact (fixed_complete s a ctx (h s a) q hq hlarge hfits hadm).completeness _
+    exact (fixed_complete s a ctx h q hq hlarge hfits hadm).completeness _
   | sampled interval work =>
     let rest := FreeM.append (modularFrontProtocolSpec s.system)
       (fun _ => exponentFrontProtocolSpec a s)
@@ -176,9 +182,13 @@ theorem complete (h : ExponentFrontPerfectlyComplete) : FullBitzFrontComplete :=
       (fullBitzFront s a ctx (.sampled interval work))
       (fun draws => (drawPrime interval work draws).toOption.isNone) ?_
     intro x w hx o ho hclean
-    exact accumulate_complete s a ctx (h s a) (primeProtocolSpec (.sampled interval work))
+    exact accumulate_complete s a ctx h (primeProtocolSpec (.sampled interval work))
       (choosePrimeOn s.bundle (.sampled interval work))
       (fun tr => ¬ (drawPrime interval work tr.1).toOption.isNone)
       (sampled_success s a interval work hadm) x w hx o ho hclean
+
+/-- The full Rust front loses only the probability that its sampler aborts. -/
+theorem complete (h : ExponentFrontPerfectlyComplete) : FullBitzFrontComplete :=
+  fun s a ctx source hadm => complete_on s a ctx (h s a) source hadm
 
 end BinaryJoltQed.Piop.Integer.FullFront

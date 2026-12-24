@@ -1495,8 +1495,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Expansion.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Expansion.lean) | Evaluating the compiler on unit weights | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Completeness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Completeness.lean) | Completeness of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Eval.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Eval.lean) | Evaluation of the integer front | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/Joint.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Joint.lean) | The whole front at a joint M and Xbigint layout | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Projection.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Projection.lean) | Projecting the configured run onto the bit oracle | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Soundness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Soundness.lean) | Composing the two soundness bounds | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/Split.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Split.lean) | The whole front over split sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Generator.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Generator.lean) | A certificate for the order of the GHASH polynomial generator | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Geometry.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Geometry.lean) | Unique positions and compiler coverage for both layouts | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Interpolation.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Interpolation.lean) | Interpolation on the padded product forest | hand-written |
@@ -1540,6 +1542,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Forms.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Forms.lean) | The Xbigint classes read their forms on decoded bits | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
+| [`Piop/Integer/Proofs/Bigint/JointMLeaves.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/JointMLeaves.lean) | The M leaves of a joint layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/JointSources.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/JointSources.lean) | The split identity of the joint M and Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Bigint/KeepsData.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/KeepsData.lean) | The BitZ front's head hands the committed oracles on unchanged | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Apart.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Apart.lean) | The Xbigint plan places logical bits apart | hand-written |
