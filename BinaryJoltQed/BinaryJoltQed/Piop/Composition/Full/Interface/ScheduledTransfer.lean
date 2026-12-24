@@ -43,44 +43,44 @@ section Fields
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
 
 /-- **The wire of the run-view host is the full wire.** It is the wire of `Host.scheduled`. -/
 theorem scheduledWithRunView_wire (s : Shape) :
-    (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).wire s =
+    (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).wire s =
       fullWire (facts s) s (batches s) (ext s) :=
   rfl
 
 /-- **The verifier of the run-view host is the full verifier**, at the given route. It is the
 verifier of `Host.scheduled`. -/
 theorem scheduledWithRunView_remaining (s : Shape) (r : H.Route s) (i : H.Instance s) :
-    (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).remaining
+    (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).remaining
       s r i = fullRemaining (facts s) s (batches s) (ext s) (r, i) :=
   rfl
 
 /-- **The run-view host has the objects and the ledger of `H`.** So an add-on's slots over the
 objects of `H` read the same objects in it, and its rows sit in the same ledger. -/
 theorem scheduledWithRunView_objects :
-    let G := H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose
+    let G := H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose
     G.toHostObjects = H.toHostObjects ∧ G.schedule = H.schedule ∧ G.slotEvents = H.slotEvents :=
   ⟨rfl, rfl, rfl⟩
 
 /-- **The error of each challenge of the run-view host** is read from the ledger of `H`, by
-position on the full wire. It is the error of `Host.scheduled`. -/
+position on the full wire: each priced challenge takes one row. It is the error of
+`Host.scheduled`. -/
 theorem scheduledWithRunView_error (s : Shape) :
-    (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).error s =
+    (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).error s =
       ledgerError (H.schedule s) (fullWire (facts s) s (batches s) (ext s)) :=
-  rfl
+  spanLedgerError_unitSpan
 
 /-- **The run-view host and the scheduled host differ only in the honest view.** Their
 objects, verifiers, ledgers and slot rows agree. Read `G` as the run-view host and `K` as
 `Host.scheduled` with the same arguments. -/
 theorem scheduledWithRunView_eq_scheduled :
-    let G := H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose
-    let K := H.scheduled σ facts batches ext priced hostFree extFree
+    let G := H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose
+    let K := H.scheduled σ facts batches ext hostFree extFree
     G.toHostObjects = K.toHostObjects ∧ G.wire = K.wire ∧ G.remaining = K.remaining ∧
       G.schedule = K.schedule ∧ G.slotEvents = K.slotEvents ∧ G.error = K.error :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -92,9 +92,9 @@ have the same verifier at the default route. So `fullRelation_of_scheduledSource
 theorem scheduledWithRunView_accepts_iff (s : Shape) (i : H.Instance s)
     (data : (H.Bundle s).Data) (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) :
     Program.HostAccepts
-        (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose) s i
+        (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose) s i
         data tr ↔
-      Program.ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr :=
+      Program.ScheduledAccepts H σ facts batches ext hostFree extFree s i data tr :=
   Iff.rfl
 
 end Fields
@@ -111,7 +111,6 @@ variable {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Place
   (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
@@ -131,11 +130,11 @@ theorem scheduledWithRunView_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : Unreser
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (plainHost core π ρ)) :
-    HEq (fun i => (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode
+    HEq (fun i => (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
         expose).remaining (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
-  scheduled_remaining_ofEpoch1 base H σ facts batches ext priced hostFree extFree admitted π ρ hB
+  scheduled_remaining_ofEpoch1 base H σ facts batches ext hostFree extFree admitted π ρ hB
     hσ r pull
 
 /-- **The same for the split reader without an M reservation.** This is
@@ -150,11 +149,11 @@ theorem scheduledWithRunView_remaining_ofEpoch1_unreserved (π : ℕ → ℕ)
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (Unreserved.host off ρ)) :
-    HEq (fun i => (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode
+    HEq (fun i => (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
         expose).remaining (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
-  scheduled_remaining_ofEpoch1_unreserved base H σ facts batches ext priced hostFree extFree
+  scheduled_remaining_ofEpoch1_unreserved base H σ facts batches ext hostFree extFree
     admitted π ρ off hB hσ r pull
 
 end Epoch1

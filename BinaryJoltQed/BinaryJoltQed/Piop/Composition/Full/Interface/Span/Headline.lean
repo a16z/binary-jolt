@@ -7,25 +7,21 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 /-!
 # The full path bound at a span map of the wire
 
-`FullProtocolParts.nodeError` gives each priced challenge of the wire one ledger node. Here the
-wire carries a span map `w`, and each challenge takes the errors of its run of ledger nodes
-(`FullProtocolParts.spanNodeError`). The path bound holds when each stage's segments are exactly
-priced at their own span maps and `w` is the span map that the segments compose to
+At a span map `w` of the wire each challenge takes the errors of its run of ledger nodes
+(`FullProtocolParts.spanNodeError`), and the top path bound is the bound at the parts' span map
+(`FullPathErrorLe`). The path bound holds when each stage's segments are exactly priced at their
+own span maps and `w` is the span map that the segments compose to
 (`fullSpanPathErrorLe_of_segments`). That last premise is what keeps the span map honest: the
 runs are fixed by the segments, so a wrong span cannot move one stage's rows onto another stage.
-At the unit span the error is `nodeError` (`spanNodeError_unitSpan`), and the theorem gives
-`FullPathErrorLe` from unit-span segments (`fullPathErrorLe_of_unitSegments`).
-
-## Main definitions
-
-* `FullProtocolParts.spanNodeError`: the error of each challenge at a span map of the wire.
-* `FullProtocolParts.FullSpanPathErrorLe`: the full path bound at span maps of the wire.
+At the unit span the error is the ledger error by position (`spanNodeError_unitSpan`), and
+unit-span segments give the path bound at the unit span (`fullPathErrorLe_of_unitSegments`).
 
 ## Main results
 
 * `fullWire_spanPricedBy_of_eq`: segments priced at their span maps price the full wire.
 * `FullProtocolParts.fullSpanPathErrorLe_of_segments`: such segments give the path bound.
-* `FullProtocolParts.fullSpanPathErrorLe_unitSpan_iff`: at the unit span it is `FullPathErrorLe`.
+* `FullProtocolParts.fullSpanPathErrorLe_unitSpan_iff`: for parts whose span map is the unit
+  span, the bound at the unit span is `FullPathErrorLe`.
 -/
 
 noncomputable section
@@ -97,34 +93,22 @@ namespace FullProtocolParts
 
 variable (P : FullProtocolParts) (s : Shape)
 
-/-- **The error of each challenge of the full protocol at a span map of the wire.** The witness
-message draws nothing. A later challenge takes the errors of its run of ledger nodes.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-def spanNodeError (w : SpanMap (P.wire s)) : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
-  withMessageError s (spanLedgerError (P.ledger s).schedule (P.wire s) w)
-
-/-- At the unit span the error of each challenge is `nodeError`. -/
+/-- At the unit span each challenge after the witness message takes the ledger error of the node
+at its position. -/
 theorem spanNodeError_unitSpan :
-    P.spanNodeError s (unitSpan oracleRoles (P.wire s)) = P.nodeError s := by
+    P.spanNodeError s (unitSpan oracleRoles (P.wire s)) =
+      withMessageError s (ledgerError (P.ledger s).schedule (P.wire s)) := by
   rw [spanNodeError, spanLedgerError_unitSpan]
-  rfl
-
-/-- **The full path bound at span maps of the wire.** It is `FullPathErrorLe` with the error
-`P.spanNodeError s (w s)` at each challenge. -/
-def FullSpanPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-    (support : SupportFlags) (w : ∀ s, SpanMap (P.wire s)) : Prop :=
-  ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
-    ∀ path : Path (P.spec s),
-      ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.spanNodeError s (w s) node ≤
-        P.total s
 
 variable {P} {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
 
-/-- **At the unit span the span path bound is `FullPathErrorLe`.** -/
-theorem fullSpanPathErrorLe_unitSpan_iff :
+/-- **For parts whose span map is the unit span, the bound at the unit span is
+`FullPathErrorLe`.** -/
+theorem fullSpanPathErrorLe_unitSpan_iff
+    (unit : ∀ s, P.wireSpan s = unitSpan oracleRoles (P.wire s)) :
     P.FullSpanPathErrorLe mirrors support (fun s => unitSpan oracleRoles (P.wire s)) ↔
       FullPathErrorLe P mirrors support := by
-  simp only [FullSpanPathErrorLe, FullPathErrorLe, spanNodeError_unitSpan]
+  rw [FullPathErrorLe, show P.wireSpan = fun s => unitSpan oracleRoles (P.wire s) from funext unit]
 
 /-- **Segments priced exactly at their span maps give the full path bound** at the span map
 they compose to. At each supported shape `s`:
@@ -161,8 +145,10 @@ theorem fullSpanPathErrorLe_of_segments {w : ∀ s, SpanMap (P.wire s)}
     (exact s supported) (tail s) (tailSpan s) (close s supported) (span_eq s supported)
     (ledger_eq s supported)) path
 
-/-- **Exact pricing of each stage's segments gives `FullPathErrorLe`**, as the case of unit spans
-of `fullSpanPathErrorLe_of_segments`. The premises are those of `fullPathErrorLe_of_segments`. -/
+/-- **Exact pricing of each stage's segments gives the path bound at the unit span**, as the case
+of unit spans of `fullSpanPathErrorLe_of_segments`. The premises are those of
+`fullPathErrorLe_of_segments`. With `fullSpanPathErrorLe_unitSpan_iff` it gives
+`FullPathErrorLe` for parts whose span map is the unit span. -/
 theorem fullPathErrorLe_of_unitSegments
     (segs : Shape → Stage → List (List Ledger.Full.Event × OracleProtocolSpec))
     (tail : Shape → List Ledger.Full.Event)
@@ -174,7 +160,7 @@ theorem fullPathErrorLe_of_unitSegments
     (close : ∀ s, SupportedShape support s → PricedBy (tail s) (P.batches s).closeWire)
     (ledger_eq : ∀ s, SupportedShape support s → (P.ledger s).schedule =
       (Stage.body.flatMap (segs s)).flatMap Prod.fst ++ tail s) :
-    FullPathErrorLe P mirrors support := by
+    P.FullSpanPathErrorLe mirrors support (fun s => unitSpan oracleRoles (P.wire s)) := by
   let unit : List Ledger.Full.Event × OracleProtocolSpec →
       List Ledger.Full.Event × Σ p : OracleProtocolSpec, SpanMap p :=
     fun x => (x.1, ⟨x.2, unitSpan oracleRoles x.2⟩)
@@ -183,7 +169,7 @@ theorem fullPathErrorLe_of_unitSegments
         (((segs s st).map unit).map (·.2.1)) := fun s supported st mem => by
     rw [List.map_map]
     exact wire s supported st mem
-  refine fullSpanPathErrorLe_unitSpan_iff.1 <| fullSpanPathErrorLe_of_segments
+  refine fullSpanPathErrorLe_of_segments
     (fun s st => (segs s st).map unit) tail (fun s => unitSpan oracleRoles _) wire'
     (fun s supported st mem x x_mem => ?_)
     (fun s supported => spanPricedBy_unitSpan_iff.2 (close s supported))

@@ -44,8 +44,6 @@ theorem scheduledWithRunView_checked (H : Host) (σ : Shape → Type)
     (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (calls : ∀ s, Addon → ExchangePosition →
       AddonCall (H.Route s) (H.Instance s) (H.Bundle s) (σ s))
-    (priced : ∀ s, PricedBy (H.schedule s)
-      (fullWire (facts s) s (batches s) (slotExtensions (calls s) (facts s) s (other s))))
     (hostFree : ∀ s, (batches s).RouteFree)
     (extFree : ∀ s st, (slotExtensions (calls s) (facts s) s (other s) st).RouteFree)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
@@ -63,13 +61,13 @@ theorem scheduledWithRunView_checked (H : Host) (σ : Shape → Type)
       Checked ((batches s).close (r, i) y) d (inv bodyPieces.length y) fin
         (ledgerError closeRows (batches s).closeWire)) :
     Checked ((H.scheduledWithRunView σ facts batches
-        (fun s => slotExtensions (calls s) (facts s) s (other s)) priced hostFree extFree decode
+        (fun s => slotExtensions (calls s) (facts s) s (other s)) hostFree extFree decode
         expose).remaining s r i) d
       (inv 0 ((batches s).start (r, i))) fin
       ((H.scheduledWithRunView σ facts batches
-        (fun s => slotExtensions (calls s) (facts s) s (other s)) priced hostFree extFree decode
+        (fun s => slotExtensions (calls s) (facts s) s (other s)) hostFree extFree decode
         expose).error s) :=
-  scheduled_checked H σ facts batches other calls priced hostFree extFree s r i d hostRows events
+  scheduled_checked H σ facts batches other calls hostFree extFree s r i d hostRows events
     closeRows inv fin ledger cert close
 
 end Host

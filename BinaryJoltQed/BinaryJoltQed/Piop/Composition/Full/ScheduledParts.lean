@@ -83,6 +83,25 @@ def transportExtensions (hB : B = committedBundle) (hR : R = P.Route) (s : Shape
   subst hB hR
   exact P.extensions s
 
+/-- **The parts' span map in the types of a host**, as for `transportBatches`. -/
+def transportSpan (hB : B = committedBundle) (hR : R = P.Route) (s : Shape) :
+    SpanMap (fullWire s.derivedFacts s (P.transportBatches hB hR s)
+      (P.transportExtensions hB hR s)) := by
+  subst hB hR
+  exact P.wireSpan s
+
+/-- **Transport keeps the errors.** After the witness message, the span errors of the rows `L` on
+the transported wire at the transported span map are `P.nodeError s`, when `L` is the parts'
+ledger. -/
+theorem transport_nodeError (hB : B = committedBundle) (hR : R = P.Route) (s : Shape)
+    {L : List Ledger.Full.Event} (hL : L = (P.ledger s).schedule) :
+    HEq (withMessageError s (spanLedgerError L
+        (fullWire s.derivedFacts s (P.transportBatches hB hR s) (P.transportExtensions hB hR s))
+        (P.transportSpan hB hR s)))
+      (P.nodeError s) := by
+  subst hB hR hL
+  rfl
+
 /-- **Transport keeps the wire.** The full wire of the transported batches is `P.wire s`. -/
 theorem transport_wire (hB : B = committedBundle) (hR : R = P.Route) (s : Shape) :
     fullWire s.derivedFacts s (P.transportBatches hB hR s) (P.transportExtensions hB hR s) =
@@ -112,38 +131,32 @@ theorem transport_routeFree (hB : B = committedBundle) (hR : R = P.Route)
 
 variable (H : Host) (h : P.HostMatches H)
 
-/-- The host's ledger prices the transported wire, since it is the parts' ledger and wire. -/
-theorem transport_priced (priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s)) (s : Shape) :
-    PricedBy (H.schedule s) (fullWire s.derivedFacts s (P.transportBatches h.bundle h.route s)
-      (P.transportExtensions h.bundle h.route s)) := by
-  rw [P.transport_wire, h.schedule]
-  exact priced s
-
-variable (priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s))
-  (hostFree : ∀ s, (P.batches s).RouteFree) (extFree : ∀ s st, (P.extensions s st).RouteFree)
+variable (hostFree : ∀ s, (P.batches s).RouteFree) (extFree : ∀ s st, (P.extensions s st).RouteFree)
 
 /-- **The scheduled host at the parts.** It is `Host.scheduled` for the host `H`, with the
-parts' carried values, the shape's derived facts, and the parts' batches and extension stages.
+parts' carried values, the shape's derived facts, and the parts' batches and extension stages,
+at the parts' span map.
 
-Read the premises as the laws of the parts. `priced` says the parts' ledger prices every
-challenge of the parts' wire. `hostFree` and `extFree` say that no stage reads the route.
+Read the premises as the laws of the parts: `hostFree` and `extFree` say that no stage reads the
+route.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def scheduledHost : Host :=
-  H.scheduled P.Carried (fun s => s.derivedFacts) (P.transportBatches h.bundle h.route)
-    (P.transportExtensions h.bundle h.route) (P.transport_priced H h priced)
+  (H.scheduled P.Carried (fun s => s.derivedFacts) (P.transportBatches h.bundle h.route)
+    (P.transportExtensions h.bundle h.route)
     (P.transport_routeFree h.bundle h.route hostFree extFree).1
-    (P.transport_routeFree h.bundle h.route hostFree extFree).2
+    (P.transport_routeFree h.bundle h.route hostFree extFree).2).respan
+    (P.transportSpan h.bundle h.route)
 
 /-- **The scheduled host's wire is the parts' wire.** -/
 theorem scheduledHost_wire (s : Shape) :
-    (P.scheduledHost H h priced hostFree extFree).wire s = P.wire s :=
+    (P.scheduledHost H h hostFree extFree).wire s = P.wire s :=
   P.transport_wire h.bundle h.route s
 
 /-- **The scheduled host's verifier is the parts' verifier.** At every route `r` and statement
 `i`, it is `P.remainingAt` at the same route. The route is read in the parts' type through
 `route`. -/
 theorem scheduledHost_remaining (s : Shape) (r : H.Route s) (i : PublicStatement s) :
-    HEq ((P.scheduledHost H h priced hostFree extFree).remaining s r i)
+    HEq ((P.scheduledHost H h hostFree extFree).remaining s r i)
       (P.remainingAt s (cast (congrFun h.route s) r) i) :=
   P.transport_remaining h.bundle h.route s r i
 
@@ -162,26 +175,18 @@ theorem transport_remaining_default (hB : B = committedBundle) (hR : R = P.Route
 verifier `P.verifier s` sends the witness message, then runs `P.remainingAt` at the parts'
 default route. The scheduled host runs that same script at its own default route. -/
 theorem scheduledHost_remaining_default (s : Shape) :
-    HEq (fun i => (P.scheduledHost H h priced hostFree extFree).remaining s
-        ((P.scheduledHost H h priced hostFree extFree).defaultRoute s) i)
+    HEq (fun i => (P.scheduledHost H h hostFree extFree).remaining s
+        ((P.scheduledHost H h hostFree extFree).defaultRoute s) i)
       (P.remainingAt s (P.defaultRoute s)) :=
   P.transport_remaining_default h.bundle h.route h.defaultRoute s
 
 /-- **After the witness message, the scheduled host's errors are the parts' errors.** The witness
 message draws nothing. Each later challenge takes the scheduled host's error, which is read from
-the parts' ledger by position. That is `P.nodeError`. -/
+the parts' ledger at the parts' span map. That is `P.nodeError`. -/
 theorem scheduledHost_error (s : Shape) :
-    HEq (withMessageError s ((P.scheduledHost H h priced hostFree extFree).error s))
-      (P.nodeError s) := by
-  have wire := P.scheduledHost_wire H h priced hostFree extFree s
-  have errorEq : (P.scheduledHost H h priced hostFree extFree).error s =
-      ledgerError (P.ledger s).schedule ((P.scheduledHost H h priced hostFree extFree).wire s) := by
-    show ledgerError (H.schedule s) _ = _
-    rw [h.schedule]
-  rw [errorEq]
-  generalize (P.scheduledHost H h priced hostFree extFree).wire s = W at wire ⊢
-  subst wire
-  rfl
+    HEq (withMessageError s ((P.scheduledHost H h hostFree extFree).error s))
+      (P.nodeError s) :=
+  P.transport_nodeError h.bundle h.route s (h.schedule s)
 
 /-! ### The variant with the honest view read from the run -/
 
@@ -193,17 +198,18 @@ variable (decode : (s : Shape) → PublicStatement s → List StageMoves → H.T
 differs, so its wire, verifier and errors are those of `scheduledHost`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def scheduledHostWithRunView : Host :=
-  H.scheduledWithRunView P.Carried (fun s => s.derivedFacts) (P.transportBatches h.bundle h.route)
-    (P.transportExtensions h.bundle h.route) (P.transport_priced H h priced)
+  (H.scheduledWithRunView P.Carried (fun s => s.derivedFacts)
+    (P.transportBatches h.bundle h.route) (P.transportExtensions h.bundle h.route)
     (P.transport_routeFree h.bundle h.route hostFree extFree).1
-    (P.transport_routeFree h.bundle h.route hostFree extFree).2 decode expose
+    (P.transport_routeFree h.bundle h.route hostFree extFree).2 decode expose).respan
+    (P.transportSpan h.bundle h.route)
 
 /-- **The run-view variant has the wire, verifier, default route and errors of
 `scheduledHost`.** So `scheduledHost_wire`, `scheduledHost_remaining` and `scheduledHost_error`
 hold for it too. -/
 theorem scheduledHostWithRunView_eq (s : Shape) :
-    let G := P.scheduledHostWithRunView H h priced hostFree extFree decode expose
-    let F := P.scheduledHost H h priced hostFree extFree
+    let G := P.scheduledHostWithRunView H h hostFree extFree decode expose
+    let F := P.scheduledHost H h hostFree extFree
     G.wire s = F.wire s ∧ G.remaining s = F.remaining s ∧ G.defaultRoute s = F.defaultRoute s ∧
       G.error s = F.error s :=
   ⟨rfl, rfl, rfl, rfl⟩

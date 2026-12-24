@@ -189,7 +189,6 @@ variable {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Place
   (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (admitted : (shapeOf core placement plan).Admitted)
 include base
@@ -210,7 +209,7 @@ theorem scheduled_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (plainHost core π ρ)) :
-    HEq (fun i => (H.scheduled σ facts batches ext priced hostFree extFree).remaining
+    HEq (fun i => (H.scheduled σ facts batches ext hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=
@@ -227,7 +226,7 @@ theorem scheduled_remaining_ofEpoch1_unreserved (π : ℕ → ℕ) (ρ : Unreser
     (pull : HEq ((batches (shapeOf core placement plan)).comap
       fun i => (r, ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (Unreserved.host off ρ)) :
-    HEq (fun i => (H.scheduled σ facts batches ext priced hostFree extFree).remaining
+    HEq (fun i => (H.scheduled σ facts batches ext hostFree extFree).remaining
         (shapeOf core placement plan) r
         (ofEpoch1Map (tableFreeOracle (fullSet core.configuration)) admitted i))
       (PublicVerifier.remaining (s := core) π ρ) :=

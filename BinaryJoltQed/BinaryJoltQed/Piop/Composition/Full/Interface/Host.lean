@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestRun
 import BinaryJoltQed.Piop.Composition.Full.Interface.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Run
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Defs
 import BinaryJoltQed.Piop.Composition.Full.Sound.BlockChain
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Table
 import BinaryJoltQed.Piop.Router.Cycles.Defs.Join
@@ -20,8 +21,9 @@ relation, the oracles, the threaded values and the core. `Host` adds the verifie
 its ledger and its honest run. A host whose verifier is a schedule of stages reads the add-ons'
 slots, and the split keeps that definition from reading itself. Each field's docstring says which
 part of the development supplies it. The laws tie the fields together: the verifier does not
-depend on the prover's route, the ledger prices every challenge, an honest transcript always
-continues, and the core turns valid add-on steps into the full relation.
+depend on the prover's route, an honest transcript always continues, and the core turns valid
+add-on steps into the full relation. The ledger's pricing of the wire is no law: a theorem asks
+for it at the shapes it covers, which Rust admits.
 
 ## The public statement and the semantic instance
 
@@ -41,7 +43,9 @@ statement and the input oracle's data, and reads the semantic instance.
 * `HostObjects.semantic`: the semantic instance of a statement and committed data.
 * `HostObjects.HonestInput`: the honest input of completeness, an encoded program's halting run.
 * `Host`: those objects with the verifier, its ledger and its honest run.
-* `Host.error`: the error of each challenge of the verifier, read from the ledger.
+* `Host.error`: the error of each challenge of the verifier, read from the ledger at the wire's
+  span map.
+* `Host.respan`: the host with another span map of its wire.
 * `Host.Block`: a soundness block of the verifier after the commitments.
 -/
 
@@ -184,10 +188,14 @@ structure HostObjects where
 /-- **The objects and the verifier of the whole verifier.** The full verifier supplies one value
 of this structure.
 
-The fields beyond `HostObjects` are the verifier after the commitments, its `wire`, the ledger
-`schedule`, and the honest run `HonestView`. The laws `remaining_public`, `wire_priced` and
-`honestView_exists` keep them honest. Without them, a route could change the verifier, a
-challenge could go unpriced, or the honest run could be empty.
+The fields beyond `HostObjects` are the verifier after the commitments, its `wire` with the
+span map `wireSpan`, the ledger `schedule`, and the honest run `HonestView`. The laws
+`remaining_public` and `honestView_exists` keep them honest. Without them, a route could change
+the verifier, or the honest run could be empty.
+
+That the ledger prices every challenge of the wire is no field. It may fail at a shape that Rust
+rejects before it verifies, so a theorem that needs it asks for it at the shapes it covers
+(`SpanPricedBy`).
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure Host extends HostObjects where
   /-- The protocol spec of the verifier after the commitments. The spine supplies it. -/
@@ -203,8 +211,14 @@ structure Host extends HostObjects where
   /-- The full ledger of a shape, in transcript order. The ledger package supplies it.
   `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
   schedule : Shape → List Ledger.Full.Event
-  /-- **The ledger prices every challenge of the wire**, by position. -/
-  wire_priced : ∀ s, PricedBy (schedule s) (wire s)
+  /-- **The number of ledger rows that each challenge of the wire takes.** A challenge that Rust
+  draws as several consecutive ledger rows, with no prover message between them, takes all of
+  them: the member coefficients of the cycle reduction take the native row and one row per family
+  group with a claim. Every other priced challenge takes one row (`unitSpan`).
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family
+  draws) -/
+  wireSpan : ∀ s, SpanMap (wire s)
   /-- The ledger rows reserved for the add-ons' exchanges at a position, in add-on order. -/
   slotEvents : Shape → ExchangePosition → List Ledger.Full.Event
   /-- The reserved rows sit inside the ledger. -/
@@ -262,9 +276,16 @@ namespace Host
 
 variable (H : Host)
 
-/-- **The error of each challenge of the verifier**, read from the ledger by position.
+/-- **The error of each challenge of the verifier**, read from the ledger at the wire's span
+map: a challenge takes the sum of the errors of its run of rows.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-def error (s : Shape) : Router.Slots.Errors (H.wire s) := ledgerError (H.schedule s) (H.wire s)
+def error (s : Shape) : Router.Slots.Errors (H.wire s) :=
+  spanLedgerError (H.schedule s) (H.wire s) (H.wireSpan s)
+
+/-- **The host with the span map `w` of its wire.** Every other field is that of `H`, so only the
+error of each challenge changes. -/
+def respan (w : ∀ s, SpanMap (H.wire s)) : Host :=
+  { H with wireSpan := w }
 
 /-- **A soundness block of the verifier after the commitments.** The verifier runs at the
 default route, and each challenge takes its ledger error. -/

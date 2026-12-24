@@ -70,7 +70,6 @@ namespace Spine
 
 variable (P : FullProtocolParts) (Q : HostParts)
   (slotEvents : Shape → ExchangePosition → List Ledger.Full.Event)
-  (wire_priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s))
   (slotEvents_infix : ∀ s p, slotEvents s p <:+: (P.ledger s).schedule)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → Q.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → Q.Draws s p)
@@ -79,7 +78,8 @@ variable (P : FullProtocolParts) (Q : HostParts)
 
 /-- **Knowledge soundness of the full verifier at a shape, from a claim certificate.** Let `H` be
 the full host. Suppose `cert` certifies the claim `Ids` on the host's verifier after the
-commitments, at the default route and the ledger error of each challenge. Suppose `holds` says
+commitments, at the default route and the ledger error of each challenge at the parts' span
+map. Suppose `holds` says
 that `Ids` makes the decoded witness a witness of the host's relation. Then the verifier of the
 top statements is round-by-round knowledge sound for `FullRelation` at the shape, with the node
 errors `P.nodeError s`. This is the statement of `FullRbrKnowledgeSound` at one shape.
@@ -88,27 +88,27 @@ The host's verifier is the verifier of the top statements after the witness mess
 (`fullHost_verifier`), and its errors are theirs (`fullHost_error`).
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem fullHost_rbrKnowledgeSound (s : Shape) {Ids : PublicStatement s →
-      ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose batches_routeFree
+      ((fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
         extensions_routeFree).Bundle s).Data → Prop}
     (cert : ClaimCertificate
-      (fun i => (fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+      (fun i => (fullHost P Q slotEvents slotEvents_infix decode expose
         batches_routeFree extensions_routeFree).remaining s
-          ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+          ((fullHost P Q slotEvents slotEvents_infix decode expose
             batches_routeFree extensions_routeFree).defaultRoute s) i)
-      ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose batches_routeFree
+      ((fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
         extensions_routeFree).error s) Ids)
     (holds : ∀ i d, Ids i d →
-      (fullHost P Q slotEvents wire_priced slotEvents_infix decode expose batches_routeFree
+      (fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
         extensions_routeFree).Holds s
-        (i, (fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+        (i, (fullHost P Q slotEvents slotEvents_infix decode expose
           batches_routeFree extensions_routeFree).inputData s d)
-        ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose batches_routeFree
+        ((fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
           extensions_routeFree).decodeWitness s i d)) :
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s) :=
   rbrKnowledgeSound_of_certificate (P.remainingAt s (P.defaultRoute s))
-    (ledgerError (P.ledger s).schedule (P.wire s)) cert (FullRelation fullTyping s) (Q.steps s)
-    holds
+    (spanLedgerError (P.ledger s).schedule (P.wire s) (P.wireSpan s)) cert
+    (FullRelation fullTyping s) (Q.steps s) holds
 
 /-- **Knowledge soundness of the full verifier at a shape, from soundness blocks.** Let `H` be
 the full host. Take a chain of core blocks `base` whose claims give the core identities
@@ -123,18 +123,18 @@ lower bound on the number of primes in each sampling interval, which the Xbigint
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullHost_rbrKnowledgeSound_of_blocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
-    (base : List ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+    (base : List ((fullHost P Q slotEvents slotEvents_infix decode expose
       batches_routeFree extensions_routeFree).Block s))
     (hbase : BlockChain base)
     (core : ∀ i d, AllHold base i d → Q.CoreIdentities s i d)
-    (l : List (ProvedExtension (fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+    (l : List (ProvedExtension (fullHost P Q slotEvents slotEvents_infix decode expose
       batches_routeFree extensions_routeFree) support))
     (follow : PremisesFollow s base l)
     (covers : ∀ a : Addon, a.enabled s.configuration = true →
       ∃ e ∈ l.map (·.slots), e.semantics.addon = a) :
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s) :=
-  fullHost_rbrKnowledgeSound P Q slotEvents wire_priced slotEvents_infix decode expose
+  fullHost_rbrKnowledgeSound P Q slotEvents slotEvents_infix decode expose
     batches_routeFree extensions_routeFree s (certify_all bound hs base hbase l follow)
     fun i d h => extracts_of_identities (l.map (·.slots)) i d covers (core i d h.1)
       fun _ he => by
@@ -146,22 +146,27 @@ every supported shape that passes header admission and the plan checks, some cla
 certificate on the full host's verifier after the commitments and makes the decoded witness a
 witness of the relation. Then the full protocol is round-by-round knowledge sound for
 `FullRelation` at the node errors `P.nodeError`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+
+The full host asks no pricing of the wire, so the statement asks nothing at the shapes that
+admission rejects, where the pricing may fail.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:130`
+(`DescriptorPolicy::admit_row`) -/
 theorem fullRbrKnowledgeSound_of_certificates {support : SupportFlags}
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (certified : ∀ s, SupportedShape support s →
       s.PlanLayoutAdmitted mirrors slotSpanLogBits →
       ∃ Ids : PublicStatement s → (committedBundle s).Data → Prop,
         ClaimCertificate
-          (fun i => (fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+          (fun i => (fullHost P Q slotEvents slotEvents_infix decode expose
             batches_routeFree extensions_routeFree).remaining s (P.defaultRoute s) i)
-          ((fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+          ((fullHost P Q slotEvents slotEvents_infix decode expose
             batches_routeFree extensions_routeFree).error s) Ids ∧
         ∀ i d, Ids i d →
           FullRelation fullTyping s (i, d.1) (extractWith (Q.steps s) (i, d.1) d.2)) :
     FullRbrKnowledgeSound P mirrors support := fun s hs admitted =>
   let ⟨_, cert, holds⟩ := certified s hs admitted
-  fullHost_rbrKnowledgeSound P Q slotEvents wire_priced slotEvents_infix decode expose
+  fullHost_rbrKnowledgeSound P Q slotEvents slotEvents_infix decode expose
     batches_routeFree extensions_routeFree s cert holds
 
 end Spine

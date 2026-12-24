@@ -42,7 +42,6 @@ open Schedule
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
@@ -53,15 +52,15 @@ the moves of each stage of the body, then of the closing script. At `scheduledCu
 `scheduledRunReading` (`scheduledRunViewReading_scheduledCut`). -/
 def scheduledRunViewReading (cut : HostPosition → ℕ × ℕ) :
     HostReading
-      (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose) :=
-  let R := scheduledReading H σ facts batches ext priced hostFree extFree cut decode expose
+      (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose) :=
+  let R := scheduledReading H σ facts batches ext hostFree extFree cut decode expose
   ⟨R.log, R.cut, R.decode, R.expose⟩
 
 /-- **At `scheduledCut` the reading is `scheduledRunReading`**, by definition. -/
 theorem scheduledRunViewReading_scheduledCut :
-    scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose
+    scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose
         scheduledCut =
-      scheduledRunReading H σ facts batches ext priced hostFree extFree decode expose :=
+      scheduledRunReading H σ facts batches ext hostFree extFree decode expose :=
   rfl
 
 /-- **The stage reading of the run-view host obeys its laws.** This is the form to use of
@@ -80,9 +79,9 @@ theorem scheduledRunViewReading_laws (cut : HostPosition → ℕ × ℕ)
           (stageWires (facts s) s (batches s) (ext s) ++ [(batches s).closeWire]).take
             (cut .beforeOuter).1 →
         decode s i l = H.start s i) :
-    (scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose
+    (scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose
       cut).Laws :=
-  let l := scheduledReading_laws H σ facts batches ext priced hostFree extFree cut decode expose
+  let l := scheduledReading_laws H σ facts batches ext hostFree extFree cut decode expose
     cut_le cut_mono chain start
   ⟨l.log_injective, l.cut_le_length, l.start, l.cut_mono, l.chain⟩
 
@@ -90,9 +89,9 @@ theorem scheduledRunViewReading_laws (cut : HostPosition → ℕ × ℕ)
 decoder maps no stages to the start transcript. This is the form to use of `scheduledCut_laws`.
 `startingDecode` gives such a decoder. -/
 theorem scheduledRunViewCut_laws (start : ∀ s i, decode s i [] = H.start s i) :
-    (scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose
+    (scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose
       scheduledCut).Laws :=
-  let l := scheduledCut_laws H σ facts batches ext priced hostFree extFree decode expose start
+  let l := scheduledCut_laws H σ facts batches ext hostFree extFree decode expose start
   ⟨l.log_injective, l.cut_le_length, l.start, l.cut_mono, l.chain⟩
 
 /-- **Every reading of an honest run is an honest view of the run-view host.** This is the form
@@ -104,8 +103,8 @@ outcome and position `p`, the reading at the cuts `cut` is an honest view of the
 `scheduledRunView`. At `scheduledCut` it holds outright (`scheduledRunViewsHonest`).
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def ScheduledRunViewsHonest (cut : HostPosition → ℕ × ℕ) : Prop :=
-  let G := H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose
-  let R := scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose cut
+  let G := H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose
+  let R := scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose cut
   ∀ s (x : G.Input s) (w : G.Witness s), G.HonestInput s x w →
     ∀ obs ∈ support (Choreo.jointRun
       (fun (_ : Unit) => fullRemaining (facts s) s (batches s) (ext s) (G.honestRoute s x w, x.1))
@@ -116,7 +115,7 @@ def ScheduledRunViewsHonest (cut : HostPosition → ℕ × ℕ) : Prop :=
 /-- **At `scheduledCut` every reading of an honest run is an honest view of the run-view host.**
 Its honest view is defined as those readings (`scheduledRunView`), so no premise remains. -/
 theorem scheduledRunViewsHonest :
-    ScheduledRunViewsHonest H σ facts batches ext priced hostFree extFree decode expose
+    ScheduledRunViewsHonest H σ facts batches ext hostFree extFree decode expose
       scheduledCut :=
   fun _ _ _ _ obs mem _ => ⟨obs, mem, rfl, Or.inl rfl⟩
 
@@ -125,13 +124,13 @@ of `scheduled_honestViewProjects`. The reading obeys its laws (`laws`), and the 
 honest run are honest (`views`). At `scheduledCut` both hold: see `scheduledRunViewCut_laws`
 and `scheduledRunViewsHonest`, or `scheduledWithRunView_honestViewProjects`. -/
 theorem scheduledRunView_honestViewProjects (cut : HostPosition → ℕ × ℕ)
-    (laws : (scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose
+    (laws : (scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose
       cut).Laws)
-    (views : ScheduledRunViewsHonest H σ facts batches ext priced hostFree extFree decode expose
+    (views : ScheduledRunViewsHonest H σ facts batches ext hostFree extFree decode expose
       cut) :
     HonestViewProjects
-      (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose)
-      (scheduledRunViewReading H σ facts batches ext priced hostFree extFree decode expose cut) :=
+      (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose)
+      (scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose cut) :=
   ⟨laws, views⟩
 
 end BinaryJoltQed.Piop.Composition.Full

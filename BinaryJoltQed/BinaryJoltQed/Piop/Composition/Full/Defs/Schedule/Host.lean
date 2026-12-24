@@ -22,17 +22,18 @@ view, and replaces its wire and verifier. An add-on's slots take only the object
 
 ## The laws of the host
 
-The host's law `wire_priced` is a premise of `Host.scheduled`. It says that the ledger of `H`
-prices every challenge of the full wire. It needs the map from a shape to the ledger's shape,
-which the ledger package defines.
+The scheduled host takes one ledger row per priced challenge (`unitSpan`). Whether the ledger
+prices the full wire is no law of the host: a theorem that needs it asks for it at the shapes it
+covers.
 
 The law `remaining_public` says that the route changes no public step. It is proved here from
 one law per stage (`Step.RouteFree`): the host's batches and every extension stage ignore the
 route (`fullRemaining_routeFree`). An add-on's exchange meets that law through
 `StageExchange.public_eq` (`AddonCall.step_routeFree`).
 
-The error of each challenge is no field. The interface reads it from the ledger by position
-(`Host.error`), so it is that of `H.schedule` on the full wire (`Host.scheduled_error`).
+The error of each challenge is no field. The interface reads it from the ledger at the wire's
+span map (`Host.error`). At the unit span that is the ledger error by position of `H.schedule` on
+the full wire (`Host.scheduled_error`).
 
 ## The verifier is the schedule by definition
 
@@ -92,7 +93,7 @@ each shape chooses what its stages hand on. The schedule reads the derived facts
 paired with an instance.
 
 * `wire s` is the full wire, and `remaining s r i` the full verifier at the route `r`.
-* `priced` says that the ledger of `H` prices every challenge of the full wire.
+* `wireSpan s` gives each priced challenge one ledger row.
 * `hostFree` and `extFree` say that the host's batches and every extension stage ignore the
   route. Then the route changes no public step of the full verifier (`fullRemaining_routeFree`).
 
@@ -100,7 +101,6 @@ paired with an instance.
 def scheduled (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-    (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
     (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree) :
     Host where
   toHostObjects := H.toHostObjects
@@ -110,7 +110,7 @@ def scheduled (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   remaining_public s r i :=
     fullRemaining_routeFree (facts s) s (hostFree s) (extFree s) r (H.defaultRoute s) i
   schedule := H.schedule
-  wire_priced := priced
+  wireSpan s := unitSpan oracleRoles (fullWire (facts s) s (batches s) (ext s))
   slotEvents := H.slotEvents
   slotEvents_infix := H.slotEvents_infix
   HonestView := H.HonestView
@@ -119,18 +119,17 @@ def scheduled (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
 
 /-- The wire of the scheduled host is the full wire. -/
 theorem scheduled_wire (s : Shape) :
-    (H.scheduled σ facts batches ext priced hostFree extFree).wire s =
+    (H.scheduled σ facts batches ext hostFree extFree).wire s =
       fullWire (facts s) s (batches s) (ext s) :=
   rfl
 
 /-- The verifier of the scheduled host is the full verifier, at the given route. -/
 theorem scheduled_remaining (s : Shape) (r : H.Route s) (i : H.Instance s) :
-    (H.scheduled σ facts batches ext priced hostFree extFree).remaining s r i =
+    (H.scheduled σ facts batches ext hostFree extFree).remaining s r i =
       fullRemaining (facts s) s (batches s) (ext s) (r, i) :=
   rfl
 
@@ -138,16 +137,16 @@ theorem scheduled_remaining (s : Shape) (r : H.Route s) (i : H.Instance s) :
 objects of `H` read the same objects in the scheduled host, and its rows sit in the same
 ledger. -/
 theorem scheduled_objects :
-    let G := H.scheduled σ facts batches ext priced hostFree extFree
+    let G := H.scheduled σ facts batches ext hostFree extFree
     G.toHostObjects = H.toHostObjects ∧ G.schedule = H.schedule ∧ G.slotEvents = H.slotEvents :=
   ⟨rfl, rfl, rfl⟩
 
 /-- **The error of each challenge of the scheduled host** is read from the ledger of `H`, by
-position on the full wire. -/
+position on the full wire: each priced challenge takes one row. -/
 theorem scheduled_error (s : Shape) :
-    (H.scheduled σ facts batches ext priced hostFree extFree).error s =
+    (H.scheduled σ facts batches ext hostFree extFree).error s =
       ledgerError (H.schedule s) (fullWire (facts s) s (batches s) (ext s)) :=
-  rfl
+  spanLedgerError_unitSpan
 
 end Host
 

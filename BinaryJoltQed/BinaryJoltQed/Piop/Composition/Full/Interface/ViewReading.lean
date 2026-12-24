@@ -31,7 +31,6 @@ open Schedule
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
@@ -52,15 +51,15 @@ theorem scheduledRunView_iff_of_reached (s : Shape) (x : FullInput s)
     (reached : ∃ obs ∈ support (Choreo.jointRun
       (fun (_ : Unit) => fullRemaining (facts s) s (batches s) (ext s) (H.honestRoute s x w, x.1))
       () (H.commit s x w) ()),
-      ((scheduledReading H σ facts batches ext priced hostFree extFree scheduledCut decode
+      ((scheduledReading H σ facts batches ext hostFree extFree scheduledCut decode
         expose).read s x.1 obs.1 p).1 = t)
     (v : H.Draws s p) (t' : H.Transcript s) :
-    scheduledRunView H σ facts batches ext priced hostFree extFree decode expose s x w p t v t' ↔
+    scheduledRunView H σ facts batches ext hostFree extFree decode expose s x w p t v t' ↔
       ∃ obs ∈ support (Choreo.jointRun
         (fun (_ : Unit) =>
           fullRemaining (facts s) s (batches s) (ext s) (H.honestRoute s x w, x.1))
         () (H.commit s x w) ()),
-        (scheduledReading H σ facts batches ext priced hostFree extFree scheduledCut decode
+        (scheduledReading H σ facts batches ext hostFree extFree scheduledCut decode
           expose).read s x.1 obs.1 p = (t, v, t') := by
   constructor
   · rintro ⟨obs, mem, next, before | unreached⟩
@@ -85,20 +84,20 @@ commitment. The reading is `scheduledRunReading`.
 theorem Host.scheduledWithRunView_honestView_iff (s : Shape) (x : FullInput s)
     (w : Spec.Full.Epoch1.Witness s) (p : HostPosition)
     (obs) (mem : obs ∈ support (Choreo.jointRun (fun (_ : Unit) =>
-      (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).remaining
+      (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).remaining
         s (H.honestRoute s x w) x.1) () (H.commit s x w) ()))
     (v : H.Draws s p) (t' : H.Transcript s) :
-    (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).HonestView
-        s x w p ((scheduledRunReading H σ facts batches ext priced hostFree extFree decode
+    (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).HonestView
+        s x w p ((scheduledRunReading H σ facts batches ext hostFree extFree decode
           expose).read s x.1 obs.1 p).1 v t' ↔
       ∃ obs' ∈ support (Choreo.jointRun (fun (_ : Unit) =>
-        (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode
+        (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
           expose).remaining s (H.honestRoute s x w) x.1) () (H.commit s x w) ()),
-        (scheduledRunReading H σ facts batches ext priced hostFree extFree decode expose).read s
+        (scheduledRunReading H σ facts batches ext hostFree extFree decode expose).read s
           x.1 obs'.1 p =
-          (((scheduledRunReading H σ facts batches ext priced hostFree extFree decode
+          (((scheduledRunReading H σ facts batches ext hostFree extFree decode
             expose).read s x.1 obs.1 p).1, v, t') :=
-  scheduledRunView_iff_of_reached H σ facts batches ext priced hostFree extFree decode expose s x
+  scheduledRunView_iff_of_reached H σ facts batches ext hostFree extFree decode expose s x
     w p _ ⟨obs, mem, rfl⟩ v t'
 
 end BinaryJoltQed.Piop.Composition.Full

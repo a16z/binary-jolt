@@ -160,21 +160,20 @@ theorem scheduledWithRunView_hostedRows (H : Host) (σ : Shape → Type)
     (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-    (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
     (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p) {s : Shape}
-    (L : LedgerLayout (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode
+    (L : LedgerLayout (H.scheduledWithRunView σ facts batches ext hostFree extFree decode
       expose) s)
     {a : Addon} (c : SlotContents H.toHostObjects) (hosted : HostedRowsAssemble L a (c.events s))
     {p : ExchangePosition} {i : ℕ} (h : a.hostedIndex? p = some i) :
-    (H.scheduledWithRunView σ facts batches ext priced hostFree extFree decode expose).schedule s =
+    (H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose).schedule s =
         L.before i ++ c.events s p ++
           (hostSegments.drop (i + 1)).flatMap (fun e => L.rows e.stage) ∧
       ((ledgerNodes (L.before i)).length + (ledgerNodes (c.events s p)).length ≤
           L.slotOffset p ∨
-        L.slotOffset p + (ledgerNodes ((H.scheduledWithRunView σ facts batches ext priced hostFree
-          extFree decode expose).slotEvents s p)).length ≤ (ledgerNodes (L.before i)).length) :=
+        L.slotOffset p + (ledgerNodes ((H.scheduledWithRunView σ facts batches ext hostFree extFree
+          decode expose).slotEvents s p)).length ≤ (ledgerNodes (L.before i)).length) :=
   ⟨hostedRows_split L hosted h, hostedRows_apart L hosted h⟩
 
 end BinaryJoltQed.Piop.Composition.Full

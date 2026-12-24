@@ -833,7 +833,6 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
 import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
-import BinaryJoltQed.Piop.Composition.Full.Spine.SupportedCertificates
 import BinaryJoltQed.Piop.Composition.Full.Spine.TraceWidth
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
 import BinaryJoltQed.Piop.Composition.Full.Spine.ZbcPrices

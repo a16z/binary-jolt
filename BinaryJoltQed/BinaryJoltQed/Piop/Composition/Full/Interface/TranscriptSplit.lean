@@ -210,7 +210,6 @@ theorem fullWireChains (facts : DerivedFacts) (s : Shape) (host : HostBatches I 
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
 
 /-- **The reading of the scheduled host at its stages.** The log of a transcript is the moves
@@ -219,7 +218,7 @@ values are given. The split uses `fullWireChains`. -/
 def scheduledReading (cut : HostPosition → ℕ × ℕ)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p) :
-    HostReading (H.scheduled σ facts batches ext priced hostFree extFree) :=
+    HostReading (H.scheduled σ facts batches ext hostFree extFree) :=
   HostReading.ofChain _ (fun s => stageWires (facts s) s (batches s) (ext s))
     (fun s => (batches s).closeWire) (fun s => fullWireChains (facts s) s (batches s) (ext s)) cut
     decode expose
@@ -238,7 +237,7 @@ theorem scheduledReading_laws (cut : HostPosition → ℕ × ℕ)
           (stageWires (facts s) s (batches s) (ext s) ++ [(batches s).closeWire]).take
             (cut .beforeOuter).1 →
         decode s i l = H.start s i) :
-    (scheduledReading H σ facts batches ext priced hostFree extFree cut decode expose).Laws :=
+    (scheduledReading H σ facts batches ext hostFree extFree cut decode expose).Laws :=
   HostReading.ofChain_laws (fun s p => by simpa [stageWires] using cut_le p) cut_mono chain start
 
 /-! ### Where the host's steps lie -/
@@ -305,9 +304,9 @@ theorem scheduledCut_laws
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p)
     (start : ∀ s i, decode s i [] = H.start s i) :
-    (scheduledReading H σ facts batches ext priced hostFree extFree scheduledCut decode
+    (scheduledReading H σ facts batches ext hostFree extFree scheduledCut decode
       expose).Laws :=
-  scheduledReading_laws H σ facts batches ext priced hostFree extFree scheduledCut decode expose
+  scheduledReading_laws H σ facts batches ext hostFree extFree scheduledCut decode expose
     scheduledCut_ordered.1 scheduledCut_ordered.2.1 scheduledCut_ordered.2.2 fun s i l hl => by
       simp only [scheduledCut, List.take_zero, List.map_eq_nil_iff] at hl
       subst hl

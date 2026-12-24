@@ -32,14 +32,13 @@ open Schedule (Addon)
 
 variable (P : FullProtocolParts) (Q : HostParts)
   (slotEvents : Shape → ExchangePosition → List Ledger.Full.Event)
-  (wire_priced : ∀ s, PricedBy (P.ledger s).schedule (P.wire s))
   (slotEvents_infix : ∀ s p, slotEvents s p <:+: (P.ledger s).schedule)
   (decode : (s : Shape) → PublicStatement s → List StageMoves → Q.Transcript s)
   (expose : (s : Shape) → (p : HostPosition) → List StageMoves → Q.Draws s p)
   (batches_routeFree : ∀ s, (P.batches s).RouteFree)
   (extensions_routeFree : ∀ s st, (P.extensions s st).RouteFree)
 
-local notation "H" => fullHost P Q slotEvents wire_priced slotEvents_infix decode expose
+local notation "H" => fullHost P Q slotEvents slotEvents_infix decode expose
   batches_routeFree extensions_routeFree
 
 /-- **Knowledge soundness of the full verifier at a shape, with M and Zicclsm checked by the
@@ -68,7 +67,7 @@ theorem fullHost_rbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (coreAddons : ∀ a ∈ [Addon.m, .zicclsm], CoreChecksAddon (H).toHostObjects a s) :
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s) :=
-  fullHost_rbrKnowledgeSound P Q slotEvents wire_priced slotEvents_infix decode expose
+  fullHost_rbrKnowledgeSound P Q slotEvents slotEvents_infix decode expose
     batches_routeFree extensions_routeFree s (certify_all bound hs base hbase l follow)
     fun i d h => extracts_of_core_addons (l.map (·.slots)) i d
       (fun a isM isZicclsm => covers a (by simp [isM, isZicclsm]))
@@ -99,7 +98,7 @@ theorem fullRbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
       ∀ a ∈ [Addon.m, .zicclsm], CoreChecksAddon (H).toHostObjects a s) :
     FullRbrKnowledgeSound P mirrors support := fun s hs admitted =>
   let ⟨base, l, hbase, core, follow, covers⟩ := blocks s hs admitted
-  fullHost_rbrKnowledgeSound_of_coreBlocks P Q slotEvents wire_priced slotEvents_infix decode
+  fullHost_rbrKnowledgeSound_of_coreBlocks P Q slotEvents slotEvents_infix decode
     expose batches_routeFree extensions_routeFree bound hs base hbase core l follow covers
     (coreAddons s hs)
 

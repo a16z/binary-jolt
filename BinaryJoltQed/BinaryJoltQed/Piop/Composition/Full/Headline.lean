@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Defs
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
@@ -30,7 +31,8 @@ protocol is the witness message, then the scheduled verifier `Schedule.fullRemai
   and its halting run.
 * A committed table lives only in the input oracle data, `programBundle s`.
 * The extracted witness is the step count and the advice bytes.
-* Each challenge takes its error from the full ledger, by position on the wire.
+* Each challenge takes its error from the full ledger, by position on the wire. A challenge that
+  Rust draws as several consecutive ledger rows takes the sum of their errors (`wireSpan`).
 * A proof covers the shapes that `SupportedShape support` allows. The final theorem takes
   `SupportFlags.all`, which allows every shape.
 * Each statement covers only shapes on which Rust runs the verifier: header admission at the
@@ -48,7 +50,9 @@ field says what it must be. The statements hold for the parts that later modules
 
 * `FullProtocolParts`: the parts of the full protocol that no module defines yet.
 * `FullProtocolParts.spec`, `verifier`, `prover`, `reduction`: the full protocol.
-* `FullProtocolParts.nodeError`, `total`: the error of each challenge and the ledger total.
+* `FullProtocolParts.spanNodeError`, `nodeError`, `total`: the error of each challenge at a span
+  map of the wire, at the parts' span map, and the ledger total.
+* `FullProtocolParts.FullSpanPathErrorLe`: the path bound at span maps of the wire.
 * `FullComplete`, `FullRbrKnowledgeSound`, `FullPathErrorLe`: the three top statements.
 
 ## Main results
@@ -73,7 +77,8 @@ for one value built from Rust's stages, and for arbitrary parts the statements a
 Read the fields in four groups.
 * The prover's hidden choices: `Route`, `defaultRoute` and `honestRoute`.
 * The stages of the verifier: `Carried`, `batches` and `extensions`. They feed the stage table
-  `Schedule.fullRemaining`, whose order is Rust's.
+  `Schedule.fullRemaining`, whose order is Rust's. With them comes the number of ledger rows that
+  each challenge takes, `wireSpan`.
 * The honest sheets: `sheets`.
 * The ledger dimensions that no Lean layer computes from the shape: `ledgerParts`.
 
@@ -98,6 +103,14 @@ structure FullProtocolParts where
   advice. Each must be the stage that Rust runs there. The add-ons supply them. -/
   extensions : (s : Shape) →
     Extensions (Route s × PublicStatement s) (committedBundle s) (Carried s)
+  /-- **The number of ledger rows that each challenge of the wire takes.** It must be Rust's: the
+  member coefficients of the cycle reduction take the native row and one row per family group
+  with a claim, since Rust draws them with no prover message between them, and every other
+  priced challenge takes one row (`unitSpan`). The node error grows only at such a joint draw.
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family
+  draws) -/
+  wireSpan : (s : Shape) → SpanMap (fullWire s.derivedFacts s (batches s) (extensions s))
   /-- The honest trace sheets of a halting run. They must encode the run's records in the
   placement of the shape. The prover supplies them. -/
   sheets : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → TraceSheets s
@@ -174,11 +187,19 @@ and the parts fix (`Shape.ledgerInputs`).
 abbrev ledger : Ledger.Full.FullShape :=
   s.ledgerShape (s.ledgerInputs (P.ledgerParts s))
 
-/-- **The error of each challenge of the full protocol.** The witness message draws nothing. A
-later challenge takes the error of the ledger node at its position on the wire.
+/-- **The error of each challenge of the full protocol at a span map of the wire.** The witness
+message draws nothing. A later challenge takes the errors of its run of ledger nodes.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def spanNodeError (w : SpanMap (P.wire s)) : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
+  withMessageError s (spanLedgerError (P.ledger s).schedule (P.wire s) w)
+
+/-- **The error of each challenge of the full protocol.** The witness message draws nothing. A
+later challenge takes the errors of its run of ledger nodes at the parts' span map: one node,
+except at a joint draw such as the member coefficients of the cycle reduction.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the joint draw) -/
 def nodeError : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
-  withMessageError s (ledgerError (P.ledger s).schedule (P.wire s))
+  P.spanNodeError s (P.wireSpan s)
 
 /-- **The ledger total of the shape**: the sum of the errors of every ledger node. It is the
 mathematical budget of a path through the protocol.
@@ -253,19 +274,30 @@ def FullRbrKnowledgeSound (P : FullProtocolParts)
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
 
-/-- **The path bound of the full protocol.** For every supported shape that passes header
-admission and the plan checks, on every path through the protocol, the challenge errors sum to
-at most the ledger total.
+/-- **The path bound of the full protocol at span maps of the wire.** For every supported shape
+that passes header admission and the plan checks, on every path through the protocol, the
+challenge errors `P.spanNodeError s (w s)` sum to at most the ledger total.
 
 Read `path` as one path through the protocol tree, with every prover message chosen
 adaptively. The sum runs over the challenge nodes on that path. The admission premise is that of
 `FullComplete`: Rust runs the verifier only on such shapes.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-def FullPathErrorLe (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-    (support : SupportFlags) : Prop :=
+def FullProtocolParts.FullSpanPathErrorLe (P : FullProtocolParts)
+    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
+    (w : ∀ s, SpanMap (P.wire s)) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
     ∀ path : Path (P.spec s),
-      ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.nodeError s node ≤ P.total s
+      ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.spanNodeError s (w s) node ≤
+        P.total s
+
+/-- **The path bound of the full protocol.** For every supported shape that passes header
+admission and the plan checks, on every path through the protocol, the challenge errors
+`P.nodeError s` sum to at most the ledger total. It is `FullSpanPathErrorLe` at the parts' span
+map `P.wireSpan`, so a joint draw counts the errors of all its rows once.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+def FullPathErrorLe (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (support : SupportFlags) : Prop :=
+  P.FullSpanPathErrorLe mirrors support P.wireSpan
 
 /-! ### Today's shapes
 

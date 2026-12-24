@@ -212,8 +212,6 @@ theorem scheduled_checked (H : Host) (σ : Shape → Type) (facts : Shape → De
     (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (calls : ∀ s, Addon → ExchangePosition →
       AddonCall (H.Route s) (H.Instance s) (H.Bundle s) (σ s))
-    (priced : ∀ s, PricedBy (H.schedule s)
-      (fullWire (facts s) s (batches s) (slotExtensions (calls s) (facts s) s (other s))))
     (hostFree : ∀ s, (batches s).RouteFree)
     (extFree : ∀ s st, (slotExtensions (calls s) (facts s) s (other s) st).RouteFree)
     (s : Shape) (r : H.Route s) (i : H.Instance s) (d : (H.Bundle s).Data)
@@ -229,10 +227,10 @@ theorem scheduled_checked (H : Host) (σ : Shape → Type) (facts : Shape → De
       Checked ((batches s).close (r, i) y) d (inv bodyPieces.length y) fin
         (ledgerError closeRows (batches s).closeWire)) :
     Checked ((H.scheduled σ facts batches (fun s => slotExtensions (calls s) (facts s) s (other s))
-        priced hostFree extFree).remaining s r i) d
+        hostFree extFree).remaining s r i) d
       (inv 0 ((batches s).start (r, i))) fin
       ((H.scheduled σ facts batches (fun s => slotExtensions (calls s) (facts s) s (other s))
-        priced hostFree extFree).error s) := by
+        hostFree extFree).error s) := by
   rw [scheduled_error, ledger]
   exact fullRemaining_checked (calls s) (facts s) s (batches s) (other s) hostRows events
     closeRows (r, i) d inv fin cert close

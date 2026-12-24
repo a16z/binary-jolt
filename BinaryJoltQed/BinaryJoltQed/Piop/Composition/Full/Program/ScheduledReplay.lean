@@ -38,7 +38,6 @@ open Schedule (DerivedFacts HostBatches Extensions fullWire)
 variable (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
   (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
   (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
-  (priced : ∀ s, PricedBy (H.schedule s) (fullWire (facts s) s (batches s) (ext s)))
   (hostFree : ∀ s, (batches s).RouteFree) (extFree : ∀ s st, (ext s st).RouteFree)
 
 /-- **The scheduled verifier's acceptance gives a header, the sheet identities and the decoded
@@ -57,7 +56,7 @@ def IdentitiesOnScheduledAccept {s : Shape} (frame : Frame) (bytes : AdviceBytes
     (data : (H.Bundle s).Data)
     (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) : Prop :=
   IdentitiesOnAccept frame bytes run key names table
-    (ScheduledAccepts H σ facts batches ext priced hostFree extFree s i data tr)
+    (ScheduledAccepts H σ facts batches ext hostFree extFree s i data tr)
 
 /-- **An accepting scheduled verifier replays the base family of each committed source**, once
 acceptance gives a header, the sheet identities and the decoded run. It proves
@@ -80,9 +79,9 @@ theorem baseFamilyReplayedOnScheduledAccept_of_identities {s : Shape}
     (codeBytes : ∀ source : CommittedSource (fullSet s.configuration),
       EncodesSource key table source → ∀ pc i, source.code pc = some i →
         CodeAt (frame.ramImage (memoryOf s.adviceRegion source.imageWord bytes)) pc i)
-    (onAccept : IdentitiesOnScheduledAccept H σ facts batches ext priced hostFree extFree frame
+    (onAccept : IdentitiesOnScheduledAccept H σ facts batches ext hostFree extFree frame
       bytes run key names table i data tr) :
-    BaseFamilyReplayedOnScheduledAccept H σ facts batches ext priced hostFree extFree frame run
+    BaseFamilyReplayedOnScheduledAccept H σ facts batches ext hostFree extFree frame run
       key table i data tr :=
   fun base => familyReplayedOnAccept_of_identities base scope admitted names extent codeBytes
     onAccept
