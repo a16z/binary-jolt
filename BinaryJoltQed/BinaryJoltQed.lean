@@ -1649,6 +1649,7 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Layer
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Complete
 import BinaryJoltQed.Piop.Keccak.ArkLib.HeadAgreement
+import BinaryJoltQed.Piop.Keccak.ArkLib.KeepsTables
 import BinaryJoltQed.Piop.Keccak.ArkLib.LayerAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.LayerVerifier
 import BinaryJoltQed.Piop.Keccak.ArkLib.ProductPoint

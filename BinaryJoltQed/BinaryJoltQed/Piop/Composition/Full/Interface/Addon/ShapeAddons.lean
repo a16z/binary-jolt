@@ -4,14 +4,16 @@ import BinaryJoltQed.Piop.Binary.Proofs.TiledView
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Spec.Full.Epoch1.Admission
 import BinaryJoltQed.Spec.Full.Proofs.Registration
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.Early
 
 /-!
-# The add-on claims of a shape with no Keccak and no Xbigint
+# The add-on claims of a shape
 
-At a shape with no Keccak and no Xbigint records, the add-ons that host claims before the ports
-are M and the binary products. This file builds their claims from one part per add-on and the
-record slot that the shape's products give (`addonParts`, `productSlot`), and proves the add-on
-law for them in every case of the products (`addonMembersOf_products`).
+The add-ons that host claims before the ports are M, the binary products and Xkeccak. This file
+builds their claims from one part per add-on and the record slot that the shape's products give
+(`addonParts`, `productSlot`). The Xkeccak part hosts the early members of the Keccak partitions
+(`XkeccakPart`). At a shape with no Keccak and no Xbigint records it proves the add-on law in
+every case of the products (`addonMembersOf_products`).
 
 The parts must be empty for a disabled add-on. Admission gives this: the header reader admits a
 record type only when the configuration enables its family, so a listed product is enabled
@@ -26,13 +28,15 @@ placed binary family they are the ledger product's (`onPlacedFamily_dimensions`)
 ## Main definitions
 
 * `SecondProductMember`: the CL product's own record member when both products are listed.
+* `XkeccakPart`, `XkeccakPart.gate`: the early members of the Keccak partitions at each
+  statement, with fixed shapes, and the part that is empty when Xkeccak is off.
 * `addonParts`, `productSlot`: the add-on parts and the record slot of a shape.
 
 ## Main results
 
 * `enabled_of_product`, `m_enabled_of_reserved`: listed products and a reserved M table are
   enabled.
-* `addonParts_off`: a disabled add-on's part hosts no claim.
+* `addonParts_off`, `XkeccakPart.gate_off`: a disabled add-on's part hosts no claim.
 * `addonMembersOf_products`: the add-on claims host the shape's members.
 * `onPlacedFamily_dimensions`: a placed family's view has the ledger product's dimensions.
 -/
@@ -47,6 +51,9 @@ open Ledger.Epoch1 (ProductShape)
 open Binary (BinaryView DigitPointer BinaryHost PlacedBinaryFamily)
 open Schedule (Addon AddonClaims BytecodeStatement RecordSlot familyOccupied)
 open Spec.Full.Epoch1 (Shape)
+open Hosted (MemberShape)
+open Reduce.Ports (claimShapes)
+open Reduce.Ports.Ported (EarlyPartition earlyClaims)
 
 variable {O : OracleBundle} {S : Type}
 
@@ -132,23 +139,66 @@ def SecondProductMember.part : {gf cl : Option ProductShape} →
   | none, _, _ => AddonPart.none
   | some _, none, _ => AddonPart.none
 
-/-- **The add-on parts of a shape with no Keccak and no Xbigint**: the M table's record member
-for M, the CL product's own record member for Zbc, and no claim for the other add-ons. The
-record slot's product hosts its record member through the slot, not its part.
+/-- **The Xkeccak add-on's part**: the early members of the Keccak partitions at each statement,
+five per occupied partition in Rust's order (`earlyClaims`). Their shapes are fixed before any
+draw.
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207` (`members`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early members come first) -/
+structure XkeccakPart (O : OracleBundle) (S : Type) where
+  /-- The occupied Keccak partitions at each statement. -/
+  partitions : S → List (EarlyPartition O)
+  /-- The shapes of their early members. -/
+  shapes : List MemberShape
+  /-- The early members have the fixed shapes. -/
+  claims_shapes : ∀ st, claimShapes (earlyClaims (partitions st)) = shapes
+
+namespace XkeccakPart
+
+/-- The part with no partition. -/
+def empty : XkeccakPart O S := ⟨fun _ => [], [], fun _ => rfl⟩
+
+/-- **The part when Xkeccak is `on`**, and the empty part otherwise. Rust has no Keccak record,
+so no partition, when Xkeccak is off.
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (the family filter of
+`read_checked`) -/
+def gate (on : Bool) (k : XkeccakPart O S) : XkeccakPart O S :=
+  bif on then k else empty
+
+/-- The gated part has no shape when Xkeccak is off. -/
+theorem gate_off {cfg : Bytecode.Configuration} (k : XkeccakPart O S) :
+    Addon.xkeccak.enabled cfg = false → (k.gate (Addon.xkeccak.enabled cfg)).shapes = [] :=
+  fun off => by rw [off]; rfl
+
+/-- The gated empty part has no shape. -/
+theorem gate_empty (on : Bool) : ((empty : XkeccakPart O S).gate on).shapes = [] := by
+  cases on <;> rfl
+
+/-- The add-on part of the Xkeccak claims. -/
+def part (k : XkeccakPart O S) : AddonPart O S :=
+  ⟨k.shapes, fun st => earlyClaims (k.partitions st), k.claims_shapes⟩
+
+end XkeccakPart
+
+/-- **The add-on parts of a shape**: the M table's record member for M, the CL product's own
+record member for Zbc, the Keccak partitions' early members for Xkeccak, and no claim for the
+other add-ons. The record slot's product hosts its record member through the slot, not its part.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
 def addonParts {reserved : Option Ledger.BridgePlan} {gf cl : Option ProductShape}
-    (m : MTableMember O S reserved) (p : SecondProductMember O S gf cl) : Addon → AddonPart O S
+    (m : MTableMember O S reserved) (p : SecondProductMember O S gf cl) (k : XkeccakPart O S) :
+    Addon → AddonPart O S
   | .m => m.part
   | .zbc => p.part
-  | .zicclsm | .xgf128 | .xkeccak | .xbigint => AddonPart.none
+  | .xkeccak => k.part
+  | .zicclsm | .xgf128 | .xbigint => AddonPart.none
 
-/-- **A disabled add-on's part hosts no claim**, when a reserved M table has M enabled and a
-listed CL product has Zbc enabled. -/
+/-- **A disabled add-on's part hosts no claim**, when a reserved M table has M enabled, a listed
+CL product has Zbc enabled, and the Xkeccak part has no shape with Xkeccak off. -/
 theorem addonParts_off {cfg : Bytecode.Configuration} {reserved : Option Ledger.BridgePlan}
     {gf cl : Option ProductShape} (mOn : reserved.isSome → Addon.m.enabled cfg = true)
     (clOn : cl.isSome → Addon.zbc.enabled cfg = true) (m : MTableMember O S reserved)
-    (p : SecondProductMember O S gf cl) :
-    ∀ a, a.enabled cfg = false → (addonParts m p a).shapes = [] := by
+    (p : SecondProductMember O S gf cl) {k : XkeccakPart O S}
+    (kOff : Addon.xkeccak.enabled cfg = false → k.shapes = []) :
+    ∀ a, a.enabled cfg = false → (addonParts m p k a).shapes = [] := by
   intro a off
   cases a with
   | m =>
@@ -162,7 +212,8 @@ theorem addonParts_off {cfg : Bytecode.Configuration} {reserved : Option Ledger.
       cases cl with
       | none => rfl
       | some _ => exact absurd (clOn rfl) (by rw [off]; exact Bool.false_ne_true)
-  | zicclsm | xgf128 | xkeccak | xbigint => rfl
+  | xkeccak => exact kOff off
+  | zicclsm | xgf128 | xbigint => rfl
 
 /-- **The record slot of a shape's products**: the GF product's when it is listed, else the CL
 product's, and none without a product.
@@ -198,38 +249,41 @@ theorem addonMembersOf_productCases {full : FullShape} (keccak : full.keccak = n
       (clOn : cl.isSome → Addon.zbc.enabled cfg = true)
       (m : MTableMember O (BytecodeStatement host) full.base.reserved)
       (p : SecondProductMember O (BytecodeStatement host) gf cl)
-      (off : ∀ a, a.enabled cfg = false → (addonParts m p a).shapes = []),
+      (k : XkeccakPart O (BytecodeStatement host)), k.shapes = [] →
+      ∀ (off : ∀ a, a.enabled cfg = false → (addonParts m p k a).shapes = []),
       (∀ g ∈ gf.or cl, view.logRecords = g.recordBits ∧
         digits.layout.digitCount = g.digits) →
       AddonMembersOf full
-        (AddonClaims.ofParts (addonParts m p) off (productSlot gf cl gfOn clOn))
-  | none, none, hgf, hcl, _, _, m, _, off, _ =>
-    addonMembersOf_noProducts _ off keccak bigint hgf hcl rfl rfl rfl rfl m rfl
-  | some g, none, hgf, hcl, gfOn, _, m, _, off, dims =>
+        (AddonClaims.ofParts (addonParts m p k) off (productSlot gf cl gfOn clOn))
+  | none, none, hgf, hcl, _, _, m, _, _, hk, off, _ =>
+    addonMembersOf_noProducts _ off keccak bigint hgf hcl hk rfl rfl rfl m rfl
+  | some g, none, hgf, hcl, gfOn, _, m, _, _, hk, off, dims =>
     addonMembersOf_gfOnly _ off keccak bigint hgf hcl (gfOn rfl) (dims g rfl).1 (dims g rfl).2
-      rfl rfl rfl m rfl
-  | none, some c, hgf, hcl, _, clOn, m, _, off, dims =>
+      hk rfl rfl m rfl
+  | none, some c, hgf, hcl, _, clOn, m, _, _, hk, off, dims =>
     addonMembersOf_clOnly _ off keccak bigint hgf hcl (clOn rfl) (dims c rfl).1 (dims c rfl).2
-      rfl rfl rfl m rfl
-  | some g, some _, hgf, hcl, gfOn, _, m, p, off, dims =>
+      hk rfl rfl m rfl
+  | some g, some _, hgf, hcl, gfOn, _, m, p, _, hk, off, dims =>
     addonMembersOf_bothProducts _ off keccak bigint hgf hcl (gfOn rfl) (dims g rfl).1
-      (dims g rfl).2 p rfl rfl rfl m rfl
+      (dims g rfl).2 p rfl hk rfl m rfl
 
 /-- **With no Keccak partition and no Xbigint class, the add-on claims of the shape's parts host
 the shape's members**, in every case of the binary products. The premise `dims` says that the
-binary view and its pointer have the dimensions of the product that holds the record slot. -/
+binary view and its pointer have the dimensions of the product that holds the record slot, and
+`noKeccak` that the Xkeccak part hosts no member. -/
 theorem addonMembersOf_products {full : FullShape} (keccak : full.keccak = none)
     (bigint : full.bigint = none)
     (gfOn : full.base.gf.isSome → Addon.xgf128.enabled cfg = true)
     (clOn : full.base.cl.isSome → Addon.zbc.enabled cfg = true)
     (m : MTableMember O (BytecodeStatement host) full.base.reserved)
     (p : SecondProductMember O (BytecodeStatement host) full.base.gf full.base.cl)
-    (off : ∀ a, a.enabled cfg = false → (addonParts m p a).shapes = [])
+    (k : XkeccakPart O (BytecodeStatement host)) (noKeccak : k.shapes = [])
+    (off : ∀ a, a.enabled cfg = false → (addonParts m p k a).shapes = [])
     (dims : ∀ g ∈ full.base.gf.or full.base.cl, view.logRecords = g.recordBits ∧
       digits.layout.digitCount = g.digits) :
-    AddonMembersOf full (AddonClaims.ofParts (addonParts m p) off
+    AddonMembersOf full (AddonClaims.ofParts (addonParts m p k) off
       (productSlot full.base.gf full.base.cl gfOn clOn)) :=
-  addonMembersOf_productCases keccak bigint rfl rfl gfOn clOn m p off dims
+  addonMembersOf_productCases keccak bigint rfl rfl gfOn clOn m p k noKeccak off dims
 
 end Law
 

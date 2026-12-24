@@ -28,8 +28,9 @@ it.
 
 ## Where they are discharged
 
-`XkeccakClaims.lean` takes the Xkeccak add-on's claims to be the partitions' early members
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`) and the run
+`XkeccakClaims.lean` takes the add-on claims of the shape's parts, whose Xkeccak claims are the
+partitions' early members
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`), and the run
 after the block to be the address, steps that keep the data, then `portBatchScript`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209`). There
 `afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.

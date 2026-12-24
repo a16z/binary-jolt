@@ -59,17 +59,19 @@ theorem cl_enabled (admitted : s.HeaderAdmitted mirrors) :
     s.ledgerBase.cl.isSome → Addon.zbc.enabled s.configuration = true :=
   enabled_of_product (k := .carrylessMultiply) admitted.records.2
 
-/-- **The add-on claims of an admitted shape with no Keccak and no Xbigint**: the M table's
-record member, the CL product's own record member when both products are listed, and the record
-slot of the listed products.
+/-- **The add-on claims of an admitted shape**: the M table's record member, the CL product's own
+record member when both products are listed, the early members of the Keccak partitions `k`
+when Xkeccak is on (none by default), and the record slot of the listed products.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
 def shapeAddons (admitted : s.HeaderAdmitted mirrors)
     (binary : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec)
     (m : MTableMember B (BytecodeStatement binary) s.ledgerBase.reserved)
-    (p : SecondProductMember B (BytecodeStatement binary) s.ledgerBase.gf s.ledgerBase.cl) :
+    (p : SecondProductMember B (BytecodeStatement binary) s.ledgerBase.gf s.ledgerBase.cl)
+    (k : XkeccakPart B (BytecodeStatement binary) := XkeccakPart.empty) :
     AddonClaims (O := B) s.configuration (BytecodeStatement binary) :=
-  AddonClaims.ofParts (addonParts m p)
-    (addonParts_off (m_enabled_of_reserved admitted) (cl_enabled admitted) m p)
+  AddonClaims.ofParts (addonParts m p (k.gate (Addon.xkeccak.enabled s.configuration)))
+    (addonParts_off (m_enabled_of_reserved admitted) (cl_enabled admitted) m p
+      (XkeccakPart.gate_off k))
     (productSlot _ _ (gf_enabled admitted) (cl_enabled admitted))
 
 section Value
@@ -117,8 +119,9 @@ private def shapePortBatchAt :
   addon_members :=
     addonMembersOf_products (ledgerShape_keccak (s.ledgerInputs parts) keccak)
       (ledgerShape_bigint (s.ledgerInputs parts) bigint) (gf_enabled admitted)
-      (cl_enabled admitted) m p
-      (addonParts_off (m_enabled_of_reserved admitted) (cl_enabled admitted) m p) dims
+      (cl_enabled admitted) m p _ (XkeccakPart.gate_empty _)
+      (addonParts_off (m_enabled_of_reserved admitted) (cl_enabled admitted) m p
+        (XkeccakPart.gate_off _)) dims
   port_families := portFamiliesOf_crossings s parts keccak bigint tables input
 
 /-- With neither binary product listed, the add-on claims of the shape host no record member. -/

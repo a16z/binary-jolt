@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.PortBatchTests
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.MemberSum
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
 
 /-!
 # The Xkeccak claims of the port batch, and the run after a Keccak link block
@@ -31,8 +32,9 @@ then `portBatchScript`. That run tests both members, with no premise on the memb
   target zero, with the sums `EarlyPartition.oneHotSum` and `keccakGroupFlagsSum`.
 * `AddonClaims.memberOf_xkeccak`: no record member sits among the Xkeccak claims.
 * `afterBlock_testsOneHot`, `afterBlock_testsGroupFlags`: the run after the block gives
-  `PortBatchTestsOneHot` and `Keccak.Stages.PortBatchTestsGroupFlags`, when the Xkeccak claims of
-  the statement are `earlyClaims` of partitions that include the one built from the block.
+  `PortBatchTestsOneHot` and `Keccak.Stages.PortBatchTestsGroupFlags` for the add-on claims of the
+  shape's parts (`addonParts`), when the Xkeccak part's partitions at each statement the run may
+  reach include the one built from the block.
 -/
 
 noncomputable section
@@ -207,37 +209,48 @@ theorem afterBlock_tests
       checked_of_hostedClaim (fun _ mem => portBatchScript_tests_xkeccak A contracts ids native
         nativeTargets lawful agree _ d mem) (hosts x b)
 
-/-- **The `OneHot` test from the run after the block.** Let the Xkeccak claims of each statement
-the run may reach be `earlyClaims` of partitions that include `P values`, the partition built
-from the block `values`. Then the run after the block tests that partition's `OneHot` sum. This
-is `PortBatchTestsOneHot`, with no premise on the sum.
+section Parts
+
+variable {reserved : Option Ledger.BridgePlan} {gf cl : Option Ledger.Epoch1.ProductShape}
+  {mt : MTableMember O (BytecodeStatement host) reserved}
+  {pr : SecondProductMember O (BytecodeStatement host) gf cl}
+  {k : XkeccakPart O (BytecodeStatement host)}
+  {off : ∀ a, a.enabled cfg = false → (addonParts mt pr k a).shapes = []}
+  {record : Option (RecordSlot (O := O) cfg (BytecodeStatement host))}
+
+/-- The add-on claims of the shape's parts, with the Xkeccak part `k`. -/
+local notation "Ak" => AddonClaims.ofParts (addonParts mt pr k) off record
+
+/-- **The `OneHot` test from the run after the block.** The add-on claims are those of the
+shape's parts, so the Xkeccak claims at each statement are `earlyClaims` of the Xkeccak part's
+partitions there. Let every statement the run may reach list `P values`, the partition built from
+the block `values`, among them (`built`). Then the run after the block tests that partition's
+`OneHot` sum. This is `PortBatchTestsOneHot`, with no premise on the sum.
+
+Why `built` is there: the statements `st` are parameters of the run, so nothing else ties their
+partitions to the block.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:210` (`early_members`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202` (`OneHot`) -/
 theorem afterBlock_testsOneHot
-    (lawful : ∀ st d, BatchLawful contracts ids st (A.preceding st).length d)
+    (lawful : ∀ st d, BatchLawful contracts ids st ((Ak).preceding st).length d)
     (agree : ∀ st draws,
-      Hosted.TermsAgree (native st) (membersAt contracts ids (A.preceding st) st draws))
+      Hosted.TermsAgree (native st) (membersAt contracts ids ((Ak).preceding st) st draws))
     {d : O.Data} (keeps : ∀ values x tr, ((between values x).eval d tr).2.2 = d)
     {err : Errors (OracleProtocolSpec.challenge (Fin n → F128)
-      (afterBlockSpec A contracts ids (shape := shape) q))}
+      (afterBlockSpec Ak contracts ids (shape := shape) q))}
     {betweenErr : (Fin n → F128) → F128 → Errors q}
     (split : ∀ values x, errChild oracleRoles (errChild oracleRoles err values) x =
       combineDraw (m := fun _ => ℝ≥0∞) oracleRoles q
-        (fun _ => portBatchSpec A contracts ids (shape := shape)) (betweenErr values x)
-        fun _ => portBatchError A contracts ids (shape := shape))
-    (partitions : (Fin n → F128) → F128 → B → List (EarlyPartition O))
-    (registered : ∀ values x b,
-      A.claims (st values x b) .xkeccak = earlyClaims (partitions values x b))
+        (fun _ => portBatchSpec Ak contracts ids (shape := shape)) (betweenErr values x)
+        fun _ => portBatchError Ak contracts ids (shape := shape))
     (P : (Fin n → F128) → EarlyPartition O)
-    (built : ∀ values x b, P values ∈ partitions values x b) :
+    (built : ∀ values x b, P values ∈ k.partitions (st values x b)) :
     PortBatchTestsOneHot (fun values => (P values).oneHotSum d)
-      (afterBlock A contracts ids native nativeTargets address between st) d
-      (fun b e => (b, e) ∈ portBatchOutput A contracts ids native) err := fun values =>
-  afterBlock_tests A contracts ids native nativeTargets lawful agree keeps split values
-    fun x b => by
-      rw [registered]
-      exact earlyClaims_hosts_oneHot (built values x b) d
+      (afterBlock Ak contracts ids native nativeTargets address between st) d
+      (fun b e => (b, e) ∈ portBatchOutput Ak contracts ids native) err := fun values =>
+  afterBlock_tests Ak contracts ids native nativeTargets lawful agree keeps split values
+    fun x b => earlyClaims_hosts_oneHot (built values x b) d
 
 /-- **The `GroupFlags` test from the run after the block.** As `afterBlock_testsOneHot`, for the
 `GroupFlags` member of `P values`, whose flag columns are corner `c`'s flag bits.
@@ -248,22 +261,19 @@ the one that `Keccak.Stages.PortBatchTestsGroupFlags` names.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204-207` (`GroupFlags`)
 -/
 theorem afterBlock_testsGroupFlags
-    (lawful : ∀ st d, BatchLawful contracts ids st (A.preceding st).length d)
+    (lawful : ∀ st d, BatchLawful contracts ids st ((Ak).preceding st).length d)
     (agree : ∀ st draws,
-      Hosted.TermsAgree (native st) (membersAt contracts ids (A.preceding st) st draws))
+      Hosted.TermsAgree (native st) (membersAt contracts ids ((Ak).preceding st) st draws))
     {d : O.Data} (keeps : ∀ values x tr, ((between values x).eval d tr).2.2 = d)
     {err : Errors (OracleProtocolSpec.challenge (Fin n → F128)
-      (afterBlockSpec A contracts ids (shape := shape) q))}
+      (afterBlockSpec Ak contracts ids (shape := shape) q))}
     {betweenErr : (Fin n → F128) → F128 → Errors q}
     (split : ∀ values x, errChild oracleRoles (errChild oracleRoles err values) x =
       combineDraw (m := fun _ => ℝ≥0∞) oracleRoles q
-        (fun _ => portBatchSpec A contracts ids (shape := shape)) (betweenErr values x)
-        fun _ => portBatchError A contracts ids (shape := shape))
-    (partitions : (Fin n → F128) → F128 → B → List (EarlyPartition O))
-    (registered : ∀ values x b,
-      A.claims (st values x b) .xkeccak = earlyClaims (partitions values x b))
+        (fun _ => portBatchSpec Ak contracts ids (shape := shape)) (betweenErr values x)
+        fun _ => portBatchError Ak contracts ids (shape := shape))
     (P : (Fin n → F128) → EarlyPartition O)
-    (built : ∀ values x b, P values ∈ partitions values x b)
+    (built : ∀ values x b, P values ∈ k.partitions (st values x b))
     {keccak : Ledger.Full.KeccakShape} {entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries}
     {corner : O.Data → Keccak.Link.CornerRecords keccak entries}
     {c : Fin keccak.partitions.length}
@@ -273,11 +283,13 @@ theorem afterBlock_testsGroupFlags
       (P values).prefixCoefficient (P values).linkPoint =
         keccakGroupFlagsSum records m (values i) r) :
     Keccak.Stages.PortBatchTestsGroupFlags records m r i
-      (afterBlock A contracts ids native nativeTargets address between st) d
-      (fun b e => (b, e) ∈ portBatchOutput A contracts ids native) err := fun values =>
-  afterBlock_tests A contracts ids native nativeTargets lawful agree keeps split values
+      (afterBlock Ak contracts ids native nativeTargets address between st) d
+      (fun b e => (b, e) ∈ portBatchOutput Ak contracts ids native) err := fun values =>
+  afterBlock_tests Ak contracts ids native nativeTargets lawful agree keeps split values
     fun x b => by
-      rw [registered, ← sums values]
+      rw [← sums values]
       exact earlyClaims_hosts_groupFlags (built values x b) (matched values) d
+
+end Parts
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule
