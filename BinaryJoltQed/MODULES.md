@@ -969,6 +969,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/IncrementView.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/IncrementView.lean) | The Xbigint increment read from one bridge view | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/OuterLift.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterLift.lean) | The lift of the Xbigint exchange before `spartan.outer` to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prices.lean) | The ledger prices of the Xbigint slots where Xbigint is on | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prologue.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prologue.lean) | The sparse prologue under Xbigint | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Proof.lean) | The proofs of Xbigint, as far as the stages certify them | hand-written |
@@ -1004,6 +1005,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
 | [`Piop/Composition/Full/Spine/ProductReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ProductReplay.lean) | The carry-less product reads the decoded run | hand-written |
 | [`Piop/Composition/Full/Spine/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Readers.lean) | The carry-less product's readers of the host values | hand-written |
+| [`Piop/Composition/Full/Spine/SegmentLift.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/SegmentLift.lean) | A segment's certificate, lifted to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Spine/StageInputs.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/StageInputs.lean) | The add-on stage inputs that the host records add | hand-written |
 | [`Piop/Composition/Full/Spine/TraceWidth.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/TraceWidth.lean) | The full shape's trace width against a committed table's column counts | hand-written |
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |

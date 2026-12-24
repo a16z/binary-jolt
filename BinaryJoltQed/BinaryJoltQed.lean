@@ -937,6 +937,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.IncrementView
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterLift
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prices
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Proof
@@ -972,6 +973,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
+import BinaryJoltQed.Piop.Composition.Full.Spine.SegmentLift
 import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
 import BinaryJoltQed.Piop.Composition.Full.Spine.TraceWidth
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
