@@ -34,11 +34,11 @@ open private UnreservedVerifier.attach_eval from
 variable {s : Shape}
 
 /-- The reserved remaining verifier evaluates the selected reader on the pulled transcript. -/
-theorem reserved_eval (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
-    (i : Instance s) (data : (Bundle s).Data)
+theorem reserved_eval (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (data : (Bundle s).Data)
     (t : OracleTranscript (CommonSchedule.reservedSpec s on)) :
-    let k := input on i
-    (reservedRemaining on π ρ i).eval data t =
+    let k := input on i cursor
+    (reservedRemaining on cursor π ρ i).eval data t =
       (SparseReport.run k.host π ρ k.seed).eval (k.read data.2) (CommonSchedule.pull on k t) := by
   intro k
   exact (CommonSchedule.align_eval on k ((SparseReport.run k.host π ρ k.seed).mapBundle
@@ -61,52 +61,53 @@ theorem rest_empty (h : ¬ Nonempty (Instance s)) : rest s = OracleProtocolSpec.
   · exact (rest_on off).trans (CommonSchedule.spec_empty off h)
 
 /-- Transport only the unread transcript. The bundled datum is unchanged. -/
-private theorem branch_eval {a b : Branch s} (e : a = b) (π : ℕ → ℕ) (ρ : Route)
-    (i : Instance s) (data : (Bundle s).Data) (t : OracleTranscript (Branch.wire a)) :
-    (Branch.scripts a π ρ i).eval data t =
-      (Branch.scripts b π ρ i).eval data (GroupedSlots.pull (congrArg Branch.wire e) t) := by
+private theorem branch_eval {a b : Branch s} (e : a = b) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (data : (Bundle s).Data)
+    (t : OracleTranscript (Branch.wire a)) :
+    (Branch.scripts a cursor π ρ i).eval data t =
+      (Branch.scripts b cursor π ρ i).eval data (GroupedSlots.pull (congrArg Branch.wire e) t) := by
   cases e
   rfl
 
 section Evaluation
 
-variable (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (d : OracleBundle.empty.Data)
-    (tr : OracleTranscript (spec s))
+variable (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : Route) (i : Instance s)
+    (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s))
 
 /-- The whole verifier runs the remaining verifier on the first message and the rest. -/
 theorem run_eval :
-    (run π ρ i).eval d tr = (remaining π ρ i).eval (d, tr.1) tr.2 :=
-  UnreservedVerifier.attach_eval (remaining π ρ) i d tr.1 tr.2
+    (run cursor π ρ i).eval d tr = (remaining cursor π ρ i).eval (d, tr.1) tr.2 :=
+  UnreservedVerifier.attach_eval (remaining cursor π ρ) i d tr.1 tr.2
 
 /-- With no reservation, keep the existing verifier, including its check for
 an enabled but unreserved integer front. -/
 theorem unreserved_eval (off : s.placement.integer = none) :
-    (run π ρ i).eval d tr =
+    (run cursor π ρ i).eval d tr =
       (UnreservedVerifier.run off ρ i).eval d ⟨tr.1, GroupedSlots.pull (rest_off off) tr.2⟩ :=
-  (run_eval π ρ i d tr).trans
-    ((branch_eval (branch_off off) π ρ i (d, tr.1) tr.2).trans
+  (run_eval cursor π ρ i d tr).trans
+    ((branch_eval (branch_off off) cursor π ρ i (d, tr.1) tr.2).trans
       (UnreservedVerifier.attach_eval (UnreservedVerifier.remaining off ρ) i d tr.1
         (GroupedSlots.pull (rest_off off) tr.2)).symm)
 
 /-- Every unreserved transcript reaches the same local evaluator on the exact
 first pair, including a transcript ending at a rejected crossing reply. -/
 theorem run_off_eval (off : s.placement.integer = none) :
-    (run π ρ i).eval d tr =
+    (run cursor π ρ i).eval d tr =
       (RunSlots.run off i ρ).eval (d, tr.1)
         (WireShape.pull i (GroupedSlots.pull (rest_off off) tr.2)) :=
-  (unreserved_eval π ρ i d tr off).trans
+  (unreserved_eval cursor π ρ i d tr off).trans
     (UnreservedVerifier.run_eval off ρ i d ⟨tr.1, GroupedSlots.pull (rest_off off) tr.2⟩)
 
 /-- The reserved script consumes the original sheets at the selected packing.
 Only the wire is transported, including any early stop. -/
 theorem run_reserved_eval (on : s.placement.integer ≠ none) :
-    let k := input on i
-    (run π ρ i).eval d tr =
+    let k := input on i cursor
+    (run cursor π ρ i).eval d tr =
       (SparseReport.run k.host π ρ k.seed).eval (k.read tr.1)
         (CommonSchedule.pull on k (GroupedSlots.pull (rest_on on) tr.2)) :=
-  (run_eval π ρ i d tr).trans
-    ((branch_eval (branch_on on) π ρ i (d, tr.1) tr.2).trans
-      (reserved_eval on π ρ i (d, tr.1) (GroupedSlots.pull (rest_on on) tr.2)))
+  (run_eval cursor π ρ i d tr).trans
+    ((branch_eval (branch_on on) cursor π ρ i (d, tr.1) tr.2).trans
+      (reserved_eval on cursor π ρ i (d, tr.1) (GroupedSlots.pull (rest_on on) tr.2)))
 
 end Evaluation
 
@@ -174,9 +175,10 @@ remaining evaluation uses the returned split and datum. Its report records
 the prepared source order, slot input and the stopped or continued exchange.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-theorem run_reserved_data (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
+theorem run_reserved_data (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : Route)
     (i : Instance s) (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
-    let k := input on i
+    let k := input on i cursor
     let t := CommonSchedule.pull on k (GroupedSlots.pull (rest_on on) tr.2)
     let start := SparseReport.selected k.u k.v k.a
     let tail := SparseReport.splitMoves k.host.setup (k.u.sparse k.a.levels)
@@ -191,11 +193,11 @@ theorem run_reserved_data (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
       JointAt k q.2.2 tr.1 ∧
       (∀ many, (start.queries.payload many).f q.2.2 =
         SparseReport.payloadAt (input := k.u) (valid := k.v) (arithmetic := k.a) many cut.1) ∧
-      (run π ρ i).eval d tr = (q.1 ++ last.1, last.2) ∧
+      (run cursor π ρ i).eval d tr = (q.1 ++ last.1, last.2) ∧
       SparseReport.Evaluated k.host.setup fit π ρ k.seed pinned q.2.1 q.2.2 cut.2 last := by
   intro k t start tail cut q fit pinned last
   have facts := SparseReport.run_data k.host π ρ k.seed (k.read tr.1) t
   exact ⟨first_sheets k tr.1 cut.1, first_joint k tr.1 cut.1, facts.2.1,
-    (run_reserved_eval π ρ i d tr on).trans facts.2.2.1, facts.2.2.2⟩
+    (run_reserved_eval cursor π ρ i d tr on).trans facts.2.2.1, facts.2.2.2⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.PublicVerifier

@@ -169,7 +169,7 @@ variable (off : s.placement.integer = none) (aux : Auxiliary)
 The statement is `Obligations.OuterBlock` at every instance and sheet datum. A proof may use
 `outerBlock_of_continuation`. Its continuation is the native exchange tree
 `CrossingRegistration.NativeSlotReturn.checked_exchange`, which needs zero capacity.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerBlock (empty : NoCrossingCapacity s) : ∀ i d, OuterBlock off aux i d :=
   fun i d => outerBlock_of_continuation off aux i d fun tr _ =>
     CrossingRegistration.NativeSlotReturn.checked_exchange off i

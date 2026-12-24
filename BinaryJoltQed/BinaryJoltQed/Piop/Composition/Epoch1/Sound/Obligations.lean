@@ -74,7 +74,7 @@ row `row` at cycle `cycle` is $A \cdot B + C$ for the three lane factors.
 
 This is what the outer batch's checks establish. It is not yet `LaneRowsHold`.
 `lanesHold_of_residual` makes that step.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def LaneResidualZero (i : Instance s) (d : (Bundle s).Data) : Prop :=
   ∀ row cycle,
     Protocol.Tables.laneResidual Protocol.Encoding.theta (IndexedOuter.witness i d) row cycle = 0
@@ -142,7 +142,7 @@ decoded crossing rows, satisfies all 64 lane rows.
 
 This is the sixth conjunct of `SheetExtraction.identitiesRelation`. `W` is the RAM window of the
 instance, reindexed to the selected widths. Its lowest address anchors the base words.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def LanesHold (i : Instance s) (sheets : s.Sheets) : Prop :=
   let f := i.frame
   let P := selectedRows i
@@ -256,7 +256,7 @@ def ExchangeChecked (i : Instance s) (d : (Bundle s).Data) (state : Prop) : Prop
 
 `outerBlock_of_continuation` proves this block from `OuterLaneRecovery.checked_run`. That proof
 needs a tree for the exchange whose state is the slot input language.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def OuterBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
   LocalChecked off aux i d (LaneResidualZero i d)
 

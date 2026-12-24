@@ -481,6 +481,8 @@ import BinaryJoltQed.Piop.Composition.Defs.Reduction
 import BinaryJoltQed.Piop.Composition.Defs.Registration
 import BinaryJoltQed.Piop.Composition.Defs.Rounds
 import BinaryJoltQed.Piop.Composition.Defs.Router
+import BinaryJoltQed.Piop.Composition.Defs.SampledArithmetic
+import BinaryJoltQed.Piop.Composition.Defs.SampledPhases
 import BinaryJoltQed.Piop.Composition.Defs.Schedule
 import BinaryJoltQed.Piop.Composition.Defs.Selection
 import BinaryJoltQed.Piop.Composition.Defs.SparseWindows
@@ -491,6 +493,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Complete.Unreserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path.Reserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path.Unreserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path
+import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Abort
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Complete
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Sound
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Statements
@@ -1196,6 +1199,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WireShape
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WriterLink
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ZicclsmPorts
 import BinaryJoltQed.Piop.Composition.Proofs.Registration
+import BinaryJoltQed.Piop.Composition.Proofs.SampledArithmetic
 import BinaryJoltQed.Piop.Composition.Proofs.Schedule
 import BinaryJoltQed.Piop.Composition.Proofs.Selection
 import BinaryJoltQed.Piop.Composition.Proofs.SparseWindows
@@ -1377,6 +1381,7 @@ import BinaryJoltQed.Piop.Integer.PhaseStatements
 import BinaryJoltQed.Piop.Integer.PhysicalStatements
 import BinaryJoltQed.Piop.Integer.PlacementStatements
 import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
+import BinaryJoltQed.Piop.Integer.Proofs.Affordable
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
@@ -1394,6 +1399,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
 import BinaryJoltQed.Piop.Integer.Proofs.Catalogue
+import BinaryJoltQed.Piop.Integer.Proofs.CompleteBind
 import BinaryJoltQed.Piop.Integer.Proofs.Composition
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Encoding
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Trace
@@ -1426,9 +1432,11 @@ import BinaryJoltQed.Piop.Integer.Proofs.PlacementTiles
 import BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
 import BinaryJoltQed.Piop.Integer.Proofs.PreparedCatalogue
 import BinaryJoltQed.Piop.Integer.Proofs.PreparedEndpoints
+import BinaryJoltQed.Piop.Integer.Proofs.PrimaryProducts
 import BinaryJoltQed.Piop.Integer.Proofs.PrimePlan
 import BinaryJoltQed.Piop.Integer.Proofs.Proth
 import BinaryJoltQed.Piop.Integer.Proofs.Rare
+import BinaryJoltQed.Piop.Integer.Proofs.RawDraws
 import BinaryJoltQed.Piop.Integer.Proofs.Refinement
 import BinaryJoltQed.Piop.Integer.Proofs.ReplayBytes
 import BinaryJoltQed.Piop.Integer.Proofs.Risk
@@ -1440,6 +1448,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Sampler
 import BinaryJoltQed.Piop.Integer.Proofs.SamplerCursor
 import BinaryJoltQed.Piop.Integer.Proofs.SearchWork
 import BinaryJoltQed.Piop.Integer.Proofs.Security
+import BinaryJoltQed.Piop.Integer.Proofs.SelectedCovers
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Cycle
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
@@ -2357,6 +2366,7 @@ import BinaryJoltQed.Spec.Proofs.Counts
 import BinaryJoltQed.Spec.Proofs.Execution
 import BinaryJoltQed.Spec.Proofs.Exponent
 import BinaryJoltQed.Spec.Proofs.Frontier
+import BinaryJoltQed.Spec.Proofs.FrontierReservation
 import BinaryJoltQed.Spec.Proofs.Geometry
 import BinaryJoltQed.Spec.Proofs.Header.Decoded
 import BinaryJoltQed.Spec.Proofs.Header.RecordWords

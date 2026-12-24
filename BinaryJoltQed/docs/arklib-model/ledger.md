@@ -49,8 +49,10 @@ idle factor.
 [`phaseAt`](../../BinaryJoltQed/Piop/Composition/Defs/Error.lean) gives a deterministic
 challenge zero error. Other draws use the corresponding `Price.error`.
 For the sampled prime, divide the bound on the number of bad primes by the
-published count floor. The ledger includes an additional 2⁻¹²⁸ for a composite
-candidate even though the ideal sampler returns only primes. Check
+published count floor. The ledger adds 2⁻¹²⁸ for the chance that Rust's sampler
+accepts a composite candidate (`drawPrime_composite_le` in
+[`Sampler.lean`](../../BinaryJoltQed/Piop/Integer/Proofs/Sampler.lean)). The ideal
+sampler, which returns only primes, needs no such term; check
 [`ideal_prime_sample_le`](../../BinaryJoltQed/Piop/Ledger/Proofs/Statements.lean)
 and the [prime hypothesis](../trust.md#public-inputs-and-explicit-assumptions).
 The ledger gives no bound on WHIR openings or Fiat–Shamir security.

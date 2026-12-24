@@ -121,7 +121,8 @@ private theorem chunks_reindex {a : Verifier.Admitted} {t : ℕ}
 
 section Reader
 
-variable {s : Spec.Epoch1.Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
+variable {s : Spec.Epoch1.Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ)
     (i : Spec.Epoch1.Instance s)
     (sheets : s.Sheets)
 
@@ -129,19 +130,19 @@ variable {s : Spec.Epoch1.Shape} (on : s.placement.integer ≠ none) (π : ℕ �
 packed advice words. These are three premises of `reading_record`. The caller still supplies
 the pointer digits and the class membership.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-theorem reader_premises (chunks : ChunksHold i sheets) (r : ReaderReading on π i sheets) :
-    let k := PublicVerifier.input on i
-    PositionSelected (fieldTable ((readerBridge on i π).trace r.1.data)) ∧
-      BytecodeSelected (readerBridge on i π) r.1.data ∧
+theorem reader_premises (chunks : ChunksHold i sheets) (r : ReaderReading on cursor π i sheets) :
+    let k := PublicVerifier.input on i cursor
+    PositionSelected (fieldTable ((readerBridge on cursor i π).trace r.1.data)) ∧
+      BytecodeSelected (readerBridge on cursor i π) r.1.data ∧
       ∀ op j, j < k.u.layout.layout.counts op → r.1.witness.advice r.1.data op j =
         k.u.packing.placement.advice
           ((SparseReport.selected k.u k.v k.a).queries.original.f r.1.data) op j := by
   intro k
-  have trace := reader_trace on π i sheets r r.1.data r.2.1
-  have hot : ChunksOneHot (readerBridge on i π).admitted.widths
-      (fieldTable ((readerBridge on i π).trace r.1.data)) := by
+  have trace := reader_trace on cursor π i sheets r r.1.data r.2.1
+  have hot : ChunksOneHot (readerBridge on cursor i π).admitted.widths
+      (fieldTable ((readerBridge on cursor i π).trace r.1.data)) := by
     rw [trace]
-    exact chunks_reindex (a := (readerBridge on i π).admitted) r.1.logT.symm r.1.widths.symm
+    exact chunks_reindex (a := (readerBridge on cursor i π).admitted) r.1.logT.symm r.1.widths.symm
       (sheets ⟨0, Nat.two_pow_pos _⟩) chunks
   refine ⟨(selected_chunks _ _ hot).1, (selected_chunks _ _ hot).2, ?_⟩
   intro op j live
@@ -151,19 +152,19 @@ theorem reader_premises (chunks : ChunksHold i sheets) (r : ReaderReading on π 
   rw [MachineProofs.packed_native k.u.packing _ op j live]
   rfl
 
-variable {π} {i} {sheets}
+variable {cursor} {π} {i} {sheets}
 
 /-- **The packed integer equations give the integer equations of a reading.** The premises
 are the one-hot chunks, the pointer digits and class membership.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
-theorem arithmetic_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on π i sheets)
+theorem arithmetic_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on cursor π i sheets)
     (pointers : r.1.Pointers) (member : r.1.Membership)
-    (equations : let k := PublicVerifier.input on i
+    (equations : let k := PublicVerifier.input on i cursor
       IntegerEquationsHold (packedPlan k.u.packing).system
         ((packedPlan k.u.packing).witnessBits (k.read sheets))) :
     r.1.Arithmetic := by
-  let k := PublicVerifier.input on i
-  obtain ⟨positions, selected, advice⟩ := reader_premises on π i sheets chunks r
+  let k := PublicVerifier.input on i cursor
+  obtain ⟨positions, selected, advice⟩ := reader_premises on cursor π i sheets chunks r
   exact reading_arithmetic k.host.commitment (k.u.admitted k.v) r.1.witness r.1.data pointers
     positions selected member advice r.2.2.1 (by rw [r.2.1]; exact equations)
 
@@ -171,16 +172,16 @@ theorem arithmetic_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading o
 any shape with the class blocks of the layout. The premises are the one-hot chunks, the
 pointer digits and class membership.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
-theorem sparse_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on π i sheets)
+theorem sparse_of_packed (chunks : ChunksHold i sheets) (r : ReaderReading on cursor π i sheets)
     (pointers : r.1.Pointers) (member : r.1.Membership) {shape : SparseShape}
-    (blocks : shape.blocks = (PublicVerifier.input on i).u.layout.layout.classBlocks)
+    (blocks : shape.blocks = (PublicVerifier.input on i cursor).u.layout.layout.classBlocks)
     (table : ℕ → SparseField)
-    (checks : let k := PublicVerifier.input on i
+    (checks : let k := PublicVerifier.input on i cursor
       shape.RecordChecksHold
         ((packedPlan k.u.packing).sparseSources (k.read sheets) shape table)) :
     r.1.Sparse := by
-  let k := PublicVerifier.input on i
-  obtain ⟨positions, selected, advice⟩ := reader_premises on π i sheets chunks r
+  let k := PublicVerifier.input on i cursor
+  obtain ⟨positions, selected, advice⟩ := reader_premises on cursor π i sheets chunks r
   have owners : ∀ d ∈ r.1.witness.sparse.decoderPieces,
       SparseShape.hasDecoder d.opcode ∧
         ∃ b ∈ r.1.witness.sparse.blocks, b.opcode = d.opcode := by

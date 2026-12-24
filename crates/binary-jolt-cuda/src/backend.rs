@@ -1951,8 +1951,14 @@ impl CudaSession<'_> {
             self.allow_host("spartan.outer")?;
             return spartan_outer::prove_stream(checked, kernels, transcript, vectors, wire, sends);
         }
-        let (batch, challenges) =
-            spartan_outer::draw_stream(checked, kernels, transcript, vectors, wire)?;
+        let (batch, challenges, plan) = spartan_outer::draw_stream(
+            checked,
+            kernels,
+            transcript,
+            vectors,
+            wire,
+            placed.is_some(),
+        )?;
         telemetry::phase(Phase::Drawn);
         let mut members = kernels
             .apply_state(TakeHosted(BATCH))
@@ -2020,6 +2026,7 @@ impl CudaSession<'_> {
             return spartan_outer::prove_drawn_stream(
                 &batch,
                 &challenges,
+                &plan,
                 kernels,
                 transcript,
                 wire,
@@ -2036,6 +2043,7 @@ impl CudaSession<'_> {
             return spartan_outer::prove_drawn_stream(
                 &batch,
                 &challenges,
+                &plan,
                 kernels,
                 transcript,
                 wire,
@@ -2112,6 +2120,7 @@ impl CudaSession<'_> {
                 &self.context,
                 &batch,
                 &challenges,
+                &plan,
                 (witness.cycle_count(), lane),
                 transcript.integer_prover_transcript(),
                 resident,
@@ -2150,7 +2159,15 @@ impl CudaSession<'_> {
         } else {
             restore(kernels, members)?;
             self.allow_host("spartan.outer")?;
-            spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire, sends)
+            spartan_outer::prove_drawn_stream(
+                &batch,
+                &challenges,
+                &plan,
+                kernels,
+                transcript,
+                wire,
+                sends,
+            )
         }
     }
 }

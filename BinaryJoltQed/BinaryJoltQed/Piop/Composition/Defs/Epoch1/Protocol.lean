@@ -19,6 +19,8 @@ every configuration in scope: RV64I, RV64IM, RV64I_Zicclsm and RV64IM_Zicclsm.
 
 * `binaryJoltProtocolSpec` specifies the messages and challenges for a shape.
 * `binaryJolt` is the verifier: the sheet message, then the batches of the selected branch.
+  It takes the transcript's lane cursor when the prime phase starts, which sets the work meter
+  of Rust's prime sampler; the messages and challenges do not depend on it.
 * `honestPointer` and `honestRoute` read the cycles of the records from the sheets.
 * `binaryJoltProver` is the honest prover. It runs the same script with those cycles.
 * `binaryJoltReduction` pairs `binaryJoltProver` with the oracle verifier of `binaryJolt`.
@@ -48,10 +50,14 @@ admitted instance of the shape. The prover's witness is the sheets, and the outp
 `Unit`. The M record pointer is the constant zero and the crossing route is
 `UnreservedVerifier.zeroRoute`. These public defaults carry no assertion about the
 record pointers. The honest prover does not use them (`binaryJoltProver`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-def binaryJolt (s : Shape) :
+
+`cursor` is the transcript's lane cursor when the prime phase starts. A sampled prime is drawn by
+Rust's sampler, whose work meter depends on that cursor (`sampledWork`).
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
+def binaryJolt (s : Shape) (cursor : Integer.LaneCursor) :
     Choreo.OracleScript (Instance s) .empty Unit .empty (binaryJoltProtocolSpec s) s.Sheets Unit :=
-  PublicVerifier.defaultRun
+  PublicVerifier.defaultRun cursor
 
 /-- **The M pointers of the sheets.** Entry `g` is the cycle of the M record at rank `g`,
 read from its pointer digits. Every rank past the last record gives cycle zero.
@@ -76,31 +82,35 @@ prover fixes both values before its first message. Rust pushes each record weigh
 cycle that the record names. A record away from cycle zero therefore needs the decoded pointer.
 `crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers`,
 `crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles` -/
-def binaryJoltProver (s : Shape) :
+def binaryJoltProver (s : Shape) (cursor : Integer.LaneCursor) :
     OracleProver (binaryJoltProtocolSpec s) (Instance s) .empty s.Sheets Unit .empty Unit :=
   fun i d w =>
-    Choreo.oracleProver (PublicVerifier.run (honestPointer i w) (honestRoute i w)) i d w
+    Choreo.oracleProver (PublicVerifier.run cursor (honestPointer i w) (honestRoute i w)) i d w
 
-/-- **The epoch-1 oracle reduction.** It pairs the honest prover `binaryJoltProver s` with the
-oracle verifier of `binaryJolt s`.
+/-- **The epoch-1 oracle reduction.** It pairs the honest prover `binaryJoltProver s cursor` with
+the oracle verifier of `binaryJolt s cursor`, for the lane cursor `cursor` of the prime phase. Its
+messages and challenges, `binaryJoltProtocolSpec s`, do not depend on the cursor.
 
 The verifier sees no witness. It runs at the public defaults, whatever pointers the prover
 reads from its sheets.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-def binaryJoltReduction (s : Shape) :
+def binaryJoltReduction (s : Shape) (cursor : Integer.LaneCursor) :
     OracleReduction (binaryJoltProtocolSpec s) (Instance s) .empty s.Sheets Unit .empty Unit where
-  prover := binaryJoltProver s
-  verifier := Choreo.oracleVerifier (Epoch1.binaryJolt s)
+  prover := binaryJoltProver s cursor
+  verifier := Choreo.oracleVerifier (Epoch1.binaryJolt s cursor)
 
-/-- The verifier of the reduction is the oracle verifier of `binaryJolt s`. -/
-theorem binaryJoltReduction_verifier (s : Shape) :
-    (binaryJoltReduction s).verifier = Choreo.oracleVerifier (Epoch1.binaryJolt s) := rfl
+/-- The verifier of the reduction is the oracle verifier of `binaryJolt s cursor`. -/
+theorem binaryJoltReduction_verifier (s : Shape) (cursor : Integer.LaneCursor) :
+    (binaryJoltReduction s cursor).verifier =
+      Choreo.oracleVerifier (Epoch1.binaryJolt s cursor) := rfl
 
 /-- The verifier samples each challenge uniformly from the values at its node. When the
-protocol samples a prime, it draws uniformly from the primes in the selected interval.
-A challenge with one possible value always returns that value.
+protocol samples a prime, it draws the raw 128-bit values of Rust's sampler uniformly and runs
+Rust's candidate loop on them; the loop may abort. A challenge with one possible value always
+returns that value.
 `crates/binary-jolt-transcript/src/lane.rs::LaneKeccak::squeeze`,
-`crates/binary-jolt-integer/src/sample.rs::sample_below` -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def binaryJoltDraw (s : Shape) :
     QueryImpl (challengeSpec oracleRoles (binaryJoltProtocolSpec s)) ProbComp :=
   ⟨Choreo.uniformDraw (binaryJoltProtocolSpec s)⟩

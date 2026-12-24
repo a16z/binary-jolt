@@ -74,7 +74,7 @@ The proof follows `LivePlan.outer_complete` in `Composition/Proofs/Honest/LiveOu
 The member claims come from the private epoch-5 lemma `sparse_claims` there. The native part
 is the routed lane check of `OuterSupport.batch_support`, now with members. `host_complete`
 then gives acceptance.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem arithmetic_passes : ArithmeticPasses := by
   intro B front queries setup earlier split draw data lanes valid checks
   let p := Prologue.ofSparse queries split draw

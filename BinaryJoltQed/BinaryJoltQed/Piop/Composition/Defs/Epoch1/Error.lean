@@ -23,6 +23,9 @@ development relates that rule to the ledger.
 * `compressedNodes` is the compressed ledger of a shape on either branch.
 * `binaryJoltNodeError` gives the error of each challenge node of the protocol.
 * `binaryJoltError` is the total of the ledger of the shape.
+* `primeAbortAt` is the abort probability of the prime sampler on one instance.
+* `binaryJoltAbortError` is the completeness error of the protocol: the sampler's abort
+  probability, zero when no prime is sampled.
 
 The node error reads the compressed ledger by position. A challenge with one possible value
 has error zero and takes no position. Cycle reduction draws its native challenges and all
@@ -62,7 +65,35 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1
 
 open scoped ENNReal
 open Interactive Interaction
-open Spec.Epoch1 (Shape)
+open Spec.Epoch1 (Shape Instance)
+
+/-- **The abort probability of the prime sampler on one instance.** For an instance `i` of a
+shape with an M reservation and the lane cursor `cursor` at which the prime phase starts, this
+is the probability that one run of Rust's sampler on uniformly random raw draws aborts. The
+sampler is that of the instance's selected plan, metered by `sampledWork` at `cursor`; a plan
+with the fixed prime gives zero.
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
+def primeAbortAt {s : Shape} (on : s.placement.integer ≠ none) (i : Instance s)
+    (cursor : Integer.LaneCursor) : ℝ≥0∞ :=
+  let k := PublicVerifier.input on i cursor
+  Integer.primeAbortProbability
+    (sampledSource k.a.plan (k.u.front k.v k.a).stage.plan.system cursor)
+
+open Classical in
+/-- **The completeness error of the protocol.** Without an M reservation no prime is sampled
+and the error is zero. With one, it is the largest abort probability of Rust's prime sampler,
+`primeAbortAt`, over the instances of the shape at the lane cursor `cursor` of the prime phase;
+that probability is zero when the plan fixes its prime, and the error is zero when the shape has
+no instance.
+The plan, and with it the sampled interval, is fixed by the shape; the meter reads the plan,
+the defect bound of the instance's integer system and the cursor. The value is a single
+attempt's abort probability: no bound on the work allowance is assumed, and the Rust prover's
+retries of an aborted attempt are outside the interactive model.
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_planned_with_search` -/
+def binaryJoltAbortError (s : Shape) (cursor : Integer.LaneCursor) : ℝ≥0∞ :=
+  if on : s.placement.integer = none then 0 else ⨆ i : Instance s, primeAbortAt on i cursor
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::draw_admitted
 /-- **Whether a ledger row holds the coefficients of one family group.** Cycle reduction lists

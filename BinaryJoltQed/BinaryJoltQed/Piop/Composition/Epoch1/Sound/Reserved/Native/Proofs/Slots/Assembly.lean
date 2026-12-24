@@ -150,13 +150,14 @@ theorem sheets_of_values (capacity : HasCrossingCapacity i)
 /-- **The reserved reader tests the slot and cycle group.** With crossing capacity, it tests the
 key links and the value reads of the sheets. Without, the lane residuals and one-hot chunks give
 the group outright. -/
-theorem slot_cycle_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (lanes : LaneResidualZero i D) (chunks : ChunksHold i D.2) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) D (SlotCycleHolds i D.2)
+theorem slot_cycle_checked (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (lanes : LaneResidualZero i D)
+    (chunks : ChunksHold i D.2) :
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) D (SlotCycleHolds i D.2)
       (fun _ _ => True) (ReservedExtraction.reservedRate on) := by
   by_cases capacity : HasCrossingCapacity i
-  · exact (ReservedExtraction.checked_and (SlotKeys.keys_checked on π ρ i D chunks)
-      fun _ => SlotValues.values_checked on π ρ i D).weaken
+  · exact (ReservedExtraction.checked_and (SlotKeys.keys_checked on cursor π ρ i D chunks)
+      fun _ => SlotValues.values_checked on cursor π ρ i D).weaken
       (fun h => sheets_of_values i D capacity lanes chunks h.1 h.2) (fun _ _ ok => ok)
   have empty := CrossingObligations.noCrossingCapacity_of_not capacity
   have live := NativeObligations.census_live_eq_zero empty i D.2

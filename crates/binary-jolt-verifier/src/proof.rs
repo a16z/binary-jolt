@@ -344,14 +344,82 @@ fn ram_exponent_admitted(log_K_ram: usize) -> bool {
 
 // The derive callback supplies member order to the concrete and dimension-only schedules.
 // An optional member joins the schedule when the instance holds it, or, from
-// dimensions alone, when the layout admits it.
-macro_rules! batch_geometry {
+// dimensions alone, when the layout admits it. A batch on the engine expands only this.
+macro_rules! batch_prelude {
     (@member $self:ident . $member:ident required) => {
         Some(&$self.$member)
     };
     (@member $self:ident . $member:ident optional) => {
         $self.$member.as_ref()
     };
+    (batch = $batch:ident, label = $label:literal,
+     aggregates = {
+        input_claims = $input_claims:ident,
+        input_points = $input_points:ident,
+        output_claims = $output_claims:ident,
+        output_points = $output_points:ident,
+        challenges = $challenges:ident,
+     },
+     shape = $shape:ident, members = [ $({name: $member:ident, relation: $relation:ident, presence: $presence:ident},)+ ]) => {
+        impl<F: ::jolt_field::JoltField> $batch<F> {
+            /// Returns the generated member windows and maximum round count and degree without transcript operations.
+            /// Concrete member dimensions determine the schedule; invalid windows return a typed verifier error.
+            pub fn geometry(&self) -> Result<::jolt_sumcheck::BatchPrelude<F>, ::jolt_verifier::VerifierError> {
+                use ::jolt_verifier::stages::relations::ConcreteSumcheck as _;
+                let mut windows = Vec::new();
+                $(
+                    if let Some(member) = $crate::proof::batch_prelude!(@member self.$member $presence) {
+                        windows.push((member.rounds(), member.degree()));
+                    }
+                )+
+                $crate::proof::native_prelude($label, &windows, |max_num_vars| {
+                    let mut offsets = Vec::new();
+                    $(
+                        if let Some(member) = $crate::proof::batch_prelude!(@member self.$member $presence) {
+                            offsets.push(member.instance_point_offset(max_num_vars)?);
+                        }
+                    )+
+                    Ok(offsets)
+                })
+            }
+
+            /// Reads the symbolic members in generated order from dimensions alone.
+            /// Allocates only the member list; invalid placement windows return a typed verifier error.
+            pub(crate) fn geometry_for(log_T: usize, layout: &::binary_jolt_arith::Layout)
+                -> Result<::jolt_sumcheck::BatchPrelude<F>, ::jolt_verifier::VerifierError> {
+                use ::jolt_protocol_traits::expr::SymbolicSumcheck as _;
+                use $crate::proof::DimensionedRelation as _;
+                if !(1..=usize::from($crate::statement::LOG_T_MAX)).contains(&log_T) {
+                    return Err(::jolt_verifier::VerifierError::StageClaimSumcheckFailed {
+                        stage: $label.to_owned(),
+                        reason: format!("trace width {log_T} is outside the admitted dimensions"),
+                    });
+                }
+                $(let $member = $relation::<F>::present(layout)
+                    .then(|| $relation::<F>::symbolic_for(log_T, layout));)+
+                let mut windows = Vec::new();
+                $(
+                    if let Some(member) = &$member {
+                        windows.push((member.rounds(), member.degree()));
+                    }
+                )+
+                $crate::proof::native_prelude($label, &windows, |max_num_vars| {
+                    let mut offsets = Vec::new();
+                    $(
+                        if let Some(member) = &$member {
+                            offsets.push($relation::<F>::point_offset(member.rounds(), max_num_vars)?);
+                        }
+                    )+
+                    Ok(offsets)
+                })
+            }
+        }
+    };
+}
+pub(crate) use batch_prelude;
+
+// The prelude and the old hosted checking path, for a batch not yet on the engine.
+macro_rules! batch_geometry {
     (@input_claim required $self:ident . $member:ident, $inputs:ident, $challenges:ident, $label:literal) => {
         Some($self.$member.input_claim(&$inputs.$member, &$challenges.$member)?)
     };
@@ -409,58 +477,16 @@ macro_rules! batch_geometry {
         challenges = $challenges:ident,
      },
      shape = $shape:ident, members = [ $({name: $member:ident, relation: $relation:ident, presence: $presence:ident},)+ ]) => {
-        impl<F: ::jolt_field::JoltField> $batch<F> {
-            /// Returns the generated member windows and maximum round count and degree without transcript operations.
-            /// Concrete member dimensions determine the schedule; invalid windows return a typed verifier error.
-            pub fn geometry(&self) -> Result<::jolt_sumcheck::BatchPrelude<F>, ::jolt_verifier::VerifierError> {
-                use ::jolt_verifier::stages::relations::ConcreteSumcheck as _;
-                let mut windows = Vec::new();
-                $(
-                    if let Some(member) = $crate::proof::batch_geometry!(@member self.$member $presence) {
-                        windows.push((member.rounds(), member.degree()));
-                    }
-                )+
-                $crate::proof::native_prelude($label, &windows, |max_num_vars| {
-                    let mut offsets = Vec::new();
-                    $(
-                        if let Some(member) = $crate::proof::batch_geometry!(@member self.$member $presence) {
-                            offsets.push(member.instance_point_offset(max_num_vars)?);
-                        }
-                    )+
-                    Ok(offsets)
-                })
-            }
-
-            /// Reads the symbolic members in generated order from dimensions alone.
-            /// Allocates only the member list; invalid placement windows return a typed verifier error.
-            pub(crate) fn geometry_for(log_T: usize, layout: &::binary_jolt_arith::Layout)
-                -> Result<::jolt_sumcheck::BatchPrelude<F>, ::jolt_verifier::VerifierError> {
-                use ::jolt_protocol_traits::expr::SymbolicSumcheck as _;
-                use $crate::proof::DimensionedRelation as _;
-                if !(1..=usize::from($crate::statement::LOG_T_MAX)).contains(&log_T) {
-                    return Err(::jolt_verifier::VerifierError::StageClaimSumcheckFailed {
-                        stage: $label.to_owned(),
-                        reason: format!("trace width {log_T} is outside the admitted dimensions"),
-                    });
-                }
-                $(let $member = $relation::<F>::present(layout)
-                    .then(|| $relation::<F>::symbolic_for(log_T, layout));)+
-                let mut windows = Vec::new();
-                $(
-                    if let Some(member) = &$member {
-                        windows.push((member.rounds(), member.degree()));
-                    }
-                )+
-                $crate::proof::native_prelude($label, &windows, |max_num_vars| {
-                    let mut offsets = Vec::new();
-                    $(
-                        if let Some(member) = &$member {
-                            offsets.push($relation::<F>::point_offset(member.rounds(), max_num_vars)?);
-                        }
-                    )+
-                    Ok(offsets)
-                })
-            }
+        $crate::proof::batch_prelude! {
+            batch = $batch, label = $label,
+            aggregates = {
+                input_claims = $input_claims,
+                input_points = $input_points,
+                output_claims = $output_claims,
+                output_points = $output_points,
+                challenges = $challenges,
+            },
+            shape = $shape, members = [ $({name: $member, relation: $relation, presence: $presence},)+ ]
         }
 
         impl $batch<::jolt_field::F128> {

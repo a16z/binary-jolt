@@ -263,7 +263,7 @@ theorem memoryBlock_of_liveBoth : ∀ (i : Instance s) (d : (Bundle s).Data),
 
 With crossing capacity, `exchangeContinuation` supplies the continuation of
 `Obligations.outerBlock_of_continuation`. With none, the zero-capacity block applies.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerBlock : ∀ i d, OuterBlock off aux i d := by
   intro i d
   by_cases capacity : HasCrossingCapacity i

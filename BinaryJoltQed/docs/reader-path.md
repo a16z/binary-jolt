@@ -61,8 +61,9 @@ Each item below gives one Lean form that the quoted statements use.
 The library states and proves three guarantees about one interactive protocol per
 public shape.
 
-1. **Perfect completeness.** An honest prover with a halting Sail run and the
-   matching header makes the verifier accept with probability 1.
+1. **Completeness.** An honest prover with a halting Sail run and the matching
+   header makes the verifier accept, under uniformly random challenges, except with
+   the probability that one run of Rust's prime sampler aborts.
 2. **Round-by-round knowledge soundness.** Each challenge has an error. The witness
    is a step count `n`. If the verifier accepts and no challenge was bad, the
    extracted step count witnesses a halting Sail run. Sail is deterministic, and the
@@ -79,6 +80,7 @@ theorem binaryJolt_policyComplete : Configured.Epoch1.BinaryJoltPolicyComplete
 theorem binaryJolt_rbrKnowledgeSound (primeCount : Integer.PublishedPrimeCountBound) :
     Configured.Epoch1.BinaryJoltRbrKnowledgeSound
 theorem binaryJolt_pathError_le : Configured.Epoch1.BinaryJoltPathErrorLe
+theorem binaryJolt_abortError_le : Configured.Epoch1.BinaryJoltAbortErrorLe
 ```
 
 Each theorem proves the proposition after its colon. For example,
@@ -102,9 +104,10 @@ It refers to a definition for one shape in
 
 ```lean
 def BinaryJoltRbrKnowledgeSoundAt (s : Shape) : Prop :=
-  (Epoch1.binaryJoltReduction s).verifier.rbrKnowledgeSoundness
-    (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True)
-    (Epoch1.binaryJoltNodeError s)
+  ∀ cursor : Integer.LaneCursor,
+    (Epoch1.binaryJoltReduction s cursor).verifier.rbrKnowledgeSoundness
+      (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True)
+      (Epoch1.binaryJoltNodeError s)
 ```
 
 * `s : Shape` is the public shape. It fixes everything that determines the message
@@ -114,8 +117,11 @@ def BinaryJoltRbrKnowledgeSoundAt (s : Shape) : Prop :=
   optional add-ons M and Zicclsm
   ([`Spec/Defs/Domain.lean`](../BinaryJoltQed/Spec/Defs/Domain.lean)). `InScope` is a
   Boolean check, and `= true` asserts that it passes.
-* `binaryJoltReduction s` is the protocol: the honest prover paired with the
+* `binaryJoltReduction s cursor` is the protocol: the honest prover paired with the
   verifier ([section 6](#6-the-protocol)). `.verifier` takes the verifier alone.
+  `cursor` is the transcript's lane cursor where the prime phase starts. Rust's prime
+  sampler charges each raw draw from it. The messages, the challenges and the node
+  errors do not depend on it; the completeness error does.
 * `.rbrKnowledgeSoundness relIn relOut ε` is round-by-round knowledge soundness as
   defined in ArkLib, a Lean library of interactive-proof definitions
   ([section 8](#8-round-by-round-knowledge-soundness-in-arklib)).
@@ -133,21 +139,18 @@ This is the completeness proposition.
 
 ```lean
 def BinaryJoltComplete : Prop :=
-  ∀ s : Shape, s.configuration.InScope = true →
-    ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (binaryJoltProtocolSpec s)),
-      (Composition.Epoch1.binaryJoltReduction s).completeness oracle
-        {input | Nonempty (Composition.Epoch1.HonestProverInput input.1.1 input.2)} Set.univ 0
+  ∀ s : Shape, s.configuration.InScope = true → ∀ cursor : Integer.LaneCursor,
+    (Composition.Epoch1.binaryJoltReduction s cursor).completeness
+      (.ofStateless ⟨Choreo.uniformDraw (binaryJoltProtocolSpec s)⟩)
+      {input | Nonempty (Composition.Epoch1.HonestProverInput input.1.1 input.2)} Set.univ
+      (Composition.Epoch1.binaryJoltAbortError s cursor)
 ```
 
-* `oracle` answers the verifier's challenges. Its type, `StatefulOracle`, is the type
-  of answering strategies that may keep memory between answers. `oracleRoles`
-  (ArkLib's `Interactive/Signature.lean`) says which moves the prover sends,
-  as public or oracle messages, and which are challenges. With it,
-  `challengeSpec oracleRoles (binaryJoltProtocolSpec s)` lists the challenges of the
-  protocol and their sets of values. `unifSpec` gives the oracle a
-  source of uniform randomness. The statement quantifies over every answering
-  strategy, not only the uniform one. Completeness therefore holds for any choice of
-  challenges from their sets.
+* `.ofStateless ⟨Choreo.uniformDraw (binaryJoltProtocolSpec s)⟩` answers each
+  challenge of the protocol with a fresh uniform value from its set. Completeness
+  holds for these uniformly random challenges, not for every choice of challenges:
+  when the shape's plan samples its prime, the verifier draws raw values for Rust's prime
+  sampler as one challenge, and some raw values make the sampler abort.
 * An input here is a pair of the public part and the prover's sheets. `input.1.1` is
   the instance and `input.2` is the sheets.
 * The input set contains the inputs for which `HonestProverInput` holds. Its fields
@@ -158,7 +161,18 @@ def BinaryJoltComplete : Prop :=
   sheets is the shape's (`traceExponent`). The sheets are the honest encoding of the
   run at the instance's placement (`table`).
 * The statement says nothing about a shape for which this set is empty.
-* `Set.univ` is the trivial output relation, and `0` is the completeness error.
+* `Set.univ` is the trivial output relation, and `binaryJoltAbortError s cursor` is the
+  completeness error
+  ([`Piop/Composition/Defs/Epoch1/Error.lean`](../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Error.lean)).
+  It is zero when the shape reserves no M records or its plan fixes the prime. Otherwise
+  it is the largest
+  probability, over the instances of the shape, that one run of the sampler aborts.
+  `BinaryJoltPrimeCountAbortErrorLe` bounds it by 0.2555 under
+  `PublishedPrimeCountBound` alone. Lean proves that a selected plan that samples its
+  prime leaves room in the work budget for one attempt, for admitted capacities
+  (`Integer.admittedSelectedPlanAllowanceCovers` with `Integer.primaryProductsWithin`).
+  When the projection grind has bits, the Rust prover retries an aborted
+  attempt at another nonce. These retries are outside the interactive model.
 
 `BinaryJoltPolicyComplete` quantifies over every capacity policy `p`. A policy is
 either the ladder `.ladder` or a pinned profile, which fixes a capacity for each record
@@ -272,12 +286,13 @@ prover's sheets and no sum-check identity.
 
 ## 6. The protocol
 
-`binaryJoltReduction s` in
+`binaryJoltReduction s cursor` in
 [`Piop/Composition/Defs/Epoch1/Protocol.lean`](../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Protocol.lean)
 pairs the honest prover with the verifier as one ArkLib oracle reduction. The prover
 first sends every sheet as one oracle message. The shape's placement selects one of two
 branches before any interaction. If the header reserves M records, the verifier first
-runs BitZ. On both branches it then runs the same remaining batches, most of them
+runs BitZ. When the BitZ plan samples its prime, the verifier draws the raw values of
+Rust's sampler as one challenge and runs the sampler on them, metered from `cursor`. On both branches it then runs the same remaining batches, most of them
 sum-checks.
 The module docstring of that file names them. The
 [event comparison](arklib-model/epoch1-events.md) sets the Rust verifier's order of

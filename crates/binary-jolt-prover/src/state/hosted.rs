@@ -6,6 +6,7 @@ use crate::plane::DigitWord;
 use crate::stages::hosted::device::{missing_completion, DeviceMemberTerminal, DevicePrefixExit};
 use crate::stages::hosted::gf::{Forms, TakeForms};
 use crate::stages::hosted::{HostedOutcome, HostedProver};
+use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::F128;
 use jolt_kernels::ApplyState;
 use jolt_sumcheck::SumcheckError;
@@ -121,6 +122,20 @@ impl<D: DigitWord> ApplyState<HostMembers> for BinaryProofState<D> {
             .group(request.group)
             .pending
             .extend(request.members);
+    }
+}
+
+/// Each group's queued `spartan.outer` members, in the host's group order.
+pub struct QueuedMembers(pub Host);
+
+impl<D: DigitWord> ApplyState<QueuedMembers> for BinaryProofState<D> {
+    type Output = Vec<Vec<Option<OuterMember>>>;
+    fn apply_state(&mut self, QueuedMembers(batch): QueuedMembers) -> Self::Output {
+        let mut groups = Vec::new();
+        self.hosted.visit(batch, |queue| {
+            groups.push(queue.pending.iter().map(|m| m.outer_member()).collect());
+        });
+        groups
     }
 }
 

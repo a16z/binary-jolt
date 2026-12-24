@@ -23,6 +23,7 @@ use binary_jolt_verifier::bitz::sparse::{
     DecoderSource, DecoderWeights, EndpointValues, MemberKind, MemberShape, SparseMember,
 };
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
+use binary_jolt_verifier::verifier::OuterMember;
 pub use joint::prime_sparse_round_matrices;
 pub(crate) use joint::JointBatch;
 use joint::Layout as JointLayout;
@@ -846,6 +847,10 @@ impl ProveRounds<F128> for Member {
 impl HostedProver for Member {
     fn absorbs_input(&self) -> bool {
         false
+    }
+
+    fn outer_member(&self) -> Option<OuterMember> {
+        Some(OuterMember::Sparse(self.shape.clone()))
     }
 
     fn degrees(&self) -> &[usize] {

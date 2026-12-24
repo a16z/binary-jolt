@@ -4,6 +4,7 @@ use super::{bind_trace, commitment_geometry, TraceCommitment};
 use crate::{
     advice::CheckedAdvisedExecution,
     bitz::{
+        auxiliary::reduce::AuxDraw,
         auxiliary::AuxPending,
         bigint::reads::advice_claims_with_plan,
         bridge::{
@@ -15,28 +16,35 @@ use crate::{
         },
         front::{self, FrontError, IntegerFront},
         plan::BitzVersion,
+        prepared::ArithmeticShape,
+        sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    grinding::StreamPhases,
+    grinding::{GrindBits, StreamPhases},
     proof::{
-        stream::{Channel, ProofChannel},
+        stream::{Channel, ProofChannel, Source},
         ExecutionStream, Header,
     },
     stages::{
+        hosted::gf::{self, ProductEndpoint},
         link::{keccak::framework::KeccakChain, keccak_port::link::LinkGeometry},
         reduce::cycles::family::TensorClaim,
         router::slots::Output as RouterOutput,
-        spartan::lane::Output as SpartanOutput,
+        spartan::lane::{verify, Output as SpartanOutput},
     },
     statement::CheckedInputs,
     transcript::SessionTranscript,
-    verifier::{outer::verify_outer_with_products, reduce::in_batch},
+    verifier::{
+        outer::{verify_outer_stream, OuterShape},
+        reduce::in_batch,
+    },
     whir::WhirVerifierState,
 };
+use binary_jolt_arith::family::capacity::RecordEntries;
 use jolt_field::F128;
-use jolt_transcript::ClearDomain;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -180,12 +188,13 @@ pub(in crate::verifier) fn read_body<
         None
     };
     record!(stage("spartan.outer"));
-    let (outer, auxiliary, product) = verify_outer_with_products(
+    let (outer, auxiliary, product) = outer_stream(
         checked.log_T(),
         front.as_mut().zip(shape),
         checked.records()?,
         &mut channel,
         &mut phases,
+        domain,
     )
     .map_err(|error| {
         record!(sync(&channel.transcript));
@@ -306,4 +315,96 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript>(
         .has_integer_records()
         .then_some(registered);
     Ok((coverage, claims))
+}
+
+/// `spartan.outer` with its stage steps: the sparse prologue and the
+/// auxiliary draw before the batch, the endpoint registrations after it.
+fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
+    log_T: usize,
+    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
+    records: &RecordEntries,
+    channel: &mut Channel<'a, S, T>,
+    phases: &mut StreamPhases,
+    domain: &mut D,
+) -> Read<(SpartanOutput, Option<AuxPending>, Vec<ProductEndpoint>)> {
+    let (mut front, prologue) = if let Some((front, shape)) = arithmetic {
+        let bits = shape.sparse.prologue_bits()?;
+        let grind = (bits != 0).then(|| GrindBits::new(bits));
+        let grind = grind.map(|grind| grind.ok_or(ProofDecodeError::GrindingDifficulty { bits }));
+        let nonce = channel.stream.nonce(grind.transpose()?)?.map(u64::from);
+        let decoder = front.decoder.iter();
+        let prologue = SparsePrologue::verify(
+            &shape.layout,
+            &shape.sparse,
+            decoder,
+            nonce,
+            &mut channel.transcript,
+        );
+        (Some(front), Some(prologue.map_err(FrontError::from)?))
+    } else {
+        (None, None)
+    };
+    let auxiliary = match front.as_deref() {
+        Some(front) => match &front.auxiliary {
+            Some(committed) => {
+                let claims = &front.normalized.auxiliary;
+                let draw = AuxDraw::new(committed.source(), claims, &mut channel.transcript);
+                Some(draw.map_err(FrontError::from)?)
+            }
+            None if front.normalized.auxiliary.is_empty() => None,
+            None => return Err(FrontError::Shape.into()),
+        },
+        None => None,
+    };
+    let shape = OuterShape {
+        sparse: prologue.as_ref().map_or(&[][..], SparsePrologue::members),
+        auxiliary: auxiliary.as_ref(),
+        records,
+    };
+    let checked = verify_outer_stream(log_T, shape, channel, phases, domain)?;
+    // The engine checked one endpoint and one field span per member, in
+    // shape order: sparse, auxiliary, then products.
+    let mut hosted = checked.endpoints.iter().zip(&checked.outputs.hosted);
+    if let (Some(front), Some(prologue)) = (front.as_deref_mut(), &prologue) {
+        let mut points = Vec::new();
+        let mut values = Vec::new();
+        for (member, (endpoint, fields)) in prologue.members().iter().zip(hosted.by_ref()) {
+            points.push(endpoint.point.as_slice());
+            values.push(member.endpoint_shape().from_values(fields)?);
+        }
+        let registered = prologue.register(points.into_iter(), &values);
+        let registered = registered.map_err(FrontError::from)?;
+        front
+            .normalized
+            .append_sparse(registered)
+            .map_err(FrontError::from)?;
+    }
+    let pending = match front.and_then(|front| front.auxiliary.take()) {
+        Some(committed) => {
+            let (endpoint, partials) = hosted.next().ok_or(FrontError::Shape)?;
+            let partials = partials.as_slice().try_into();
+            let partials = partials.map_err(|_| FrontError::Shape)?;
+            let pending = committed.into_pending(&endpoint.point, partials);
+            Some(pending.map_err(FrontError::from)?)
+        }
+        None => None,
+    };
+    let products = gf::rounds(records)
+        .zip(hosted)
+        .map(|((family, _), (endpoint, values))| {
+            Ok(ProductEndpoint {
+                family,
+                point: endpoint.point.clone(),
+                values: values
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| FrontError::Shape)?,
+            })
+        })
+        .collect::<Read<Vec<_>>>()?;
+    let outer = SpartanOutput {
+        claims: verify::expand(&checked.outputs.claims),
+        points: checked.points,
+    };
+    Ok((outer, pending, products))
 }

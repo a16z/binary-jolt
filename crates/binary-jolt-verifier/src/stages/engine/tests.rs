@@ -25,13 +25,14 @@ struct Toy<'c> {
     window: usize,
     extra_term: bool,
     terminal_ran: &'c Cell<bool>,
+    hosted_rounds: &'static [usize],
 }
 
-struct Member<'c>(&'c Cell<bool>);
+struct Member<'c>(&'c Cell<bool>, &'static [usize]);
 
 impl<D: StageDomain> Hosted<D, D::Value, Vec<D::Value>> for Member<'_> {
     fn degrees(&self) -> &[usize] {
-        &[1]
+        self.1
     }
 
     fn input(&self, _: &D::Value, domain: &mut D) -> Read<D::Value> {
@@ -69,7 +70,10 @@ impl<D: StageDomain> Batch<D> for Toy<'_> {
     }
 
     fn hosted(&self) -> Read<Members<'_, Self, D>> {
-        Ok(vec![Box::new(Member(self.terminal_ran))])
+        Ok(vec![Box::new(Member(
+            self.terminal_ran,
+            self.hosted_rounds,
+        ))])
     }
 
     fn inputs<E: Evidence<D>>(&self, wire: &mut Wire<'_, D, E>) -> Read<(D::Value, Vec<D::Value>)> {
@@ -183,27 +187,30 @@ fn verifier() -> Verifier {
 // keep: (b) a native window that overflows the merged schedule fails before any read or bind
 #[test]
 fn invalid_native_window_leaves_channel_unchanged() {
-    let ran = Cell::new(false);
-    let toy = Toy {
-        window: usize::MAX,
-        extra_term: false,
-        terminal_ran: &ran,
-    };
-    let mut channel = Channel {
-        stream: Stream::new(&[0; 32], 48),
-        transcript: recorded_fixture(b"native-window"),
-    };
-    let before = channel.transcript.events().to_vec();
-    let result =
-        Instance::new(&toy).and_then(|instance| verify(instance, &mut channel, &mut ClearDomain));
-    assert!(matches!(
-        result,
-        Err(BinaryJoltVerifierError::Verifier(
-            VerifierError::StageClaimSumcheckFailed { .. }
-        ))
-    ));
-    assert_eq!(channel.stream.position(), 48);
-    assert_eq!(channel.transcript.events(), before);
+    for hosted_rounds in [&[1][..], &[1, 1]] {
+        let ran = Cell::new(false);
+        let toy = Toy {
+            window: usize::MAX,
+            extra_term: false,
+            terminal_ran: &ran,
+            hosted_rounds,
+        };
+        let mut channel = Channel {
+            stream: Stream::new(&[0; 32], 48),
+            transcript: recorded_fixture(b"native-window"),
+        };
+        let before = channel.transcript.events().to_vec();
+        let result = Instance::new(&toy)
+            .and_then(|instance| verify(instance, &mut channel, &mut ClearDomain));
+        assert!(matches!(
+            result,
+            Err(BinaryJoltVerifierError::Verifier(
+                VerifierError::StageClaimSumcheckFailed { .. }
+            ))
+        ));
+        assert_eq!(channel.stream.position(), 48);
+        assert_eq!(channel.transcript.events(), before);
+    }
 }
 
 // keep: (e) one native term too many fails the weight split before any hosted terminal runs
@@ -214,6 +221,7 @@ fn an_extra_native_term_fails_before_the_hosted_terminals() {
         window: 0,
         extra_term: true,
         terminal_ran: &ran,
+        hosted_rounds: &[1],
     };
     let mut evidence = Scripted {
         transcript: recorded_fixture(b"weight-split"),

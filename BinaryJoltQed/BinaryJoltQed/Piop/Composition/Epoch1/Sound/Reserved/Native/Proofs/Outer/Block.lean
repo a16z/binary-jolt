@@ -96,7 +96,8 @@ end Carry
 
 section Report
 
-variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i) (a : Auxiliary)
+variable {s : Shape} {i : Instance s} {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    (k : PackedInput.Input i) (a : Auxiliary)
     (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -196,18 +197,19 @@ private theorem transfer_lanes {t u : ℕ} {x : Fin 448 → Fin t → F128}
 
 /-- On a datum with the original cells of the sheets, the joint witness is the indexed outer
 witness of the sheets. Its zero lane residuals are those of the sheets. -/
-private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none) (i : Instance s)
-    (d : (Commitment.Bundle s).Data)
-    (e : (SparseReport.selected (PublicVerifier.input on i).u (PublicVerifier.input on i).v
-      (PublicVerifier.input on i).a).bundle.Data)
-    (original : (SparseReport.selected (PublicVerifier.input on i).u
-      (PublicVerifier.input on i).v (PublicVerifier.input on i).a).queries.original.f e =
-        (PublicVerifier.input on i).read d.2)
+private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none)
+    (cursor : Integer.LaneCursor) (i : Instance s) (d : (Commitment.Bundle s).Data)
+    (e : (SparseReport.selected (PublicVerifier.input on i cursor).u
+      (PublicVerifier.input on i cursor).v (PublicVerifier.input on i cursor).a).bundle.Data)
+    (original : (SparseReport.selected (PublicVerifier.input on i cursor).u
+      (PublicVerifier.input on i cursor).v
+      (PublicVerifier.input on i cursor).a).queries.original.f e =
+        (PublicVerifier.input on i cursor).read d.2)
     (zero : ∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta
-      (jointWitness (FrontPacking.Host.setup (PublicVerifier.input on i).host).placed e)
+      (jointWitness (FrontPacking.Host.setup (PublicVerifier.input on i cursor).host).placed e)
         row cycle = 0) :
     LaneResidualZero i d := by
-  let k := PublicVerifier.input on i
+  let k := PublicVerifier.input on i cursor
   have back : FrontPacking.originalSheets (u := k.u) (v := k.v) (a := k.a) i k.frame
       (SparseReport.selected k.u k.v k.a).queries e = d.2 :=
     PublicVerifier.sheets_cast_eq
@@ -226,14 +228,14 @@ columns. At the public defaults, the reserved reader rejects sheets whose indexe
 has a nonzero lane residual. A bad challenge is the only exception. Each conditional error is
 at most its row of `reservedRate on`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
-theorem outer_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
+theorem outer_checked {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
     (chunks : ChunksHold i d.2) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d (LaneResidualZero i d)
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d (LaneResidualZero i d)
       (fun _ _ => True) (reservedRate on) := by
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   exact outer_carries k ρ d.2 chunks _
-    (fun e original zero => lanes_of_joint on i d e original zero)
+    (fun e original zero => lanes_of_joint on cursor i d e original zero)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.OuterBlock

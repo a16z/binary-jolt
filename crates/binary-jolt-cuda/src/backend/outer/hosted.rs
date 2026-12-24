@@ -8,6 +8,7 @@ use binary_jolt_verifier::stages::spartan::lane::{
     verify::expand, Output, SpartanLaneBatchChallenges, SpartanLaneBatchInputClaims,
     SpartanLaneBatchSumchecks, SpartanOuterOutputClaims,
 };
+use binary_jolt_verifier::stages::wire::Plan;
 use jolt_field::F128;
 use jolt_sumcheck::{prove_batch, SequentialRounds, SumcheckError};
 use jolt_transcript::ProverState;
@@ -49,6 +50,7 @@ impl Layout {
         producer: &FoldedOuter<'_, FoldedOuterRows<'_>>,
         batch: &SpartanLaneBatchSumchecks<F128>,
         challenges: &SpartanLaneBatchChallenges<F128>,
+        plan: &Plan,
         transcript: &mut ProverState<LaneKeccak>,
         members: Vec<Box<dyn HostedProver>>,
         used_resident: bool,
@@ -64,7 +66,7 @@ impl Layout {
             spartan_outer: Default::default(),
         };
         let points = batch.empty_input_points();
-        let mut steps = Steps::skip_inputs("spartan.outer", 1);
+        let mut steps = Steps::new("spartan.outer", plan.events());
         let mut sends = ClearSends;
         let recorder = StreamRecorder::new(out, &mut steps, &mut sends);
         let mut recorder = HostedRecorder::new(recorder, members);

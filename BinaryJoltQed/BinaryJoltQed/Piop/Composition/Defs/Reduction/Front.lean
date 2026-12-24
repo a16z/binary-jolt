@@ -32,7 +32,7 @@ def FrontOracles.multiple (stage : IntegerStage) : FrontOracles stage.extended s
 
 /-- Keep the split even when the prologue has no coordinates. The same coordinates
 determine the hosted checks and the sign claims registered after the outer batch.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def Prologue.ofSparse (queries : FrontOracles bundle stage) (split : stage.Split)
     (out : Integer.Records.SparseOutput stage.Stage (stage.sparseShape split).drawCount) :
     Prologue bundle :=
@@ -151,7 +151,7 @@ theorem pending_iff :
 
 /-- Reuse the public placement and the pointer certificate. Only the native endpoints
 change. The final opening uses the same outer report as the slot and advice claims.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 def rebind : Rebinding setup.placed
     ((Prologue.ofSparse queries split out).finish (logT := setup.bridge.logT) output) :=

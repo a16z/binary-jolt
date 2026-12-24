@@ -37,6 +37,18 @@ pub use standalone::{standalone_prelude, verify_standalone};
 mod prefix;
 pub use prefix::PrefixExit;
 
+/// Where a hosted member finds its own output fields: at its index in a host
+/// batch's member-ordered fields, or, in a standalone check, all of them.
+pub trait Fields<V> {
+    fn fields(&self, member: usize) -> Option<&[V]>;
+}
+
+impl<V> Fields<V> for Vec<V> {
+    fn fields(&self, _: usize) -> Option<&[V]> {
+        Some(self)
+    }
+}
+
 /// The verifier's view of one hosted member. Its window is the last
 /// `degrees().len()` rounds of the host batch.
 pub trait HostedMember {
@@ -115,7 +127,6 @@ impl HostSchedule {
         Self::from_widths(native, members, widths)
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
     /// The schedule of a standalone batch of family members with no native
     /// member. Each round's degree is
     /// the largest active member degree, one where every member is idle. It has

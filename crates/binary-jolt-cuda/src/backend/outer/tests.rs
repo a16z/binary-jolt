@@ -20,6 +20,7 @@ use crate::device::{fits, whir, PlanError};
 use crate::{
     CapabilityMiss, CudaBackend, CudaSession, DeviceWork, MemoryWork, Rv64iPlanError, DEVICE_BYTES,
 };
+use binary_jolt_arith::family::capacity::RecordEntries;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, CycleFacts, TraceExponent};
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -50,6 +51,7 @@ use binary_jolt_verifier::proof::{
     inspect_checked,
     stream::{ProofReads, Stream},
 };
+use binary_jolt_verifier::stages::engine::{self, Decoded, Instance};
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
 use binary_jolt_verifier::stages::router::slots::Output as Slots;
 use binary_jolt_verifier::stages::spartan::lane::verify;
@@ -57,12 +59,14 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::recorded_fixture;
 use binary_jolt_verifier::transcript::{PreparedTranscript, RecordedTranscript};
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::verifier::{outer_groups, OuterMember};
 use binary_jolt_verifier::verifier::{
-    verify as verify_proof, ByteAdmission, Chunk, Single, VerifyRequest,
+    verify as verify_proof, ByteAdmission, Chunk, Outer, OuterShape, Single, VerifyRequest,
 };
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
-use jolt_transcript::TranscriptEvent;
+use jolt_transcript::{ClearDomain, TranscriptEvent};
 
 type Fixture = (
     Statement,
@@ -98,7 +102,7 @@ impl OpSink for Cpu {
     }
 }
 
-// keep: (d) the CPU's rounds, run through the device schedule, replay into the CPU batch's wire, point and end state
+// keep: (d) the CPU's rounds, run through the device schedule, replay into the CPU batch's wire, point and end state, (e) and the route leaves a plan with a member it does not host to the CPU
 #[test]
 fn cpu_rounds_replay_into_the_cpu_batch() {
     let log_t = 6;
@@ -198,10 +202,46 @@ fn cpu_rounds_replay_into_the_cpu_batch() {
         proof[first..terminal + 16 * OUTPUTS],
         "batch wire"
     );
+    #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
+    {
+        let product = outer_plan(&batch, [(&[3][..], 4)].into_iter()).unwrap();
+        let ctx = ProofContext::unsubmitted(&shape).unwrap();
+        let (mut transcript, mut out) = (cpu.inner_at(start), WireOutput::default());
+        let lane = |_| Err(BinaryJoltProverError::Device("no lane".into()));
+        let declined = layout.prove(
+            &ctx,
+            &batch,
+            &challenges,
+            &product,
+            (1 << log_t, lane),
+            &mut transcript,
+            None,
+            &mut Vec::new(),
+            None,
+            None,
+            &mut out,
+        );
+        assert!(declined.unwrap().is_none() && out.into_bytes().is_empty());
+        let untouched = inspect_prover_lane(&cpu.inner_at(start));
+        assert_eq!(inspect_prover_lane(&transcript), untouched);
+    }
     let checked = inspect_checked(&proof, preprocessing.verifier(), &statement).unwrap();
     let mut verifier = RecordedTranscript::scripted_by(cpu.inner_at(base), cpu.script().clone());
     let fresh = &mut VectorProver::for_statement(checked.phase_plan().unwrap());
-    let expected = verify::verify(&checked, &device, &mut verifier, fresh).unwrap();
+    let batch = verify::from_log_T(checked.log_T(), &mut verifier, fresh).unwrap();
+    let challenges = batch.draw_challenges(&mut verifier).unwrap();
+    let records = RecordEntries::default();
+    let shape = OuterShape {
+        sparse: &[],
+        auxiliary: None,
+        records: &records,
+    };
+    let outer = Outer::new(batch, challenges, Vec::new(), shape).unwrap();
+    let SpartanOuterOutputClaims { az, bz, cz } = device.values;
+    let fields = vec![az, bz, cz];
+    let mut evidence = Decoded::hosted("spartan.outer", &mut verifier, &device.rounds, fields);
+    let instance = Instance::new(&outer).unwrap();
+    let expected = engine::verify(instance, &mut evidence, &mut ClearDomain).unwrap();
     assert_eq!(
         output.points.spartan_outer.az,
         expected.points.spartan_outer.az
@@ -266,6 +306,12 @@ impl ProvingBackend for Probe {
             let batch = Host::Outer;
             let mut members = kernels.apply_state(TakeHosted(batch)).unwrap();
             self.3.set(Some(sparse::model(&mut members).unwrap()));
+            let outer = SpartanLaneBatchSumchecks::for_geometry(checked.log_T()).unwrap();
+            let groups = outer_groups(checked.sparse_geometry(), checked.records().unwrap());
+            let plan = outer_plan(&outer, groups.iter().flatten().map(OuterMember::window));
+            let windows = members.iter().map(|member| window(member.as_ref()));
+            let windows = windows.collect::<Option<Vec<_>>>().unwrap();
+            assert!(translate(&outer, &plan.unwrap(), &windows));
             kernels
                 .apply_state(&mut RestoreHosted { batch, members })
                 .unwrap();

@@ -470,7 +470,7 @@ theorem product_boundary {product : Product} {dims : ProductShape}
 /-- **The sparse prologue follows Rust's order**: the phase nonce, the tag, the grind check, the
 decoder-input check and the sparse coefficients; with auxiliary coefficients, then the
 auxiliary-term check and the auxiliary coefficients.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem prologue_order {front : FrontShape} (hfront : shape.front = some front)
     (hsparse : coordinates front.sparseGroups ≠ 0) :
     ([.phase .sparsePrologue, .absorb .prologueTag, .check .prologueGrind, .check .sparseInputs,

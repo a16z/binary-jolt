@@ -18,15 +18,15 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction
 
 open Spec.Epoch1 (Shape)
 
-variable {s : Shape} (on : s.placement.integer ≠ none)
+variable {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 -- runs the outer batch, registration, the routers, memory, cycle reduction and the opening
 -- after the BitZ front, with the M records in the joint batches.
 /-- **The native batches of the reserved reader test the other identities.** Take a shape with
-an M reservation. Use the zero record pointer and the zero crossing route of
-`PublicVerifier.defaultRun`. The reserved reader rejects sheets that satisfy the integer clause
-but break a native identity, unless a bad challenge occurs.
+an M reservation. Use any lane cursor of the prime phase, and the zero record pointer and the
+zero crossing route of `PublicVerifier.defaultRun`. The reserved reader rejects sheets that
+satisfy the integer clause but break a native identity, unless a bad challenge occurs.
 
 Read `NativeBlock` as a round-by-round soundness tree for every instance and sheet datum. Its
 initial test says that the integer clause implies the whole relation. Each conditional error is
@@ -37,7 +37,7 @@ The proof applies `ReservedNative.nativeBlock_of_blocks` to five group certifica
 the outer lanes (`outerBlock`), the reduction (`reductionBlock`) and bytecode (`bytecodeBlock`).
 They also cover the slots and cycles as one group (`slotCycleBlock`) and memory (`memoryBlock`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-theorem native_block : NativeBlock on (fun _ => 0) UnreservedVerifier.zeroRoute :=
+theorem native_block : NativeBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute :=
   ReservedNative.nativeBlock_of_blocks (ReservedNative.outerBlock on)
     (ReservedNative.reductionBlock on) (ReservedNative.bytecodeBlock on)
     (ReservedNative.slotCycleBlock on) (ReservedNative.memoryBlock on)

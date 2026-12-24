@@ -79,14 +79,15 @@ theorem host_pointer_spans (i : Instance s) (k : PackedInput.Input i) :
 /-- **Every datum with the original cells of the sheets is read by a reading.** Take each
 structural equation. It is a field of the packed input or its host. The arithmetic witness takes the
 reader's layout, sparse shape and advice words. -/
-theorem reading_at (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : Instance s)
-    (sheets : s.Sheets)
-    (data : (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle.Data)
-    (original : (let k := PublicVerifier.input on i;
+theorem reading_at (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (i : Instance s) (sheets : s.Sheets)
+    (data : (let k := PublicVerifier.input on i cursor;
+      SparseReport.selected k.u k.v k.a).bundle.Data)
+    (original : (let k := PublicVerifier.input on i cursor;
       SparseReport.selected k.u k.v k.a).queries.original.f data =
-        (PublicVerifier.input on i).read sheets) :
-    ∃ r : ReaderReading on π i sheets, r.1.data = data := by
-  let k := PublicVerifier.input on i
+        (PublicVerifier.input on i cursor).read sheets) :
+    ∃ r : ReaderReading on cursor π i sheets, r.1.data = data := by
+  let k := PublicVerifier.input on i cursor
   let stage := (k.u.front k.v k.a).stage
   have counts : k.u.layout.layout.counts = k.host.bridge.registration.placement.counts :=
     (funext fun op => (k.u.packing.live op).symm).trans k.host.commitment.counts.symm
@@ -139,25 +140,26 @@ theorem reading_at (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : I
 /-- **The reserved reader has a reading of any sheets.** Lift the sheets to a datum of the
 reader's bundle. Each structural equation is a field of the packed input or its host. The
 arithmetic witness takes the reader's layout, sparse shape and advice words. -/
-theorem exists_reader_reading (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (i : Instance s) (sheets : s.Sheets) : Nonempty (ReaderReading on π i sheets) := by
-  let k := PublicVerifier.input on i
+theorem exists_reader_reading (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ)
+    (i : Instance s) (sheets : s.Sheets) : Nonempty (ReaderReading on cursor π i sheets) := by
+  let k := PublicVerifier.input on i cursor
   obtain ⟨data, original⟩ := reader_original_surjective k.u k.v k.a (k.read sheets)
-  exact ⟨(reading_at on π i sheets data original).choose⟩
+  exact ⟨(reading_at on cursor π i sheets data original).choose⟩
 
 /-- **The bridge trace of a datum of the sheets is sheet zero.** Take a datum whose original
 cells are the sheets. It has the pointer cells of any reading of the same sheets. Its trace is
 sheet zero, indexed by the trace length of the reading.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
-theorem reader_trace (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i : Instance s)
-    (sheets : s.Sheets) (r : ReaderReading on π i sheets)
-    (e : (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle.Data)
-    (original : (let k := PublicVerifier.input on i;
+theorem reader_trace (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (i : Instance s) (sheets : s.Sheets) (r : ReaderReading on cursor π i sheets)
+    (e : (let k := PublicVerifier.input on i cursor; SparseReport.selected k.u k.v k.a).bundle.Data)
+    (original : (let k := PublicVerifier.input on i cursor;
       SparseReport.selected k.u k.v k.a).queries.original.f e =
-        (PublicVerifier.input on i).read sheets) :
-    (readerBridge on i π).trace e =
+        (PublicVerifier.input on i cursor).read sheets) :
+    (readerBridge on cursor i π).trace e =
       fun j => sheets ⟨0, Nat.two_pow_pos _⟩ (Fin.cast (congrArg (2 ^ ·) r.1.logT) j) := by
-  let k := PublicVerifier.input on i
+  let k := PublicVerifier.input on i cursor
   let b := k.host.bridge
   have cell : ∀ j col, b.pointer.cell e j col = Original.cell i.frame sheets j.val col.val :=
     fun j col => ((k.selected.flat e j col).trans ((congrFun (congrFun (congrFun
@@ -169,7 +171,7 @@ theorem reader_trace (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (i :
   congr 1
   · exact Fin.ext (by simp [Nat.div_eq_of_lt col.isLt])
   · have below : j.val < 2 ^ i.frame.logT :=
-      r.1.logT ▸ (j.isLt : j.val < 2 ^ (readerBridge on i π).logT)
+      r.1.logT ▸ (j.isLt : j.val < 2 ^ (readerBridge on cursor i π).logT)
     exact Fin.ext (by simp [Nat.mod_eq_of_lt below])
   · exact Fin.ext (by simp)
 

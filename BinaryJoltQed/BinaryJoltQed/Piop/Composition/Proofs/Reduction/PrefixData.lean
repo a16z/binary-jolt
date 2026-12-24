@@ -113,46 +113,22 @@ variable {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.
 local notation "st" => CommittedFront.stage (FrontPacking.front input valid arithmetic)
 local notation "R" => selected input valid arithmetic
 
-private def singleFixedLaw (one : arithmetic.levels.nonterminalCount = 0) :
-    DataLaw (Reader.ofFront (FrontOracles.single st one)
-      ((st).singleFront one (fixedSource arithmetic.plan.rank) ())) :=
-  singleLaw st ((StageProof.context st).bitzFront (fixedSource arithmetic.plan.rank) ()) one
-    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st)
-      (fixedSource arithmetic.plan.rank) () d t).1)
+private def singleLawAt (one : arithmetic.levels.nonterminalCount = 0) (source : PrimeSource) :
+    DataLaw (Reader.ofFront (FrontOracles.single st one) ((st).singleFront one source ())) :=
+  singleLaw st ((StageProof.context st).bitzFront source ()) one
+    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st) source () d t).1)
 
-private def singleSampledLaw (one : arithmetic.levels.nonterminalCount = 0) (choice : Fin 5) :
-    DataLaw (Reader.ofFront (FrontOracles.single st one)
-      ((st).idealSingleFront one (idealInterval arithmetic.plan.rank choice) ())) :=
-  singleLaw st ((StageProof.context st).idealBitzFront
-      (idealInterval arithmetic.plan.rank choice) ()) one
-    (fun d t => (frontContext_idealBitzFront_preserves _ (StageProof.context st)
-      (idealInterval arithmetic.plan.rank choice) () d t).1)
-
-private def multipleFixedLaw :
-    DataLaw (Reader.ofFront (FrontOracles.multiple st)
-      ((st).bitzFront (fixedSource arithmetic.plan.rank) ())) :=
-  multipleLaw st ((StageProof.context st).bitzFront (fixedSource arithmetic.plan.rank) ())
-    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st)
-      (fixedSource arithmetic.plan.rank) () d t).1)
-
-private def multipleSampledLaw (choice : Fin 5) :
-    DataLaw (Reader.ofFront (FrontOracles.multiple st)
-      ((st).idealBitzFront (idealInterval arithmetic.plan.rank choice) ())) :=
-  multipleLaw st ((StageProof.context st).idealBitzFront
-      (idealInterval arithmetic.plan.rank choice) ())
-    (fun d t => (frontContext_idealBitzFront_preserves _ (StageProof.context st)
-      (idealInterval arithmetic.plan.rank choice) () d t).1)
+private def multipleLawAt (source : PrimeSource) :
+    DataLaw (Reader.ofFront (FrontOracles.multiple st) ((st).bitzFront source ())) :=
+  multipleLaw st ((StageProof.context st).bitzFront source ())
+    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st) source () d t).1)
 
 private def selectedLaw : DataLaw R := by
   simp only [selected]
   split
   · rename_i one
-    cases arithmetic.plan.prime with
-    | fixed => exact singleFixedLaw one
-    | sampled choice => exact singleSampledLaw one choice
-  · cases arithmetic.plan.prime with
-    | fixed => exact multipleFixedLaw
-    | sampled choice => exact multipleSampledLaw choice
+    cases arithmetic.plan.prime <;> exact singleLawAt one _
+  · cases arithmetic.plan.prime <;> exact multipleLawAt _
 
 /-- Read the auxiliary oracle from the selected fixed or sampled prime wire. -/
 def payloadAt (many : (st).levels.nonterminalCount ≠ 0) (t : OracleTranscript (R).moves.spec) :

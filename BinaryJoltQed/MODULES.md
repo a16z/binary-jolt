@@ -175,6 +175,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Proofs/Execution.lean`](BinaryJoltQed/Spec/Proofs/Execution.lean) | Reconstructing a machine step from the observed Sail successor | hand-written |
 | [`Spec/Proofs/Exponent.lean`](BinaryJoltQed/Spec/Proofs/Exponent.lean) | Recovery of the selected exponent schedule | hand-written |
 | [`Spec/Proofs/Frontier.lean`](BinaryJoltQed/Spec/Proofs/Frontier.lean) | An exponent schedule within the work budget for shared M tables of `2^n` bits with `7 ≤ n ≤ 36` | hand-written |
+| [`Spec/Proofs/FrontierReservation.lean`](BinaryJoltQed/Spec/Proofs/FrontierReservation.lean) | The reservation of every published level chain | hand-written |
 | [`Spec/Proofs/Geometry.lean`](BinaryJoltQed/Spec/Proofs/Geometry.lean) | Native dimensions and compiled geometry of a canonical header | hand-written |
 | [`Spec/Proofs/Header/Decoded.lean`](BinaryJoltQed/Spec/Proofs/Header/Decoded.lean) | The run relation at the decoded proof header | hand-written |
 | [`Spec/Proofs/Header/RecordWords.lean`](BinaryJoltQed/Spec/Proofs/Header/RecordWords.lean) | Transcript words of the checked epoch-1 record block | hand-written |
@@ -512,6 +513,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Defs/Registration.lean`](BinaryJoltQed/Piop/Composition/Defs/Registration.lean) | Counting the claims before registration | hand-written |
 | [`Piop/Composition/Defs/Rounds.lean`](BinaryJoltQed/Piop/Composition/Defs/Rounds.lean) | The public order of registration, routing and memory | hand-written |
 | [`Piop/Composition/Defs/Router.lean`](BinaryJoltQed/Piop/Composition/Defs/Router.lean) | The five routers of RV64IM_Zicclsm | hand-written |
+| [`Piop/Composition/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Composition/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
+| [`Piop/Composition/Defs/SampledPhases.lean`](BinaryJoltQed/Piop/Composition/Defs/SampledPhases.lean) | The phases of the front with Rust's prime sampler | hand-written |
 | [`Piop/Composition/Defs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Defs/Schedule.lean) | The schedule fixed by a mask-3 header | hand-written |
 | [`Piop/Composition/Defs/Selection.lean`](BinaryJoltQed/Piop/Composition/Defs/Selection.lean) | Reading the selected placement | hand-written |
 | [`Piop/Composition/Defs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Defs/SparseWindows.lean) | Windows of the sparse outer members | hand-written |
@@ -522,6 +525,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Path.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path.lean) | The path bound of the epoch-1 PIOP | hand-written |
 | [`Piop/Composition/Epoch1/Path/Reserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Reserved.lean) | The path bound of the epoch-1 PIOP with an integer reservation | hand-written |
 | [`Piop/Composition/Epoch1/Path/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Unreserved.lean) | The path bound of the epoch-1 PIOP without an integer reservation | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Abort.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Abort.lean) | The completeness error of the epoch-1 PIOP when the work allowance covers one attempt | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Complete.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Complete.lean) | Completeness of the epoch-1 PIOP on both branches | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Sound.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Sound.lean) | Knowledge soundness of the epoch-1 PIOP on both branches | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean) | Security of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
@@ -580,7 +584,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Block.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Block.lean) | The reserved arithmetic block | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Checked.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Checked.lean) | The selected reserved front tests the integer equations | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Prices.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Prices.lean) | The reserved front nodes have the prices of the front phases | hand-written |
-| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean) | Ledger rows bound the ideal challenge errors | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean) | Ledger rows bound the challenge errors | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/FrontCount.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/FrontCount.lean) | Charged length of the reserved arithmetic prefix | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Join.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Join.lean) | Pointer and coverage claims of the reserved reader | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/JoinRows.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/JoinRows.lean) | Projecting the reserved ledger through the joint host | hand-written |
@@ -1227,6 +1231,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/WriterLink.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WriterLink.lean) | Store writes at the two memory returns | hand-written |
 | [`Piop/Composition/Proofs/Reduction/ZicclsmPorts.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ZicclsmPorts.lean) | The Zicclsm port batch is today's batch | hand-written |
 | [`Piop/Composition/Proofs/Registration.lean`](BinaryJoltQed/Piop/Composition/Proofs/Registration.lean) | The schedule after registration | hand-written |
+| [`Piop/Composition/Proofs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Composition/Proofs/SampledArithmetic.lean) | The meter of a sampled plan is the meter of its selected schedule | hand-written |
 | [`Piop/Composition/Proofs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Schedule.lean) | The schedule determined by the header | hand-written |
 | [`Piop/Composition/Proofs/Selection.lean`](BinaryJoltQed/Piop/Composition/Proofs/Selection.lean) | The public choices of the configured batches | hand-written |
 | [`Piop/Composition/Proofs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Proofs/SparseWindows.lean) | Agreement of the sparse reports and the public windows | hand-written |
@@ -1408,6 +1413,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/PhysicalStatements.lean`](BinaryJoltQed/Piop/Integer/PhysicalStatements.lean) | The original-root claims left by the M reductions | hand-written |
 | [`Piop/Integer/PlacementStatements.lean`](BinaryJoltQed/Piop/Integer/PlacementStatements.lean) | The integer argument on a placed honest witness | hand-written |
 | [`Piop/Integer/Proofs/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Integer/Proofs/AdmittedPlacement.lean) | Packing the integer bridge after admission | hand-written |
+| [`Piop/Integer/Proofs/Affordable.lean`](BinaryJoltQed/Piop/Integer/Proofs/Affordable.lean) | When the sampler's work allowance covers one attempt | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Forms.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Forms.lean) | The Xbigint classes read their forms on decoded bits | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
@@ -1425,6 +1431,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/RecordVector.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordVector.lean) | The honest bit vector of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Residual.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Residual.lean) | The residual bound of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
+| [`Piop/Integer/Proofs/CompleteBind.lean`](BinaryJoltQed/Piop/Integer/Proofs/CompleteBind.lean) | Completeness of sequentially composed oracle scripts | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured.lean) | Proofs of the configured integer statements | hand-written |
 | [`Piop/Integer/Proofs/Configured/Encoding.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured/Encoding.lean) | The configured M encoder | hand-written |
@@ -1457,9 +1464,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/PlannedFront.lean`](BinaryJoltQed/Piop/Integer/Proofs/PlannedFront.lean) | Security of the scheduled integer front | hand-written |
 | [`Piop/Integer/Proofs/PreparedCatalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/PreparedCatalogue.lean) | The configured front and the prepared leaf catalogue | hand-written |
 | [`Piop/Integer/Proofs/PreparedEndpoints.lean`](BinaryJoltQed/Piop/Integer/Proofs/PreparedEndpoints.lean) | The integer stage uses the prepared reads | hand-written |
+| [`Piop/Integer/Proofs/PrimaryProducts.lean`](BinaryJoltQed/Piop/Integer/Proofs/PrimaryProducts.lean) | The prime-field products of the P1 layout of admitted capacities | hand-written |
 | [`Piop/Integer/Proofs/PrimePlan.lean`](BinaryJoltQed/Piop/Integer/Proofs/PrimePlan.lean) | Proofs of the statements about the admitted prime schedule | hand-written |
 | [`Piop/Integer/Proofs/Proth.lean`](BinaryJoltQed/Piop/Integer/Proofs/Proth.lean) | Primality certificates for the fixed moduli | hand-written |
 | [`Piop/Integer/Proofs/Rare.lean`](BinaryJoltQed/Piop/Integer/Proofs/Rare.lean) | Bounding the density of composites that often pass a strong test | hand-written |
+| [`Piop/Integer/Proofs/RawDraws.lean`](BinaryJoltQed/Piop/Integer/Proofs/RawDraws.lean) | The raw draws of the prime sampler have two values | hand-written |
 | [`Piop/Integer/Proofs/Refinement.lean`](BinaryJoltQed/Piop/Integer/Proofs/Refinement.lean) | Proofs of the refinement statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/ReplayBytes.lean`](BinaryJoltQed/Piop/Integer/Proofs/ReplayBytes.lean) | Byte streams for the prime sampler and the modular front | hand-written |
 | [`Piop/Integer/Proofs/Risk.lean`](BinaryJoltQed/Piop/Integer/Proofs/Risk.lean) | Exponential bounds for the remaining sampler work | hand-written |
@@ -1471,6 +1480,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/SamplerCursor.lean`](BinaryJoltQed/Piop/Integer/Proofs/SamplerCursor.lean) | The native prime sampler's work meter and unread bytes | hand-written |
 | [`Piop/Integer/Proofs/SearchWork.lean`](BinaryJoltQed/Piop/Integer/Proofs/SearchWork.lean) | Work failure for the published prime sampler | hand-written |
 | [`Piop/Integer/Proofs/Security.lean`](BinaryJoltQed/Piop/Integer/Proofs/Security.lean) | Proofs of the security statements of the integer front | hand-written |
+| [`Piop/Integer/Proofs/SelectedCovers.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedCovers.lean) | The room a selected plan leaves for the prime sampler | hand-written |
 | [`Piop/Integer/Proofs/Shared/Cycle.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Cycle.lean) | Proofs for coverage and pointer validity at the shared cycle draws | hand-written |
 | [`Piop/Integer/Proofs/Shared/Digits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Digits.lean) | Coordinate restrictions and the mirror identity for pointer digits | hand-written |
 | [`Piop/Integer/Proofs/Shared/Draws.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Draws.lean) | Residual tests along the challenge path of a host batch | hand-written |

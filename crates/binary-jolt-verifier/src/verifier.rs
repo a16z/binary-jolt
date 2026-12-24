@@ -12,7 +12,8 @@ pub use lanes::CycleSession;
 mod memory;
 mod openings;
 mod outer;
-pub use outer::{verify_outer_in, verify_outer_stream, OuterOutput};
+pub use outer::{outer_groups, outer_plan, verify_outer_stream};
+pub use outer::{Outer, OuterGroups, OuterMember, OuterOutputs, OuterShape};
 mod reduce;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};

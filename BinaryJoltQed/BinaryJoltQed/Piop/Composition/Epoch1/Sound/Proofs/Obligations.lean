@@ -415,7 +415,7 @@ input after each passing outer transcript, then the outer block holds.
 
 `OuterLaneRecovery.NativeContinuation` is that exchange tree, with the route read from the
 sheets. `OuterLaneRecovery.checked_run` grafts it onto the outer batch's tree.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerBlock_of_continuation
     (next : OuterLaneRecovery.NativeContinuation off i (RunSlots.routeAt i d.2) aux d) :
     OuterBlock off aux i d :=

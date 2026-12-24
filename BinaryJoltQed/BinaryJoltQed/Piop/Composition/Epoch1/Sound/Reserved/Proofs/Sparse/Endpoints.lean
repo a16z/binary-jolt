@@ -209,21 +209,23 @@ end Generic
 
 section Reading
 
-variable {s : Spec.Epoch1.Shape} {on : s.placement.integer ≠ none} {π : ℕ → ℕ} {i : Instance s}
+variable {s : Spec.Epoch1.Shape} {on : s.placement.integer ≠ none} {cursor : Integer.LaneCursor}
+    {π : ℕ → ℕ} {i : Instance s}
     {w : s.Sheets} (chunks : ChunksHold i w)
 
 include chunks in
 /-- **A live record bit of the reader is the bit of the packed record.** The reading reads the
 packed records by `reading_record`. Its pointer selects the cycle of each record.
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::SourceId::reads` -/
-theorem record_bits (r : ReaderReading on π i w) (pointers : r.1.Pointers)
+theorem record_bits (r : ReaderReading on cursor π i w) (pointers : r.1.Pointers)
     (member : r.1.Membership) :
-    RecordBitsAgree (PublicVerifier.input on i) w r.1.data := by
-  let k := PublicVerifier.input on i
+    RecordBitsAgree (PublicVerifier.input on i cursor) w r.1.data := by
+  let k := PublicVerifier.input on i cursor
   intro rank op index found source allowed bit
-  change (readerBridge on i π).recordBit source r.1.data rank bit = _
-  obtain ⟨positions, selected, advice⟩ := reader_premises on π i w chunks r
-  have lookup : (readerBridge on i π).registration.placement.recordAt rank = some (op, index) := by
+  change (readerBridge on cursor i π).recordBit source r.1.data rank bit = _
+  obtain ⟨positions, selected, advice⟩ := reader_premises on cursor π i w chunks r
+  have lookup :
+      (readerBridge on cursor i π).registration.placement.recordAt rank = some (op, index) := by
     refine Eq.trans ?_ found
     unfold Bridge.RecordPlacement.recordAt ConfiguredLayout.rankRecord readerBridge
     rw [bridge_tiles k]
@@ -242,14 +244,14 @@ theorem record_bits (r : ReaderReading on π i w) (pointers : r.1.Pointers)
 include chunks in
 /-- **The live record bits agree at every datum with the original sheets.** Each such datum is
 the datum of a reading by `reading_at`. Its bits are the packed bits by `record_bits`. -/
-theorem record_bits_of (hot : ∀ r : ReaderReading on π i w, r.1.Pointers)
-    (member : ∀ r : ReaderReading on π i w, r.1.Membership)
-    (e : (let k := PublicVerifier.input on i; SparseReport.selected k.u k.v k.a).bundle.Data)
-    (original : (let k := PublicVerifier.input on i;
+theorem record_bits_of (hot : ∀ r : ReaderReading on cursor π i w, r.1.Pointers)
+    (member : ∀ r : ReaderReading on cursor π i w, r.1.Membership)
+    (e : (let k := PublicVerifier.input on i cursor; SparseReport.selected k.u k.v k.a).bundle.Data)
+    (original : (let k := PublicVerifier.input on i cursor;
       SparseReport.selected k.u k.v k.a).queries.original.f e =
-        (PublicVerifier.input on i).read w) :
-    RecordBitsAgree (PublicVerifier.input on i) w e := by
-  obtain ⟨r, rfl⟩ := reading_at on π i w e original
+        (PublicVerifier.input on i cursor).read w) :
+    RecordBitsAgree (PublicVerifier.input on i cursor) w e := by
+  obtain ⟨r, rfl⟩ := reading_at on cursor π i w e original
   exact record_bits chunks r (hot r) (member r)
 
 end Reading

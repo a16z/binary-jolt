@@ -55,12 +55,13 @@ include off
 
 /-- Only policy-valid inputs need empty live ranges. The public script keeps
 the same fixed route and the entire honest strategy under transport. -/
-theorem run_perfectlyComplete (π : ℕ → ℕ) (route : Route) (policy : CapacityPolicy)
+theorem run_perfectlyComplete (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (route : Route)
+    (policy : CapacityPolicy)
     (idle : ∀ (i : Instance s) (w : s.Sheets), Policy.Input policy i w →
       ∀ f, (i.frame.census f).live = 0) :
-    Choreo.PerfectlyComplete (PublicVerifier.run (s := s) π route)
+    Choreo.PerfectlyComplete (PublicVerifier.run (s := s) cursor π route)
       {x | Policy.Input policy x.1.1 x.2} Set.univ := by
-  apply (PublicVerifier.run_off_perfectlyComplete_iff off π route _ _).mpr
+  apply (PublicVerifier.run_off_perfectlyComplete_iff off cursor π route _ _).mpr
   rintro ⟨i, d⟩ w valid obs play
   have input : Policy.Input policy i w := valid
   have committed : Committed i (d, w) := Policy.Input.commitment input d
@@ -73,28 +74,29 @@ include idle
 
 /-- Zero error for any fixed pointers, capacity policy and stateful public
 challenge oracle, including shapes that reserve one or both idle tables. -/
-theorem run_complete (π : ℕ → ℕ) (route : Route) (policy : CapacityPolicy)
+theorem run_complete (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (route : Route)
+    (policy : CapacityPolicy)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s))) :
-    (Choreo.oracleReduction (PublicVerifier.run (s := s) π route)).completeness oracle
+    (Choreo.oracleReduction (PublicVerifier.run (s := s) cursor π route)).completeness oracle
       {x | Policy.Input policy x.1.1 x.2} Set.univ 0 := by
-  refine (run_perfectlyComplete off π route policy ?_).completeness oracle
+  refine (run_perfectlyComplete off cursor π route policy ?_).completeness oracle
   intro i _ _ f
   cases f with
   | load => exact (idle i).1
   | store => exact (idle i).2
 
 /-- The default public script uses its original constant routes. -/
-theorem defaultRun_complete (policy : CapacityPolicy)
+theorem defaultRun_complete (cursor : Integer.LaneCursor) (policy : CapacityPolicy)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s))) :
-    (Choreo.oracleReduction (PublicVerifier.defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (PublicVerifier.defaultRun (s := s) cursor)).completeness oracle
       {x | Policy.Input policy x.1.1 x.2} Set.univ 0 :=
-  run_complete off idle (fun _ => 0) zeroRoute policy oracle
+  run_complete off idle cursor (fun _ => 0) zeroRoute policy oracle
 
 /-- The ladder specialization retains the honest trace exponent check. -/
-theorem defaultRun_complete_ladder
+theorem defaultRun_complete_ladder (cursor : Integer.LaneCursor)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s))) :
-    (Choreo.oracleReduction (PublicVerifier.defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (PublicVerifier.defaultRun (s := s) cursor)).completeness oracle
       {x | Nonempty (HonestProverInput x.1.1 x.2)} Set.univ 0 := by
-  simpa only [Policy.input_ladder] using defaultRun_complete off idle .ladder oracle
+  simpa only [Policy.input_ladder] using defaultRun_complete off idle cursor .ladder oracle
 
 end BinaryJoltQed.Piop.Composition.Epoch1.VacantComplete
