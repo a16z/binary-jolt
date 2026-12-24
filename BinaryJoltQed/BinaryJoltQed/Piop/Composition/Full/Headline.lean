@@ -1,11 +1,13 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction
+import BinaryJoltQed.Spec.Full.Epoch1.SlotSpans
 
 /-!
 # The top statements of the full configuration
@@ -31,12 +33,16 @@ protocol is the witness message, then the scheduled verifier `Schedule.fullRemai
 * Each challenge takes its error from the full ledger, by position on the wire.
 * A proof covers the shapes that `SupportedShape support` allows. The final theorem takes
   `SupportFlags.all`, which allows every shape.
+* Each statement covers only shapes on which Rust runs the verifier: header admission at the
+  mirrors, and the plan checks of `PinnedArithmetic::from_layout`
+  (`Shape.PlanLayoutAdmitted mirrors slotSpanLogBits`).
 
 ## What the statements take as parameters
 
-No module defines the host batches, the extension stages, the routes, the honest sheets or the
-ledger dimensions of a full shape yet. `FullProtocolParts` collects them. Each field says what
-it must be. The statements hold for the parts that later packages supply.
+No module defines the host batches, the extension stages, the routes or the honest sheets of a
+full shape yet, nor the ledger dimensions that `Shape.ledgerInputs` leaves as parameters.
+`FullProtocolParts` collects them. The rest of the ledger is computed from the shape. Each
+field says what it must be. The statements hold for the parts that later packages supply.
 
 ## Main definitions
 
@@ -57,7 +63,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor.FreeM
-open Spec.Full.Epoch1 (Shape LedgerInputs)
+open Spec.Full.Epoch1 (Shape LedgerInputParts slotSpanLogBits)
 open Schedule (HostBatches Extensions fullWire fullRemaining)
 
 /-- **The parts of the full protocol that no module defines yet.** The top statements hold for
@@ -69,7 +75,7 @@ Read the fields in four groups.
 * The stages of the verifier: `Carried`, `batches` and `extensions`. They feed the stage table
   `Schedule.fullRemaining`, whose order is Rust's.
 * The honest sheets: `sheets`.
-* The ledger: `ledgerInputs`.
+* The ledger dimensions that no Lean layer computes from the shape: `ledgerParts`.
 
 The laws that tie the parts together are not fields. They are proof obligations: the route
 changes no public step, and the ledger prices every challenge of the wire.
@@ -95,10 +101,23 @@ structure FullProtocolParts where
   /-- The honest trace sheets of a halting run. They must encode the run's records in the
   placement of the shape. The prover supplies them. -/
   sheets : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → TraceSheets s
-  /-- The ledger dimensions that no module derives from the shape yet. They must be the values
-  that Rust reads from the statement: the Keccak partitions, the Xbigint classes, the advice
-  opening and the Xbigint front. -/
-  ledgerInputs : Shape → LedgerInputs
+  /-- The ledger dimensions that no Lean layer computes from the shape yet. The ledger reads
+  `s.ledgerInputs (ledgerParts s)`, so the shape fixes the BitZ front, the Keccak partitions'
+  exponents and mirror counts, the routed Keccak claims, the Xbigint classes and their
+  exponents, and the advice opening. The parts must be the values that Rust computes:
+  * each Keccak partition's early members and port family:
+    `crates/binary-jolt-verifier/src/statement/keccak.rs:60` (`KeccakPortFamily::place_selected`);
+  * the Keccak port families' claims:
+    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205` (`PortClaims::join`);
+  * each Xbigint class's certificate groups, members and port family:
+    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:240` (`append_record_geometry`),
+    `crates/binary-jolt-verifier/src/statement/bigint/ports.rs:174` (`place_bigint_ports`);
+  * the native Xbigint endpoints:
+    `crates/binary-jolt-verifier/src/bitz/sparse.rs:925` (`planned_native_sources`);
+  * the Xbigint increment and family claims, which the cycle reduction appends:
+    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205` (`PortClaims::join`).
+  -/
+  ledgerParts : Shape → LedgerInputParts
 
 namespace FullProtocolParts
 
@@ -132,7 +151,7 @@ def verifier :
 /-- **The honest full prover.** On the statement `i`, the input oracle data `d` and the witness
 `w`, it sends the honest sheets and the advice table of the bytes `w.2`. It then follows the
 honest strategy of the verifier at the honest route.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
 def prover :
     OracleProver (P.spec s) (PublicStatement s) (programBundle s)
       (Spec.Full.Epoch1.Witness s) Unit .empty Unit :=
@@ -142,17 +161,18 @@ def prover :
 
 /-- **The full oracle reduction.** It pairs the honest prover with the oracle verifier of the
 full verifier. The verifier sees no witness.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 def reduction :
     OracleReduction (P.spec s) (PublicStatement s) (programBundle s)
       (Spec.Full.Epoch1.Witness s) Unit .empty Unit where
   prover := P.prover s
   verifier := Choreo.oracleVerifier (P.verifier s)
 
-/-- **The full ledger of the shape**, in transcript order.
+/-- **The full ledger of the shape**, in transcript order, at the ledger inputs that the shape
+and the parts fix (`Shape.ledgerInputs`).
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 abbrev ledger : Ledger.Full.FullShape :=
-  s.ledgerShape (P.ledgerInputs s)
+  s.ledgerShape (s.ledgerInputs (P.ledgerParts s))
 
 /-- **The error of each challenge of the full protocol.** The witness message draws nothing. A
 later challenge takes the error of the ledger node at its position on the wire.
@@ -175,54 +195,75 @@ end FullProtocolParts
 the honest prover succeeds with probability one on every honest input.
 
 Read the statement as ArkLib completeness with error zero for every stateful challenge oracle.
-The shape must pass `Shape.HeaderAdmitted mirrors`. An input is the statement, the input oracle
-data and the witness. It is honest when `HonestRun` holds at the semantic instance of the
-statement and the data. For a public program, that is a halting run of the program. For a
-committed table, it names a program that the table encodes and its halting run. In both cases
-each declared live count is the run's count. `Set.univ` imposes no condition on the output.
+The shape must pass `Shape.PlanLayoutAdmitted mirrors slotSpanLogBits`. An input is the
+statement, the input oracle data and the witness. It is honest when `HonestRun` holds at the
+semantic instance of the statement and the data. For a public program, that is a halting run of
+the program. For a committed table, it names a program that the table encodes and its halting
+run. In both cases each declared live count is the run's count. `Set.univ` imposes no condition
+on the output.
 
 Why `HonestRun` and not the relation: for a committed table the relation holds when the table
 encodes no program. No prover can run such a table. The relation also lets a run use fewer
 records than declared, and the coverage check rejects that.
 
-Why `HeaderAdmitted`: the statement's admission (`Shape.IndexCompatible`) leaves the placement
-and the plan free. The honest prover takes them from Rust's selection, which `mirrors` gives.
-A shape with another plan, such as no plan at an occupied Xbigint class, is not one the prover
-writes. The statement is for ordinary verification. Replay-bound preprocessing also checks the
-replayed counts and trace mask (`Shape.ReplayBoundAdmitted`), which this statement does not.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+Why `PlanLayoutAdmitted`: the statement's admission (`Shape.IndexCompatible`) leaves the
+placement and the plan free. Header admission (`Shape.HeaderAdmitted`) takes them from Rust's
+selection, which `mirrors` gives. A shape with another plan, such as no plan at an occupied
+Xbigint class, is not one the prover writes. Rust then checks the plan before it verifies. The
+levels form an admitted chain and a shared-record plan has no Xbigint records
+(`Shape.PlanShaped`). The integer layout built from the plan agrees with it
+(`Shape.PlanLayoutChecked`, at Rust's slot spans `slotSpanLogBits`). On a shape that fails these
+checks Rust returns `ProofShape` and never runs the verifier. The statement is for ordinary
+verification. Replay-bound preprocessing also checks the replayed counts and trace mask
+(`Shape.ReplayBoundAdmitted`), which this statement does not.
+
+Not yet true as stated: where the Xbigint front samples its prime with the verifier's sampler,
+the honest run aborts with probability `Integer.primeAbortProbability` of that source
+(`planFront_complete_of_traced`), and error zero can fail. The joint plan does not yet carry
+the sampler's work reservation, so that error cannot be computed from the shape.
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
+`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`),
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:376` (`checked_levels`) -/
 def FullComplete (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (support : SupportFlags) : Prop :=
-  ∀ s : Shape, SupportedShape support s → s.HeaderAdmitted mirrors →
+  ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
     ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
       (P.reduction s).completeness oracle
         {input | HonestRun (Program.committedSupplement fullTyping)
           (semanticInstance input.1.1 input.1.2) input.2} Set.univ 0
 
-/-- **Round-by-round knowledge soundness of the full protocol.** For every supported shape, the
-extractor recovers a witness of `FullRelation`: a step count and the advice bytes. They form a
-halting run of the program that the statement and the input oracle give.
+/-- **Round-by-round knowledge soundness of the full protocol.** For every supported shape that
+passes header admission and the plan checks, the extractor recovers a witness of
+`FullRelation`: a step count and the advice bytes. They form a halting run of the program that
+the statement and the input oracle give.
 
 Read the statement as ArkLib's variant of round-by-round knowledge soundness ([BCFW25],
 Definition 4.2). The error depends on the challenge node and is `P.nodeError s`. The output
 relation accepts every output. For a committed table the relation is conditional. If the table
 encodes no program, every witness satisfies it. The theorem that proves this statement will
 assume `Integer.PublishedPrimeCountBound`, as the epoch-1 theorem does.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
-def FullRbrKnowledgeSound (P : FullProtocolParts) (support : SupportFlags) : Prop :=
-  ∀ s : Shape, SupportedShape support s →
+
+Why `PlanLayoutAdmitted`: as for `FullComplete`, Rust runs the verifier only on such shapes.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
+`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+def FullRbrKnowledgeSound (P : FullProtocolParts)
+    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
     (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
 
-/-- **The path bound of the full protocol.** For every supported shape, on every path through
-the protocol, the challenge errors sum to at most the ledger total.
+/-- **The path bound of the full protocol.** For every supported shape that passes header
+admission and the plan checks, on every path through the protocol, the challenge errors sum to
+at most the ledger total.
 
 Read `path` as one path through the protocol tree, with every prover message chosen
-adaptively. The sum runs over the challenge nodes on that path.
+adaptively. The sum runs over the challenge nodes on that path. The admission premise is that of
+`FullComplete`: Rust runs the verifier only on such shapes.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-def FullPathErrorLe (P : FullProtocolParts) (support : SupportFlags) : Prop :=
-  ∀ s : Shape, SupportedShape support s →
+def FullPathErrorLe (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (support : SupportFlags) : Prop :=
+  ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
     ∀ path : Path (P.spec s),
       ∑ node ∈ challengeNodesOn oracleRoles (P.spec s) path, P.nodeError s node ≤ P.total s
 
@@ -274,7 +315,7 @@ an admitted epoch-1 instance `i`. Then, for any parts:
 * the ledger total is `Epoch1.binaryJoltError` of the shape's core.
 
 The core is `core` itself when the full placement projects to today's (`shapeOf_core`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem relation_and_total_shapeOf (P : FullProtocolParts)
     (plain : Schedule.PlainShape (shapeOf core placement plan))
     (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)

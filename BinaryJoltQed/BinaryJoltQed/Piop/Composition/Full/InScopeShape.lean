@@ -42,7 +42,8 @@ mirror selects the full placement, and its planner accepts the capacity header. 
 shape `todayFullShape mirrors core`:
 
 * is supported with every flag on;
-* passes header admission at `mirrors`, the domain of `FullComplete`;
+* passes header admission at `mirrors`. The top statements also ask the plan checks
+  (`Shape.PlanLayoutAdmitted`), which follow from the planner laws (`planLayoutAdmitted_of_laws`);
 * is plain: masks 0 to 3, a public program and no advice;
 * projects back to `core`.
 

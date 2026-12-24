@@ -80,7 +80,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor.FreeM
-open Spec.Full.Epoch1 (Shape fullPlacement jointPlanOf)
+open Spec.Full.Epoch1 (Shape fullPlacement jointPlanOf slotSpanLogBits)
 
 namespace FullProtocolParts
 
@@ -89,7 +89,7 @@ variable (P : FullProtocolParts)
 /-- **Full completeness at one shape.** The honest full prover convinces the verifier with
 probability one, on every honest input, for every challenge oracle. This is the body of
 `FullComplete` at the shape `s`.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
 def CompleteAt (s : Shape) : Prop :=
   ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (P.spec s)),
     (P.reduction s).completeness oracle
@@ -98,7 +98,7 @@ def CompleteAt (s : Shape) : Prop :=
 
 /-- **Full knowledge soundness at one shape.** The body of `FullRbrKnowledgeSound` at the shape
 `s`, with the error `P.nodeError s` at each challenge.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 def RbrKnowledgeSoundAt (s : Shape) : Prop :=
   (P.reduction s).verifier.rbrKnowledgeSoundness (FullRelation fullTyping s)
     (fun _ _ _ (_ : Unit) => True) (P.nodeError s)
@@ -112,23 +112,28 @@ def PathErrorLeAt (s : Shape) : Prop :=
 
 variable {P}
 
-/-- Full completeness gives completeness at each supported shape whose header Rust selects. -/
-theorem completeAt_of_fullComplete {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
-    {support : SupportFlags} (full : FullComplete P mirrors support) {s : Shape}
-    (supported : SupportedShape support s) (header : s.HeaderAdmitted mirrors) :
-    P.CompleteAt s :=
-  full s supported header
+variable {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {support : SupportFlags}
 
-/-- Full knowledge soundness gives knowledge soundness at each supported shape. -/
-theorem rbrKnowledgeSoundAt_of_full {support : SupportFlags}
-    (full : FullRbrKnowledgeSound P support) {s : Shape} (supported : SupportedShape support s) :
-    P.RbrKnowledgeSoundAt s :=
-  full s supported
+/-- Full completeness gives completeness at each supported shape that passes header admission
+and the plan checks. -/
+theorem completeAt_of_fullComplete (full : FullComplete P mirrors support) {s : Shape}
+    (supported : SupportedShape support s)
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.CompleteAt s :=
+  full s supported admitted
 
-/-- The full path bound gives the path bound at each supported shape. -/
-theorem pathErrorLeAt_of_full {support : SupportFlags} (full : FullPathErrorLe P support)
-    {s : Shape} (supported : SupportedShape support s) : P.PathErrorLeAt s :=
-  full s supported
+/-- Full knowledge soundness gives knowledge soundness at each supported shape that passes
+header admission and the plan checks. -/
+theorem rbrKnowledgeSoundAt_of_full (full : FullRbrKnowledgeSound P mirrors support) {s : Shape}
+    (supported : SupportedShape support s)
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.RbrKnowledgeSoundAt s :=
+  full s supported admitted
+
+/-- The full path bound gives the path bound at each supported shape that passes header
+admission and the plan checks. -/
+theorem pathErrorLeAt_of_full (full : FullPathErrorLe P mirrors support) {s : Shape}
+    (supported : SupportedShape support s)
+    (admitted : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : P.PathErrorLeAt s :=
+  full s supported admitted
 
 end FullProtocolParts
 
@@ -206,7 +211,7 @@ The route needs the path map between the two messages and the verifier agreement
 (`remainingAt_of_today`). It needs the honest inputs in both directions: a full honest input
 gives an epoch-1 one (`honestProverInput_of_honestRun`) and back. The parts' sheets must be
 today's (`SheetsAreTodays`), and the honest route must be today's pointers.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
 def CompleteIsEpoch1 : Prop :=
   ∀ core, TodayShape mirrors core →
     (P.CompleteAt (todayFullShape mirrors core) ↔ epoch1CompleteAt core)
@@ -218,7 +223,7 @@ exactly when the epoch-1 verifier is at `core`.
 Unproved. The relations agree (`relation_and_total_shapeOf`). The route also needs the path map,
 the verifier agreement (`remainingAt_of_today`) and the node errors to agree. The epoch-1 theorem
 assumes the published prime-count bound. So neither side is a theorem outright.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 def RbrKnowledgeSoundIsEpoch1 : Prop :=
   ∀ core, TodayShape mirrors core →
     (P.RbrKnowledgeSoundAt (todayFullShape mirrors core) ↔
@@ -262,7 +267,7 @@ theorem pathErrorLeIsEpoch1_of_pricedBy
 
 /-- **Parts whose ledger prices their wire at every supported shape meet the full path bound.**
 On every path through the protocol at a supported shape, the challenge errors sum to at most
-the ledger total.
+the ledger total. The bound needs no admission, so it holds at every `mirrors`.
 
 Why that suffices: each challenge takes the error of the ledger row at its position, and a path
 uses a prefix of the rows (`pathErrorLeAt_of_pricedBy`). Rust bounds each phase's loss by the
@@ -270,8 +275,8 @@ losses of its rows; the total sums every row.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem fullPathErrorLe_of_pricedBy {support : SupportFlags}
     (priced : ∀ s, SupportedShape support s → PricedBy (P.ledger s).schedule (P.wire s)) :
-    FullPathErrorLe P support :=
-  fun s supported => pathErrorLeAt_of_pricedBy (priced s supported)
+    FullPathErrorLe P mirrors support :=
+  fun s supported _ => pathErrorLeAt_of_pricedBy (priced s supported)
 
 /-- **Exact pricing of each stage's segments gives the full path bound.** At each supported
 shape `s`:
@@ -298,7 +303,7 @@ theorem fullPathErrorLe_of_segments {support : SupportFlags}
     (close : ∀ s, SupportedShape support s → PricedBy (tail s) (P.batches s).closeWire)
     (ledger_eq : ∀ s, SupportedShape support s → (P.ledger s).schedule =
       (Schedule.Stage.body.flatMap (segs s)).flatMap Prod.fst ++ tail s) :
-    FullPathErrorLe P support :=
+    FullPathErrorLe P mirrors support :=
   fullPathErrorLe_of_pricedBy fun s supported =>
     fullWire_pricedBy_of_eq _ s _ _ (segs s) (wire s supported) (exact s supported) (tail s)
       (close s supported) (ledger_eq s supported)
