@@ -121,6 +121,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Planner/DefectWidthTest.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/DefectWidthTest.lean) | Rust's defect test, branch by branch | hand-written |
 | [`Spec/Full/Epoch1/Planner/LateBatch.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/LateBatch.lean) | The late batch of sparse checks from the class catalogue | hand-written |
 | [`Spec/Full/Epoch1/Planner/PerClassProducts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PerClassProducts.lean) | The `F_q` multiplications of a per-class plan | hand-written |
+| [`Spec/Full/Epoch1/Planner/PlannerPresence.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PlannerPresence.lean) | When the tabled planner returns a plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/PlanningChecks.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PlanningChecks.lean) | The planner's checks before planning | hand-written |
 | [`Spec/Full/Epoch1/Planner/PointerExtras.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PointerExtras.lean) | The pointer fields of a plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/PresentClasses.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PresentClasses.lean) | The planner's present classes agree with the epoch-5 placement's count | hand-written |

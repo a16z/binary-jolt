@@ -2274,6 +2274,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Planner.ClosingCost
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.DefectWidthTest
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.LateBatch
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PerClassProducts
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.PlannerPresence
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PlanningChecks
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PointerExtras
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.PresentClasses
