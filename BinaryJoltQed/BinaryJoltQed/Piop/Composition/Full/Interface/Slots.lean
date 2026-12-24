@@ -83,7 +83,7 @@ citations below the table give the Rust place of every filled entry.
 * (p) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:224` (`bigint_placement`).
 * (q) `crates/binary-jolt-verifier/src/grinding.rs:463` (`PhaseTable::from_statement_schedule`).
   M draws the pointer certificate, and Xbigint draws its record phase.
-* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`prepare`).
+* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`prepare`).
 * (s) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106` (`draw_records`).
 * (t) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (`verify`). The host
   members come in the order Keccak, M, binary products, Xbigint, then the ports.
