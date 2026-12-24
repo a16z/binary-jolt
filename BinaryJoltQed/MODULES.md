@@ -1498,7 +1498,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Compiler.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Compiler.lean) | Transposing the logical-bit compiler | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Cube.lean) | Factoring the interpolation weights of a packed Boolean cube | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Expansion.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Expansion.lean) | Evaluating the compiler on unit weights | hand-written |
-| [`Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean) | The order of the M leaf classes: the M-only layout and Rust's joint layout differ | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean) | The order of the M leaf classes on the M-only layout and on Rust's joint layout | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Completeness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Completeness.lean) | Completeness of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Eval.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Eval.lean) | Evaluation of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Joint.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Joint.lean) | The whole front at a joint M and Xbigint layout | hand-written |
