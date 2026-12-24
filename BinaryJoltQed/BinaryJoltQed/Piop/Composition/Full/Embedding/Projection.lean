@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
 import BinaryJoltQed.Verifier.HashSuite
 
@@ -6,8 +7,8 @@ import BinaryJoltQed.Verifier.HashSuite
 
 `Instance.ofEpoch1` reads today's epoch-1 instance as a full statement at the shape
 `shapeOf core placement plan`. This file goes back. The map is partial: the full frame records the
-statement checks of `check_finish`, but it leaves the chunk widths free among the splits with the
-right sums, and it records neither today's placement check nor the codec facts of the rows.
+statement checks of `check_finish` and of `check_layout`, but it records neither today's placement
+check nor the codec facts of the rows.
 
 `Instance.Projects` collects what a full statement must satisfy for an epoch-1 instance to exist.
 On it, `Instance.toEpoch1` rebuilds the configured statement, reruns today's `admitBase`, and
@@ -22,7 +23,8 @@ image, static-row and statement-cap checks (`Instance.publicDomain`), the frame 
 
 * the configuration is in today's scope (the plain flags give it, `inScope_of_baseConfiguration`);
 * the chunk widths are those of `Layout::new_with_configuration`, with the layout facts and the
-  trace bound that `admitLayout` checks;
+  trace bound that `admitLayout` checks (the frame's layout check and admission give them,
+  `Embedding/AdmittedLayout.lean`);
 * today's placement check and the native sheet and digit budgets at the projected placement;
 * the codec facts of the rows (`RowsEncoded`) and the configured source rows.
 
@@ -128,7 +130,7 @@ of today's admission that it does not record.
 * `scope`: Zbc, Xgf128, Xkeccak and Xbigint are off. The plain flags give it.
 * `widths`, `layout`, `trace`: the chunk widths are those of `Layout::new_with_configuration`,
   which `check_layout` builds from the two exponents, and they pass the layout checks of
-  `admitLayout`. The full frame leaves the widths free among the splits with the right sums.
+  `admitLayout`. The frame's `nativeLayout` and admission give them.
 * `nativeSheets`, `digits`, `placement`: today's placement check and the native budgets at the
   projected placement `basePlacement placement`. Rust places the capacities once on that layout.
 * `encoded`, `sourceRows`: the codec facts of the public rows and the configured source rows,
@@ -214,37 +216,6 @@ theorem admitLayout_eq_ok {logT logKBytecode logKRam lowestAddress : ℕ} {w : C
     show ¬2 ^ 64 < lowestAddress + 8 * 2 ^ logKRam by omega, widths, facts, ↓reduceIte,
     ↓reduceDIte, and_self, pure, Except.pure]
   exact ⟨⟨trivial, trivial, trivial, fits⟩, trivial⟩
-
-/-- The widths that `admitLayout` returns are those of `layoutOf`. -/
-theorem admitLayout_widths {logT logKBytecode logKRam lowestAddress : ℕ}
-    {w : {w : ChunkWidths // ExponentRange logT w ∧ LayoutFacts logKBytecode logKRam w ∧
-      lowestAddress % 8 = 0 ∧ lowestAddress + 8 * 2 ^ logKRam ≤ 2 ^ 64}}
-    (accepted : admitLayout logT logKBytecode logKRam lowestAddress = .ok w) :
-    layoutOf logKBytecode logKRam = some w.1 := by
-  unfold admitLayout at accepted
-  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at accepted
-  repeat' first | contradiction | split at accepted
-  cases accepted
-  assumption
-
-/-- A successful `admitBase` uses the trace exponent it is given and the widths of `layoutOf`. -/
-theorem admitBase_widths {configuration : Configuration}
-    {statement : ConfiguredStatement configuration} {logT logKRam : ℕ} {finalPc : UInt64}
-    {base : BaseAdmitted configuration}
-    (accepted : admitBase statement logT logKRam finalPc = .ok base) :
-    layoutOf statement.program.logKBytecode logKRam = some base.widths ∧
-      base.traceExponent = logT := by
-  unfold admitBase checkFinish at accepted
-  cases layout : admitLayout logT statement.program.logKBytecode logKRam
-      statement.program.lowestAddress.toNat <;>
-    simp only [layout, bind, Except.bind, pure, Except.pure, throw, throwThe,
-      MonadExceptOf.throw] at accepted
-  case error => repeat' first | contradiction | split at accepted
-  case ok widths =>
-    cases memory : checkMemoryBounds statement logKRam <;> rw [memory] at accepted <;>
-      repeat' first | contradiction | split at accepted
-    cases accepted
-    exact ⟨admitLayout_widths layout, rfl⟩
 
 namespace Instance
 

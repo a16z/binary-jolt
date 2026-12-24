@@ -638,6 +638,8 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Step
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Unreserved
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
+import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedLayout
+import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Projection
@@ -822,6 +824,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Lift
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.NativeWidths
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Reduction
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.ReductionRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Stages

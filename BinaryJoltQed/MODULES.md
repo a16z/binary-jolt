@@ -669,6 +669,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Unreserved.lean) | Today's reader without an M reservation, one step per host stage | hand-written |
 | [`Piop/Composition/Full/Defs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Typing.lean) | The record typing of every configuration | hand-written |
 | [`Piop/Composition/Full/Defs/WitnessOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/WitnessOracle.lean) | The witness message of the full verifier | hand-written |
+| [`Piop/Composition/Full/Embedding/AdmittedLayout.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/AdmittedLayout.lean) | An admitted full statement has the native layout of its exponents | hand-written |
+| [`Piop/Composition/Full/Embedding/BaseWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/BaseWidths.lean) | Today's admission uses the native layout of its exponents | hand-written |
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |
 | [`Piop/Composition/Full/Embedding/Projection.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Projection.lean) | Full statements at a plain shape as epoch-1 instances | hand-written |
@@ -853,6 +855,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean) | From a unit-span step certificate to a span certificate | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Span/NativeWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/NativeWidths.lean) | The cycle reduction at the native widths of an admitted statement | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Reduction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Reduction.lean) | The cycle reduction's span certificate at its joint draw | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/ReductionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/ReductionRows.lean) | The cycle reduction's later draws are priced by the full ledger's rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Stages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Stages.lean) | Span certificates of the host's stages | hand-written |

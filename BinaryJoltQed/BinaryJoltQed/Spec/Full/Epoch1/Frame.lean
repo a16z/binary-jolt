@@ -132,6 +132,16 @@ structure Frame where
   lists from the two exponents, so this holds by construction.
   `crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`) -/
   bytecodeAgree : Tables.logKBytecode widths = metadata.logKBytecode
+  /-- `check_layout` passed, and the widths are the layout it builds. Rust builds the native
+  layout from the two exponents alone: `chunk_counts` picks the chunk counts and
+  `balanced_widths` splits each exponent, the same for every configuration (`layoutOf`). Its
+  `from_widths` then checks each width and the one-sheet bound (`LayoutFacts`). The layout that
+  a record placement later selects for the committed table is the placement's, not these widths.
+  `crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
+  `crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`),
+  `crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+  nativeLayout : layoutOf metadata.logKBytecode (Tables.logKRam widths) = some widths ∧
+    LayoutFacts metadata.logKBytecode (Tables.logKRam widths) widths
   /-- `check_final_pc` passed. -/
   finalChecked : FinalPcChecked metadata.pcBase metadata.logKBytecode finalPc
   /-- The protected RAM word intervals `[s, e)`. -/
@@ -157,12 +167,16 @@ structure Frame where
   `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:165` (`RamProtection::draw`) -/
   adviceRegions : adviceRegionsCheck memoryLayout (2 ^ Tables.logKRam widths) = none
 
-/-- The checks of today's `admitBase` that `BaseAdmitted` does not record: the memory bounds,
-the I/O mask, the code range and the advice regions. `admitBase` makes each one, so every
-admitted `base` passes them.
+/-- The checks of today's `admitBase` that `BaseAdmitted` does not record: the native layout,
+the memory bounds, the I/O mask, the code range and the advice regions. `admitBase` makes each
+one, so every admitted `base` passes them.
+`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 structure BaseChecks {configuration : Configuration} (base : BaseAdmitted configuration) :
     Prop where
+  /-- The widths are those of `check_layout` for the two exponents. -/
+  nativeLayout : layoutOf base.statement.program.logKBytecode (Tables.logKRam base.widths) =
+    some base.widths
   /-- The public memory bounds passed. -/
   bounds : Spec.checkMemoryBounds base.statement (Tables.logKRam base.widths) = .ok ()
   /-- The I/O mask ends inside RAM. -/
@@ -193,6 +207,7 @@ def Frame.ofBase {configuration : Configuration} (base : BaseAdmitted configurat
   ramAligned := base.ramAligned
   ramFits := base.ramFits
   bytecodeAgree := base.layout.2.2.2.2
+  nativeLayout := ⟨checks.nativeLayout, base.layout.2⟩
   finalChecked := base.finalChecked
   protectedWords := base.protectedWords
   protectedOf := base.protectedOf

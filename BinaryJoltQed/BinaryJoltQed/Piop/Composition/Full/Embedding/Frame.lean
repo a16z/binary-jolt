@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Spec.Full.Epoch1.Instance
 import BinaryJoltQed.Spec.Defs.Instance.Admission
 import BinaryJoltQed.Spec.Proofs.PublicRows
@@ -69,7 +70,7 @@ theorem baseChecks_of_admitBase {configuration : Configuration}
   have finish := admitBase_finishChecks accepted
   obtain ⟨⟨same, -, ram, -, memory⟩, mask, -⟩ := admitBase_checks accepted
   subst same ram
-  exact ⟨memory, mask, finish.1, finish.2.1⟩
+  exact ⟨(admitBase_widths accepted).1, memory, mask, finish.1, finish.2.1⟩
 
 /-- A configuration in today's scope has no `ap`: Xgf128, Xkeccak and Xbigint are off. -/
 theorem ap_eq_false_of_inScope {c : Configuration} (h : c.InScope = true) : c.ap = false := by
