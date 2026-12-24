@@ -8,7 +8,7 @@ mod entry;
 #[cfg(not(target_os = "zkvm"))]
 pub use entry::{check_packed_child, check_packed_child_with_header};
 mod lanes;
-pub use lanes::CycleSession;
+pub use lanes::{CycleSession, PrefixContinuation};
 mod memory;
 mod openings;
 mod outer;

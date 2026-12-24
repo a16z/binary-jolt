@@ -47,15 +47,6 @@ pub(crate) fn field_count(providers: usize) -> usize {
     usize::from(providers > 0) + providers
 }
 
-/// Reads `c_mem` and the increments in provider order.
-#[cfg(test)]
-pub(crate) fn read_exit(
-    providers: usize,
-    read: impl FnOnce(usize) -> Result<Vec<F128>, ProofDecodeError>,
-) -> Result<PortExit, ProofDecodeError> {
-    PortExit::from_fields(providers, read(field_count(providers))?)
-}
-
 impl PortExit {
     pub fn from_fields(
         providers: impl Into<ExitShape>,
@@ -70,10 +61,6 @@ impl PortExit {
         Ok(exit)
     }
 
-    #[cfg(test)]
-    pub(crate) fn check(&self, providers: usize) -> Result<(), ProofDecodeError> {
-        self.check_shape(providers.into())
-    }
     fn check_shape(&self, shape: ExitShape) -> Result<(), ProofDecodeError> {
         if self.memory.is_some() != shape.memory
             || self.deltas.len() != shape.increments
@@ -82,15 +69,6 @@ impl PortExit {
             return Err(ProofDecodeError::ProofShape);
         }
         Ok(())
-    }
-
-    /// The fields absorbed after `c_native`, in order: `c_mem`, then the increments.
-    #[cfg(test)]
-    pub(crate) fn port_exit_fields(&self) -> Vec<F128> {
-        self.memory
-            .into_iter()
-            .chain(self.deltas.iter().copied())
-            .collect()
     }
 
     /// The cycle join's input, `c_trace = c_gather + c_mem + Σ_P c_{Δ,P}`.

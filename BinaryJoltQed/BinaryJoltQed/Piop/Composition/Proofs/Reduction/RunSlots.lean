@@ -131,7 +131,7 @@ private theorem cast_counted {B : OracleBundle} {domain : Router.Slots.TraceDoma
 
 /-- A returned prefix carries exactly the registered number of coefficients.
 This discharges the first cycle check without assuming a valid slot proof.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem counted_pending (xs : Selections i.frame) (out : ResumeCycles.Result off i route xs)
     (count : Native.Counted (domain := ⟨(reader i).admitted.logT⟩)
       (exit := (families i.frame).exitShape) (ResumeCycles.gathers off i route xs) out)

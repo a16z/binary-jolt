@@ -27,7 +27,7 @@
           "check": {
             "batch": "router.slots",
             "branch": "coefficient * term != value",
-            "symbol": "bitz/bridge/slots/stream.rs::verify_inputs"
+            "symbol": "bitz/bridge/slots/stream.rs::verify_stream"
           },
           "covered": true
         }
@@ -2338,7 +2338,7 @@
           "check": {
             "batch": "router.slots",
             "branch": "coefficient * term != value",
-            "symbol": "bitz/bridge/slots/stream.rs::verify_inputs"
+            "symbol": "bitz/bridge/slots/stream.rs::verify_stream"
           },
           "covered": true
         }
@@ -4984,7 +4984,7 @@
           "check": {
             "batch": "router.slots",
             "branch": "coefficient * term != value",
-            "symbol": "bitz/bridge/slots/stream.rs::verify_inputs"
+            "symbol": "bitz/bridge/slots/stream.rs::verify_stream"
           },
           "covered": true
         }
@@ -8368,7 +8368,7 @@
           "check": {
             "batch": "router.slots",
             "branch": "coefficient * term != value",
-            "symbol": "bitz/bridge/slots/stream.rs::verify_inputs"
+            "symbol": "bitz/bridge/slots/stream.rs::verify_stream"
           },
           "covered": true
         }
@@ -10679,7 +10679,7 @@
           "check": {
             "batch": "router.slots",
             "branch": "coefficient * term != value",
-            "symbol": "bitz/bridge/slots/stream.rs::verify_inputs"
+            "symbol": "bitz/bridge/slots/stream.rs::verify_stream"
           },
           "covered": true
         }
@@ -13307,6 +13307,6 @@
   },
   "generator": "bjq-fixtures 0.1.0 (BinaryJoltQed/scripts/fixtures); regenerate, do not edit",
   "provenance": {
-    "values_sha256": "2da21eb35569f82481696ed9ea1aacd32d6844b3b86c54cc5c5f62c5d0a8da96"
+    "values_sha256": "7ccd293bbddb803d6f44694f99030a0bbf1122250cd38ab3144be0bd251a8b6d"
   }
 }

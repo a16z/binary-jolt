@@ -297,7 +297,7 @@ def AtHistory (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration a
 
 /-- Uniformly in the prior history, the final triple changes only the last pair.
 The fixed route must still agree with the placed witness on the final live ranks.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem checked (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxiliary)
     (p : Placement view) (same : p.frame = i.frame) (prog : Memory.Bytecode.NativeConfiguration a)
     (first : Earlier p.frame B a.logT) (route : Family → ℕ → ℕ) (h : History p.frame f)

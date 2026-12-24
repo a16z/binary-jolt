@@ -214,8 +214,8 @@ open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 def nilWindow : Ledger.Epoch1.Window := ⟨.slots, .binary, 17, 2, [], [], []⟩
 
 /-- A single two-lane sample, the scalar native multiplier and the native rounds.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def nilRows : List (ℕ × Ledger.Epoch1.Node) :=
   (2, ⟨.draw .slotLanes 0, .binary 1⟩) :: (1, ⟨.draw .slotMix 0, .binary 1⟩) ::
     nilWindow.nodes.map fun node => (1, node)

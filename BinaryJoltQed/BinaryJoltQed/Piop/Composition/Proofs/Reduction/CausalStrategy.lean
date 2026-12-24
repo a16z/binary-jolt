@@ -28,7 +28,7 @@ private theorem ordered_draw :
 probabilistic observation. The state type and its sampling law may depend on the trace,
 low and high coefficients. Only the observation receives lane A and lane B.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem closing_interleave {G : (Fin 3 → F128) → Type} {Ω : Type}
     (K : ∀ c, ProbComp (G c)) (observe : ∀ c, G c → (Fin 2 → F128) → ProbComp Ω)
     (E : Ω → Prop) :

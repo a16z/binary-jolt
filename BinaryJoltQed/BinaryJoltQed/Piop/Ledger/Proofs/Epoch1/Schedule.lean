@@ -671,7 +671,7 @@ theorem public_halt (hpublic : shape.committed = false) :
 
 /-- With gathers, the slot stage absorbs the native exit, and with crossings the memory exit,
 after its six prefix rounds.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem slot_exits (hpending : shape.pending) :
     ∃ window, shape.windowAt .slots = some window ∧
       window.exits = [(6, .slotExit :: if shape.crossings.isEmpty then [] else [.slotMemory])] := by

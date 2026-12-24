@@ -84,7 +84,7 @@ STREAM_BOUNDARIES = {
         ("pub fn verify_stream<", "router.slots"),
     ),
     "verifier/lanes.rs": (
-        ("fn split<", "router.cycles"),
+        ("pub(crate) fn new(", "router.cycles"),
         ("pub(crate) fn port_prefix<", "memory.bytecode"),
         ("fn cycle_batch<", "router.cycles"),
     ),

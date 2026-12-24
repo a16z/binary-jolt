@@ -6,7 +6,6 @@ use crate::plane::DigitWord;
 use crate::stages::hosted::device::{missing_completion, DeviceMemberTerminal, DevicePrefixExit};
 use crate::stages::hosted::gf::{Forms, TakeForms};
 use crate::stages::hosted::{HostedOutcome, HostedProver};
-use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::F128;
 use jolt_kernels::ApplyState;
 use jolt_sumcheck::SumcheckError;
@@ -63,8 +62,11 @@ macro_rules! host_queues {
 host_queues! {
     /// Transcript order matches OuterHosts, sparse checks before auxiliary.
     Outer OuterQueue outer { Sparse => sparse, Auxiliary => auxiliary, Products => products },
-    /// PrefixExit uses integer, Xbigint and hash gathers in that order.
-    Slots SlotQueue slots { IntegerPrefix => integer, BigintPrefix => bigint, HashPrefix => hash, StraddlePrefix => straddle },
+    /// The groups of `SlotsShape`, in its gather order.
+    Slots SlotQueue slots {
+        IntegerPrefix => integer, ProductPrefix => products, BigintPrefix => bigint,
+        HashPrefix => hash, StraddlePrefix => straddle
+    },
     /// Transcript order matches CycleHosts, even when the gather arrives first.
     Cycles CycleQueue cycles { PortLinks => ports, Gather => gather, Straddles => straddles },
     /// Transcript order matches BytecodeHosts. M precedes binary and Xbigint precedes ports.
@@ -125,15 +127,16 @@ impl<D: DigitWord> ApplyState<HostMembers> for BinaryProofState<D> {
     }
 }
 
-/// Each group's queued `spartan.outer` members, in the host's group order.
-pub struct QueuedMembers(pub Host);
+/// Each group's queued members of a host, in its group order, as the
+/// identity that the second field reads from a member.
+pub struct QueuedMembers<I>(pub Host, pub fn(&dyn HostedProver) -> I);
 
-impl<D: DigitWord> ApplyState<QueuedMembers> for BinaryProofState<D> {
-    type Output = Vec<Vec<Option<OuterMember>>>;
-    fn apply_state(&mut self, QueuedMembers(batch): QueuedMembers) -> Self::Output {
+impl<D: DigitWord, I> ApplyState<QueuedMembers<I>> for BinaryProofState<D> {
+    type Output = Vec<Vec<I>>;
+    fn apply_state(&mut self, QueuedMembers(batch, identity): QueuedMembers<I>) -> Self::Output {
         let mut groups = Vec::new();
         self.hosted.visit(batch, |queue| {
-            groups.push(queue.pending.iter().map(|m| m.outer_member()).collect());
+            groups.push(queue.pending.iter().map(|m| identity(m.as_ref())).collect());
         });
         groups
     }

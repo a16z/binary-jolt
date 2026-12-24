@@ -461,7 +461,7 @@ Two paths require particular care.
   `crates/binary-jolt-prover/src/stages/hosted.rs::HostedRecorder::absorb_round_with_encoding`
   binds the exit vector through `StepRecorder::bind`, which writes and absorbs
   the fields that the sink returns. The reader is
-  `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix`.
+  `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`.
   The later cycle inputs that alias slot folds do not send or bind them again.
 - **Shared tick.** A tick groups BitZ exponent and Keccak rounds on the same
   draws. Transform the joint compressed coefficients before the inner recorder
@@ -546,7 +546,7 @@ sites on the candidate geometry. Use the full field for
 each scalar or vector coordinate once, with only the exceptions below.
 A reused challenge incurs no squeeze. In particular the slot mix draws the
 native coefficient and, only for nonempty gathers, one shared coefficient
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`).
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`).
 
 | Draw | Support and attempt limit |
 |---|---|

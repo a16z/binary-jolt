@@ -91,7 +91,7 @@ is nonzero, a reported trace or RAM value is wrong, or the native input is false
 the probability that both prefix claims hold is at most one inverse field size.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem closing_gather_lanes_bound
     {a : Admitted} {B : OracleBundle} {view : Reduce.Cycles.TableView a B}
     (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration a)

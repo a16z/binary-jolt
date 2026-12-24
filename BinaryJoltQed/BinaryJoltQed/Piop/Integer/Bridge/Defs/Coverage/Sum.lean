@@ -42,7 +42,7 @@ def coverageResidual (view : BridgeView O)
 /-- **The epoch-1 true outputs of coverage registration**: the gather values sum to the gathers'
 weighted claims. This replaces the per-source equality of `coverageOutputLanguage`, because the
 slot prefix mixes all gathers with one coefficient.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def coverageSumLanguage (view : BridgeView O) :
     Set (CoverageOutput view.logRecords view.sourceCount view.registration.endpointCount × O.Data) :=
   {output | coverageResidual view output.1 output.2 = 0}

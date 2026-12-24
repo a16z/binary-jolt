@@ -16,6 +16,7 @@ use crate::transcript::Fields128;
 use binary_jolt_arith::family::capacity::{RecordEntries, RecordType};
 use binary_jolt_arith::straddle::{Family, Pair};
 use binary_jolt_arith::FamilyKind;
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 use std::borrow::Cow;
@@ -23,6 +24,20 @@ use std::sync::Arc;
 
 type ResultOf<T> = Result<T, BinaryJoltVerifierError>;
 const SHAPE: ProofDecodeError = ProofDecodeError::ProofShape;
+
+/// The straddle value binding of family `slot` (0 load, 1 store): its
+/// `3 + slot` fields, sent before `router.slots` as one vector.
+pub fn straddle_value_event(slot: usize) -> (Action, EventId<'static>) {
+    let id = EventId {
+        stage: "cycles.straddle_value",
+        message: Message::Output,
+        member: 0,
+        occurrence: slot,
+        encoding: Encoding::Vector,
+        width: 3 + slot,
+    };
+    (Action::Send, id)
+}
 
 pub(crate) fn point_width(slot: usize, m: usize) -> Result<usize, ProofDecodeError> {
     let family = *Family::ALL.get(slot).ok_or(SHAPE)?;
@@ -119,6 +134,20 @@ pub struct ValuePoint {
     pub terms: [Omega; 3],
 }
 
+/// A straddle family's slot: 0 for loads, 1 for stores.
+pub(crate) fn slot(family: Family) -> usize {
+    usize::from(family == Family::StraddleStore)
+}
+
+/// The source of a slot's trace gather: the loaded word, or the word stored.
+pub(crate) fn trace_source(slot: usize) -> SourceId {
+    if slot == 0 {
+        SourceId::RdOut
+    } else {
+        SourceId::RdPreValue
+    }
+}
+
 impl ValuePoint {
     pub fn draw<T: FieldTranscript<F128>>(
         geometry: &PortGeometry,
@@ -127,7 +156,7 @@ impl ValuePoint {
         vectors: &mut impl VectorChallenges<T>,
     ) -> ResultOf<Self> {
         let family = geometry.family.lowering.straddle_family().ok_or(SHAPE)?;
-        let slot = usize::from(family == Family::StraddleStore);
+        let slot = slot(family);
         let m = geometry.family.records;
         let width = point_width(slot, m)?;
         let mut records = vectors.phase(transcript, PhaseSite::StraddleValue(slot), |draws| {
@@ -144,10 +173,12 @@ impl ValuePoint {
         })
     }
 
+    /// Checks the arithmetic `values` and binds the `sent` fields.
     pub fn register<T: FieldTranscript<F128>>(
         self,
         geometry: &PortGeometry,
         values: &[F128],
+        sent: &[F128],
         transcript: &mut T,
         vectors: &mut impl VectorChallenges<T>,
     ) -> ResultOf<Registration> {
@@ -155,12 +186,11 @@ impl ValuePoint {
         {
             return Err(failure("misaligned value identity").into());
         }
-        transcript
-            .append(&Fields128::new(values, values.len()).map_err(|e| failure(e.to_string()))?);
+        transcript.append(&Fields128::new(sent, sent.len()).map_err(|e| failure(e.to_string()))?);
         let (&trace_value, ports) = values.split_first().ok_or(SHAPE)?;
         let [trace, low, high] = self.terms;
-        let (provider, source, committed) = if self.slot == 0 {
-            (PortProvider::StraddleLoad, SourceId::RdOut, Vec::new())
+        let (provider, committed) = if self.slot == 0 {
+            (PortProvider::StraddleLoad, Vec::new())
         } else {
             let claim = delta_claim(
                 geometry,
@@ -168,12 +198,9 @@ impl ValuePoint {
                 &self.theta,
                 *values.last().ok_or(SHAPE)?,
             )?;
-            (
-                PortProvider::StraddleStore,
-                SourceId::RdPreValue,
-                vec![claim],
-            )
+            (PortProvider::StraddleStore, vec![claim])
         };
+        let source = trace_source(self.slot);
         let m = self.records.len();
         let trace = if trace.term_count() == 0 {
             vec![(source, trace)]

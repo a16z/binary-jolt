@@ -478,7 +478,7 @@ private theorem evaluated_slot (aux : Auxiliary) (input : RunSlots.Input i) (d :
 /-- Split the supplied transcript at the one nil slot call. No check is
 assumed to pass. The cycle input retains the outer cycle point, the slot
 point and the five folds in catalogue order, with neither link nor weight draw.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem exchange_eval (aux : Auxiliary) (input : RunSlots.Input i) (d : i.frame.Sheets)
     (tr : OracleTranscript (RunSlots.exchangeWire i)) :
     let p := ResumeCycles.placement i

@@ -7,6 +7,7 @@
 //! multilinear evaluation of `A` at the endpoint the verifier derives.
 
 use crate::support::{counting_loop, narrow, proof_state};
+use crate::witness::router_batches::replay_slots;
 use binary_jolt_arith::family::capacity::RecordEntries;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::{transparent::TransparentBits, BitsCommitmentProver};
@@ -14,18 +15,25 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltPlane;
 use binary_jolt_prover::stages as prover_stages;
 use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome, HostedProver};
+use binary_jolt_prover::stages::router::slots;
 use binary_jolt_prover::state::{
     BinaryProofState, Host, HostMembers, MemberGroup, PublishHosted, RestoreHosted, TakeHosted,
     TakeHostedOutcomes,
 };
 use binary_jolt_transcript::event::Action;
+use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::schedule::Output as Tape;
 use binary_jolt_transcript::LaneInspection;
 use binary_jolt_transcript::ScriptedLaneInspection;
+use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
+use binary_jolt_verifier::bitz::bridge::slots::{self as bridge_slots, SlotsShape};
+use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::domain::Sum;
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::proof::stream::{Channel, Stream};
 use binary_jolt_verifier::proof::BatchProof;
 use binary_jolt_verifier::stages::engine::{
     self, verify, Batch, Decoded, Endpoint, Evidence, Hosted, Instance, Members, Wire,
@@ -681,43 +689,21 @@ fn pipeline(
         },
     );
 
-    let (run, proof, router_slots_output) = hosted!(
-        "router.slots",
-        MemberGroup::IntegerPrefix,
-        router_slots::verify::from_upstream(&checked, &spartan_outer_output)
-            .unwrap()
-            .batch
-            .geometry()
-            .unwrap(),
-        prover_stages::router::slots::prove(
-            &checked,
-            &mut context,
-            &mut transcript,
-            &spartan_outer_output
-        )
-    );
-    check(
-        run,
-        &|t, _, rounds, members| {
-            let inputs =
-                router_slots::verify::from_upstream(&checked, &spartan_outer_output).unwrap();
-            let challenges = inputs.batch.draw_challenges(t).unwrap();
-            let claims = router_slots::verify::expand(&proof.values);
-            inputs
-                .batch
-                .verify_hosted(
-                    &inputs.claims,
-                    &inputs.points,
-                    &challenges,
-                    &claims,
-                    rounds,
-                    &dyn_members(members),
-                    t,
-                    &inputs.batch.opening_values(&claims),
-                )
-                .map(|(_, endpoints)| weighed(endpoints))
-        },
-        &|t, _| router_slots::verify::verify(&checked, &proof, t, &spartan_outer_output).map(drop),
+    let mut replay = transcript.fork();
+    let (proof, router_slots_output) = slots::prove(
+        &checked,
+        &mut context,
+        &mut transcript,
+        &spartan_outer_output,
+    )
+    .unwrap();
+    let inputs = router_slots::verify::from_upstream(&checked, &spartan_outer_output).unwrap();
+    let claims = router_slots::verify::expand(&proof.values);
+    let wire = (&claims, &proof.rounds);
+    let replayed = replay_slots(&inputs.batch, &inputs.claims, wire, &mut replay).unwrap();
+    assert_eq!(
+        (replayed.x, replay.state()),
+        (router_slots_output.x.clone(), transcript.state())
     );
 
     let (run, proof, router_cycles_output) = hosted!(
@@ -834,12 +820,55 @@ fn pipeline(
         let got = context.apply_state(TakeHostedOutcomes(MemberGroup::M));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].member.input_claim(), m.claim());
+
+        let idle = [Product::random(Vec::new(), &mut StdRng::seed_from_u64(1))];
+        host(&mut context, MemberGroup::IntegerPrefix, &idle);
+        let (before, outer) = (transcript.state(), &spartan_outer_output);
+        let (t, tape) = (&mut transcript, &mut Tape::default());
+        assert!(slots::prove(&checked, &mut context, t, outer).is_err());
+        assert!(
+            slots::prove_stream(&checked, &mut context, t, outer, tape, &mut ClearSends).is_err()
+        );
+        assert_eq!(transcript.state(), before);
+
+        let source = SourceId::RamPre;
+        let shape = SlotsShape {
+            sources: vec![source],
+            ..SlotsShape::default()
+        };
+        let gathers = [SourceGather {
+            source,
+            omega: Omega::default(),
+            value: F128::one(),
+        }];
+        let mut channel = Channel {
+            stream: Stream::new(&[], 0),
+            transcript,
+        };
+        let claims = &spartan_outer_output.claims.spartan_outer;
+        let (points, domain) = (&spartan_outer_output.points, &mut ClearDomain);
+        assert!(matches!(
+            bridge_slots::verify_stream(
+                &checked,
+                &mut channel,
+                claims,
+                points,
+                &shape,
+                &gathers,
+                domain
+            ),
+            Err(BinaryJoltVerifierError::ProofDecode(
+                ProofDecodeError::ProofShape
+            ))
+        ));
+        assert_eq!(channel.transcript.state(), before);
     }
 }
 
-const HOSTS: [&str; 3] = ["spartan.outer", "router.slots", "router.cycles"];
+const HOSTS: [&str; 2] = ["spartan.outer", "router.cycles"];
 
-// keep: (b) Empty plans preserve native transcripts and memory stages reject queued members before drawing.
+// keep: (b) Empty plans preserve native transcripts, and router.slots and the memory stages
+// reject queued members, and the slot verifier gathers outside its shape, before drawing.
 #[test]
 fn native_memory_rejects_queued_members_before_drawing_challenges() {
     let mut rng = StdRng::seed_from_u64(0x0c12_4057);

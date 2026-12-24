@@ -95,7 +95,7 @@ def memoryExitShape (geometry : PortGeometry) : ExitShape :=
 
 /-- The memory target from the port fields that the prover sent in the slot prefix. Without
 a prefix the port field vector is empty.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def slotTarget (geometry : PortGeometry)
     (fields : Fin (memoryExitShape geometry).fieldCount → F128) : Option F128 :=
   (PortExit.ofFields (memoryExitShape geometry) (List.ofFn fields)).memory

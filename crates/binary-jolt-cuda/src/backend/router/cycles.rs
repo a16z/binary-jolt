@@ -34,7 +34,7 @@ use binary_jolt_prover::stages::router::cycles::{
 };
 use binary_jolt_prover::state::{Host, PublishHosted, RestoreHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{
-    extract, Channel, ClaimChannels, EndState, Failure, Op, Schedule, ValueRange, Values,
+    extract, Channel, ClaimChannels, EndState, Failure, Op, Schedule, Values,
 };
 use binary_jolt_verifier::bitz::bridge::bigint::BigintCycleValues;
 use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
@@ -57,7 +57,9 @@ use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::GroupMemberInput;
 
 use super::schedule::{error, hosted_schedule, HostedWindow};
-use super::{device, finish_and_replay, prover, seed, shape_error, values, FieldSource, CYCLES};
+use super::{
+    device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, FieldSource, CYCLES,
+};
 use crate::device::schedule::{
     router_cycles::{
         bridge::{BridgeError, ProjectedCycleWeights},
@@ -651,16 +653,7 @@ fn cycle_slots(
             }
         }
     }
-    let mut start = 0;
-    for group in slots.chunk_by(|a, b| a == b) {
-        let len = group.len() as u32;
-        if group.first() == Some(&Action::Skip) {
-            values
-                .mark_derived(ValueRange { start, len })
-                .map_err(|_| shape_error())?;
-        }
-        start += len;
-    }
+    mark_skipped(&slots, values)?;
     Ok(slots)
 }
 

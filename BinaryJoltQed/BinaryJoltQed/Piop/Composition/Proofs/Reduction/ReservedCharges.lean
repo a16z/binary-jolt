@@ -43,7 +43,7 @@ private theorem scalar_gathers {logT : ℕ} (lo st : Option (Join.CrossingGather
 
 /-- One coefficient per M source and two per crossing. The split needs a
 recipient for the residual even if both crossing lists are empty.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 private theorem counted_m {domain : Router.Slots.TraceDomain} {exit : VirtualOperands.ExitShape}
     {fs : Join.Families} (r : Join.Registered bundle domain.logT fs)
     (m : Join.Provider bundle domain.logT) (n : ℕ) (positive : 0 < n)

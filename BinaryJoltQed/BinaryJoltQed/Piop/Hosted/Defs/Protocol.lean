@@ -247,7 +247,7 @@ value. The shape check rejects a prefix without members. Rust also absorbs the p
 memory value and deltas after $c_{\mathrm{native}}$ when ports are present. This definition leaves
 them out because they are data of the router batch, not of the prefix. Under mask 3 they carry
 no claim that the prefix checks.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def prefixProtocol (native : NativePart O shape) (members : HostedMembers O shapes) (exit : ℕ) :
     Choreo.OracleScript (Fin (shape.claimCount + shapes.length) → F128) O

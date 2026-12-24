@@ -59,7 +59,7 @@ def ExitShape.Valid (s : ExitShape) : Prop :=
   s.memory = false → s.increments = 0
 
 /-- The number of port fields that the prefix reads: none without memory, else the memory
-target and the increments. `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+target and the increments. `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def ExitShape.fieldCount (s : ExitShape) : ℕ :=
   if s.memory then 1 + s.increments else 0
 
@@ -77,7 +77,7 @@ def PortExit.empty : PortExit F :=
   ⟨none, []⟩
 
 /-- The port fields in absorb order: the memory target, then the increments.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::port_exit_fields` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def PortExit.fields (e : PortExit F) : List F :=
   e.memory.toList ++ e.deltas
 
@@ -88,13 +88,13 @@ def PortExit.Fits (e : PortExit F) (s : ExitShape) : Prop :=
 
 /-- The port exit of a shape from the fields that the prefix reads: the first field is the
 memory target and the rest are increments. Without memory the prefix reads no field.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def PortExit.ofFields (s : ExitShape) (fields : List F) : PortExit F :=
   if s.memory then ⟨fields.head?, fields.tail⟩ else PortExit.empty
 
 /-- The prefix's read of the port exit from the remaining proof fields: with memory, one field
 and then `increments` fields, failing on truncation; without memory, nothing.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def PortExit.read (s : ExitShape) (stream : List F) : Option (PortExit F × List F) :=
   if s.memory then
     match stream with
@@ -107,7 +107,7 @@ def PortExit.read (s : ExitShape) (stream : List F) : Option (PortExit F × List
 
 /-- The fields that the verifier absorbs after the sixth round, in order: $c_{\mathrm{native}}$,
 then the port fields.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def exitFields (native : F) (e : PortExit F) : List F :=
   native :: e.fields
 

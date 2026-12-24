@@ -41,7 +41,7 @@ The last clause identifies the two consecutive challenges in the successful bran
 The final trace and RAM pair forces the nonempty branch of `configuredProtocol`.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem closing_round :
     let split : (Fin 5 → F128) ≃ ((Fin 3 → F128) × (Fin 2 → F128)) :=
       (Fin.appendEquiv (α := F128) 3 2).symm

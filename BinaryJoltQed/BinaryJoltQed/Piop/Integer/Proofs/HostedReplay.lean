@@ -284,7 +284,7 @@ theorem host_replay_refines : HostReplayRefines := by
   exact List.forall_mem_cons.mpr ⟨decide_eq_true terminal, fun _ h => nomatch h⟩
 
 /-- Every accepted prefix replay leaves the same pending claim as the interactive protocol.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem prefix_replay_refines : PrefixReplayRefines := by
   intro oracles shape shapes native members exit claims messages challenges unused output data accepted
   unfold runPrefix at accepted

@@ -230,7 +230,7 @@ def RoutedGather.Fits (exit : ExitShape) (g : RoutedGather bundle) : Prop :=
   ∀ p ∈ g.products, p.route.Fits exit
 
 /-- The summand of the joint gather: the sum of the gathers' bit polynomials.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def jointSummand (logT : ℕ) (gathers : List (RoutedGather bundle)) (data : bundle.Data) :
     MvPolynomial (Fin wordBits) F128 :=
   (gathers.map fun g => g.polynomial logT data).sum
@@ -280,7 +280,7 @@ def jointValue (gathers : List (RoutedGather bundle)) : F128 :=
 
 /-- The claim that the slot rounds start from: the native coefficient times the native input
 plus $\alpha$ times each gather's share.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def mixClaim (coefficient alpha input : F128) (values : List F128) : F128 :=
   coefficient * input + (values.map fun value => alpha * value).sum
 
@@ -289,7 +289,7 @@ abbrev Weights : Type :=
   Fin (slotsShape.claimCount + [jointShape].length) → F128
 
 /-- The weights $(a_0, \alpha)$ of the native claim and the joint gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def mixWeights (coefficient alpha : F128) : Weights :=
   Fin.addCases (fun _ => coefficient) (fun _ => alpha)
 
@@ -316,7 +316,7 @@ def honestPortFields (logT : ℕ) (gathers : List (RoutedGather bundle)) (exit :
 /-! ## The prefix with the port exit -/
 
 /-- The messages after the six word-bit rounds: $c_{\mathrm{native}}$, then the port fields.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 abbrev exitMessagesSpec (exit : ExitShape) : OracleProtocolSpec :=
   OracleProtocolSpec.message F128 fun _ =>
     OracleProtocolSpec.message (Fin exit.fieldCount → F128) fun _ => OracleProtocolSpec.done
@@ -333,7 +333,7 @@ abbrev valuesSpec : OracleProtocolSpec :=
 4. eleven native rounds of degree two;
 5. the prover sends the five router folds.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 abbrev prefixProtocolSpec (exit : ExitShape) : OracleProtocolSpec :=
   FreeM.append (Batching.combineClaimsProtocolSpec Weights) fun _ =>
     FreeM.append (Hosted.prefixHeadProtocolSpec slotsShape [jointShape] wordBits) fun _ =>
@@ -361,7 +361,7 @@ gather's registered target.
 4. Eleven native rounds run from $c_{\mathrm{native}}$ over the tail polynomial alone.
 5. The prover sends the folds, and the verifier checks the continued claim.
 The output carries the gather residual, the sixth claim minus $c_{\mathrm{native}}$.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`,
 `crates/binary-jolt-verifier/src/stages/hosted/prefix.rs::PrefixExit::new`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def prefixProtocol (native : Hosted.NativePart bundle slotsShape) (logT : ℕ)
@@ -436,7 +436,7 @@ def prefixRoundError (exit : ExitShape) :
 /-! ## The batch with gathers -/
 
 /-- The output of the batch with gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Prefix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::PrefixResult` -/
 structure VirtualOutput (domain : TraceDomain) (exit : ExitShape) where
   /-- The input from batch 1, unchanged. -/
   input : Input domain
@@ -484,7 +484,7 @@ def VirtualOutput.toOutput {domain : TraceDomain} {exit : ExitShape}
 
 /-- The input claims of the prefix: the native claim, then the registered target, which the
 verifier computes from the gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def prefixClaims {domain : TraceDomain} (input : Input domain) (laneCoefficients : Fin 2 → F128)
     (gathers : List (RoutedGather bundle)) : Weights :=
   Fin.addCases (fun _ => slotClaim input laneCoefficients) (fun _ => jointValue gathers)

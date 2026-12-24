@@ -177,7 +177,7 @@ structure DecodedProof (configuration : Configuration) (dimensions : Dims)
   on the gathered route. Only when at least one port provider is occupied does it also send one
   shared memory target and one increment target per provider. The occupied Xbigint classes come
   before the occupied Keccak partitions
-  (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix`). An M-only
+  (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`). An M-only
   gather has no port provider. `crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix`
   splits the increments and joins the Xbigint and Keccak prefixes.
   `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit`,

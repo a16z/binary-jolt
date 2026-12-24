@@ -244,6 +244,7 @@ fn prove_from_outer<
         &mut transcript,
         &mut vectors,
         &mut wire,
+        sends,
     )?;
     drop(prefix);
     let mut staged = || {
