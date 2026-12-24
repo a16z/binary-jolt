@@ -21,7 +21,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 /-- **The ledger's Xbigint classes are the occupied classes in catalogue order.** The counts are
 the header's declared capacities, and each class is replaced by `Shape.bigintClass`.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:437` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
 theorem Shape.bigintRecords_followsCatalogue (s : Shape) (parts : BigintRecordParts) :
     Piop.Integer.LedgerFollowsCatalogue (s.bigintRecords parts) s.bigintCounts
       (s.bigintClass parts) :=

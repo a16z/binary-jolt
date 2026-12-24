@@ -488,6 +488,60 @@ def BitzPlan.toExponentSchedule (plan : BitzPlan) : Option (ExponentSchedule pla
   guard (exponentLevels schedule = plan.levels ∧ schedule.maxRowLog = plan.maxRows)
   return schedule
 
+/-- **A plan whose levels pass the level checks has an exponent schedule.** Write `rows k` for
+the row exponent of level `k`, zero past the last level, and `bits` for the chain's bit exponents
+from `plan.logBits`. The schedule is recovered when there is a level, every level has at least
+one row bit and at most `bits` row bits, every level before the last has at least
+`nonterminalRowLogMin` row bits and fewer than `bits`, every level has `bits` variables, and the
+largest row exponent is `plan.maxRows`.
+
+Read `plan.toExponentSchedule_isSome nonempty rows next vars maxRows`.
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::checked_levels` -/
+theorem BitzPlan.toExponentSchedule_isSome (plan : BitzPlan) (nonempty : plan.levels ≠ [])
+    (rows : ∀ i < plan.levels.length,
+      1 ≤ (plan.levels.map BitzLevel.rows)[i]?.getD 0 ∧
+        (plan.levels.map BitzLevel.rows)[i]?.getD 0 ≤
+          chainLogBits plan.logBits (fun k => (plan.levels.map BitzLevel.rows)[k]?.getD 0) i)
+    (next : ∀ i, i + 1 < plan.levels.length →
+      nonterminalRowLogMin ≤ (plan.levels.map BitzLevel.rows)[i]?.getD 0 ∧
+        (plan.levels.map BitzLevel.rows)[i]?.getD 0 <
+          chainLogBits plan.logBits (fun k => (plan.levels.map BitzLevel.rows)[k]?.getD 0) i)
+    (vars : ∀ i (h : i < plan.levels.length), plan.levels[i].vars =
+      chainLogBits plan.logBits (fun k => (plan.levels.map BitzLevel.rows)[k]?.getD 0) i)
+    (maxRows : (Finset.range plan.levels.length).sup
+      (fun k => (plan.levels.map BitzLevel.rows)[k]?.getD 0) = plan.maxRows) :
+    plan.toExponentSchedule.isSome = true := by
+  have length : (plan.levels.map BitzLevel.rows).length - 1 + 1 = plan.levels.length := by
+    have := List.length_pos_iff.mpr nonempty
+    simp only [List.length_map]
+    omega
+  unfold toExponentSchedule
+  simp only [checkedSchedule]
+  split
+  · split
+    · simp only [Option.bind_eq_bind, Option.bind_some, guard]
+      split
+      · rfl
+      · rename_i bad
+        refine absurd ⟨?_, ?_⟩ bad
+        · apply List.ext_getElem
+          · have := List.length_pos_iff.mpr nonempty
+            simp only [exponentLevels, ExponentSchedule.levelCount, List.length_map,
+              List.length_range]
+            omega
+          · intro i _ h
+            rw [show plan.levels[i] = ⟨plan.levels[i].vars, plan.levels[i].rows⟩ from rfl,
+              vars i h]
+            simp [exponentLevels, ExponentSchedule.logBits, h]
+        · simp only [ExponentSchedule.maxRowLog, ExponentSchedule.levelCount, length]
+          exact maxRows
+    · rename_i bad
+      refine absurd (fun level => ?_) bad
+      exact next level.val (by have := level.isLt; omega)
+  · rename_i bad
+    refine absurd (fun level => ?_) bad
+    exact rows level.val (by have := level.isLt; omega)
+
 /-- Decode each frontier entry as the row exponents of one checked schedule.
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Levels::chain` -/
 private def levelChains (logBits : ℕ) : List (ExponentSchedule logBits) :=

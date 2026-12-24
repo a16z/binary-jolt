@@ -103,14 +103,13 @@ theorem forestLayers_emptyFront (capacities : Fin Verifier.mClassCount → ℕ) 
     simp [Spec.exponentLevels, ExponentSchedule.levelCount, emptyFront] at this
 
 /-- **The front premise holds at the front from the joint plan**, when the shape's joint plan
-has an M-form exponent schedule. The other parts of the inputs are free.
+has an M-form exponent schedule. The parameters of the inputs are free.
 
 Read `s.frontMatches_arithmeticInput parts recovers`. It gives the premise of
-`Shape.ledgerInputs_sharedTicks` and `Shape.ledgerInputs_auxiliary` at the inputs whose
-`arithmetic` part is `s.arithmeticInput`. -/
+`Shape.ledgerInputs_sharedTicks` and `Shape.ledgerInputs_auxiliary`. -/
 theorem Shape.frontMatches_arithmeticInput (s : Shape) (parts : LedgerInputParts)
     (recovers : ∀ plan ∈ s.plan, plan.MFormRecovers) :
-    FrontMatches s (s.ledgerInputs { parts with arithmetic := s.arithmeticInput }) := by
+    FrontMatches s (s.ledgerInputs parts) := by
   rw [s.frontMatches_ledgerInputs_iff]
   refine ⟨fun _ => ?_, fun _ => ?_⟩ <;>
     cases hp : s.plan with

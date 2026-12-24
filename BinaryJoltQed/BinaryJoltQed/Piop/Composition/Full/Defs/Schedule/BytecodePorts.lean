@@ -48,7 +48,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 output, the gather draw $(\sigma, \lambda)$, the join's output and the record draw.
 
 The host `host` names the types of the outer output and the join's output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
 structure BytecodeStatement
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec) where
   /-- The outer batch's output. -/

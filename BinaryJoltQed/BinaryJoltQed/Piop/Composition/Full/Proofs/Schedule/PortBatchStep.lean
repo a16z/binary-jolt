@@ -13,8 +13,8 @@ The hosted output of that batch is stated here as a named proposition,
 from the batch's laws `PortBatchLaws`, through `ScheduledBytecodeOutput.toHostedOutput`.
 
 A host built with `BytecodeStage.ports` runs the port batch by construction
-(`Schedule/PortBatchStage.lean`). The schedule's step and the binary host's bytecode step are
-still separate objects: no definition says that the stage is `BinaryHost.bytecode` of some host.
+(`Schedule/PortBatchStage.lean`). Its `memory.bytecode` stage is the bytecode step of the
+stage's binary host (`HostBatches.stageStep_eq_binaryBytecode`, `Schedule/BinaryPortBatch.lean`).
 
 ## Main definitions
 

@@ -79,7 +79,7 @@ each replaced by its ledger entry. Each class pushes `membershipSourceCount` wei
 
 Read `s.bigintRecords parts`. The parts give the dimensions that stay parameters.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:437` (`place_classes`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:168` (`pushed_count`) -/
 def Shape.bigintRecords (s : Shape) (parts : BigintRecordParts) : BigintRecords where
   classes := (Piop.Integer.occupiedBigint s.bigintCounts).map (s.bigintClass parts)

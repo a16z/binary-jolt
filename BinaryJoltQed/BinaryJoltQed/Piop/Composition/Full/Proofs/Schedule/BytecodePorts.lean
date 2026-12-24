@@ -44,7 +44,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 /-- **A host with another bytecode step.** Every step before `memory.bytecode` stays. The
 bytecode step is `bytecode`, with output type `Output` and protocol spec `bytecodeSpec`.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
 def hostWithBytecode {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec spec) (Output : Type)
     (bytecodeSpec : OracleProtocolSpec)

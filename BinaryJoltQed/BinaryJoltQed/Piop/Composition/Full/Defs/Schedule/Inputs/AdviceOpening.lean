@@ -105,8 +105,9 @@ def logRowWords : ℕ := 2
 public trace schedule of set 3 at the advice table's row exponent. The row exponent is the word
 exponent minus `logRowWords`.
 
-Read `s.adviceSchedule`. It is `none` without advice. It is also `none` when the lookup fails,
-which admission rules out: the word exponent lies in 5 through 22.
+Read `s.adviceSchedule`. It is `none` without advice. With advice it is present
+(`Shape.adviceSchedule_isSome`): the word exponent lies in 5 through 22, so the row exponent
+lies in the table's range.
 
 `crates/binary-jolt-verifier/src/advice/mod.rs:168` (`AdviceRegion::geometry`),
 `crates/binary-jolt-verifier/src/advice/mod.rs:184` (`AdviceRegion::schedule`),

@@ -779,6 +779,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedRows
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.AdviceOpening
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.Assembly
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords

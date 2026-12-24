@@ -24,10 +24,11 @@ today's selected plan `Spec.Epoch1.Shape.bitzPlan` of the M capacities.
 ## The ledger shape
 
 `Shape.ledgerShape` takes its base from the shape alone (`Shape.ledgerBase`). It reads the
-add-ons' presence from the shape. The ledger marks some of its inputs as stand-ins for objects
-that other layers define: the Keccak partitions, the Xbigint classes, the advice opening and the
-Xbigint front. No Lean layer derives them from the shape yet. `LedgerInputs` carries them, and the
-shape decides which of them the ledger uses.
+add-ons' presence from the shape. Its other inputs, the Keccak partitions, the Xbigint classes,
+the advice opening and the Xbigint front, come from other layers. `LedgerInputs` carries them,
+and the shape decides which of them the ledger uses. `Shape.ledgerInputs`
+(`Inputs/Assembly.lean`) computes them from the shape, up to the dimensions that no Lean layer
+computes.
 
 ## Main definitions
 
@@ -125,7 +126,7 @@ def Shape.sheetsGrow (s : Shape) : Bool :=
 The header's records must belong to enabled families and have positive capacity, as admission
 requires. Then a listed record type is an occupied family, as in Rust.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:165` (`FamilyDescriptor::with_bigint_counts`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:137` (`FamilyDescriptor::with_bigint_counts`),
 `crates/binary-jolt-verifier/src/chains.rs:79` (`Chains::has_shared_ticks`),
 `crates/binary-jolt-verifier/src/verifier/outer.rs:86` (`AuxDraw::new`),
 `crates/binary-jolt-verifier/src/statement/ports.rs:50` (`FamilyDescriptor::key_port_plan`),
@@ -141,28 +142,18 @@ def Shape.derivedFacts (s : Shape) : DerivedFacts where
 
 /-! ### The ledger shape -/
 
-/-- **The ledger's stand-in inputs.** The ledger takes these from layers that do not yet derive
-them from the shape. The shape decides which of them the ledger uses.
+/-- **The ledger's inputs from layers other than the stage table.** `Shape.ledgerInputs`
+(`Inputs/Assembly.lean`) builds one value from the shape and the parameters that no Lean layer
+computes. The shape decides which fields the ledger uses.
 
-* `arithmetic`: the plan of the BitZ front under Xbigint, in the M version's form.
-* `short`, `sponge`: the two Keccak partitions.
-* `keccakClaims`: the Keccak family group's claims in the cycle reduction.
-* `bigint`: the occupied Xbigint classes and their counts.
-* `adviceOpening`: the draws of the advice WHIR opening, from the WHIR schedule.
-
-## What replaces each input
-
-No module on this head computes any of these from the shape. So this record stays. Each field
-is to be replaced by a function of the shape, as follows.
-
-* `arithmetic`: a map from the joint plan `s.plan` to the front's inputs. It needs the plan in
-  the M version's form, the sampler run of the joint plan, and the auxiliary opening's draws
-  from the WHIR schedule. Rust builds them in
-  `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`).
-* `short`, `sponge`: each partition from the header's Keccak capacity. The local exponent comes
-  from the capacity, `crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`).
-  The mirrors, the early members and the port family come from the Keccak link's record phase
-  and the port placement.
+* `arithmetic`: the BitZ front under Xbigint: the joint plan in the M version's form, the
+  sampler run and the auxiliary opening's draws (`Shape.arithmeticInput`). Rust builds the
+  front in `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426`
+  (`IntegerLayout::from_bigint_plan`).
+* `short`, `sponge`: the two Keccak partitions. The local exponent comes from the header's
+  Keccak capacity, `crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`),
+  and the cycle pointer's mirror count from the trace exponent. The early members and the port
+  family come from the Keccak link's record phase and the port placement, and stay parameters.
 * `keccakClaims`: the claim count of the Keccak family group in the cycle reduction.
 * `bigint`: the classes are `Integer.occupiedBigint` of the header's capacities, mapped to their
   ledger shapes. A class reserved with no live call still has its entry. The live counts give
@@ -171,7 +162,8 @@ is to be replaced by a function of the shape, as follows.
   increment and the family claims come from Xbigint's record phase. Rust selects the classes in
   `crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) from the header it
   places, which holds the reserved capacities.
-* `adviceOpening`: the WHIR schedule of the advice commitment at the shape's advice size. -/
+* `adviceOpening`: the draws of the advice WHIR opening, from the WHIR schedule at the shape's
+  advice size. -/
 structure LedgerInputs where
   /-- The plan, sampler run and auxiliary opening of the BitZ front under Xbigint. -/
   arithmetic : FrontShape
@@ -200,11 +192,11 @@ def Shape.bigintOperation (s : Shape) (invmod : Bool) : Bool :=
     | _ => false
 
 /-- **The Xbigint front of the ledger**, present when Xbigint is on with a joint plan. The shape
-gives the M capacities and whether some `MULMOD` or `INVMOD` class is present. The stand-in input
-gives the plan, the sampler run and the auxiliary opening. Its plan has the M version's form,
-since Lean has no map from the joint plan to it yet.
+gives the M capacities and whether some `MULMOD` or `INVMOD` class is present. The input front
+gives the plan in the M version's form, the sampler run and the auxiliary opening
+(`Shape.arithmeticInput` maps the joint plan to it).
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:165` (`FamilyDescriptor::with_bigint_counts`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:137` (`FamilyDescriptor::with_bigint_counts`),
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
 def Shape.arithmeticFront (s : Shape) (inputs : LedgerInputs) : Option ArithmeticFront :=
   if s.derivedFacts.xbigintArithmetic then
@@ -228,7 +220,7 @@ def Shape.keccakPartition (s : Shape) (sponge : Bool) (partition : KeccakPartiti
 * `bigint` is present when Xbigint is occupied.
 * `advice` is present with the shape's advice, with its word exponent.
 
-Read `s.ledgerShape inputs`. The inputs supply the stand-in dimensions. -/
+Read `s.ledgerShape inputs`. The inputs supply the dimensions from other layers. -/
 def Shape.ledgerShape (s : Shape) (inputs : LedgerInputs) : FullShape where
   base := s.ledgerBase
   xkeccak := s.configuration.xkeccak

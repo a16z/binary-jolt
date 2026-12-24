@@ -3,17 +3,18 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.PortExit
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 
 /-!
-# The `router.cycles` stage of the schedule as the binary host's cycle join
+# The binary component's router steps as the schedule's cycle join
 
 The binary segment runs its router steps as `BinaryHost.join`. A cycle join `link` says that
-these steps are a step before the join, the configured cycle join, and a step after it. Its port
-exit names the claims sent after the gather residual, which later stages check.
+these steps are a step before the join, the configured cycle join, and a step after it. Rust runs
+the three parts at `router.slots`, `router.cycles` and `memory.value`. The port exit names the
+claims sent after the gather residual, which later stages check.
 
-The full schedule takes `router.cycles` from the host's field `HostBatches.step`. This file
-says when that step is the binary host's router steps, with a given port exit
-(`HostBatches.RunsCycleJoin`). For a run over the full verifier's committed data, the port exit
-is the ported exit over the run's inventory (`CycleJoinStage.withPortedExit`). Its claims hold
-exactly when `PortExitHolds` does.
+This file places the router steps in the schedule as one step at `router.cycles`, which the full
+schedule takes from the host's field `HostBatches.step`. It says when that step is the binary
+component's router steps, with a given port exit (`HostBatches.RunsCycleJoin`). For a run over
+the full verifier's committed data, the port exit is the ported exit over the run's inventory
+(`CycleJoinStage.withPortedExit`). Its claims hold exactly when `PortExitHolds` does.
 
 ## Main definitions
 
@@ -137,7 +138,8 @@ theorem withPortedExit_toStep (d : CycleJoinStage I B σ) (inventory : PortInven
 
 end CycleJoinStage
 
-/-- **The host's `router.cycles` step is the binary host's router steps.** The host's step at
+/-- **The host's step at `router.cycles` is the binary component's router steps.** Rust runs
+those steps at `router.slots`, `router.cycles` and `memory.value`. The host's step at
 `router.cycles` is `d.toStep`: `BinaryHost.join` at the outer output and gather draw read from
 the earlier value, merged by `d.merge`.
 

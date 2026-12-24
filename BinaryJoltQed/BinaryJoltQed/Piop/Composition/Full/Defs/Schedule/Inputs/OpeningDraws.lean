@@ -7,7 +7,7 @@ import BinaryJoltQed.Verifier.Commitment.Whir.Defs.Schedule
 The ledger charges a WHIR opening as `Schedule.ledgerDraws`: one draw per transcript squeeze,
 with the grind bits before it. Lean's WHIR verifier checks nonces at `Schedule.grindSites`. The
 two lists differ in three ways. This file records which form Rust has, and states the agreement
-the ledger needs as a named fact.
+the ledger needs. `Schedule.grindBitsAgree_of_valid` proves it for every valid schedule.
 
 ## Zero-bit draws and out-of-domain samples
 
@@ -45,12 +45,15 @@ counts them.
 
 Rust's coverage rows are Keccak rows and BitZ rows only
 (`crates/binary-jolt-verifier/src/grinding/coverage.rs:19`, `RowSite`). No row prices the advice
-opening or its commit samples. The ledger charges them by Lean's own WHIR analysis.
+opening or its commit samples. The ledger charges the opening's draws by Lean's own WHIR
+analysis (`AdviceShape.openingEvents`). It has no event for the advice commitment's samples:
+only the bridge draw's width counts them, as for every opening.
 
 ## Main definitions
 
 * `Verifier.Whir.Schedule.ledgerGrindBits`: the positive grind bits the ledger charges.
-* `Verifier.Whir.Schedule.GrindBitsAgree`: they are the bits of the verifier's grind sites.
+* `Verifier.Whir.Schedule.GrindBitsAgree`: they are the bits of the verifier's grind sites,
+  proved for every valid schedule in `Proofs/Schedule/Inputs/OpeningDraws.lean`.
 -/
 
 namespace BinaryJoltQed.Verifier.Whir
@@ -67,10 +70,10 @@ def Schedule.ledgerGrindBits (schedule : Schedule) : List ℕ :=
 /-- **The ledger charges the nonces that the verifier checks.** The positive grind bits of the
 ledger's draws are, in order, the difficulties of the verifier's grind sites.
 
-Why it is a named fact: the two lists are built in different ways. `ledgerDraws` adds a queries
-draw only when the level draws positions. `grindSites` adds a positions site whenever its bits
-are positive. The fact holds when every level with position bits also draws positions. No Lean
-proof yet shows that of every valid schedule.
+The two lists are built in different ways. `ledgerDraws` adds a queries draw only when the
+level draws positions. `grindSites` adds a positions site whenever its bits are positive. The
+fact holds when every level with position bits also draws positions, which every valid schedule
+does (`Schedule.grindBitsAgree_of_valid`).
 
 `crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`) -/
 def Schedule.GrindBitsAgree (schedule : Schedule) : Prop :=

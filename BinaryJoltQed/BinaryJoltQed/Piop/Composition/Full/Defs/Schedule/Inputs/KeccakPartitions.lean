@@ -9,15 +9,15 @@ record exponent, the mirror count of its cycle pointer, its early bytecode membe
 port family. This file computes the local exponent from the header's Keccak capacity, as Rust
 does.
 
-The other three dimensions come from the Keccak link's record phase and the port plan. The Lean
-record phase (`Piop/Keccak/Link/Records.lean`) takes the mirror count as an input, and no Lean
-layer computes the early members or the port family from the shape. The record
-`KeccakPartitionParts` carries them.
+The record `KeccakPartitionParts` carries the other three dimensions.
+`Shape.keccakPartitionParts` (`CycleMirrors.lean`) fills the mirror count from the trace
+exponent. No Lean layer computes the early members or the port family from the shape, so the
+ledger's inputs take them as parameters (`LedgerInputParts`).
 
 ## Main definitions
 
 * `Shape.keccakCapacity`, `Shape.keccakLocalLog`: a partition's capacity and local exponent.
-* `KeccakPartitionParts`: the dimensions that stay parameters.
+* `KeccakPartitionParts`: the dimensions other than the local exponent.
 * `Shape.keccakLedgerPartition`: the ledger's partition.
 -/
 
@@ -40,10 +40,11 @@ one, the base-2 logarithm of the capacity rounded up.
 def Shape.keccakLocalLog (s : Shape) (sponge : Bool) : ℕ :=
   _root_.BinaryJoltQed.Full.clog2 (s.keccakCapacity sponge)
 
-/-- **The dimensions of a Keccak partition that no Lean layer computes from the shape**, each a
-function of the partition. Each is to be replaced by a function of the shape.
+/-- **The dimensions of a Keccak partition other than its local exponent**, each a function of
+the partition.
 
 * `recordMirrors`: the mirror coefficients of the cycle pointer, from the pointer's layout.
+  `Shape.keccakRecordMirrors` computes it from the shape.
 * `earlyMembers`: the early bytecode members, from the link's member degrees.
 * `port`: the RAM port family, from the port plan. -/
 structure KeccakPartitionParts where

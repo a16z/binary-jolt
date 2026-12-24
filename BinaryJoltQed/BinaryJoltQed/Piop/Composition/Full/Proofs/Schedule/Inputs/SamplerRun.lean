@@ -198,42 +198,41 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 open Piop.Ledger.Epoch1 (SamplerRun)
 
 /-- **The shape's ledger error does not depend on the front's sampler run.** Replacing the run
-of the parts' front under Xbigint leaves the error unchanged.
+of the inputs' front under Xbigint leaves the error unchanged.
 
-Read `parts.arithmetic.withSampler run` as the parts' front at the run `run`.
+Read `inputs.arithmetic.withSampler run` as the inputs' front at the run `run`.
 
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
-theorem Shape.ledgerError_withSampler (s : Shape) (parts : LedgerInputParts) (run : SamplerRun) :
-    (s.ledgerShape (s.ledgerInputs
-        { parts with arithmetic := parts.arithmetic.withSampler run })).ledgerError =
-      (s.ledgerShape (s.ledgerInputs parts)).ledgerError := by
-  have h : s.ledgerShape (s.ledgerInputs
-      { parts with arithmetic := parts.arithmetic.withSampler run }) =
-      (s.ledgerShape (s.ledgerInputs parts)).withSampler run := by
+theorem Shape.ledgerError_withSampler (s : Shape) (inputs : LedgerInputs) (run : SamplerRun) :
+    (s.ledgerShape { inputs with arithmetic := inputs.arithmetic.withSampler run }).ledgerError =
+      (s.ledgerShape inputs).ledgerError := by
+  have h : s.ledgerShape { inputs with arithmetic := inputs.arithmetic.withSampler run } =
+      (s.ledgerShape inputs).withSampler run := by
     unfold Shape.ledgerShape Shape.arithmeticFront Piop.Ledger.Full.FullShape.withSampler
     split <;> rfl
   rw [h, Piop.Ledger.Full.FullShape.ledgerError_withSampler]
 
 /-- **The shape's ledger error is the same at every sampler run of the joint plan's front.** It
-equals the error at the zero run, which `Shape.arithmeticInput` uses.
+equals the error at the zero run, which `Shape.ledgerInputs` uses.
 
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`) -/
 theorem Shape.ledgerError_arithmeticInputAt (s : Shape) (parts : LedgerInputParts)
     (run : SamplerRun) :
-    (s.ledgerShape (s.ledgerInputs
-        { parts with arithmetic := s.arithmeticInputAt run })).ledgerError =
-      (s.ledgerShape (s.ledgerInputs
-        { parts with arithmetic := s.arithmeticInput })).ledgerError := by
+    (s.ledgerShape
+        { s.ledgerInputs parts with arithmetic := s.arithmeticInputAt run }).ledgerError =
+      (s.ledgerShape (s.ledgerInputs parts)).ledgerError := by
   cases hp : s.plan with
   | none =>
-    simp only [Shape.arithmeticInputAt, Shape.arithmeticInput, hp, Option.map_none,
-      Option.getD_none]
+    have h : s.arithmeticInputAt run = (s.ledgerInputs parts).arithmetic := by
+      simp only [Shape.arithmeticInputAt, Shape.ledgerInputs, Shape.arithmeticInput, hp,
+        Option.map_none, Option.getD_none]
+    rw [h]
   | some plan =>
-    have h : s.arithmeticInputAt run = s.arithmeticInput.withSampler run := by
-      simp only [Shape.arithmeticInputAt, Shape.arithmeticInput, hp, Option.map_some,
-        Option.getD_some]
+    have h : s.arithmeticInputAt run = (s.ledgerInputs parts).arithmetic.withSampler run := by
+      simp only [Shape.arithmeticInputAt, Shape.ledgerInputs, Shape.arithmeticInput, hp,
+        Option.map_some, Option.getD_some]
       rfl
     rw [h]
-    exact s.ledgerError_withSampler { parts with arithmetic := s.arithmeticInput } run
+    exact s.ledgerError_withSampler (s.ledgerInputs parts) run
 
 end BinaryJoltQed.Spec.Full.Epoch1

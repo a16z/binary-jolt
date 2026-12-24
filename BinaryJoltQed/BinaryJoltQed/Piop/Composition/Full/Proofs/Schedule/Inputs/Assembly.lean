@@ -8,13 +8,14 @@ The stage table reads two facts that the ledger also computes: shared ticks and 
 commitment. `sharedTicks_agrees` and `auxiliary_agrees` prove that both agree, given the premise
 `FrontMatches`. This file restates them at `Shape.ledgerInputs`.
 
-The premise `FrontMatches` reads only the Xbigint front `arithmetic`. That front stays a
-parameter, so the premise stays. It reduces to two facts about the parameter, and it holds
-without Xbigint.
+The premise `FrontMatches` reads only the Xbigint front, which is `Shape.arithmeticInput`. It
+reduces to two facts about that front, and it holds without Xbigint. `Arithmetic.lean` and
+`MFormSchedule.lean` prove it under Xbigint from the plan's checks
+(`Shape.frontMatches_arithmeticInput_of_planShaped`).
 
 ## Main results
 
-* `Shape.frontMatches_ledgerInputs_iff`: the premise as two facts about the parameter's front.
+* `Shape.frontMatches_ledgerInputs_iff`: the premise as two facts about the front.
 * `Shape.ledgerInputs_sharedTicks`, `Shape.ledgerInputs_auxiliary`: the restated agreements.
 * `Shape.ledgerInputs_sharedTicks_of_xbigint_eq_false`,
   `Shape.ledgerInputs_auxiliary_of_xbigint_eq_false`: the agreements without Xbigint.
@@ -28,25 +29,25 @@ open Piop.Ledger.Full (KeccakPartition)
 
 variable (s : Shape) (parts : LedgerInputParts)
 
-/-- **The front premise at the ledger's inputs is a premise on the parameter's front.** Under
+/-- **The front premise at the ledger's inputs is a premise on `Shape.arithmeticInput`.** Under
 Xbigint the front has the joint plan's forest layers, and an auxiliary commitment exactly when
 the joint plan has several levels. -/
 theorem Shape.frontMatches_ledgerInputs_iff :
     FrontMatches s (s.ledgerInputs parts) ↔
       (s.configuration.xbigint = true →
-        Piop.Ledger.Full.forestLayers parts.arithmetic = (s.plan.map (·.forestLayers)).getD 0) ∧
+        Piop.Ledger.Full.forestLayers s.arithmeticInput = (s.plan.map (·.forestLayers)).getD 0) ∧
       (s.configuration.xbigint = true →
-        parts.arithmetic.auxiliary = (s.plan.map (·.multilevel)).getD false) :=
+        s.arithmeticInput.auxiliary = (s.plan.map (·.multilevel)).getD false) :=
   ⟨fun front => ⟨front.layers, front.auxiliary⟩, fun front => ⟨front.1, front.2⟩⟩
 
 /-- **The ledger's shared ticks are the fact `sharedTicks`** at the ledger's inputs, when the
-parameter's front matches the shape. -/
+front matches the shape. -/
 theorem Shape.ledgerInputs_sharedTicks (front : FrontMatches s (s.ledgerInputs parts)) :
     (s.ledgerShape (s.ledgerInputs parts)).sharedTicks = s.derivedFacts.sharedTicks :=
   sharedTicks_agrees s _ front
 
 /-- **The ledger's auxiliary commitment is the fact `auxiliary`** at the ledger's inputs, when
-the parameter's front matches the shape. -/
+the front matches the shape. -/
 theorem Shape.ledgerInputs_auxiliary (front : FrontMatches s (s.ledgerInputs parts)) :
     (((s.ledgerShape (s.ledgerInputs parts)).front.map FrontShape.auxiliary).getD false) =
       s.derivedFacts.auxiliary :=

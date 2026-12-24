@@ -9,7 +9,8 @@ padding weight, and every digit wider than one bit also draws a mirror weight. B
 use the same cycle pointer, so they draw the same number of coefficients.
 
 This file computes that number from the shape. It fills the `recordMirrors` field of
-`KeccakPartitionParts`. The early members and the port family stay parameters.
+`KeccakPartitionParts`, and `Shape.ledgerInputs` reads it. The early members and the port family
+stay parameters.
 
 ## Main definitions
 
@@ -46,8 +47,8 @@ def Shape.keccakRecordMirrors (s : Shape) : ℕ :=
   Piop.Ledger.mirrorDraws s.keccakCycleWidths
 
 /-- **The Keccak partition parts with the mirror count computed from the shape.** Both
-partitions get `Shape.keccakRecordMirrors`. The early members and the port family are still
-parameters, since no Lean layer computes them from the shape yet.
+partitions get `Shape.keccakRecordMirrors`. The early members and the port family are
+parameters: no Lean layer computes them from the shape.
 
 Read `s.keccakPartitionParts earlyMembers port`. Pass it to `Shape.keccakLedgerPartition`.
 
