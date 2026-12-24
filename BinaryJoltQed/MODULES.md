@@ -704,6 +704,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt.lean) | The full protocol as one value, and its three top statements | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Addons.lean) | The add-on stages of the full protocol, from the add-ons' slots | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean) | The honest facts of the host stages that run a library script | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean) | Completeness of the hosted half from the host stages and the add-ons' proofs | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean) | Knowledge soundness of the hosted half, from the core and the add-ons' proofs | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |

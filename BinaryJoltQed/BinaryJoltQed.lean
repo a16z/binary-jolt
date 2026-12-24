@@ -671,6 +671,7 @@ import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Addons
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HonestStages
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedComplete
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedSound
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
