@@ -309,8 +309,11 @@ words are packed (`deadOutputPacked_ghash`).
 The conclusion is about the RAM: the segment part of the native statement holds on segment 0
 read from the RAM and segment 1 from the committed checkpoints, and each partition's claimed
 written lanes are those of the words the post-state endpoint reads. Nothing is asked of the
-viewed tables, which are definitions, or of the records with equal flags. The premise left is
-`named`: the RAM sources name the records' port words.
+viewed tables, which are definitions. No premise mentions the records with equal flags, but the
+conclusion does: below the capacity the chain's written lanes at such a record are its written
+word XOR the dead output (`CornerRecords.outputWord`). The premise left is `named`: the RAM
+sources name the records' port words. Prove it for records whose increments the port sums
+read, such as `maskedRecords`, which clears the increments of a record without a flavour.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
 theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
@@ -344,8 +347,9 @@ word tail is defined (`wordTailDefined`) and the dead output words are packed
 
 The conclusion `WrittenChainHolds` is about the RAM: at every record the segments read from the
 RAM and the committed checkpoints link, and the permutation's written lanes are the words the
-post-state endpoint reads. For a record with one flag that word is its written word. The premise
-left is `named`: the RAM sources name the records' port words.
+post-state endpoint reads. For a record with one flag that word is its written word; for a
+record with equal flags below the capacity it is the written word XOR the dead output. The
+premise left is `named`: the RAM sources name the records' port words.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
 theorem nativeChain_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
