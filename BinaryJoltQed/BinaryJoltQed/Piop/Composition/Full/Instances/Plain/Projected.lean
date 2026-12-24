@@ -1,0 +1,159 @@
+import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
+import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedLayout
+import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedPlacement
+import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
+
+/-!
+# Today's protocol as full protocol parts at the projected statement
+
+The plain parts `plainParts` read each full public statement at its epoch-1 instance along a
+statement map. This file fixes that map to the projection `Instance.toEpoch1`.
+
+A plain shape is `shapeOf` of its projection, placement and plan (`PlainShape.eq_shapeOf`), so a
+full statement at a plain shape is a statement at a `shapeOf` shape (`shapeOfStatement`), where
+the projection is defined on the statements that pass `Instance.Projects`. The map is the
+projection at a shape all of whose statements project (`ShapeProjects`), and `none` elsewhere.
+It cannot be total with a default: outside today's scope the epoch-1 instances form an empty type.
+
+Which statements project: at a plain shape that passes header admission, every full statement,
+when the placement mirror selects placements that today's check admits (`TodayPlacementLaw`,
+unproved). The four layout fields of `Instance.Projects` come from the admitted frame, and the
+rest from header admission (`ShapeProjects.of_headerAdmitted`). The headlines quantify over shapes
+that pass the plan checks, which contain header admission, so at every shape they read, the map is
+the projection and every statement projects.
+
+## Main definitions
+
+* `shapeOfStatement`: a statement at a plain shape, read at the `shapeOf` shape.
+* `ShapeProjects`: a plain shape all of whose statements project.
+* `projectedMap`: the projection where the shape projects, `none` elsewhere.
+
+## Main results
+
+* `ShapeProjects.of_headerAdmitted`, `ShapeProjects.of_planLayoutAdmitted`: admitted plain shapes
+  project under `TodayPlacementLaw`.
+* `ShapeProjects.fullRelation`: a halting run of the projection is a witness of the full relation.
+* `projectedParts_fullRbrKnowledgeSound`: knowledge soundness of the plain parts at the projection.
+* `projectedParts_fullPathErrorLe`: the path bound at the projection.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Composition.Full
+
+open scoped ENNReal
+open Spec.Full.Epoch1 (Shape shapeOf slotSpanLogBits TodayPlacementLaw)
+open Spec.Epoch1 (HaltingSailRun)
+open Schedule (PlainShape)
+
+variable {s : Shape}
+
+/-- **A full statement at a plain shape, read at the `shapeOf` shape.** A plain shape equals
+`shapeOf s.core s.placement s.plan` (`PlainShape.eq_shapeOf`), and the statement is carried
+along that equality. -/
+def shapeOfStatement (plain : PlainShape s) (x : PublicStatement s) :
+    PublicStatement (shapeOf s.core s.placement s.plan) :=
+  cast (congrArg PublicStatement plain.eq_shapeOf) x
+
+/-- **A plain shape all of whose full statements have an epoch-1 instance.** Every statement at
+the shape passes `Instance.Projects`. At such a shape the projection `Instance.toEpoch1` is a map
+from full statements to epoch-1 instances.
+`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
+`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+structure ShapeProjects (s : Shape) : Prop where
+  /-- The shape is plain. -/
+  plain : PlainShape s
+  /-- Every statement at the shape projects. -/
+  projects : ∀ x : PublicStatement s, (shapeOfStatement plain x).Projects
+
+open Classical in
+/-- **The statement map at the projection.** At a shape all of whose statements project, it
+sends a full statement to its epoch-1 instance `Instance.toEpoch1`; at every other shape it is
+`none`. The case split decides `ShapeProjects s` classically: the predicate quantifies over every
+statement of the shape.
+
+No total map with a fixed default exists: outside today's scope (Zbc, Xgf128, Xkeccak or Xbigint
+on) the epoch-1 instances of the shape's projection form an empty type, since an instance records
+`InScope`.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+def projectedMap (s : Shape) : Option (PublicStatement s → Spec.Epoch1.Instance s.core) :=
+  if h : ShapeProjects s then
+    some fun x => (shapeOfStatement h.plain x).toEpoch1 (h.projects x)
+  else none
+
+/-- At a shape all of whose statements project, the map is the projection. -/
+theorem projectedMap_eq (h : ShapeProjects s) :
+    projectedMap s = some fun x => (shapeOfStatement h.plain x).toEpoch1 (h.projects x) :=
+  dite_eq_left h
+
+/-- **Every statement of an admitted plain shape projects, under the placement law.** At a plain
+shape that passes header admission, every full statement passes `Instance.Projects` when the
+placement mirror selects placements that today's check admits (`TodayPlacementLaw`, unproved).
+The plain flags give the scope, the admitted frame gives the native widths and the layout facts,
+and header admission gives the budgets and, through the law, the placement
+(`Instance.projects_of_headerAdmitted`).
+`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
+`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+theorem ShapeProjects.of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
+    (plain : PlainShape s) (header : s.HeaderAdmitted mirrors) (law : TodayPlacementLaw mirrors) :
+    ShapeProjects s where
+  plain := plain
+  projects x :=
+    have header' : (shapeOf s.core s.placement s.plan).HeaderAdmitted mirrors := by
+      rw [← plain.eq_shapeOf]
+      exact header
+    let y := shapeOfStatement plain x
+    y.projects_of_headerAdmitted header' law
+      (Spec.Full.Epoch1.Instance.projects_scope
+        ⟨plain.zbc, plain.xgf128, plain.xkeccak, plain.xbigint⟩)
+      y.projects_widths y.projects_layout y.projects_trace
+
+/-- **Every shape that the headlines read projects, under the placement law.** A supported shape
+at the plain flags that passes the plan checks is plain and passes header admission. -/
+theorem ShapeProjects.of_planLayoutAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
+    (law : TodayPlacementLaw mirrors) (supported : SupportedShape SupportFlags.plain s)
+    (checked : s.PlanLayoutAdmitted mirrors slotSpanLogBits) : ShapeProjects s :=
+  .of_headerAdmitted (plainShape_of_planLayoutAdmitted supported checked)
+    checked.toPlanHeaderAdmitted.toHeaderAdmitted law
+
+/-- **A halting run of the projection is a witness of the full relation.** At a shape all of
+whose statements project, a halting Sail run of the epoch-1 instance of `x` with step count
+`w.1` makes `w` a witness of `FullRelation fullTyping` at `x`, for any input oracle data
+(`fullRelation_of_toEpoch1`).
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+theorem ShapeProjects.fullRelation (h : ShapeProjects s) (x : PublicStatement s)
+    (data : (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s)
+    (run : HaltingSailRun ((shapeOfStatement h.plain x).toEpoch1 (h.projects x)) w.1) :
+    FullRelation fullTyping s (x, data) w := by
+  obtain ⟨core, placement, plan, rfl⟩ : ∃ core placement plan, s = shapeOf core placement plan :=
+    ⟨_, _, _, h.plain.eq_shapeOf⟩
+  obtain ⟨n, ⟨⟩⟩ := w
+  exact fullRelation_of_toEpoch1 (shapeOfStatement h.plain x) (h.projects x) data n run
+
+/-- **Knowledge soundness of today's protocol at the projected statement.** Under the published
+prime count bound and the placement law, the plain parts at the projection map satisfy
+`FullRbrKnowledgeSound` at `SupportFlags.plain`. At every shape that the headline reads the map is
+the projection (`ShapeProjects.of_planLayoutAdmitted`), and a halting run of the projection is a
+witness of the full relation (`ShapeProjects.fullRelation`).
+
+`TodayPlacementLaw` is unproved: the placement mirror is abstract
+(`crates/binary-jolt-verifier/src/statement.rs:268`, `FamilyDescriptor::with_retained_layout`).
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (primeCount : Integer.PublishedPrimeCountBound) (law : TodayPlacementLaw mirrors) :
+    FullRbrKnowledgeSound (plainParts projectedMap) mirrors SupportFlags.plain :=
+  plainParts_fullRbrKnowledgeSound projectedMap mirrors primeCount fun _ supported checked =>
+    have h := ShapeProjects.of_planLayoutAdmitted law supported checked
+    ⟨_, projectedMap_eq h, fun x w run => h.fullRelation x.1 x.2 w run⟩
+
+/-- **The path bound of today's protocol at the projected statement.** Under the placement law
+the projection map is defined at every shape that the headline reads, so the plain parts at it
+satisfy `FullPathErrorLe` at `SupportFlags.plain` (`plainParts_fullPathErrorLe`).
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (law : TodayPlacementLaw mirrors) :
+    FullPathErrorLe (plainParts projectedMap) mirrors SupportFlags.plain :=
+  plainParts_fullPathErrorLe projectedMap mirrors fun _ supported checked =>
+    ⟨_, projectedMap_eq (ShapeProjects.of_planLayoutAdmitted law supported checked)⟩
+
+end BinaryJoltQed.Piop.Composition.Full

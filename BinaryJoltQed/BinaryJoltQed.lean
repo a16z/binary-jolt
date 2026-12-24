@@ -656,6 +656,7 @@ import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Path
+import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Projected
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BridgeMember
