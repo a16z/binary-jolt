@@ -326,6 +326,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/PortExit/ReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ReadPlan.lean) | The two-family port exit with plans built from read plans | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Reshaped.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Reshaped.lean) | The port exit with families and earlier claims chosen from the memory output | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Residual.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Residual.lean) | The port reduction checks the increment claims of the port exit | hand-written |
+| [`Piop/Binary/Proofs/PortExit/ScopedFamilies.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ScopedFamilies.lean) | A linked family over its layouts at its scoped degrees | hand-written |
 | [`Piop/Binary/Proofs/PortExit/UnlistedFamilies.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/UnlistedFamilies.lean) | Families that own no members give their outputs vacuously | hand-written |
 | [`Piop/Binary/Proofs/PortExit/ValueStage.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ValueStage.lean) | The memory read batch followed by the value stage | hand-written |
 | [`Piop/Binary/Proofs/PortedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortedExit.lean) | The port exit of a host with ported providers | hand-written |

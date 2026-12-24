@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Reshaped
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.Providers
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.ScopedFamilies
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.NativeTerms
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Keccak
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Bigint
@@ -70,7 +71,7 @@ open Reduce.Ports.Ported (PortedFamily PortedDescriptor PortedGeometry keccakDes
 open Reduce.Ports.Ported.LinkAddressReads (keccakAddressLinks_readFields
   bigintAddressLinks_readFields)
 open Reduce.Ports (Vertex)
-open Reduce.Ports.Ported (PortedPoints PortedLayouts PortedPlan PortedDegrees PointerOf
+open Reduce.Ports.Ported (PortedPoints PortedLayouts PortedPlan PointerOf
   AliasesShareLinearParts keccakWords keccakRoutes keccakSelector keccakIncrement bigintWords
   bigintRoutes bigintSelector bigintIncrement pushedWeight ofLayouts_fieldsOpenColumns)
 open BinaryJoltQed.Piop.Ports.Epoch1 (CommittedRecord)
@@ -192,7 +193,10 @@ memory segment into the whole exit.
 Both descriptors read the bit point $r_{\mathrm{bit}}$ of the claims'
 router, `claims.router.point`. The Keccak descriptor lowers the flavours of a key's port plan,
 `keccakKeyCalls`. The Xbigint descriptor reads the first `live` rows of its table. Each family is
-a linked family over its layouts (`LinkedKeccak.onLayouts`, `LinkedBigint.onLayouts`).
+a linked family over its layouts at its scoped degrees (`LinkedKeccak.onScopedLayouts`,
+`LinkedBigint.onScopedLayouts`): each member's round degrees are the ones Rust computes from the
+scopes of its columns, so the degree laws hold with no premise
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713`, `Builder::finish`).
 
 Why each premise is there, and what would discharge each one that remains.
 * `frame` to `crossing`: every family other than the two ported ones is a straddle family over
@@ -277,51 +281,35 @@ theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
       O.Data → PointerOf → ℕ → Vertex (keccakRecordBits keccakCapacity) → ℕ → F128)
     (keccakPlan : PortedPlan (keccakRecordBits keccakCapacity) 2 (keccakPortCount sponge))
     (keccakPointBits : ℕ) (keccakMemberClaims : Reduce.Ports.Ported.PortedClaims S)
-    (keccakDegrees : PortedDegrees (keccakLaneBits sponge keccakKeyCalls)
-      (keccakRecordBits keccakCapacity))
-    (keccakLaws : (keccakDescriptor sponge keccakKeyCalls keccakCapacity keccakRecords
-      claims.router.point keccakEndpoints (PortedGeometry.ofLayouts keccakLayouts portedPoints
-        keccakIndicator (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls)
-        (fun data => keccakSelector (keccakRecords data))
-        (fun data => keccakIncrement sponge claims.router.point (keccakRecords data)) keccakPlan
-        keccakPointBits (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims)
-        keccakDegrees)).DegreeLaws)
     (keccakAddress : LinkAddressReads O S (keccakRecordBits keccakCapacity))
-    (keccakReaders : (LinkedKeccak.onLayouts keccakKeyCalls keccakCapacity keccakRecords
+    (keccakReaders : (LinkedKeccak.onScopedLayouts keccakKeyCalls keccakCapacity keccakRecords
       claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator keccakPlan
       keccakPointBits (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims)
-      keccakDegrees keccakLaws keccakAddress).ReaderLaws)
+      keccakAddress).ReaderLaws)
     (bigintLayouts : PortedLayouts (bigintPortCount flavour))
     (bigintIndicator :
       O.Data → PointerOf → ℕ → Vertex (bigintRecordBits bigintCapacity) → ℕ → F128)
     (bigintPlan : PortedPlan (bigintRecordBits bigintCapacity) 1 (bigintPortCount flavour))
     (bigintPointBits : ℕ) (bigintMemberClaims : Reduce.Ports.Ported.PortedClaims S)
-    (bigintDegrees : PortedDegrees (bigintLaneBits flavour) (bigintRecordBits bigintCapacity))
-    (bigintLaws : (bigintDescriptor flavour bigintCapacity live bigintRecords claims.router.point
-      bigintEndpoints (PortedGeometry.ofLayouts bigintLayouts portedPoints bigintIndicator
-        (bigintWords flavour) (bigintRoutes flavour) (fun _ => bigintSelector live)
-        (fun data => bigintIncrement flavour claims.router.point (bigintRecords data)) bigintPlan
-        bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
-        bigintDegrees)).DegreeLaws)
     (bigintAddress : LinkAddressReads O S (bigintRecordBits bigintCapacity))
     (bigintWeights : ClassLinkReads O S (bigintRecordBits bigintCapacity))
-    (bigintReaders : (LinkedBigint.onLayouts bigintCapacity live bigintRecords
+    (bigintReaders : (LinkedBigint.onScopedLayouts bigintCapacity live bigintRecords
       claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator bigintPlan
       bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
-      bigintDegrees bigintLaws bigintAddress bigintWeights).ReaderLaws)
+      bigintAddress bigintWeights).ReaderLaws)
     (earlyPartitions : List (EarlyPartition O)) (recordClaims : List (HostedClaim O))
     (split : preceding = earlyClaims earlyPartitions ++ recordClaims)
     (recordLaws : ∀ c ∈ recordClaims, OwnTerminalLaw c)
     (keccakListed : PortId.keccak sponge ∈ ids) (bigintListed : PortId.bigint flavour ∈ ids)
-    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onLayouts keccakKeyCalls
+    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onScopedLayouts keccakKeyCalls
       keccakCapacity keccakRecords claims.router.point keccakEndpoints keccakLayouts portedPoints
       keccakIndicator keccakPlan keccakPointBits
-      (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims) keccakDegrees keccakLaws
-      keccakAddress).contract)
-    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onLayouts bigintCapacity live
-      bigintRecords claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator
-      bigintPlan bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
-      bigintDegrees bigintLaws bigintAddress bigintWeights).contract)
+      (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims) keccakAddress).contract)
+    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onScopedLayouts bigintCapacity
+      live bigintRecords claims.router.point bigintEndpoints bigintLayouts portedPoints
+      bigintIndicator bigintPlan bigintPointBits
+      (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims) bigintAddress
+      bigintWeights).contract)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (inventory.present id = true ↔ id = .bigint flavour ∨ id = .keccak sponge))
     (keccakCommitted : inventory.records (.keccak sponge) data =
@@ -353,13 +341,13 @@ theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
         (bytecodeNative (bundle := O) trace nativeConfig occupancy points coefficients)
         preceding nativeTargets statement) data (inventory.IncrementsHold claims data) portPost
       (portErrors contracts ids (bytecodeShape admitted) (claimShapes preceding)) := by
-  let keccakPort := LinkedKeccak.onLayouts keccakKeyCalls keccakCapacity keccakRecords
+  let keccakPort := LinkedKeccak.onScopedLayouts keccakKeyCalls keccakCapacity keccakRecords
     claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator keccakPlan
     keccakPointBits (inventory.layoutClaims claims (.keccak sponge) keccakMemberClaims)
-    keccakDegrees keccakLaws keccakAddress
-  let bigintPort := LinkedBigint.onLayouts bigintCapacity live bigintRecords claims.router.point
-    bigintEndpoints bigintLayouts portedPoints bigintIndicator bigintPlan bigintPointBits
-    (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims) bigintDegrees bigintLaws
+    keccakAddress
+  let bigintPort := LinkedBigint.onScopedLayouts bigintCapacity live bigintRecords
+    claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator bigintPlan
+    bigintPointBits (inventory.layoutClaims claims (.bigint flavour) bigintMemberClaims)
     bigintAddress bigintWeights
   obtain ⟨keccakSlot, bigintSlot, slots, keccakId, bigintId⟩ :=
     inventory.slots_of_two (inventory.providerIds_of_two sponge flavour occupied)
@@ -380,8 +368,9 @@ theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
     (by rw [bigintId]; exact bigintNamed)
     (inventory.layoutClaims_residual claims keccakId keccakMemberClaims statement)
     (inventory.layoutClaims_residual claims bigintId bigintMemberClaims statement) ?_ ?_
-    (batch_lawful keccakNamed bigintNamed (PortedDescriptor.withLinks_contract_lawful keccakLaws _)
-      (PortedDescriptor.withLinks_contract_lawful bigintLaws _) crossing)
+    (batch_lawful keccakNamed bigintNamed
+      (PortedDescriptor.withLinks_contract_lawful keccakPort.laws _)
+      (PortedDescriptor.withLinks_contract_lawful bigintPort.laws _) crossing)
     (fun draws => termsAgree_of_bytecode_host contracts ids trace nativeConfig occupancy
       points coefficients preceding statement keccakPort keccakReaders keccakNamed
       bigintPort bigintReaders bigintNamed frame bits input crossing earlyPartitions recordClaims
@@ -394,13 +383,13 @@ theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
       exact Reduce.Ports.Ported.PortedTables.ofCorners_exclusive (O := O) corner (fun _ _ => [])
         (fun _ => 0) data corners sponge
     exact cubeSum_keccakProvider_of_exclusive inventory claims.router keccakSlot sponge
-      keccakCapacity keccakRecords keccakEndpoints _ data statement keccakLaws keccakId
+      keccakCapacity keccakRecords keccakEndpoints _ data statement keccakPort.laws keccakId
       keccakCommitted keccakRegistered keccakFits keccakExclusive
   · have bigintFits : live ≤ bigintCapacity := by
       rw [bigintCounts.1, bigintCounts.2]
       exact Bigint.liveWithin_of_valid entriesValid flavour
     exact cubeSum_bigintProvider inventory claims.router bigintSlot flavour bigintCapacity live
-      bigintRecords bigintEndpoints _ data statement bigintLaws bigintId
+      bigintRecords bigintEndpoints _ data statement bigintPort.laws bigintId
       bigintCommitted bigintRegistered bigintFits bigintTable
 
 end PortInventory

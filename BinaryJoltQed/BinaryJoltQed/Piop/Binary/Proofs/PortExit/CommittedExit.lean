@@ -33,7 +33,7 @@ open Reduce.Ports.Epoch1 (Geometry Input PlacedBits)
 open Reduce.Ports.Ported (PortedGeometry keccakDescriptor bigintDescriptor keccakKeyCalls
   keccakLaneBits keccakRecordBits keccakPortCount bigintLaneBits bigintRecordBits
   bigintPortCount OwnTerminalLaw EarlyPartition earlyClaims crossingContract placedView
-  LinkAddressReads ClassLinkReads PortedPoints PortedLayouts PortedPlan PortedDegrees PointerOf
+  LinkAddressReads ClassLinkReads PortedPoints PortedLayouts PortedPlan PointerOf
   AliasesShareLinearParts keccakWords keccakRoutes keccakSelector keccakIncrement bigintWords
   bigintRoutes bigintSelector bigintIncrement cornerCapacityOf FamilyReadPlan FamilySelector
   EndpointKey LinkedKeccak LinkedBigint flagLinkTerms)
@@ -65,10 +65,12 @@ the reference shape.
 
 How to read it. Every input that Rust computes after the memory segment is a function of the
 output `a`. These are the statement, the bytecode host's points, coefficients and targets, the
-ported points, the link routers, the member claims, the degree laws, the contracts and the
-earlier claims. The public plan is fixed: the layouts, indicator columns, read plans, constant
-reads, alias classes, degrees, register count and weight. Each premise of the per-output exit
-holds at every output.
+ported points, the link routers, the member claims, the contracts and the earlier claims. The
+public plan is fixed: the layouts, indicator columns, read plans, constant reads, alias classes,
+register count and weight. Each premise of the per-output exit holds at every output. Each
+family runs at the round degrees that Rust computes from its columns' scopes
+(`LinkedKeccak.onScopedLayouts`, `LinkedBigint.onScopedLayouts`), so its degree laws are proved
+and not a premise.
 
 Why each premise is there.
 * `link` to `keeps`: the memory segment and its claims, as in `holds_checked_of_reshaped_ports`.
@@ -128,21 +130,6 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     (keccakRouter : A → LinkAddressReads (committedBundle shape) S (keccakRecordBits
       (cornerCapacityOf keccakShape shape.records sponge)))
     (keccakPointBits : ℕ) (keccakMemberClaims : A → Reduce.Ports.Ported.PortedClaims S)
-    (keccakDegrees : PortedDegrees (keccakLaneBits sponge keccakKeyCalls)
-      (keccakRecordBits (cornerCapacityOf keccakShape shape.records sponge)))
-    (keccakLaws : ∀ a, (keccakDescriptor sponge keccakKeyCalls (cornerCapacityOf keccakShape
-      shape.records sponge) ((committedTables compatible hlogs mirrors).keccak sponge)
-      claims.router.point keccakEndpoints (PortedGeometry.ofLayouts keccakLayouts (portedPoints a)
-        keccakIndicator (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls)
-        (fun data => keccakSelector ((committedTables compatible hlogs mirrors).keccak sponge data))
-        (fun data => keccakIncrement sponge claims.router.point ((committedTables compatible hlogs
-          mirrors).keccak sponge data))
-        (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
-          (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
-        keccakPointBits (PortInventory.layoutClaims
-          (committedInventory compatible hlogs mirrors config sameT) claims
-          (.keccak sponge) (keccakMemberClaims a))
-        keccakDegrees)).DegreeLaws)
     (keccakAliases : ∀ a data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -167,22 +154,6 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
       (Bigint.capacitiesOf shape.records flavour)))
     (bigintRegisters : ℕ) (bigintWeight : S → F128)
     (bigintPointBits : ℕ) (bigintMemberClaims : A → Reduce.Ports.Ported.PortedClaims S)
-    (bigintDegrees : PortedDegrees (bigintLaneBits flavour) (bigintRecordBits (Bigint.capacitiesOf
-      shape.records flavour)))
-    (bigintLaws : ∀ a, (bigintDescriptor flavour (Bigint.capacitiesOf shape.records flavour)
-      (classLive shape flavour) (committedClassTables mirrors flavour) claims.router.point
-      bigintEndpoints (PortedGeometry.ofLayouts bigintLayouts (portedPoints a) bigintIndicator
-        (bigintWords flavour) (bigintRoutes flavour) (fun _ => bigintSelector (classLive shape
-          flavour))
-        (fun data => bigintIncrement flavour claims.router.point (committedClassTables mirrors
-          flavour data))
-        (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-          (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
-            shape flavour))))
-        bigintPointBits (PortInventory.layoutClaims
-          (committedInventory compatible hlogs mirrors config sameT) claims
-          (.bigint flavour) (bigintMemberClaims a))
-        bigintDegrees)).DegreeLaws)
     (bigintAliases : ∀ a data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -203,14 +174,25 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     (split : ∀ a, preceding a = earlyClaims (earlyPartitions a) ++ recordClaims a)
     (recordLaws : ∀ a, ∀ c ∈ recordClaims a, OwnTerminalLaw c)
     (keccakListed : PortId.keccak sponge ∈ ids) (bigintListed : PortId.bigint flavour ∈ ids)
-    (keccakNamed : ∀ a, contracts a (.keccak sponge) = (LinkedKeccak.onLayouts keccakKeyCalls _ _
-      claims.router.point keccakEndpoints keccakLayouts (portedPoints a) keccakIndicator _
-      keccakPointBits _ keccakDegrees (keccakLaws a)
+    (keccakNamed : ∀ a, contracts a (.keccak sponge) = (LinkedKeccak.onScopedLayouts
+      keccakKeyCalls _ ((committedTables compatible hlogs mirrors).keccak sponge)
+      claims.router.point keccakEndpoints keccakLayouts (portedPoints a) keccakIndicator
+      (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
+        (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
+      keccakPointBits (PortInventory.layoutClaims
+        (committedInventory compatible hlogs mirrors config sameT) claims (.keccak sponge)
+        (keccakMemberClaims a))
       ((keccakRouter a).withReadPlan (flagLinkTerms (keccakWords sponge keccakKeyCalls))
         keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls) keccakConstant)).contract)
-    (bigintNamed : ∀ a, contracts a (.bigint flavour) = (LinkedBigint.onLayouts _ _ _
-      claims.router.point bigintEndpoints bigintLayouts (portedPoints a) bigintIndicator _
-      bigintPointBits _ bigintDegrees (bigintLaws a)
+    (bigintNamed : ∀ a, contracts a (.bigint flavour) = (LinkedBigint.onScopedLayouts _
+      (classLive shape flavour) (committedClassTables mirrors flavour) claims.router.point
+      bigintEndpoints bigintLayouts (portedPoints a) bigintIndicator
+      (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
+        (bigintRoutes flavour) bigintConstant bigintAliasClass
+        (.tiles (bigintSelector (classLive shape flavour))))
+      bigintPointBits (PortInventory.layoutClaims
+        (committedInventory compatible hlogs mirrors config sameT) claims (.bigint flavour)
+        (bigintMemberClaims a))
       (LinkAddressReads.forBigintClass _ (classLive shape flavour) bigintLayouts bigintReads
         bigintConstant (bigintRouter a) bigintRegisters)
       (ClassLinkReads.forBigintClass _ (classLive shape flavour) bigintLayouts (portedPoints a)
@@ -255,11 +237,11 @@ theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
         data (statement a) trace nativeConfig occupancy (points a) (coefficients a)
         (nativeTargets a) frame bits input sponge keccakEndpoints flavour bigintEndpoints
         (crossing a) (portedPoints a) keccakLayouts keccakIndicator keccakReads keccakConstant
-        keccakAliasClass (keccakRouter a) keccakPointBits (keccakMemberClaims a) keccakDegrees
-        (keccakLaws a) (keccakAliases a) keccakUnstraddled
+        keccakAliasClass (keccakRouter a) keccakPointBits (keccakMemberClaims a)
+        (keccakAliases a) keccakUnstraddled
         bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass (bigintRouter a)
-        bigintRegisters bigintWeight bigintPointBits (bigintMemberClaims a) bigintDegrees
-        (bigintLaws a) (bigintAliases a) bigintUnstraddled
+        bigintRegisters bigintWeight bigintPointBits (bigintMemberClaims a)
+        (bigintAliases a) bigintUnstraddled
         bigintLinked (earlyPartitions a) (recordClaims a) (split a) (recordLaws a) keccakListed
         bigintListed (keccakNamed a) (bigintNamed a) occupied (keccakRegistered a)
         (bigintRegistered a) groupFlags bigintCells (finish a)

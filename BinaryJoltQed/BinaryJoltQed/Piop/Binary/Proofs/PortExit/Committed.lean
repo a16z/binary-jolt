@@ -58,7 +58,7 @@ open Reduce.Ports.Ported (PortedFamily PortedGeometry keccakDescriptor bigintDes
   keccakKeyCalls keccakLaneBits keccakRecordBits keccakPortCount bigintLaneBits bigintRecordBits
   bigintPortCount OwnTerminalLaw EarlyPartition earlyClaims crossingContract placedView
   LinkAddressReads ClassLinkReads keccakAddressLinks bigintAddressLinks PortedPoints
-  PortedLayouts PortedPlan PortedDegrees PointerOf AliasesShareLinearParts keccakWords
+  PortedLayouts PortedPlan PointerOf AliasesShareLinearParts keccakWords
   keccakRoutes keccakSelector keccakIncrement bigintWords bigintRoutes bigintSelector
   bigintIncrement KeccakFlagsExclusive cornerPortTable cornerTableOf cornerCapacityOf
   FamilyReadPlan FamilySelector EndpointKey LinkSelector sentFlags LinkedKeccak LinkedBigint
@@ -187,20 +187,6 @@ theorem portChecked_of_committed_tables
     (keccakRouter : LinkAddressReads (committedBundle shape) S (keccakRecordBits (cornerCapacityOf
       keccakShape shape.records sponge)))
     (keccakPointBits : ℕ) (keccakMemberClaims : Reduce.Ports.Ported.PortedClaims S)
-    (keccakDegrees : PortedDegrees (keccakLaneBits sponge keccakKeyCalls)
-      (keccakRecordBits (cornerCapacityOf keccakShape shape.records sponge)))
-    (keccakLaws : (keccakDescriptor sponge keccakKeyCalls (cornerCapacityOf keccakShape
-      shape.records sponge) ((committedTables compatible hlogs mirrors).keccak sponge)
-      claims.router.point keccakEndpoints (PortedGeometry.ofLayouts keccakLayouts portedPoints
-        keccakIndicator (keccakWords sponge keccakKeyCalls) (keccakRoutes sponge keccakKeyCalls)
-        (fun data => keccakSelector ((committedTables compatible hlogs mirrors).keccak sponge data))
-        (fun data => keccakIncrement sponge claims.router.point ((committedTables compatible hlogs
-          mirrors).keccak sponge data))
-        (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
-          (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
-        keccakPointBits ((committedInventory compatible hlogs mirrors config
-          sameT).layoutClaims claims (.keccak sponge) keccakMemberClaims)
-        keccakDegrees)).DegreeLaws)
     (keccakAliases : ∀ data draws, AliasesShareLinearParts keccakConstant keccakAliasClass
       ((PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
         (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass
@@ -225,21 +211,6 @@ theorem portChecked_of_committed_tables
       (Bigint.capacitiesOf shape.records flavour)))
     (bigintRegisters : ℕ) (bigintWeight : S → F128)
     (bigintPointBits : ℕ) (bigintMemberClaims : Reduce.Ports.Ported.PortedClaims S)
-    (bigintDegrees : PortedDegrees (bigintLaneBits flavour) (bigintRecordBits (Bigint.capacitiesOf
-      shape.records flavour)))
-    (bigintLaws : (bigintDescriptor flavour (Bigint.capacitiesOf shape.records flavour) (classLive
-      shape flavour) (committedClassTables mirrors flavour) claims.router.point
-      bigintEndpoints (PortedGeometry.ofLayouts bigintLayouts portedPoints bigintIndicator
-        (bigintWords flavour) (bigintRoutes flavour) (fun _ => bigintSelector (classLive shape
-          flavour))
-        (fun data => bigintIncrement flavour claims.router.point (committedClassTables mirrors
-          flavour data))
-        (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
-          (bigintRoutes flavour) bigintConstant bigintAliasClass (.tiles (bigintSelector (classLive
-            shape flavour))))
-        bigintPointBits ((committedInventory compatible hlogs mirrors config
-          sameT).layoutClaims claims (.bigint flavour) bigintMemberClaims)
-        bigintDegrees)).DegreeLaws)
     (bigintAliases : ∀ data draws, AliasesShareLinearParts bigintConstant bigintAliasClass
       ((PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
         (bigintRoutes flavour) bigintConstant bigintAliasClass
@@ -260,14 +231,23 @@ theorem portChecked_of_committed_tables
     (split : preceding = earlyClaims earlyPartitions ++ recordClaims)
     (recordLaws : ∀ c ∈ recordClaims, OwnTerminalLaw c)
     (keccakListed : PortId.keccak sponge ∈ ids) (bigintListed : PortId.bigint flavour ∈ ids)
-    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onLayouts keccakKeyCalls _ _
-      claims.router.point keccakEndpoints keccakLayouts portedPoints keccakIndicator _
-      keccakPointBits _ keccakDegrees keccakLaws
+    (keccakNamed : contracts (.keccak sponge) = (LinkedKeccak.onScopedLayouts keccakKeyCalls _
+      ((committedTables compatible hlogs mirrors).keccak sponge) claims.router.point
+      keccakEndpoints keccakLayouts portedPoints keccakIndicator
+      (PortedPlan.ofReadPlan keccakReads keccakLayouts (keccakWords sponge keccakKeyCalls)
+        (keccakRoutes sponge keccakKeyCalls) keccakConstant keccakAliasClass .flags)
+      keccakPointBits ((committedInventory compatible hlogs mirrors config sameT).layoutClaims
+        claims (.keccak sponge) keccakMemberClaims)
       (keccakRouter.withReadPlan (flagLinkTerms (keccakWords sponge keccakKeyCalls)) keccakReads
         keccakLayouts (keccakWords sponge keccakKeyCalls) keccakConstant)).contract)
-    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onLayouts _ _ _
-      claims.router.point bigintEndpoints bigintLayouts portedPoints bigintIndicator _
-      bigintPointBits _ bigintDegrees bigintLaws
+    (bigintNamed : contracts (.bigint flavour) = (LinkedBigint.onScopedLayouts _
+      (classLive shape flavour) (committedClassTables mirrors flavour) claims.router.point
+      bigintEndpoints bigintLayouts portedPoints bigintIndicator
+      (PortedPlan.ofReadPlan bigintReads bigintLayouts (bigintWords flavour)
+        (bigintRoutes flavour) bigintConstant bigintAliasClass
+        (.tiles (bigintSelector (classLive shape flavour))))
+      bigintPointBits ((committedInventory compatible hlogs mirrors config sameT).layoutClaims
+        claims (.bigint flavour) bigintMemberClaims)
       (LinkAddressReads.forBigintClass _ (classLive shape flavour) bigintLayouts bigintReads
         bigintConstant bigintRouter bigintRegisters)
       (ClassLinkReads.forBigintClass _ (classLive shape flavour) bigintLayouts portedPoints
@@ -303,10 +283,10 @@ theorem portChecked_of_committed_tables
     statement trace nativeConfig occupancy points coefficients nativeTargets frame bits input
     sponge _ _ keccakEndpoints flavour _ _ _ bigintEndpoints crossing portedPoints keccakLayouts
     keccakIndicator keccakReads keccakConstant keccakAliasClass keccakRouter keccakPointBits
-    keccakMemberClaims keccakDegrees keccakLaws keccakAliases
+    keccakMemberClaims keccakAliases
     keccakUnstraddled bigintLayouts bigintIndicator bigintReads bigintConstant bigintAliasClass
-    bigintRouter bigintRegisters bigintWeight bigintPointBits bigintMemberClaims bigintDegrees
-    bigintLaws bigintAliases bigintUnstraddled bigintLinked
+    bigintRouter bigintRegisters bigintWeight bigintPointBits bigintMemberClaims
+    bigintAliases bigintUnstraddled bigintLinked
     earlyPartitions recordClaims split recordLaws keccakListed bigintListed keccakNamed
     bigintNamed occupied
     (committedBy_committedInventory compatible hlogs mirrors config sameT
