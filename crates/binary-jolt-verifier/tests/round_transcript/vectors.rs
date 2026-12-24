@@ -22,6 +22,7 @@ use jolt_sumcheck::{
     SingleFormat, SingleInstance, SingleSumcheckProof, SumcheckError, SumcheckVerifier,
 };
 use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_verifier::VerifierError;
 use spongefish::SessionId;
 
 const SEED: [u8; 32] = [0x35; 32];
@@ -410,7 +411,12 @@ fn ordinary_final_relation_rejects_changed_terminal_claim() {
         batch.verify(transcript, &proof, vec![f(0x987)])
     };
     let mut transcript = native();
-    assert!(verify(expected + f(1), &mut transcript).is_err());
+    assert!(matches!(
+        verify(expected + f(1), &mut transcript),
+        Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason }))
+            if stage == "round-vector"
+                && reason == "the reduced claim disagrees with the native and hosted outputs"
+    ));
     assert_eq!(
         inspect_verifier_lane(&transcript),
         reference.inspect(),

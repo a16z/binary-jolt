@@ -11,7 +11,7 @@ use crate::{
     grinding::StreamPhases,
     proof::stream::{Channel, Source},
     stages::{
-        engine::{self, Batch, Checked, Evidence, Instance, Members, Wire},
+        engine::{self, Batch, Evidence, Instance, Members, Verified, Wire},
         hosted::{
             gf::{self, ProductHost},
             Fields,
@@ -123,13 +123,13 @@ impl<'s, V: Clone> Outer<'s, V> {
 
 /// Verifies `spartan.outer` from the stream. The caller registers the
 /// hosted endpoints with the checked fields.
-pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
+pub fn verify_outer_stream<'a, 's, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     log_T: usize,
-    shape: OuterShape<'_, D::Value>,
+    shape: OuterShape<'s, D::Value>,
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
     domain: &mut D,
-) -> Read<Checked<(), OuterOutputs<D::Value>, SpartanLaneBatchOutputPoints<F128>>> {
+) -> Read<Verified<Outer<'s, D::Value>, D>> {
     let outer = Outer::draw(log_T, shape, channel, phases)?;
     let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;
     Ok(checked)

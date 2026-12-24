@@ -163,7 +163,7 @@ private theorem track_check {A : Type} {q : OracleProtocolSpec} [Choreo.HasUnifo
 /-- **The slot prefix restricts a polynomial at its slot point.** Take a polynomial of degree at
 most two in each slot variable. The six word-bit rounds and the native rounds of the prefix
 restrict it to the output slot point.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem slot_prefix_tracks {m : ℕ} (native : Hosted.NativePart B slotsShape)
     (t : ℕ) (gs : List (RoutedGather B)) (e : VirtualOperands.ExitShape)
     (poly : MvPolynomial (Fin slotCount ⊕ Fin m) F128)

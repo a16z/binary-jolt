@@ -4,14 +4,17 @@
 
 use super::hosted::{boolean_rounds, HostSchedule};
 use super::wire::{claims_event, Part, Plan};
+use crate::bitz::bridge::ports::prefix::ExitShape;
 use crate::domain::{StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
 use crate::proof::stream::{Channel, Source};
 use crate::stages::append_output_values;
+use crate::stages::hosted::PrefixExit;
 #[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use crate::sumcheck::RoundEvidence;
+use crate::sumcheck::SlotReduction;
 use binary_jolt_transcript::event::{Action, Message};
 use jolt_field::F128;
 #[cfg(any(test, feature = "test-utils", feature = "prover"))]
@@ -19,7 +22,7 @@ use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_sumcheck::{BatchMember, BatchPrelude, DegreeSchedule};
 #[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use jolt_transcript::ClearDomain;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClaimDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
@@ -48,6 +51,11 @@ pub trait Evidence<D: StageDomain> {
         draw.map_err(|source| sumcheck_error(stage, source.to_string()).into())
     }
 
+    /// The error of a failed batch equation, given the batch's own.
+    fn mismatch(&self, batch: BinaryJoltVerifierError) -> BinaryJoltVerifierError {
+        batch
+    }
+
     fn rounds(
         &mut self,
         stage: &'static str,
@@ -55,6 +63,18 @@ pub trait Evidence<D: StageDomain> {
         claim: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)>;
+
+    /// The rounds of a prefix batch: head, exit and tail.
+    fn prefix(
+        &mut self,
+        _stage: &'static str,
+        _schedule: &PrefixExit,
+        _claim: D::Value,
+        _shape: ExitShape,
+        _domain: &mut D,
+    ) -> Read<SlotReduction<D::Value>> {
+        Err(ProofDecodeError::ProofShape.into())
+    }
 
     /// Rejects unused rounds or fields.
     fn exhausted(&self) -> Read<()> {
@@ -84,6 +104,17 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
     ) -> Read<(Vec<F128>, D::Value)> {
         self.reduce_rounds_in(stage, schedule, claim, domain)
     }
+
+    fn prefix(
+        &mut self,
+        stage: &'static str,
+        schedule: &PrefixExit,
+        claim: D::Value,
+        shape: ExitShape,
+        domain: &mut D,
+    ) -> Read<SlotReduction<D::Value>> {
+        self.reduce_prefix_in(stage, schedule, claim, shape, domain)
+    }
 }
 
 /// A structured batch proof, parsed whole: its rounds and its sent fields in
@@ -93,6 +124,8 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
 pub struct Decoded<'p, T> {
     label: &'static str,
     framing: Framing,
+    /// The caller admitted the rounds before its own draws.
+    admitted: bool,
     transcript: &'p mut T,
     rounds: Option<&'p CompressedSumcheckProof<F128>>,
     fields: Vec<F128>,
@@ -121,6 +154,7 @@ impl<'p, T> Decoded<'p, T> {
         Self {
             label,
             framing: Framing::Upstream,
+            admitted: false,
             transcript,
             rounds: Some(rounds),
             fields,
@@ -140,11 +174,32 @@ impl<'p, T> Decoded<'p, T> {
         Self {
             label,
             framing: Framing::Hosted,
+            admitted: false,
             transcript,
             rounds: Some(rounds),
             fields,
             used: 0,
         }
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl<'p, T: FieldTranscript<F128>> Decoded<'p, T> {
+    /// The hosted framing of a structured proof whose rounds pass the
+    /// uniform `binary-round-admission` of `geometry` here, before the
+    /// caller's draws, so that the engine does not admit them again.
+    pub fn admitted(
+        label: &'static str,
+        transcript: &'p mut T,
+        rounds: &'p CompressedSumcheckProof<F128>,
+        fields: Vec<F128>,
+        geometry: &BatchPrelude<F128>,
+    ) -> Read<Self> {
+        super::admit_rounds::<T>(RoundEvidence::Owned(rounds), geometry)?;
+        Ok(Self {
+            admitted: true,
+            ..Self::hosted(label, transcript, rounds, fields)
+        })
     }
 }
 
@@ -166,6 +221,9 @@ impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
 
     fn admit(&self, batch: &BatchPrelude<F128>) -> Read<()> {
         let rounds = RoundEvidence::Owned(self.rounds.ok_or(ProofDecodeError::ProofShape)?);
+        if self.admitted {
+            return Ok(());
+        }
         match self.framing {
             #[cfg(any(test, feature = "test-utils"))]
             Framing::Upstream => Ok(super::admit_rounds::<T>(rounds, batch)?),
@@ -206,6 +264,14 @@ impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
             .reduce(schedule, claim, self.transcript)
             .map_err(|source| sumcheck_error(self.label, source.to_string()))?;
         Ok((reduced.point.as_slice().to_vec(), reduced.value))
+    }
+
+    /// A pre-admitted structured proof keeps `verify_hosted`'s terminal error.
+    fn mismatch(&self, batch: BinaryJoltVerifierError) -> BinaryJoltVerifierError {
+        if self.admitted {
+            return BinaryJoltVerifierError::TerminalMismatch { batch: self.label };
+        }
+        batch
     }
 
     fn exhausted(&self) -> Read<()> {
@@ -388,14 +454,23 @@ pub trait Hosted<D: StageDomain, I, O> {
 }
 
 /// Everything the batch's checks established, after its outputs are bound.
-pub struct Checked<I, O, P> {
+pub struct Checked<I, O, P, V> {
     pub inputs: I,
     pub outputs: O,
     pub points: P,
     pub batch_point: Vec<F128>,
     pub native_offset: usize,
     pub endpoints: Vec<Endpoint>,
+    pub prefix: Option<PrefixResult<V>>,
 }
+
+/// What [`verify`] returns for batch `B` over domain `D`.
+pub type Verified<B, D> = Checked<
+    <B as Batch<D>>::Inputs,
+    <B as Batch<D>>::Outputs,
+    <B as Batch<D>>::Points,
+    <D as ClaimDomain<F128>>::Value,
+>;
 
 /// The hosted members of a batch in member order.
 pub type Members<'b, B, D> =
@@ -417,6 +492,15 @@ pub trait Batch<D: StageDomain>: Sized {
 
     /// The hosted members in member order, built from the batch's shape.
     fn hosted(&self) -> Read<Members<'_, Self, D>> {
+        Ok(Vec::new())
+    }
+
+    fn mode(&self) -> Mode {
+        Mode::Ordinary
+    }
+
+    /// The input claims of the prefix gathers, in shape order.
+    fn gathers(&self, _inputs: &Self::Inputs) -> Read<Vec<D::Value>> {
         Ok(Vec::new())
     }
 
@@ -462,12 +546,21 @@ pub struct Instance<'b, B: Batch<D>, D: StageDomain> {
     native_offset: usize,
     member_offsets: Vec<usize>,
     plan: Plan,
+    prefix: Option<prefix::Exit>,
 }
 
 impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
     /// Merges the native windows with the tail-aligned hosted members and
     /// attaches the stage and merged rounds to the batch's parts.
     pub fn new(batch: &'b B) -> Read<Self> {
+        if let Mode::Prefix {
+            shape,
+            members,
+            degrees,
+        } = batch.mode()
+        {
+            return Self::prefix(batch, shape, members, degrees);
+        }
         let native = batch.prelude()?;
         let hosted = batch.hosted()?;
         let degrees = hosted
@@ -517,6 +610,7 @@ impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
             native_offset: offset,
             member_offsets,
             plan,
+            prefix: None,
         })
     }
 
@@ -565,7 +659,7 @@ pub fn verify<B, D, E>(
     instance: Instance<'_, B, D>,
     evidence: &mut E,
     domain: &mut D,
-) -> Read<Checked<B::Inputs, B::Outputs, B::Points>>
+) -> Read<Verified<B, D>>
 where
     B: Batch<D>,
     D: StageDomain,
@@ -578,6 +672,7 @@ where
         native_offset,
         member_offsets,
         plan,
+        prefix: exit,
     } = instance;
     let stage = B::STAGE;
     evidence.admit(&prelude)?;
@@ -595,14 +690,25 @@ where
             sumcheck_error(stage, "input claims do not match the members".to_owned()).into(),
         );
     }
+    let exit = match &exit {
+        Some(exit) => Some((exit, prefix::gathers(exit, batch, &inputs)?)),
+        None => None,
+    };
     let mut claim = domain.constant(F128::default());
     for (member, input) in prelude.members.iter_mut().zip(&claims) {
         domain.record_scalar("claim.input", input);
         member.coefficient = evidence.draw(stage)?;
         claim = domain.add(&claim, &domain.scale(input, member.coefficient));
     }
-    record!(message("round"));
-    let (point, value) = evidence.rounds(stage, prelude.degree_schedule(), claim, domain)?;
+    let (point, value, prefix) = if let Some(exit) = exit {
+        let (point, value, prefix) = prefix::reduce::<B, _, _>(exit, claim, evidence, domain)?;
+        (point, value, Some(prefix))
+    } else {
+        record!(message("round"));
+        let schedule = prelude.degree_schedule();
+        let (point, value) = evidence.rounds(stage, schedule, claim, domain)?;
+        (point, value, None)
+    };
     domain.record_reduction(&value, &point);
 
     let points = batch.points(point.get(native_offset..).unwrap_or_default())?;
@@ -648,7 +754,7 @@ where
         domain.record_scalar("claim.expected", &expected.affine);
         expected
             .check(domain, &value)
-            .map_err(|e| D::error(e, || batch.mismatch()))?;
+            .map_err(|e| D::error(e, || evidence.mismatch(batch.mismatch())))?;
         endpoints
     };
     append_output_values(evidence.transcript(), &bound);
@@ -660,8 +766,12 @@ where
         batch_point: point,
         native_offset,
         endpoints,
+        prefix,
     })
 }
+
+mod prefix;
+pub use prefix::{Mode, PrefixResult};
 
 #[cfg(any(test, feature = "test-utils"))]
 mod standalone;

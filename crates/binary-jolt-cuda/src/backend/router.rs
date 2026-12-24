@@ -13,9 +13,10 @@ use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_kernels::router::inner_recipe::InnerFoldRecipe;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::state::ProofScope;
+use binary_jolt_transcript::event::Action;
 use binary_jolt_transcript::schedule::{
     replay_filtered, Failure, FieldSource, Output as WireOutput, ReducedClaim, Run, Schedule,
-    Values,
+    ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -270,6 +271,21 @@ fn values(schedule: &Schedule, claims: &[F128]) -> Result<Values, ScheduleError>
         *slot = Some(*claim);
     }
     Ok(Values::new(fields, Vec::new()))
+}
+
+/// Marks each run of skipped value slots derived, in slot order.
+fn mark_skipped(slots: &[Action], values: &mut Values) -> Result<(), ScheduleError> {
+    let mut start = 0;
+    for group in slots.chunk_by(|a, b| a == b) {
+        let len = group.len() as u32;
+        if group.first() == Some(&Action::Skip) {
+            values
+                .mark_derived(ValueRange { start, len })
+                .map_err(|_| shape_error())?;
+        }
+        start += len;
+    }
+    Ok(())
 }
 
 fn finish_and_replay(

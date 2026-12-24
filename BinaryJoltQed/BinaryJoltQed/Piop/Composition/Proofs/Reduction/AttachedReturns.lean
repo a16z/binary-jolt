@@ -247,7 +247,7 @@ private theorem cycle_returns
 virtual return is the one retained by the grouped draw. Its count determines
 the split, even on an idle reservation. Passing cycle guards supply coverage
 and the linked statement. Memory starts on the unchanged original sheets.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::Straddles::prefix` -/
 theorem attached_returns (z : Five)
     (unread : OracleTranscript (Unread (exitOf (Original.placement f a ht hr hw))))

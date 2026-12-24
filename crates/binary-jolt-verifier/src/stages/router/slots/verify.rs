@@ -6,11 +6,7 @@ use super::{
     RouterSlotsBatchOutputPoints, RouterSlotsBatchSumchecks,
 };
 use crate::commitment::BitsCommitmentScheme;
-#[cfg(any(test, feature = "test-utils"))]
-use crate::error::BinaryJoltVerifierError;
 use crate::points::PointsError;
-#[cfg(any(test, feature = "test-utils"))]
-use crate::proof::BatchProof;
 use crate::proof::RouterFoldValues;
 use crate::public::routes::{short_point, RouteTensors};
 use crate::stages::memory::read::ports::RamMemoryRead;
@@ -19,13 +15,7 @@ use crate::stages::spartan::lane::{
     LANE_ROW_VARIABLES,
 };
 use crate::statement::CheckedInputs;
-#[cfg(any(test, feature = "test-utils"))]
-use crate::sumcheck::RoundEvidence;
 use jolt_field::F128;
-#[cfg(any(test, feature = "test-utils"))]
-use jolt_transcript::FieldTranscript;
-#[cfg(any(test, feature = "test-utils"))]
-use jolt_verifier::VerifierError;
 use std::sync::Arc;
 
 /// Verified router folds and their low-variable-first short slots, consumed by batches `router.cycles` through `reduce.cycles`.
@@ -172,66 +162,5 @@ pub fn values(claims: &RouterSlotsBatchOutputClaims<F128>) -> RouterFoldValues {
         memory: c.memory,
         compare: c.compare,
         branch: c.branch,
-    }
-}
-/// Verifies batch `router.slots` from the batch `spartan.outer` lane values at `ρ_1 ++ r_1`.
-/// Invalid points or a failed terminal equation return a batch `router.slots` verifier error.
-#[cfg(any(test, feature = "test-utils"))]
-pub fn verify<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
-    checked: &CheckedInputs<'_, S>,
-    proof: &BatchProof<RouterFoldValues>,
-    transcript: &mut T,
-    spartan_outer: &SpartanOuterBatchOutput,
-) -> Result<Output, BinaryJoltVerifierError> {
-    let inputs = from_upstream(checked, spartan_outer).map_err(|error| {
-        VerifierError::StageClaimSumcheckFailed {
-            stage: "router.slots".to_owned(),
-            reason: error.to_string(),
-        }
-    })?;
-    verify_converted(proof, transcript, inputs)
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-pub use converted::verify_converted;
-
-#[cfg(any(test, feature = "test-utils"))]
-mod converted {
-    use super::*;
-
-    /// Verifies the same short batch from already converted low-variable-first inputs.
-    /// The caller must derive them from the batch `spartan.outer` cells; failed equations return a batch `router.slots` error.
-    pub fn verify_converted<T: FieldTranscript<F128>>(
-        proof: &BatchProof<RouterFoldValues>,
-        transcript: &mut T,
-        inputs: Inputs,
-    ) -> Result<Output, BinaryJoltVerifierError> {
-        let rounds = RoundEvidence::Owned(&proof.rounds);
-        let Inputs {
-            batch,
-            claims: inputs,
-            points: input_points,
-        } = inputs;
-        crate::stages::admit_rounds::<T>(rounds, &batch.geometry()?)?;
-        let challenges = batch.draw_challenges(transcript)?;
-        let claims = expand(&proof.values);
-        batch.validate_output_claims(&claims)?;
-        let (points, _) = batch.verify_hosted_with_rounds(
-            &inputs,
-            &input_points,
-            &challenges,
-            &claims,
-            rounds,
-            &[],
-            transcript,
-            &batch.opening_values(&claims),
-        )?;
-        Output::new(claims, points).map_err(|error| {
-            VerifierError::StageClaimSumcheckFailed {
-                stage: "router.slots".to_owned(),
-                reason: error.to_string(),
-            }
-            .into()
-        })
     }
 }

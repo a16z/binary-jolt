@@ -159,7 +159,7 @@ fn queued_groups<B: ?Sized, D: DigitWord, S: BitsCommitmentScheme>(
 ) -> Result<OuterGroups, BinaryJoltProverError> {
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
     let groups = outer_groups(checked.sparse_geometry(), records);
-    let mut queued = kernels.apply_state(QueuedMembers(Host::Outer));
+    let mut queued = kernels.apply_state(QueuedMembers(Host::Outer, |member| member.outer_member()));
     let forms = forms.iter().map(|forms| Some(forms.outer_member())).collect();
     let prequeued = queued.last_mut().map(|products| std::mem::replace(products, forms));
     let matches = prequeued.is_some_and(|products| products.is_empty())

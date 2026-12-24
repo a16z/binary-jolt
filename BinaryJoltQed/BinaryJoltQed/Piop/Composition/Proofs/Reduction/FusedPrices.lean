@@ -115,7 +115,7 @@ The image is formed before summing. The prefix length counts whole priced parts.
 
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
 `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem fused_prices (s : ReplayShape) (family : Spec.StraddleFamily)
     (last : s.finalCrossing = some family) :
     let site := Site.straddleGather family

@@ -104,9 +104,9 @@ class VerifierStageTest(unittest.TestCase):
     def test_slots_prefix_inside_slots(self):
         frames = [
             self.frame("bitz/bridge/slots/stream.rs",
-                       "let reduced = channel.reduce_prefix_in(STAGE, &schedule, claimed, providers, domain)?;"),
+                       "let verified = engine::verify(Instance::new(&slots)?, channel, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
-                       "let (slots, prefix) ="),
+                       "let (slots, prefix) = slots::verify_stream("),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "router.slots"))
 

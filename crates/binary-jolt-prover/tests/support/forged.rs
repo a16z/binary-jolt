@@ -45,6 +45,7 @@ use binary_jolt_prover::stages::{memory, spartan};
 use binary_jolt_prover::state::{BinaryProofState, Host, TakeHosted, WithState};
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
+use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
@@ -282,6 +283,9 @@ impl HostedProver for DishonestHosted {
     }
     fn exits(&self) -> bool {
         self.0.exits()
+    }
+    fn gather_source(&self) -> Option<SourceId> {
+        self.0.gather_source()
     }
     #[cfg(not(target_os = "zkvm"))]
     fn exit_share(&self, point: &[F128]) -> Result<Vec<F128>, SumcheckError<F128>> {

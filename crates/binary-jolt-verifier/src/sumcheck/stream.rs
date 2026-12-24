@@ -68,58 +68,15 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
         Ok((state.point, state.claim))
     }
 
-    /// `providers` counts the occupied Bigint and Keccak port providers together.
-    pub fn reduce_prefix(
-        &mut self,
-        stage: &str,
-        schedule: &PrefixExit,
-        claimed_sum: F128,
-        providers: impl Into<ExitShape>,
-    ) -> Read<SlotReduction> {
-        self.reduce_prefix_with(
-            stage,
-            schedule,
-            claimed_sum,
-            providers,
-            &mut ClearDomain,
-            |_| {},
-        )
-    }
-
-    /// The exit's width names its event before the exit is read, so this
-    /// takes the shape itself.
+    /// Reads the head rounds, the exit (`c_native`, then `c_mem` and the
+    /// increments when `shape` has memory) and the tail rounds.
     pub fn reduce_prefix_in<D: StageDomain>(
         &mut self,
         stage: &str,
         schedule: &PrefixExit,
         claimed_sum: D::Value,
-        providers: ExitShape,
+        shape: ExitShape,
         domain: &mut D,
-    ) -> Read<SlotReduction<D::Value>> {
-        let receive = |domain: &mut D| {
-            domain.receive(&EventId {
-                stage,
-                message: Message::Exit,
-                member: 0,
-                occurrence: 0,
-                encoding: Encoding::Claims,
-                width: providers.width(),
-            });
-        };
-        self.reduce_prefix_with(stage, schedule, claimed_sum, providers, domain, receive)
-    }
-
-    /// Converts `providers` after the native exit read, so a truncated exit
-    /// returns before the conversion runs.
-    #[inline]
-    fn reduce_prefix_with<D: StageDomain>(
-        &mut self,
-        stage: &str,
-        schedule: &PrefixExit,
-        claimed_sum: D::Value,
-        providers: impl Into<ExitShape>,
-        domain: &mut D,
-        receive: impl FnOnce(&mut D),
     ) -> Read<SlotReduction<D::Value>> {
         let mut state = Reduction::new(schedule.degrees().len(), claimed_sum)?;
         let (head, tail) = schedule
@@ -128,18 +85,24 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
             .ok_or(ProofDecodeError::ProofShape)?;
         self.reduce_window(stage, &mut state, head.iter().copied(), domain)?;
 
-        receive(domain);
+        domain.receive(&EventId {
+            stage,
+            message: Message::Exit,
+            member: 0,
+            occurrence: 0,
+            encoding: Encoding::Claims,
+            width: shape.width(),
+        });
         let exit = self.private_scalar(domain)?;
         let residual = domain.add(&state.claim, &exit);
-        let providers = providers.into();
-        let port_exit = if !providers.memory {
+        let port_exit = if !shape.memory {
             PortExit {
                 memory: None,
                 deltas: Vec::new(),
             }
         } else {
             let memory = self.private_scalar(domain)?;
-            let deltas = self.stream.vector(providers.increments)?;
+            let deltas = self.stream.vector(shape.increments)?;
             append_output_values(&mut self.transcript, &deltas);
             PortExit {
                 memory: Some(memory),

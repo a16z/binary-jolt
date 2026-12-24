@@ -209,7 +209,7 @@ include live load store in
 equalities are needed from the replies, since the samples keep their decoder
 checks. The slot verdict and returned datum are conclusions.
 `crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem handoff {rs : List Rv64i.StraddleRecord}
     (reads : LiveReads (ResumeCycles.placement i) (reader i).program w rs)
     (input : RunSlots.Input i)

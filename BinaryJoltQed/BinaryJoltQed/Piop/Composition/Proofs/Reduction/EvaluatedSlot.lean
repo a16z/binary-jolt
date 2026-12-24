@@ -278,7 +278,7 @@ scaled joint residual. Neither follows from the pending split alone.
 The common tail schedule types the continuation on all returns. The price of the
 grouped draw and the prefix is followed by exactly the supplied suffix prices.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem evaluated_slot_checked
     (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration a)
     (data : oracles.bundle.Data) (f : Straddle.Family) (x : Point p.frame f)

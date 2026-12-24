@@ -81,8 +81,8 @@ output or keep the sampled vector with it for a subsequent bind. In the latter c
 the exact virtual output language on that branch supplies `terminal` by identity.
 The oracle map is unchanged.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem grouped_mix_checked
     {a : Admitted} {B : OracleBundle} {view : Reduce.Cycles.TableView a B}
     (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration a)

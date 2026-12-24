@@ -254,7 +254,7 @@ private theorem run_checked (d : i.frame.Sheets) (ready : Ready off i route xs o
 
 /-- For every crossing mask the pending split uses the counted, transported
 slot return. The full checked script keeps its own evaluated claim and sheets.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::check_gathers` -/
 theorem run_support (d : i.frame.Sheets) (ready : Ready off i route xs out d) :
     let plan := ResumeCycles.plan off i route xs
     let stmt := ResumeCycles.statement off i route xs out

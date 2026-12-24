@@ -260,25 +260,22 @@ impl G2Run {
         if !self.has_gathers() {
             return Ok(());
         }
-        kernels.apply_state(HostMembers {
-            group: MemberGroup::IntegerPrefix,
-            members: self.prefix_members()?,
-        });
-        Ok(())
-    }
-
-    fn prefix_members(&self) -> Result<Vec<Box<dyn HostedProver>>, BinaryJoltProverError> {
-        let mut members = Vec::new();
+        let mut integer = Vec::new();
         if let Some(m) = &self.integer {
-            members.extend(Self::gather_members(&m.host, m.registered.gathers())?);
+            integer = Self::gather_members(&m.host, m.registered.gathers())?;
         }
+        let mut products = Vec::new();
         for product in &self.products {
-            members.extend(Self::gather_members(
-                &product.host,
-                product.registered.gathers(),
-            )?);
+            let gathers = product.registered.gathers();
+            products.extend(Self::gather_members(&product.host, gathers)?);
         }
-        Ok(members)
+        for (group, members) in [
+            (MemberGroup::IntegerPrefix, integer),
+            (MemberGroup::ProductPrefix, products),
+        ] {
+            kernels.apply_state(HostMembers { group, members });
+        }
+        Ok(())
     }
 
     fn gather_members(
@@ -310,7 +307,7 @@ impl G2Run {
         }
         for (gather, tables) in gathers.iter().zip(tables) {
             members.push(Box::new(
-                BridgeMember::gather(tables, gather.value).map_err(error)?,
+                BridgeMember::gather(tables, gather.source, gather.value).map_err(error)?,
             ));
         }
         Ok(())
@@ -331,9 +328,9 @@ impl G2Run {
             .iter()
             .map(|p| p.registered.gathers().len())
             .sum();
-        let outcomes = Self::take(kernels, MemberGroup::IntegerPrefix, m_count + product_count)?;
-        if outcomes
-            .iter()
+        let m_part = Self::take(kernels, MemberGroup::IntegerPrefix, m_count)?;
+        let products = Self::take(kernels, MemberGroup::ProductPrefix, product_count)?;
+        if (m_part.iter().chain(&products))
             .any(|outcome| outcome.point != r_bit || outcome.exit_claim.is_none())
         {
             return Err(error(failure(
@@ -345,9 +342,9 @@ impl G2Run {
             alphas: outcomes.iter().map(|outcome| outcome.coefficient).collect(),
             residual: outcomes.iter().map(HostedOutcome::residual).sum(),
         };
-        let (m_part, mut product_part) = outcomes.split_at(m_count);
+        let mut product_part = &products[..];
         if let Some(m) = &mut self.integer {
-            m.pending = Some(pending(m_part));
+            m.pending = Some(pending(&m_part));
         }
         for product in &mut self.products {
             product.r_bit = r_bit.to_vec();

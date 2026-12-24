@@ -11,8 +11,8 @@ use crate::{
             bigint::RegisteredBigint,
             coverage::{RegisteredCoverage, RegisteredProduct},
             ports::OffsetGather,
-            slots::{self, Prefix},
-            straddle::{Straddles, ValuePoint},
+            slots::{self, SlotsShape},
+            straddle::{straddle_value_event, Straddles, ValuePoint},
         },
         front::{self, FrontError, IntegerFront},
         plan::BitzVersion,
@@ -39,6 +39,7 @@ use crate::{
     verifier::{
         outer::{verify_outer_stream, OuterShape},
         reduce::in_batch,
+        PrefixContinuation,
     },
     whir::WhirVerifierState,
 };
@@ -67,7 +68,7 @@ pub struct RouterSession<'a, 'wire, T, V> {
     pub straddles: Straddles,
     pub outer: SpartanOutput,
     pub slots: RouterOutput,
-    pub prefix: Option<Prefix>,
+    pub prefix: Option<PrefixContinuation>,
 }
 
 pub fn read_router<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript>(
@@ -237,25 +238,33 @@ pub(in crate::verifier) fn read_body<
         let point = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
             ValuePoint::draw(geometry, checked.records()?, t, v)
         })?;
-        let values = channel.stream.vector(3 + point.slot)?;
+        let (_, id) = straddle_value_event(point.slot);
+        domain.receive(&id);
+        let sent = channel.stream.vector(id.width)?;
+        let values = domain.coefficients(&sent)?;
         let registration = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-            point.register(geometry, &values, t, v)
+            point.register(geometry, &values, &sent, t, v)
         })?;
         gathers.push(registration.trace.clone());
         gathers.push(registration.ram.prefix_claim());
         straddles.0.push(registration);
     }
-    let providers = tables.len()
-        + families
-            .bigint_placement()
-            .map_or(0, |p| p.ported().count());
     record!(stage("router.slots"));
-    let (slots, prefix) =
-        slots::verify_stream_with(checked, &mut channel, &outer, &gathers, providers, domain)
-            .map_err(|error| {
-                record!(sync(&channel.transcript));
-                in_batch(error, "router.slots")
-            })?;
+    let shape = SlotsShape::new(checked)?;
+    let (slots, prefix) = slots::verify_stream(
+        checked,
+        &mut channel,
+        &outer.claims.spartan_outer,
+        &outer.points,
+        &shape,
+        &gathers,
+        domain,
+    )
+    .map(slots::clear)
+    .map_err(|error| {
+        record!(sync(&channel.transcript));
+        in_batch(error, "router.slots")
+    })?;
     Ok(RouterSession {
         channel,
         phases,

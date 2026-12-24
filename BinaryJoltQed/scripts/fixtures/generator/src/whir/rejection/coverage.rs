@@ -73,7 +73,7 @@ impl Plan<'_> {
         for batch in BATCHES {
             let (symbol, branch) = if batch == "router.slots" {
                 (
-                    "bitz/bridge/slots/stream.rs::verify_inputs",
+                    "bitz/bridge/slots/stream.rs::verify_stream",
                     "coefficient * term != value",
                 )
             } else {

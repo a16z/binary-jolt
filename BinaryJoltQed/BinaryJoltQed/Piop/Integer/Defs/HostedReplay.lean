@@ -84,7 +84,7 @@ structure HostMessages where
   outputs : (member : Fin shapes.length) → Fin (shapes.get member).outputCount → F128
 
 /-- The prefix messages include the native claim that starts the remaining rounds.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 structure PrefixMessages (exit : ℕ) where
   /-- The rounds shared with the gathers. -/
   head : ScheduledMessages (degreeLeftOf (prefixDegreeSchedule shape shapes exit)) exit

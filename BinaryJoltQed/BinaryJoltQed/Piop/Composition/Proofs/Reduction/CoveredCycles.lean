@@ -202,7 +202,7 @@ theorem run_eval (xs : Selections p.frame) (out : Result front pointer route cov
     (run front fit pointer route cov certificate access seed xs out) rfl d tr
 
 /-- Even a malformed pending vector reaches this check on the unchanged return.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem pending_split (xs : Selections p.frame) (out : Result front pointer route cov xs)
     (d : B.Data) (tr : OracleTranscript (localTail front).spec) :
     let m := joined front fit pointer route cov xs

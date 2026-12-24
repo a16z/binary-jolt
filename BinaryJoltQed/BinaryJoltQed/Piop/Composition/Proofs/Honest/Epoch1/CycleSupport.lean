@@ -264,7 +264,7 @@ variable {s : Shape} (off : s.placement.integer = none) (i : Instance s)
 pending split and both opening checks follow from this placement. Every
 supported observation passes all checks and retains its own evaluated
 claim and sheets, up to the boundary before the crossing coefficients.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::check_gathers`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem runWith_support (out : ResumeCycles.Result off i route xs) (d : i.frame.Sheets)
     (count : Native.Counted (domain := ⟨(reader i).admitted.logT⟩)

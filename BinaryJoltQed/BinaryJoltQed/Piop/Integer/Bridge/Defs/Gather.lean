@@ -110,7 +110,7 @@ def slotsPrefixInput (shape : NativeShape) (sourceCount : ℕ)
 members and the exit after the six word-bit rounds. The prover sends the absorbed native exit
 $c_{\mathrm{native}}$, and the output carries the residual.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def slotsPrefixProtocol (native : NativePart O shape) (view : BridgeView O)
     (gatherWeights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128) :=
   prefixProtocol native (gatherMembers view gatherWeights) wordBits

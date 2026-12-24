@@ -63,7 +63,7 @@ end Parts
 
 /-- The projections used by the cycle batch on this pair of statements.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
 structure SlotProjections (admitted : Admitted) (frame : PlacedHeader)
     (l r : Join.Registered bundle admitted.logT (families frame))
@@ -81,7 +81,7 @@ structure SlotProjections (admitted : Admitted) (frame : PlacedHeader)
 
 /-- Identify the transcript and statement types before choosing any slot input or
 oracle data. Preserve the whole ordered list of labelled checks on every path.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def SlotTransport (admitted : Admitted) (frame : PlacedHeader)
     (l r : Join.Registered bundle admitted.logT (families frame))
     (u v : Router.Slots.NativeRouting ⟨admitted.logT⟩ bundle) : Prop :=
@@ -107,7 +107,7 @@ private theorem project_result {X Y C D : Type} (out : X = Y)
 /-- Common native routing suffices for arbitrary crossing routes. The slot batch
 mixes the same registered total with the native claim and repeats one coefficient
 for the same number of gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem register_slot_eval {view : TableView admitted bundle}
     (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration admitted)
     (e : Earlier p.frame bundle admitted.logT) (xs : Selections p.frame)

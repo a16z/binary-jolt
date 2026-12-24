@@ -28,7 +28,7 @@ variable {bundle : OracleBundle}
 
 /-- At the same incoming claims the two head polynomials give the verifier the same
 checks, scalar and draws. The native tail resumes from the transmitted exit value.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 private theorem prefix_eval_gathers (native : Hosted.NativePart bundle slotsShape)
     (logT : ℕ) (gs hs : List (RoutedGather bundle)) (exit : ExitShape)
     (claims : Weights) (data : bundle.Data) (tr : OracleTranscript (prefixProtocolSpec exit)) :
@@ -64,8 +64,8 @@ private theorem prefix_eval_gathers (native : Hosted.NativePart bundle slotsShap
 
 /-- Equal gather counts and totals preserve the ordered checks, full slot statement
 and returned oracle data on every transcript, for the same native routing and input.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem batch_eval_of_length_jointValue (domain : TraceDomain)
     (routing : NativeRouting domain bundle) (exit : ExitShape)
     (gs hs : List (RoutedGather bundle)) (length_eq : gs.length = hs.length)

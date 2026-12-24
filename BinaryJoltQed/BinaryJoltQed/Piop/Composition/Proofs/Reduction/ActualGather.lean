@@ -424,7 +424,7 @@ the rest, or examine the entire ordered evaluation for any remaining plays.
 The same observer sees the same private strategy, selections and unread moves
 in the fused experiment. The third draw is still the independent slot mix.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem adaptive (stop : Script B D X OracleProtocolSpec.done)
     (next : Selections p.frame → Result p → Script B D X q) (data : B.Data)
     {Out : OracleTranscript (separate (exitOf p) q) → Type}

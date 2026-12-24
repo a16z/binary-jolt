@@ -409,7 +409,8 @@ struct ResidentHostedMember {
     spec: ResidentMemberSpec,
     degrees: Vec<usize>,
     input: F128,
-    exits: bool,
+    /// A prefix gather's source; the member exits exactly when it has one.
+    source: Option<SourceId>,
     role: &'static str,
 }
 
@@ -464,7 +465,11 @@ impl HostedProver for ResidentHostedMember {
     }
 
     fn exits(&self) -> bool {
-        self.exits
+        self.source.is_some()
+    }
+
+    fn gather_source(&self) -> Option<SourceId> {
+        self.source
     }
 }
 
@@ -2025,7 +2030,7 @@ impl ResidentBridgeRun {
                         }),
                         degrees: reduction.degrees().to_vec(),
                         input: reduction.input_claim(),
-                        exits: false,
+                        source: None,
                         role: "resident bigint record member",
                     }) as Box<dyn HostedProver>
                 })
@@ -2287,7 +2292,7 @@ impl ResidentBigintRun for ResidentBridgeRun {
                     }),
                     degrees: GATHER_DEGREES.to_vec(),
                     input: gather.value,
-                    exits: true,
+                    source: Some(gather.source),
                     role: "resident bigint prefix gather",
                 }) as Box<dyn HostedProver>
             })
@@ -2342,7 +2347,7 @@ impl ResidentBigintRun for ResidentBridgeRun {
             }),
             degrees: vec![CYCLE_DEGREE; families.log_T()],
             input: pending.residual,
-            exits: false,
+            source: None,
             role: "resident bigint cycle join",
         }))
     }

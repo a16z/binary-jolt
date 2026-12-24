@@ -250,7 +250,7 @@ private theorem checked_head {a : Admitted} {o : ConfiguredOracles a}
 
 /-- A malformed pending vector yields a false first check. No passing split is
 required to construct the continuation or to evaluate the rest of its transcript.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 theorem pending_split (d : i.frame.Sheets) (tr : OracleTranscript (localTail i).spec) :
     let p := plan off i route xs
     ((run off i route xs out).eval d tr).1.head? =

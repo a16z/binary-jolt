@@ -208,7 +208,7 @@ def scheduledTranscript {bound : ℕ} {degreeLeft : ℕ → ℕ} : (count : ℕ)
 /-- Draw both lanes and the batching coefficient consecutively. The verifier derives
 the slot claim and absorbs the five folds after the terminal check.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def replaySlots (routing : Slots.NativeRouting ⟨admitted.logT⟩ (bitsOracle admitted))
     (input : Verifier.Stages.Router.Slots.In admitted.logT)
     (message : Verifier.Stages.Router.Slots.Msg) :
@@ -262,7 +262,7 @@ variable {shapes : List MemberShape}
 /-- Draw the lanes and batching coefficients, then absorb the native exit after the
 sixth challenge. No port fields follow the exit on this path.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def replayPrefix (routing : Slots.NativeRouting ⟨admitted.logT⟩ (bitsOracle admitted))
     (input : Slots.GatheredInput ⟨admitted.logT⟩ shapes.length) (message : PrefixMessages shapes) :
     FS String (PrefixReplay shapes) := do
@@ -283,7 +283,7 @@ def replayPrefix (routing : Slots.NativeRouting ⟨admitted.logT⟩ (bitsOracle 
 
 /-- The transcript of the six-round prefix and its continuation, including the exit
 message and the five reported folds. The two lane coefficients were drawn before this part.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def prefixBodyTranscript (message : PrefixMessages shapes) (replay : PrefixReplay shapes) :
     OracleTranscript (prefixProtocolSpec Slots.slotsShape shapes wordBits) :=
   let continuation := OracleProtocolSpec.message F128 fun _ =>

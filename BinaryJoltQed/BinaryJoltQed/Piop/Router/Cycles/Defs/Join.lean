@@ -330,7 +330,7 @@ def joinTerms {logT : ℕ} (joined : Joined bundle logT) : List (JoinTerm bundle
 /-- **The joined input claim**: the sum of the parts' residual shares. Rust gives the whole trace
 residual to one part and zero to the others.
 `crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim` -/
 def claimValue {logT : ℕ} (joined : Joined bundle logT) : F128 :=
   (joined.map fun pair => pair.2.residual).sum
 
@@ -432,7 +432,7 @@ def slotOutput {domain : Slots.TraceDomain} {exit : VirtualOperands.ExitShape} :
 
 /-- The prefix output, present exactly when some gather is registered. Without one Rust runs no
 prefix.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 def prefixOf {domain : Slots.TraceDomain} {exit : VirtualOperands.ExitShape} :
     (gathers : List (RoutedGather bundle)) →
       Slots.Virtual.ConfiguredOutput domain exit gathers → Option (VirtualOutput domain exit)
@@ -735,7 +735,7 @@ def honestOutputs (data : bundle.Data) (bitPoint : Fin wordBits → F128)
 
 /-- **The gathers of the slot prefix**, in the order of its coefficient vector: M, the binary
 products, Xbigint, Keccak, then the trace and RAM gathers of each occupied crossing family.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 def gathers : List (RoutedGather bundle) :=
   (r.integer.toList ++ r.products ++ r.bigint.toList).flatMap Provider.gathers ++ r.hash ++
     ((r.scalar.toList.flatMap Provider.gathers).zip r.ram).flatMap fun tm => [tm.1, tm.2]
@@ -747,7 +747,7 @@ def providers : Providers :=
 
 /-- Pair an optional provider with its optional part. A provider without a part, or a part
 without a provider, fails.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::check_gathers` -/
 def pairPart (provider : Option (Provider bundle logT))
     (part : Option (VirtualOperands.Part F128)) : Option (Joined bundle logT) :=
   match provider, part with
@@ -756,7 +756,7 @@ def pairPart (provider : Option (Provider bundle logT))
   | _, _ => none
 
 /-- **Pair the joining providers with the parts of a split.** It fails when M or Xbigint has no
-part, as `Pending::check_gathers` does, or when the number of binary parts differs from the
+part, as `PrefixContinuation::check_gathers` does, or when the number of binary parts differs from the
 number of products. Keccak's part does not join.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def join (s : Split F128) : Option (Joined bundle logT) := do
@@ -769,7 +769,7 @@ def join (s : Split F128) : Option (Joined bundle logT) := do
 
 /-- **The joined parts of a pending claim**: the split of the claim among the providers, then the
 pairing of the joining providers with their parts. `none` is Rust's `ProofShape` rejection.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def split (pending : PendingClaim F128) (exit : PortExit F128) : Option (Joined bundle logT) :=
   (r.providers.split pending exit).bind r.join
@@ -783,8 +783,8 @@ def ofOutput {domain : Slots.TraceDomain} {exit : VirtualOperands.ExitShape}
 /-- **Whether the slot batch's output splits.** With gathers, the prefix's pending claim must
 split among the providers. Without gathers there is no prefix and no pending claim, so M and
 Xbigint, which need a part, cannot be registered. A failure is Rust's `ProofShape` rejection.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::check_gathers` -/
 def splits {domain : Slots.TraceDomain} {exit : VirtualOperands.ExitShape}
     (output : Slots.Virtual.ConfiguredOutput domain exit r.gathers) : Bool :=
   match prefixOf r.gathers output with

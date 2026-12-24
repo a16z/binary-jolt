@@ -17,6 +17,8 @@ use crate::recorder::StepRecorder;
 use binary_jolt_kernels::link::{PendingFolds, SharedFolds};
 use binary_jolt_transcript::event::{Action, Message};
 use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
+use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+use binary_jolt_verifier::stages::engine::Mode;
 use binary_jolt_verifier::stages::hosted::{boolean_rounds, HostSchedule, PrefixExit};
 use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::{One, Zero, F128};
@@ -113,6 +115,10 @@ pub trait HostedProver: ProveRounds<F128> + Send + Sync {
     /// all prefix-exit members or none is.
     fn exits(&self) -> bool {
         false
+    }
+    /// A `router.slots` gather's source, which identifies it in the shape.
+    fn gather_source(&self) -> Option<SourceId> {
+        None
     }
     /// The member's unweighted share of the fields a prefix-exit batch sends
     /// after `c_native`, at the member's exit point.
@@ -220,8 +226,9 @@ pub struct HostedRecorder<R> {
     native_offset: usize,
     head_scale: F128,
     round: usize,
-    /// Whether the members are prefix-exit members.
-    prefix: bool,
+    /// The batch's mode, when its public shape fixes the members: an
+    /// ordinary mode then hosts none.
+    mode: Option<Mode>,
     /// The prefix-exit round, fixed by [`Self::schedule`].
     exit: Option<usize>,
     exit_claim: Option<F128>,
@@ -232,7 +239,6 @@ pub struct HostedRecorder<R> {
 
 impl<R> HostedRecorder<R> {
     pub fn new(inner: R, members: Vec<Box<dyn HostedProver>>) -> Self {
-        let prefix = members.iter().any(|member| member.exits());
         let hosted: Vec<_> = members
             .into_iter()
             .map(|member| Hosted {
@@ -256,12 +262,18 @@ impl<R> HostedRecorder<R> {
             native_offset: 0,
             head_scale: F128::one(),
             round: 0,
-            prefix,
+            mode: None,
             exit: None,
             exit_claim: None,
             #[cfg(not(target_os = "zkvm"))]
             exit_fields: Vec::new(),
         }
+    }
+
+    /// Hosts exactly the gathers of `mode`, which the batch's shape gives.
+    pub fn with_mode(self, mode: Mode) -> Self {
+        let mode = Some(mode);
+        Self { mode, ..self }
     }
 }
 
@@ -273,6 +285,30 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
         native: &BatchPrelude<F128>,
         transcript: &mut T,
     ) -> Result<(), SumcheckError<F128>> {
+        fn gather(hosted: &Hosted) -> Option<&[usize]> {
+            hosted.member.exits().then(|| hosted.member.degrees())
+        }
+        let fits = match self.mode {
+            None => self.hosted.iter().all(|hosted| gather(hosted).is_none()),
+            Some(Mode::Ordinary) => self.hosted.is_empty(),
+            Some(Mode::Prefix {
+                members, degrees, ..
+            }) => {
+                self.hosted.len() == members
+                    && self
+                        .hosted
+                        .iter()
+                        .all(|hosted| gather(hosted) == Some(degrees))
+            }
+        };
+        if !fits {
+            return Err(SumcheckError::backend(
+                VerifierError::StageClaimSumcheckFailed {
+                    stage: "prefix-exit".to_owned(),
+                    reason: "the members are not the gathers of the batch's mode".to_owned(),
+                },
+            ));
+        }
         if self.hosted.is_empty() {
             return Ok(());
         }
@@ -289,15 +325,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
             .iter()
             .map(|hosted| hosted.member.degrees())
             .collect::<Vec<_>>();
-        if self.prefix {
-            if !self.hosted.iter().all(|hosted| hosted.member.exits()) {
-                return Err(SumcheckError::backend(
-                    VerifierError::StageClaimSumcheckFailed {
-                        stage: "prefix-exit".to_owned(),
-                        reason: "a prefix-exit batch hosts no tail member".to_owned(),
-                    },
-                ));
-            }
+        if matches!(self.mode, Some(Mode::Prefix { .. })) {
             let schedule = PrefixExit::new(native.max_num_vars, native.max_degree, &degrees)
                 .map_err(SumcheckError::backend)?;
             // A single trace claim can span several sources. Scaling those
@@ -511,7 +539,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> SumcheckRecorder<F128> for Hosted
         // Prefix members use the previously bound source endpoints. The steps
         // of `router::cycles::cycle_layout` override these actions: they send
         // only inputs that a member absorbs and skip only those it does not.
-        let prefix = self.prefix;
+        let prefix = matches!(self.mode, Some(Mode::Prefix { .. }));
         let (values, actions): (Vec<_>, Vec<_>) = (self.hosted.iter())
             .map(|hosted| {
                 if prefix || !hosted.member.absorbs_input() {

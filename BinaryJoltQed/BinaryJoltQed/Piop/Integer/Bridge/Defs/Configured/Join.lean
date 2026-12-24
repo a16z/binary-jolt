@@ -503,7 +503,7 @@ does not split among the registered providers (`ProofShape`). The configured pro
 with the epoch-1 output checks (`checkedProtocol`): after the opening and before the terminal
 check, Xbigint's outputs must decode (`Join.Registered.bigintFits`) and the port links must have
 their shared cells (`membersOpen`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::check_gathers`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::check_gathers`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def runWith (batch : host.Batch) :
     Choreo.OracleScript host.Statement oracles.bundle (batch.batch.withHosted admitted none).Out

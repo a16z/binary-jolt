@@ -279,8 +279,8 @@ have widths five and two. The six joint and eleven native rounds each cost two
 field shares. Every path pays each row exactly once, for a total of 36 field shares.
 Prefix lengths count whole challenges. The local path ends at the slot return.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem grouped_mix_slot_ledger (s : ReplayShape) (family : Spec.StraddleFamily)
     (last : s.finalCrossing = some family) (exit : ExitShape) :
     let spec := OracleProtocolSpec.challenge (Fin 5 → F128)

@@ -167,7 +167,7 @@ def gathered : Bool :=
   !shape.products.isEmpty || !shape.crossings.isEmpty
 
 /-- Whether the slot stage has gathers, so that it leaves a pending cycle claim.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim` -/
 def pending : Bool :=
   shape.reserved.isSome || shape.gathered
 
@@ -404,7 +404,7 @@ then each crossing's value point, the check and absorb of its term vector, and i
 closing gather carries the slot draws; without one they are plain, with one multiplier when M
 gathers.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 def slotInputEvents : List Event :=
   shape.reserved.toList.flatMap (fun bridge =>
       draw .membership (.phase 1) [group (.point bridge.logRecords) 0] ++
@@ -425,8 +425,8 @@ def slotInputEvents : List Event :=
 values. With gathers, the
 first six rounds carry the gather prefix and are followed by the native exit and, with
 crossings, the memory exit.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def slotEvents : List Event :=
   let exits : List Absorb := .slotExit :: if shape.crossings.isEmpty then [] else [.slotMemory]
   shape.slotInputEvents ++

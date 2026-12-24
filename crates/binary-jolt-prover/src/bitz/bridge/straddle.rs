@@ -16,8 +16,11 @@ use crate::state::{
     BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes, TakeStraddleFields,
 };
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
-use binary_jolt_verifier::bitz::bridge::straddle::{Bound, Registration, Straddles, ValuePoint};
+use binary_jolt_verifier::bitz::bridge::straddle::{
+    straddle_value_event, Bound, Registration, Straddles, ValuePoint,
+};
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, WORD_BITS};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -248,6 +251,10 @@ pub(crate) struct Run {
 }
 
 impl Run {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the straddle values go to the wire through the proof's sink"
+    )]
     pub fn queue<S: BitsCommitmentScheme, T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
         resident: bool,
@@ -256,6 +263,7 @@ impl Run {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut Output,
+        sends: &mut impl Sends<F128>,
     ) -> ResultOf<Self> {
         let mut run = Self::default();
         let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
@@ -279,17 +287,20 @@ impl Run {
                 &family.straddles[point.slot],
                 resident,
             )?;
-            wire.fields("straddle.value", &values);
+            let sent = sends.send(&straddle_value_event(point.slot).1, &values);
+            wire.fields("straddle.value", &sent);
             let registration = point.register(
                 geometry,
                 &values,
+                &sent,
                 transcript,
                 &mut vectors
                     .writing(|nonce| wire.append("straddle.gather", "nonce", &nonce.to_le_bytes())),
             )?;
             let trace = tables(&registration.trace.omega, trace)?;
             members.push(Box::new(
-                BridgeMember::gather(trace, registration.trace.value).map_err(error)?,
+                BridgeMember::gather(trace, registration.trace.source, registration.trace.value)
+                    .map_err(error)?,
             ));
             let mut ram = Vec::new();
             {
@@ -304,7 +315,7 @@ impl Run {
             }
             let share = 0..ram.len();
             members.push(Box::new(
-                BridgeMember::gather(ram, registration.ram.value)
+                BridgeMember::gather(ram, registration.ram.source, registration.ram.value)
                     .map_err(error)?
                     .with_shares(vec![share]),
             ));
