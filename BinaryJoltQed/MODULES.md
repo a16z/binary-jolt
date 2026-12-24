@@ -711,6 +711,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/BigintStepResults.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/BigintStepResults.lean) | Each Xbigint step of an admissible run has a result | hand-written |
 | [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |
+| [`Piop/Composition/Full/Interface/CoreAddons.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CoreAddons.lean) | Extraction when the core checks M and Zicclsm | hand-written |
 | [`Piop/Composition/Full/Interface/Decomposition.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Decomposition.lean) | One ordered decomposition of the host's stages | hand-written |
 | [`Piop/Composition/Full/Interface/Examples.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Examples.lean) | The add-on interface at work | hand-written |
 | [`Piop/Composition/Full/Interface/Exchange.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Exchange.lean) | A bounded challenge exchange of one add-on | hand-written |

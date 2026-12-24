@@ -685,6 +685,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.BigintStepResults
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
+import BinaryJoltQed.Piop.Composition.Full.Interface.CoreAddons
 import BinaryJoltQed.Piop.Composition.Full.Interface.Decomposition
 import BinaryJoltQed.Piop.Composition.Full.Interface.Examples
 import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
