@@ -56,19 +56,34 @@ checks against the deferred member's weighted value.
 The coefficients are drawn as one challenge of type `Member → F`, which is the same distribution
 as one draw per member. The rounds are `sumcheckWithSchedule`, the scheduled Sum-check loop
 `Hosted.scheduledSumcheck` with its output named as an evaluation claim; round `j` has degree
-`degree j`, and every round has degree at least one, for the idle factors.
-The terminal check comes before the output claims in the transcript of Rust, which appends the
-sent values after the check; no challenge falls between the two, so the order does not matter here.
+`degree j`, and every round has degree at least one, for the idle factors. Here the sent values
+are a message before the terminal check, and Rust appends them to the transcript after the check
+(`engine.rs::verify`, line 773); no challenge falls between the two, so the order changes no
+challenge.
+
+**What `Batch` covers of Rust's `verify`.** `engine.rs::verify` (lines 671-786) runs one batch.
+`Batch` covers the coefficients and the combined claim (lines 710-715), the rounds (719-725), the
+sent values (727-730), the weights, the terms and the terminal check (732-771), and the append of
+the sent values (773). The claims of hosted members, which Rust computes from the inputs
+(698-700), are `claim`. Two parts of `verify` are other stages, on the lines before the batch in
+a block:
+
+* The input message (lines 693-696), in which the prover sends input claims that Rust binds
+  before the coefficients, is the one-send stage `sendStage`. The batch then starts at the draw of
+  the coefficients, and its input claims `In` carry values already sent.
+* A challenge that a stage draws before its batch, such as the `γ` of `memory.read`, is the
+  one-draw stage `drawStage`, a draw of the transcript (`engine.rs`, lines 49-53).
+
+The prefix mode (lines 706-718), which `router.slots` uses when it has gathers, replaces the
+rounds by a head, an exit message and a tail; it is outside `Batch`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-786): input claims,
-  coefficients (711-715), rounds (716-723), output values (728-730), weights (735-740), terminal
-  check (767-770), output appends (773).
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-786), as above.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`
   (lines 565-633): the idle factor `1 − r_j` (`idle_selector`, line 528) and the deferral of a
   member, whose residual is the final value minus the expected sum.
-* `specs/stage-declarations.md`, "Windows and weights": the weight of a member.
+* `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/
 
 noncomputable section

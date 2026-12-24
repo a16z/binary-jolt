@@ -1,13 +1,15 @@
 import BinaryJoltQed.Piop.Stages.Stage
 
 /-!
-# The scope of a block, and the one-draw stage
+# The scope of a block, and the one-draw and one-send stages
 
 A `protocol` block runs stages one after another, and each `run` line may read any claim named
 earlier in the block. While a stage runs, the claims in scope that it does not read form its
 *frame*: a fact about the committed data that the stage cannot change, since every stage keeps the
 data. This file gives the three steps that carry the frame along a block, one per `run` line, so
-that the proof of a block of `k` stages has `k` steps and never names a claim it does not use.
+that the proof of a block never names a claim it does not use. The last `run` line of a block and
+the `output` line after it are proved with `Stage.Cert.completeAt`, `Stage.Cert.soundAt` and the
+lemmas of the section "Messages, checks and the last line".
 
 * Soundness goes backward. To show that a block from false claims rarely ends with true claims,
   each step asks that the claims before the stage follow from the stage's input claims and the
@@ -16,11 +18,23 @@ that the proof of a block of `k` stages has `k` steps and never names a claim it
 * Completeness goes forward. Each step asks that the stage's input claims hold, and gives the rest
   of the block the stage's true output claims (`Stage.Cert.bindComplete`); the frame stays a
   hypothesis in scope.
-* A fact that the stage does not touch at all passes it at no error (`Stage.Cert.passScope`).
+* A fact that the stage does not touch at all passes it (`Stage.Cert.passScope`); the statement
+  charges the stage's errors, which the proof does not use.
+
+Two small stages sit between batches. In the *one-draw stage* the verifier draws a challenge that
+a later batch reads, such as the `γ` that `memory.read` draws before its batch
+(`specs/stage-declarations.md`, the `memory.read` table). In the *one-send stage* the prover sends
+a value that a later batch reads as an input claim, such as the initial-image evaluation that
+`memory.image` reads before its coefficients.
+
+The section "Messages, checks and the last line" gives the lines inside and at the end of a
+stage's own script: a prover message whose value the honest prover computes from the data, and a
+last line that checks a condition and outputs the claims.
 
 ## Main definitions
 
 * `drawStage`: the verifier draws one challenge and outputs it beside the input claims.
+* `sendStage`: the prover sends one value and the verifier outputs it beside the input claims.
 * `checkThenOutput`: the last line of a block that checks a condition and outputs its claims.
 
 ## Main statements
@@ -30,6 +44,7 @@ that the proof of a block of `k` stages has `k` steps and never names a claim it
 * `Stage.Cert.passScope`: a fact that no stage reads passes a certified stage.
 * `CompleteAt.challenge`: completeness of a challenge, from completeness at every value.
 * `drawStage_cert`: the one-draw stage is certified with the error of its draw.
+* `sendStage_cert`: the one-send stage is certified with no error.
 * `CompleteAt.send`, `completeAt_finish_check`, `soundAt_done`: completeness of a message from
   the honest prover and of a last check, and soundness of a last line.
 
@@ -44,6 +59,9 @@ before and after the stage.
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`), the transcript draw that the
   one-draw stage models.
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696), the input message of
+  a batch, which the one-send stage models; `memory.image` reads one field there
+  (`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::inputs`, line 141).
 -/
 
 noncomputable section
@@ -100,10 +118,10 @@ theorem Stage.Cert.bindComplete {s : Stage O In Out} (cs : s.Cert) {x : In} {d :
     obtain ⟨rfl, h⟩ := h
     exact hk y h
 
-/-- **A fact that the stage does not read passes it at no error of its own.** If the rest `k` of
-the block is sound from `frame` at every output of the stage `s`, then `s` followed by the rest is
-sound from `frame`. A false frame stays false while `s` runs, since `s` keeps the data, so the
-soundness of the rest is all that is needed. -/
+/-- **A fact that the stage does not read passes it.** If the rest `k` of the block is sound from
+`frame` at every output of the stage `s`, then `s` followed by the rest is sound from `frame`, at
+the errors of `s` and then of the rest. A false frame stays false while `s` runs, since `s` keeps
+the data, so the proof uses only the soundness of the rest and never the errors of `s`. -/
 theorem Stage.Cert.passScope [Choreo.HasUniformChallenges q] {s : Stage O In Out} (cs : s.Cert)
     {x : In} {d : O.Data} {frame : Prop} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
     {post : B → O.Data → Prop} {cost : ChallengeNode oracleRoles q → ℝ≥0∞}
@@ -169,7 +187,7 @@ theorem drawStage_cert {C : Type} [SampleableType C] {Pre : In → O.Data → Pr
     rw [sum_challengeNodesOn_receiver (h := rfl), challengeNodesOn_pure, Finset.sum_empty,
       add_zero]
 
-/-! ## The last lines of a block -/
+/-! ## Messages, checks and the last line -/
 
 /-- Completeness of a prover message whose value the honest prover computes from the data. -/
 theorem CompleteAt.send {M : OracleBundle} {A X : Type}
@@ -219,5 +237,38 @@ theorem soundAt_done {M : OracleBundle} {A : Type}
       post (s.eval d ⟨⟩).2.1 (s.eval d ⟨⟩).2.2 → state) :
     SoundAt s d state post err :=
   ⟨.done fun hn accept => hn (h accept.1 accept.2)⟩
+
+/-! ## The one-send stage -/
+
+/-- **The one-send stage.** The prover sends a value `v` of `V`, which the honest prover computes
+from the input claims `x` and the committed data, and the verifier outputs it beside `x`; it draws
+nothing, checks nothing and keeps the committed data. The output claims `Post (x, v)` say what `v`
+is, for example an evaluation of the committed data, and a later batch reads `v` as one of its
+input claims. A batch whose prover sends its input claims is this stage followed by the batch.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696) -/
+def sendStage (V : Type) (honest : In → O.Data → V) (Pre : In → O.Data → Prop)
+    (Post : In × V → O.Data → Prop) : Stage O In (In × V) where
+  spec := OracleProtocolSpec.message V fun _ => OracleProtocolSpec.done
+  script :=
+    protocol
+      input x, oracles o
+      prover sends v : V := honest x o
+      output (x, v), oracles o
+  Pre := Pre
+  Post := Post
+  err _ := 0
+  errBound := 0
+
+/-- **The one-send stage is certified** when true input claims give true output claims at the
+honest value, and true output claims at any sent value give true input claims. The stage draws no
+challenge, so from false input claims no run ends with true output claims, and its error is
+zero. -/
+theorem sendStage_cert {V : Type} {honest : In → O.Data → V} {Pre : In → O.Data → Prop}
+    {Post : In × V → O.Data → Prop} (complete : ∀ x d, Pre x d → Post (x, honest x d) d)
+    (sound : ∀ x d v, Post (x, v) d → Pre x d) : (sendStage V honest Pre Post).Cert := by
+  refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun _ => ?_
+  · exact CompleteAt.send (v := honest x) (completeAt_output ⟨rfl, complete x d pre⟩)
+  · exact Checked.message fun v => soundAt_output (sound x d v)
+  · exact Finset.sum_const_zero.le
 
 end BinaryJoltQed.Piop.Stages
