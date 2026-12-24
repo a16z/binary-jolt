@@ -532,7 +532,7 @@ variable {shape : NativeShape}
 absorb the native wire values and each member’s fresh outputs in order.
 `crates/binary-jolt-verifier/src/stages/hosted.rs::begin`,
 `crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::transcript_outputs` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 def replayHost (native : NativePart O shape) (members : HostedMembers O shapes)
     (claims : Fin (shape.claimCount + shapes.length) → F128)
     (message : HostMessages shape shapes) : FS String (HostOutput shape shapes) := do
@@ -609,7 +609,7 @@ def portPhaseTranscript (geometry : Reduce.Ports.PortGeometry)
 /-- Check the public halt row, draw the native coefficients and then prepare the ports.
 The verifier batches the resulting targets after the optional integer record target.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::verify_native_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def replayBytecode (batch : BytecodeBatch O) (input : batch.Input)
     (nonce : Option UInt64) (message : HostMessages batch.shape batch.shapes) :
     FS String batch.Output := do
@@ -634,8 +634,8 @@ def recordTranscript (batch : BytecodeBatch O) (message : HostMessages batch.sha
 
 /-- The public bytecode verifier absorbs only the address opening after checking
 the reduced claim. It computes the 256 public columns locally.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::transcript_outputs`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::verify_native_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def replayEmptyBytecode (native : Memory.Bytecode.NativeConfiguration admitted)
     (occupancy : Memory.Bytecode.Occupancy)
     (input : Memory.Bytecode.ConfiguredInput admitted native occupancy)

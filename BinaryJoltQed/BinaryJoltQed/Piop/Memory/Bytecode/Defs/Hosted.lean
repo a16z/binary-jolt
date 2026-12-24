@@ -57,7 +57,7 @@ def bytecodeShape (admitted : Admitted) : Hosted.NativeShape where
 It uses the configured summand before any coordinate is fixed. The batching coefficient is one
 in the summand and the terminal because the host multiplies both by the same weight. The sole
 reported value is $z_{\mathrm{bc}}$ at the tail of the host point.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def bytecodeNative (trace : bundle.Data → BitTable admitted)
     (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : Points admitted)
     (coefficients : Fin (17 + addedDraws native occupancy) → F128) :
@@ -231,8 +231,8 @@ at the end of the rounds and scales each terminal term by its idle selectors. A 
 member thus receives a coefficient and a scale from every round. The empty list leaves the
 configured native batch unchanged, including the Advice draw when M is configured but empty.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def hostedProtocol (native : NativeConfiguration admitted) (occupancy : Occupancy) :
     (members : Option (BytecodeMembers admitted)) →
       Choreo.OracleScript (HostedInput native occupancy members) (hostOracles admitted members)

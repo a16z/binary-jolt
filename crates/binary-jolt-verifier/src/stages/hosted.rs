@@ -12,7 +12,7 @@
 //! equation then fixes the member's weighted share of the reduced value, the
 //! residual, which the caller must discharge.
 
-use crate::domain::{StageDomain, Sum};
+use crate::domain::StageDomain;
 use crate::error::{batch_label, BinaryJoltVerifierError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
@@ -29,8 +29,6 @@ pub mod gf;
 #[cfg(any(test, feature = "test-utils"))]
 #[path = "../../tests/support/hosted.rs"]
 mod standalone;
-#[cfg(any(test, feature = "test-utils"))]
-use jolt_sumcheck::CompressedSumcheckProof;
 #[cfg(any(test, feature = "test-utils"))]
 pub use standalone::{standalone_prelude, verify_standalone};
 
@@ -339,46 +337,8 @@ fn derived_native_inputs(stage: &str) -> bool {
             | "router.cycles"
             | "memory.read"
             | "memory.value"
-            | "memory.bytecode"
             | "reduce.cycles"
     )
-}
-
-pub(crate) fn reduce_derived<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
-    stage: &str,
-    native: &BatchPrelude<F128>,
-    native_claims: &[D::Value],
-    members: &[HostInput<'_, D::Value>],
-    channel: &mut Channel<'a, S, T>,
-    domain: &mut D,
-) -> Result<HostedRounds<D::Value>, BinaryJoltVerifierError> {
-    if !derived_native_inputs(stage) {
-        return Err(VerifierError::StageClaimSumcheckFailed {
-            stage: stage.to_owned(),
-            reason: "this batch requires explicit native input messages".to_owned(),
-        }
-        .into());
-    }
-    let start = begin_in(
-        stage,
-        native,
-        native_claims,
-        members,
-        (None, &[]),
-        &mut channel.transcript,
-        domain,
-    )?;
-    let (point, value) =
-        channel.reduce_rounds_in(stage, start.batch.degree_schedule(), start.claim, domain)?;
-    domain.record_reduction(&value, &point);
-    Ok(HostedRounds {
-        batch: start.batch,
-        native_members: start.native_members,
-        native_offset: start.native_offset,
-        domains: start.domains,
-        point,
-        value,
-    })
 }
 
 pub(crate) fn reduce_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
@@ -535,17 +495,6 @@ fn begin_in<T: FieldTranscript<F128>, D: StageDomain>(
     })
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-/// Verifies a standalone batch using the members' merged degree schedule.
-pub(crate) fn verify_merged<T: FieldTranscript<F128>>(
-    stage: &str,
-    members: &[&dyn HostedMember],
-    proof: &CompressedSumcheckProof<F128>,
-    transcript: &mut T,
-) -> Result<Vec<HostedEndpoint>, VerifierError> {
-    standalone::verify_standalone_batch(stage, members, None, proof, transcript)
-}
-
 /// Why [`HostedRounds::check_terminal`] rejects a batch.
 #[derive(Debug)]
 pub(crate) enum TerminalError {
@@ -585,61 +534,6 @@ impl<V: Clone> HostedRounds<V> {
     /// The native batch point: the tail of the host point.
     pub fn native_point(&self) -> &[F128] {
         self.point.get(self.native_offset..).unwrap_or_default()
-    }
-
-    /// Checks one joint equality in native then hosted order. Every hosted
-    /// member here finishes at the batch endpoint.
-    pub fn check_in<D: StageDomain<Value = V>>(
-        &self,
-        stage: &'static str,
-        native: &[Sum<V>],
-        members: usize,
-        domain: &mut D,
-        mut terminal: impl FnMut(usize, &[F128], &mut D) -> Result<Sum<V>, BinaryJoltVerifierError>,
-    ) -> Result<Vec<HostedEndpoint>, BinaryJoltVerifierError> {
-        #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
-        let _phase = Span::enter(RowPhase::Terminal);
-        let invalid = |reason| VerifierError::StageClaimSumcheckFailed {
-            stage: stage.to_owned(),
-            reason,
-        };
-        if native.len() != self.native_members
-            || self.batch.members.len().checked_sub(native.len()) != Some(members)
-        {
-            return Err(
-                invalid("final-claim terms do not match the batch members".to_owned()).into(),
-            );
-        }
-        let mut scales = self
-            .batch
-            .member_output_scales(&self.point)
-            .map_err(|e| invalid(e.to_string()))?;
-        let (head, tail) = self.batch.members.split_at(self.native_members);
-        let mut expected = Sum::new(domain.constant(F128::default()));
-        for ((member, term), scale) in head.iter().zip(native).zip(&mut scales) {
-            expected.include(domain, term, member.coefficient * scale);
-        }
-        let mut endpoints = Vec::with_capacity(members);
-        for (index, (member, scale)) in tail.iter().zip(scales).enumerate() {
-            let offset = member
-                .windows
-                .first()
-                .map_or(self.point.len(), |&(offset, _)| offset);
-            let point = self.point.get(offset..).unwrap_or_default();
-            let term = terminal(index, point, domain)?;
-            expected.include(domain, &term, member.coefficient * scale);
-            endpoints.push(HostedEndpoint {
-                point: point.to_vec(),
-                coefficient: member.coefficient,
-                scale,
-                residual: None,
-            });
-        }
-        domain.record_scalar("claim.expected", &expected.affine);
-        expected
-            .check(domain, &self.value)
-            .map_err(|e| D::error(e, || TerminalError::Mismatch.into_batch_error(stage)))?;
-        Ok(endpoints)
     }
 }
 
@@ -792,13 +686,12 @@ mod tests {
             transcript: recorded_fixture(b"native-window"),
         };
         let before = channel.transcript.events().to_vec();
-        let result = reduce_derived(
+        let result = reduce_stream(
             "spartan.outer",
             &native,
             &[F128::zero()],
             &[HostInput::new(&[1, 1], F128::one())],
             &mut channel,
-            &mut ClearDomain,
         );
         assert!(matches!(
             result,
@@ -881,28 +774,6 @@ mod tests {
         fn defers(&self) -> bool {
             self.defers
         }
-    }
-
-    // keep: (e) standalone verification rejects invalid round schedules before transcript absorption
-    #[test]
-    fn standalone_rejects_bad_schedules_before_absorbing_claims() {
-        let member = Fixed {
-            degrees: vec![2],
-            value: F128::zero(),
-            defers: false,
-        };
-        let mut transcript = recorded_fixture(b"standalone");
-        let proof = CompressedSumcheckProof::default();
-        let mismatched = DegreeSchedule::binary_uniform(1, 1);
-        let result = verify_standalone("test", &[&member], &mismatched, &proof, &mut transcript);
-        assert!(
-            matches!(result, Err(VerifierError::StageClaimSumcheckFailed { reason, .. })
-            if reason == "the round schedule does not match the members")
-        );
-        let stated = DegreeSchedule::binary_uniform(1, 2);
-        assert!(verify_standalone("test", &[&member], &stated, &proof, &mut transcript).is_err());
-        assert!(verify_merged("test", &[&member], &proof, &mut transcript).is_err());
-        assert_eq!(transcript.events(), []);
     }
 
     /// A reduced host batch of one native member on the last two of four rounds and

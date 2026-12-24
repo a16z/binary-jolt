@@ -51,6 +51,7 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::proof::BitsColumns;
 use binary_jolt_verifier::public::bytecode::{packed_bytecode_columns, HaltSuccessor};
+use binary_jolt_verifier::stages::memory::bytecode::verify::Group;
 use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::memory::value::{
@@ -533,7 +534,12 @@ pub(crate) fn emit_forged_memory_bytecode<
     kernels: &mut CpuKernels<'_, D>,
     (transcript, wire): (&mut T, &mut Wire),
     inputs: MemoryBytecodeInputs<'_>,
-    host: impl FnOnce(&mut T, &mut CpuKernels<'_, D>, &mut Wire) -> Result<(), BinaryJoltProverError>,
+    host: impl FnOnce(
+        &mut T,
+        &mut CpuKernels<'_, D>,
+        &mut Wire,
+        &mut ClearSends,
+    ) -> Result<(), BinaryJoltProverError>,
 ) -> Result<(), BinaryJoltProverError> {
     let committed = checked.preprocessing().key().is_some();
     if !committed
@@ -555,17 +561,18 @@ pub(crate) fn emit_forged_memory_bytecode<
         inputs.memory_value,
         inputs.bigint_lanes,
     )?;
-    let batch = prepared.batch;
+    let batch = &prepared.batch;
     let challenges = batch
         .draw_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
-    host(transcript, kernels, wire)?;
+    host(transcript, kernels, wire, &mut ClearSends)?;
     let hosted = wrap_hosted(
         kernels
             .apply_state(TakeHosted(Host::Bytecode))
             .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
     );
-    let mut steps = memory::bytecode::steps(committed);
+    let groups = Group::for_checked(checked).map_err(BinaryJoltVerifierError::from)?;
+    let mut steps = memory::bytecode::steps(checked, &prepared, &challenges, &groups)?;
     let mut sends = ClearSends;
     let inner = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(inner, hosted);
@@ -892,6 +899,7 @@ impl ProvingBackend for ForgedBackend {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut Wire,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {

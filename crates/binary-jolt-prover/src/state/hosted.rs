@@ -69,7 +69,7 @@ host_queues! {
     },
     /// Transcript order matches CycleHosts, even when the gather arrives first.
     Cycles CycleQueue cycles { PortLinks => ports, Gather => gather, Straddles => straddles },
-    /// Transcript order matches BytecodeHosts. M precedes binary and Xbigint precedes ports.
+    /// Transcript order matches the bytecode `Shape`. M precedes binary and Xbigint precedes ports.
     Bytecode BytecodeQueue bytecode {
         Keccak => keccak, M => m, Binary => binary, Xbigint => xbigint, Ports => ports
     },

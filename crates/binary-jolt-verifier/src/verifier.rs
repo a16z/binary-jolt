@@ -11,7 +11,7 @@ mod lanes;
 pub use lanes::{CycleSession, PrefixContinuation};
 mod memory;
 mod openings;
-mod outer;
+pub(crate) mod outer;
 pub use outer::{outer_groups, outer_plan, verify_outer_stream};
 pub use outer::{Outer, OuterGroups, OuterMember, OuterOutputs, OuterShape};
 mod reduce;

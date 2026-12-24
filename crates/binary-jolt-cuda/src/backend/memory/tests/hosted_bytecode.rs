@@ -3,11 +3,12 @@ use super::*;
 use crate::backend::{CudaBackend, CudaOracle, CudaResidentRows, CudaSession};
 #[cfg(not(feature = "cuda"))]
 use crate::device::schedule::bytecode::projection::ResidentProjection;
-use crate::device::schedule::bytecode::projection::{Family, Group, ProjectionPlan, Sources};
-use crate::device::schedule::bytecode::{receipt_values, OUTPUTS};
+use crate::device::schedule::bytecode::projection::{
+    hosted_groups, Family, Piece, ProjectionPlan, Sources,
+};
+use crate::device::schedule::bytecode::OUTPUTS;
 use crate::device::schedule::hosted_records::ports::{
-    expected_port_relations, interpolation_table, CompactPortFamilyImage, PortProjectionPlan,
-    PortSourceBinding,
+    interpolation_table, CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::ram::ports::{
     CompactPortHeaders, CompactPortIdentity, CompactPortKind, Prefix, ValidatedCompactPortSlot,
@@ -31,12 +32,15 @@ use binary_jolt_prover::test_programs::asm;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
 use binary_jolt_verifier::grinding::{phase_bits, RoundBatch, VectorProver};
 use binary_jolt_verifier::proof::{inspect_checked, stream::Stream};
-use binary_jolt_verifier::stages::hosted::HostedMember;
-use binary_jolt_verifier::stages::memory::bytecode::verify::{self, Output};
-use binary_jolt_verifier::stages::reduce::ports::Selector;
+use binary_jolt_verifier::stages::engine::Decoded;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{
+    self, Output, Sender, Shape as Members,
+};
+use binary_jolt_verifier::stages::reduce::ports::{Held, Selector};
 use binary_jolt_verifier::stages::spartan::lane::Output as OuterOutput;
 use jolt_poly::CompressedPoly;
 use jolt_sumcheck::CompressedSumcheckProof;
+use jolt_transcript::ClearDomain;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 fn open_backend(shape: &Shape) -> CudaBackend {
@@ -134,6 +138,7 @@ impl ProvingBackend for Binary<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
@@ -302,8 +307,9 @@ impl ProvingBackend for CheckPorts<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let admitted = verify::from_upstream(
             checked,
@@ -315,11 +321,11 @@ impl ProvingBackend for CheckPorts<'_> {
         )?;
         let challenges = admitted.batch.draw_challenges(transcript).unwrap();
         let before_host = replay_verifier(transcript.integer_prover_transcript());
-        host(transcript, kernels, wire)?;
+        host(transcript, kernels, wire, sends)?;
         let mut verifier = replay_verifier(transcript.integer_prover_transcript());
         let members = kernels.apply_state(TakeHosted(Host::Bytecode)).unwrap();
         self.shape.validate_hosted_bytecode(checked, &members)?;
-        let groups = Group::for_statement(checked).unwrap();
+        let groups = hosted_groups(checked).unwrap();
         let mut cursor = 0;
         let mut first_port = None;
         for group in &groups {
@@ -331,15 +337,13 @@ impl ProvingBackend for CheckPorts<'_> {
                     .iter()
                     .find(|g| g.id == id)
                     .unwrap();
-                let relations = expected_port_relations(geometry, group.degrees.len()).unwrap();
                 let Selector::Tiles(tiles) = &geometry.family.selector else {
                     return Err(BinaryJoltProverError::Device("expected tiled ports".into()));
                 };
                 let live = tiles.live() as usize;
                 assert_eq!(live, 1);
                 let image =
-                    CompactPortFamilyImage::lower(slice, group, &relations, &geometry.family, live)
-                        .unwrap();
+                    CompactPortFamilyImage::lower(slice, group, &geometry.family, live).unwrap();
                 assert_eq!(image.num_pushed_cols, 1);
                 assert_eq!(image.replay.is_some(), first_port.is_none());
                 if first_port.is_none() {
@@ -471,7 +475,8 @@ impl ProvingBackend for CheckPorts<'_> {
             rounds.pow_nonces.extend(nonce.map(u64::from));
         }
         let native = stream.vector(OUTPUTS)?;
-        let (_, claims) = receipt_values(&native, checked.preprocessing().key().is_some()).unwrap();
+        let committed = checked.preprocessing().key().is_some();
+        let mut fields = native[..if committed { native.len() } else { 1 }].to_vec();
         let mut wires = groups
             .iter()
             .map(|group| stream.vector(group.fields).unwrap())
@@ -486,23 +491,21 @@ impl ProvingBackend for CheckPorts<'_> {
                 committed: None,
                 upstream: &inputs,
                 before_host: &before_host,
-                ports: checked,
                 port_replay: kernels.session().port_replay(),
                 port_interpolation: Some(&interp_tbl),
                 port_fault: Some(&fault_tbl),
                 port_prefix: Some(&prefix_tbl),
             };
-            let int_check = if groups[0].family == Family::IntegerM {
-                let spec = match members[0].device_spec() {
-                    Some(HostedDeviceSpec::RecordCheck(spec)) => spec,
-                    _ => return Err(BinaryJoltProverError::Device("expected IntegerM".into())),
+            let mut senders: Vec<Box<dyn Sender<ClearDomain>>> = Vec::new();
+            if groups[0].family == Family::IntegerM {
+                let Some(HostedDeviceSpec::RecordCheck(spec)) = members[0].device_spec() else {
+                    return Err(BinaryJoltProverError::Device("expected IntegerM".into()));
                 };
-                let reads = wires.next().unwrap();
-                Some(spec.reduction.member(reads).unwrap())
-            } else {
-                None
-            };
+                fields.extend(wires.next().unwrap());
+                senders.push(Box::new(spec.reduction));
+            }
             let wire_refs: Vec<&[F128]> = wires.as_slice().iter().map(Vec::as_slice).collect();
+            fields.extend(wire_refs.concat());
             let port = &members[first_start..first_end];
             let no_prefix = Sources {
                 port_prefix: None,
@@ -510,24 +513,32 @@ impl ProvingBackend for CheckPorts<'_> {
             };
             assert!(plan.prepare(no_prefix, port).is_err());
             let resident = plan.prepare(sources, port).unwrap();
-            resident.with_checks(&wire_refs, &mut |checks| {
-                let mut all_checks: Vec<&dyn HostedMember> =
-                    Vec::with_capacity(checks.len() + usize::from(int_check.is_some()));
-                if let Some(check) = int_check.as_ref() {
-                    all_checks.push(check);
-                }
-                all_checks.extend_from_slice(checks);
-                let (_, endpoints) = admitted.batch.verify_hosted(
-                    &admitted.claims,
-                    &admitted.points,
+            let piece = resident.piece();
+            let spec = if let Ok(Piece::Ports(spec)) = piece {
+                Some(spec)
+            } else {
+                None
+            };
+            let spec = spec.unwrap();
+            sources.port_checks(checked, spec, &wire_refs, |held| {
+                let mut senders: Vec<Box<dyn Sender<ClearDomain> + '_>> = senders;
+                senders.extend(held.iter().map(|held| Box::new(held) as _));
+                let shape = Members {
+                    senders,
+                    columns: None,
+                };
+                let mut evidence =
+                    Decoded::hosted("memory.bytecode", &mut verifier, &rounds, fields);
+                let (.., endpoints) = verify::verify_batch(
+                    checked,
+                    admitted.view(),
                     &challenges,
-                    &claims,
-                    &rounds,
-                    &all_checks,
-                    &mut verifier,
-                    &native,
+                    &shape,
+                    (&mut evidence, &mut ClearDomain),
                 )?;
-                assert_eq!(endpoints.len(), all_checks.len());
+                let checks = held.iter().flat_map(Held::checks).collect::<Vec<_>>();
+                let checked_count = shape.members().count();
+                assert_eq!(endpoints.len(), checked_count);
                 #[cfg(feature = "test-utils")]
                 {
                     let points = &endpoints[first_start..first_end];
@@ -551,7 +562,7 @@ impl ProvingBackend for CheckPorts<'_> {
                         assert_eq!(claim, checks[i].expected_final_claim(point).unwrap());
                     }
                 }
-                self.checked_count.set(all_checks.len());
+                self.checked_count.set(checked_count);
                 Ok(())
             })?;
             drop(resident);
@@ -618,7 +629,7 @@ fn hosted_bytecode_ports_prepares_and_validates_straddle_proof() {
         assert_missing(missing_read.hosted_bytecode_mixed(&checked));
         // Construct an incomplete layout directly to exercise the independent ingress check.
         missing_read
-            .declare_port_groups(&checked, &Group::for_statement(&checked).unwrap())
+            .declare_port_groups(&checked, &hosted_groups(&checked).unwrap())
             .unwrap();
         let _ = fits(&missing_read).unwrap();
         let backend = CudaBackend::emulated(&missing_read).unwrap();

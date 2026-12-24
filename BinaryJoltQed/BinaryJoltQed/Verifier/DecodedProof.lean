@@ -228,8 +228,8 @@ structure DecodedProof (configuration : Configuration) (dimensions : Dims)
   /-- The program-table Sum-check reduces 15 claims on the base path to one address evaluation.
   A committed program also sends 256 program-column evaluations. Outside the base path this
   batch includes the record checks and memory-access evaluations in `ExtendedProgramTableBatch`.
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`,
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
   memoryBytecode :
     CoreBatch configuration dimensions (Memory.Bytecode.Msg dimensions.logKBytecode)
       (ExtendedProgramTableBatch configuration familyExponents classCounts)

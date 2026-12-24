@@ -7,7 +7,9 @@ use crate::stages::hosted::gf as gf_product;
 use crate::state::{MemberGroup, TakeHostedOutcomes};
 use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
 use binary_jolt_verifier::proof::inspect_checked;
+use binary_jolt_verifier::stages::memory::bytecode::verify::Group;
 use binary_jolt_verifier::stages::spartan::lane::verify::draw_outer;
+use jolt_transcript::ClearDomain;
 
 /// One sum-check factor pair `(h, r)` of batch `memory.bytecode`.
 type AddressPair = (Polynomial<F128>, Polynomial<F128>);
@@ -372,7 +374,13 @@ fn forge_bytecode_address_batch(
     let committed = checked.preprocessing().key().is_some();
     let challenges = inputs.batch.draw_challenges(transcript).unwrap();
     let members = host(transcript, wire);
-    let mut steps = crate::stages::memory::bytecode::steps(committed);
+    let mut steps = crate::stages::memory::bytecode::steps(
+        checked,
+        inputs,
+        &challenges,
+        &Group::for_checked(checked).unwrap(),
+    )
+    .unwrap();
     let mut sends = ClearSends;
     let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(recorder, members);
@@ -491,10 +499,10 @@ fn forge_bytecode_address_batch(
         binary_jolt_verifier::transcript::static_columns(transcript, Face::Bytecode).unwrap()
     });
     let memory_bytecode_output = address_verify::finish(
+        &ClearDomain,
         checked,
         &inputs.batch,
-        claims,
-        output_points,
+        (claims.bytecode_read_address, output_points),
         &challenges,
         column_point,
     )

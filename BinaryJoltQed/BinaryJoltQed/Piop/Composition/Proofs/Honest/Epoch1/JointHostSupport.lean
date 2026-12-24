@@ -234,7 +234,7 @@ theorem ports_honest (valid : CheckedPorts.AtCoefficients s y claims c d) :
 /-- Retain the exact bytecode result of the single host after the halt guard
 and the native draw. The reported coefficients are the first challenge.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 theorem bytecode_honest (valid : CheckedPorts.BeforeCoefficients s y claims d) :
     ∀ obs ∈ support ((s.bytecodeProtocol y claims [] ()).jointRunAux () d true),
       obs.2.2 = some obs.2.1.1 ∧ obs.2.1.1.2 = d ∧

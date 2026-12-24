@@ -16,7 +16,7 @@ use crate::keccak_gkr::{bytes_field, field_bytes, Driver, HostDriver};
 use binary_jolt_arith::{family::segments::Site, keccak::KeccakPartition, Layout};
 use binary_jolt_isa::PortCall;
 use binary_jolt_verifier::points::{eq_index, equality_table, WordLift};
-use binary_jolt_verifier::stages::hosted::HostedEndpoint;
+use binary_jolt_verifier::stages::engine::Endpoint as HostedEndpoint;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
     LinkCheck, LinkColumn, LinkGeometry, LinkOutput,
 };
@@ -213,7 +213,9 @@ fn check_dense(
     let draw = shape
         .parse_link_draws(fields[1..=shape.link_draws().unwrap()].to_vec())
         .unwrap();
-    let degrees = shape.link_degrees().unwrap();
+    let degrees: Vec<_> = (shape.link_checks().unwrap().into_iter())
+        .map(|(_, d)| d)
+        .collect();
     let link = FlagLinkDraw {
         ports: input[60..63].to_vec(),
         keep: scalar(700),
@@ -278,15 +280,12 @@ fn check_dense(
             .collect();
     }
     assert_eq!(&fields[45..45 + wire.len()], &rows[0][..wire.len()]);
-    let endpoints = vec![
-        HostedEndpoint {
+    let endpoints: Vec<_> = (0..5)
+        .map(|_| HostedEndpoint {
             point: fields[21..21 + n].to_vec(),
-            coefficient: one,
-            scale: one,
-            residual: None
-        };
-        5
-    ];
+            weight: one,
+        })
+        .collect();
     let claims = shape
         .finish_link(
             geometry,

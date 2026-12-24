@@ -123,11 +123,9 @@ fn keccak_port_outputs_are_authenticated_at_the_link_endpoint() {
     let draw = draw_link(&shape);
     let point = draws(41, shape.record_bits());
     let endpoints = (0..LINK_MEMBER_COUNT)
-        .map(|_| HostedEndpoint {
+        .map(|_| Endpoint {
             point: point.clone(),
-            coefficient: F128::one(),
-            scale: F128::one(),
-            residual: None,
+            weight: F128::one(),
         })
         .collect::<Vec<_>>();
     let outputs = draws(43, shape.link_outputs().len());
@@ -336,14 +334,12 @@ fn keccak_port_early_link_rejects_counts_past_the_wire() {
 
     let draw = draw_link(&shape);
     let rounds = shape.record_bits();
-    let endpoint = |len: usize| HostedEndpoint {
+    let endpoint = |len: usize| Endpoint {
         point: draws(41, len),
-        coefficient: F128::one(),
-        scale: F128::one(),
-        residual: None,
+        weight: F128::one(),
     };
     let outputs = draws(43, wire);
-    let finish = |endpoints: Vec<HostedEndpoint>| {
+    let finish = |endpoints: Vec<Endpoint>| {
         rejection(shape.finish_link(&geometry, &r_3, &draw, &endpoints, &outputs))
     };
     let five = |len| (0..5).map(|_| endpoint(len)).collect::<Vec<_>>();
@@ -386,11 +382,9 @@ fn keccak_port_link_geometry_admits_only_rectangles_of_their_exponents() {
     .map(|segment| shape.first_segment(segment).unwrap());
     let draw = draw_link(&shape);
     let point = draws(41, shape.record_bits());
-    let endpoint = |point: &[F128]| HostedEndpoint {
+    let endpoint = |point: &[F128]| Endpoint {
         point: point.to_vec(),
-        coefficient: F128::one(),
-        scale: F128::one(),
-        residual: None,
+        weight: F128::one(),
     };
     let endpoints = [point.as_slice(); LINK_MEMBER_COUNT].map(endpoint);
     let outputs = draws(43, shape.link_outputs().len());

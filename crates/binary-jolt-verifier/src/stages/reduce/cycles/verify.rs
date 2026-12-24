@@ -125,7 +125,7 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     };
     let claims = ReduceCyclesBatchInputClaims {
         bytecode_read_cycle: BytecodeReadCycleInputClaims {
-            address_claim: memory_bytecode.claims.bytecode_read_address.address_claim,
+            address_claim: memory_bytecode.claims.address_claim,
         },
         ram_ra_product: RamRaProductInputClaims {
             ram_ra_read: memory_read.claims.ram_read_checking.ram_ra,

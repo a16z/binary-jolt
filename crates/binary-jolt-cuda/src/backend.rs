@@ -10,7 +10,7 @@ pub(crate) mod continuation;
 )]
 pub(crate) mod front;
 mod history;
-mod memory;
+pub(crate) mod memory;
 mod outer;
 mod pcs;
 mod proving;

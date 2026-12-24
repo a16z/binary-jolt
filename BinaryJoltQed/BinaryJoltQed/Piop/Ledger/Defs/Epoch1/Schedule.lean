@@ -498,7 +498,7 @@ parameters, one native and one hosted batching coefficient per member (a phase w
 mix), $b$ quadratic rounds hosting the record and port members, the terminal check, the absorbed
 outputs and the bytecode column point of a committed program.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish`,
 `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::insert_memory_ingress` -/
 def bytecodeEvents : List Event :=
   (if shape.committed then [] else [.check .publicHalt]) ++

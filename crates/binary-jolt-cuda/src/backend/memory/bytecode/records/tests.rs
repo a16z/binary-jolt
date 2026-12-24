@@ -75,7 +75,6 @@ impl RecordBytecodeLayout {
                     return Err(malformed());
                 };
                 assert_eq!(port_plan.group(), &plan.group);
-                assert_eq!(port_plan.expected_relations().len(), group.len());
                 saw_non_bigint_port = true;
             }
         }
@@ -92,11 +91,12 @@ impl RecordBytecodeLayout {
             use std::sync::{Arc, Mutex, PoisonError};
 
             use binary_jolt_prover::stages::hosted::device::DeviceCompletion;
+            use binary_jolt_verifier::stages::memory::bytecode::verify::Member;
             use jolt_field::{One, Zero, F128};
             use jolt_poly::UnivariatePoly;
             use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 
-            use super::{DeviceMemberTerminal, Group, HostedDeviceSpec};
+            use super::{hosted_groups, DeviceMemberTerminal, HostedDeviceSpec};
             use crate::device::schedule::hosted_records::ports::HostMirrorSession;
 
             struct HostMirrorProverState {
@@ -152,6 +152,10 @@ impl RecordBytecodeLayout {
             impl HostedProver for CompactPortHostProver {
                 fn absorbs_input(&self) -> bool {
                     self.inner.absorbs_input()
+                }
+
+                fn bytecode_member(&self) -> Option<Member> {
+                    self.inner.bytecode_member()
                 }
 
                 fn degrees(&self) -> &[usize] {
@@ -293,7 +297,7 @@ impl RecordBytecodeLayout {
             }
 
             let wires: Vec<&[F128]> = owned_wires.iter().map(Vec::as_slice).collect();
-            let groups = Group::for_statement(checked).map_err(super::device)?;
+            let groups = hosted_groups(checked).map_err(super::device)?;
             let committed = members
                 .iter()
                 .find_map(|m| match m.device_spec() {
@@ -310,7 +314,11 @@ impl RecordBytecodeLayout {
                 (&wires, &draws, &terminals),
                 prefix_fields.as_deref(),
             );
-            sources.verify_port_suffix(&wires, &mut |checks| {
+            sources.port_checks(checked, None, &wires, |held| {
+                let checks = held
+                    .iter()
+                    .flat_map(|held| held.checks())
+                    .collect::<Vec<_>>();
                 assert_eq!(checks.len(), terminals.len());
                 for (check, terminal) in checks.iter().zip(&terminals) {
                     let at = &draws[draws.len() - check.degrees().len()..];

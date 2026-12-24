@@ -159,18 +159,26 @@ fn bytecode_batches_match_definitions_and_terminal_opening() {
     let mut stage_transcript = recorded_fixture(b"rv64i-bytecode-batches");
     let state = retained(&commitment, &mut stage_transcript);
     let bytecode_rounds = address.recorded.proof.clone();
-    let (previous, _) = verify6a::verify_hosting_with_rounds(
-        &checked,
-        &BytecodeAddressValues {
-            address_claim: address.output_claims.bytecode_read_address.address_claim,
-            columns: Some(StaticColumns(
-                address.output_claims.bytecode_read_address.columns.clone(),
-            )),
-        },
-        RoundEvidence::Owned(&bytecode_rounds),
+    let inputs6a = verify6a::from_points(&checked, f.points.clone(), f.inputs.clone()).unwrap();
+    let draws = verify6a::draw_host_challenges(&checked, &inputs6a, &mut stage_transcript).unwrap();
+    let claims = &address.output_claims.bytecode_read_address;
+    let fields = [vec![claims.address_claim], claims.columns.clone()].concat();
+    let mut evidence = Decoded::hosted(
+        "memory.bytecode",
         &mut stage_transcript,
-        verify6a::from_points(&checked, f.points.clone(), f.inputs.clone()).unwrap(),
-        |_| Ok(Vec::new()),
+        &bytecode_rounds,
+        fields,
+    );
+    let shape = Shape {
+        senders: Vec::new(),
+        columns: Some(checked.preprocessing().key().map(|_| claims.columns.len())),
+    };
+    let (previous, ..) = verify6a::verify(
+        &checked,
+        inputs6a.view(),
+        &draws,
+        &shape,
+        (&mut evidence, &mut ClearDomain),
     )
     .unwrap();
     assert_eq!(previous.bytecode_folds, h_values);

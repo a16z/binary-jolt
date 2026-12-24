@@ -310,7 +310,7 @@ impl<D: StageDomain> Batch<D> for Outer<'_, D::Value> {
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "fixed seven-round zero relation")]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         grinding::{GroupKind, PhaseGroups, PhaseSite, PhaseTable, PlannedPhase, VectorProver},
@@ -355,11 +355,12 @@ mod tests {
         (plan, bytes, prover)
     }
 
+    /// A value with no extraction, arithmetic or equality outside its domain.
     #[derive(Clone)]
-    struct Value(F128);
+    pub(crate) struct Value(F128);
 
     #[derive(Default, Debug, PartialEq)]
-    struct Counts {
+    pub(crate) struct Counts {
         reads: usize,
         affine: Cell<usize>,
         products: usize,

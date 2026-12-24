@@ -348,7 +348,16 @@ fn terminal_batch<S: BitsCommitmentProver>(
         memory_bytecode::verify::from_upstream(&checked, &slots, &cycles, &read, &value, None)
             .unwrap();
     let bytecode_points = inputs.batch.bytecode_read_address.public_points().clone();
-    let bytecode = inputs.verify_native_stream(&checked, channel).unwrap();
+    let draws =
+        memory_bytecode::verify::draw_host_challenges(&checked, &inputs, &mut channel.transcript);
+    let (bytecode, ..) = memory_bytecode::verify::verify(
+        &checked,
+        inputs.view(),
+        &draws.unwrap(),
+        &Default::default(),
+        (channel, &mut ClearDomain),
+    )
+    .unwrap();
     let terminal =
         reduce_cycles::from_upstream(&checked, &slots, &cycles, &read, &value, &bytecode).unwrap();
     session.phases.finish().unwrap();

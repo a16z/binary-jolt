@@ -20,6 +20,7 @@ use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::stages::engine::Mode;
 use binary_jolt_verifier::stages::hosted::{boolean_rounds, HostSchedule, PrefixExit};
+use binary_jolt_verifier::stages::memory::bytecode::verify::Member;
 use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
@@ -64,6 +65,10 @@ pub trait HostedProver: ProveRounds<F128> + Send + Sync {
 
     /// The `spartan.outer` member this is, for the check against the statement.
     fn outer_member(&self) -> Option<OuterMember> {
+        None
+    }
+    /// The `memory.bytecode` member this is, for the check against the statement.
+    fn bytecode_member(&self) -> Option<Member> {
         None
     }
     /// Product rows and their independent F2 point before the outer batch binds.

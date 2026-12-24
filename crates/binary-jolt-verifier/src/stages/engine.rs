@@ -102,7 +102,10 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
         claim: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)> {
-        self.reduce_rounds_in(stage, schedule, claim, domain)
+        let rounds = self.reduce_rounds_in(stage, schedule, claim, domain)?;
+        #[cfg(feature = "test-utils")]
+        crate::test_utils::grind_audit::record_rounds_end(self.stream.position());
+        Ok(rounds)
     }
 
     fn prefix(
@@ -786,7 +789,7 @@ pub use prefix::{Mode, PrefixResult};
 #[cfg(any(test, feature = "test-utils"))]
 mod standalone;
 #[cfg(any(test, feature = "test-utils"))]
-pub use standalone::{standalone_plan, HostedOnly, Member};
+pub use standalone::{standalone_plan, verify_clear, HostedOnly, Member};
 
 #[cfg(test)]
 mod tests;

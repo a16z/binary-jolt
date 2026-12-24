@@ -12,6 +12,7 @@ use binary_jolt_verifier::bitz::bridge::coverage::RecordReduction;
 #[cfg(test)]
 use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
 use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use jolt_field::{One, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
@@ -264,6 +265,14 @@ impl ProveRounds<F128> for RecordCheck {
 impl HostedProver for RecordCheck {
     fn absorbs_input(&self) -> bool {
         false
+    }
+
+    fn bytecode_member(&self) -> Option<Member> {
+        Some(Member {
+            family: Family::IntegerM,
+            relation: None,
+            degrees: self.degrees().to_vec(),
+        })
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {

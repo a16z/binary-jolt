@@ -317,7 +317,16 @@ impl Key {
             None,
         )
         .unwrap();
-        let _ = inputs.verify_native_stream(checked, channel).unwrap();
+        let draws =
+            bytecode::verify::draw_host_challenges(checked, &inputs, &mut channel.transcript);
+        let _ = bytecode::verify::verify(
+            checked,
+            inputs.view(),
+            &draws.unwrap(),
+            &Default::default(),
+            (channel, &mut ClearDomain),
+        )
+        .unwrap();
         Replayed {
             memory_read,
             memory_value,
