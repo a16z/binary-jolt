@@ -96,6 +96,9 @@ fn logical_width(phase: &SqueezePhase<'_>) -> Option<usize> {
                 if is_seal(b) || starts_register_reads(a, b)
                     || (!is_ram_protection(a) && is_ram_protection(b))
                     || separate_site(a) != separate_site(b)
+                    // The outer hosted coefficients follow the F2 points in one squeeze.
+                    || (a.caller.file().ends_with("grinding/vector.rs")
+                        && b.caller.file().ends_with("stages/engine.rs"))
                     || (a.caller.file().ends_with("bitz/bridge/reads.rs")
                         && a.caller.file() != b.caller.file())
                     || (a.caller.file().ends_with("stages/reduce/cycles/columns.rs")

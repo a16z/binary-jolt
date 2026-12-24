@@ -38,7 +38,7 @@ variable {inputLogBits : ℕ} {schedule : ExponentSchedule inputLogBits}
     {level : Fin schedule.nonterminalCount} (claim : AuxiliaryClaim schedule level)
 
 /-- The weight on the whole payload, zero before the level and after its last bit.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxMember` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxHost` -/
 def payloadWeight (index : ℕ) : ConcreteBF128Ghash :=
   let start := schedule.auxiliaryOffset level
   if start ≤ index then pointAt claim.weight (index - start) else 0

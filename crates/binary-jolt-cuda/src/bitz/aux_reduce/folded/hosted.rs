@@ -8,6 +8,7 @@ use binary_jolt_verifier::bitz::{
     auxiliary::{reduce::DEGREE, AuxSource},
     leaves::AuxiliaryEndpoint,
 };
+use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::F128;
 use jolt_poly::{CompressedPoly, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
@@ -325,6 +326,9 @@ impl HostedProver for Member {
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
         Some(HostedDeviceSpec::ResidentAuxiliary)
+    }
+    fn outer_member(&self) -> Option<OuterMember> {
+        Some(OuterMember::Auxiliary(self.degrees.clone()))
     }
     fn degrees(&self) -> &[usize] {
         &self.degrees

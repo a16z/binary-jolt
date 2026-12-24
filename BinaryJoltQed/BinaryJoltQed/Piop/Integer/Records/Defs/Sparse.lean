@@ -85,7 +85,7 @@ structure DecoderPiece where
 
 /-- **The auxiliary claims**: $V$ variables and, for each claim $i$, a public weight table
 $W_i$ on $\{0,1\}^V$. Claim $i$ says $v_i = \sum_s W_i(s) A(s)$ for the auxiliary table $A$.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxMember` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxHost` -/
 structure AuxiliaryShape where
   /-- The number $V$ of variables. -/
   variableCount : ℕ
@@ -452,7 +452,7 @@ the summand $W(s) A(s)$ with $W = \sum_i \gamma_i W_i$, of degree 2 in every var
 input claim $\sum_i \gamma_i v_i$. The endpoints are the 128 partials
 $P_b = \sum_z \mathrm{eq}(q_{\ge 7}, z) A(b, z)$, and the terminal is
 $W(q) \sum_b \mathrm{eq}(q_{< 7}, b) P_b$.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 def auxiliaryMember (aux : AuxiliaryShape) (table : ℕ → SparseField)
     (gamma values : Fin aux.claimCount → SparseField) : HostedMemberData :=
   let weightAt := fun (point : Fin aux.variableCount → SparseField) =>

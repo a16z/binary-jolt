@@ -226,7 +226,7 @@ private theorem joint_transport {b : BridgeView B} (p : Placement (committedTabl
 /-- Every original cell, the sheet-zero trace, and both live lists at
 the chosen reader give the very native witness used for the joint claim.
 The bridge's separate straddle decoder is not used in this equality.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem Selected.joint {i : Instance s} {host : u.Host v a queries}
     (matchReader : Selected i host) (d : B.Data) :
     let r := reader i

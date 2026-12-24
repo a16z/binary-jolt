@@ -25,13 +25,15 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Checks nonzero widths, that every event sends or skips, and that the
-    /// reads cover the sent fields exactly.
+    /// Checks nonzero widths, that every event sends or skips (or, in a
+    /// hosted-only plan, absorbs an input), and that the reads cover the sent
+    /// fields exactly.
     pub(crate) fn new(
         stage: &'static str,
         inputs: Part,
         rounds: Vec<usize>,
         outputs: Part,
+        hosted_only: bool,
     ) -> Result<Self, VerifierError> {
         let invalid = |reason: &str| VerifierError::StageClaimSumcheckFailed {
             stage: stage.to_owned(),
@@ -40,12 +42,12 @@ impl Plan {
         if rounds.contains(&0) {
             return Err(invalid("a round is empty"));
         }
-        for part in [&inputs, &outputs] {
+        for (part, absorbs) in [(&inputs, hosted_only), (&outputs, false)] {
             if part.reads.contains(&0)
                 || part
                     .events
                     .iter()
-                    .any(|&(action, width)| width == 0 || action == Action::Absorb)
+                    .any(|&(action, width)| width == 0 || action == Action::Absorb && !absorbs)
             {
                 return Err(invalid("an empty read or event, or an absorbed event"));
             }
@@ -63,6 +65,10 @@ impl Plan {
             rounds,
             outputs,
         })
+    }
+
+    pub fn stage(&self) -> &'static str {
+        self.stage
     }
 
     pub fn inputs(&self) -> &Part {

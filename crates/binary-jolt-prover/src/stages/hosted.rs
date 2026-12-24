@@ -18,6 +18,7 @@ use binary_jolt_kernels::link::{PendingFolds, SharedFolds};
 use binary_jolt_transcript::event::{Action, Message};
 use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
 use binary_jolt_verifier::stages::hosted::{boolean_rounds, HostSchedule, PrefixExit};
+use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
@@ -59,6 +60,10 @@ pub trait HostedProver: ProveRounds<F128> + Send + Sync {
         None
     }
 
+    /// The `spartan.outer` member this is, for the check against the statement.
+    fn outer_member(&self) -> Option<OuterMember> {
+        None
+    }
     /// Product rows and their independent F2 point before the outer batch binds.
     fn outer_product(&self) -> Option<OuterProduct<'_>> {
         None
@@ -351,20 +356,27 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
         if self.hosted.is_empty() {
             return Ok((self.inner.finish(outputs, transcript)?, Vec::new()));
         }
+        let outcomes = self.outcomes()?;
+        let hosted = outcomes.iter().flat_map(|outcome| &outcome.output_claims);
+        let all = outputs.iter().chain(hosted).copied().collect::<Vec<_>>();
+        Ok((self.inner.finish(&all, transcript)?, outcomes))
+    }
+
+    /// Finishes each hosted member's rounds and takes its output claims, which
+    /// a member computes once.
+    fn outcomes(&mut self) -> Result<Vec<HostedOutcome>, SumcheckError<F128>> {
         if self.round != self.degrees.len() {
             return Err(SumcheckError::WrongNumberOfRounds {
                 expected: self.degrees.len(),
                 got: self.round,
             });
         }
-        let mut all = outputs.to_vec();
         let mut outcomes = Vec::with_capacity(self.hosted.len());
-        for mut hosted in self.hosted {
+        for mut hosted in std::mem::take(&mut self.hosted) {
             if let Some(bind) = hosted.bind {
                 hosted.member.finish_rounds(bind)?;
             }
             let output_claims = hosted.member.output_claims()?;
-            all.extend_from_slice(&output_claims);
             outcomes.push(HostedOutcome {
                 member: hosted.member,
                 point: hosted.point,
@@ -377,7 +389,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
                 exit_fields: self.exit_fields.clone(),
             });
         }
-        Ok((self.inner.finish(&all, transcript)?, outcomes))
+        Ok(outcomes)
     }
 
     fn add_hosted(&mut self, combined: &mut Vec<F128>) -> Result<(), SumcheckError<F128>> {

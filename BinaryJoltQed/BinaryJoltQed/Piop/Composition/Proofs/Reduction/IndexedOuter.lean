@@ -29,7 +29,7 @@ open private CrossingRegistration.AdmittedShape.disabled from
 
 /-- Six row coordinates precede the cycle coordinates. The host has one native
 claim and no additional members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 abbrev wire (t : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin (6 + t) → F128) (hostProtocolSpec (outerShape t) [])
 
@@ -129,7 +129,7 @@ theorem time (i : Instance s) : s.logT = (reader i).admitted.logT := (reader i).
 /-- Draw the equality point and run the routed zero-claim host on the original bundle.
 Both disabled M and enabled M without a reservation use this batch.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_with_products` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def run (_off : s.placement.integer = none) :
     Choreo.OracleScript (Instance s) (Bundle s)
       (HostOutput (outerShape s.logT) []) (Bundle s) (spec s) Unit Unit :=

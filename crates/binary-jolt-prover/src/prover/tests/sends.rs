@@ -1,32 +1,39 @@
-use super::fixture::Prepared;
+use super::fixture::{self, Prepared};
 use super::{admit, prove_typed, zbc_singleton, SourcePreparation};
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::transparent::TransparentBits;
 use crate::commitment::BitsCommitmentProver;
+use crate::error::BinaryJoltProverError;
 use crate::plane::BinaryJoltWitness;
 use crate::prover::backend::SinkBackend;
 use crate::prover::ProverPreprocessing;
 use crate::recorder::{claims, Step, Steps, StreamRecorder};
+use crate::stages::hosted::gf::{self, Forms};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
 use crate::stages::router::cycles::{cycle_layout, native_actions, RouterCyclesBatchSumchecks};
 use crate::stages::router::{cycles as router_cycles, slots as router_slots};
 use crate::stages::spartan::lane;
+use crate::state::{HostMembers, MemberGroup};
 use binary_jolt_arith::Layout;
+use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 use binary_jolt_transcript::event::{
     Action, Checked, ClearSends, Encoding, EventId, Message, Sends,
 };
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
+use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_verifier::claims::router_cycle::ports::{LinkOutput, LinkSource};
 use binary_jolt_verifier::domain::StageDomain;
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::VectorProver;
+use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, FlagLink, PortLinks};
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
-    replay_bytes_in, verify, ByteAdmission, Bytes, Single, VerifyRequest,
+    outer_groups, replay_bytes_in, verify, ByteAdmission, Bytes, OuterGroups, OuterMember, Single,
+    VerifyRequest,
 };
 use jolt_field::{One, Zero, F128};
 use jolt_kernels::KernelContext;
@@ -38,6 +45,7 @@ use jolt_sumcheck::{
 use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, FieldTranscript, Transcript};
 use std::borrow::Cow;
 use std::ops::Range;
+use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 const SLOTS: &str = "router.slots";
 const CYCLES: &str = "router.cycles";
@@ -677,18 +685,139 @@ fn segment_mismatches_leave_no_effect() {
 fn structured_zbc_cycles_prove_without_a_gather() {
     let prepared = zbc_singleton(2);
     let (preprocessing, witness) = (&prepared.preprocessing, &prepared.witness);
-    let (checked, _, trace, _) = admit(preprocessing, &prepared.statement, witness).unwrap();
+    let (checked, _, trace, family) = admit(preprocessing, &prepared.statement, witness).unwrap();
     let verifier = preprocessing.verifier();
     let routes = verifier.route_tensors(witness.layout(), false).unwrap();
     let state = preprocessing.statics().proof_state(trace, &routes).unwrap();
     let backend = BinaryJoltBackend::optimized();
     let mut kernels = KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state);
+    for (forms, _, _) in gf::prepare(&checked, Some(witness), family.as_ref()).unwrap() {
+        kernels.apply_state(forms);
+    }
     let mut transcript = recorded_fixture(b"structured-zbc");
     let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
     let (_, outer) = lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).unwrap();
     let (_, slots) = router_slots::prove(&checked, &mut kernels, &mut transcript, &outer).unwrap();
     let channels = (&mut transcript, &mut vectors);
     let _ = router_cycles::prove(&checked, &mut kernels, channels, &outer, &slots).unwrap();
+}
+
+/// Stands in for a `spartan.outer` member; only its identity is read.
+struct Stub(OuterMember);
+
+impl ProveRounds<F128> for Stub {
+    fn num_rounds(&self) -> usize {
+        self.0.window().0.len()
+    }
+    fn prove_round(
+        &mut self,
+        _: Option<F128>,
+        _: usize,
+        _: F128,
+    ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
+        Err(SumcheckError::ZeroDegreeBound)
+    }
+    fn finish_rounds(&mut self, _: F128) -> Result<(), SumcheckError<F128>> {
+        Ok(())
+    }
+}
+
+impl HostedProver for Stub {
+    fn degrees(&self) -> &[usize] {
+        self.0.window().0
+    }
+    fn outer_member(&self) -> Option<OuterMember> {
+        Some(self.0.clone())
+    }
+    fn input_claim(&self) -> F128 {
+        F128::zero()
+    }
+    fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
+        Ok(Vec::new())
+    }
+}
+
+type Queue = [Vec<Box<dyn HostedProver>>; 3];
+
+/// Queues the prepared forms if `forms`, then what `queue` returns for the
+/// statement's groups and forms as the sparse, auxiliary and product members,
+/// and expects `spartan.outer` to reject them before the transcript moves.
+fn outer_rejects(
+    prepared: &Prepared,
+    forms: bool,
+    queue: impl FnOnce(OuterGroups, Vec<Forms>) -> Queue,
+) {
+    let (preprocessing, witness) = (&prepared.preprocessing, &prepared.witness);
+    let (checked, _, trace, family) = admit(preprocessing, &prepared.statement, witness).unwrap();
+    let routes = preprocessing
+        .verifier()
+        .route_tensors(witness.layout(), false)
+        .unwrap();
+    let state = preprocessing.statics().proof_state(trace, &routes);
+    let backend = BinaryJoltBackend::optimized();
+    let mut kernels =
+        KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state.unwrap());
+    let outer = outer_groups(checked.sparse_geometry(), checked.records().unwrap());
+    let prepare = || gf::prepare(&checked, Some(witness), family.as_ref()).unwrap();
+    for (prepared, _, _) in prepare().into_iter().filter(|_| forms) {
+        kernels.apply_state(prepared);
+    }
+    let forms = prepare().into_iter().map(|(forms, _, _)| forms).collect();
+    let groups = [
+        MemberGroup::Sparse,
+        MemberGroup::Auxiliary,
+        MemberGroup::Products,
+    ];
+    for (group, members) in groups.into_iter().zip(queue(outer, forms)) {
+        kernels.apply_state(HostMembers { group, members });
+    }
+    let mut transcript = recorded_fixture(b"outer-members");
+    let before = transcript.state();
+    let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
+    let error = lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).map(drop);
+    let shape = BinaryJoltVerifierError::from(ProofDecodeError::ProofShape);
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        BinaryJoltProverError::from(shape).to_string()
+    );
+    assert_eq!(transcript.state(), before);
+}
+
+// keep: (e) spartan.outer rejects equal-degree sparse members in swapped
+// order, and a product queued in place of or beside its forms, before it draws
+#[test]
+fn outer_rejects_swapped_or_substituted_members_before_drawing() {
+    let configuration = Configuration::RV64I.with(Addon::M);
+    let mut words = fixture::guest_words(configuration);
+    let quotients = [5, 7].map(|funct3| fixture::binary_word(0x33, 1, funct3, 10, 2, 2));
+    let _ = words.splice(words.len() - 1..words.len() - 1, quotients);
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let divu = fixture::prepare_elf(&elf, configuration, ProgramMode::Public, &[]);
+    let stubs =
+        |group: Vec<OuterMember>| group.into_iter().map(|m| Box::new(Stub(m)) as _).collect();
+    outer_rejects(&divu, false, |[mut sparse, auxiliary, _], _| {
+        let pairs = (0..sparse.len()).flat_map(|i| (0..i).map(move |j| (i, j)));
+        let (i, j) = pairs
+            .into_iter()
+            .find(|&(i, j)| sparse[i].window() == sparse[j].window())
+            .unwrap();
+        sparse.swap(i, j);
+        [stubs(sparse), stubs(auxiliary), Vec::new()]
+    });
+    let zbc = zbc_singleton(2);
+    for forms in [false, true] {
+        outer_rejects(&zbc, forms, |_, forms| {
+            let product = |forms: Forms| {
+                let tau = vec![F128::zero(); forms.rounds];
+                forms.member(&tau).unwrap()
+            };
+            [
+                Vec::new(),
+                Vec::new(),
+                forms.into_iter().map(product).collect(),
+            ]
+        });
+    }
 }
 
 // keep: (c) offset cycle sends on both sides of a gather, with link and

@@ -1,11 +1,11 @@
 //! Binary multiplication's product member of the constraint sum-check.
 
-#[cfg(test)]
-use super::HostedMember;
+use super::Fields;
 use crate::points;
+use crate::stages::engine::Hosted;
 use crate::{
     domain::{StageDomain, Sum},
-    error::BinaryJoltVerifierError,
+    error::{BinaryJoltVerifierError, ProofDecodeError},
 };
 use binary_jolt_arith::family::capacity::RecordEntries;
 use binary_jolt_arith::FamilyKind;
@@ -49,38 +49,37 @@ pub(crate) fn terminal<D: StageDomain>(
     Ok(term.scale(domain, weight))
 }
 
-#[cfg(test)]
-pub(crate) struct ProductCheck {
-    pub tau: Vec<F128>,
-    pub degrees: Vec<usize>,
-    pub values: [F128; 4],
+/// The product member of one family, over its own point `tau`, hosted at
+/// `index` among its batch's hosted members.
+pub struct ProductHost<'a> {
+    pub tau: &'a [F128],
+    pub degrees: &'a [usize],
+    pub index: usize,
 }
 
-#[cfg(test)]
-impl HostedMember for ProductCheck {
+impl<D: StageDomain, I, O: Fields<D::Value>> Hosted<D, I, O> for ProductHost<'_> {
     fn degrees(&self) -> &[usize] {
-        &self.degrees
+        self.degrees
     }
 
-    fn input_claim(&self) -> F128 {
-        F128::default()
+    fn input(&self, _: &I, domain: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
+        Ok(domain.constant(F128::default()))
     }
 
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
-    fn output_claims(&self) -> &[F128] {
-        &self.values
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        use jolt_transcript::ClearDomain;
-        terminal(&mut ClearDomain, &self.tau, point, &self.values)
-            .map(|sum| sum.affine)
-            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
-                stage: "spartan.outer".to_owned(),
-                reason: error.to_string(),
-            })
+    fn terminal(
+        &self,
+        outputs: &O,
+        point: &[F128],
+        domain: &mut D,
+    ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
+        let fields = outputs
+            .fields(self.index)
+            .and_then(|fields| fields.try_into().ok());
+        terminal(
+            domain,
+            self.tau,
+            point,
+            fields.ok_or(ProofDecodeError::ProofShape)?,
+        )
     }
 }

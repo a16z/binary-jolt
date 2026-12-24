@@ -160,7 +160,7 @@ private theorem slot_input (i : Instance s) (d : (Bundle s).Data)
 /-- For every supported outer run without an M reservation, the verifier accepts
 the claimed output, the datum is unchanged, and the actual forwarded report
 satisfies the slot input language on the original sheets.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes` -/
 theorem run_support (off : s.placement.integer = none) (i : Instance s) (d : (Bundle s).Data)
     (lanes : ∀ row cycle,

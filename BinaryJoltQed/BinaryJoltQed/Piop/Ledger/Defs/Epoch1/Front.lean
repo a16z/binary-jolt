@@ -219,7 +219,7 @@ def prologueGroups : List ChallengeGroup := front.sparseGroups ++ front.auxiliar
 absorbed tag and the grind check; then the decoder-input check and the sparse coefficients; then,
 with an auxiliary commitment, the auxiliary-term check and the auxiliary coefficients. Both draws
 are covered by the one nonce.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new` -/
 def sparseEvents : List Event :=

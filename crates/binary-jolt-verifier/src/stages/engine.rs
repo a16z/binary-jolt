@@ -10,14 +10,14 @@ use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::node_row_profile::{RowPhase, Span};
 use crate::proof::stream::{Channel, Source};
 use crate::stages::append_output_values;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use crate::sumcheck::RoundEvidence;
 use binary_jolt_transcript::event::{Action, Message};
 use jolt_field::F128;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_sumcheck::{BatchMember, BatchPrelude, DegreeSchedule};
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use jolt_transcript::ClearDomain;
 use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
@@ -89,17 +89,29 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
 /// A structured batch proof, parsed whole: its rounds and its sent fields in
 /// proof order, which must be used up exactly. It keeps the structured
 /// readers' admission, framing and errors under the batch's `label`.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 pub struct Decoded<'p, T> {
     label: &'static str,
+    framing: Framing,
     transcript: &'p mut T,
     rounds: Option<&'p CompressedSumcheckProof<F128>>,
     fields: Vec<F128>,
     used: usize,
 }
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Framing {
+    /// Upstream `verify_clear_with`: one uniform admission, slice appends and
+    /// transcript errors.
+    #[cfg(any(test, feature = "test-utils"))]
+    Upstream,
+    Hosted,
+}
+
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 impl<'p, T> Decoded<'p, T> {
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn new(
         label: &'static str,
         transcript: &'p mut T,
@@ -108,6 +120,26 @@ impl<'p, T> Decoded<'p, T> {
     ) -> Self {
         Self {
             label,
+            framing: Framing::Upstream,
+            transcript,
+            rounds: Some(rounds),
+            fields,
+            used: 0,
+        }
+    }
+
+    /// The framing of a hosted batch: rounds admitted against the batch's own
+    /// merged schedule, scalar input appends, and every failure reported as
+    /// `StageClaimSumcheckFailed` of `label`.
+    pub fn hosted(
+        label: &'static str,
+        transcript: &'p mut T,
+        rounds: &'p CompressedSumcheckProof<F128>,
+        fields: Vec<F128>,
+    ) -> Self {
+        Self {
+            label,
+            framing: Framing::Hosted,
             transcript,
             rounds: Some(rounds),
             fields,
@@ -116,7 +148,7 @@ impl<'p, T> Decoded<'p, T> {
     }
 }
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
     type Transcript = T;
 
@@ -133,21 +165,33 @@ impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
     }
 
     fn admit(&self, batch: &BatchPrelude<F128>) -> Read<()> {
-        let rounds = self.rounds.ok_or(ProofDecodeError::ProofShape)?;
-        Ok(super::admit_rounds::<T>(
-            RoundEvidence::Owned(rounds),
-            batch,
-        )?)
+        let rounds = RoundEvidence::Owned(self.rounds.ok_or(ProofDecodeError::ProofShape)?);
+        match self.framing {
+            #[cfg(any(test, feature = "test-utils"))]
+            Framing::Upstream => Ok(super::admit_rounds::<T>(rounds, batch)?),
+            Framing::Hosted => {
+                let admitted = rounds.validate::<T>(batch.degree_schedule());
+                Ok(admitted.map_err(|source| sumcheck_error(self.label, source.to_string()))?)
+            }
+        }
     }
 
     fn bind_inputs(&mut self, fields: &[F128]) {
         for field in fields {
-            self.transcript.append_values(std::slice::from_ref(field));
+            if self.framing == Framing::Hosted {
+                self.transcript.append(field);
+            } else {
+                self.transcript.append_values(std::slice::from_ref(field));
+            }
         }
     }
 
     fn draw(&mut self, _: &str) -> Read<F128> {
-        Ok(self.transcript.challenge().map_err(VerifierError::from)?)
+        let draw = self.transcript.challenge();
+        if self.framing == Framing::Hosted {
+            return draw.map_err(|source| sumcheck_error(self.label, source.to_string()).into());
+        }
+        Ok(draw.map_err(VerifierError::from)?)
     }
 
     fn rounds(
@@ -271,13 +315,17 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
         }
     }
 
-    /// Decodes the next read field, after `check_decode` covered it.
+    /// Decodes the next read field, after `check_decode` covered it; an
+    /// outstanding `Absorb` before it is out of order.
     fn decode_next(&mut self) -> Read<D::Value> {
         let field = *self.sent.get(self.decoded).ok_or_else(|| self.order())?;
         while self.decoded == self.next {
             let Some(&(action, width)) = self.part.events.get(self.event) else {
                 break;
             };
+            if action == Action::Absorb {
+                return Err(self.order());
+            }
             self.event += 1;
             self.position += width;
             if action == Action::Send {
@@ -291,10 +339,29 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
         self.domain.private(field)
     }
 
-    /// Checks that every read was made and decoded, and returns the sent
-    /// fields, which are the message's bound fields.
+    /// Supplies the clear fields of the next event, an `Absorb` of a
+    /// hosted-only plan, which takes no read and is bound with the message.
+    pub fn absorb(&mut self, fields: &[F128]) -> Read<()> {
+        let next = self.part.events.get(self.event);
+        if self.decoded != self.sent.len() || next != Some(&(Action::Absorb, fields.len())) {
+            return Err(self.order());
+        }
+        self.event += 1;
+        self.position += fields.len();
+        self.sent.extend_from_slice(fields);
+        self.decoded = self.sent.len();
+        self.next = self.decoded;
+        Ok(())
+    }
+
+    /// Checks that every read was made and decoded and every absorbed event
+    /// supplied, and returns the message's bound fields.
     fn close(self) -> Read<Vec<F128>> {
-        if self.reads != self.part.reads.len() || self.decoded != self.sent.len() {
+        let events = self.part.events.get(self.event..).unwrap_or_default();
+        if self.reads != self.part.reads.len()
+            || self.decoded != self.sent.len()
+            || events.iter().any(|&(action, _)| action == Action::Absorb)
+        {
             return Err(self.order());
         }
         Ok(self.sent)
@@ -407,7 +474,8 @@ impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
             .iter()
             .map(|member| member.degrees())
             .collect::<Vec<_>>();
-        let schedule = HostSchedule::new(&boolean_rounds(native.degree_schedule()), &degrees)?;
+        let hosted_only = native.members.is_empty();
+        let schedule = schedule(&native, &degrees)?;
         let offset = schedule.native_offset();
         let window = |&(start, rounds): &(usize, usize)| {
             let shifted = start.checked_add(offset).filter(|&s| {
@@ -438,7 +506,8 @@ impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
                 .map(|(degrees, &start)| geometry(vec![(start, degrees.len())])),
         );
         let (inputs, outputs) = batch.parts()?;
-        let plan = Plan::new(B::STAGE, inputs, schedule.degrees().to_vec(), outputs)?;
+        let rounds = schedule.degrees().to_vec();
+        let plan = Plan::new(B::STAGE, inputs, rounds, outputs, hosted_only)?;
         let prelude = BatchPrelude::try_new_scheduled(members, schedule.into_schedule())
             .map_err(|source| sumcheck_error(B::STAGE, source.to_string()))?;
         Ok(Self {
@@ -454,6 +523,32 @@ impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
     pub fn plan(&self) -> &Plan {
         &self.plan
     }
+}
+
+fn schedule(native: &BatchPrelude<F128>, degrees: &[&[usize]]) -> Read<HostSchedule> {
+    Ok(if native.members.is_empty() {
+        HostSchedule::standalone(degrees)?
+    } else {
+        HostSchedule::new(&boolean_rounds(native.degree_schedule()), degrees)?
+    })
+}
+
+/// The plan [`Instance::new`] builds for a batch with this native prelude,
+/// hosted members of these degrees, and these parts.
+pub fn plan(
+    stage: &'static str,
+    native: &BatchPrelude<F128>,
+    degrees: &[&[usize]],
+    (inputs, outputs): (Part, Part),
+) -> Read<Plan> {
+    let rounds = schedule(native, degrees)?.degrees().to_vec();
+    Ok(Plan::new(
+        stage,
+        inputs,
+        rounds,
+        outputs,
+        native.members.is_empty(),
+    )?)
 }
 
 fn geometry(windows: Vec<(usize, usize)>) -> BatchMember<F128> {
@@ -567,6 +662,11 @@ where
         endpoints,
     })
 }
+
+#[cfg(any(test, feature = "test-utils"))]
+mod standalone;
+#[cfg(any(test, feature = "test-utils"))]
+pub use standalone::{standalone_plan, HostedOnly, Member};
 
 #[cfg(test)]
 mod tests;

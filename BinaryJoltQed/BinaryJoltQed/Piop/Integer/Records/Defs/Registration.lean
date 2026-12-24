@@ -100,7 +100,7 @@ def InputHolds (data : bundle.Data) : Prop :=
   ∀ index, host.inputs index = Hosted.cubeSum ((host.members index).summand data)
 
 /-- **The reported values**, with one vector of the prescribed length per member.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::checks` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseHost` -/
 abbrev Reports (shapes : List Hosted.MemberShape) :=
   (index : Fin shapes.length) → Fin (shapes.get index).outputCount → SparseField
 

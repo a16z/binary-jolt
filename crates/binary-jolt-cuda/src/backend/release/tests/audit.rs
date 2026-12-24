@@ -497,8 +497,8 @@ impl ProvingBackend for Audit<'_> {
         wire: &mut WireOutput,
         sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
-        let (batch, challenges) =
-            spartan_outer::draw_stream(checked, kernels, transcript, vectors, wire)?;
+        let (batch, challenges, plan) =
+            spartan_outer::draw_stream(checked, kernels, transcript, vectors, wire, false)?;
         let shape = self.session.shape;
         assert!(shape
             .bitz_layouts_for(checked.families())
@@ -511,7 +511,15 @@ impl ProvingBackend for Audit<'_> {
             .unwrap()
             .holds(&batch, &challenges, witness.cycle_count())
             .unwrap());
-        spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire, sends)
+        spartan_outer::prove_drawn_stream(
+            &batch,
+            &challenges,
+            &plan,
+            kernels,
+            transcript,
+            wire,
+            sends,
+        )
     }
 
     fn router_slots_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
