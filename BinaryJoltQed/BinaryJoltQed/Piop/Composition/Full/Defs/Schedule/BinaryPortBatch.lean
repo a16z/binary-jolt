@@ -22,7 +22,8 @@ outer batch, the join and the points they report.
 
 * `portBatchHost_bytecode`: its bytecode step is `portBatchScript` at the statement
   made from the segment's values.
-* `PortBatchStage.toStep_eq_binaryBytecode`: the stage runs that host's bytecode step.
+* `PortBatchStage.toStep_eq_binaryBytecode`: the stage runs that host's bytecode step, then the
+  column draw of a committed program.
 * `HostBatches.stageStep_eq_binaryBytecode`: the schedule of a host built with the port batch
   runs, at `memory.bytecode`, the bytecode step of that binary host.
 -/
@@ -100,19 +101,23 @@ abbrev PortBatchStage.binaryHost (d : PortBatchStage I B σ) :
 
 /-- **The scheduled port batch runs its binary host's bytecode step.** At the instance `i` and
 the earlier value `v`, the step runs `BinaryHost.bytecode` of `d.binaryHost` at the values of
-the statement `d.stmtOf i v`. It merges the output with `d.merge`.
+the statement `d.stmtOf i v`, then the column draw of a committed program. It merges the output
+with `d.merge`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
-`prepare_ports_stream`) -/
+`prepare_ports_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
 theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
-    d.toStep = Step.ofScript (portBatchSpec d.addons d.contracts d.ids (shape := d.shape))
-      (fun i v => d.binaryHost.bytecode (d.stmtOf i v).outer (d.stmtOf i v).sigma
-        (d.stmtOf i v).lambdas (d.stmtOf i v).joined (d.stmtOf i v).draws) d.merge :=
+    d.toStep = Step.ofScript
+      (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))
+      (fun i v => withColumnDraw d.committed (d.binaryHost.bytecode (d.stmtOf i v).outer
+        (d.stmtOf i v).sigma (d.stmtOf i v).lambdas (d.stmtOf i v).joined (d.stmtOf i v).draws))
+      d.merge :=
   rfl
 
 /-- **The schedule runs the binary host's bytecode step at `memory.bytecode`.** If the host's
 `bytecode` field is `BytecodeStage.ports d`, the stage there is the bytecode step of
-`d.binaryHost`, at the statement `d.stmtOf i v` and merged by `d.merge`. This holds for any
-extensions `ext`.
+`d.binaryHost`, at the statement `d.stmtOf i v`, followed by the column draw of a committed
+program and merged by `d.merge`. This holds for any extensions `ext`.
 
 Why the premise is there: a host with a plain step at `memory.bytecode` runs no binary batch.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
@@ -121,9 +126,12 @@ Why the premise is there: a host with a plain step at `memory.bytecode` runs no 
 theorem HostBatches.stageStep_eq_binaryBytecode {hb : HostBatches I B σ}
     {d : PortBatchStage I B σ} (h : hb.bytecode = .ports d) (ext : Extensions I B σ) :
     stageStep hb ext .memoryBytecode =
-      Step.ofScript (portBatchSpec d.addons d.contracts d.ids (shape := d.shape))
-        (fun i v => d.binaryHost.bytecode (d.stmtOf i v).outer (d.stmtOf i v).sigma
-          (d.stmtOf i v).lambdas (d.stmtOf i v).joined (d.stmtOf i v).draws) d.merge := by
+      Step.ofScript
+        (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))
+        (fun i v => withColumnDraw d.committed (d.binaryHost.bytecode (d.stmtOf i v).outer
+          (d.stmtOf i v).sigma (d.stmtOf i v).lambdas (d.stmtOf i v).joined
+          (d.stmtOf i v).draws))
+        d.merge := by
   rw [stageStep_memoryBytecode, h]
   exact d.toStep_eq_binaryBytecode
 

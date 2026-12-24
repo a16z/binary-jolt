@@ -60,6 +60,6 @@ theorem runsPortBatchHosted
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :
     RunsPortBatchHosted A contracts ids native nativeTargets laws :=
-  fun _ _ _ _ => portBatchHostedOutput A contracts ids native nativeTargets laws
+  fun _ _ _ _ _ => portBatchHostedOutput A contracts ids native nativeTargets laws
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

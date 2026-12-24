@@ -35,7 +35,8 @@ after the host batch (`crates/binary-jolt-verifier/src/stages/memory/bytecode/ve
 `static_columns`). The Lean host batch and the port batch stop at the terminal messages. So
 exact pricing holds exactly for public programs (`memoryBytecode_exactlyPricedBy_iff`). Rust
 agrees with the ledger here: the Lean batch lacks that draw. `BytecodeColumns.lean` appends the
-draw and prices the batch exactly for both kinds of program.
+draw and prices the batch exactly for both kinds of program, and the scheduled port batch ends
+with it (`Schedule.scheduledPortBatchSpec`).
 
 ## Main definitions
 
@@ -308,6 +309,8 @@ structure PortBatchHasShape {I : Type} {B : OracleBundle} {σ : Type} (full : Fu
   /-- The members have the ledger's degree lists. -/
   members : (d.addons.precedingShapes ++ portShapes d.contracts d.ids).map
     (fun m => List.ofFn m.degrees) = full.bytecodeMembers
+  /-- The stage's program is committed exactly when the shape's is. -/
+  committed : d.committed = full.base.committed
 
 section PortBatch
 

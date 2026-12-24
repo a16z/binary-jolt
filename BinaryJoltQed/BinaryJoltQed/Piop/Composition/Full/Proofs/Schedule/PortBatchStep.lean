@@ -43,20 +43,25 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
   (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
 
 /-- **The schedule's `memory.bytecode` step is the port batch.** At the instance `i` and the
-value `v` of the earlier stages, the step runs `portBatchScript` at the statement `stmtOf i v`.
-It merges the batch's output into the value with `merge`.
+value `v` of the earlier stages, the step runs `portBatchScript` at the statement `stmtOf i v`,
+then, for a committed program (`committed`), the column draw. It merges the batch's output, with
+the column point of a committed program, into the value with `merge`.
 
 How to read it: `hb` is the host's choice of steps for the full schedule. `Step.ofScript` makes
 a script that keeps the oracles into a stage.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
 `prepare_ports_stream` call),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`) -/
-def RunsPortBatch {I σ : Type} (hb : HostBatches I O σ)
+(`prepare_ports_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+def RunsPortBatch (committed : Bool) {I σ : Type} (hb : HostBatches I O σ)
     (stmtOf : I → σ → BytecodeStatement host)
-    (merge : σ → PortBatchOutput A contracts ids (shape := shape) → σ) : Prop :=
-  hb.hostStep .memoryBytecode = Step.ofScript (portBatchSpec A contracts ids (shape := shape))
-    (fun i v => portBatchScript A contracts ids native nativeTargets (stmtOf i v)) merge
+    (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ) :
+    Prop :=
+  hb.hostStep .memoryBytecode =
+    Step.ofScript (scheduledPortBatchSpec A contracts ids committed (shape := shape))
+      (fun i v => scheduledPortBatchScript A contracts ids committed native nativeTargets
+        (stmtOf i v)) merge
 
 /-- **The port batch has the hosted output language.** The batch's output language is the
 hosted output language of the scheduled members, with the record member's reads as its outputs.
@@ -77,9 +82,10 @@ host built with `BytecodeStage.ports` meets the premise by construction. -/
 def RunsPortBatchHosted
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=
-  ∀ {I σ : Type} (hb : HostBatches I O σ) (stmtOf : I → σ → BytecodeStatement host)
-    (merge : σ → PortBatchOutput A contracts ids (shape := shape) → σ),
-    RunsPortBatch A contracts ids native nativeTargets hb stmtOf merge →
+  ∀ {I σ : Type} (committed : Bool) (hb : HostBatches I O σ)
+    (stmtOf : I → σ → BytecodeStatement host)
+    (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ),
+    RunsPortBatch A contracts ids native nativeTargets committed hb stmtOf merge →
       PortBatchHostedOutput A contracts ids native nativeTargets laws
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

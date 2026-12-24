@@ -62,22 +62,25 @@ Why each premise is there:
   route steers only the honest prover.
 
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`) -/
-theorem runsPortBatch_routeFree {R J σ : Type} (hb : HostBatches (R × J) O σ)
-    (stmtOf : R × J → σ → BytecodeStatement host)
-    (merge : σ → PortBatchOutput A contracts ids (shape := shape) → σ)
-    (runs : RunsPortBatch A contracts ids native nativeTargets hb stmtOf merge)
+theorem runsPortBatch_routeFree (committed : Bool) {R J σ : Type}
+    (hb : HostBatches (R × J) O σ) (stmtOf : R × J → σ → BytecodeStatement host)
+    (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ)
+    (runs : RunsPortBatch A contracts ids native nativeTargets committed hb stmtOf merge)
     (ignores : ∀ (r r' : R) (j : J) (v : σ), stmtOf (r, j) v = stmtOf (r', j) v) :
     (hb.hostStep .memoryBytecode).RouteFree := by
   rw [runs]
   intro r r' j x q k k' h
-  have same : (fun rj v => portBatchScript A contracts ids native nativeTargets (stmtOf rj v)) =
+  have same : (fun rj v =>
+        scheduledPortBatchScript A contracts ids committed native nativeTargets (stmtOf rj v)) =
       fun (rj : R × J) v =>
-        portBatchScript A contracts ids native nativeTargets (stmtOf (r, rj.2) v) := by
+        scheduledPortBatchScript A contracts ids committed native nativeTargets
+          (stmtOf (r, rj.2) v) := by
     funext rj v
     rw [ignores rj.1 r rj.2 v]
   rw [same]
   exact Step.routeFree_ofScript _
-    (fun j v => portBatchScript A contracts ids native nativeTargets (stmtOf (r, j) v)) merge
+    (fun j v => scheduledPortBatchScript A contracts ids committed native nativeTargets
+      (stmtOf (r, j) v)) merge
     r r' j x q k k' h
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

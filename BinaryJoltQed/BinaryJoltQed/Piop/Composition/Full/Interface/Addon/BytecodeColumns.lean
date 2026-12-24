@@ -12,15 +12,14 @@ terminal values are absorbed: `static_columns(transcript, Face::Bytecode)` when 
 key); the non-streaming verifier draws it at the same point (`verify.rs:315`).
 
 The host batch alone (`Hosted.hostProtocolSpec`) and the port batch (`Schedule.portBatchSpec`)
-stop at the terminal messages. This file gives the stage its wire for both kinds of program, the
-host batch followed by the column draw, as the image reduction does for the image face
-(`Memory.Image.imageProtocolSpec`). The ledger's batch rows price that wire exactly, for public and
-committed programs alike.
+stop at the terminal messages. The column draw `bytecodeColumnSpec` follows them, as the image
+reduction draws its own after its host batch (`Memory.Image.imageProtocolSpec`); the scheduled
+port batch ends with it (`Schedule.scheduledPortBatchSpec`). This file prices the stage's wire for
+both kinds of program: the ledger's batch rows price it exactly, for public and committed programs
+alike.
 
 ## Main definitions
 
-* `bytecodeColumnSpec`: the column draw, eight coordinates for a committed program, none for a
-  public one.
 * `bytecodeBatchSpec`: the host batch, then the column draw.
 
 ## Main results
@@ -36,16 +35,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor
-open Verifier.Transcript (F128)
 open Ledger.Full (FullShape)
-
-/-- **The column draw after the bytecode batch.** For a committed program (`true`) the verifier
-draws the column point of the static opening, eight coordinates as one challenge. For a public
-program it draws nothing.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
-def bytecodeColumnSpec : Bool → OracleProtocolSpec
-  | true => OracleProtocolSpec.challenge (Fin 8 → F128) OracleProtocolSpec.done
-  | false => OracleProtocolSpec.done
 
 /-- **The wire of the bytecode batch**: the host batch, then the column draw of a committed
 program (`committed`).

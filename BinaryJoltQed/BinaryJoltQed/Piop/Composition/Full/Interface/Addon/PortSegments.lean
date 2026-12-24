@@ -21,10 +21,10 @@ of both stages with the port batch's wire (`portBatchSegment`). The ledger is th
 rows in stage order (`FullShape.schedule_eq_portBatchSegments`), since no row lies between the
 two stages.
 
-For a committed program this segment is not exactly priced (`portBatch_exactlyPricedBy_iff`): the
-batch rows end with the static column point, which the scheduled port batch does not draw. The
-port batch followed by the column draw is exactly priced for both kinds of program
-(`portBatch_exactlyPricedBy_columns`).
+The segment is exactly priced for both kinds of program (`portBatchSegment_exactlyPricedBy`). For
+a committed program the batch rows end with the static column point, and the scheduled port batch
+ends with that draw (`Schedule.scheduledPortBatchSpec`), as Rust draws it after the host batch
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608`).
 
 ## Main definitions
 
@@ -38,8 +38,8 @@ port batch followed by the column draw is exactly priced for both kinds of progr
 * `Schedule.guardedStep_memoryBytecode_wireIs`: at `memory.bytecode` a port host's wire is the port
   batch.
 * `FullShape.schedule_eq_portBatchSegments`: the `ledger_eq` shape with the moved rows.
-* `portBatchSegment_exactlyPricedBy`, `portBatch_exactlyPricedBy_iff`: exact pricing of the
-  segment, for a public program only.
+* `scheduledPortBatch_exactlyPricedBy`, `portBatchSegment_exactlyPricedBy`: exact pricing of the
+  scheduled port batch and of the segment, for both kinds of program.
 -/
 
 noncomputable section
@@ -96,15 +96,15 @@ theorem guardedStep_portParameters_wireIs (facts : DerivedFacts) (s : Shape)
   have wire := guardedStep_portParameters_wireIs_of facts s host ext empty
   rwa [ite_self] at wire
 
-/-- **At `memory.bytecode` a host that runs the port batch `d` has the port batch's wire.** The
-stage always runs.
+/-- **At `memory.bytecode` a host that runs the port batch `d` has the scheduled port batch's
+wire**: the port batch, then the column draw of a committed program. The stage always runs.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the `prepare_ports_stream`
 call) -/
 theorem guardedStep_memoryBytecode_wireIs (facts : DerivedFacts) (s : Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ) (d : PortBatchStage I B σ)
     (ports : host.bytecode = .ports d) :
     (guardedStep facts s host ext .memoryBytecode).toRawStep.WireIs
-      [portBatchSpec d.addons d.contracts d.ids (shape := d.shape)] := by
+      [scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape)] := by
   change (host.bytecode.toStep).toRawStep.WireIs _
   rw [ports]
   exact RawStep.wireIs_ofScript _ _ _
@@ -161,10 +161,10 @@ variable {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
   (d : Schedule.PortBatchStage I B σ)
 
 /-- **The one segment of the port batch**: the rows of the port parameters and the batch, with
-the port batch's wire. -/
+the scheduled port batch's wire. -/
 def portBatchSegment : List (List Ledger.Full.Event × OracleProtocolSpec) :=
   [(FullShape.stageRows full .portParameters ++ FullShape.stageRows full .memoryBytecode,
-    Schedule.portBatchSpec d.addons d.contracts d.ids (shape := d.shape))]
+    Schedule.scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))]
 
 /-- The segment's rows are the moved rows of `memory.bytecode`. -/
 theorem flatMap_fst_portBatchSegment :
@@ -172,52 +172,36 @@ theorem flatMap_fst_portBatchSegment :
   simp only [portBatchSegment, FullShape.portBatchRows, reduceCtorEq, ↓reduceIte,
     List.flatMap_cons, List.flatMap_nil, List.append_nil]
 
-/-- The segment's wire is the port batch. -/
+/-- The segment's wire is the scheduled port batch. -/
 theorem map_snd_portBatchSegment :
     (portBatchSegment full d).map Prod.snd =
-      [Schedule.portBatchSpec d.addons d.contracts d.ids (shape := d.shape)] :=
+      [Schedule.scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape)] :=
   rfl
 
-/-- **The segment is exactly priced for a public program.** -/
-theorem portBatchSegment_exactlyPricedBy (h : PortBatchHasShape full d)
-    (program : full.base.committed = false) :
+/-- **The rows of the port parameters and the batch price the scheduled port batch exactly, for
+both kinds of program.** For a public program the wire is the port batch. For a committed one it
+is the port batch, then the column draw, which takes the ledger's static column node.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+theorem scheduledPortBatch_exactlyPricedBy (h : PortBatchHasShape full d) :
+    ExactlyPricedBy (FullShape.stageRows full .portParameters ++
+        FullShape.stageRows full .memoryBytecode)
+      (Schedule.scheduledPortBatchSpec d.addons d.contracts d.ids d.committed
+        (shape := d.shape)) := by
+  rw [h.committed]
+  cases program : full.base.committed
+  · exact portBatch_exactlyPricedBy full d h program
+  · have priced := portBatch_exactlyPricedBy_columns full d h
+    rw [program] at priced
+    exact priced
+
+/-- **The segment is exactly priced, for both kinds of program.** -/
+theorem portBatchSegment_exactlyPricedBy (h : PortBatchHasShape full d) :
     ∀ x ∈ portBatchSegment full d, ExactlyPricedBy x.1 x.2 := by
   intro x mem
   rw [portBatchSegment, List.mem_singleton] at mem
   rw [mem]
-  exact portBatch_exactlyPricedBy full d h program
-
-/-- The port parameter phase has a path. -/
-theorem nonempty_path_drawSpec {O : OracleBundle} {S : Type}
-    (contracts : Ports.PortId → Reduce.Ports.General.PortFamilyContract O S)
-    (ids : List Ports.PortId) : Nonempty (FreeM.Path (drawSpec contracts ids)) := by
-  unfold drawSpec
-  split
-  · exact ⟨⟨⟩⟩
-  · exact ⟨⟨(), ⟨⟩⟩⟩
-
-/-- **The rows of the two stages price the scheduled port batch exactly only for a public
-program.** For a committed program the batch rows end with the static column point, one node
-that the scheduled port batch does not draw. Rust draws it after the host batch.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
-theorem portBatch_exactlyPricedBy_iff (h : PortBatchHasShape full d) :
-    ExactlyPricedBy (FullShape.stageRows full .portParameters ++
-        FullShape.stageRows full .memoryBytecode)
-      (Schedule.portBatchSpec d.addons d.contracts d.ids (shape := d.shape)) ↔
-      full.base.committed = false := by
-  refine ⟨fun priced => ?_, portBatch_exactlyPricedBy full d h⟩
-  obtain ⟨draw⟩ := nonempty_path_drawSpec d.contracts d.ids
-  obtain ⟨host⟩ := nonempty_path_hostProtocolSpec d.shape
-    (d.addons.precedingShapes ++ portShapes d.contracts d.ids)
-  have path : FreeM.Path (Schedule.portBatchSpec d.addons d.contracts d.ids (shape := d.shape)) :=
-    FreeM.Path.append _ _ (FreeM.Path.append _ _ draw (FreeM.Path.append _ _ host ⟨⟩)) ⟨⟩
-  have count := (portBatchSpec_pricedByNodeCount full d h).length_eq path priced
-  rw [ledgerNodes_append, List.length_append, FullShape.length_ledgerNodes_portParameters,
-    FullShape.length_ledgerNodes_memoryBytecode] at count
-  cases committed : full.base.committed
-  · rfl
-  · rw [committed] at count
-    simp at count
+  exact scheduledPortBatch_exactlyPricedBy full d h
 
 end PortBatch
 
