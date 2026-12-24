@@ -202,6 +202,8 @@ import BinaryJoltQed.Piop.Bigint.Proofs.GatherWeight
 import BinaryJoltQed.Piop.Bigint.Proofs.Masses
 import BinaryJoltQed.Piop.Bigint.Proofs.MembershipDraw
 import BinaryJoltQed.Piop.Bigint.Proofs.PhaseDraws
+import BinaryJoltQed.Piop.Bigint.Proofs.RecordDraws
+import BinaryJoltQed.Piop.Bigint.Proofs.RecordInput
 import BinaryJoltQed.Piop.Bigint.Proofs.Records
 import BinaryJoltQed.Piop.Bigint.Proofs.Rectangles
 import BinaryJoltQed.Piop.Bigint.Proofs.RegisteredTerminal

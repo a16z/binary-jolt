@@ -125,7 +125,7 @@ def registrationExchange {T : Type} (P G : ℕ) (classesOk : Bool)
 
 /-- A check in front of a script keeps its certificates: a run that passes the whole script
 passes the script after the check. -/
-private theorem checked_check {M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
+theorem checked_check {M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
     {state : Prop} {post : A → M.Data → Prop} {err : Errors p} (name : String) (ok : Bool)
     (cert : Checked s d state post err) : Checked (Choreo.check name ok s) d state post err := by

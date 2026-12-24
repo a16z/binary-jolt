@@ -234,6 +234,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Bigint/Proofs/Masses.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Masses.lean) | Rust's loops compute the two live masses | hand-written |
 | [`Piop/Bigint/Proofs/MembershipDraw.lean`](BinaryJoltQed/Piop/Bigint/Proofs/MembershipDraw.lean) | The probability bounds behind the Xbigint membership draws | hand-written |
 | [`Piop/Bigint/Proofs/PhaseDraws.lean`](BinaryJoltQed/Piop/Bigint/Proofs/PhaseDraws.lean) | The Xbigint membership draws in Rust's draw shape | hand-written |
+| [`Piop/Bigint/Proofs/RecordDraws.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RecordDraws.lean) | The Xbigint record phase vector, split into each class's draws | hand-written |
+| [`Piop/Bigint/Proofs/RecordInput.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RecordInput.lean) | The input claims of the Xbigint record members | hand-written |
 | [`Piop/Bigint/Proofs/Records.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Records.lean) | The claims of an Xbigint record reduction hold exactly on the honest reads | hand-written |
 | [`Piop/Bigint/Proofs/Rectangles.lean`](BinaryJoltQed/Piop/Bigint/Proofs/Rectangles.lean) | The layout facts of the packed pointer rectangles | hand-written |
 | [`Piop/Bigint/Proofs/RegisteredTerminal.lean`](BinaryJoltQed/Piop/Bigint/Proofs/RegisteredTerminal.lean) | The record member's terminal with the registered gather weight | hand-written |
