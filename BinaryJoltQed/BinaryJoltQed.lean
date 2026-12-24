@@ -644,6 +644,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Pullback
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.RouteFree
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Step
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.StepLift
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Unreserved
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
@@ -738,6 +739,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.BigintStepResults
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
+import BinaryJoltQed.Piop.Composition.Full.Interface.ClaimComap
 import BinaryJoltQed.Piop.Composition.Full.Interface.Completeness.Calls
 import BinaryJoltQed.Piop.Composition.Full.Interface.Completeness.Reduction
 import BinaryJoltQed.Piop.Composition.Full.Interface.Completeness.Steps
@@ -927,6 +929,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Stages
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SpanCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StageRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepLiftCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.TableShapes
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.WitnessExtraction

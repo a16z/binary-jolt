@@ -676,6 +676,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/RouteFree.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/RouteFree.lean) | The route changes no public step of the full verifier | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/SharedTicks.lean) | The Keccak chain inside the integer front | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Step.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Step.lean) | One stage of the full verifier, written in continuation-passing form | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/StepLift.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/StepLift.lean) | A stage on the host's bundle, run beside an added oracle | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Unreserved.lean) | Today's reader without an M reservation, one step per host stage | hand-written |
 | [`Piop/Composition/Full/Defs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Typing.lean) | The record typing of every configuration | hand-written |
 | [`Piop/Composition/Full/Defs/WitnessOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/WitnessOracle.lean) | The witness message of the full verifier | hand-written |
@@ -770,6 +771,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/BigintStepResults.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/BigintStepResults.lean) | Each Xbigint step of an admissible run has a result | hand-written |
 | [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |
+| [`Piop/Composition/Full/Interface/ClaimComap.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ClaimComap.lean) | Hosted claims and gathers read through a map of data | hand-written |
 | [`Piop/Composition/Full/Interface/Completeness/Calls.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Completeness/Calls.lean) | Completeness of an add-on's call from its honest run | hand-written |
 | [`Piop/Composition/Full/Interface/Completeness/Reduction.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Completeness/Reduction.lean) | Completeness of a stage table's reduction from the honest run after the message | hand-written |
 | [`Piop/Composition/Full/Interface/Completeness/Steps.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Completeness/Steps.lean) | Completeness of the scheduled verifier from the completeness of its stages | hand-written |
@@ -959,6 +961,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean) | Certificates of schedule steps at a span map | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StageRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StageRows.lean) | The full ledger as one row list per stage | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean) | Certificates of schedule steps at ledger rows | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/StepLiftCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StepLiftCertificate.lean) | Certificates of stages run beside an added oracle | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/TableShapes.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/TableShapes.lean) | The ledger's cycle dimensions are those of the full table | hand-written |
 | [`Piop/Composition/Full/Proofs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Typing.lean) | The record typing of a configuration agrees with today's typing | hand-written |
 | [`Piop/Composition/Full/Proofs/WitnessExtraction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/WitnessExtraction.lean) | Extracting the witness of the full relation from the witness message | hand-written |
