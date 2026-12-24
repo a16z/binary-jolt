@@ -112,7 +112,7 @@ def leafMode (region : Finset base.Index) (pad : base.Index → Bool)
 
 /-- **The split sources of a joint front**: the M classes of `mPart`, then the Xbigint classes,
 over one base, with the bits outside `region` public padding `pad`.
-`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-87` (`original_sizes`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-86` (`original_sizes`) -/
 @[reducible]
 def jointSources (mPart : SplitPart base) (region : Finset base.Index) (pad : base.Index → Bool) :
     SplitSources :=

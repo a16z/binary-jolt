@@ -1476,6 +1476,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Plan
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.PlanBase
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Projection
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Soundness
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.SourceClaims
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Split
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Generator
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Geometry
@@ -1540,6 +1541,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.SourceWords
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintClaims
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintSources
 import BinaryJoltQed.Piop.Integer.Proofs.Catalogue

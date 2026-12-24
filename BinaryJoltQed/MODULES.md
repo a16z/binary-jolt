@@ -1508,6 +1508,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Full/PlanBase.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/PlanBase.lean) | The base of a joint plan over the configured table | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Projection.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Projection.lean) | Projecting the configured run onto the bit oracle | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Soundness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Soundness.lean) | Composing the two soundness bounds | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/SourceClaims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/SourceClaims.lean) | The claims at the base of a plan are claims on the record sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Split.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Split.lean) | The whole front over split sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Generator.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Generator.lean) | A certificate for the order of the GHASH polynomial generator | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Geometry.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Geometry.lean) | Unique positions and compiler coverage for both layouts | hand-written |
@@ -1572,6 +1573,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/RecordBits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordBits.lean) | The logical bits of an Xbigint record decode to its views | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordVector.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordVector.lean) | The honest bit vector of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Residual.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Residual.lean) | The residual bound of a class layout | hand-written |
+| [`Piop/Integer/Proofs/Bigint/SourceWords.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/SourceWords.lean) | An Xbigint record from its source words | hand-written |
 | [`Piop/Integer/Proofs/Bigint/XbigintClaims.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintClaims.lean) | The end claim of the Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Bigint/XbigintSources.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintSources.lean) | The split identity of the Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |

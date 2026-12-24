@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintSources
 # The split identity of the joint M and Xbigint front
 
 At a shape with both M-extension and Xbigint records the front runs over the classes of both, the
-M classes first (`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-87`,
+M classes first (`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-86`,
 `original_sizes`). The M classes read one region of the shared logical vector and the Xbigint
 classes another. The joint split identity follows from the identity of the M classes on their
 region, the cover of the Xbigint region, the two regions being disjoint, and public padding

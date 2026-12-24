@@ -48,7 +48,7 @@ inductive XbigintTableBits
   deriving DecidableEq
 
 /-- The number of bits a table reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:118-125` (`TableBits::width`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:119-124` (`TableBits::width`) -/
 def XbigintTableBits.width : XbigintTableBits → ℕ
   | .word => 64
   | .scalar => 1

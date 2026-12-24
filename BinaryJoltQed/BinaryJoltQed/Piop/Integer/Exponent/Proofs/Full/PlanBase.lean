@@ -7,8 +7,9 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
 The joint front reads a logical vector of $2^n$ bits. Rust never commits that vector. The prover
 packs it (`crates/binary-jolt-prover/src/bitz/witness/packed.rs:400-461`,
 `PackedLogical::new_bigint`), and the verifier's leaf compiler turns a weighted sum over it into
-claims on the record sources (`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:581-688`,
-`original` and `bigint_original`):
+claims on the record sources (`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:581-643`,
+`original`, and `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-687`,
+`bigint_original`):
 
 * a live record's bits below its class width are read from its sources: an M record's native
   words, flags and advice, and an Xbigint record's RAM words before and after the call and its
@@ -73,11 +74,14 @@ class widths: the rank-$i$ record of class `cls` is `read table cls i` below the
 `counts cls` and the padding record above it, and a position that holds no slot's bit below its
 class width is zero.
 
-The projection `read` is how the configured table carries each record: the native words, flags
-and advice of an M record, and the RAM words and advice words of an Xbigint record. Rust's leaf
-compiler reads those sources for the live records only, and evaluates the padding records itself.
+The projection `read` is how the configured table determines each record. Not every source is a
+cell of the table. The flags and advice words are cells. The register and RAM words are the
+machine state at the record's cycle, which the register and RAM read-checking arguments reduce to
+the table's address and increment columns and the initial memory image. `planSourceRead` reads
+each Xbigint record from its source words. Rust's leaf compiler reads those sources for the live
+records only, and evaluates the padding records itself.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426-473` (`IntegerLayout::from_bigint_plan`),
-`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-688` (`bigint_original`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-687` (`bigint_original`) -/
 noncomputable def planBase (capacities counts : CatalogueClass → ℕ) (widenMask logRows : ℕ)
     (read : ConfiguredBits logRows → (cls : CatalogueClass) → ℕ → cls.Record) :
     SplitBase where
