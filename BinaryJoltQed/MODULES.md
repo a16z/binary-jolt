@@ -685,6 +685,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean) | The priced draws of the shared tick with a merged draw | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/OptionalForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/OptionalForest.lean) | The BitZ front with an optional exponent forest | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/PortBatchShape.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PortBatchShape.lean) | The port batch of a full shape | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/PortSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PortSegments.lean) | The segments of the port parameters and the port batch | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean) | The priced ticks are the ticks the schedule runs | hand-written |

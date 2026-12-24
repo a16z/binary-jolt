@@ -656,6 +656,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MFrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortBatchShape
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortSegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ScheduledTicks
