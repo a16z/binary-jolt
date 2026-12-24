@@ -710,6 +710,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
+| [`Piop/Composition/Full/Interface/Host/SlotPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/SlotPricing.lean) | Exact pricing of the slot batch | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
 | [`Piop/Composition/Full/Interface/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PathBound.lean) | A protocol priced by a ledger meets the ledger total on every path | hand-written |

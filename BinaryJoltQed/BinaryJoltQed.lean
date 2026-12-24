@@ -680,6 +680,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionSpan
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.SlotPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
 import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets

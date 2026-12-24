@@ -50,8 +50,8 @@ node map makes the path sums equal there, so this file does not ask for one.
 The path bound needs none. A path sum of a protocol priced by its ledger at its span map is a
 prefix sum of the ledger, so it is at most the total (`sum_spanLedgerError_le`). The epoch-1
 bound is a theorem. So `PathErrorLeIsEpoch1` holds as stated, for any parts whose ledger prices
-their wire (`pathErrorLeIsEpoch1_of_pricedBy`). It says nothing about which row prices which draw. That
-question belongs to knowledge soundness, where the error of each node enters
+their wire (`pathErrorLeIsEpoch1_of_pricedBy`). It says nothing about which row prices which draw.
+That question belongs to knowledge soundness, where the error of each node enters
 (`RbrKnowledgeSoundIsEpoch1`).
 
 ## Main definitions
