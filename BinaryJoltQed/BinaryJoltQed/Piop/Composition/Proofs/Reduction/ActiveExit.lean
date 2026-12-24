@@ -222,7 +222,7 @@ theorem ports_of_folded :
 /-- Project the RAM read and the complete port vector at the selected cycle
 return. The input language is used only for its RAM and folded read equations.
 The cycle and base tests concern the original bits, including idle reservations.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` -/
 theorem ram_and_ports (cycles : BadCycle.Valid p d)
     (bases : ∀ address, BasePoint p.frame (p.bit d) address) :

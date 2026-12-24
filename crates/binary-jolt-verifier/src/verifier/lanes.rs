@@ -7,14 +7,17 @@ use crate::{
         claims::PendingCycleClaim,
         coverage::{RecordReduction, RegisteredProduct},
         gather::{CycleGather, CYCLE_DEGREE},
+        ports::prefix::PortExit,
         ports::{OffsetGather, PortPrefix},
         reads::ReadPlan,
+        slots::SlotsShape,
         straddle::{Bound, Straddles},
     },
     commitment::BitsCommitmentScheme,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     proof::{CycleInputs, LinkPresence, RouterCycleValues},
     stages::{
+        engine::PrefixResult,
         hosted::{self, HostInput, HostedMember},
         reduce::cycles::bits_reduction::BitsColumnClaim,
         router::cycles::{
@@ -45,87 +48,72 @@ pub struct CycleSession {
     pub bigint: Vec<BigintRecordReduction>,
     pub bigint_values: Option<BigintCycleValues>,
     pub columns: Option<BitsColumnClaim<F128>>,
-    pending: Pending,
+    pending: PrefixContinuation,
     bound: Bound,
 }
 
-#[derive(Default)]
-struct Pending {
-    integer: Option<PendingCycleClaim>,
-    products: Vec<PendingCycleClaim>,
-    bigint: Option<PendingCycleClaim>,
-    hash: Option<PendingCycleClaim>,
-    scalar: Option<PendingCycleClaim>,
+/// The prefix of `router.slots` split into the cycle gathers' α shares. The
+/// trace share of the residual goes to one group at the start of
+/// `router.cycles`; the hash share is zero.
+#[derive(Clone, Default)]
+pub struct PrefixContinuation<V = F128> {
+    pub(crate) integer: Option<PendingCycleClaim<V>>,
+    pub(crate) products: Vec<PendingCycleClaim<V>>,
+    pub(crate) bigint: Option<PendingCycleClaim<V>>,
+    pub(crate) hash: Option<PendingCycleClaim<V>>,
+    /// The trace entry of each straddle family's trace and RAM pair.
+    pub(crate) scalar: Option<PendingCycleClaim<V>>,
+    pub(crate) residual: V,
+    pub(crate) port_exit: PortExit<V>,
 }
 
-impl Pending {
-    fn split<T, V>(router: &RouterSession<'_, '_, T, V>) -> Read<Self> {
-        let Some(prefix) = &router.prefix else {
-            return Ok(Self::default());
-        };
-        let pending = &prefix.pending;
-        let n = router.coverage.as_ref().map_or(0, |m| m.gathers().len());
-        let b = router.bigint.as_ref().map_or(0, |b| b.gathers().len());
-        let (integer, rest) = pending
-            .alphas
-            .split_at_checked(n)
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let g: usize = router.products.iter().map(|p| p.gathers().len()).sum();
-        let (mut binary, rest) = rest
-            .split_at_checked(g)
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let (bigint, rest) = rest
-            .split_at_checked(b)
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let (hash, scalar) = rest
-            .split_at_checked(router.hash.as_ref().map_or(0, |h| h.len()))
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let residual = prefix.port_exit.trace(pending.residual);
-        if scalar.len() != 2 * router.straddles.0.len()
-            || (scalar.is_empty() && n + g + b == 0 && residual != F128::default())
-        {
-            return Err(ProofDecodeError::ProofShape.into());
-        }
-        let part = |alphas: &[F128], residual| {
-            (!alphas.is_empty()).then(|| PendingCycleClaim {
-                r_bit: pending.r_bit.clone(),
-                alphas: alphas.to_vec(),
-                residual,
+impl<V: Clone> PrefixContinuation<V> {
+    pub(crate) fn new(
+        shape: &SlotsShape,
+        r_bit: Vec<F128>,
+        prefix: PrefixResult<V>,
+        zero: V,
+    ) -> Self {
+        let part = |count: usize| {
+            (count != 0).then(|| PendingCycleClaim {
+                r_bit: r_bit.clone(),
+                alphas: vec![prefix.alpha; count],
+                residual: zero.clone(),
             })
         };
-        let mut products = Vec::with_capacity(router.products.len());
-        for product in &router.products {
-            let alphas = binary
-                .split_off(..product.gathers().len())
-                .ok_or(ProofDecodeError::ProofShape)?;
-            let share = if b == 0 && binary.is_empty() {
-                residual
-            } else {
-                F128::default()
-            };
-            products.push(part(alphas, share).ok_or(ProofDecodeError::ProofShape)?);
+        Self {
+            integer: part(shape.integer),
+            products: shape
+                .products
+                .iter()
+                .filter_map(|&count| part(count))
+                .collect(),
+            bigint: part(shape.bigint),
+            hash: part(shape.hash),
+            scalar: part(shape.straddles),
+            residual: prefix.residual,
+            port_exit: prefix.port_exit,
         }
-        Ok(Self {
-            products,
-            integer: part(
-                integer,
-                if b + g == 0 {
-                    residual
-                } else {
-                    F128::default()
-                },
-            ),
-            bigint: part(bigint, residual),
-            hash: part(hash, F128::default()),
-            scalar: part(
-                &scalar.iter().step_by(2).copied().collect::<Vec<_>>(),
-                if n + g + b == 0 {
-                    residual
-                } else {
-                    F128::default()
-                },
-            ),
-        })
+    }
+}
+
+impl PrefixContinuation {
+    /// Puts the trace share `residual + c_mem + Σ deltas` on Xbigint, else
+    /// the last binary product, else M, else the straddle scalar. Without
+    /// any of them the share must be zero.
+    fn traced(&self) -> Result<Self, ProofDecodeError> {
+        let mut traced = self.clone();
+        let share = self.port_exit.trace(self.residual);
+        let target = (traced.bigint.as_mut())
+            .or(traced.products.last_mut())
+            .or(traced.integer.as_mut())
+            .or(traced.scalar.as_mut());
+        match target {
+            Some(claim) => claim.residual = share,
+            None if share != F128::default() => return Err(ProofDecodeError::ProofShape),
+            None => {}
+        }
+        Ok(traced)
     }
 
     fn check_gathers(&self, integer: bool, bigint: bool) -> Result<(), ProofDecodeError> {
@@ -213,7 +201,7 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
     fn cycle_batch<S: BitsCommitmentScheme>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
-        pending: &Pending,
+        pending: &PrefixContinuation,
         plan: Option<&ReadPlan>,
     ) -> Read<CycleBatch> {
         pending.check_gathers(
@@ -431,7 +419,10 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
         &mut self,
         checked: &CheckedInputs<'_, S>,
     ) -> Read<CycleSession> {
-        let pending = Pending::split(self)?;
+        let pending = (self.prefix.as_ref()).map_or_else(
+            || Ok(PrefixContinuation::default()),
+            PrefixContinuation::traced,
+        )?;
         let plan = self
             .coverage
             .as_ref()
@@ -520,10 +511,21 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
 mod tests {
     use super::*;
 
-    // keep: (e) An absent prefix must not silently remove a required cycle gather.
+    // keep: (e) A hash-only prefix must not silently remove a required cycle gather.
     #[test]
     fn missing_cycle_gather_claim_fails_closed() {
-        let pending = Pending::default();
+        let shape = SlotsShape {
+            hash: 2,
+            ..SlotsShape::default()
+        };
+        let prefix = PrefixResult {
+            alpha: F128::from_raw(3),
+            exit: F128::default(),
+            port_exit: PortExit::default(),
+            residual: F128::default(),
+        };
+        let pending =
+            PrefixContinuation::new(&shape, vec![F128::default(); 6], prefix, F128::default());
         for (integer, bigint) in [(true, false), (false, true), (true, true)] {
             assert!(matches!(
                 pending.check_gathers(integer, bigint),

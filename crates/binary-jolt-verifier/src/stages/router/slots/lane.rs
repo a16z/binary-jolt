@@ -2,17 +2,15 @@
 use crate::claims::router_short::RouterShortOutputClaims;
 use crate::claims::router_short_lane::RouterShortLaneSymbolic;
 pub use crate::claims::router_short_lane::{RouterShortChallenges, RouterShortLaneInputClaims};
-use crate::domain::{affine, StageDomain};
 use crate::ids::{
-    DerivedId, OpeningId, PolynomialId, RelationId, Router, RouterShortDerived, VirtualPolynomial,
-    FAMILY,
+    DerivedId, Router, RouterShortDerived, FAMILY,
 };
 use crate::points::PointsError;
 use crate::proof::DimensionedRelation;
 use crate::public::routes::lane::{LaneWeights, ROW_VARIABLES};
 use crate::public::routes::{restriction_for, short_point, RouteTables, RouteTensors};
 use binary_jolt_arith::{Configuration, Layout};
-use jolt_field::{JoltField, F128};
+use jolt_field::JoltField;
 use jolt_protocol_traits::expr::SymbolicSumcheck;
 use jolt_verifier::{stages::relations::ConcreteSumcheck, VerifierError};
 use std::sync::{Arc, OnceLock};
@@ -106,69 +104,6 @@ impl<F: JoltField> RouterShortLane<F> {
         }
     }
 }
-impl RouterShortLane<F128> {
-    pub(crate) fn input_in<D: StageDomain>(
-        &self,
-        domain: &D,
-        inputs: &RouterShortLaneInputClaims<D::Value>,
-        challenges: &RouterShortChallenges<F128>,
-    ) -> Result<D::Value, VerifierError> {
-        affine(
-            domain,
-            &self.symbolic().input_expression(),
-            |id| {
-                [
-                    (VirtualPolynomial::Az, &inputs.az),
-                    (VirtualPolynomial::Bz, &inputs.bz),
-                    (VirtualPolynomial::Cz, &inputs.cz),
-                ]
-                .into_iter()
-                .find_map(|(polynomial, value)| {
-                    (*id == OpeningId::virtual_polynomial(polynomial, RelationId::SpartanOuter))
-                        .then(|| value.clone())
-                })
-            },
-            challenges,
-            |id| self.derive_input_term(id, challenges),
-        )
-    }
-
-    pub(crate) fn output_in<D: StageDomain>(
-        &self,
-        domain: &D,
-        inputs: &RouterShortLaneInputClaims<Vec<F128>>,
-        values: &RouterShortOutputClaims<D::Value>,
-        points: &RouterShortOutputClaims<Vec<F128>>,
-        challenges: &RouterShortChallenges<F128>,
-    ) -> Result<D::Value, VerifierError> {
-        affine(
-            domain,
-            &self.symbolic().output_expression(),
-            |id| {
-                let OpeningId {
-                    relation: RelationId::RouterShort,
-                    polynomial: PolynomialId::Virtual(VirtualPolynomial::RouterFold(router)),
-                } = *id
-                else {
-                    return None;
-                };
-                Some(
-                    match router {
-                        Router::Variant => &values.variant,
-                        Router::Shift => &values.shift,
-                        Router::Memory => &values.memory,
-                        Router::Compare => &values.compare,
-                        Router::Branch => &values.branch,
-                    }
-                    .clone(),
-                )
-            },
-            challenges,
-            |id| self.derive_output_term(id, inputs, points, challenges),
-        )
-    }
-}
-
 impl<F: JoltField> ConcreteSumcheck<F> for RouterShortLane<F> {
     fn instance_point_offset(&self, batch_num_vars: usize) -> Result<usize, VerifierError> {
         Self::point_offset(self.rounds(), batch_num_vars)
@@ -248,7 +183,7 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "tests require valid setup")]
 
     use super::*;
-    use jolt_field::Zero;
+    use jolt_field::{Zero, F128};
 
     // keep: (e) lane routing rejects the wrong row dimension
     #[test]

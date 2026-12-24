@@ -1,252 +1,276 @@
-//! Native router folds and the optional word-bit prefix share one reduction.
+//! The slot batch on the engine, in prefix mode when the bridge registered
+//! gathers: the five native router folds and the gathers share one reduction.
 
-use super::{
-    draw_mix, error, Mix, PendingCycleClaim, PrefixExit, SourceGather, GATHER_DEGREES, STAGE,
-    WORD_BITS,
-};
+use super::{error, SlotsShape, GATHER_DEGREES, STAGE};
 use crate::{
-    bitz::bridge::ports::prefix::{ExitShape, PortExit},
+    bitz::bridge::{claims::SourceGather, weights::WORD_BITS},
     commitment::BitsCommitmentScheme,
-    domain::StageDomain,
+    domain::{affine, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
+    ids::{OpeningId, PolynomialId, RelationId, Router, VirtualPolynomial},
     proof::stream::{Channel, Source},
     stages::{
-        append_output_values,
+        engine::{self, Batch, Checked, Evidence, Instance, Mode, Wire},
         memory::read::ports::RamMemoryRead,
         router::slots::{
             verify::{lane_inputs, output_point, slot_batch, Output},
-            RouterShortLaneInputClaims, RouterShortOutputClaims, RouterSlotsBatchOutputClaims,
-            RouterSlotsBatchSumchecks,
+            RouterShortChallenges, RouterShortLaneInputClaims, RouterShortOutputClaims,
+            RouterSlotsBatchOutputClaims, RouterSlotsBatchOutputPoints, RouterSlotsBatchSumchecks,
         },
-        spartan::lane::{
-            Output as SpartanOuterBatchOutput, SpartanLaneBatchOutputPoints,
-            SpartanOuterOutputClaims,
-        },
+        spartan::lane::{SpartanLaneBatchOutputPoints, SpartanOuterOutputClaims},
+        wire::{Part, Plan},
     },
     statement::CheckedInputs,
+    verifier::PrefixContinuation,
 };
-use binary_jolt_transcript::event::{Encoding, EventId, Message};
+use binary_jolt_transcript::event::Action;
 use jolt_field::F128;
+use jolt_protocol_traits::expr::SymbolicSumcheck;
+use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClearDomain, FieldTranscript};
-use jolt_verifier::VerifierError;
+use jolt_verifier::{stages::relations::ConcreteSumcheck, VerifierError};
 
-/// A single exit shared by M, Bigint and Keccak. Cycle gathers use the residual.
-pub struct Prefix<V = F128> {
-    pub exit: V,
-    pub port_exit: PortExit<V>,
-    pub pending: PendingCycleClaim<V>,
+type Read<T> = Result<T, BinaryJoltVerifierError>;
+
+/// The prepared slot batch. The plan follows `shape`; `gathers` are the
+/// registered gathers in shape order.
+pub struct Slots<'a, V> {
+    pub batch: &'a RouterSlotsBatchSumchecks<F128>,
+    pub inputs: RouterShortLaneInputClaims<V>,
+    pub challenges: RouterShortChallenges<F128>,
+    pub shape: &'a SlotsShape,
+    pub gathers: &'a [SourceGather<V>],
 }
 
-/// The five folds share the short point. The optional prefix also carries the RAM target.
-pub struct SlotOutput<V> {
-    pub x: Vec<F128>,
-    pub claims: RouterShortOutputClaims<V>,
-    pub prefix: Option<Prefix<V>>,
+/// The batch's plan and mode for `shape`, from public data alone.
+pub fn plan(batch: &RouterSlotsBatchSumchecks<F128>, shape: &SlotsShape) -> Read<(Plan, Mode)> {
+    let slots = Slots {
+        batch,
+        inputs: RouterShortLaneInputClaims::default(),
+        challenges: RouterShortChallenges {
+            lane_a: F128::default(),
+            lane_b: F128::default(),
+        },
+        shape,
+        gathers: &[],
+    };
+    let mode = <Slots<'_, F128> as Batch<ClearDomain>>::mode(&slots);
+    let plan = Instance::<_, ClearDomain>::new(&slots)?.plan().clone();
+    Ok((plan, mode))
 }
 
-impl SlotOutput<F128> {
-    fn into_clear(self) -> (Output, Option<Prefix>) {
-        let memory = self
-            .prefix
-            .as_ref()
-            .and_then(|prefix| prefix.port_exit.memory)
-            .map(|target| RamMemoryRead {
-                target,
-                ..RamMemoryRead::default()
-            });
-        let output = Output {
-            x: self.x,
-            claims: RouterSlotsBatchOutputClaims {
-                router_short: self.claims,
-            },
-            memory,
+impl<D: StageDomain> Batch<D> for Slots<'_, D::Value> {
+    const STAGE: &'static str = STAGE;
+    type Inputs = ();
+    type Points = RouterSlotsBatchOutputPoints<F128>;
+    type Outputs = RouterShortOutputClaims<D::Value>;
+
+    fn prelude(&self) -> Read<BatchPrelude<F128>> {
+        Ok(self.batch.geometry()?)
+    }
+
+    /// The native input and the gathers are derived; the five folds are sent.
+    fn parts(&self) -> Read<(Part, Part)> {
+        let gathers = self.shape.gathers();
+        let mut events = vec![(Action::Skip, 1)];
+        if gathers != 0 {
+            events.push((Action::Skip, gathers));
+        }
+        let inputs = Part {
+            reads: Vec::new(),
+            events,
         };
-        (output, self.prefix)
+        let outputs = Part {
+            reads: vec![5],
+            events: vec![(Action::Send, 5)],
+        };
+        Ok((inputs, outputs))
+    }
+
+    fn mode(&self) -> Mode {
+        match self.shape.gathers() {
+            0 => Mode::Ordinary,
+            members => Mode::Prefix {
+                shape: self.shape.exit,
+                members,
+                degrees: &GATHER_DEGREES,
+            },
+        }
+    }
+
+    fn gathers(&self, (): &()) -> Read<Vec<D::Value>> {
+        Ok(self.gathers.iter().map(|g| g.value.clone()).collect())
+    }
+
+    fn inputs<E: Evidence<D>>(&self, wire: &mut Wire<'_, D, E>) -> Read<((), Vec<D::Value>)> {
+        let (member, challenges, inputs) =
+            (&self.batch.router_short, &self.challenges, &self.inputs);
+        record!(scalar("lane_a", challenges.lane_a));
+        record!(scalar("lane_b", challenges.lane_b));
+        let outer = |id: &OpeningId| {
+            [
+                (VirtualPolynomial::Az, &inputs.az),
+                (VirtualPolynomial::Bz, &inputs.bz),
+                (VirtualPolynomial::Cz, &inputs.cz),
+            ]
+            .into_iter()
+            .find_map(|(polynomial, value)| {
+                (*id == OpeningId::virtual_polynomial(polynomial, RelationId::SpartanOuter))
+                    .then(|| value.clone())
+            })
+        };
+        let expression = member.symbolic().input_expression();
+        let input = affine(wire.domain(), &expression, outer, challenges, |id| {
+            member.derive_input_term(id, challenges)
+        })?;
+        Ok(((), vec![input]))
+    }
+
+    fn points(&self, native_point: &[F128]) -> Read<Self::Points> {
+        let inputs = self.batch.input_points();
+        Ok(self.batch.derive_opening_points(native_point, &inputs)?)
+    }
+
+    fn outputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+        (): &(),
+        _points: &Self::Points,
+    ) -> Read<Self::Outputs> {
+        let fields: [F128; 5] = wire
+            .read(5)?
+            .try_into()
+            .map_err(|_| ProofDecodeError::ProofShape)?;
+        let encoded = RouterSlotsBatchOutputClaims {
+            router_short: fields.into(),
+        };
+        self.batch.validate_output_claims(&encoded)?;
+        self.batch.validate_aliases(&encoded)?;
+        record!(openings(&encoded, _points));
+        Ok(wire.decode_array::<5>()?.into())
+    }
+
+    fn native_terminal(
+        &self,
+        values: &Self::Outputs,
+        points: &Self::Points,
+        domain: &mut D,
+    ) -> Read<Vec<Sum<D::Value>>> {
+        let (member, challenges) = (&self.batch.router_short, &self.challenges);
+        let fold = |id: &OpeningId| {
+            let OpeningId {
+                relation: RelationId::RouterShort,
+                polynomial: PolynomialId::Virtual(VirtualPolynomial::RouterFold(router)),
+            } = *id
+            else {
+                return None;
+            };
+            let value = match router {
+                Router::Variant => &values.variant,
+                Router::Shift => &values.shift,
+                Router::Memory => &values.memory,
+                Router::Compare => &values.compare,
+                Router::Branch => &values.branch,
+            };
+            Some(value.clone())
+        };
+        let inputs = member.input_points();
+        let expression = member.symbolic().output_expression();
+        let term = affine(domain, &expression, fold, challenges, |id| {
+            member.derive_output_term(id, &inputs, &points.router_short, challenges)
+        })?;
+        domain.record_scalar("claim.output", &term);
+        Ok(vec![Sum::new(term)])
+    }
+
+    fn mismatch(&self) -> BinaryJoltVerifierError {
+        if self.shape.gathers() == 0 {
+            VerifierError::StageClaimOutputMismatch { stage: 3 }.into()
+        } else {
+            error("the reduced claim disagrees with the native outputs".to_owned()).into()
+        }
     }
 }
 
-/// Gathers are ordered M, Bigint, Keccak. The admitted port plan gives the
-/// number of increments, which can differ from the number of gathers.
-pub fn verify_stream<'a, B: BitsCommitmentScheme, S: Source<'a>, T: FieldTranscript<F128>>(
-    checked: &CheckedInputs<'_, B>,
-    channel: &mut Channel<'a, S, T>,
-    spartan_outer: &SpartanOuterBatchOutput,
-    gathers: &[SourceGather],
-    providers: usize,
-) -> Result<(Output, Option<Prefix>), BinaryJoltVerifierError> {
-    verify_stream_with(
-        checked,
-        channel,
-        spartan_outer,
-        gathers,
-        providers,
-        &mut ClearDomain,
-    )
-}
+/// The short point, the five folds and, with gathers, the continuation that
+/// `router.cycles` consumes.
+pub type Verified<V> = (
+    Vec<F128>,
+    RouterShortOutputClaims<V>,
+    Option<PrefixContinuation<V>>,
+);
 
-/// [`verify_stream`] with `domain` reading the sent elements.
-pub(crate) fn verify_stream_with<
-    'a,
-    B: BitsCommitmentScheme,
-    S: Source<'a>,
-    T: FieldTranscript<F128>,
-    D: StageDomain<Value = F128>,
->(
-    checked: &CheckedInputs<'_, B>,
-    channel: &mut Channel<'a, S, T>,
-    spartan_outer: &SpartanOuterBatchOutput,
-    gathers: &[SourceGather],
-    providers: usize,
-    domain: &mut D,
-) -> Result<(Output, Option<Prefix>), BinaryJoltVerifierError> {
-    verify_stream_in(
-        checked,
-        channel,
-        &spartan_outer.claims.spartan_outer,
-        &spartan_outer.points,
-        gathers,
-        providers,
-        domain,
-    )
-    .map(SlotOutput::into_clear)
-}
-
-/// Consume the outer cells and registered gathers without rereading their values.
-pub fn verify_stream_in<
-    'a,
-    B: BitsCommitmentScheme,
-    S: Source<'a>,
-    T: FieldTranscript<F128>,
-    D: StageDomain,
->(
+/// Verifies `router.slots` from the outer lane values and the registered
+/// gathers in `shape` order.
+pub fn verify_stream<'a, B: BitsCommitmentScheme, S: Source<'a>, T: FieldTranscript<F128>, D>(
     checked: &CheckedInputs<'_, B>,
     channel: &mut Channel<'a, S, T>,
     outer: &SpartanOuterOutputClaims<D::Value>,
     points: &SpartanLaneBatchOutputPoints<F128>,
+    shape: &SlotsShape,
     gathers: &[SourceGather<D::Value>],
-    providers: usize,
     domain: &mut D,
-) -> Result<SlotOutput<D::Value>, BinaryJoltVerifierError> {
+) -> Read<Verified<D::Value>>
+where
+    D: StageDomain,
+{
     let batch = checked
         .preprocessing()
         .route_tensors(checked.layout(), checked.families().has_straddle_load())
         .and_then(|routes| slot_batch(checked, points, routes))
         .map_err(|source| error(source.to_string()))?;
-    verify_inputs(
-        &batch,
-        &lane_inputs(outer),
-        channel,
-        gathers,
-        ExitShape {
-            memory: providers != 0
-                || checked
-                    .families()
-                    .straddle_records()
-                    .iter()
-                    .any(Option::is_some),
-            increments: providers,
-        },
-        domain,
-    )
-}
-
-fn verify_inputs<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
-    batch: &RouterSlotsBatchSumchecks<F128>,
-    inputs: &RouterShortLaneInputClaims<D::Value>,
-    channel: &mut Channel<'a, S, T>,
-    gathers: &[SourceGather<D::Value>],
-    providers: ExitShape,
-    domain: &mut D,
-) -> Result<SlotOutput<D::Value>, BinaryJoltVerifierError> {
-    let input_points = batch.input_points();
-    if gathers.is_empty() && providers.memory {
+    if !shape.admits(gathers) {
         return Err(ProofDecodeError::ProofShape.into());
     }
-    let challenges = batch.draw_challenges(&mut channel.transcript)?;
-    let native = batch.geometry()?;
-    let member = &batch.router_short;
-    let input = member.input_in(domain, inputs, &challenges.router_short)?;
-    record!(scalar("lane_a", challenges.router_short.lane_a));
-    record!(scalar("lane_b", challenges.router_short.lane_b));
-    domain.record_scalar("claim.input", &input);
-    let Mix {
-        coefficient,
-        alphas,
-        claimed,
-    } = draw_mix(&mut channel.transcript, &input, gathers, domain)?;
-    record!(message("round"));
-    let (point, value, prefix) = if gathers.is_empty() {
-        let (point, value) =
-            channel.reduce_rounds_in(STAGE, native.degree_schedule(), claimed, domain)?;
-        (point, value, None)
-    } else {
-        let degrees = vec![GATHER_DEGREES.as_slice(); gathers.len()];
-        let schedule = PrefixExit::new(native.max_num_vars, native.max_degree, &degrees)?;
-        let reduced = channel.reduce_prefix_in(STAGE, &schedule, claimed, providers, domain)?;
-        let r_bit = reduced
-            .point
-            .get(..WORD_BITS)
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let prefix = Prefix {
-            exit: reduced.exit,
-            port_exit: reduced.port_exit,
-            pending: PendingCycleClaim {
-                r_bit: r_bit.to_vec(),
-                alphas,
-                residual: reduced.residual,
-            },
-        };
-        (reduced.point, reduced.value, Some(prefix))
+    let challenges = batch.draw_challenges(&mut channel.transcript)?.router_short;
+    let slots = Slots {
+        batch: &batch,
+        inputs: lane_inputs(outer),
+        challenges,
+        shape,
+        gathers,
     };
-    domain.record_reduction(&value, &point);
-    let points = batch.derive_opening_points(&point, &input_points)?;
-    let wire = channel.stream.values()?;
-    let encoded = RouterSlotsBatchOutputClaims {
-        router_short: RouterShortOutputClaims::from(wire),
-    };
-    batch.validate_output_claims(&encoded)?;
-    batch.validate_aliases(&encoded)?;
-    record!(openings(&encoded, &points));
-    domain.receive(&EventId {
-        stage: STAGE,
-        message: Message::Output,
-        member: 0,
-        occurrence: 0,
-        encoding: Encoding::Claims,
-        width: wire.len(),
-    });
-    let claims = RouterShortOutputClaims::from(domain.private_array(wire)?);
-    let term = member.output_in(
-        domain,
-        &input_points.router_short,
-        &claims,
-        &points.router_short,
-        &challenges.router_short,
-    )?;
-    let expected = domain.scale(&term, coefficient);
-    domain.record_scalar("claim.output", &term);
-    domain.record_scalar("claim.expected", &expected);
-    domain
-        .check_zero(domain.add(&expected, &value))
-        .map_err(|source| {
-            D::error(source, || {
-                if prefix.is_none() {
-                    VerifierError::StageClaimOutputMismatch { stage: 3 }.into()
-                } else {
-                    error("the reduced claim disagrees with the native outputs".to_owned()).into()
-                }
-            })
-        })?;
-    append_output_values(&mut channel.transcript, &batch.opening_values(&encoded));
-    let x = output_point(&points).map_err(|source| error(source.to_string()))?;
-    if let Some(prefix) = &prefix {
-        if x.get(..WORD_BITS) != Some(prefix.pending.r_bit.as_slice()) {
-            return Err(
-                error("the prefix endpoint is not the native word-bit point".to_owned()).into(),
-            );
+    let verified = engine::verify(Instance::new(&slots)?, channel, domain)?;
+    let zero = domain.constant(F128::default());
+    finish(verified, shape, zero)
+}
+
+/// Checks that the prefix ends at the native word-bit point and packages it.
+fn finish<V: Clone>(
+    checked: Checked<(), RouterShortOutputClaims<V>, RouterSlotsBatchOutputPoints<F128>, V>,
+    shape: &SlotsShape,
+    zero: V,
+) -> Read<Verified<V>> {
+    let x = output_point(&checked.points).map_err(|source| error(source.to_string()))?;
+    let prefix = match checked.prefix {
+        None => None,
+        Some(prefix) => {
+            let r_bit =
+                (checked.batch_point.get(..WORD_BITS)).ok_or(ProofDecodeError::ProofShape)?;
+            if x.get(..WORD_BITS) != Some(r_bit) {
+                let reason = "the prefix endpoint is not the native word-bit point";
+                return Err(error(reason.to_owned()).into());
+            }
+            Some(PrefixContinuation::new(shape, r_bit.to_vec(), prefix, zero))
         }
-    }
-    Ok(SlotOutput { x, claims, prefix })
+    };
+    Ok((x, checked.outputs, prefix))
+}
+
+/// The clear output, whose RAM target is the port exit's memory field.
+pub fn clear((x, claims, prefix): Verified<F128>) -> (Output, Option<PrefixContinuation>) {
+    let memory = prefix.as_ref().and_then(|p| p.port_exit.memory);
+    let output = Output {
+        x,
+        claims: RouterSlotsBatchOutputClaims {
+            router_short: claims,
+        },
+        memory: memory.map(|target| RamMemoryRead {
+            target,
+            ..RamMemoryRead::default()
+        }),
+    };
+    (output, prefix)
 }
 
 #[cfg(test)]
@@ -266,7 +290,7 @@ mod tests {
     use binary_jolt_arith::{Configuration, Layout, LANE_ROW_VARIABLES};
     use binary_jolt_transcript::sumcheck::append_scheduled_round;
     use jolt_sumcheck::grind_round;
-    use jolt_transcript::Transcript;
+    use jolt_transcript::{ClearDomain, Transcript};
     use jolt_verifier::stages::relations::ConcreteSumcheck;
     use std::sync::Arc;
 
@@ -339,16 +363,22 @@ mod tests {
                 stream: Stream::new(&bytes, 72),
                 transcript: recorded_fixture(b"slots-stream"),
             };
-            let (output, prefix) = verify_inputs(
-                &batch,
-                &claims.router_short,
-                &mut channel,
-                &gathers,
-                providers.into(),
-                &mut ClearDomain,
-            )
-            .unwrap()
-            .into_clear();
+            let challenges = batch.draw_challenges(&mut channel.transcript).unwrap();
+            let shape = SlotsShape {
+                bigint: count,
+                exit: providers.into(),
+                ..SlotsShape::default()
+            };
+            let slots = Slots {
+                batch: &batch,
+                inputs: claims.router_short,
+                challenges: challenges.router_short,
+                shape: &shape,
+                gathers: &gathers,
+            };
+            let instance = Instance::new(&slots).unwrap();
+            let verified = engine::verify(instance, &mut channel, &mut ClearDomain).unwrap();
+            let (output, prefix) = clear(finish(verified, &shape, zero).unwrap());
             channel.stream.finish().unwrap();
             assert_eq!(channel.transcript.events(), prover.events());
             assert_eq!(output.x, point);
@@ -358,10 +388,10 @@ mod tests {
             );
             assert_eq!(prefix.is_some(), count != 0);
             if let Some(prefix) = prefix {
-                assert_eq!(prefix.exit, zero);
-                assert_eq!(prefix.pending.alphas, alphas);
-                assert_eq!(prefix.pending.residual, zero);
-                assert_eq!(prefix.pending.r_bit, point.split_at(WORD_BITS).0);
+                let bigint = prefix.bigint.unwrap();
+                assert_eq!(bigint.alphas, alphas);
+                assert_eq!(prefix.residual, zero);
+                assert_eq!(bigint.r_bit, point.split_at(WORD_BITS).0);
                 assert_eq!(prefix.port_exit.deltas, deltas.split_at(providers).0);
             }
         }

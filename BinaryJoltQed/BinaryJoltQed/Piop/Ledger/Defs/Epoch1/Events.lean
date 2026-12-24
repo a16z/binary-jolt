@@ -434,7 +434,7 @@ def Squeeze.nonce (squeeze : Squeeze) : Option Nonce :=
 degrees can exceed it, a head-aligned prefix (the slot gathers), and the items absorbed after a
 given number of rounds.
 `crates/binary-jolt-verifier/src/stages/hosted.rs::begin`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 structure Window where
   /-- The batch. -/
   stage : Stage

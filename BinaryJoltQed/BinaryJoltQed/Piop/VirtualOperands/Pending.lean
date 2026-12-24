@@ -38,7 +38,7 @@ def PendingClaim.trace [Add F] (p : PendingClaim F) (e : PortExit F) : F :=
   e.trace p.residual
 
 /-- The gather counts of the providers of the slot prefix, in gather order.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new` -/
 structure Providers where
   /-- The M gathers. -/
   integer : ℕ
@@ -88,7 +88,7 @@ def everyOther : List F → List F
 
 variable (F) in
 /-- The pending parts of the providers.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation` -/
 structure Split where
   /-- The M part. -/
   integer : Option (Part F)
@@ -102,7 +102,7 @@ structure Split where
   scalar : Option (Part F)
 
 /-- The split without a prefix: no part.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation` -/
 def Split.empty : Split F :=
   ⟨none, [], none, none, none⟩
 
@@ -126,7 +126,7 @@ must hold exactly two coefficients per crossing family, and every other one goes
 part. A binary product without a coefficient fails. With no provider to receive a nonzero trace
 residual, the split fails. The trace residual goes to Xbigint if present, else to the last binary
 product, else to M, else to the crossings. Every part keeps the word-bit point.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` -/
 def Providers.split [AddCommMonoid F] [DecidableEq F] (p : Providers) (pending : PendingClaim F)
     (exit : PortExit F) : Option (Split F) :=
   let residual := pending.trace exit

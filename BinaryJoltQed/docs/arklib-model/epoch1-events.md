@@ -64,13 +64,13 @@ RV64I_Zicclsm and RV64IM_Zicclsm. Their configuration masks are 0 to 3.
   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`).
   The slot prefix gives c_mem, the joint memory target of the RAM gathers. The RAM read
   batch receives c_mem
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`).
+  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`).
   The router cycle batch hosts every gather except the RAM gathers. So for each
   occupied crossing family it hosts the trace gather. Its input adds c_mem
   and the increment values to the gather residual. Over a binary field, adding c_mem
   cancels the RAM part
   (`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`). At the end of
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`). At the end of
   the cycle batch the prover sends the values of these weights, mapped to cycles, at
   the batch's final point
   (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather`).
@@ -675,7 +675,7 @@ keeps one port geometry per occupied family
   (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`).
 - The slot batch draws the lane pair, then the slot coefficient and, with any gather,
   one multiplier. Rust reuses that one multiplier for every gather
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`).
+  (`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`).
 - The slot sum-check has `SHORT_VARIABLES` rounds of degree 2. Its value is 17 in every
   configuration (`crates/binary-jolt-verifier/src/public/routes.rs::SHORT_VARIABLES`,
   `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic`).
@@ -685,7 +685,7 @@ keeps one port geometry per occupied family
   memory value when the provider count is positive or a crossing family is occupied.
   After the memory value it reads one increment per provider
   (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-  `crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix`). The remaining
+  `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in`). The remaining
   rounds follow.
 - The provider count is the number of Keccak ports plus the ported big-integer classes
   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). Both
@@ -699,9 +699,9 @@ keeps one port geometry per occupied family
   the prefix point r_bit. After the outputs it checks that the first six coordinates
   of the output point equal r_bit. Otherwise it rejects with "the prefix endpoint is
   not the native word-bit point"
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`).
-  `verify_stream` builds the exit shape and then calls `verify_inputs`
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`).
+  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::finish`), which
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` calls
+  after the engine.
 
 **Comparison.** The order, the draw counts and the round degrees agree with the ledger.
 One Rust check has no ledger event: the prefix endpoint check. The ledger ends
@@ -1409,9 +1409,9 @@ from earlier challenges. The prover sends none of them.
 
 - In the slot batch with gathers, Rust checks that the first six coordinates of the
   output point equal the saved prefix point r_bit
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`,
+  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::finish`,
   which `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`
-  calls after it builds the exit shape).
+  calls after the engine).
   Lean reads the prefix point from the slot point, so the equality holds by
   construction (`VirtualOutput.prefixPoint` in
   [`Virtual.lean`](../../BinaryJoltQed/Piop/Router/Slots/Defs/Virtual.lean)).

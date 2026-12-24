@@ -23,17 +23,18 @@ use binary_jolt_transcript::event::{
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
 use binary_jolt_transcript::ScriptedLaneInspection;
+use binary_jolt_verifier::bitz::bridge::ports::prefix::ExitShape;
 use binary_jolt_verifier::claims::router_cycle::ports::{LinkOutput, LinkSource};
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::stages::engine::Mode;
 use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, FlagLink, PortLinks};
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
-    outer_groups, replay_bytes_in, verify, ByteAdmission, Bytes, OuterGroups, OuterMember, Single,
-    VerifyRequest,
+    outer_groups, ByteAdmission, Bytes, OuterGroups, OuterMember, Single, VerifyRequest,
 };
 use jolt_field::{One, Zero, F128};
 use jolt_kernels::KernelContext;
@@ -47,8 +48,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-const SLOTS: &str = "router.slots";
-const CYCLES: &str = "router.cycles";
+pub(super) const SLOTS: &str = "router.slots";
+pub(super) const CYCLES: &str = "router.cycles";
 
 /// Distinct and nonzero, since the multiplier is odd.
 fn offset(lane: usize) -> F128 {
@@ -56,7 +57,7 @@ fn offset(lane: usize) -> F128 {
 }
 
 /// Consecutive events of one action, message and width.
-fn events(
+pub(super) fn events(
     action: Action,
     stage: &'static str,
     message: Message,
@@ -279,100 +280,6 @@ pub(super) fn request<'a>(
     )
 }
 
-/// The router events of the Zbc fixture, written from its public shape:
-/// the slot router skips its native input and its gathered prefix targets,
-/// sends six prefix rounds, the native exit (no memory share), eleven tail
-/// rounds and the five folds. The cycle router skips the five folds and the
-/// gather, sends its rounds, and skips each aliased native opening in place.
-fn zbc_tape() -> Vec<(Action, EventId<'static>)> {
-    // Canonical native order per member: Variant's ten cells and its Zbc
-    // Advice; Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare
-    // keeps only its key kind; Branch reuses both PCs. The gather follows.
-    let cycle_outputs = [
-        (Action::Send, 0..11),
-        (Action::Skip, 11..12),
-        (Action::Send, 12..16),
-        (Action::Skip, 16..17),
-        (Action::Send, 17..18),
-        (Action::Skip, 18..22),
-        (Action::Send, 22..23),
-        (Action::Skip, 23..27),
-        (Action::Send, 27..35),
-    ];
-    let slots = [
-        events(Action::Skip, SLOTS, Message::Input, 0..1, 0..1, 1),
-        events(Action::Skip, SLOTS, Message::Input, 1..2, 0..1, 5),
-        events(Action::Send, SLOTS, Message::Round, 0..1, 0..6, 2),
-        events(Action::Send, SLOTS, Message::Exit, 0..1, 0..1, 1),
-        events(Action::Send, SLOTS, Message::Round, 0..1, 6..17, 2),
-        events(Action::Send, SLOTS, Message::Output, 0..1, 0..1, 5),
-        events(Action::Skip, CYCLES, Message::Input, 0..1, 0..1, 5),
-        events(Action::Skip, CYCLES, Message::Input, 5..6, 0..1, 1),
-        events(Action::Send, CYCLES, Message::Round, 0..1, 0..3, 5),
-    ];
-    let outputs = cycle_outputs.into_iter().flat_map(|(action, members)| {
-        let width = members.len();
-        events(
-            action,
-            CYCLES,
-            Message::Output,
-            members.start..members.start + 1,
-            0..1,
-            width,
-        )
-    });
-    slots.into_iter().flatten().chain(outputs).collect()
-}
-
-// keep: (c) every router event matches a tape written from the public shape,
-// and the verifier reads each sent slot element once under its own pad
-#[test]
-fn offset_sends_verify_only_with_the_offsets_removed() {
-    let prepared = zbc_singleton(2);
-    let tape = zbc_tape();
-    let routers = |stage| {
-        let offsets = Offsets {
-            stage,
-            ..Offsets::default()
-        };
-        Selected(&[SLOTS, CYCLES], Checked::new(offsets, &tape))
-    };
-    let (reference, _) = prove(&prepared, &mut ClearSends);
-    let mut clear = routers("");
-    assert_eq!(prove(&prepared, &mut clear).0, reference);
-    let clear = finish(clear);
-    assert_eq!(clear.lanes, 0);
-
-    let mut padded = routers(SLOTS);
-    let (proof, prover) = prove(&prepared, &mut padded);
-    let padded = finish(padded);
-    let mut unpad = Unpad {
-        stage: SLOTS,
-        ..Unpad::default()
-    };
-    let verifier =
-        replay_bytes_in::<RecordedTranscript, _, _>(request(&prepared, &proof), &mut unpad)
-            .unwrap();
-    assert_eq!(verifier.events(), prover.events());
-    assert!(verify(request(&prepared, &proof)).is_err());
-
-    let sent: Vec<_> = (padded.log.iter())
-        .filter(|(action, id, _)| *action == Action::Send && id.contains(SLOTS))
-        .map(|(_, id, cursor)| (id.clone(), *cursor))
-        .collect();
-    let read: Vec<_> = (unpad.log.iter())
-        .map(|(id, cursor, width, reads)| {
-            assert_eq!(width, reads, "{id}");
-            (id.clone(), *cursor)
-        })
-        .collect();
-    assert_eq!(read, sent);
-    assert_eq!((unpad.lanes, padded.lanes), (40, 40));
-    let cursors = |log: &[Logged]| log.iter().map(|entry| entry.2).collect::<Vec<_>>();
-    assert_eq!(cursors(&clear.log), vec![0; clear.log.len()]);
-    assert!(cursors(&padded.log).is_sorted());
-}
-
 /// One event per run of equal actions over consecutive members.
 fn grouped(
     stage: &'static str,
@@ -450,6 +357,16 @@ fn prefix_members(second: Result<Vec<F128>, ()>) -> Vec<Box<dyn HostedProver>> {
     vec![member(Ok(f(&[7, 8]))), member(second)]
 }
 
+/// Two one-round gathers, whose exit sends `c_native` and two fields.
+const PREFIX: Mode = Mode::Prefix {
+    shape: ExitShape {
+        memory: true,
+        increments: 1,
+    },
+    members: 2,
+    degrees: &[2],
+};
+
 /// Two native rounds of degree one; the prefix members take the first.
 fn prefix_batch() -> BatchPrelude<F128> {
     let member = BatchMember {
@@ -498,7 +415,7 @@ fn offset_prefix_exit_is_written_and_bound_once() {
     )
     .with_native(2);
     let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut checked);
-    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(f(&[9]))));
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(f(&[9])))).with_mode(PREFIX);
     let mut transcript = recorded_fixture(b"offset-prefix");
     let (inputs, outputs) = (f(&[4, 5]), f(&[17, 23]));
     recorder.absorb_input_claims(&inputs, &mut transcript);
@@ -565,7 +482,7 @@ fn failed_exit_share_leaves_no_exit() {
     let mut steps = Steps::new(SLOTS, []);
     let mut sends = ClearSends;
     let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut sends);
-    let mut recorder = HostedRecorder::new(recorder, prefix_members(Err(())));
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Err(()))).with_mode(PREFIX);
     let mut transcript = recorded_fixture(b"failed-exit");
     recorder.absorb_input_claims(&[], &mut transcript);
     recorder.schedule(&prefix_batch(), &mut transcript).unwrap();
@@ -643,7 +560,8 @@ fn hosted_inputs(
     native: &[F128],
     transcript: &mut RecordedTranscript,
 ) -> Result<(), SumcheckError<F128>> {
-    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(Vec::new())));
+    let mut recorder =
+        HostedRecorder::new(recorder, prefix_members(Ok(Vec::new()))).with_mode(PREFIX);
     recorder.absorb_input_claims(native, transcript);
     recorder.finish_hosted(&[], transcript).map(drop)
 }

@@ -21,6 +21,8 @@ pub struct Plan {
     stage: &'static str,
     inputs: Part,
     rounds: Vec<usize>,
+    /// The prefix exit: the rounds before it and its width.
+    exit: Option<(usize, usize)>,
     outputs: Part,
 }
 
@@ -35,10 +37,7 @@ impl Plan {
         outputs: Part,
         hosted_only: bool,
     ) -> Result<Self, VerifierError> {
-        let invalid = |reason: &str| VerifierError::StageClaimSumcheckFailed {
-            stage: stage.to_owned(),
-            reason: format!("invalid batch plan: {reason}"),
-        };
+        let invalid = |reason: &str| invalid(stage, reason);
         if rounds.contains(&0) {
             return Err(invalid("a round is empty"));
         }
@@ -63,8 +62,21 @@ impl Plan {
             stage,
             inputs,
             rounds,
+            exit: None,
             outputs,
         })
+    }
+
+    /// Adds the prefix exit, `width` fields sent after the first `rounds` rounds.
+    pub(crate) fn with_exit(mut self, rounds: usize, width: usize) -> Result<Self, VerifierError> {
+        if width == 0 || rounds == 0 || rounds >= self.rounds.len() {
+            return Err(invalid(
+                self.stage,
+                "the exit is empty or outside the rounds",
+            ));
+        }
+        self.exit = Some((rounds, width));
+        Ok(self)
     }
 
     pub fn stage(&self) -> &'static str {
@@ -79,9 +91,15 @@ impl Plan {
         &self.outputs
     }
 
-    /// Every event of the batch with its action, in transcript order.
+    /// The prefix exit: the rounds before it and its width.
+    pub fn exit(&self) -> Option<(usize, usize)> {
+        self.exit
+    }
+
+    /// Every event of the batch with its action, in transcript order. The
+    /// exit precedes the round that follows it, and round indices run on.
     pub fn events(&self) -> impl Iterator<Item = (Action, EventId<'static>)> + '_ {
-        let rounds = self.rounds.iter().enumerate().map(|(round, &width)| {
+        let rounds = self.rounds.iter().enumerate().flat_map(|(round, &width)| {
             let id = EventId {
                 stage: self.stage,
                 message: Message::Round,
@@ -90,7 +108,9 @@ impl Plan {
                 encoding: Encoding::ScheduledRound,
                 width,
             };
-            (Action::Send, id)
+            let exit = (self.exit.filter(|&(rounds, _)| rounds == round))
+                .map(|(_, width)| claims_event(self.stage, Message::Exit, 0, width));
+            exit.into_iter().chain([id]).map(|id| (Action::Send, id))
         });
         claims(self.stage, Message::Input, &self.inputs)
             .chain(rounds)
@@ -102,6 +122,13 @@ impl Part {
     /// The number of read fields, or `None` if it overflows.
     pub(crate) fn width(&self) -> Option<usize> {
         total(self.reads.iter())
+    }
+}
+
+fn invalid(stage: &str, reason: &str) -> VerifierError {
+    VerifierError::StageClaimSumcheckFailed {
+        stage: stage.to_owned(),
+        reason: format!("invalid batch plan: {reason}"),
     }
 }
 

@@ -10,7 +10,6 @@ use crate::{
 };
 use jolt_sumcheck::grind_round;
 use jolt_transcript::Transcript;
-use std::cell::Cell;
 
 const LABEL: &[u8] = b"native-round-stream";
 
@@ -39,7 +38,7 @@ fn round(
 }
 
 // keep: (d) the shared router exit and optional port fields interrupt the rounds exactly once;
-// (b) a truncated exit returns before the caller's shape conversion runs.
+// (b) a truncated exit fails at the exit's offset.
 #[test]
 fn prefix_stream_binds_exit_before_the_tail() {
     let schedule = PrefixExit::new(4, 1, &[&[3, 2]]).unwrap();
@@ -75,7 +74,13 @@ fn prefix_stream_binds_exit_before_the_tail() {
             transcript: recorded_fixture(LABEL),
         };
         let reduced = channel
-            .reduce_prefix("router.slots", &schedule, F128::default(), providers)
+            .reduce_prefix_in(
+                "router.slots",
+                &schedule,
+                F128::default(),
+                providers.into(),
+                &mut ClearDomain,
+            )
             .unwrap();
         channel.stream.finish().unwrap();
         assert_eq!(reduced.point, point);
@@ -86,13 +91,18 @@ fn prefix_stream_binds_exit_before_the_tail() {
         assert_eq!(reduced.port_exit.memory, (providers > 0).then_some(memory));
         assert_eq!(reduced.port_exit.deltas, deltas.split_at(providers).0);
         assert_eq!(channel.transcript.events(), prover.events());
-        let converted = Cell::new(false);
         let mut cut = Channel {
             stream: Stream::new(bytes.split_at(head).0, 56),
             transcript: recorded_fixture(LABEL),
         };
-        let shape = Converted(&converted);
-        let failed = cut.reduce_prefix("router.slots", &schedule, F128::default(), shape);
+        let shape = providers.into();
+        let failed = cut.reduce_prefix_in(
+            "router.slots",
+            &schedule,
+            F128::default(),
+            shape,
+            &mut ClearDomain,
+        );
         assert!(matches!(
             failed,
             Err(BinaryJoltVerifierError::Wire {
@@ -100,16 +110,6 @@ fn prefix_stream_binds_exit_before_the_tail() {
                 error: ProofDecodeError::Truncated
             }) if at == 56 + head
         ));
-        assert!(!converted.get());
-    }
-}
-
-struct Converted<'a>(&'a Cell<bool>);
-
-impl From<Converted<'_>> for ExitShape {
-    fn from(converted: Converted<'_>) -> Self {
-        converted.0.set(true);
-        Self::default()
     }
 }
 

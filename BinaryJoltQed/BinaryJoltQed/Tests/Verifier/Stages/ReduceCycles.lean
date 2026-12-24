@@ -29,7 +29,7 @@ the last column absorb and every reduction input with the independent readers.
   (four). It splits the `memory.read` point into its first $a$ and last $t$ coordinates. Rust reads
   the five folds after the `router.slots` rounds
   (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
-  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs`,
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
   `crates/binary-jolt-verifier/src/proof/stream.rs::Stream::values`);
 * `memory.bytecode` has $19 + 4b$ events and ends with the absorb of its address claim, the
   section's last 16 bytes, which locates the start of `reduce.cycles` in Rust's events. The test

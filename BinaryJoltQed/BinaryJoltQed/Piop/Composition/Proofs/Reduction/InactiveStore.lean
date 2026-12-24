@@ -251,7 +251,7 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 and the three discrepancies. Add the fourth opening to its output obligations
 to protect the sampled polynomial equation on the original datum. The route
 is fixed before the point and only needs to agree on live ranks.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem checked_store_closing {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s)
     (aux : AdmittedShape.Auxiliary) (same : p.frame = i.frame) (u : Decoded p .store)
     (sums : u.routing.SumsToClaim) (terms : u.routing.FinalValueMatches)

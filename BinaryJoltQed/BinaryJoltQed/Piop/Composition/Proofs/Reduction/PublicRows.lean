@@ -259,7 +259,7 @@ def plainRows (hasM : Bool) : List Row :=
 
 /-- With no crossing, the lanes have a dedicated draw. The mix is a scalar without
 gathers and a pair with the shared M multiplier otherwise.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem separate (load : i.frame.ranks .load = 0) (store : i.frame.ranks .store = 0) :
     let r := replay i a
     rows r.slotEvents = rows (coverageInputs r) ++ plainRows s.placement.integer.isSome := by
@@ -429,7 +429,7 @@ private theorem quadratic_draws (n : ℕ) (ns : List Ledger.Epoch1.Node)
       exact step.append (ih ns (Nat.succ.inj size))
 
 /-- The plain slot scale is a scalar. The fold message adds no row.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem nil_draws : BinaryDraws nilProtocolSpec (plainRows false) := by
   have folds : BinaryDraws foldProtocolSpec [] := .message fun _ => .done
   have rounds := (quadratic_draws 17 _ (round_count .slots 17 2)).append folds

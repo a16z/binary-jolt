@@ -512,7 +512,8 @@ impl Run {
             }
             #[cfg(not(target_os = "zkvm"))]
             let shares = self.port_tables(gather, &mut tables)?;
-            let member = BridgeMember::gather(tables, gather.value).map_err(error)?;
+            let member =
+                BridgeMember::gather(tables, gather.source, gather.value).map_err(error)?;
             #[cfg(not(target_os = "zkvm"))]
             let member = member.with_shares(shares);
             members.push(Box::new(member) as Box<dyn HostedProver>);

@@ -24,7 +24,7 @@ gathers and zero trace, low and high discrepancies. The store increment remains 
 separate committed claim. One field share covers the transition to the hosted claims.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_inputs` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem closing_checked
     {a : Admitted} {B : OracleBundle} {view : Reduce.Cycles.TableView a B}
     (p : Placement view) (prog : Memory.Bytecode.NativeConfiguration a)

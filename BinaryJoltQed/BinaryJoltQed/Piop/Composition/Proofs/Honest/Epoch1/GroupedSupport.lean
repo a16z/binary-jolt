@@ -114,7 +114,7 @@ variable {a : Admitted} {view : Reduce.Cycles.TableView a B} {p : Placement view
 /-- Project the actual five-field draw to the slot observation. The unread
 transcript includes the native multiplier and the one shared gather multiplier.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix` -/
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem grouped_forward (u : Decoded p f) (d : B.Data) (ok : Bool) :
     ∀ mid ∈ support (u.grouped.jointRunAux () d ok),
       ∃ (z : Five) (t : OracleTranscript (Unread (exitOf p))),

@@ -164,7 +164,7 @@ variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
 -- Comparing the crossing registration with its host projects the dependent slot statement.
 /-- At the actual slot output the split succeeds, and the scalar claim is the sum over
 the registered trace products. The proof uses both the honest residual and the RAM field.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` -/
 theorem slot_claims (routing : Router.Slots.NativeRouting ⟨admitted.logT⟩ oracles.bundle)
     (output : ConfiguredOutput ⟨admitted.logT⟩ plan.host.exit plan.registered.gathers)
     (data : oracles.bundle.Data)

@@ -186,7 +186,7 @@ private theorem bound_split {exit : ExitShape} (same : plan.host.exit = exit)
 /-- The port equality is an independent obligation on the reported fields. The
 joined member supplies exactly the scaled residual, without cancelling alpha.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` -/
 theorem output_of_sums {exit : ExitShape} (shape : plan.host.exit = exit)
     (present : plan.registered.gathers ≠ [])
     (pack : VirtualOutput ⟨admitted.logT⟩ exit = plan.Statement)
@@ -219,7 +219,7 @@ theorem output_of_sums {exit : ExitShape} (shape : plan.host.exit = exit)
 /-- At any typed mix transcript, bind the returned slot point and the entire
 pending claim. The native and joined sums refer to that binding. The oracle datum
 is unchanged even if a prefix check failed.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem evaluated_output_of_sums {exit : ExitShape} (shape : plan.host.exit = exit)
     (present : plan.registered.gathers ≠ [])

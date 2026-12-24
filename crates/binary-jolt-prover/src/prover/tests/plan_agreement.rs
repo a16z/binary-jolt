@@ -1,12 +1,14 @@
 //! The stream prover's sends against the reads of each planned batch's verifier.
 use super::fixture::{self, Prepared};
-use super::sends::{finish, prove, prove_statement, request, Offsets, Selected, Unpad};
+use super::sends::{
+    events, finish, prove, prove_statement, request, Offsets, Selected, Unpad, CYCLES, SLOTS,
+};
 use super::{admit, zbc_singleton};
 use crate::continuation::{chunk_execution, committed_program};
 use crate::stages::memory::advice::prove_stream;
 use crate::witness_fixtures::asm;
-use binary_jolt_arith::{Configuration, ROW_WORDS};
-use binary_jolt_transcript::event::{Action, Checked, ClearSends, EventId};
+use binary_jolt_arith::{Addon, Configuration, ROW_WORDS};
+use binary_jolt_transcript::event::{Action, Checked, ClearSends, Encoding, EventId, Message};
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::advice::reduction::{
     advice_columns_event, advice_evaluation_event, advice_round_event, verify_stream, DEGREE, STAGE,
@@ -59,6 +61,68 @@ fn outer_events(prepared: &Prepared) -> Vec<(Action, EventId<'static>)> {
     plan.unwrap().events().collect()
 }
 
+type Tape = Vec<(Action, EventId<'static>)>;
+
+const VALUE: &str = "cycles.straddle_value";
+
+/// The `router.slots` events with `gathers` prefix targets and an exit of
+/// `exit` fields after the six word-bit rounds.
+fn slot_tape(gathers: usize, exit: usize) -> Tape {
+    [
+        events(Action::Skip, SLOTS, Message::Input, 0..1, 0..1, 1),
+        events(Action::Skip, SLOTS, Message::Input, 1..2, 0..1, gathers),
+        events(Action::Send, SLOTS, Message::Round, 0..1, 0..6, 2),
+        events(Action::Send, SLOTS, Message::Exit, 0..1, 0..1, exit),
+        events(Action::Send, SLOTS, Message::Round, 0..1, 6..17, 2),
+        events(Action::Send, SLOTS, Message::Output, 0..1, 0..1, 5),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The cycle router events after `slots`: five skipped folds, the gather
+/// input, three rounds, then the canonical native openings, which alternate
+/// between sent and skipped aliases.
+fn cycle_tape(slots: Tape, gather: Action, outputs: &[(usize, usize)]) -> Tape {
+    let cycles = [
+        events(Action::Skip, CYCLES, Message::Input, 0..1, 0..1, 5),
+        events(gather, CYCLES, Message::Input, 5..6, 0..1, 1),
+        events(Action::Send, CYCLES, Message::Round, 0..1, 0..3, 5),
+    ];
+    let outputs = outputs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &(member, width))| {
+            let action = [Action::Send, Action::Skip][i % 2];
+            events(
+                action,
+                CYCLES,
+                Message::Output,
+                member..member + 1,
+                0..1,
+                width,
+            )
+        });
+    let mut tape = slots;
+    tape.extend(cycles.into_iter().flatten().chain(outputs));
+    tape
+}
+
+/// Canonical native order per member: Variant's ten cells and its advice;
+/// Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare keeps only its
+/// key kind; Branch reuses both PCs.
+const NATIVE: [(usize, usize); 8] = [
+    (0, 11),
+    (11, 1),
+    (12, 4),
+    (16, 1),
+    (17, 1),
+    (18, 4),
+    (22, 1),
+    (23, 4),
+];
+
 /// What a program's planned batch did: the prover's events and the
 /// verifier's receives and operations, without values.
 type Work = (
@@ -69,13 +133,18 @@ type Work = (
 
 /// Proves `prepared` with the plan's events checked and offset, and verifies
 /// the proof only through the unpadding domain.
-fn agree(prepared: &Prepared, stage: &'static str, expected: &[(Action, EventId<'_>)]) -> Work {
+fn agree(
+    prepared: &Prepared,
+    stages: &'static [&'static str],
+    expected: &[(Action, EventId<'_>)],
+) -> Work {
+    let stage = stages[0];
     let (reference, _) = prove(prepared, &mut ClearSends);
     let offsets = Offsets {
         stage,
         ..Offsets::default()
     };
-    let mut sends = Selected(&[stage], Checked::new(offsets, expected));
+    let mut sends = Selected(stages, Checked::new(offsets, expected));
     let (proof, prover) = prove(prepared, &mut sends);
     let offsets = finish(sends);
     assert_ne!(proof, reference, "{stage}");
@@ -95,7 +164,9 @@ fn agree(prepared: &Prepared, stage: &'static str, expected: &[(Action, EventId<
 /// Checks that the verifier received exactly the sends of `expected`, each
 /// read in full at the cursor where the prover sent it.
 fn check_reads(expected: &[(Action, EventId<'_>)], offsets: &Offsets, unpad: &Unpad) {
-    let sent = (expected.iter()).filter(|(action, _)| *action == Action::Send);
+    let stage = offsets.stage;
+    let sent =
+        (expected.iter()).filter(|(action, id)| *action == Action::Send && id.stage == stage);
     let receives: Vec<_> = (unpad.log.iter())
         .map(|(id, _, width, reads)| {
             assert_eq!(width, reads, "{id}");
@@ -108,7 +179,7 @@ fn check_reads(expected: &[(Action, EventId<'_>)], offsets: &Offsets, unpad: &Un
     );
     let cursors = |log: &[(Action, String, usize)]| {
         (log.iter())
-            .filter(|(action, ..)| *action == Action::Send)
+            .filter(|(action, id, _)| *action == Action::Send && id.contains(stage))
             .map(|(_, id, cursor)| (id.clone(), *cursor))
             .collect::<Vec<_>>()
     };
@@ -119,41 +190,102 @@ fn check_reads(expected: &[(Action, EventId<'_>)], offsets: &Offsets, unpad: &Un
     assert_eq!(unpad.lanes, offsets.lanes, "{}", offsets.stage);
 }
 
-/// A committed RV64I program whose shape does not depend on `value`.
-fn program(value: i32) -> Prepared {
-    let words = [
-        asm::addi(5, 0, value),
-        asm::addi(6, 5, 1),
-        asm::jolt_success(),
-    ];
+fn program(configuration: Configuration, mode: ProgramMode, body: &[u32]) -> Prepared {
+    let words = [body, &[asm::jolt_success()]].concat();
     let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
-    fixture::prepare_elf(&elf, Configuration::RV64I, ProgramMode::Committed, &[])
+    fixture::prepare_elf(&elf, configuration, mode, &[])
 }
 
-// keep: (c) under an offset sink, the image batch produces exactly its plan's
-// events, the verifier receives exactly its plan's sends at the same cursors,
-// only the unpadding verifier accepts, and two programs of one shape do the
-// same work
+/// A committed RV64I program whose shape does not depend on `value`.
+fn image(value: i32) -> Prepared {
+    let body = [asm::addi(5, 0, value), asm::addi(6, 5, 1)];
+    program(Configuration::RV64I, ProgramMode::Committed, &body)
+}
+
+// keep: (c) under an offset sink, each planned batch produces exactly its
+// plan's events, the verifier receives exactly its plan's sends at the same
+// cursors, only the unpadding verifier accepts, and two programs of one shape
+// do the same work
 #[test]
 fn planned_batches_send_what_their_plans_read() {
-    let stage = "memory.image";
-    let work = |value| {
-        let prepared = program(value);
-        agree(&prepared, stage, &image_events(&prepared))
+    const IMAGE: &[&str] = &["memory.image"];
+    let work = agree(&image(3), IMAGE, &image_events(&image(3)));
+    assert_ne!(work.1, Vec::new());
+    assert_eq!(agree(&image(9), IMAGE, &image_events(&image(9))), work);
+
+    let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+    let xkeccak = Configuration::RV64I.with(Addon::Xkeccak);
+    let base = [asm::auipc(20, 0), asm::addi(20, 20, -8)];
+    let keccak = |at| {
+        let words = [
+            asm::addi(10, 0, 1),
+            asm::slli(10, 10, 31),
+            asm::addi(10, 10, at),
+        ];
+        program(
+            xkeccak,
+            ProgramMode::Public,
+            &[&base[..], &words, &[0xc200_000b]].concat(),
+        )
     };
-    let three = work(3);
-    assert!(!three.1.is_empty(), "{stage}");
-    assert_eq!(work(9), three, "{stage}");
+    let store = |value, load: &[u32]| {
+        let words = [
+            asm::auipc(18, 1),
+            asm::addi(19, 0, value),
+            asm::sd(18, 19, 7),
+        ];
+        program(
+            zicclsm,
+            ProgramMode::Public,
+            &[&base[..], &words, load].concat(),
+        )
+    };
+    let value = events(Action::Send, VALUE, Message::Output, 0..1, 1..2, 4);
+    let value = value.map(|(action, id)| {
+        (
+            action,
+            EventId {
+                encoding: Encoding::Vector,
+                ..id
+            },
+        )
+    });
+    let zbc = cycle_tape(
+        slot_tape(5, 1),
+        Action::Skip,
+        &[&NATIVE[..], &[(27, 8)]].concat(),
+    );
+    let hash = [&NATIVE[..], &[(27, 6), (33, 4), (37, 1)]].concat();
+    let hash = cycle_tape(slot_tape(2, 3), Action::Send, &hash);
+    let same =
+        |prepared: Prepared, other: Prepared, stages: &'static [&'static str], tape: Tape| {
+            let work = agree(&prepared, stages, &tape);
+            assert_ne!(work.1, Vec::new(), "{stages:?}");
+            assert_eq!(agree(&other, stages, &tape), work, "{stages:?}");
+        };
+    same(zbc_singleton(2), zbc_singleton(1), &[SLOTS, CYCLES], zbc);
+    // Straddles with no port provider exit with `[c_native, c_mem]`.
+    let load = [asm::ld(20, 18, 7)];
+    same(store(7, &load), store(9, &load), &[SLOTS], slot_tape(4, 2));
+    // Keccak alone gathers two hash claims; the cycle router joins no
+    // gather, so its input after the five folds is a sent port link, and
+    // its port openings follow the native ones.
+    same(keccak(1024), keccak(1032), &[SLOTS, CYCLES], hash);
+    // A store-only straddle value has occurrence 1 and none before it.
+    same(store(7, &[]), store(9, &[]), &[VALUE], value.collect());
 }
 
 // keep: (c) under an offset sink, the outer batch with a hosted GF(2) product
 // produces exactly the plan the verifier builds from the public shape
 #[test]
 fn outer_batch_sends_what_its_plan_reads() {
-    let (prepared, stage) = (zbc_singleton(2), "spartan.outer");
+    let (prepared, stages) = (zbc_singleton(2), &["spartan.outer"]);
     let expected = outer_events(&prepared);
     assert!(expected.iter().any(|(_, id)| id.member > 0));
-    assert!(!agree(&prepared, stage, &expected).1.is_empty(), "{stage}");
+    assert!(
+        !agree(&prepared, stages, &expected).1.is_empty(),
+        "{stages:?}"
+    );
 }
 
 // keep: (c) under an offset sink, the advice evaluation, each round and the
