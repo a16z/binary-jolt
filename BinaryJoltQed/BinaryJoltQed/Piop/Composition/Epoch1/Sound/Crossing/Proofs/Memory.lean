@@ -41,8 +41,6 @@ open ActualGather (Triple exitOf)
 open FinalGather (History)
 open BudgetSlots (closingRate closingPrice earlierRate earlierPrice)
 open Commitment (closingUniform closingReply decodedReply afterClosing)
-open private AdaptiveClosing.stop_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
@@ -371,8 +369,6 @@ private theorem initial {B : OracleBundle} {ports : Read.PortPlan}
 
 end History
 
-open private MemoryCarry.read_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
 open private NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 open private CrossingRegistration.read_input from

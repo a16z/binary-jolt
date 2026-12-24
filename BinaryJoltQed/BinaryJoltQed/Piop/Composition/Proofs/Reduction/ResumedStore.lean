@@ -262,11 +262,6 @@ theorem run_eval (store : OracleTranscript
   rw [kept] at run
   exact run.trans (congrArg (RunSlots.prepend i out.1) (exchange_eval off i D tr h store))
 
-private theorem pack_twice {A B C : Type} (ab : A = B) (bc : B = C) (v : A) :
-    cast bc (cast ab v) = cast (ab.trans bc) v := by
-  subst B C
-  rfl
-
 /-- The two dependent casts in the public callback carry the same entire
 slot return as the occupied cast. In particular no pending field is rebuilt. -/
 theorem resume_eq (xs : Selections i.frame) (v : Result (placement i)) :
@@ -279,7 +274,7 @@ theorem resume_eq (xs : Selections i.frame) (v : Result (placement i)) :
   have stmt : ResumeCycles.statement off i route xs
       (cast (GroupedSlots.result_eq (placement i) (reader i).program (closing off i D tr)
         (.inr h.closes.1) xs) v) = NoM.statement base (NoM.occupied h) v := by
-    exact congrArg base.binding.statement (pack_twice
+    exact congrArg base.binding.statement (cast_cast
       (GroupedSlots.result_eq (placement i) (reader i).program (closing off i D tr)
         (.inr h.closes.1) xs) (ResumeCycles.result_eq off i route xs) v)
   let access := Original.access i.frame (reader i).admitted
@@ -522,9 +517,6 @@ theorem grouped_price (w : Choreo.UniformChallenges
     (q := (localTail i).spec) (localTail i).uniform w draws (nodes i aux)).trans
     (congrArg₂ (errors (p := FinalGather.groupedSpec (exitOf (placement i)))
       (q := (localTail i).spec)) first tail.2.1)
-
-open private CrossingRegistration.ActualGather.NoM.bind_draw from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
 /-- Bind at the grouped return. The prior sum, all three discrepancies,
 the independent increment opening and the sampled store equation are

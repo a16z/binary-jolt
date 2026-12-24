@@ -27,8 +27,6 @@ open CrossingRegistration.ResumeCycles (localTail)
 open CrossingRegistration.GroupedSlots (absentSelections)
 open Router.Slots (Checked Errors)
 open Obligations
-open private Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape}
 

@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Blocks
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Memory.Report
@@ -39,8 +38,6 @@ open UnreservedVerifier (Route)
 open ReservedExtraction (ReservedClause reservation NativeBlock)
 open Obligations (LaneResidualZero ChunksHold BytecodeHolds SlotCycleHolds LanesHold
   MemoryHolds IntegerClauseHolds lanesHold_of_residual identitiesRelation_of_groups)
-open private Obligations.held from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape} (on : s.placement.integer ≠ none)
 

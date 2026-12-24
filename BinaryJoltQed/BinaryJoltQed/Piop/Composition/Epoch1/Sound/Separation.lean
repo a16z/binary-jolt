@@ -140,8 +140,6 @@ variable (aux : Auxiliary) (D : (Bundle s).Data) (tr : OracleTranscript (Indexed
 open CrossingRegistration.ResumeCycles (memoryTail)
 open BinaryDraws (price)
 open OpeningRows (memoryRows)
-open private CrossingRegistration.ActualGather.NoM.bind_draw from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 

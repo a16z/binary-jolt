@@ -155,7 +155,7 @@ private theorem native_gate (n : Memory.Bytecode.NativeConfiguration a)
 
 /-- Grouping by cycle does not require distinct pointers. If the gated increment
 is nonzero, every summand misses this cycle, even with arbitrary lane weights. -/
-private theorem share_separated (rs : List Ports.Epoch1.CommittedRecord) (w : RecordWeights)
+theorem share_separated (rs : List Ports.Epoch1.CommittedRecord) (w : RecordWeights)
     (k j : ℕ) (inc : F128) (support : ∀ r ∈ rs, r.cycle = j → inc = 0) :
     readShare rs w k j * inc = 0 := by
   by_cases zero : inc = 0

@@ -213,8 +213,6 @@ open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list
   CrossingRegistration.reader_mem CrossingRegistration.scan_matches CrossingRegistration.ram_sum
   CrossingRegistration.slot_projection CrossingRegistration.slot_alpha CrossingRegistration.occupied_exit
   from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
-open private CrossingRegistration.share_separated from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private CrossingRegistration.occupied_gathers from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
 open private CrossingRegistration.field_at from

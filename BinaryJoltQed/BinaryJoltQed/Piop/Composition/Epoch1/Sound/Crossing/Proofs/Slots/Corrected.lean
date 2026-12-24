@@ -46,7 +46,7 @@ private theorem corrected_mle (x : Fin a.logT → F128)
 
 /-- The changed member depends only on the slot statement. At every cycle
 point its terminal uses exactly the corrected RAM opening. -/
-private theorem corrected_routers (scale : plan.Statement → o.bundle.Data → F128) :
+theorem corrected_routers (scale : plan.Statement → o.bundle.Data → F128) :
     ∃ members : plan.Statement → Fin 5 → CycleMember a o.bundle,
       ∀ (s : plan.Statement) (x : Fin a.logT → F128) (d : o.bundle.Data) (i : Fin 5),
         let u := plan.input s
@@ -152,7 +152,7 @@ private theorem corrected_scalar {B : OracleBundle} {n : ℕ}
 
 /-- The joined split is fixed before any cycle draw. Its scalar provider
 continues to read the same columns at every reported point. -/
-private theorem corrected_sources (sources : plan.host.SourcesAgree)
+theorem corrected_sources (sources : plan.host.SourcesAgree)
     (l : LinkedStatement plan.Statement plan.host.phase) (x : Fin a.logT → F128)
     (d : o.bundle.Data) (z : F128) :
     ∀ pair ∈ plan.host.joined l.statement, pair.1.SourcesAgree d pair.2.bitPoint x
@@ -510,8 +510,9 @@ private theorem cycle_with (H : JoinHost a o) (src : CycleSource H p)
   exact (congrArg₂ (fun s l => src.pending s l result.2) points.1 points.2).mpr pending
 
 /-- Before the crossing draw each key weight must be individually correct.
-After it the same corrected opening travels with the combined equations. -/
-private theorem corrected_cycle
+After it the same corrected opening travels with the combined equations, at the key matching
+loss of the replay shape `shape`. -/
+theorem corrected_cycle {shape : ReplayShape} (dims : CycleDimensions plan.host shape)
     (members : plan.Statement → Fin 5 → CycleMember a o.bundle)
     (cells : plan.Statement → (Fin a.logT → F128) → o.bundle.Data → plan.Cells)
     (terminal : ∀ (s : plan.Statement) (x : Fin a.logT → F128) (d : o.bundle.Data) (i : Fin 5),
@@ -531,7 +532,7 @@ private theorem corrected_cycle
       (k.crossing r).cells = (plan.source.links.openingAt out.linked out.point data).cells ∧
       plan.source.pending (plan.input out.linked.statement).slotPoint out.linked.links data ∧
       Route plan.source data ∧ LiveRanks plan.source data
-    let loss := nodeError (phaseLoss plan.cycleProjection.linkGroups)
+    let loss := nodeError (phaseLoss shape.linkGroups)
     Checked (plan.source.run stmt) d (∀ draws, plan.source.KeyMatching stmt d draws)
       (fun y data => keep y.result data ∧ Combined plan.source y.result data y.after.betas)
       (cycleWeightError plan.source loss) := by
@@ -542,7 +543,7 @@ private theorem corrected_cycle
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (corrected_native plan members cells terminal)
     (corrected_port plan members cells) (corrected_agree plan members cells sources)
   exact cycle_with plan.host plan.source (fun l => cells l.statement) other fixed _
-    (fun _ data f _ => plan.valid data f) (plan.key_matching_bound plan.cycle_dimensions) rfl
+    (fun _ data f _ => plan.valid data f) (plan.key_matching_bound dims) rfl
     stmt d terms matchesAt
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingObligations

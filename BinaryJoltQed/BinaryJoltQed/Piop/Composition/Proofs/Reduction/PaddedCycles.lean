@@ -192,7 +192,10 @@ private theorem resume_memory (s : CycleSource host placed) (stmt : host.Stateme
   rw [kept]
   exact next tr passed kept wire parts (cycle_coverage s stmt d tr passed absent) scalar ram
 
-private theorem live_step (p : Native o placed)
+/-- **The staged live cycle step keeps the output language.** Given the live memory obligation
+for the continuation, the staged cycle run keeps the assertion that the result lies in the
+output language of the live routing, together with the earlier assertion. -/
+theorem live_step (p : Native o placed)
     (occ : occupiedFamilies (portGeometry placed.frame) ≠ [])
     (v : Result placed) (d : o.bundle.Data) (prior : Prop)
     (rest : CycleResult p.host p.source.links placed → Batches o.bundle)

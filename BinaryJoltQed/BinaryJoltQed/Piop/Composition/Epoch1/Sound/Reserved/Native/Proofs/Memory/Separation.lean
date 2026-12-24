@@ -35,7 +35,7 @@ open Rv64i (Program)
 open CrossingRegistration
 open private reader_mem from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
 open private CrossingRegistration.reservation_enabled CrossingRegistration.base_bound
-  CrossingRegistration.native_gate CrossingRegistration.share_separated from
+  CrossingRegistration.native_gate from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 
 /-- The epoch-1 read share of an accessor is the protection fold times the record share of its

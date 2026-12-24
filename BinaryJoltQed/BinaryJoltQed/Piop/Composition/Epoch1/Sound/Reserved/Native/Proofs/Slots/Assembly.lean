@@ -39,7 +39,7 @@ open Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
 open SheetExtraction (selectedRows rowAt)
 open private NativeObligations.crossing_clear from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Tables
-open private Obligations.held Obligations.selected_residual Obligations.live_update from
+open private Obligations.selected_residual Obligations.live_update from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 open private CrossingRegistration.reservation_enabled from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation

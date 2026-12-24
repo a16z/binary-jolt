@@ -25,8 +25,7 @@ open Memory.Read.Epoch1 (readShare readTable_toPortPlan)
 open Spec.Epoch1 (Shape Instance)
 open Commitment (Bundle Committed reader)
 open CrossingRegistration CrossingRegistration.IntegerHost
-open private CrossingRegistration.native_gate CrossingRegistration.share_separated
-  CrossingRegistration.reservation_enabled from
+open private CrossingRegistration.native_gate CrossingRegistration.reservation_enabled from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private CrossingRegistration.reader_mem from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit

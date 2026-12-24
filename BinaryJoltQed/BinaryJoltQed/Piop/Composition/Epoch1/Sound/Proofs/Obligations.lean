@@ -38,7 +38,7 @@ open BinaryDraws (price)
 open private OuterBind.front_eval from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BindOuter
 
 /-- A tree whose state is `S` at every node. No move and no challenge makes a false `S` true. -/
-private def keep (S : Prop) : {p : OracleProtocolSpec} → {accept : OracleTranscript p → Prop} →
+def keep (S : Prop) : {p : OracleProtocolSpec} → {accept : OracleTranscript p → Prop} →
     {draw : QueryImpl (challengeSpec oracleRoles p) ProbComp} → {err : Errors p} →
     (∀ tr, accept tr → S) → RBRSoundnessTree oracleRoles p S accept draw err
   | .pure _, _, _, _, h => .done fun hn ha => hn (h _ ha)
@@ -49,7 +49,7 @@ private def keep (S : Prop) : {p : OracleProtocolSpec} → {accept : OracleTrans
     .challenge rfl (fun _ => S) (fun hn => by simp [hn]) fun x => keep S fun tr => h ⟨x, tr⟩
 
 /-- Pass a fixed statement through a script unchanged. -/
-private theorem held {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
+theorem held {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {script : Choreo .oracle (.base O) M Unit Unit A p}
     {d : O.Data} {S : Prop} {err : Errors p} :
     Checked script d S (fun _ _ => S) err :=

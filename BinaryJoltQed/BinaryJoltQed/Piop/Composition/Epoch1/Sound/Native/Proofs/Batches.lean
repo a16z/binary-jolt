@@ -281,7 +281,10 @@ variable {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary) (i : I
         (x ∘ Router.Slots.bitSlot) = 0 → eval (Sum.elim x t) q = 0)
 
 include deg vanish in
-private theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Result off i route xs) :
+/-- **The resumed cycle run keeps a vanishing slot polynomial.** When `q` has degree at most two
+in each variable and vanishes on the router mirrors of an accepted trace, the resumed cycle run
+keeps the assertion that `q` vanishes at the restricted slot point, at the compressed cycle rate. -/
+theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Result off i route xs) :
     let p := ResumeCycles.plan off i route xs
     let stmt := ResumeCycles.statement off i route xs out
     let tail := ResumeCycles.localTail i

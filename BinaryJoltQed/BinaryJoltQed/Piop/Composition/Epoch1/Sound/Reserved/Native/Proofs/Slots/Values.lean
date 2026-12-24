@@ -38,8 +38,6 @@ open SheetExtraction (selectedRows rowAt)
 open SlotTruth (Truths)
 open private ReservedExtraction.SlotInput.selections_nonempty from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.SlotInput
-open private Obligations.held from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 

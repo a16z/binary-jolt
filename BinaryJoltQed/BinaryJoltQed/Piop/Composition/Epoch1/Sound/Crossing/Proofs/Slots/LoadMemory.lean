@@ -29,14 +29,12 @@ open Memory.Bytecode.HostComposition (errors)
 open Memory.Read.Epoch1 (readTable_toPortPlan readShare)
 open MemoryCarry (AtReturns Protects cost moves ReadTruth)
 open Straddle (Family TableKeyLinkAt)
-open private MemoryCarry.Finish MemoryCarry.value_step MemoryCarry.read_step MemoryCarry.live_bridge from
+open private MemoryCarry.Finish MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
 open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private CrossingRegistration.reader_mem from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
-open private CrossingRegistration.share_separated from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private Configured.StraddlePlacement.load_gate from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Placement.Agreement
 open private Straddle.decode_kind from BinaryJoltQed.Piop.Straddle.Proofs.Link
@@ -492,10 +490,6 @@ open ResumeCycles (placement localTail memoryTail)
 open OpeningRows (memoryRows)
 open BinaryDraws (price)
 open ActualGather
-open private ActualGather.NoM.live_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
-open private ResumedStore.pack_twice from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ResumedStore
 
 variable {s : Shape} (off : s.placement.integer = none) (i : Instance s) (aux : Auxiliary)
     (D : (Bundle s).Data) (tr : OracleTranscript (IndexedOuter.spec s))
@@ -515,7 +509,7 @@ private theorem load_resume (xs : Selections i.frame) (v : Result (placement i))
   have stmt : ResumeCycles.statement off i route xs
       (cast (GroupedSlots.result_eq (placement i) (reader i).program c (.inl h.closes.1) xs) v) =
       NoM.statement base (NoM.occupied h) v :=
-    congrArg base.binding.statement (ResumedStore.pack_twice
+    congrArg base.binding.statement (cast_cast
       (GroupedSlots.result_eq (placement i) (reader i).program c (.inl h.closes.1) xs)
       (ResumeCycles.result_eq off i route xs) v)
   let access := Original.access i.frame (reader i).admitted

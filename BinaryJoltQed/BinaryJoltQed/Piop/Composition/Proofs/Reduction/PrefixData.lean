@@ -71,7 +71,8 @@ private structure DataLaw {stage : IntegerStage} (r : Reader stage) where
     (r.queries.payload many).f (r.first.eval d t).2.2 = read many t
 
 variable [Choreo.HasUniformChallenges s]
-    (pre : Script st.bundle st.bundle (st.Stage × BitQuery st.plan.system) s)
+    (pre : Script (StageProof.context st).bundle (StageProof.context st).bundle
+      (StageProof.context st).StageOut s)
 
 private def singleLaw (one : st.levels.nonterminalCount = 0)
     (kept : ∀ (d : st.bundle.Data) (t : OracleTranscript s), (pre.eval d t).2.2 = d) :
@@ -82,7 +83,8 @@ private def singleLaw (one : st.levels.nonterminalCount = 0)
   change ((pre.bind (st.singleChecks one)).eval d t).2.2 = d
   let q := logicalArgumentProtocolSpec st.levels st.sources
   let cut := Generic.Transcript.split s (fun _ => q) t
-  rw [← Generic.Transcript.append_split s (fun _ => q) t, Choreo.eval_bind]
+  rw [← Generic.Transcript.append_split s (fun _ => q) t]
+  erw [Choreo.eval_bind]
   have same := checks_data st one (pre.eval d cut.1).2.1 (pre.eval d cut.1).2.2 cut.2
   exact same.trans (kept d cut.1)
 
@@ -96,7 +98,7 @@ private def multipleLaw
     let q := configuredPayloadProtocolSpec st.levels st.sources
     let cut := Generic.Transcript.split s (fun _ => q) t
     conv_lhs => rw [← Generic.Transcript.append_split s (fun _ => q) t]
-    rw [Choreo.eval_bind]
+    erw [Choreo.eval_bind]
     have same := finish_data st (pre.eval d cut.1).2.1 (pre.eval d cut.1).2.2 cut.2
     exact same.trans (congrArg (fun data => (data, cut.2.1)) (kept d cut.1))
   exact ⟨fun _ => messageAt st s, fun d t => congrArg Prod.fst (pair d t),
@@ -225,9 +227,10 @@ theorem afterSplit_data (result : front.stage.Stage × front.stage.Split) (d : B
     ((congrArg (fun w => OracleTranscript w) windows).mpr parts.1)).trans sparse
   refine ⟨sparse, joint, facts.2.1.trans ?_,
     ReboundCoverage.afterReport_eval setup configuration pointer ρ seed result.2 x j.2.1 d parts.2⟩
-  exact prepend_eq a.1 (prepend_eq j.1 (congrArg (fun data =>
+  have tail := prepend_eq a.1 (prepend_eq j.1 (congrArg (fun data =>
     (ReboundCoverage.afterReport setup configuration pointer ρ seed result.2 x j.2.1).eval
       data parts.2) joint))
+  with_reducible exact tail
 
 /-- After the sparse split, arbitrary crossing routes give the same checks and return. Here `ρ`
 and `σ` are two route assignments, and the other inputs stay fixed. The two continuations

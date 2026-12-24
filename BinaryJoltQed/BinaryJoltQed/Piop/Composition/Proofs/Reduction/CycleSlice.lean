@@ -112,7 +112,8 @@ theorem cycle_slice_of_checked (T : Tables G) (f : StraddleFamily)
   exact Finset.sum_eq_zero fun g _ => mul_eq_zero_of_right _
     ((certificate_iff _ _).mpr (checks g) r₃ w b)
 
-private theorem key_space {g : PortGeometry} (occ : f ∈ occupiedFamilies g) :
+/-- The key draws of an occupied family fit inside the key phase. -/
+theorem key_space {g : PortGeometry} (occ : f ∈ occupiedFamilies g) :
     keyStart g f + 2 + g.recordBits f ≤ linkDrawCount (keyPhase g) := by
   cases h : g.occupied .load <;> cases k : g.occupied .store <;> cases f <;>
     simp [keyStart, keyPhase, crossingLinks, Join.CrossingLinks.phase,

@@ -212,7 +212,9 @@ def Protects (state : Prop) : Prop :=
     @Checked (Original.bundle f) .empty Unit (moves plan).spec ⟨(moves plan).uniform⟩
       (rest.run (moves plan).spec h) d state (fun _ _ => True) (cost plan)
 
-private theorem read_step {W O G : Prop}
+/-- A separated memory route with its finish and return obligations protects both
+obligations. -/
+theorem read_step {W O G : Prop}
     (occ : occupiedFamilies (portGeometry f) ≠ []) (separated : Separated plan y d)
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
@@ -318,7 +320,7 @@ theorem checked_store (O G : Prop) :
 
 /-- The two projections use the same configured input. In particular the
 port equation is not used to establish that input. -/
-private theorem live_bridge
+theorem live_bridge
     (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (sheets : f.Sheets) (O ports : Prop)

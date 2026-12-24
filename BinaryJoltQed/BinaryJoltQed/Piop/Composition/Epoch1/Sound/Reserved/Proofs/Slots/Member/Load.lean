@@ -23,16 +23,12 @@ open Integer.Bridge (JoinHost)
 open Memory.Read.Epoch1 (readShare)
 open Memory.Read (PortReadsDisjoint readFieldTable)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
-open private key_space from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
 open private Straddle.key_at_rank Straddle.pair_fields from
   BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Agreement
 open private Straddle.decode_kind from
   BinaryJoltQed.Piop.Straddle.Proofs.Link
 open private Memory.Bytecode.selected_variant from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
-open private CrossingRegistration.share_separated from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private CrossingRegistration.reader_mem from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
 open private Memory.Read.Epoch1.charP_of_two from

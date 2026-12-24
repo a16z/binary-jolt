@@ -258,7 +258,7 @@ private theorem at_selection (base : Native o placed) (rows : List (ℕ × Ledge
 
 /-- Bind before expanding the concrete protocols. Only passing split slot
 transcripts need a continuation proof. Rejection is handled by the graft. -/
-private theorem bind_draw {B : OracleBundle} {V : Type} {e : VirtualOperands.ExitShape}
+theorem bind_draw {B : OracleBundle} {V : Type} {e : VirtualOperands.ExitShape}
     {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (split : Five → Script B B V (batchProtocolSpec e))
     (joint : Script B B (Five × V) (groupedSpec e))

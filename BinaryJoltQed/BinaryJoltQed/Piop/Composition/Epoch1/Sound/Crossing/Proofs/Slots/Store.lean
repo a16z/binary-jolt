@@ -39,8 +39,6 @@ open private Separation.selected_checked from
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 open private FitCycles.selection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.FitCycles
-open private Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary)
     (i : Instance s) (D : (Bundle s).Data)
@@ -539,9 +537,6 @@ private theorem grouped_keys {a : Admitted} {v : Reduce.Cycles.TableView a B}
     (prefixRoundError (exitOf p)) (FinalGather.charges f (exitOf p)) child
     (fun z => prefix_keys (native z) a.logT (gs z) (exitOf p) (claims z) d r deg)
     (fun _ _ _ h => h)
-
-open private AdaptiveClosing.stop_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
 
 variable {a : Admitted} {v : Reduce.Cycles.TableView a B} {p : Placement v}
     {f : Family} [Choreo.HasUniformChallenges q]

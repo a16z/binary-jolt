@@ -29,8 +29,6 @@ open NativeObligations (keyLink_of_empty)
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 open private FitCycles.selection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.FitCycles
-open private Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary)
     (i : Instance s) (D : (Bundle s).Data)
@@ -117,8 +115,6 @@ open ResumeCycles (memoryTail)
 open OpeningRows (memoryRows)
 open BinaryDraws (price)
 open ActualGather
-open private corrected_routers corrected_sources corrected_cycle from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Corrected
 open private CrossingRegistration.bound_projection CrossingRegistration.virtual_type from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
 open private CrossingRegistration.occupied_gathers from
@@ -176,7 +172,7 @@ private theorem load_match (chunks : ChunksHold i D.2)
     {orig with cells := Configured.LinkProof.adjust orig.cells z}
   have sources := selected_sources_agree (oracles := ResumeCycles.oracles i) (placement i)
     plan.program plan.configuration plan.scope plan.absent route xs
-  have first := corrected_cycle plan members cells terminal
+  have first := corrected_cycle plan plan.cycle_dimensions members cells terminal
     (fun joins l x d => corrected_sources plan (sources joins) l x d
       (scale l.statement d * tableAt (reader i).admitted
         (Memory.Read.protectedResidual (readConfig plan.program) (plan.trace d))

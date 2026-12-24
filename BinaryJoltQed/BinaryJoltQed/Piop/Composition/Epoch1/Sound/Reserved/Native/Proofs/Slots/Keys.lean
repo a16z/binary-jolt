@@ -39,8 +39,6 @@ open Spec.Epoch1 (Instance Shape)
 open Straddle (Family TableKeyLinkAt)
 open SheetExtraction (rowAt)
 open Obligations (ChunksHold)
-open private Obligations.held from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 open private CrossingObligations.failed_key from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Store
 

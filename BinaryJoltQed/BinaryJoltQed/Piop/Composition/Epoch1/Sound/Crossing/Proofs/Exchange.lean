@@ -30,14 +30,8 @@ open Router.Slots (Checked Errors Tracks restrictSlots)
 open Straddle (Family ValueFields)
 open Memory.Bytecode.HostComposition (errors)
 open Obligations
-open private NativeSlotReturn.checked_align from
+open private NativeSlotReturn.checked_align NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private AdaptiveClosing.stop_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
-open private NativeObligations.resume_check from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Batches
-open private Obligations.held Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -159,8 +153,6 @@ open Integer.Bridge (wordBits)
 open private Router.Slots.track_scheduled Router.Slots.track_message
   Router.Slots.Tracks.start Router.Slots.head_degree Router.Slots.prefix_full from
   BinaryJoltQed.Piop.Router.Slots.Proofs.Carry
-open private CrossingRegistration.ActualGather.NoM.bind_draw from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
 private theorem track_check {A : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     {script : Script B B A q} {data : B.Data} {state : Prop}
@@ -486,15 +478,12 @@ open Reduce.Ports (PortGeometry occupiedFamilies)
 open Memory.Read (readFieldTable)
 open Protocol.Tables (ofBool)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
-open private key_space from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
 open private Straddle.pair_fields from BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Agreement
 open private Straddle.decode_kind from BinaryJoltQed.Piop.Straddle.Proofs.Link
 open private Memory.Bytecode.selected_variant from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
 open private CrossingRegistration.reader_mem from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
-open private CrossingRegistration.share_separated from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 open private MatchingLoss.trace_live MatchingLoss.atCycle from
@@ -680,14 +669,6 @@ private theorem hot_trace (hot : Protocol.ChunksOneHot (reader i).admitted.width
   exact hot
 
 open CrossingRegistration.ActualGather
-open private ResumedStore.pack_twice from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ResumedStore
-open private CrossingRegistration.ActualGather.NoM.live_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
-open private MemoryCarry.live_bridge MemoryCarry.read_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private NativeSlotReturn.finish from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
 /-- The live-memory step at an accepted cycle run of a selected plan `p`. With every base
 point, the read and value checks protect the retained claims and the port fields. Without
@@ -779,7 +760,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
         (localTail i).spec (prices.2.1 stmt) := by
     let eq := GroupedSlots.result_eq (placement i) (reader i).program c (occupied i cap) xs
     have same : ResumeCycles.statement off i route xs (cast eq v) = stmt :=
-      congrArg p.binding.statement (ResumedStore.pack_twice eq (ResumeCycles.result_eq off i route xs) v)
+      congrArg p.binding.statement (cast_cast eq (ResumeCycles.result_eq off i route xs) v)
     exact congrArg (fun st : p.host.Statement =>
       (p.source.staged st (withoutInteger p.source p.absent access)).run
         (localTail i).spec (prices.2.1 st)) same
@@ -812,13 +793,8 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     ResumeCycles.gathers_eq off i route xs] at out
   exact out
 
-open private adjusted_cycle adjusted_memory fixed_correction from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Exchange.Corrected
 open private CrossingRegistration.cycle_wire from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private CrossingRegistration.occupied_gathers from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
 private theorem reject_bad_key (cap : HasCrossingCapacity i)
@@ -846,14 +822,11 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
         (localTail i).spec (prices.2.1 stmt) := by
     let eq := GroupedSlots.result_eq (placement i) (reader i).program c (occupied i cap) xs
     have same : ResumeCycles.statement off i route xs (cast eq v) = stmt :=
-      congrArg p.binding.statement (ResumedStore.pack_twice eq (ResumeCycles.result_eq off i route xs) v)
+      congrArg p.binding.statement (cast_cast eq (ResumeCycles.result_eq off i route xs) v)
     exact congrArg (fun st : p.host.Statement =>
       (p.source.staged st (withoutInteger p.source p.absent access)).run
         (localTail i).spec (prices.2.1 st)) same
   rw [script]
-  have joins : p.host.registered.joins = true :=
-    (Native.crossing_shape (reader i).admitted.logT p.load p.store p.loadKind p.storeKind).1.mpr
-      (CrossingRegistration.occupied_gathers p occ)
   have sources : ∀ g ∈ p.registered.crossings, ∀ d,
       g.source d = (Placed.fixed (placement i) p.program route).trace d g.family.valueSource := by
     intro g member data
@@ -866,7 +839,7 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
     obtain ⟨f, sample, rfl⟩ := selected
     rfl
   obtain ⟨coeff, fixed⟩ := fixed_correction p stmt D.2
-  have cycle := adjusted_cycle p coeff (FitCycles.dimensions i aux p) route sources joins stmt D.2 bad
+  have cycle := adjusted_cycle p coeff (FitCycles.dimensions i aux p) route sources stmt D.2 bad
   refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec)
     (schedule := (localTail i).spec) (p.source.run stmt) p.source.checkedPhases
     (withoutInteger p.source p.absent access) (MemoryCarry.follows p) (prices.2.1 stmt) D.2

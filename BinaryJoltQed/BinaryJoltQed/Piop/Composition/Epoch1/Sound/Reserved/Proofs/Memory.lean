@@ -201,6 +201,13 @@ open private BadCycle.carry from BinaryJoltQed.Piop.Composition.Proofs.Reduction
 open Ledger
 open PathBudget (atNode)
 
+/-- The value batch returns the data it receives. -/
+private theorem value_data {cfg : Memory.Value.ValueConfig} {R : Type}
+    (view : Memory.Value.UpstreamView cfg R) (record : R) (d : cfg.Oracle.Data)
+    (t : OracleTranscript (Memory.Value.valueEvaluationProtocolSpec cfg.logT cfg.portCount)) :
+    ((Memory.Value.recordProtocol cfg view record).eval d t).2.2 = d :=
+  (Memory.Value.record_evaluation_keeps_record cfg R view record d t).2.2.1
+
 /-- **The two memory batches pass facts on to the rest of the suffix.** The RAM read batch
 turns `before` into `after r` at its output `r`. The fact `after r` and the data
 hold through the value batch. The two batches have separate windows of draws.
@@ -271,10 +278,10 @@ theorem memory_batches_checked {q wire : OracleProtocolSpec}
     (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
     (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
     (BadCycle.carry (value rd.2.1) rd.2.2 (after rd.2.1) (BinaryDraws.price vs)) ?_
-  intro t vals _
-  have same : vals.2.2 = d := (Memory.Value.record_evaluation_keeps_record _ _ view
-    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).2.2.1.trans kept
-  rw [same]
+  intro t
+  dsimp only
+  intro _
+  rw [(value_data view (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).trans kept]
   exact later _
 
 /-- **The two memory batches keep a fixed fact.** This is `memory_batches_checked` with the
