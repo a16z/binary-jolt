@@ -925,6 +925,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/PlannedFront.lean`](BinaryJoltQed/Piop/Integer/Proofs/PlannedFront.lean) | Security of the scheduled integer front | hand-written |
 | [`Piop/Integer/Proofs/PreparedCatalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/PreparedCatalogue.lean) | The configured front and the prepared leaf catalogue | hand-written |
 | [`Piop/Integer/Proofs/PreparedEndpoints.lean`](BinaryJoltQed/Piop/Integer/Proofs/PreparedEndpoints.lean) | The integer stage uses the prepared reads | hand-written |
+| [`Piop/Integer/Proofs/PrimaryProducts.lean`](BinaryJoltQed/Piop/Integer/Proofs/PrimaryProducts.lean) | The prime-field products of the P1 layout of admitted capacities | hand-written |
 | [`Piop/Integer/Proofs/PrimePlan.lean`](BinaryJoltQed/Piop/Integer/Proofs/PrimePlan.lean) | Proofs of the statements about the admitted prime schedule | hand-written |
 | [`Piop/Integer/Proofs/Proth.lean`](BinaryJoltQed/Piop/Integer/Proofs/Proth.lean) | Primality certificates for the fixed moduli | hand-written |
 | [`Piop/Integer/Proofs/Rare.lean`](BinaryJoltQed/Piop/Integer/Proofs/Rare.lean) | Bounding the density of composites that often pass a strong test | hand-written |

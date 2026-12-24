@@ -923,6 +923,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.PlacementTiles
 import BinaryJoltQed.Piop.Integer.Proofs.PlannedFront
 import BinaryJoltQed.Piop.Integer.Proofs.PreparedCatalogue
 import BinaryJoltQed.Piop.Integer.Proofs.PreparedEndpoints
+import BinaryJoltQed.Piop.Integer.Proofs.PrimaryProducts
 import BinaryJoltQed.Piop.Integer.Proofs.PrimePlan
 import BinaryJoltQed.Piop.Integer.Proofs.Proth
 import BinaryJoltQed.Piop.Integer.Proofs.Rare
