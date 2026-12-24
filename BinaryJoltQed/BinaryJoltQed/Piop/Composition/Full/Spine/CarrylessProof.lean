@@ -48,8 +48,8 @@ proved theorem over a host yet. Each hypothesis is named after its field.
 
 * `premise`: what the product assumes. The component assumes the host's steps around it are
   sound (`OuterSound`, `PreSound`, the bytecode batch).
-* `sound`: needs `Binary.checked_segment` lifted from the segment to the whole verifier. The
-  segment draws $\tau$ itself, but Rust draws it in the host's outer phase.
+* `sound`: needs `Binary.checked_segment_checkingPorts` lifted from the segment to the whole
+  verifier. The segment draws $\tau$ itself, but Rust draws it in the host's outer phase.
 * `honest`: needs the honest product records and `Binary.BinaryView.segment_claims_complete`.
 * `prices`: needs the product's rows in the full ledger (`Binary.binaryGather_mem_nodes`).
 * `encodes`: needs the placement package's `EncodesRecords`.
