@@ -75,7 +75,8 @@ variable {s : Shape} {joinAdmitted : Verifier.Admitted} {traceT : joinAdmitted.l
   (before after : d.host.Outer → (Fin d.view.logRecords → F128) →
     List (RoutedGather (committedBundle s)))
   (logT : joinAdmitted.logT = d.view.logT) (exit : ExitShape)
-  (lanesOf : I → σ → Fin 2 → F128) (mixOf : I → σ → Weights) (inputOf : d.host.Outer → Router.Slots.Input ⟨d.view.logT⟩)
+  (lanesOf : I → σ → Fin 2 → F128) (mixOf : I → σ → Weights)
+  (inputOf : d.host.Outer → Router.Slots.Input ⟨d.view.logT⟩)
   (toPre : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
     VirtualOutput ⟨d.view.logT⟩ exit → d.link.Pre)
 
