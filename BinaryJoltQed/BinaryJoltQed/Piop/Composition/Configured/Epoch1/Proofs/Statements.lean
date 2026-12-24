@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Epoch1.Path
+import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Abort
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Complete
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Sound
 
@@ -15,34 +16,40 @@ holds for every shape. The proofs therefore do not use the scope premise.
 
 ## Main results
 
-* `binaryJolt_complete` gives perfect completeness with the ideal prime sampler.
-* `binaryJolt_policyComplete` gives perfect completeness for every capacity policy.
+* `binaryJolt_complete` gives completeness up to the abort probability of Rust's prime sampler.
+* `binaryJolt_policyComplete` gives the same for every capacity policy.
 * `binaryJolt_rbrKnowledgeSound` gives knowledge soundness against Sail.
 * `binaryJolt_pathError_le` bounds the sum of the errors on each path.
+* `binaryJolt_abortError_le` bounds the completeness error by $0.2555$ when the sampler's work
+  allowance covers one attempt.
 -/
 
 namespace BinaryJoltQed.Piop.Composition.Configured.Epoch1
 
 -- CHECK: crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records
-/-- For every configuration in scope, the prover with the ideal prime sampler always succeeds.
-This holds on every honest table of a Sail run with its matching ladder header.
+/-- For every configuration in scope and every lane cursor of the prime phase, the honest prover
+fails with probability at most the abort probability of one run of Rust's prime sampler, under
+uniformly random challenges. This holds on every honest table of a Sail run with its matching
+ladder header.
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem binaryJolt_complete : Configured.Epoch1.BinaryJoltComplete := by
-  intro s _ oracle
-  exact Composition.Epoch1.Completeness.complete s oracle
+  intro s _ cursor
+  exact Composition.Epoch1.Completeness.complete s cursor
 
 -- CHECK: crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations
-/-- For every configuration in scope and every capacity policy, the prover with the ideal prime
-sampler always succeeds on every input of that policy.
+/-- For every configuration in scope, capacity policy and lane cursor of the prime phase, the
+honest prover fails on an input of that policy with probability at most the abort probability of
+one run of Rust's prime sampler, under uniformly random challenges.
 `crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 theorem binaryJolt_policyComplete : Configured.Epoch1.BinaryJoltPolicyComplete := by
-  intro s _ policy oracle
-  exact Composition.Epoch1.Completeness.policyComplete s policy oracle
+  intro s _ policy cursor
+  exact Composition.Epoch1.Completeness.policyComplete s policy cursor
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
-/-- For every configuration in scope, the verifier satisfies ArkLib's variant of round-by-round
-knowledge soundness ([BCFW25], Definition 4.2) with the node errors `binaryJoltNodeError`.
-The proof assumes the published lower bounds on prime counts in the sampling intervals.
+/-- For every configuration in scope and every lane cursor, the verifier satisfies ArkLib's variant
+of round-by-round knowledge soundness ([BCFW25], Definition 4.2) with the node errors
+`binaryJoltNodeError`. The proof assumes the published lower bounds on prime counts in the sampling
+intervals.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem binaryJolt_rbrKnowledgeSound (primeCount : Integer.PublishedPrimeCountBound) :
     Configured.Epoch1.BinaryJoltRbrKnowledgeSound := by
@@ -55,5 +62,14 @@ total.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem binaryJolt_pathError_le : Configured.Epoch1.BinaryJoltPathErrorLe :=
   Composition.Epoch1.PathBound.configured_binaryJoltPathErrorLe
+
+-- CHECK: crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new
+/-- For every configuration in scope whose selected plan leaves room for one sampler attempt, the
+completeness error is at most $0.2555$ at every lane cursor. The proof assumes the published
+lower bounds on prime counts in the sampling intervals.
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
+theorem binaryJolt_abortError_le : Configured.Epoch1.BinaryJoltAbortErrorLe := by
+  intro primeCount s _ covers cursor
+  exact Composition.Epoch1.binaryJoltAbortError_le primeCount covers cursor
 
 end BinaryJoltQed.Piop.Composition.Configured.Epoch1

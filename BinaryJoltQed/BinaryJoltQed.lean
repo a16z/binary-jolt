@@ -304,6 +304,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Complete.Unreserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path.Reserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path.Unreserved
 import BinaryJoltQed.Piop.Composition.Epoch1.Path
+import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Abort
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Complete
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Sound
 import BinaryJoltQed.Piop.Composition.Epoch1.Proofs.Statements

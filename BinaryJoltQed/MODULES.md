@@ -305,6 +305,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Epoch1/Path.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path.lean) | The path bound of the epoch-1 PIOP | hand-written |
 | [`Piop/Composition/Epoch1/Path/Reserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Reserved.lean) | The path bound of the epoch-1 PIOP with an integer reservation | hand-written |
 | [`Piop/Composition/Epoch1/Path/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Unreserved.lean) | The path bound of the epoch-1 PIOP without an integer reservation | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Abort.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Abort.lean) | The completeness error of the epoch-1 PIOP when the work allowance covers one attempt | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Complete.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Complete.lean) | Completeness of the epoch-1 PIOP on both branches | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Sound.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Sound.lean) | Knowledge soundness of the epoch-1 PIOP on both branches | hand-written |
 | [`Piop/Composition/Epoch1/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean) | Security of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
