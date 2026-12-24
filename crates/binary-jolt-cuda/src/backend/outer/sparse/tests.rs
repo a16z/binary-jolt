@@ -1,4 +1,5 @@
 use super::*;
+use jolt_transcript::ClearDomain;
 
 // keep: (c) the Boolean comparisons used before interpolation agree with both verifier relations
 #[test]
@@ -72,7 +73,6 @@ fn mixed_sparse() -> Result<(), Box<dyn Error>> {
     use binary_jolt_verifier::bitz::plan::plan_bigint_records;
     use binary_jolt_verifier::bitz::prepared::PinnedArithmetic;
     use binary_jolt_verifier::bitz::sparse::{SparseGeometry, SparsePrologue};
-    use binary_jolt_verifier::stages::hosted::HostedMember;
     use joint::Decoder;
     use jolt_transcript::{KeepChallenges, ScriptedTranscript, TranscriptEvent};
     use std::cell::Cell;
@@ -561,11 +561,11 @@ fn mixed_sparse() -> Result<(), Box<dyn Error>> {
     }
     assert!(ranges.next().is_none());
     let point = point.map(from_limbs);
-    for (check, claim) in prologue.checks(&endpoints)?.iter().zip(claims) {
-        assert_eq!(
-            check.expected_final_claim(&point[..check.degrees().len()])?,
-            claim
-        );
+    let members = prologue.members().iter().zip(&endpoints);
+    for ((member, values), claim) in members.zip(claims) {
+        let point = &point[..member.degrees().len()];
+        let terminal = member.terminal_in(&mut ClearDomain, point, values.values())?;
+        assert_eq!(terminal.affine, claim);
     }
     let mut stale = terminal;
     stale.generation += 1;

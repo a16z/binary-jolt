@@ -12,8 +12,9 @@ use binary_jolt_verifier::{
     bitz::prepared::PinnedArithmetic,
     grinding::{GroupKind, PhaseGroups, PhaseSite, PhaseTable, VectorProver},
     points::equality_table,
-    stages::spartan::lane::{verify::draw_outer, LANE_ROW_VARIABLES},
+    stages::spartan::lane::{verify::draw_outer, SpartanLaneBatchInputClaims, LANE_ROW_VARIABLES},
     sumcheck::degree_schedule,
+    verifier::{outer_groups, outer_plan, OuterMember},
 };
 use jolt_sumcheck::{prove_batch, round_pow_bits, SequentialRounds};
 use std::{
@@ -102,11 +103,14 @@ fn native_binary_outer() -> Result<(), Box<dyn Error>> {
             let reply = shape.table(4, OUTER..=OUTER)?;
             let backend = CudaBackend::new(0, &shape)?;
             let session = backend.session(&shape)?;
+            let groups = outer_groups(None, &records);
+            let plan = outer_plan(&batch, groups.iter().flatten().map(OuterMember::window))?;
             let result = lane
                 .prove(
                     session.context(),
                     &batch,
                     &challenges,
+                    &plan,
                     (1 << log, |_| Ok(Default::default())),
                     &mut transcript,
                     None,

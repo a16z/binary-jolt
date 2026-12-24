@@ -1,6 +1,7 @@
 //! The stream prover's sends against the reads of each planned batch's verifier.
 use super::fixture::{self, Prepared};
 use super::sends::{finish, prove, prove_statement, request, Offsets, Selected, Unpad};
+use super::{admit, zbc_singleton};
 use crate::continuation::{chunk_execution, committed_program};
 use crate::stages::memory::advice::prove_stream;
 use crate::witness_fixtures::asm;
@@ -19,10 +20,12 @@ use binary_jolt_verifier::stages::memory::image::verify::Inputs;
 use binary_jolt_verifier::stages::memory::image::{
     ImageInitEval, MemoryImageBatchInputPoints, MemoryImageBatchSumchecks,
 };
+use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
 use binary_jolt_verifier::statement::TraceExponent;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
-    replay_bytes_in, replay_chunk_bytes, verify, Chunk, VerifyRequest,
+    outer_groups, outer_plan, replay_bytes_in, replay_chunk_bytes, verify, Chunk, OuterMember,
+    VerifyRequest,
 };
 use jolt_field::{Zero, F128};
 use jolt_transcript::ClearDomain;
@@ -46,6 +49,16 @@ fn image_events(prepared: &Prepared) -> Vec<(Action, EventId<'static>)> {
     instance.plan().events().collect()
 }
 
+/// The `spartan.outer` plan events of the groups `prepared`'s statement hosts.
+fn outer_events(prepared: &Prepared) -> Vec<(Action, EventId<'static>)> {
+    let statement = &prepared.statement;
+    let (checked, ..) = admit(&prepared.preprocessing, statement, &prepared.witness).unwrap();
+    let groups = outer_groups(checked.sparse_geometry(), checked.records().unwrap());
+    let batch = SpartanLaneBatchSumchecks::for_geometry(checked.log_T()).unwrap();
+    let plan = outer_plan(&batch, groups.iter().flatten().map(OuterMember::window));
+    plan.unwrap().events().collect()
+}
+
 /// What a program's planned batch did: the prover's events and the
 /// verifier's receives and operations, without values.
 type Work = (
@@ -56,14 +69,13 @@ type Work = (
 
 /// Proves `prepared` with the plan's events checked and offset, and verifies
 /// the proof only through the unpadding domain.
-fn agree(prepared: &Prepared, stage: &'static str) -> Work {
-    let expected = image_events(prepared);
+fn agree(prepared: &Prepared, stage: &'static str, expected: &[(Action, EventId<'_>)]) -> Work {
     let (reference, _) = prove(prepared, &mut ClearSends);
     let offsets = Offsets {
         stage,
         ..Offsets::default()
     };
-    let mut sends = Selected(&[stage], Checked::new(offsets, &expected));
+    let mut sends = Selected(&[stage], Checked::new(offsets, expected));
     let (proof, prover) = prove(prepared, &mut sends);
     let offsets = finish(sends);
     assert_ne!(proof, reference, "{stage}");
@@ -76,7 +88,7 @@ fn agree(prepared: &Prepared, stage: &'static str) -> Work {
     assert_eq!(verifier.events(), prover.events(), "{stage}");
     assert!(verify(request(prepared, &proof)).is_err(), "{stage}");
 
-    check_reads(&expected, &offsets, &unpad);
+    check_reads(expected, &offsets, &unpad);
     (offsets.log, unpad.log, unpad.ops)
 }
 
@@ -125,9 +137,23 @@ fn program(value: i32) -> Prepared {
 #[test]
 fn planned_batches_send_what_their_plans_read() {
     let stage = "memory.image";
-    let work = agree(&program(3), stage);
-    assert!(!work.1.is_empty(), "{stage}");
-    assert_eq!(agree(&program(9), stage), work, "{stage}");
+    let work = |value| {
+        let prepared = program(value);
+        agree(&prepared, stage, &image_events(&prepared))
+    };
+    let three = work(3);
+    assert!(!three.1.is_empty(), "{stage}");
+    assert_eq!(work(9), three, "{stage}");
+}
+
+// keep: (c) under an offset sink, the outer batch with a hosted GF(2) product
+// produces exactly the plan the verifier builds from the public shape
+#[test]
+fn outer_batch_sends_what_its_plan_reads() {
+    let (prepared, stage) = (zbc_singleton(2), "spartan.outer");
+    let expected = outer_events(&prepared);
+    assert!(expected.iter().any(|(_, id)| id.member > 0));
+    assert!(!agree(&prepared, stage, &expected).1.is_empty(), "{stage}");
 }
 
 // keep: (c) under an offset sink, the advice evaluation, each round and the

@@ -46,7 +46,7 @@ structure AuxiliaryClaim (highBits : ℕ) where
 bits. At low index $b$ and high point $u$ the query returns
 $\sum_z \mathrm{eq}(u,z) A(b + 128z)$, the partial of `Integer.Records.auxiliaryMember`.
 The oracle map to this slot must answer from the bundle already in scope.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::terminal_in` -/
 @[reducible]
 def auxiliarySlot (highBits : ℕ) : Choreo.OracleSlot where
   X := Fin (2 ^ auxiliaryPartialBits) → Fin (2 ^ highBits) → Bool

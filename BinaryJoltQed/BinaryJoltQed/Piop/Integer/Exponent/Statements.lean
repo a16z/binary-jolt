@@ -114,7 +114,7 @@ def CompiledSourceSumEq : Prop :=
 
 /-- The local sum of a pending claim equals the sum on the full payload with its weight
 extended by zero. The payload may have arbitrary padding bits.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxMember` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxHost` -/
 def AuxiliaryClaimSumEq : Prop :=
   ∀ (inputLogBits : ℕ) (schedule : ExponentSchedule inputLogBits)
     (level : Fin schedule.nonterminalCount) (claim : AuxiliaryClaim schedule level)

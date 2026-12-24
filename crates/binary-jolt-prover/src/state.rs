@@ -6,7 +6,8 @@ use hosted::HostQueues;
 #[cfg(not(target_os = "zkvm"))]
 pub(crate) use hosted::TakeStraddleFields;
 pub use hosted::{
-    Host, HostMembers, MemberGroup, PublishHosted, RestoreHosted, TakeHosted, TakeHostedOutcomes,
+    Host, HostMembers, MemberGroup, PublishHosted, QueuedMembers, RestoreHosted, TakeHosted,
+    TakeHostedOutcomes,
 };
 mod memory;
 pub use memory::{

@@ -1,328 +1,311 @@
-//! The outer batch draws its coefficients before reading any member endpoints.
+//! Batch `spartan.outer`: the lane relation, with the sparse, auxiliary and
+//! product members hosted in its tail rounds.
 
 use crate::{
     bitz::{
-        auxiliary::{reduce::AuxDraw, AuxPending},
-        front::{FrontError, IntegerFront},
-        prepared::ArithmeticShape,
-        sparse::{EndpointValues, SparsePrologue},
+        auxiliary::reduce::{AuxDraw, AuxHost},
+        sparse::{EndpointValues, MemberShape, SparseGeometry, SparseHost, SparseMember},
     },
     domain::{StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    grinding::{GrindBits, StreamPhases},
+    grinding::StreamPhases,
     proof::stream::{Channel, Source},
     stages::{
-        append_output_values,
+        engine::{self, Batch, Checked, Evidence, Instance, Members, Wire},
         hosted::{
-            self,
-            gf::{self, ProductEndpoint},
-            HostInput, HostedEndpoint,
+            gf::{self, ProductHost},
+            Fields,
         },
         reduce::cycles::columns::PARTIALS,
         spartan::lane::{
             spartan_outer::EQ_TAU,
-            verify::{self, LaneValues, Output},
-            SpartanLaneBatchInputClaims, SpartanLaneBatchOutputPoints, SpartanOuterOutputClaims,
+            verify::{self, LaneValues},
+            SpartanLaneBatchChallenges, SpartanLaneBatchInputPoints, SpartanLaneBatchOutputPoints,
+            SpartanLaneBatchSumchecks, SpartanOuterOutputClaims,
         },
+        wire::{Part, Plan},
     },
 };
 use binary_jolt_arith::family::capacity::RecordEntries;
+use binary_jolt_arith::FamilyKind;
+use binary_jolt_transcript::event::Action;
 use jolt_field::F128;
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_sumcheck::BatchPrelude;
+use jolt_transcript::FieldTranscript;
 use jolt_verifier::stages::relations::ConcreteSumcheck;
-use jolt_verifier::VerifierError;
 
-pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>>(
-    log_T: usize,
-    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
-    channel: &mut Channel<'a, S, T>,
-    phases: &mut StreamPhases,
-) -> Result<(Output, Option<AuxPending>), BinaryJoltVerifierError> {
-    let (output, auxiliary, _) = verify_batch(
-        log_T,
-        arithmetic,
-        &RecordEntries::default(),
-        channel,
-        phases,
-    )?;
-    Ok((output, auxiliary))
+type Read<T> = Result<T, BinaryJoltVerifierError>;
+
+/// The groups `spartan.outer` hosts, in member order: the sparse members,
+/// the auxiliary member when an auxiliary commitment exists, and one product
+/// member per product family with records.
+pub struct OuterShape<'s, V> {
+    pub sparse: &'s [SparseMember<V>],
+    pub auxiliary: Option<&'s AuxDraw<'s, V>>,
+    pub records: &'s RecordEntries,
 }
 
-type Verified = (Output, Option<AuxPending>, Vec<ProductEndpoint>);
-
-pub(crate) fn verify_outer_with_products<'a, S: Source<'a>, T: FieldTranscript<F128>>(
-    log_T: usize,
-    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
-    records: &RecordEntries,
-    channel: &mut Channel<'a, S, T>,
-    phases: &mut StreamPhases,
-) -> Result<Verified, BinaryJoltVerifierError> {
-    verify_batch(log_T, arithmetic, records, channel, phases)
+/// The outer batch after its draws, with its hosted groups.
+pub struct Outer<'s, V> {
+    batch: SpartanLaneBatchSumchecks<F128>,
+    challenges: SpartanLaneBatchChallenges<F128>,
+    input_points: SpartanLaneBatchInputPoints<F128>,
+    shape: OuterShape<'s, V>,
+    /// Each product family with its own point and its degrees.
+    products: Vec<(FamilyKind, Vec<F128>, Vec<usize>)>,
 }
 
-fn verify_batch<'a, S: Source<'a>, T: FieldTranscript<F128>>(
-    log_T: usize,
-    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
-    records: &RecordEntries,
-    channel: &mut Channel<'a, S, T>,
-    phases: &mut StreamPhases,
-) -> Result<Verified, BinaryJoltVerifierError> {
-    let (mut front, prologue) = if let Some((front, shape)) = arithmetic {
-        let bits = shape.sparse.prologue_bits()?;
-        let grind = if bits == 0 {
-            None
-        } else {
-            Some(GrindBits::new(bits).ok_or(ProofDecodeError::GrindingDifficulty { bits })?)
-        };
-        let nonce = channel.stream.nonce(grind)?.map(u64::from);
-        let prologue = SparsePrologue::verify(
-            &shape.layout,
-            &shape.sparse,
-            front.decoder.iter(),
-            nonce,
-            &mut channel.transcript,
-        )
-        .map_err(FrontError::from)?;
-        (Some(front), Some(prologue))
-    } else {
-        (None, None)
-    };
-    let auxiliary = match front.as_deref() {
-        Some(front) => match &front.auxiliary {
-            Some(committed) => Some(
-                AuxDraw::new(
-                    committed.source(),
-                    &front.normalized.auxiliary,
-                    &mut channel.transcript,
-                )
-                .map_err(FrontError::from)?,
-            ),
-            None if front.normalized.auxiliary.is_empty() => None,
-            None => return Err(FrontError::Shape.into()),
-        },
-        None => None,
-    };
-    let OuterOutput {
-        claims,
-        points,
-        sparse: values,
-        partials,
-        products,
-        endpoints,
-    } = verify_outer_in(
-        log_T,
-        prologue.as_ref(),
-        auxiliary.as_ref(),
-        records,
-        channel,
-        phases,
-        &mut ClearDomain,
-    )?;
-    let (endpoints, tail) = endpoints
-        .split_at_checked(values.len())
-        .ok_or(FrontError::Shape)?;
-    if let (Some(front), Some(prologue)) = (front.as_deref_mut(), prologue) {
-        let sparse = prologue
-            .register(
-                endpoints.iter().map(|endpoint| endpoint.point.as_slice()),
-                &values,
-            )
-            .map_err(FrontError::from)?;
-        front
-            .normalized
-            .append_sparse(sparse)
-            .map_err(FrontError::from)?;
-    }
-    let pending = match (
-        front.and_then(|front| front.auxiliary.take()),
-        partials,
-        tail,
-    ) {
-        (Some(committed), Some(partials), [endpoint]) => Some(
-            committed
-                .into_pending(&endpoint.point, partials)
-                .map_err(FrontError::from)?,
-        ),
-        (None, None, []) => None,
-        _ => return Err(FrontError::Shape.into()),
-    };
-    Ok((
-        Output {
-            claims: verify::expand(&claims),
-            points,
-        },
-        pending,
-        products,
-    ))
-}
-
-/// The sparse and auxiliary endpoints still need registration in their respective bridges.
-pub struct OuterOutput<V> {
+/// The native triple, and every hosted member's fields in member order.
+pub struct OuterOutputs<V> {
     pub claims: SpartanOuterOutputClaims<V>,
-    pub points: SpartanLaneBatchOutputPoints<F128>,
-    pub sparse: Vec<EndpointValues<V>>,
-    pub partials: Option<[V; PARTIALS]>,
-    pub products: Vec<ProductEndpoint<V>>,
-    /// Sparse members followed by the optional auxiliary member.
-    pub endpoints: Vec<HostedEndpoint>,
+    pub hosted: Vec<Vec<V>>,
 }
 
-pub fn verify_outer_in<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
+impl<V> Fields<V> for OuterOutputs<V> {
+    fn fields(&self, member: usize) -> Option<&[V]> {
+        self.hosted.get(member).map(Vec::as_slice)
+    }
+}
+
+impl<'s, V: Clone> Outer<'s, V> {
+    /// Draws the outer and product points, then the batch challenges.
+    pub fn draw<'a, S: Source<'a>, T: FieldTranscript<F128>>(
+        log_T: usize,
+        shape: OuterShape<'s, V>,
+        channel: &mut Channel<'a, S, T>,
+        phases: &mut StreamPhases,
+    ) -> Read<Self> {
+        let rounds = gf::rounds(shape.records)
+            .map(|(_, n)| n)
+            .collect::<Vec<_>>();
+        let (batch, taus) = phases.with(
+            &mut channel.stream,
+            &mut channel.transcript,
+            |transcript, vectors| verify::draw_outer(log_T, &rounds, transcript, vectors),
+        )?;
+        let challenges = batch.draw_challenges(&mut channel.transcript)?;
+        Self::new(batch, challenges, taus, shape)
+    }
+
+    /// The batch with its drawn challenges and product points.
+    pub fn new(
+        batch: SpartanLaneBatchSumchecks<F128>,
+        challenges: SpartanLaneBatchChallenges<F128>,
+        taus: Vec<Vec<F128>>,
+        shape: OuterShape<'s, V>,
+    ) -> Read<Self> {
+        let families = gf::rounds(shape.records).collect::<Vec<_>>();
+        if families.len() != taus.len() {
+            return Err(ProofDecodeError::ProofShape.into());
+        }
+        let products = families
+            .into_iter()
+            .zip(taus)
+            .map(|((family, rounds), tau)| (family, tau, gf::degrees(rounds)))
+            .collect();
+        Ok(Self {
+            input_points: batch.empty_input_points(),
+            batch,
+            challenges,
+            shape,
+            products,
+        })
+    }
+
+    fn hosted_widths(&self) -> impl Iterator<Item = usize> + Clone + '_ {
+        let sparse = self.shape.sparse.iter();
+        sparse
+            .map(|member| member.endpoint_shape().values().len())
+            .chain(self.shape.auxiliary.map(|_| PARTIALS))
+            .chain(self.products.iter().map(|_| 4))
+    }
+}
+
+/// Verifies `spartan.outer` from the stream. The caller registers the
+/// hosted endpoints with the checked fields.
+pub fn verify_outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     log_T: usize,
-    prologue: Option<&SparsePrologue<D::Value>>,
-    auxiliary: Option<&AuxDraw<'_, D::Value>>,
-    records: &RecordEntries,
+    shape: OuterShape<'_, D::Value>,
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
     domain: &mut D,
-) -> Result<OuterOutput<D::Value>, BinaryJoltVerifierError> {
-    let products = gf::rounds(records).collect::<Vec<_>>();
-    let product_rounds = products.iter().map(|&(_, n)| n).collect::<Vec<_>>();
-    let (batch, product_tau) = phases.with(
-        &mut channel.stream,
-        &mut channel.transcript,
-        |transcript, vectors| verify::draw_outer(log_T, &product_rounds, transcript, vectors),
-    )?;
-    let challenges = batch.draw_challenges(&mut channel.transcript)?;
-    let inputs = SpartanLaneBatchInputClaims {
-        spartan_outer: Default::default(),
-    };
-    let input_points = batch.empty_input_points();
-    let claim = batch
-        .spartan_outer
-        .input_claim(&inputs.spartan_outer, &challenges.spartan_outer)?;
-    let sparse = prologue.map_or(&[][..], SparsePrologue::members);
-    let product_degrees = product_rounds
-        .into_iter()
-        .map(gf::degrees)
-        .collect::<Vec<_>>();
-    let hosts = sparse
-        .iter()
-        .map(|member| HostInput::derived(member.degrees(), member.input_claim()))
-        .chain(
-            auxiliary
-                .iter()
-                .map(|draw| HostInput::derived(draw.degrees(), draw.input_in(domain))),
-        )
-        .chain(
-            product_degrees
-                .iter()
-                .map(|degrees| HostInput::derived(degrees, domain.constant(F128::default()))),
-        )
-        .collect::<Vec<_>>();
-    let rounds = hosted::reduce_derived(
-        "spartan.outer",
-        &batch.geometry()?,
-        &[domain.constant(claim)],
-        &hosts,
-        channel,
-        domain,
-    )?;
-    let points = batch.derive_opening_points(rounds.native_point(), &input_points)?;
-    let wire = channel.stream.values()?;
-    let [az, bz, cz] = wire;
-    let encoded = verify::expand(&LaneValues { az, bz, cz });
-    batch.validate_aliases(&encoded)?;
-    record!(openings(&encoded, &points));
-    let [az, bz, cz] = domain.private_array(wire)?;
-    let claims = SpartanOuterOutputClaims { az, bz, cz };
-    let weight = batch.spartan_outer.derive_output_term(
-        &EQ_TAU,
-        &input_points.spartan_outer,
-        &points.spartan_outer,
-        &challenges.spartan_outer,
-    )?;
-    let mut term = Sum::new(claims.cz.clone());
-    term.add_product(domain, claims.az.clone(), claims.bz.clone())?;
-    let term = term.scale(domain, weight);
-    domain.record_scalar("claim.output", &term.affine);
-    let mut deferred = Vec::new();
-    let mut values = Vec::with_capacity(sparse.len());
-    for member in sparse {
-        let shape = member.endpoint_shape();
-        let fields = shape.from_values(&channel.stream.vector(shape.values().len())?)?;
-        values.push(fields.bind(domain)?);
-        domain.defer_wire(&mut deferred, fields.values());
+) -> Read<Checked<(), OuterOutputs<D::Value>, SpartanLaneBatchOutputPoints<F128>>> {
+    let outer = Outer::draw(log_T, shape, channel, phases)?;
+    let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;
+    Ok(checked)
+}
+
+/// A hosted member of `spartan.outer` as the statement fixes it: a sparse
+/// member's shape, the auxiliary member's degrees, or a product family's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OuterMember {
+    Sparse(MemberShape),
+    Auxiliary(Vec<usize>),
+    Product(FamilyKind, Vec<usize>),
+}
+
+impl OuterMember {
+    /// The member's degrees and output width, which are what the plan reads.
+    pub fn window(&self) -> (&[usize], usize) {
+        match self {
+            Self::Sparse(shape) => (shape.degrees(), shape.endpoint().values().len()),
+            Self::Auxiliary(degrees) => (degrees, PARTIALS),
+            Self::Product(_, degrees) => (degrees, 4),
+        }
     }
-    let partials = if auxiliary.is_some() {
-        let fields = channel.stream.values::<PARTIALS>()?;
-        domain.defer_wire(&mut deferred, &fields);
-        Some(domain.private_array(fields)?)
-    } else {
-        None
+}
+
+/// The hosted members of `spartan.outer` by group in member order: sparse,
+/// auxiliary, products. The statement fixes them, so the prover checks its
+/// queues against them before the batch.
+pub type OuterGroups = [Vec<OuterMember>; 3];
+
+/// The hosted groups of a statement with this sparse geometry and records.
+pub fn outer_groups(sparse: Option<&SparseGeometry>, records: &RecordEntries) -> OuterGroups {
+    let members = sparse.map_or(&[][..], SparseGeometry::members);
+    let degrees = sparse.into_iter().flat_map(SparseGeometry::degrees);
+    [
+        members.iter().cloned().map(OuterMember::Sparse).collect(),
+        (degrees.skip(members.len()))
+            .map(|degrees| OuterMember::Auxiliary(degrees.to_vec()))
+            .collect(),
+        (gf::rounds(records))
+            .map(|(family, rounds)| OuterMember::Product(family, gf::degrees(rounds)))
+            .collect(),
+    ]
+}
+
+/// The plan of `spartan.outer` over hosted members of these degrees and
+/// output widths, in member order, which the prover's recorders walk.
+pub fn outer_plan<'m>(
+    batch: &SpartanLaneBatchSumchecks<F128>,
+    members: impl Iterator<Item = (&'m [usize], usize)> + Clone,
+) -> Read<Plan> {
+    let degrees = members
+        .clone()
+        .map(|(degrees, _)| degrees)
+        .collect::<Vec<_>>();
+    let parts = parts(members.map(|(_, width)| width))?;
+    engine::plan("spartan.outer", &batch.geometry()?, &degrees, parts)
+}
+
+fn parts(widths: impl Iterator<Item = usize> + Clone) -> Read<(Part, Part)> {
+    let skips = [(Action::Skip, 1), (Action::Skip, widths.clone().count())];
+    let events = skips.into_iter().filter(|&(_, width)| width != 0).collect();
+    let inputs = Part {
+        reads: Vec::new(),
+        events,
     };
-    let mut product_values = Vec::with_capacity(products.len());
-    for _ in &products {
-        let fields = channel.stream.values()?;
-        product_values.push(domain.private_array(fields)?);
-        domain.defer_wire(&mut deferred, &fields);
+    let mut outputs = Part {
+        reads: std::iter::once(3).chain(widths).collect(),
+        events: Vec::new(),
+    };
+    let width = outputs.width().ok_or(ProofDecodeError::Length)?;
+    outputs.events.push((Action::Send, width));
+    Ok((inputs, outputs))
+}
+
+impl<D: StageDomain> Batch<D> for Outer<'_, D::Value> {
+    const STAGE: &'static str = "spartan.outer";
+    type Inputs = ();
+    type Points = SpartanLaneBatchOutputPoints<F128>;
+    type Outputs = OuterOutputs<D::Value>;
+
+    fn prelude(&self) -> Read<BatchPrelude<F128>> {
+        Ok(self.batch.geometry()?)
     }
-    let mut endpoints = rounds.check_in(
-        "spartan.outer",
-        &[term],
-        hosts.len(),
-        domain,
-        |index, point, domain| {
-            if let Some(member) = sparse.get(index) {
-                let fields = values.get(index).ok_or(ProofDecodeError::ProofShape)?;
-                return member.terminal_in(domain, point, fields);
+
+    fn parts(&self) -> Read<(Part, Part)> {
+        parts(self.hosted_widths())
+    }
+
+    fn hosted(&self) -> Read<Members<'_, Self, D>> {
+        let mut hosted: Members<'_, Self, D> = Vec::with_capacity(self.hosted_widths().count());
+        for member in self.shape.sparse {
+            let index = hosted.len();
+            hosted.push(Box::new(SparseHost { member, index }));
+        }
+        if let Some(draw) = self.shape.auxiliary {
+            let index = hosted.len();
+            hosted.push(Box::new(AuxHost { draw, index }));
+        }
+        for (_, tau, degrees) in &self.products {
+            let index = hosted.len();
+            hosted.push(Box::new(ProductHost {
+                tau,
+                degrees,
+                index,
+            }));
+        }
+        Ok(hosted)
+    }
+
+    fn inputs<E: Evidence<D>>(&self, wire: &mut Wire<'_, D, E>) -> Read<((), Vec<D::Value>)> {
+        let outer = &self.batch.spartan_outer;
+        let claim = outer.input_claim(&Default::default(), &self.challenges.spartan_outer)?;
+        Ok(((), vec![wire.domain().constant(claim)]))
+    }
+
+    fn points(&self, native_point: &[F128]) -> Read<Self::Points> {
+        Ok(self
+            .batch
+            .derive_opening_points(native_point, &self.input_points)?)
+    }
+
+    #[cfg_attr(
+        not(all(feature = "test-utils", not(target_os = "zkvm"))),
+        expect(
+            unused_variables,
+            reason = "only the opening recorder reads the points"
+        )
+    )]
+    fn outputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+        &(): &(),
+        points: &Self::Points,
+    ) -> Read<OuterOutputs<D::Value>> {
+        let [az, bz, cz]: [F128; 3] = wire
+            .read(3)?
+            .try_into()
+            .map_err(|_| ProofDecodeError::Length)?;
+        let encoded = verify::expand(&LaneValues { az, bz, cz });
+        self.batch.validate_aliases(&encoded)?;
+        record!(openings(&encoded, points));
+        let [az, bz, cz] = wire.decode_array()?;
+        let mut hosted = Vec::with_capacity(self.hosted_widths().count());
+        for (index, width) in self.hosted_widths().enumerate() {
+            let fields = wire.read(width)?;
+            if let Some(member) = self.shape.sparse.get(index) {
+                let _: EndpointValues = member.endpoint_shape().from_values(fields)?;
             }
-            let index = index - sparse.len();
-            if let (0, Some(aux), Some(fields)) = (index, auxiliary, &partials) {
-                return aux
-                    .terminal_in(domain, point, fields)
-                    .map(Sum::new)
-                    .map_err(|error| {
-                        VerifierError::StageClaimSumcheckFailed {
-                            stage: "spartan.outer".to_owned(),
-                            reason: error.to_string(),
-                        }
-                        .into()
-                    });
-            }
-            let index = index
-                .checked_sub(usize::from(auxiliary.is_some()))
-                .ok_or(ProofDecodeError::ProofShape)?;
-            let tau = product_tau.get(index).ok_or(ProofDecodeError::ProofShape)?;
-            let fields = product_values
-                .get(index)
-                .ok_or(ProofDecodeError::ProofShape)?;
-            gf::terminal(domain, tau, point, fields)
-        },
-    )?;
-    let transcript = &mut channel.transcript;
-    append_output_values(transcript, &wire);
-    domain.append_deferred(
-        transcript,
-        &deferred,
-        values
-            .iter()
-            .map(EndpointValues::values)
-            .chain(partials.as_ref().map(|fields| fields.as_slice()))
-            .chain(product_values.iter().map(|fields| fields.as_slice())),
-    );
-    let start = endpoints
-        .len()
-        .checked_sub(products.len())
-        .ok_or(FrontError::Shape)?;
-    let products = products
-        .iter()
-        .zip(product_values)
-        .zip(endpoints.drain(start..))
-        .map(|((&(family, _), values), endpoint)| ProductEndpoint {
-            family,
-            point: endpoint.point,
-            values,
+            hosted.push(wire.decode(width)?);
+        }
+        Ok(OuterOutputs {
+            claims: SpartanOuterOutputClaims { az, bz, cz },
+            hosted,
         })
-        .collect();
-    Ok(OuterOutput {
-        claims,
-        points,
-        sparse: values,
-        partials,
-        products,
-        endpoints,
-    })
+    }
+
+    fn native_terminal(
+        &self,
+        outputs: &OuterOutputs<D::Value>,
+        points: &Self::Points,
+        domain: &mut D,
+    ) -> Read<Vec<Sum<D::Value>>> {
+        let weight = self.batch.spartan_outer.derive_output_term(
+            &EQ_TAU,
+            &self.input_points.spartan_outer,
+            &points.spartan_outer,
+            &self.challenges.spartan_outer,
+        )?;
+        let claims = &outputs.claims;
+        let mut term = Sum::new(claims.cz.clone());
+        term.add_product(domain, claims.az.clone(), claims.bz.clone())?;
+        let term = term.scale(domain, weight);
+        domain.record_scalar("claim.output", &term.affine);
+        Ok(vec![term])
+    }
 }
 
 #[cfg(test)]
@@ -336,7 +319,7 @@ mod tests {
     };
     use binary_jolt_transcript::sumcheck::append_scheduled_round;
     use jolt_sumcheck::grind_round;
-    use jolt_transcript::{ClaimDomain, ClaimMismatch, Transcript};
+    use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, Transcript};
     use std::cell::Cell;
 
     fn outer_proof(a: F128) -> (Vec<PlannedPhase>, Vec<u8>, RecordedTranscript) {
@@ -446,20 +429,17 @@ mod tests {
             };
             let mut phases = StreamPhases::new(plan);
             let mut counts = Counts::default();
-            let output = verify_outer_in(
-                1,
-                None,
-                None,
-                &RecordEntries::default(),
-                &mut channel,
-                &mut phases,
-                &mut counts,
-            )
-            .unwrap();
+            let shape = OuterShape {
+                sparse: &[],
+                auxiliary: None,
+                records: &RecordEntries::default(),
+            };
+            let output =
+                verify_outer_stream(1, shape, &mut channel, &mut phases, &mut counts).unwrap();
             phases.finish().unwrap();
             channel.stream.finish().unwrap();
             assert_eq!(channel.transcript.events(), prover.events());
-            assert_eq!(output.claims.az.0, a);
+            assert_eq!(output.outputs.claims.az.0, a);
             assert_eq!((counts.reads, counts.products, counts.checks), (24, 1, 1));
             counts
         };
@@ -477,11 +457,16 @@ mod tests {
                 transcript: recorded_fixture(b"outer-stream"),
             };
             let mut phases = StreamPhases::new(plan.clone());
-            let (output, aux) = verify_outer_stream(1, None, &mut channel, &mut phases)?;
+            let shape = OuterShape {
+                sparse: &[],
+                auxiliary: None,
+                records: &RecordEntries::default(),
+            };
+            let output =
+                verify_outer_stream(1, shape, &mut channel, &mut phases, &mut ClearDomain)?;
             phases.finish()?;
             channel.stream.finish()?;
-            assert!(aux.is_none());
-            assert_eq!(output.claims.spartan_outer.az, zero);
+            assert_eq!(output.outputs.claims.az, zero);
             assert_eq!(channel.transcript.events(), prover.events());
             Ok::<_, BinaryJoltVerifierError>(())
         };

@@ -534,9 +534,9 @@ absorbed tag and the grind check. The phase has a nonce only when its bit width
 coefficients. With an auxiliary commitment, the auxiliary-term check and the
 auxiliary coefficients follow.
 
-**Rust.** `verify_outer_with_products` calls `verify_batch`
-(`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`). With a reserved M
-table, `verify_batch` reads the prologue nonce when `prologue_bits` is positive and runs
+**Rust.** `outer_stream` runs the outer batch
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`). With a reserved M
+table, it reads the prologue nonce when `prologue_bits` is positive and runs
 `SparsePrologue::verify`
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`). With an
 auxiliary commitment it then draws the auxiliary coefficients
@@ -545,7 +545,7 @@ draws the F2 point of 6 + t coordinates
 (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`).
 
 The hosted batch draws one batching coefficient for the native claim and one per
-hosted member (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The
+hosted member (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). The
 members are the sparse members, then the auxiliary member; product members need
 Xgf128 or Zbc. The native zero-check has 6 + log T rounds of degree 3
 (`crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::SpartanOuter`).

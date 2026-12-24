@@ -258,7 +258,7 @@ private theorem front_blocks :
   exact ⟨op, inside, rfl⟩
 
 /-- **The reserved ledger lists the sparse nodes after the front.**
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem sparse_ledger :
     let r := AdmittedShape.replay i a
     ∃ rest : List Node, (reservedNodes s).drop (r.frontEvents.flatMap Event.nodes).length =

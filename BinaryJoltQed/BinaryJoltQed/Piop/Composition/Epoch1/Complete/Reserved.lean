@@ -119,7 +119,7 @@ draw. The outer batch hosts them beside the machine's lane check.
 * The output-language premise says that the front's claims for `split` are true.
 * The record premise says that each active M record satisfies its comparison and sign checks.
 The last two make every sparse member's claim true.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def ArithmeticPasses : Prop :=
   ∀ {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
     (setup : FrontSetup front queries) (earlier : front.stage.Stage) (split : front.stage.Split)

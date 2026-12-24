@@ -160,7 +160,7 @@ theorem slot_cut :
   · exact unique.2.2 (List.mem_append.mpr (.inr hit)) right
 
 /-- F2 is followed by the single native claim coefficient and the cubic window.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerRows (s : Spec.Epoch1.Shape) : List Row :=
   let n := 6 + s.logT
   (n, ⟨.draw .f2 0, .binary n⟩) :: (1, ⟨.draw (.batching .outer) 0, .binary 1⟩) ::

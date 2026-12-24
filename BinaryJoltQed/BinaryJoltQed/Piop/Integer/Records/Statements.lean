@@ -439,7 +439,7 @@ def SparseHostExists : Prop :=
 /-- **The sparse input claims are exactly the member part of the host input language.**
 Appending the sparse sums to any true native claims gives the full host input.
 The sign-extension checks use no host rounds and remain separate linear claims.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseCheck::input_claim` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseMember::input_claim` -/
 def SparseHostInputIff : Prop :=
   ∀ (shape : SparseShape) (bundle : OracleBundle) (sources : bundle.Data → SparseSources shape)
     (input : PrologueInput shape) (draws : Fin shape.drawCount → SparseField)
@@ -744,7 +744,7 @@ For an admitted front, the executable draw program consumes exactly the recorded
 coordinates and leaves the rest of the stream for the outer batch. The interactive
 output recovers the same pending leaves, coordinates and oracles.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw`,
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxMember::draw` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new` -/
 def SparsePrologueReplay : Prop :=
   ∀ front : SparseFront, front.Admitted →
     ∀ (stage : front.Stage) (data : front.bundle.Data) (stream recorded rest : List SparseField),

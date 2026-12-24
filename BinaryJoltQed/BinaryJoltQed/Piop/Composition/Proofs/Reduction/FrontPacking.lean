@@ -381,7 +381,7 @@ theorem Host.bytecode_configuration
 /-- Run the selected arithmetic checks and continue on their actual split and
 sparse draws. A positive reservation uses this path even with no live M record.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def run (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : input.Arithmetic)
     (single : ∀ one, input.Host valid arithmetic
       (FrontOracles.single (input.front valid arithmetic).stage one))

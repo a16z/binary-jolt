@@ -21,16 +21,18 @@ use crate::{
         leaves::AuxiliaryEndpoint,
         plan::{AuxLayout, AuxTable},
     },
-    domain::StageDomain,
+    domain::{StageDomain, Sum},
+    error::{BinaryJoltVerifierError, ProofDecodeError},
     points::{eq, fold_high, PointsError},
     stages::{
-        hosted::HostedMember,
+        engine::Hosted,
+        hosted::Fields,
         reduce::cycles::columns::{bits_at_in, ColumnsClaim, PARTIALS},
     },
 };
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
 
 /// Both the claim weight and the payload are multilinear in each coordinate.
@@ -122,19 +124,40 @@ pub struct AuxDraw<'a, V = F128> {
     gammas: Vec<F128>,
 }
 
-pub struct AuxMember<'a> {
-    draw: AuxDraw<'a>,
-    partials: &'a [F128; PARTIALS],
+/// The auxiliary member hosted at `index` among its batch's hosted members.
+pub struct AuxHost<'a, V> {
+    pub draw: &'a AuxDraw<'a, V>,
+    pub index: usize,
 }
 
-impl<'a> AuxMember<'a> {
-    pub fn draw<T: FieldTranscript<F128>>(
-        source: &AuxSource,
-        claims: &'a [AuxiliaryEndpoint],
-        partials: &'a [F128; PARTIALS],
-        transcript: &mut T,
-    ) -> Result<Self, AuxError> {
-        Ok(AuxDraw::new(source, claims, transcript)?.bind(partials))
+impl<V: Clone, D: StageDomain<Value = V>, I, O: Fields<V>> Hosted<D, I, O> for AuxHost<'_, V> {
+    fn degrees(&self) -> &[usize] {
+        self.draw.degrees()
+    }
+
+    fn input(&self, _: &I, domain: &mut D) -> Result<V, BinaryJoltVerifierError> {
+        Ok(self.draw.input_in(domain))
+    }
+
+    fn terminal(
+        &self,
+        outputs: &O,
+        point: &[F128],
+        domain: &mut D,
+    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
+        let fields = outputs
+            .fields(self.index)
+            .and_then(|fields| fields.try_into().ok());
+        let terminal =
+            self.draw
+                .terminal_in(domain, point, fields.ok_or(ProofDecodeError::ProofShape)?);
+        terminal.map(Sum::new).map_err(|error| {
+            VerifierError::StageClaimSumcheckFailed {
+                stage: "spartan.outer".to_owned(),
+                reason: error.to_string(),
+            }
+            .into()
+        })
     }
 }
 
@@ -184,57 +207,13 @@ impl<'a, V: Clone> AuxDraw<'a, V> {
         &self.degrees
     }
 
-    pub(crate) fn input_in(&self, domain: &impl StageDomain<Value = V>) -> V {
+    pub fn input_in(&self, domain: &impl StageDomain<Value = V>) -> V {
         self.gammas
             .iter()
             .zip(self.claims)
             .fold(domain.constant(F128::zero()), |sum, (&gamma, claim)| {
                 domain.add(&sum, &domain.scale(&claim.value, gamma))
             })
-    }
-}
-
-impl<'a> AuxDraw<'a> {
-    pub fn bind(self, partials: &'a [F128; PARTIALS]) -> AuxMember<'a> {
-        AuxMember {
-            draw: self,
-            partials,
-        }
-    }
-
-    pub fn input_claim(&self) -> F128 {
-        self.input_in(&ClearDomain)
-    }
-
-    fn terminal(&self, point: &[F128], partials: &[F128; PARTIALS]) -> Result<F128, AuxError> {
-        self.terminal_in(&ClearDomain, point, partials)
-    }
-}
-
-impl HostedMember for AuxMember<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
-    fn degrees(&self) -> &[usize] {
-        self.draw.degrees()
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.draw.input_claim()
-    }
-
-    fn output_claims(&self) -> &[F128] {
-        self.partials
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.draw.terminal(point, self.partials).map_err(|error| {
-            VerifierError::StageClaimSumcheckFailed {
-                stage: "spartan.outer".to_owned(),
-                reason: error.to_string(),
-            }
-        })
     }
 }
 

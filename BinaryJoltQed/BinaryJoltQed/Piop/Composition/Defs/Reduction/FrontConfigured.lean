@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1
 /-- Use the configured plan's own prime choice, exponent schedule and sparse draw.
 The branch without a reservation enters the native outer batch separately.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`,
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def fromConfiguredArithmetic {shape : Spec.Shape} {inst : Spec.Instance shape}
     (live : Configured.LivePlan inst) (branches : FrontBranches live.front) :
     Batches (original shape) :=

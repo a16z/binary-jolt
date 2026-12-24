@@ -25,6 +25,8 @@ use binary_jolt_verifier::stages::spartan::lane::{
     Output, SpartanLaneBatchChallenges, SpartanLaneBatchInputClaims, SpartanLaneBatchOutputPoints,
     SpartanLaneBatchSumchecks, SpartanOuterOutputClaims, LANE_ROW_VARIABLES,
 };
+use binary_jolt_verifier::stages::wire::Plan;
+use binary_jolt_verifier::verifier::outer_plan;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::CompressedPoly;
 use jolt_sumcheck::{CompressedSumcheckProof, SumcheckError};
@@ -369,6 +371,7 @@ impl OuterLayout {
         ctx: &ProofContext,
         batch: &SpartanLaneBatchSumchecks<F128>,
         challenges: &SpartanLaneBatchChallenges<F128>,
+        plan: &Plan,
         (cycles, lane): (
             usize,
             impl Fn(usize) -> Result<LaneWords, BinaryJoltProverError> + Sync,
@@ -383,7 +386,15 @@ impl OuterLayout {
         let tau = batch.spartan_outer.tau();
         let held = {
             let _span = tracing::info_span!("cuda.outer.schedule").entered();
-            self.holds(batch, challenges, cycles)?
+            let joint = sparse.as_ref().map(SparseWriter::joint).or(products);
+            let hosted = (joint.and_then(JointBatch::windows)).or_else(|| {
+                members
+                    .iter()
+                    .map(|member| window(member.as_ref()))
+                    .collect()
+            });
+            hosted.is_some_and(|hosted| translate(batch, plan, &hosted))
+                && self.holds(batch, challenges, cycles)?
         };
         let eq_span = tracing::info_span!("cuda.outer.eq_prep").entered();
         let (Some((eq, windows)), Some((row_eq, window)), true) = (
@@ -514,6 +525,7 @@ impl OuterLayout {
                     &producer,
                     batch,
                     challenges,
+                    plan,
                     transcript,
                     std::mem::take(members),
                     used_resident,
@@ -538,6 +550,30 @@ impl OuterLayout {
             })
         })
     }
+}
+
+/// Whether `plan` is the one a route replays for `hosted`, each member's
+/// degrees and output width in member order. The routes mark every input
+/// derived and send every output.
+pub(super) fn translate(
+    batch: &SpartanLaneBatchSumchecks<F128>,
+    plan: &Plan,
+    hosted: &[(Vec<usize>, usize)],
+) -> bool {
+    let device = outer_plan(
+        batch,
+        hosted.iter().map(|(degrees, width)| (&degrees[..], *width)),
+    );
+    device.is_ok_and(|device| device == *plan)
+}
+
+/// A queued member's degrees and output width, lowered or not.
+fn window(member: &dyn HostedProver) -> Option<(Vec<usize>, usize)> {
+    let width = match member.outer_member() {
+        Some(member) => member.window().1,
+        None => member.outer_product().map(|_| 4)?,
+    };
+    Some((member.degrees().to_vec(), width))
 }
 
 pub(super) struct DeviceOuterProof {

@@ -196,7 +196,7 @@ variable (off : s.placement.integer = none) (i : Instance s)
 
 /-- The postcondition is just the native statement passed to registration.
 Its three values must be correct on the original sheets at the reported point.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes` -/
 theorem checked_outer (d : (Bundle s).Data) :
     Checked (IndexedOuter.run off i) d

@@ -391,7 +391,7 @@ def frontEvents : List Event :=
 /-- Spartan's outer Sum-check: the sparse prologue of a reserved M table, F2, one native and
 one hosted batching coefficient per member, $6 + t$ cubic rounds, the terminal check and the
 absorbed $A_z$, $B_z$, $C_z$ with the hosted outputs.
-`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerEvents : List Event :=
   (shape.front.map FrontShape.sparseEvents).getD [] ++
     draw .f2 (.phase 1) [shape.f2Groups] ++

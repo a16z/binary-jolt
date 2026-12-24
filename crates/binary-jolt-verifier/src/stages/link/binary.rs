@@ -382,7 +382,8 @@ mod tests {
     // keep: (e) Moving H into the virtual term preserves the product but fails reduction on its own.
     #[test]
     fn balanced_zbc_split_fails_the_committed_reduction() {
-        use crate::stages::hosted::{gf::ProductCheck, verify_merged};
+        use crate::stages::engine::HostedOnly;
+        use crate::stages::hosted::{gf::ProductHost, verify_merged, HostSchedule};
         use crate::stages::reduce::cycles::family::FamilyMember;
         use crate::transcript::recorded_fixture;
         use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
@@ -410,13 +411,16 @@ mod tests {
             let b = F128::from_raw(b);
             for high in [a * b, F128::zero()] {
                 let mut transcript = recorded_fixture(b"zbc-split");
-                let product = ProductCheck {
-                    tau: vec![],
-                    degrees: vec![],
-                    values: [a, b, a * b + high, high],
+                let product = ProductHost {
+                    tau: &[],
+                    degrees: &[],
+                    index: 0,
                 };
-                let _ =
-                    verify_merged("spartan.outer", &[&product], &proof, &mut transcript).unwrap();
+                let rounds = HostSchedule::standalone(&[&[]]).unwrap().into_schedule();
+                let batch =
+                    HostedOnly::new("spartan.outer", &rounds, vec![(&product, F128::zero(), 4)]);
+                let fields = vec![a, b, a * b + high, high];
+                let _ = batch.verify(&mut transcript, &proof, fields).unwrap();
                 let claim = gf::packed_claim(&shape, &rects, &[], high, &records).unwrap();
                 let member = FamilyMember::draw(vec![claim], 0, 0, 0, &mut transcript).unwrap();
                 let result = verify_merged(

@@ -91,9 +91,10 @@ class VerifierStageTest(unittest.TestCase):
     # keep: (b) a family setup caller previously masked the inlined outer
     def test_outer_inside_arithmetic_front(self):
         frames = [
-            self.frame("verifier/outer.rs", "let rounds = hosted::reduce_derived("),
+            self.frame("verifier/outer.rs",
+                       "let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
-                       "let (outer, auxiliary, product) = verify_outer_with_products("),
+                       "let (outer, auxiliary, product) = outer_stream("),
             self.frame("verifier.rs",
                        "let mut router = commitments::stream::read_body(checked, body, common, &geometry, domain)?;"),
         ]

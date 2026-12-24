@@ -35,7 +35,8 @@ use super::leaves::{BoundPiece, PieceClass, PieceWeight, SparseEndpoints};
 use super::piop::{Block, ClassKind, IntegerLayout, RecordCounts};
 use super::plan::IntegerClass as CatalogClass;
 use crate::points::{eq, eq_index};
-use crate::{error::ProofDecodeError, grinding::phase_bits, stages::hosted::HostedMember};
+use crate::stages::{engine::Hosted, hosted::Fields};
+use crate::{error::ProofDecodeError, grinding::phase_bits};
 
 pub const PROLOGUE_TAG: &[u8] = b"bitz.sparse.hosted.v1";
 
@@ -69,19 +70,6 @@ impl<V> EndpointValues<V> {
 }
 
 impl EndpointValues {
-    pub(crate) fn bind<D: StageDomain>(
-        &self,
-        domain: &mut D,
-    ) -> Result<EndpointValues<D::Value>, BinaryJoltVerifierError> {
-        Ok(match self {
-            Self::Comparison(v) => EndpointValues::Comparison(domain.private_array(*v)?),
-            Self::SignedComparison(v) => {
-                EndpointValues::SignedComparison(domain.private_array(*v)?)
-            }
-            Self::Decoder(v) => EndpointValues::Decoder(domain.private_array(*v)?),
-        })
-    }
-
     pub fn degrees(&self, opcode: MOpcode, log_capacity: usize) -> Vec<usize> {
         let (bits, bit_degree, record_degree) = match self {
             Self::Comparison(_) | Self::SignedComparison(_) => (6, 3, 5),
@@ -547,60 +535,31 @@ impl<V: Clone> SparseMember<V> {
     }
 }
 
-pub struct SparseCheck<'a> {
-    member: &'a SparseMember,
-    endpoint: &'a EndpointValues,
+/// A sparse member hosted at `index` among its batch's hosted members.
+pub struct SparseHost<'a, V> {
+    pub member: &'a SparseMember<V>,
+    pub index: usize,
 }
 
-impl HostedMember for SparseCheck<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
+impl<V: Clone, D: StageDomain<Value = V>, I, O: Fields<V>> Hosted<D, I, O> for SparseHost<'_, V> {
     fn degrees(&self) -> &[usize] {
         self.member.degrees()
     }
 
-    fn input_claim(&self) -> F128 {
-        self.member.input_claim()
+    fn input(&self, _: &I, _: &mut D) -> Result<V, BinaryJoltVerifierError> {
+        Ok(self.member.input_claim())
     }
 
-    fn output_claims(&self) -> &[F128] {
-        self.endpoint.values()
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.terminal(point)
-            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
-                stage: "spartan.outer".to_owned(),
-                reason: error.to_string(),
-            })
-    }
-}
-
-impl SparseCheck<'_> {
-    fn terminal(&self, point: &[F128]) -> Result<F128, SparseError> {
-        let MemberPoint {
-            bit,
-            position,
-            record,
-        } = self.member.points(point)?;
-        match &self.member.kind {
-            MemberKind::Comparison(relation) => relation.evaluate(
-                bit,
-                position,
-                eq(&relation.tau, record).map_err(|_| SparseError::Shape)?,
-                &self
-                    .endpoint
-                    .comparison_values(relation.comparison.target)?,
-            ),
-            MemberKind::Decoder(weights) => {
-                let EndpointValues::Decoder([word, d0, d1]) = self.endpoint else {
-                    return Err(SparseError::Shape);
-                };
-                Ok(weights.evaluate(record, bit, position)? * word * d0 * d1)
-            }
-        }
+    fn terminal(
+        &self,
+        outputs: &O,
+        point: &[F128],
+        domain: &mut D,
+    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
+        let fields = outputs
+            .fields(self.index)
+            .ok_or(ProofDecodeError::ProofShape)?;
+        self.member.terminal_in(domain, point, fields)
     }
 }
 
@@ -612,11 +571,11 @@ fn sparse_failure(error: impl ToString) -> VerifierError {
 }
 
 impl<V: Clone> SparseMember<V> {
-    pub(crate) fn terminal_in<D: StageDomain<Value = V>>(
+    pub fn terminal_in<D: StageDomain<Value = V>>(
         &self,
         domain: &mut D,
         point: &[F128],
-        endpoint: &EndpointValues<V>,
+        endpoint: &[V],
     ) -> Result<Sum<V>, BinaryJoltVerifierError> {
         let MemberPoint {
             bit,
@@ -631,7 +590,7 @@ impl<V: Clone> SparseMember<V> {
         let mut sum = Sum::new(domain.constant(F128::zero()));
         match &self.kind {
             MemberKind::Comparison(relation) => {
-                let [left, right, right_k, d0, d1, k, z, rest @ ..] = endpoint.values() else {
+                let [left, right, right_k, d0, d1, k, z, rest @ ..] = endpoint else {
                     return Err(sparse_failure(SparseError::Shape).into());
                 };
                 let eq_record =
@@ -667,7 +626,7 @@ impl<V: Clone> SparseMember<V> {
                 }
             }
             MemberKind::Decoder(weights) => {
-                let EndpointValues::Decoder([word, d0, d1]) = endpoint else {
+                let [word, d0, d1] = endpoint else {
                     return Err(sparse_failure(SparseError::Shape).into());
                 };
                 let scale = weights
@@ -867,54 +826,25 @@ impl<V: Clone> SparsePrologue<V> {
 }
 
 impl SparsePrologue {
-    pub fn checks<'a>(
-        &'a self,
-        endpoints: &'a [EndpointValues],
-    ) -> Result<Vec<SparseCheck<'a>>, SparseError> {
-        if endpoints.len() != self.members.len() {
-            return Err(SparseError::Shape);
-        }
-        if self
-            .members
-            .iter()
-            .zip(endpoints)
-            .any(|(member, endpoint)| {
-                std::mem::discriminant(&member.shape.endpoint) != std::mem::discriminant(endpoint)
-            })
-        {
-            return Err(SparseError::Shape);
-        }
-        Ok(self
-            .members
-            .iter()
-            .zip(endpoints)
-            .map(|(member, endpoint)| SparseCheck { member, endpoint })
-            .collect())
-    }
-
     pub fn register<'a>(
         &self,
         points: impl ExactSizeIterator<Item = &'a [F128]>,
         endpoints: &[EndpointValues],
     ) -> Result<SparseEndpoints, SparseError> {
-        if points.len() != self.members.len() {
+        if points.len() != self.members.len() || endpoints.len() != self.members.len() {
             return Err(SparseError::Shape);
         }
         let mut out = self.sign_extensions.clone();
-        for (check, point) in self.checks(endpoints)?.into_iter().zip(points) {
+        for ((member, endpoint), point) in self.members.iter().zip(endpoints).zip(points) {
+            if std::mem::discriminant(&member.shape.endpoint) != std::mem::discriminant(endpoint) {
+                return Err(SparseError::Shape);
+            }
             let MemberPoint {
                 bit,
                 position,
                 record,
-            } = check.member.points(point)?;
-            endpoints::register(
-                check.member,
-                bit,
-                position,
-                record,
-                check.endpoint,
-                &mut out,
-            )?;
+            } = member.points(point)?;
+            endpoints::register(member, bit, position, record, endpoint, &mut out)?;
         }
         Ok(out)
     }
@@ -1062,7 +992,7 @@ mod tests {
                 };
                 let point = [bit.as_slice(), &position, &record].concat();
                 let actual = member
-                    .terminal_in(&mut ClearDomain, &point, &endpoint)
+                    .terminal_in(&mut ClearDomain, &point, endpoint.values())
                     .unwrap();
                 assert_eq!(actual.affine, expected, "{opcode:?}");
             }
