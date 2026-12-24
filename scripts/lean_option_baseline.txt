@@ -3,7 +3,6 @@
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/AttachedReturns.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/CheckedOuter.lean
-1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/EnclosingInteger.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/FinishTransport.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OccupiedWeights.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterCycles.lean
