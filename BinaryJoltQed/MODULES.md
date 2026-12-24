@@ -1501,6 +1501,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Full/Completeness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Completeness.lean) | Completeness of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Eval.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Eval.lean) | Evaluation of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Joint.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Joint.lean) | The whole front at a joint M and Xbigint layout | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/Plan.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Plan.lean) | The whole front at Rust's Xbigint layout of a plan | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Projection.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Projection.lean) | Projecting the configured run onto the bit oracle | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Soundness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Soundness.lean) | Composing the two soundness bounds | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Split.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Split.lean) | The whole front over split sources | hand-written |
@@ -1559,6 +1560,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Layout/Records.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Records.lean) | The records of the Xbigint plan's slots | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Unique.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Unique.lean) | One span per slot and one piece per bit in the Xbigint plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Width.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Width.lean) | The plan's records have no set bit past their class width | hand-written |
+| [`Piop/Integer/Proofs/Bigint/LayoutCovers.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LayoutCovers.lean) | Rust's Xbigint layout reads each live record bit once | hand-written |
+| [`Piop/Integer/Proofs/Bigint/LayoutXbigint.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LayoutXbigint.lean) | Rust's Xbigint leaf layout of a plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/LeafPieces.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LeafPieces.lean) | The leaf step for the Xbigint classes | hand-written |
 | [`Piop/Integer/Proofs/Bigint/OnHost.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/OnHost.lean) | A script on a projection of the host's bundle that hands the host's bundle on | hand-written |
 | [`Piop/Integer/Proofs/Bigint/PrimeAbort.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/PrimeAbort.lean) | The prime sampler's abort at every version | hand-written |
