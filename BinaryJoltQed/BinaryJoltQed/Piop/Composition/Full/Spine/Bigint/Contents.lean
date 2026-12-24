@@ -1,3 +1,6 @@
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontPricing
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
@@ -22,13 +25,20 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 
 The registration and the record phase run only where the Xbigint family has records
 (`Schedule.Stage.condition` of `bigintRegistration` and `bigintRecords`); the front runs where
-the arithmetic front of the shape runs, with no Xbigint record needed. So the registration and
-the record phase are gated by `occupied`, and the front's exchange is a part of its own.
+the shape has an Xbigint arithmetic plan (`frontRuns`), with no Xbigint record needed. So the
+registration and the record phase are gated by `occupied`, and the front by `frontRuns`.
 
 ## What stays a parameter (`BigintParts`)
 
-* The front: its script `bitzFront` reads the committed bits, not the host's bundle, and no
-  module lifts it to an exchange of the host. Its rows are a parameter too.
+* The front's head is a definition: `Integer.bitzFrontOn` on the committed bits of the host's
+  bundle (`BigintParts.front`, `bitzFrontExchange`). What stays a parameter is what Rust's
+  front reads beyond it (`crates/binary-jolt-verifier/src/bitz/front.rs:372`): the integer
+  system and the prime source (tied to the ledger's front by `agrees`), the bits on the bundle,
+  the transcript after the head, and the tail. The tail is the auxiliary commitment, whose
+  oracle the host's bundle does not hold, and the exponent forest, which shares ticks with the
+  Keccak GKR (`front.rs:389` to `:404`). Its result `Fronted` holds the normalized endpoints
+  that the registration reads
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
   `registrationExchange` and `recordsExchange`.
 * The classes with public pointers, the native endpoints and the source tables, which the
@@ -59,6 +69,8 @@ open Router.Cycles.Join (ProviderKind)
 open Ledger.Epoch1 (coordinates)
 open BinaryJoltQed.Piop.Bigint (ClassRecords pointCoordinates splitPoints)
 open BigintParts (BigintGathers registrationExchange recordsExchange)
+open Integer (IntegerSystem PrimeSource BitQuery bitzFrontProtocolSpec)
+open Ledger.Full (ArithmeticFront lift)
 
 namespace BigintParts
 
@@ -89,8 +101,11 @@ is the ledger's, from the shape's record parts `recordParts`, so each spec depen
 alone.
 
 How to read the fields:
-* `front`, `frontSpec`, `frontEvents`: the arithmetic front as an exchange, its spec and its
-  rows.
+* `system`, `source`, `bits`, `afterHead`: the front's head (the prime phase and the integer
+  argument, `bitzFrontExchange`) on the host's bundle; `arithmetic` and `agrees` tie its
+  dimensions to the ledger's front.
+* `tailSpec`, `tail`, `tailEvents`, `Fronted`, `unfronted`: the front's tail (the auxiliary
+  commitment and the exponent forest) as an exchange, its rows and its result.
 * `adviceClaims`: the result of `advice_claims_with_plan`, `none` when it fails.
 * `classesOk`, `shapeOk`: Rust's shape checks of the registration and of the record phase.
 * `afterRegistration`, `afterRecords`: the host's transcript after each phase.
@@ -106,17 +121,33 @@ How to read the fields:
 structure BigintParts (H : HostObjects) where
   /-- The ledger's record parts of the shape. -/
   recordParts : Shape → BigintRecordParts
-  /-- The spec of the arithmetic front. -/
-  frontSpec : Shape → OracleProtocolSpec
-  /-- The front's challenges are uniform draws. -/
-  frontUniform : ∀ s, Choreo.HasUniformChallenges (frontSpec s)
+  /-- The integer system of the front: its record slots, bits and equation slots. -/
+  system : Shape → IntegerSystem
+  /-- The prime source of the front: a fixed prime, or a sampled one. -/
+  source : Shape → PrimeSource
+  /-- The committed bits that the front reads on the host's bundle. -/
+  bits : (s : Shape) → (H.Bundle s).Data → (system s).Bits
+  /-- The host's transcript after the front's head, at its bit query. -/
+  afterHead : (s : Shape) → H.Transcript s → BitQuery (system s) → H.Transcript s
+  /-- The ledger's Xbigint arithmetic front at the shape. -/
+  arithmetic : Shape → ArithmeticFront
+  /-- The head's prime source and integer system give the ledger's dimensions. -/
+  agrees : ∀ s, ModularAgrees (arithmetic s) (source s) (system s)
+  /-- The spec of the front's tail: the auxiliary commitment and the exponent forest. -/
+  tailSpec : Shape → OracleProtocolSpec
+  /-- The tail's challenges are uniform draws. -/
+  tailUniform : ∀ s, Choreo.HasUniformChallenges (tailSpec s)
   /-- The result of the front. -/
   Fronted : Shape → Type
-  /-- The arithmetic front as an exchange. -/
-  front : (s : Shape) → H.Instance s → H.Transcript s → H.Draws s .beforeOuter →
-    StageExchange (H.Bundle s) (H.Route s) (Fronted s × H.Transcript s) (frontSpec s)
-  /-- The ledger rows of the front. -/
-  frontEvents : Shape → List Ledger.Full.Event
+  /-- The front's result where the shape has no Xbigint front, which no accepting run with
+  Xbigint records reaches. -/
+  unfronted : (s : Shape) → Fronted s
+  /-- The front's tail as an exchange, at the head's bit query. -/
+  tail : (s : Shape) → H.Instance s → BitQuery (system s) → H.Transcript s →
+    H.Draws s .beforeOuter → StageExchange (H.Bundle s) (H.Route s) (Fronted s × H.Transcript s)
+      (tailSpec s)
+  /-- The ledger rows of the tail. -/
+  tailEvents : Shape → List Ledger.Full.Event
   /-- The derived advice claims. -/
   AdviceClaims : Shape → Type
   /-- The derivation of the advice claims, `none` when it fails. -/
@@ -202,33 +233,69 @@ def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Tra
       ((C.adviceClaims s i f).getD (C.adviceFallback s)) (C.afterRegistration s t)).protocol r)
   public_eq _ _ := rfl
 
+/-- **The shape has an Xbigint front**: Xbigint's arithmetic plan exists. The front runs only
+then; a shape with Xbigint records and no front is rejected at the registration.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:127` (`bigint_arithmetic`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
+def frontRuns (s : Shape) : Bool :=
+  s.derivedFacts.xbigintArithmetic
+
+/-- The spec of the front: the head, then the tail. -/
+abbrev frontSpec (s : Shape) : OracleProtocolSpec :=
+  PFunctor.FreeM.append (bitzFrontProtocolSpec (C.source s) (C.system s)) fun _ => C.tailSpec s
+
+/-- The front's challenges are uniform draws. -/
+@[instance_reducible]
+def frontUniform (s : Shape) : Choreo.HasUniformChallenges (C.frontSpec s) :=
+  @Choreo.HasUniformChallenges.append _ _ inferInstance fun _ => C.tailUniform s
+
+/-- **The ledger rows of the front**: where the shape has an Xbigint front, the prime phase and
+the integer argument of the ledger's front, then the tail's rows.
+`crates/binary-jolt-verifier/src/bitz/front.rs:383` (the prime),
+`crates/binary-jolt-verifier/src/bitz/front.rs:386` (the integer argument) -/
+def frontEvents (s : Shape) : List Ledger.Full.Event :=
+  if frontRuns s = true then
+    lift (C.arithmetic s).primeEvents ++ lift (C.arithmetic s).arithmeticEvents ++ C.tailEvents s
+  else []
+
+/-- **The Xbigint front on the host's bundle**: the head `Integer.bitzFrontOn` on the committed
+bits, then the tail at the head's bit query.
+`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+def front (s : Shape) (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter) :
+    StageExchange (H.Bundle s) (H.Route s) (C.Fronted s × H.Transcript s) (C.frontSpec s) :=
+  @bitzFrontExchange (H.Bundle s) _ _ (C.system s) (C.bits s) (C.source s) (C.tailSpec s)
+    (C.tailUniform s) fun q => C.tail s i q (C.afterHead s t q) v
+
 /-- The result of the exchange before `spartan.outer`: the front's, and the registration's where
 the family has records. -/
 abbrev Early (s : Shape) : Type :=
   C.Fronted s × Gate (occupied s) (C.Registered s)
 
-/-- The spec before `spartan.outer`: the front, then the gated registration. -/
+/-- The spec before `spartan.outer`: the gated front, then the gated registration. -/
 abbrev outerSpec (s : Shape) : OracleProtocolSpec :=
-  (C.frontSpec s).append fun _ =>
+  (gateSpec (frontRuns s) (C.frontSpec s)).append fun _ =>
     (gateSpec (occupied s) (C.registrationSpec s)).append fun _ => OracleProtocolSpec.done
 
 /-- The challenges before `spartan.outer` are uniform draws. -/
 @[instance_reducible]
 def outerUniform (s : Shape) : Choreo.HasUniformChallenges (C.outerSpec s) :=
-  @Choreo.HasUniformChallenges.append _ _ (C.frontUniform s) fun _ =>
+  @Choreo.HasUniformChallenges.append _ _
+    (@gateSpec_uniform _ (C.frontUniform s) (frontRuns s)) fun _ =>
     @Choreo.HasUniformChallenges.append _ _ (gateSpec_uniform _ (occupied s)) fun _ =>
       inferInstance
 
-/-- **The Xbigint exchange before `spartan.outer`**: the front, then where the family has
-records the advice claims' check and the registration.
+/-- **The Xbigint exchange before `spartan.outer`**: where the shape has an Xbigint front, the
+front; then where the family has records, the advice claims' check and the registration.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
 def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
     (v : H.Draws s .beforeOuter) :
     StageExchange (H.Bundle s) (H.Route s) (C.Early s × H.Transcript s) (C.outerSpec s) where
   uniform := C.outerUniform s
-  protocol r := ((C.front s i t v).protocol r).bind fun ft =>
-    ((gateExchange (occupied s) (fun _ => C.registrationStep s i ft.1 ft.2) ft.2).protocol r).bind
-      fun gt => Choreo.done ((ft.1, gt.1), gt.2) (OracleMap.id _)
+  protocol r :=
+    ((gateExchange (frontRuns s) (fun _ => C.front s i t v) t).protocol r).bind fun gf =>
+      let f := Gate.getD (frontRuns s) (C.unfronted s) gf.1
+      ((gateExchange (occupied s) (fun _ => C.registrationStep s i f gf.2) gf.2).protocol
+        r).bind fun gt => Choreo.done ((f, gt.1), gt.2) (OracleMap.id _)
   public_eq r r' := by
     have inner : ∀ (f : C.Fronted s) (t' : H.Transcript s),
         ((gateExchange (occupied s) (fun _ => C.registrationStep s i f t') t').protocol
@@ -236,7 +303,8 @@ def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
         ((gateExchange (occupied s) (fun _ => C.registrationStep s i f t') t').protocol
           r').toPublic :=
       fun f t' => (gateExchange _ _ t').public_eq r r'
-    simp only [Choreo.toPublic_bind, (C.front s i t v).public_eq r r', inner]
+    simp only [Choreo.toPublic_bind,
+      (gateExchange (frontRuns s) (fun _ => C.front s i t v) t).public_eq r r', inner]
 
 /-- **The gathers at the registration's draws**: the endpoint coefficients first, then each
 class's two coefficients; the class points split from the point vector.

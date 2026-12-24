@@ -23,7 +23,7 @@ add-on is Xbigint; `proof` applies them to that value.
   Xbigint on need a certificate of the whole verifier (`sound_of_route`).
 * `prices`: where Xbigint is off, the slots are empty (`ExtensionSlots.disabled_empty`), so they
   have no rows and the empty exchange at every position (`prices_of_disabled`). Where it is on,
-  `BigintParts.pricesOn` (`Full/Spine/Bigint/Prices.lean`) prices them, given the front's rows.
+  `BigintParts.pricesOn` (`Full/Spine/Bigint/Prices.lean`) prices them, given the tail's rows.
 
 The other fields stay named premises of `proof`.
 
@@ -98,9 +98,10 @@ named after its field; what each needs:
   through the host stages, as `Products.ProductSegment.checked_remaining` does for the products.
 * `honest`: the honest run's Xbigint values pass each stage. Missing: completeness of each
   stage.
-* `frontPriced`: where Xbigint is on, the front's rows price the front's exchange
-  (`BigintParts.FrontPriced`). With it `BigintParts.pricesOn` gives `prices`: the registration's
-  and the record phase's rows are the ledger's. Missing: the front as a lift of `bitzFront`.
+* `tailPriced`: where Xbigint is on, the tail's rows price the front's tail
+  (`BigintParts.TailPriced`). With it `BigintParts.pricesOn` gives `prices`: the front's head,
+  the registration's and the record phase's rows are the ledger's. Missing: the tail's spec as
+  the library's payload and forest parts.
 * `encodes`: the honest commitment holds Xbigint's records. Missing: the placement of the
   Xbigint records in the commitment.
 * `sources_agree`: every provider's source values are its tables at the common points. The
@@ -118,8 +119,8 @@ def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : Suppo
         fun i d => premise s i d → (C.slots replay).semantics.Identities s i d)
     (honest : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
       HonestAddonPasses H (C.slots replay) s x w)
-    (frontPriced : ∀ s, SupportedShape support s → Addon.xbigint.enabled s.configuration = true →
-      C.FrontPriced s)
+    (tailPriced : ∀ s, SupportedShape support s → Addon.xbigint.enabled s.configuration = true →
+      C.TailPriced s)
     (encodes : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
       H.EncodesRecords s x w .xbigint)
     (sources_agree : ∀ s, SupportedShape support s → ∀ i e r (d : (H.Bundle s).Data)
@@ -135,7 +136,7 @@ def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : Suppo
   honest := honest
   prices s hs := by
     by_cases on : Addon.xbigint.enabled s.configuration = true
-    · exact C.pricesOn replay on (frontPriced s hs on)
+    · exact C.pricesOn replay on (tailPriced s hs on)
     · exact prices_of_disabled (C.slots replay) (disabled_of_off (C.slots replay) rfl on)
   encodes := encodes
   sources_agree := sources_agree

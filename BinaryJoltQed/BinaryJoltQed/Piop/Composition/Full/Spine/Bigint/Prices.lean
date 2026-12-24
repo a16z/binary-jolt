@@ -9,7 +9,10 @@ The `prices` field of Xbigint's proof (`BigintParts.proof`) asks, where Xbigint 
 ledger prices each exchange of the slots exactly, and that an exchange that does not run has no
 rows (`AddonPricesMatch`). This file proves it from the per-stage row statements.
 
-* Before `spartan.outer` the rows are the front's, then the registration's
+* Before `spartan.outer` the rows are the front's, where the shape has an Xbigint front: the
+  ledger's prime rows and integer-argument rows price the front's head
+  (`prime_exactlyPricedBy`, `integerArgument_exactlyPricedBy`), then the tail's rows. Then come
+  the registration's
   (`BigintRecords.registrationEvents`), which price its two draws exactly
   (`bigintRegistration_exactlyPricedBy`). The advice claims' check draws nothing and has no row.
 * After `router.cycles` the rows are the record phase's and the increment's
@@ -20,19 +23,22 @@ rows (`AddonPricesMatch`). This file proves it from the per-stage row statements
 
 ## Rows not compared here
 
-* The front's rows (`FullShape.frontEvents` under Xbigint): the front is a parameter of the
-  slots, so its pricing is the premise `FrontPriced`. Its rows include the auxiliary commitment
-  and the exponent forest, which the front's certificate does not cover.
+* The tail of the front: the auxiliary commitment and the exponent forest, a parameter of the
+  slots with its rows, so its pricing is the premise `TailPriced`.
+* That the slots' front rows are the ledger's (`FullShape.frontEvents`): the slots read the
+  ledger's arithmetic front as the parameter `BigintParts.arithmetic`, which no statement ties
+  to `Shape.arithmeticFront` yet.
 * The family coefficients (`.familyGammas .bigint`) of `reduce.cycles` and the record members'
   rounds in `memory.bytecode`: the host stages price them, not the slots.
 
 ## Main definitions
 
-* `BigintParts.FrontPriced`: the front's rows price its exchange, and it has none where the
-  exchange before `spartan.outer` does not run.
+* `BigintParts.TailPriced`: the tail's rows price the tail.
 
 ## Main results
 
+* `BigintParts.frontEvents_exactlyPricedBy`: the front's rows price the gated front, given the
+  tail's pricing.
 * `BigintParts.pricesOn`: where Xbigint is on, the ledger prices the slots.
 -/
 
@@ -78,17 +84,45 @@ namespace BigintParts
 
 variable {H : Host} (C : BigintParts H.toHostObjects) (replay : C.Replay)
 
-/-- **The front's rows price its exchange**, and the front has no row where the Xbigint
-exchange before `spartan.outer` does not run. This is unproved: the front is a parameter of the
-slots (`BigintParts.front`), since no module lifts the front's script `bitzFront` to an exchange
-of the host, and its rows `BigintParts.frontEvents` are a parameter with it. The ledger's front
-rows under Xbigint (`FullShape.frontEvents`) add the auxiliary commitment and the exponent forest
-to the rows that the front's certificate covers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+/-- **The tail's rows price the tail.** This is unproved: the tail of the front (the auxiliary
+commitment and the exponent forest) is a parameter of the slots (`BigintParts.tail`), and its
+rows `BigintParts.tailEvents` are a parameter with it. With the tail's spec stated as the
+library's payload and forest parts, `auxiliaryCommit_exactlyPricedBy` and
+`frontForest_exactlyPricedBy` prove it at the plan's schedule.
+`crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment),
+`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+def TailPriced (s : Shape) : Prop :=
+  ExactlyPricedBy (C.tailEvents s) (C.tailSpec s)
+
+/-- **The front's rows price the gated front.** Where the shape has an Xbigint front, the
+ledger's prime rows price the prime phase and its integer-argument rows the integer argument, at
+the dimensions of `agrees`, and the tail's rows the tail. Elsewhere both are empty.
 `crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
-def FrontPriced (s : Shape) : Prop :=
-  ExactlyPricedBy (C.frontEvents s) (C.frontSpec s) ∧
-    (Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = false → C.frontEvents s = [])
+theorem frontEvents_exactlyPricedBy (s : Shape) (tail : C.TailPriced s) :
+    ExactlyPricedBy (C.frontEvents s) (gateSpec (frontRuns s) (C.frontSpec s)) :=
+  exactlyPricedBy_gate _ (((prime_exactlyPricedBy _ _ (C.agrees s).prime).append fun _ =>
+    integerArgument_exactlyPricedBy _ _ (C.agrees s).logRecords (C.agrees s).logBits
+      (C.agrees s).equations).append fun _ => tail)
+
+/-- **Where the shape has an Xbigint front, the Xbigint exchange before `spartan.outer`
+runs.** `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126` -/
+theorem xbigint_runsAt_beforeOuter_of_front {s : Shape}
+    (on : Addon.xbigint.enabled s.configuration = true) (runs : frontRuns s = true) :
+    Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = true := by
+  simp only [frontRuns] at runs
+  simp only [Schedule.Addon.runsAt, Schedule.Addon.callStage?, Schedule.Addon.stagesAt,
+    Schedule.Addon.partCondition, List.find?_cons, Schedule.Stage.condition,
+    Schedule.Condition.holds, on, runs, Bool.true_and, Option.isSome_some]
+
+/-- Where the Xbigint exchange before `spartan.outer` does not run, the front has no rows. -/
+theorem frontEvents_of_idle {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
+    (idle : Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = false) :
+    C.frontEvents s = [] := by
+  have off : frontRuns s = false := by
+    cases h : frontRuns s
+    · rfl
+    · exact absurd (xbigint_runsAt_beforeOuter_of_front on h) (by rw [idle]; decide)
+  simp only [frontEvents, off, Bool.false_eq_true, ↓reduceIte]
 
 /-- Where Xbigint is on, the slots' rows are those of `contents`. -/
 theorem slots_events_of_on {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
@@ -102,20 +136,20 @@ theorem slots_spec_of_on {s : Shape} (on : Addon.xbigint.enabled s.configuration
   rw [on]
   rfl
 
-/-- **Where Xbigint is on, the ledger prices the slots**, given the front's pricing. Before
+/-- **Where Xbigint is on, the ledger prices the slots**, given the tail's pricing. Before
 `spartan.outer` the front's rows and the registration's rows price the front followed by the
 gated registration (`bigintRegistration_exactlyPricedBy`); after `router.cycles` the record rows
 price the gated record phase (`bigintRecords_exactlyPricedBy`). Where an exchange does not run,
-the family has no records, so the gated rows are empty, and the front has none by `front`.
+the family has no records and the shape has no front, so the gated rows are empty.
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 theorem pricesOn {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
-    (front : C.FrontPriced s) : AddonPricesMatch H .xbigint (C.slots replay).contents s := by
+    (tail : C.TailPriced s) : AddonPricesMatch H .xbigint (C.slots replay).contents s := by
   intro p
   refine ⟨⟨fun _ => ?_, fun hosted => absurd hosted (by rw [xbigint_hostedAt]; decide)⟩,
     fun _ idle => ?_⟩
   · rw [C.slots_events_of_on replay on, C.slots_spec_of_on replay on]
     cases p
-    · refine ExactlyPricedBy.append front.1 fun _ => ?_
+    · refine ExactlyPricedBy.append (C.frontEvents_exactlyPricedBy s tail) fun _ => ?_
       have run := ExactlyPricedBy.append
         (exactlyPricedBy_gate (occupied s)
           (bigintRegistration_exactlyPricedBy (s.bigintRecords (C.recordParts s))))
@@ -131,7 +165,7 @@ theorem pricesOn {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
         · rfl
         · exact absurd (xbigint_runsAt_beforeOuter on h) (by rw [idle]; decide)
       change C.frontEvents s ++ (if occupied s = true then _ else []) = []
-      rw [off, front.2 idle]
+      rw [off, C.frontEvents_of_idle on idle]
       rfl
     · rfl
     · have off : occupied s = false := by
