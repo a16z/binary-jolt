@@ -2293,10 +2293,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/MemoryRead.lean`](BinaryJoltQed/Piop/Stages/MemoryRead.lean) | The memory read stage of RV64I with a public program | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
 | [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
+| [`Piop/Stages/WindowTable.lean`](BinaryJoltQed/Piop/Stages/WindowTable.lean) | Products of tables on a member's window | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
