@@ -52,18 +52,18 @@ variable {logT : ℕ} {view : SizedTable logT O}
 /-- **The exit's family claims from registered groups.** At the earlier output `a` and the port
 packet `out`, the claims are those of the groups `groups a out`, in Rust's order.
 
-Why `size` is there. The batch shape fixes how many coefficients the family member draws. Rust
-draws one per ordered claim.
+Why `size` is there. The cycle stage fixes how many coefficients the family member draws, `n`
+(`familySize` of its batch shape). Rust draws one per ordered claim.
 
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:169` (`ordered`) -/
-def exitFamily (groups : A → PortOutput contracts ids → List (FamilyGroup view))
-    (size : ∀ a out, (orderedFamilyClaims (groups a out)).length = familySize sh) :
-    A → PortOutput contracts ids → Fin (familySize sh) → TensorClaim view :=
+def exitFamily {n : ℕ} (groups : A → PortOutput contracts ids → List (FamilyGroup view))
+    (size : ∀ a out, (orderedFamilyClaims (groups a out)).length = n) :
+    A → PortOutput contracts ids → Fin n → TensorClaim view :=
   fun a out => familyOfGroups (groups a out) (size a out)
 
 /-- **A claim of a registered group is one of the exit's family claims.** -/
-theorem exitFamily_of_mem {groups : A → PortOutput contracts ids → List (FamilyGroup view)}
-    {size : ∀ a out, (orderedFamilyClaims (groups a out)).length = familySize sh}
+theorem exitFamily_of_mem {n : ℕ} {groups : A → PortOutput contracts ids → List (FamilyGroup view)}
+    {size : ∀ a out, (orderedFamilyClaims (groups a out)).length = n}
     {a : A} {out : PortOutput contracts ids} {group : FamilyGroup view}
     (registered : group ∈ groups a out) {claim : TensorClaim view} (listed : claim ∈ group.claims) :
     ∃ i, exitFamily groups size a out i = claim := by

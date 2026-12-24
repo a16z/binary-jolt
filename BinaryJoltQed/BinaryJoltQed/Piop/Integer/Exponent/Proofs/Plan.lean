@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Ledger
 
 /-!

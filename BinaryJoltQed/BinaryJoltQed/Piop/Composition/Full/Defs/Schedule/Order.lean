@@ -321,7 +321,8 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212` (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (`slots::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244`
+  (`slots::verify_stream_with`) -/
   | routerSlots
   /-- `router.cycles`: the link phase, then the batch that joins the gathers with the trace. Runs
   always. `crates/binary-jolt-verifier/src/verifier/lanes.rs:440` (`cycle_batch`) -/
@@ -354,7 +355,8 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`advice::reduction::verify_stream`) -/
   | adviceReduction
   /-- `memory.value`: the value batch, with the advice as genesis term. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`memory_value::verify::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69`
+  (`memory_value::verify::verify_stream`) -/
   | memoryValue
   /-- The native challenges of `memory.bytecode`. Runs always.
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:96` (`draw_host_challenges`) -/
@@ -430,7 +432,7 @@ def rust : Stage → String
   | mRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183"
   | productRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191"
   | crossingValues => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244"
   | routerCycles => "crates/binary-jolt-verifier/src/verifier/lanes.rs:440"
   | crossingWeights => "crates/binary-jolt-verifier/src/verifier/lanes.rs:455"
   | bigintRecords => "crates/binary-jolt-verifier/src/verifier/lanes.rs:461"
@@ -440,7 +442,7 @@ def rust : Stage → String
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51"
-  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67"
+  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69"
   | bytecodeChallenges => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:96"
   | keccakRecords => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100"
   | productPreparation => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:118"

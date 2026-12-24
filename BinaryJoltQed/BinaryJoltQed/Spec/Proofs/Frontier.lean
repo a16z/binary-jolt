@@ -1,5 +1,4 @@
 import BinaryJoltQed.Spec.Defs.Plan
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # An exponent schedule within the work budget for shared M tables of `2^n` bits with `7 ≤ n ≤ 36`

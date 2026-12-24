@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Geometry
 import Mathlib.Data.Nat.Bitwise
 

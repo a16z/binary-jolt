@@ -37,10 +37,13 @@ models which record Rust puts in which slot. `packedVector_eq_logicalVector` pro
 writes this vector when the records satisfy `RecordsFitWidth`: no record has a set bit past its
 class's width.
 
-Rust does not commit this vector as one table. It splits each Xbigint rectangle into 64-bit
-chunks and gives each chunk one source. A chunk below the record's memory bits reads native
-memory before or after the call, and a chunk at or above them reads advice. So one rectangle can
-mix the three sources.
+Rust does not commit this vector as one table. It cuts each Xbigint rectangle at the class's
+logical width and splits it into chunks that start every 64 bits, and gives each chunk one
+source. Every chunk has 64 bits except possibly the last, which can have one bit: a 1281-bit
+class ends in a one-bit chunk. Rust rejects any other width. A chunk below the record's memory
+bits reads native memory before or after the call and must have 64 bits. A chunk at or above
+them reads advice. So one rectangle can mix the three sources. No statement in this file reads
+the chunks.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:130` (`BigintChunk::for_rectangle`)
 -/
 

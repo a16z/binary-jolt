@@ -576,7 +576,9 @@ rounded up to a power of two. That is 32 words for the sponge partition and 4 fo
 def keccakLaneBits (sponge : Bool) : ℕ :=
   if sponge then 5 else 2
 
-/-- The digit widths of the Keccak cycle pointer: `⌈logT/5⌉` balanced digits.
+/-- The digit widths of the Keccak cycle pointer: `⌈logT/5⌉` balanced digits, or `none` where
+Rust's `Pointer::balanced` rejects `logT`. The ported link's `keccakCycleWidths` is the plain
+list, which this one returns otherwise (`full_keccakCycleWidths_eq`).
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakPortShape::for_height` -/
 def keccakCycleWidths (logT : ℕ) : Option (List ℕ) :=
   balancedPointer logT ((logT + 4) / 5)

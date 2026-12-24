@@ -1,5 +1,4 @@
 import BinaryJoltQed.Spec.Statements.Exponent
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # Recovery of the selected exponent schedule

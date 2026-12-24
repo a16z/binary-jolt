@@ -27,7 +27,9 @@ open BinaryJoltQed.Piop.Ports (KeccakPortRecord)
 variable {O : OracleBundle} {S : Type}
 
 /-- **The cycle digit widths of a Keccak partition**: $\log T$ bits in
-$\lceil \log T / 5 \rceil$ balanced digits, the wider digits low.
+$\lceil \log T / 5 \rceil$ balanced digits, the wider digits low. Unlike the specification's
+`Full.keccakCycleWidths`, which is `none` where Rust's `Pointer::balanced` rejects $\log T$, it is
+a plain list with no check of $\log T$ (the two agree by `full_keccakCycleWidths_eq`).
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:205` (`for_height`) -/
 def keccakCycleWidths (logT : ℕ) : List ℕ :=

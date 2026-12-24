@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakPartitions
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.KeccakLayouts
 
 /-!
 # The Keccak cycle pointer's mirror coefficients, from the shape
@@ -14,7 +15,6 @@ stay parameters.
 
 ## Main definitions
 
-* `Shape.keccakCycleWidths`: the digit widths of the Keccak cycle pointer.
 * `Shape.keccakRecordMirrors`: the number of mirror coefficients it draws.
 * `Shape.keccakPartitionParts`: the Keccak partition parts with that mirror count.
 -/
@@ -23,28 +23,20 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Piop.Ledger.Full (PortFamily)
 
-/-- **The digit widths of the Keccak cycle pointer**: the trace exponent split into
-`⌈log_T / 5⌉` digits whose widths differ by at most one, widest digits first.
-
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:211`
-(`KeccakPortShape::cycle_for_trace`),
-`crates/binary-jolt-arith/src/family/pointer.rs:39` (`Pointer::balanced`),
-`crates/binary-jolt-arith/src/layout.rs:62` (`balanced_widths`) -/
-def Shape.keccakCycleWidths (s : Shape) : List ℕ :=
-  Protocol.Layout.balancedWidths s.logT ((s.logT + 4) / 5)
-
 /-- **The mirror coefficients of a Keccak partition's cycle pointer**: one padding weight per
 digit, plus one mirror weight per digit wider than one bit. It is the last group of the
-partition's record phase.
+partition's record phase. The digits are the trace exponent split into `⌈log_T / 5⌉` balanced
+digits (`Piop.Reduce.Ports.Ported.keccakCycleWidths`).
 
 Rust lays the cycle pointer out with affine digits, where only a one-bit digit needs no mirror.
-
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:211`
+(`KeccakPortShape::cycle_for_trace`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:173`
 (`KeccakPortShape::link_group_lengths`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`),
 `crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
 def Shape.keccakRecordMirrors (s : Shape) : ℕ :=
-  Piop.Ledger.mirrorDraws s.keccakCycleWidths
+  Piop.Ledger.mirrorDraws (Piop.Reduce.Ports.Ported.keccakCycleWidths s.logT)
 
 /-- **The Keccak partition parts with the mirror count computed from the shape.** Both
 partitions get `Shape.keccakRecordMirrors`. The early members and the port family are

@@ -1,5 +1,4 @@
 import BinaryJoltQed.Spec.Proofs.Frontier
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # Choosing a prime and schedule when M records share one block of slots
