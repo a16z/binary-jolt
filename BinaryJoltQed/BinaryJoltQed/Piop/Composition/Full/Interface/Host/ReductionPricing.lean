@@ -1,47 +1,54 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.PathBound
 import BinaryJoltQed.Piop.Reduce.Cycles.Proofs.PathError
 
 /-!
 # The ledger rows of the cycle reduction against its protocol
 
 Rust's cycle reduction `reduce.cycles` draws the native coefficients, then one coefficient per
-family claim, group by group, then the host batch: the batching coefficients and one challenge
-per Sum-check round. The ledger has one row for the native coefficients, one row per family group
-with a claim (`FullShape.familyEvents`), one for the batching and one per round
-(`FullShape.reductionEvents`).
+family claim, group by group in the order of the draw schedule, then the host batch: the batching
+coefficients and one challenge per Sum-check round. The ledger has one row for the native
+coefficients, one row per family group with a claim (`FullShape.familyEvents`), one for the
+batching and one per round (`FullShape.reductionEvents`).
 
 The protocol of the stage, `Reduce.Cycles.reduceCyclesProtocolSpec`, draws the native and the
-family coefficients as one challenge (`MemberCoefficients`). So every path of it takes
-$\log T + 2$ priced draws, whatever the family groups (`reduceCycles_pricedByNodeCount`). The
-rows have $\log T + 2 + f$ nodes, where $f$ counts the family groups with a claim
-(`length_ledgerNodes_reductionEvents`).
+family coefficients as one challenge (`MemberCoefficients`). Rust sends no prover message between
+these draws, and each is a plain transcript draw with no grinding nonce. So the joint challenge
+is the concatenation of the draws of the native row and of the family rows: it takes
+$1 + f$ rows, where $f$ counts the family groups with a claim
+(`length_ledgerNodes_reductionLeadEvents`).
 
-So the rows price the protocol exactly if and only if no family group has a claim
-(`reductionEvents_exactlyPricedBy_iff`). Each family group with a claim, such as the GF group,
-adds one node that no draw reads, and the next stage's draws would read the wrong rows. The rows
-without the family rows price the protocol exactly at every shape
-(`reductionJointEvents_exactlyPricedBy`). Exact pricing of the rows with their family rows needs a
-protocol that draws the family coefficients as Rust does, one draw per group after the native
-draw.
+`ExactlyPricedBy` gives each priced draw one row. `JointlyPricedBy lead rest` extends it to a
+first challenge that takes all the rows of `lead`, with `rest` pricing the continuation exactly;
+for one row it is `ExactlyPricedBy` (`JointlyPricedBy.exactlyPricedBy`). The joint challenge's
+error is the sum of the errors of the `lead` rows (`jointError`), and on every path the errors
+sum to at most the ledger total of `lead ++ rest` (`sum_jointError_le`), as `ledgerError` does
+under `ExactlyPricedBy`. The rows of the cycle reduction price the stage in this sense at every
+shape, whatever the family groups (`reductionEvents_jointlyPricedBy`), and the round error of the
+stage's joint challenge is at most its joint error (`reduceCyclesRoundError_root_le`).
 
 The statements read the ledger shape's family claim counts. The only link to the protocol's
 parameters is the trace length: the admitted $\log T$ is the ledger shape's.
 
 ## Main definitions
 
+* `JointlyPricedBy`: a first challenge takes several consecutive rows, and the rest of the
+  protocol is priced exactly.
+* `jointError`: the error of each challenge under a joint first draw.
 * `reductionFamilyCounts`: the claim counts of the family groups, in Rust's draw order.
-* `reductionJointEvents`: the rows of the cycle reduction without the family rows.
+* `reductionLeadEvents`, `reductionHostEvents`: the rows of the joint challenge and of the host
+  batch of the cycle reduction.
 
 ## Main results
 
-* `reduceCycles_pricedByNodeCount`: every path of the stage takes $\log T + 2$ priced draws.
-* `length_ledgerNodes_reductionEvents`: the rows have $\log T + 2 + f$ nodes.
-* `reductionJointEvents_exactlyPricedBy`: the rows without the family rows price the stage
-  exactly.
-* `reductionEvents_exactlyPricedBy_iff`: the rows price the stage exactly if and only if no
-  family group has a claim.
-* `not_exactlyPricedBy_reductionEvents_of_gf`: with the GF group they do not.
+* `sum_jointError_le`: on every path the errors sum to at most the ledger total.
+* `length_ledgerNodes_reductionLeadEvents`: the joint challenge of the cycle reduction takes
+  $1 + f$ rows.
+* `reductionEvents_jointlyPricedBy`: the rows of the cycle reduction price the stage at every
+  shape.
+* `reduceCyclesRoundError_root_le`: the stage's error of the joint challenge is at most the sum of
+  the errors of its rows.
 -/
 
 noncomputable section
@@ -51,10 +58,60 @@ namespace BinaryJoltQed.Piop.Composition.Full
 open Interactive Interaction PFunctor
 open Verifier.Transcript (F128)
 open Ledger.Full (FullShape lift gammaEvents)
-open Reduce.Cycles (TableView BatchShape MemberCoefficients reduceCyclesProtocolSpec nativeShape
-  familyShapes)
+open Reduce.Cycles (TableView BatchShape MemberCoefficients reduceCyclesProtocolSpec
+  reduceCyclesRoundError nativeShape familyShapes)
+open scoped ENNReal
 open private Reduce.Cycles.cycle_host_rounds from
   BinaryJoltQed.Piop.Reduce.Cycles.Proofs.PathError
+
+/-! ### Joint draws -/
+
+section Joint
+
+variable {lead rest : List Ledger.Full.Event} {A : Type} {q : OracleProtocolSpec}
+
+/-- **A first challenge takes several consecutive rows, and the rest of the protocol is priced
+exactly.** The protocol draws `A`, then runs `q`. The challenge takes every node of `lead`: the
+verifier draws the rows of `lead` one after another, with no prover message between them, and
+the challenge is their values together. The rows `rest` price `q` exactly, so a segment that
+follows starts right after `lead ++ rest`. -/
+structure JointlyPricedBy (lead rest : List Ledger.Full.Event) (A : Type)
+    (q : OracleProtocolSpec) : Prop where
+  /-- The joint challenge has more than one value, so it is a priced draw. -/
+  priced : ¬ Subsingleton A
+  /-- The joint challenge takes at least one row. -/
+  nonempty : ledgerNodes lead ≠ []
+  /-- The rows after the joint challenge price the rest of the protocol exactly. -/
+  rest : ExactlyPricedBy rest q
+
+/-- **A joint draw of one row is a priced draw.** When `lead` has one node, the rows
+`lead ++ rest` price the protocol exactly. -/
+theorem JointlyPricedBy.exactlyPricedBy (h : JointlyPricedBy lead rest A q)
+    (one : (ledgerNodes lead).length = 1) :
+    ExactlyPricedBy (lead ++ rest) (OracleProtocolSpec.challenge A q) :=
+  ExactlyPricedBy.challenge (by rw [one, drawWidth_challenge, ite_eq_right h.priced]) h.rest
+
+/-- **The error of each challenge under a joint first draw.** The joint challenge takes the sum
+of the errors of the `lead` rows. Each later challenge takes the error of its row of `rest`, as
+in `ledgerError`. -/
+def jointError (lead rest : List Ledger.Full.Event) (A : Type) (q : OracleProtocolSpec) :
+    ChallengeNode oracleRoles (OracleProtocolSpec.challenge A q) → ℝ≥0∞
+  | ⟨.inl _, _⟩ => ((ledgerNodes lead).map (·.charge.error)).sum
+  | ⟨.inr ⟨_, n⟩, own⟩ => ledgerError rest q ⟨n, own⟩
+
+/-- **On every path of a jointly priced protocol the errors sum to at most the ledger total.**
+The joint challenge counts the errors of all its rows, and the later challenges are priced by
+`rest` as in `sum_ledgerError_le`.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem sum_jointError_le (h : JointlyPricedBy lead rest A q)
+    (path : FreeM.Path (OracleProtocolSpec.challenge A q)) :
+    ∑ n ∈ challengeNodesOn oracleRoles _ path, jointError lead rest A q n ≤
+      ((ledgerNodes (lead ++ rest)).map (·.charge.error)).sum := by
+  obtain ⟨a, path⟩ := path
+  rw [sum_challengeNodesOn_receiver rfl, ledgerNodes_append, List.map_append, List.sum_append]
+  exact add_le_add le_rfl (sum_ledgerError_le h.rest.priced path)
+
+end Joint
 
 /-! ### The draws of the stage -/
 
@@ -69,15 +126,15 @@ theorem not_subsingleton_memberCoefficients (shape : BatchShape admitted) :
   have first := congrFun (congrArg Prod.fst (single (0, 0, 0, 0, 0) (1, 0, 0, 0, 0))) 0
   exact zero_ne_one first
 
-/-- **Every path of the cycle reduction takes $\log T + 2$ priced draws.** The member
-coefficients are one draw, the batching coefficients another, and each of the $\log T$ rounds
-draws one field element. The trace column values and the members' output claims are prover
-messages. The family claims change no count: their coefficients are part of the first draw.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:194` (`draw_family`),
+/-- **Every path of the host batch of the cycle reduction takes $\log T + 1$ priced draws.** The
+batching coefficients are one draw, and each of the $\log T$ rounds draws one field element. The
+trace column values and the members' output claims are prover messages.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:264` (`reduce_stream`) -/
-theorem reduceCycles_pricedByNodeCount (view : TableView admitted O)
+theorem reduceCyclesHost_pricedByNodeCount (view : TableView admitted O)
     (shape : BatchShape admitted) :
-    PricedByNodeCount (admitted.logT + 2) (reduceCyclesProtocolSpec view shape) := by
+    PricedByNodeCount (admitted.logT + 1)
+      ((Hosted.hostProtocolSpec (nativeShape view shape) (familyShapes view shape)).append
+        fun _ => OracleProtocolSpec.done) := by
   have batching : ¬ Subsingleton (Fin ((nativeShape view shape).claimCount +
       (familyShapes view shape).length) → F128) := fun single => by
     have zero := (subsingleton_vector_iff F128 _).1 single
@@ -95,43 +152,13 @@ theorem reduceCycles_pricedByNodeCount (view : TableView admitted O)
       (Hosted.hostProtocolSpec native members) :=
     PricedByNodeCount.append (PricedByNodeCount.challenge batching PricedByNodeCount.done)
       fun _ => rounds
-  have whole : PricedByNodeCount (0 + 1 + (Hosted.hostRounds native members + 0) + 0 + 1)
-      (reduceCyclesProtocolSpec view shape) :=
-    PricedByNodeCount.challenge (not_subsingleton_memberCoefficients shape)
-      (PricedByNodeCount.append (k₂ := 0) host fun _ => PricedByNodeCount.done)
-  have count : 0 + 1 + (Hosted.hostRounds native members + 0) + 0 + 1 = admitted.logT + 2 := by
+  have count : 0 + 1 + (Hosted.hostRounds native members + 0) + 0 = admitted.logT + 1 := by
     rw [Reduce.Cycles.cycle_host_rounds]
     omega
   rw [← count]
-  exact whole
-
-/-- `n` scheduled Sum-check rounds have a path: each round message has a value. -/
-theorem nonempty_path_scheduledRounds (bound : ℕ) (degreeLeft : ℕ → ℕ) :
-    ∀ n, Nonempty (FreeM.Path (Hosted.scheduledSumcheckProtocolSpec bound degreeLeft n))
-  | 0 => ⟨⟨⟩⟩
-  | n + 1 => (nonempty_path_scheduledRounds bound degreeLeft n).map fun path =>
-    FreeM.Path.append (Hosted.scheduledCodec bound (degreeLeft n)).roundProtocolSpec _
-      ⟨fun _ => (0 : F128), (), ⟨⟩⟩ path
-
-/-- **The cycle reduction has a path.** Each of its prover messages is a vector of field
-elements, so the zero vector is a value of each. A challenge has one branch. -/
-theorem nonempty_path_reduceCycles (view : TableView admitted O) (shape : BatchShape admitted) :
-    Nonempty (FreeM.Path (reduceCyclesProtocolSpec view shape)) :=
-  (nonempty_path_scheduledRounds _ _ _).map fun rounds =>
-    ⟨(), FreeM.Path.append _ _
-      (FreeM.Path.append _ _ ⟨(), ⟨⟩⟩
-        (FreeM.Path.append _ _ rounds
-          ⟨fun _ => (0 : F128), fun _ _ => (0 : F128), ⟨⟩⟩)) ⟨⟩⟩
+  exact PricedByNodeCount.append (k₂ := 0) host fun _ => PricedByNodeCount.done
 
 end Draws
-
-/-- **Rows that price a protocol exactly have its draw count.** If every path of `p` takes `k`
-priced draws and `p` has a path, then rows pricing `p` exactly have `k` nodes. -/
-theorem ExactlyPricedBy.length_eq {e : List Ledger.Full.Event} {p : OracleProtocolSpec} {k : ℕ}
-    (h : ExactlyPricedBy e p) (count : PricedByNodeCount k p) (path : FreeM.Path p) :
-    (ledgerNodes e).length = k := by
-  rw [← h.exact path, (count (unitRows k) (length_ledgerNodes_unitRows k)).exact path,
-    length_ledgerNodes_unitRows]
 
 /-! ### The rows of the stage -/
 
@@ -193,27 +220,6 @@ theorem length_ledgerNodes_familyEvents (full : FullShape) :
       List.length_append, List.countP_append, length_ledgerNodes_gammaEvents,
       length_ledgerNodes_optionGamma]
 
-/-- **The rows of the cycle reduction without the family rows**: the native coefficients, the
-batching, the Sum-check rounds, the terminal check and the absorb of the outputs.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
-def reductionJointEvents (full : FullShape) : List Ledger.Full.Event :=
-  lift (Ledger.Epoch1.plainLinear (.challenges .reduction) full.reduceChallenges) ++
-    lift (Ledger.Epoch1.plainLinear (.batching .reduction) (4 + full.reductionMembers.length) ++
-      Ledger.Epoch1.sumcheck ⟨.reduction, .binary, full.base.logT, full.base.reduceDegree,
-        full.reductionMembers, [], []⟩ ++
-      Ledger.Epoch1.exit .reduction full.closure)
-
-/-- The rows of the cycle reduction are the native row, the family rows, then the rest. -/
-theorem reductionEvents_eq (full : FullShape) :
-    full.reductionEvents =
-      lift (Ledger.Epoch1.plainLinear (.challenges .reduction) full.reduceChallenges) ++
-        full.familyEvents ++
-        lift (Ledger.Epoch1.plainLinear (.batching .reduction) (4 + full.reductionMembers.length) ++
-          Ledger.Epoch1.sumcheck ⟨.reduction, .binary, full.base.logT, full.base.reduceDegree,
-            full.reductionMembers, [], []⟩ ++
-          Ledger.Epoch1.exit .reduction full.closure) :=
-  rfl
-
 /-- The rounds of the cycle reduction have one node per cycle variable. -/
 theorem length_ledgerNodes_reductionRounds (full : FullShape) :
     (ledgerNodes (lift (Ledger.Epoch1.sumcheck ⟨.reduction, .binary, full.base.logT,
@@ -229,88 +235,102 @@ theorem length_ledgerNodes_reductionRounds (full : FullShape) :
   · simp [ledgerNodes, lift, Ledger.Full.Event.nodes, Ledger.Epoch1.Event.nodes,
       Ledger.Epoch1.Window.nodes, Ledger.Epoch1.Window.degrees, total]
 
-/-- **The rows without the family rows have $\log T + 2$ nodes**: the native row, the batching
-row and one row per round. -/
-theorem length_ledgerNodes_reductionJointEvents (full : FullShape) :
-    (ledgerNodes (reductionJointEvents full)).length = full.base.logT + 2 := by
-  have native : full.reduceChallenges ≠ 0 := by
-    unfold FullShape.reduceChallenges
-    omega
-  rw [reductionJointEvents, Ledger.Full.lift_append, Ledger.Full.lift_append, ledgerNodes_append,
-    ledgerNodes_append, ledgerNodes_append, List.length_append, List.length_append,
-    List.length_append, length_ledgerNodes_plainLinear, length_ledgerNodes_plainLinear,
-    length_ledgerNodes_reductionRounds, ite_eq_right native, ite_eq_right (by omega)]
-  change 1 + (1 + full.base.logT + 0) = _
+/-- **The rows of the joint challenge of the cycle reduction**: the native row, then the family
+rows. Rust draws the native coefficients, then the coefficients of each family group in the
+order of the draw schedule, with no message between them.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+def reductionLeadEvents (full : FullShape) : List Ledger.Full.Event :=
+  lift (Ledger.Epoch1.plainLinear (.challenges .reduction) full.reduceChallenges) ++
+    full.familyEvents
+
+/-- **The rows of the host batch of the cycle reduction**: the batching, the Sum-check rounds,
+the terminal check and the absorb of the outputs.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+def reductionHostEvents (full : FullShape) : List Ledger.Full.Event :=
+  lift (Ledger.Epoch1.plainLinear (.batching .reduction) (4 + full.reductionMembers.length) ++
+    Ledger.Epoch1.sumcheck ⟨.reduction, .binary, full.base.logT, full.base.reduceDegree,
+      full.reductionMembers, [], []⟩ ++
+    Ledger.Epoch1.exit .reduction full.closure)
+
+/-- The rows of the cycle reduction are the rows of its joint challenge, then of its host
+batch. -/
+theorem reductionEvents_eq (full : FullShape) :
+    full.reductionEvents = reductionLeadEvents full ++ reductionHostEvents full :=
+  rfl
+
+/-- The native row has one node: the stage draws at least the five column coefficients. -/
+theorem reduceChallenges_ne_zero (full : FullShape) : full.reduceChallenges ≠ 0 := by
+  unfold FullShape.reduceChallenges
   omega
 
-/-- **The rows of the cycle reduction have $\log T + 2 + f$ nodes**, where $f$ counts the family
-groups with a claim. -/
-theorem length_ledgerNodes_reductionEvents (full : FullShape) :
-    (ledgerNodes full.reductionEvents).length =
-      full.base.logT + 2 + (reductionFamilyCounts full).countP (· ≠ 0) := by
-  have joint := length_ledgerNodes_reductionJointEvents full
-  rw [reductionJointEvents, ledgerNodes_append, List.length_append] at joint
-  rw [reductionEvents_eq, ledgerNodes_append, ledgerNodes_append, List.length_append,
-    List.length_append, length_ledgerNodes_familyEvents]
+/-- **The joint challenge of the cycle reduction takes $1 + f$ rows**, where $f$ counts the
+family groups with a claim: the native row and one row per such group. -/
+theorem length_ledgerNodes_reductionLeadEvents (full : FullShape) :
+    (ledgerNodes (reductionLeadEvents full)).length =
+      1 + (reductionFamilyCounts full).countP (· ≠ 0) := by
+  rw [reductionLeadEvents, ledgerNodes_append, List.length_append, length_ledgerNodes_plainLinear,
+    ite_eq_right (reduceChallenges_ne_zero full), length_ledgerNodes_familyEvents]
+
+/-- **The host batch of the cycle reduction has $\log T + 1$ nodes**: the batching row and one
+row per round. -/
+theorem length_ledgerNodes_reductionHostEvents (full : FullShape) :
+    (ledgerNodes (reductionHostEvents full)).length = full.base.logT + 1 := by
+  rw [reductionHostEvents, Ledger.Full.lift_append, Ledger.Full.lift_append, ledgerNodes_append,
+    ledgerNodes_append, List.length_append, List.length_append, length_ledgerNodes_plainLinear,
+    length_ledgerNodes_reductionRounds, ite_eq_right (by omega)]
+  change 1 + full.base.logT + 0 = _
   omega
 
-/-! ### Exact pricing -/
+/-! ### Pricing -/
 
 section Pricing
 
 variable {admitted : Verifier.Admitted} {O : OracleBundle} (view : TableView admitted O)
   (shape : BatchShape admitted) (full : FullShape)
 
-/-- **The rows of the cycle reduction without the family rows price the stage exactly.** The
-native row prices the joint draw of the member coefficients, the batching row the batching
-coefficients, and the round rows the rounds. `logT` says that the ledger shape has the admitted
-trace length. -/
-theorem reductionJointEvents_exactlyPricedBy (logT : admitted.logT = full.base.logT) :
-    ExactlyPricedBy (reductionJointEvents full) (reduceCyclesProtocolSpec view shape) :=
-  reduceCycles_pricedByNodeCount view shape _ <| by
-    rw [length_ledgerNodes_reductionJointEvents, logT]
-
-/-- **The rows of the cycle reduction price the stage exactly if and only if no family group has
-a claim.** The stage draws the native and the family coefficients as one challenge, while the
-ledger gives each family group with a claim its own row after the native row. So each such group
-leaves one row that no draw of the stage reads.
-
-The rows fail at the smallest family case, a family member with the GF group alone
-(`not_exactlyPricedBy_reductionEvents_of_gf`). `logT` says that the ledger shape has the admitted
-trace length.
+/-- **The rows of the cycle reduction price the stage at every shape.** The stage's protocol,
+`reduceCyclesProtocolSpec view shape`, is by definition the draw of the member coefficients
+followed by the host batch. The member coefficients take the native row and every family row,
+whatever the family groups; the host batch is priced exactly by its rows. So the next stage's
+draws start right after `full.reductionEvents` (`reductionEvents_eq`). `logT` says that the
+ledger shape has the admitted trace length.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:172` (the family draws) -/
-theorem reductionEvents_exactlyPricedBy_iff (logT : admitted.logT = full.base.logT) :
-    ExactlyPricedBy full.reductionEvents (reduceCyclesProtocolSpec view shape) ↔
-      ∀ n ∈ reductionFamilyCounts full, n = 0 := by
-  have count := reduceCycles_pricedByNodeCount view shape
-  have silent : (reductionFamilyCounts full).countP (· ≠ 0) = 0 ↔
-      ∀ n ∈ reductionFamilyCounts full, n = 0 := by
-    simp only [List.countP_eq_zero, ne_eq, decide_not, Bool.not_eq_eq_eq_not, Bool.not_true,
-      decide_eq_false_iff_not, Decidable.not_not]
-  rw [← silent]
-  constructor
-  · intro h
-    obtain ⟨path⟩ := nonempty_path_reduceCycles view shape
-    have nodes := h.length_eq count path
-    rw [length_ledgerNodes_reductionEvents, logT] at nodes
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+theorem reductionEvents_jointlyPricedBy (logT : admitted.logT = full.base.logT) :
+    JointlyPricedBy (reductionLeadEvents full) (reductionHostEvents full)
+      (MemberCoefficients shape)
+      ((Hosted.hostProtocolSpec (nativeShape view shape) (familyShapes view shape)).append
+        fun _ => OracleProtocolSpec.done) where
+  priced := not_subsingleton_memberCoefficients shape
+  nonempty := by
+    rw [← List.length_pos_iff, length_ledgerNodes_reductionLeadEvents]
     omega
-  · intro none
-    exact count _ (by rw [length_ledgerNodes_reductionEvents, none, logT])
+  rest := reduceCyclesHost_pricedByNodeCount view shape _ <| by
+    rw [length_ledgerNodes_reductionHostEvents, logT]
 
-/-- **With the GF group the rows do not price the stage exactly.** The GF group always has a
-claim: its stored outputs include the count. So the rows have at least
-$\log T + 3$ nodes, and every path of the stage takes $\log T + 2$ draws.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:172` (the family draws) -/
-theorem not_exactlyPricedBy_reductionEvents_of_gf (logT : admitted.logT = full.base.logT)
-    (family : full.familyReduction = true) {dims : Ledger.Epoch1.ProductShape}
-    (gf : full.base.gf = some dims) :
-    ¬ ExactlyPricedBy full.reductionEvents (reduceCyclesProtocolSpec view shape) := by
-  rw [reductionEvents_exactlyPricedBy_iff view shape full logT]
-  intro silent
-  have zero := silent (dims.storedOutputs .gf + 0) (by
-    simp [reductionFamilyCounts, family, FullShape.gfGroups, gf])
-  exact Nat.succ_ne_zero _ zero
+/-- The native row of the cycle reduction costs one inverse field size: it draws one linear
+group. -/
+theorem sum_error_reductionNative (n : ℕ) :
+    ((ledgerNodes (lift (Ledger.Epoch1.plainLinear (.challenges .reduction) (n + 1)))).map
+      (·.charge.error)).sum = (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
+  change ((1 : ℕ) : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞) + 0 = _
+  rw [add_zero, Nat.cast_one, one_div]
+
+/-- **The stage's error of the joint challenge is at most the errors of its rows.** The round
+error of the member coefficients is $1/|\mathbb{F}|$ (`reduceCyclesRoundError`), the error of
+the native row; the family rows only add to the sum. -/
+theorem reduceCyclesRoundError_root_le :
+    reduceCyclesRoundError view shape ⟨.inl ⟨⟩, rfl⟩ ≤
+      jointError (reductionLeadEvents full) (reductionHostEvents full) (MemberCoefficients shape)
+        ((Hosted.hostProtocolSpec (nativeShape view shape) (familyShapes view shape)).append
+          fun _ => OracleProtocolSpec.done) ⟨.inl ⟨⟩, rfl⟩ := by
+  obtain ⟨n, succ⟩ := Nat.exists_eq_succ_of_ne_zero (reduceChallenges_ne_zero full)
+  change (Fintype.card F128 : ℝ≥0∞)⁻¹ ≤
+    ((ledgerNodes (reductionLeadEvents full)).map (·.charge.error)).sum
+  rw [reductionLeadEvents, succ, ledgerNodes_append, List.map_append, List.sum_append,
+    sum_error_reductionNative]
+  exact le_self_add
 
 end Pricing
 
