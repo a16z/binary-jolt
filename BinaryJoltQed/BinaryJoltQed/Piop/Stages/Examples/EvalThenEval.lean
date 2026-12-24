@@ -31,13 +31,14 @@ it. If the prover sent the sums `v_m` with honest values `∑_y f_m(y)`, the blo
 protocol
   input u
   run s ← fun _ => (sendStage (ι → F128) (fun _ d m => Hosted.cubeSum (f m d))
-    (fun _ _ => True) fun s d => SumClaims.Holds f ⟨s.2⟩ d).script u
-  run e ← fun _ => (sumsToEvals f).stage.script ⟨s.2⟩
+    (fun _ _ => True) fun s d => SumClaims.Holds f ⟨s.value⟩ d).script u
+  run e ← fun _ => (sumsToEvals f).stage.script ⟨s.value⟩
   …
 ```
 
-and `sendStage_cert` certifies the first line: the honest sums make the output claims true, and
-the input claims `True` follow from any output claims.
+The send stage outputs its input claims beside the sent sums (`WithValue`), and the batch's input
+claims read the sums as `s.value`. `sendStage_cert` certifies the first line: the honest sums make
+the output claims true, and the input claims `True` follow from any output claims.
 
 ## Main definitions
 
@@ -353,14 +354,33 @@ structure WholeAndLowPoints where
   /-- The short member's point `(r₀, …, r_{n−1})`. -/
   low : Fin n → F128
 
+/-- **The values of `wholeAndLow`**, one for each member: the claimed sums `v = ∑_y g(y)` and
+`w = ∑_y h(y)` of the input claims, or the evaluations `a = g(r)` and `b = h(r₀, …, r_{n−1})`
+that the prover sends. -/
+structure WholeAndLowValues where
+  /-- The value of the member `g` on all rounds: `v` or `a`. -/
+  whole : F128
+  /-- The value of the short member `h`: `w` or `b`. -/
+  low : F128
+
+variable (n) in
+/-- **The output claims of `wholeAndLow`**: `g(r) = a` and `h(r₀, …, r_{n−1}) = b`. -/
+structure WholeAndLowEvals where
+  /-- The members' points. -/
+  points : WholeAndLowPoints n
+  /-- The claimed value `a` of `g` at the batch point `r`. -/
+  whole : F128
+  /-- The claimed value `b` of `h` at the short member's point `(r₀, …, r_{n−1})`. -/
+  low : F128
+
 variable (g : O.Data → MvPolynomial (Fin (n + 1)) F128) (h : O.Data → MvPolynomial (Fin n) F128)
 
 /-- **A batch with a short member**, over `n + 1` rounds of degree one, from the sums
 `∑_y g(y) = v` and `∑_y h(y) = w`: `g` is bound on all rounds and `h` on the first `n`, idle in
-round `n` (`lowWindow_idleScale`). The prover sends `A = g(r)` and `B = h(r₀, …, r_{n−1})`, the
-terminal check is `v' = β_whole A + β_low (1 − r_n) B`, and the output claims are `g(r) = A` and
-`h(r₀, …, r_{n−1}) = B`, at the two points of `WholeAndLowPoints`. -/
-def wholeAndLow : Batch O (F128 × F128) (WholeAndLowPoints n × (F128 × F128)) where
+round `n` (`lowWindow_idleScale`). The prover sends `a = g(r)` and `b = h(r₀, …, r_{n−1})`, the
+terminal check is `v' = β_whole a + β_low (1 − r_n) b`, and the output claims are `g(r) = a` and
+`h(r₀, …, r_{n−1}) = b`, at the two points of `WholeAndLowPoints`. -/
+def wholeAndLow : Batch O WholeAndLowValues (WholeAndLowEvals n) where
   Member := WholeOrLow
   rounds := n + 1
   window | .whole => MemberWindow.full | .low => lowWindow n
@@ -368,15 +388,16 @@ def wholeAndLow : Batch O (F128 × F128) (WholeAndLowPoints n × (F128 × F128))
   degree_pos _ := le_rfl
   deferred := none
   Points := WholeAndLowPoints n
-  SentOut := F128 × F128
+  SentOut := WholeAndLowValues
   points _ r := ⟨r, (lowWindow n).point r⟩
-  claim c | .whole => c.1 | .low => c.2
-  term _ _ sent | .whole => sent.1 | .low => sent.2
-  makeOutput _ p _ sent _ := (p, sent)
+  claim c | .whole => c.whole | .low => c.low
+  term _ _ sent | .whole => sent.whole | .low => sent.low
+  makeOutput _ p _ sent _ := ⟨p, sent.whole, sent.low⟩
   summand _ d | .whole => g d | .low => h d
-  honestSent _ p d := (MvPolynomial.eval p.whole (g d), MvPolynomial.eval p.low (h d))
-  Pre c d := Hosted.cubeSum (g d) = c.1 ∧ Hosted.cubeSum (h d) = c.2
-  Post y d := MvPolynomial.eval y.1.whole (g d) = y.2.1 ∧ MvPolynomial.eval y.1.low (h d) = y.2.2
+  honestSent _ p d := ⟨MvPolynomial.eval p.whole (g d), MvPolynomial.eval p.low (h d)⟩
+  Pre c d := Hosted.cubeSum (g d) = c.whole ∧ Hosted.cubeSum (h d) = c.low
+  Post y d := MvPolynomial.eval y.points.whole (g d) = y.whole ∧
+    MvPolynomial.eval y.points.low (h d) = y.low
 
 variable {g h}
 

@@ -153,18 +153,27 @@ theorem CompleteAt.challenge {M : OracleBundle} {A C : Type} [SampleableType C]
   subst hobs
   exact h c r hr
 
+/-- **The input claims with one value beside them**: the output claims of the one-draw stage,
+whose value is the drawn challenge, and of the one-send stage, whose value is the sent value. A
+later stage reads the input claims as `y.claims` and the value as `y.value`. -/
+structure WithValue (In V : Type) where
+  /-- The input claims of the stage, passed on unchanged. -/
+  claims : In
+  /-- The challenge drawn or the value sent. -/
+  value : V
+
 /-- **The one-draw stage.** The verifier draws a challenge `c` from `C` and outputs it beside the
-input claims `x`; it checks nothing and keeps the committed data. The output claims `Post (x, c)`
+input claims `x`; it checks nothing and keeps the committed data. The output claims `Post ⟨x, c⟩`
 may say something about `c`, such as a Schwartz–Zippel event, and the draw charges `ε`.
-`crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs:49-52` (`draw`) -/
 def drawStage (C : Type) [SampleableType C] (Pre : In → O.Data → Prop)
-    (Post : In × C → O.Data → Prop) (ε : ℝ≥0∞) : Stage O In (In × C) where
+    (Post : WithValue In C → O.Data → Prop) (ε : ℝ≥0∞) : Stage O In (WithValue In C) where
   spec := OracleProtocolSpec.challenge C OracleProtocolSpec.done
   script :=
     protocol
       input x, oracles o
       verifier sends challenge c : C
-      output (x, c), oracles o
+      output ⟨x, c⟩, oracles o
   Pre := Pre
   Post := Post
   err _ := ε
@@ -174,13 +183,13 @@ def drawStage (C : Type) [SampleableType C] (Pre : In → O.Data → Prop)
 challenge, and from false input claims the challenge makes the output claims true with
 probability at most `ε`. -/
 theorem drawStage_cert {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
-    {Post : In × C → O.Data → Prop} {ε : ℝ≥0∞}
-    (complete : ∀ x d c, Pre x d → Post (x, c) d)
-    (sound : ∀ x d, ¬ Pre x d → Pr{let c ← $ᵗ C}[Post (x, c) d] ≤ ε) :
+    {Post : WithValue In C → O.Data → Prop} {ε : ℝ≥0∞}
+    (complete : ∀ x d c, Pre x d → Post ⟨x, c⟩ d)
+    (sound : ∀ x d, ¬ Pre x d → Pr{let c ← $ᵗ C}[Post ⟨x, c⟩ d] ≤ ε) :
     (drawStage C Pre Post ε).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
   · exact CompleteAt.challenge fun c => completeAt_output ⟨rfl, complete x d c pre⟩
-  · exact Checked.draw (fun c => Post (x, c) d) (sound x d) fun c => soundAt_output id
+  · exact Checked.draw (fun c => Post ⟨x, c⟩ d) (sound x d) fun c => soundAt_output id
   · refine le_of_eq (?_ : ∑ _c ∈ challengeNodesOn oracleRoles
       (OracleProtocolSpec.challenge C OracleProtocolSpec.done) path, ε = ε)
     obtain ⟨_, ⟨⟩⟩ := path
@@ -242,18 +251,18 @@ theorem soundAt_done {M : OracleBundle} {A : Type}
 
 /-- **The one-send stage.** The prover sends a value `v` of `V`, which the honest prover computes
 from the input claims `x` and the committed data, and the verifier outputs it beside `x`; it draws
-nothing, checks nothing and keeps the committed data. The output claims `Post (x, v)` say what `v`
+nothing, checks nothing and keeps the committed data. The output claims `Post ⟨x, v⟩` say what `v`
 is, for example an evaluation of the committed data, and a later batch reads `v` as one of its
 input claims. A batch whose prover sends its input claims is this stage followed by the batch.
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696) -/
 def sendStage (V : Type) (honest : In → O.Data → V) (Pre : In → O.Data → Prop)
-    (Post : In × V → O.Data → Prop) : Stage O In (In × V) where
+    (Post : WithValue In V → O.Data → Prop) : Stage O In (WithValue In V) where
   spec := OracleProtocolSpec.message V fun _ => OracleProtocolSpec.done
   script :=
     protocol
       input x, oracles o
       prover sends v : V := honest x o
-      output (x, v), oracles o
+      output ⟨x, v⟩, oracles o
   Pre := Pre
   Post := Post
   err _ := 0
@@ -264,8 +273,8 @@ honest value, and true output claims at any sent value give true input claims. T
 challenge, so from false input claims no run ends with true output claims, and its error is
 zero. -/
 theorem sendStage_cert {V : Type} {honest : In → O.Data → V} {Pre : In → O.Data → Prop}
-    {Post : In × V → O.Data → Prop} (complete : ∀ x d, Pre x d → Post (x, honest x d) d)
-    (sound : ∀ x d v, Post (x, v) d → Pre x d) : (sendStage V honest Pre Post).Cert := by
+    {Post : WithValue In V → O.Data → Prop} (complete : ∀ x d, Pre x d → Post ⟨x, honest x d⟩ d)
+    (sound : ∀ x d v, Post ⟨x, v⟩ d → Pre x d) : (sendStage V honest Pre Post).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun _ => ?_
   · exact CompleteAt.send (v := honest x) (completeAt_output ⟨rfl, complete x d pre⟩)
   · exact Checked.message fun v => soundAt_output (sound x d v)
