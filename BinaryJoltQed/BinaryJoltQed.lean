@@ -719,6 +719,7 @@ import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CornerLink
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.HostInputs
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.StackedCells
+import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carried
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carry
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Certificate
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Ledger

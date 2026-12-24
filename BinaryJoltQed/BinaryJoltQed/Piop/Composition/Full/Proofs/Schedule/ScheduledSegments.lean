@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Binary.Proofs.PortExit.AfterJoin
 import BinaryJoltQed.Piop.Binary.Proofs.PortExit.BytecodeHosts
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BytecodeBatch
 
@@ -16,7 +17,10 @@ The output claims beside the record member's reads are the scheduled members' cl
 * `checked_tiledGfSegment_of_scheduled`: the Xgf128 segment of a placed family with its class
   tiles, with a scheduled bytecode batch.
 * `checked_placedZbcSegment_of_ports`, `checked_tiledGfSegment_of_ports`: the same two segments
-  with the scheduled port batch. They need no premise on the batch's input language.
+  with the scheduled port batch, and with the step after the cycle join written as the pair read
+  batch followed by the memory stream (`BinaryHost.CycleJoin.StreamAfter`). They need no premise
+  on the batch's input language, and none that the step after the join checks the memory
+  claim.
 -/
 
 noncomputable section
@@ -26,8 +30,10 @@ namespace BinaryJoltQed.Piop.Composition.Full.Schedule
 open scoped ENNReal
 open Interactive Verifier.Transcript
 open BinaryJoltQed.Piop.Binary (BinaryView BinaryHost CommittedPointer CycleStage
-  PlacedBinaryFamily segment segmentErrors checked_placedZbcSegment_of_hosted
-  checked_tiledGfSegment_of_hosted)
+  PlacedBinaryFamily PortInventory segment segmentErrors checked_placedZbcSegment_of_hosted
+  checked_tiledGfSegment_of_hosted streamAfterSpec streamAfterErrors)
+open BinaryJoltQed.Piop.Composition.Full.MemoryStream (StreamConfig)
+open BinaryJoltQed.Piop.Memory.Read (ReadConfig ReadBits PairReads)
 open BinaryJoltQed.Piop.Router.Slots (Checked Errors)
 open BinaryJoltQed.Constraints.Run (CarrylessRecord CarrylessRow GfRecord GfSources
   GfProductHolds)
@@ -120,27 +126,38 @@ host `host` with the scheduled port batch as its bytecode step (`portHost`,
 
 How to read the premises: they are those of `checked_placedZbcSegment_of_scheduled`, with the
 batch's input premise `hHosts` replaced by `hFamilies`, a fact about the port families alone
-(`portBytecodeBatch_hostsPorts`). The step after the join hands the batch no claim, so `hRead`
-asks only for the claims `opened` that go to the openings.
+(`portBytecodeBatch_hostsPorts`). The premise `hRead` is gone: the step after the join is the
+pair read batch followed by the memory stream (`after`), and
+`BinaryHost.CycleJoin.StreamAfter.readChecksMemory` proves that it checks the memory claim. It
+hands the openings `StreamAfter.Handed` at the advice RAM `advice` and the image `imageWords`.
+That claim includes the well-formedness of the committed tables (`MemoryTablesRight`), so the
+final claims hold only on data where they are well formed.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory_read::verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`memory_value::verify`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts) -/
-theorem checked_placedZbcSegment_of_ports (base : BinaryView O)
-    (pointer : CommittedPointer O base.logT)
+theorem checked_placedZbcSegment_of_ports (s : StreamConfig) (base : BinaryView s.value.Oracle)
+    (pointer : CommittedPointer s.value.Oracle base.logT)
     (hLive : base.live ≤ 2 ^ _root_.BinaryJoltQed.Full.clog2 pointer.family.capacity)
     {placement : _root_.BinaryJoltQed.Full.Placement} {logKRam logKBytecode : ℕ}
     {entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries}
     (hPlaced : _root_.BinaryJoltQed.Full.Epoch1.binaryRectsOf placement base.logT logKRam
       logKBytecode entries false = some (pointer.family, pointer.rects))
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
-    {preSpec afterSpec spec : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
-    {stage : CycleStage O}
+    {preSpec spec : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges preSpec]
+    {stage : CycleStage s.value.Oracle}
+    {config : ReadConfig} {inventory : PortInventory s.value.Oracle}
+    {hasImage hasAdvice pair : Bool}
     {host : BinaryHost ((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer)
       (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
         pointer.toDigitPointer)
-      outerSpec (stage.joinSpec preSpec afterSpec) spec}
-    {cfg : Bytecode.Configuration} (A : AddonClaims (O := O) cfg (BytecodeStatement host))
-    (contracts : PortId → PortFamilyContract O (BytecodeStatement host)) (ids : List PortId)
-    {shape : NativeShape} (native : BytecodeStatement host → NativePart O shape)
+      outerSpec (stage.joinSpec preSpec
+        (streamAfterSpec s config inventory.plan.toPortPlan hasImage hasAdvice pair)) spec}
+    {cfg : Bytecode.Configuration}
+    (A : AddonClaims (O := s.value.Oracle) cfg (BytecodeStatement host))
+    (contracts : PortId → PortFamilyContract s.value.Oracle (BytecodeStatement host))
+    (ids : List PortId)
+    {shape : NativeShape} (native : BytecodeStatement host → NativePart s.value.Oracle shape)
     (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
     {err : Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err)
@@ -148,17 +165,17 @@ theorem checked_placedZbcSegment_of_ports (base : BinaryView O)
     (ports : link.PortExit) (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
     (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
-    (x : host.Input) (data : O.Data) (start : Prop)
+    (x : host.Input) (data : s.value.Oracle.Data) (start : Prop)
     (hColumns : ∀ record < base.live,
       ((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).CarrylessColumns
         data record (records record) (rows record))
     {outerOk : host.Outer → Prop} {outerErr : Errors outerSpec}
-    (preErr : Errors preSpec) (afterErr : Errors afterSpec)
+    (preErr : Errors preSpec)
     (hOuter : (portHost A contracts ids native nativeTargets).OuterSound x data start outerOk
       outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
-    (opened : host.Joined → O.Data → Prop)
-    (hRead : ports.ReadChecksMemory afterErr fun z d => True ∧ opened z d)
+    {bitsOf : s.value.Oracle.Data → ReadBits config} {reads : PairReads config s.value.Oracle}
+    (after : link.StreamAfter bitsOf reads ports) (advice imageWords : ℕ → BitVec 64)
     (hFamilies : PortFamiliesCheckIncrements A contracts ids native nativeTargets ports) :
     Checked (segment (view := (base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer)
         pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes
@@ -175,14 +192,17 @@ theorem checked_placedZbcSegment_of_ports (base : BinaryView O)
             ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.point w)
             ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.values
               w)) ∧
-          link.CheckedClaims opened w.1.outer w.1.joined out)
+          link.CheckedClaims (after.Handed advice imageWords) w.1.outer w.1.joined out)
       (segmentErrors (_root_.BinaryJoltQed.Full.clog2 pointer.family.capacity)
         (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
           pointer.toDigitPointer)
-        outerErr (stage.joinErrors linkError preErr afterErr) err) :=
+        outerErr (stage.joinErrors linkError preErr
+          (streamAfterErrors s config inventory.plan.toPortPlan hasImage hasAdvice pair)) err) :=
   checked_placedZbcSegment_of_scheduled base pointer hLive hPlaced records rows _ link ports
     linkError agree contract linkSound (portBytecodeBatch A contracts ids native nativeTargets laws)
-    x data start hColumns preErr afterErr hOuter hPre (fun _ _ => True) opened hRead
+    x data start hColumns preErr _ hOuter hPre (fun _ _ => True) (after.Handed advice imageWords)
+    (fun u out d => (after.readChecksMemory advice imageWords u out d).weaken id
+      fun _ _ h => h.2)
     (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets laws ports hFamilies)
     (portBatchScheduled A contracts ids native nativeTargets laws)
 
@@ -260,19 +280,25 @@ theorem checked_tiledGfSegment_of_scheduled {table : O.Data → ℕ × ℕ → B
 port batch.** It is `checked_tiledGfSegment_of_scheduled` at the full configuration's
 `memory.bytecode` step, as `checked_placedZbcSegment_of_ports` is for the Zbc segment, with the
 same premises. -/
-theorem checked_tiledGfSegment_of_ports {table : O.Data → ℕ × ℕ → Bool}
-    (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
+theorem checked_tiledGfSegment_of_ports (s : StreamConfig)
+    {table : s.value.Oracle.Data → ℕ × ℕ → Bool} (base : BinaryView s.value.Oracle)
+    (family : PlacedBinaryFamily s.value.Oracle table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
-    {preSpec afterSpec spec : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
-    {stage : CycleStage O}
+    {preSpec spec : OracleProtocolSpec}
+    [Choreo.HasUniformChallenges preSpec]
+    {stage : CycleStage s.value.Oracle}
+    {config : ReadConfig} {inventory : PortInventory s.value.Oracle}
+    {hasImage hasAdvice pair : Bool}
     {host : BinaryHost ((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
       (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
         family.pointer.toDigitPointer)
-      outerSpec (stage.joinSpec preSpec afterSpec) spec}
-    {cfg : Bytecode.Configuration} (A : AddonClaims (O := O) cfg (BytecodeStatement host))
-    (contracts : PortId → PortFamilyContract O (BytecodeStatement host)) (ids : List PortId)
-    {shape : NativeShape} (native : BytecodeStatement host → NativePart O shape)
+      outerSpec (stage.joinSpec preSpec
+        (streamAfterSpec s config inventory.plan.toPortPlan hasImage hasAdvice pair)) spec}
+    {cfg : Bytecode.Configuration}
+    (A : AddonClaims (O := s.value.Oracle) cfg (BytecodeStatement host))
+    (contracts : PortId → PortFamilyContract s.value.Oracle (BytecodeStatement host))
+    (ids : List PortId)
+    {shape : NativeShape} (native : BytecodeStatement host → NativePart s.value.Oracle shape)
     (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
     {err : Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err)
@@ -280,17 +306,17 @@ theorem checked_tiledGfSegment_of_ports {table : O.Data → ℕ × ℕ → Bool}
     (ports : link.PortExit) (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
     (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
-    (x : host.Input) (data : O.Data) (start : Prop)
+    (x : host.Input) (data : s.value.Oracle.Data) (start : Prop)
     (hColumns : ∀ record < family.census.live,
       ((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).GfColumns
         data record (records record) (sources record))
     {outerOk : host.Outer → Prop} {outerErr : Errors outerSpec}
-    (preErr : Errors preSpec) (afterErr : Errors afterSpec)
+    (preErr : Errors preSpec)
     (hOuter : (portHost A contracts ids native nativeTargets).OuterSound x data start outerOk
       outerErr)
     (hPre : link.PreSound ports family.pointer.toDigitPointer data outerOk preErr)
-    (opened : host.Joined → O.Data → Prop)
-    (hRead : ports.ReadChecksMemory afterErr fun z d => True ∧ opened z d)
+    {bitsOf : s.value.Oracle.Data → ReadBits config} {reads : PairReads config s.value.Oracle}
+    (after : link.StreamAfter bitsOf reads ports) (advice imageWords : ℕ → BitVec 64)
     (hFamilies : PortFamiliesCheckIncrements A contracts ids native nativeTargets ports) :
     Checked (segment
         (view := (base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
@@ -309,14 +335,17 @@ theorem checked_tiledGfSegment_of_ports {table : O.Data → ℕ × ℕ → Bool}
             ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.point w)
             ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.values
               w)) ∧
-          link.CheckedClaims opened w.1.outer w.1.joined out)
+          link.CheckedClaims (after.Handed advice imageWords) w.1.outer w.1.joined out)
       (segmentErrors (_root_.BinaryJoltQed.Full.clog2 family.pointer.family.capacity)
         (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
           family.pointer.toDigitPointer)
-        outerErr (stage.joinErrors linkError preErr afterErr) err) :=
+        outerErr (stage.joinErrors linkError preErr
+          (streamAfterErrors s config inventory.plan.toPortPlan hasImage hasAdvice pair)) err) :=
   checked_tiledGfSegment_of_scheduled base family records sources _ link ports linkError agree
     contract linkSound (portBytecodeBatch A contracts ids native nativeTargets laws) x data start
-    hColumns preErr afterErr hOuter hPre (fun _ _ => True) opened hRead
+    hColumns preErr _ hOuter hPre (fun _ _ => True) (after.Handed advice imageWords)
+    (fun u out d => (after.readChecksMemory advice imageWords u out d).weaken id
+      fun _ _ h => h.2)
     (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets laws ports hFamilies)
     (portBatchScheduled A contracts ids native nativeTargets laws)
 

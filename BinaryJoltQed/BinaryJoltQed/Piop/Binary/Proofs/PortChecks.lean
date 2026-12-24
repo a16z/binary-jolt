@@ -25,16 +25,15 @@ and states a certificate of the segment whose final claims leave the port exit o
 
 ## The two premises
 
-Neither is proved for the host's steps.
+Neither is proved for an abstract host's steps.
 * `BinaryHost.CycleJoin.PortExit.ReadChecksMemory`: the step after the join checks the memory
   claim. The join itself keeps the data (`Router.Cycles.configuredProtocol_keeps`), so the
   premise covers only the step after it. `PortInventory.memoryHolds_checked_through_value`
   certifies the pair read batch followed by the pair value batch, and
   `PortInventory.holds_checked_of_committed_tables` certifies the read batch followed by the
-  port reduction on the committed tables. `BinaryHost.CycleJoin.MemoryStream.readChecksMemory`
-  proves the premise for a step after the join written as Rust's memory stream, from
-  certificates of its read batch and its value stage. No host of the full configuration defines
-  its step after the join yet.
+  port reduction on the committed tables. `BinaryHost.CycleJoin.StreamAfter.readChecksMemory`
+  proves the premise for a step after the join written as the pair read batch followed by
+  Rust's memory stream (`BinaryHost.CycleJoin.StreamAfter`).
 * `BinaryHost.BytecodeBatch.HostsPorts`: a true input of the bytecode batch makes the increment
   claims true, and the claims that the step after the join hands to the batch. Rust's batch
   hosts the port families and builds its native members from the outputs of `memory.read` and
@@ -66,7 +65,7 @@ variable {O : OracleBundle} {view : BinaryView O} {digits : DigitPointer O view.
   {host : BinaryHost view (view.recordDrawCount digits writes) outerSpec
     (stage.joinSpec preSpec afterSpec) bytecodeSpec}
 
-/-- **`memory.read` checks the memory claim** (a premise; unproved for the host's steps). Take a
+/-- **`memory.read` checks the memory claim** (a premise for an abstract host). Take a
 step-before output `u` and any output `out` of the cycle join. Run the step after the join at
 the data `data` the router steps start from. If the memory claim sent before the join is false,
 this step accepts with true claims `handed` only after a bad draw, at the errors `afterErr`.
@@ -77,11 +76,9 @@ stages hand on: to the bytecode batch and to the openings. `memory.read` takes $
 as one more RAM read target, so a false $c_{\mathrm{mem}}$ makes its input false. The premise
 starts at `data` because the join returns the data it starts from
 (`Router.Cycles.configuredProtocol_keeps`); `PortExit.checked_read` composes the two.
-Why it is a premise, and where a proof starts: `MemoryStream.readChecksMemory` proves it when
-the step after the join is the read batch, the image, advice and continuation steps, and the
-value stage, from a certificate of each end. `PortInventory.memoryHolds_checked` certifies the
-pair read batch. Still missing: the value stage's certificate with its genesis term, and the
-step after the join of the full configuration's host written as that composition.
+Why it is a premise: the host's step after the join is abstract here.
+`StreamAfter.readChecksMemory` proves it when that step is the pair read batch followed by the
+memory stream (`BinaryHost.CycleJoin.StreamAfter`).
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`
 (`memory_read::verify::verify_stream`),
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
