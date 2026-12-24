@@ -1473,6 +1473,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.MLeaves
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.MSpans
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Padding
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Plan
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.PlanBase
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Projection
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Soundness
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Split

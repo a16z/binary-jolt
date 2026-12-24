@@ -1505,6 +1505,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Full/MSpans.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/MSpans.lean) | The M classes of a joint plan, laid out alone | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Padding.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Padding.lean) | The public padding of a joint plan | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Plan.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Plan.lean) | The whole front at Rust's Xbigint layout of a plan | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/PlanBase.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/PlanBase.lean) | The base of a joint plan over the configured table | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Projection.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Projection.lean) | Projecting the configured run onto the bit oracle | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Soundness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Soundness.lean) | Composing the two soundness bounds | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Split.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Split.lean) | The whole front over split sources | hand-written |
