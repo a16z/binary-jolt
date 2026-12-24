@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # Build the signature-aggregation guest ELFs (RV64IM, Keccak through the KeccakF call) and the input generator.
-# usage: CARGO_TARGET_DIR=DIR build.sh ARTIFACT_DIRECTORY
+# usage: CARGO_TARGET_DIR=DIR [PQ_SIG_FAEST=1] build.sh ARTIFACT_DIRECTORY
+# Set PQ_SIG_FAEST to also build the twelve FAEST guests; they run the proposed epoch 2 calls in
+# software so their traces exceed single-proof limits and exist for row counts with `pq_sig_measure --stream`.
 guest_sources=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 guest_outputs=${1:?"usage: build.sh ARTIFACT_DIRECTORY"}
 if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
@@ -38,6 +40,9 @@ guest_flags=(
 # CARGO_ENCODED_RUSTFLAGS separates flags with 0x1f, so a path with spaces stays one flag.
 encoded_flags=$(IFS=$'\x1f'; printf '%s' "${guest_flags[*]}")
 bins=(lean-agg lean-agg-large slh-dsa-shake-128s slh-dsa-sha2-128s)
+if [[ -n ${PQ_SIG_FAEST:-} ]]; then
+    bins+=(faest-128s faest-128f faest-em128s faest-em128f faest-192s faest-192f faest-em192s faest-em192f faest-256s faest-256f faest-em256s faest-em256f)
+fi
 # The repository's rust-toolchain.toml picks the toolchain, whatever the caller's directory.
 cd -- "${guest_sources}"
 RUSTC_BOOTSTRAP=1 CARGO_ENCODED_RUSTFLAGS="${encoded_flags}" \

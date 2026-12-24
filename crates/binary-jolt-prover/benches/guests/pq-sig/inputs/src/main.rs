@@ -1,4 +1,4 @@
-//! Writes a `lean-agg` or SLH-DSA public input, untrusted advice, and expected digest.
+//! Writes a `lean-agg`, FAEST or SLH-DSA public input, untrusted advice, and expected digest.
 //!
 //! `pq-sig-inputs XMSS SPHINCS OUT_DIR` writes `OUT_DIR/input.bin` (public claims + `END`),
 //! `OUT_DIR/advice.bin` (untrusted signatures + `END`), and `OUT_DIR/expected.bin` (32-byte digest).
@@ -6,6 +6,33 @@
 //! has its own key, pruned to the leaf indices `0..2^PRUNING`, and signs one shared message at leaf index
 //! `k % 2^PRUNING`; leanSPHINCS signer `k` has its own key and message. The claims are sorted as leanVM's
 //! `aggregate` sorts them.
+
+#[path = "../../guest/src/faest/calls.rs"]
+mod calls;
+#[path = "../../guest/src/faest/p128.rs"]
+mod p128;
+#[path = "../../guest/src/faest/pem128s.rs"]
+mod pem128s;
+#[path = "../../guest/src/faest/p128f.rs"]
+mod p128f;
+#[path = "../../guest/src/faest/pem128f.rs"]
+mod pem128f;
+#[path = "../../guest/src/faest/p192.rs"]
+mod p192;
+#[path = "../../guest/src/faest/pem192s.rs"]
+mod pem192s;
+#[path = "../../guest/src/faest/p192f.rs"]
+mod p192f;
+#[path = "../../guest/src/faest/pem192f.rs"]
+mod pem192f;
+#[path = "../../guest/src/faest/p256.rs"]
+mod p256;
+#[path = "../../guest/src/faest/pem256s.rs"]
+mod pem256s;
+#[path = "../../guest/src/faest/p256f.rs"]
+mod p256f;
+#[path = "../../guest/src/faest/pem256f.rs"]
+mod pem256f;
 
 use claims::AggregateClaims;
 use lean_sphincs::{
@@ -16,6 +43,18 @@ use lean_xmss::{
     LeanXmssExpandedSecretKey, LeanXmssPublicKey, LeanXmssSignature, Message as XmssMessage,
     SECRET_KEY_LEN,
 };
+use p128::{PK as PK_128S, SIGNATURE as SIGNATURE_128S};
+use p128f::{PK as PK_128F, SIGNATURE as SIGNATURE_128F};
+use p192::{PK as PK_192S, SIGNATURE as SIGNATURE_192S};
+use p192f::{PK as PK_192F, SIGNATURE as SIGNATURE_192F};
+use p256::{PK as PK_256S, SIGNATURE as SIGNATURE_256S};
+use p256f::{PK as PK_256F, SIGNATURE as SIGNATURE_256F};
+use pem128f::{PK as PK_EM128F, SIGNATURE as SIGNATURE_EM128F};
+use pem128s::{PK as PK_EM128S, SIGNATURE as SIGNATURE_EM128S};
+use pem192f::{PK as PK_EM192F, SIGNATURE as SIGNATURE_EM192F};
+use pem192s::{PK as PK_EM192S, SIGNATURE as SIGNATURE_EM192S};
+use pem256f::{PK as PK_EM256F, SIGNATURE as SIGNATURE_EM256F};
+use pem256s::{PK as PK_EM256S, SIGNATURE as SIGNATURE_EM256S};
 use pq_sig_guest::keccak::{Input, padded_words};
 use pq_sig_guest::slh::MESSAGE_LEN;
 use pq_sig_guest::{END, aggregate_inputs};
@@ -68,8 +107,56 @@ fn main() -> Result<(), Box<dyn Error>> {
             out.into(),
             pq_sig_guest::slh::verify_batch_sha2_128s,
         ),
+        [scheme, count, out] if scheme == "faest-128s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/128s"),
+            PK_128S, SIGNATURE_128S, p128::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em128s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em128s"),
+            PK_EM128S, SIGNATURE_EM128S, pem128s::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-128f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/128f"),
+            PK_128F, SIGNATURE_128F, p128f::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em128f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em128f"),
+            PK_EM128F, SIGNATURE_EM128F, pem128f::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-192s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/192s"),
+            PK_192S, SIGNATURE_192S, p192::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em192s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em192s"),
+            PK_EM192S, SIGNATURE_EM192S, pem192s::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-192f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/192f"),
+            PK_192F, SIGNATURE_192F, p192f::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em192f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em192f"),
+            PK_EM192F, SIGNATURE_EM192F, pem192f::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-256s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/256s"),
+            PK_256S, SIGNATURE_256S, p256::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em256s" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em256s"),
+            PK_EM256S, SIGNATURE_EM256S, pem256s::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-256f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/256f"),
+            PK_256F, SIGNATURE_256F, p256f::verify_batch,
+        ),
+        [scheme, count, out] if scheme == "faest-em256f" => faest_batch(
+            count.parse()?, out.into(), include_bytes!("../../guest/tests/fixtures/faest/em256f"),
+            PK_EM256F, SIGNATURE_EM256F, pem256f::verify_batch,
+        ),
         [xmss, sphincs, out] => lean_agg(xmss.parse()?, sphincs.parse()?, out.into()),
-        _ => Err("usage: pq-sig-inputs (XMSS SPHINCS | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR".into()),
+        _ => Err("usage: pq-sig-inputs (XMSS SPHINCS | faest-{,em}{128,192,256}{s,f} COUNT | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR".into()),
     }
 }
 
@@ -179,4 +266,32 @@ fn write(
             .collect::<String>()
     );
     Ok(())
+}
+
+/// Repeat the public reference vector to measure arbitrary batch sizes.
+fn faest_batch(
+    count: usize,
+    out: PathBuf,
+    fixture: &[u8],
+    pk: usize,
+    size: usize,
+    guest: fn(&Input<'_>, &Input<'_>) -> Option<[u8; 32]>,
+) -> Result<(), Box<dyn Error>> {
+    let (claim, sig) = fixture.split_at(pk + 76);
+    assert_eq!(sig.len(), size);
+    let mut input = (count as u64).to_le_bytes().to_vec();
+    input.extend(claim.repeat(count));
+    let expected = keccak256::hash(&input);
+    let mut advice = sig.repeat(count);
+    for data in [&mut input, &mut advice] {
+        data.resize(data.len().next_multiple_of(8), 0);
+        data.extend(END.to_le_bytes());
+    }
+    write(
+        &out,
+        &input,
+        &advice,
+        expected,
+        guest(&view(&input), &view(&advice)),
+    )
 }
