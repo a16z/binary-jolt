@@ -321,17 +321,6 @@ structure HostedPathAt : Prop extends inp.StagesRun s where
   front : (inp.hosted.wires s).front.Agrees (inp.ledgerAt s)
   /-- The outer sumcheck's inputs agree with the ledger. -/
   outer : (inp.hosted.wires s).outer.Agrees (inp.ledgerAt s)
-  /-- The cycle batch's link phase agrees with the ledger. -/
-  link : LinkPhaseAgrees (inp.ledgerAt s) (inp.hosted.wires s).phase
-  /-- M's bridge view matches every reserved bridge of the ledger. -/
-  pointer : ∀ bridge ∈ (inp.ledgerAt s).base.reserved,
-    PointerViewMatches (inp.hosted.wires s).bridge (inp.hosted.wires s).certificate bridge
-  /-- The memory stream's configurations match the ledger. -/
-  stream : StreamShapeMatches (inp.ledgerAt s) (inp.hosted.wires s).stream
-    (inp.hosted.wires s).read (inp.ledgerAt s).base.committed (inp.ledgerAt s).advice.isSome
-  /-- The table view has the ledger's committed sheet exponent. -/
-  committed : (inp.hosted.reduction.view s).logCommittedSheets =
-    (inp.ledgerAt s).base.logCommittedSheets
   /-- The port batch's wire is that of a port batch with the ledger's shape. -/
   port : ∃ (I' : Type) (B' : OracleBundle) (σ' : Type) (port : Schedule.PortBatchStage I' B' σ'),
     PortBatchHasShape (inp.ledgerAt s) port ∧
@@ -346,7 +335,7 @@ theorem HostedPathAt.exact (h : inp.HostedPathAt s) :
       ExactlyPricedBy x.1 x.2 := by
   obtain ⟨_, _, _, port, shape, wire⟩ := h.port
   exact hostedLayout_segs_exact (rustLedgerParts inp.hosted.ledger) inp.hosted.reduction
-    inp.hosted.wires s h.front h.outer h.link h.pointer h.stream h.committed port shape wire
+    inp.hosted.wires s h.front h.outer port shape wire
 
 /-- **The closing script draws no priced challenge**: it is the scripts' `finish`, with the empty
 wire, and the layout's tail has no row (`hostedBatches_close_pricedBy`). -/

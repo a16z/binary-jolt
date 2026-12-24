@@ -8,10 +8,10 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.ReductionRows
 Each segment of a stage whose wire is a library script draws exactly its rows
 (`scriptedSegments_exactlyPricedBy`, `mFrontSegment_exactlyPricedBy`,
 `bigintFrontSegment_exactlyPricedBy`). The front and the outer stage need inputs that agree
-with the ledger's front (`FrontInputs.Agrees`, `OuterInputs.Agrees`), and the cycle batch a link
-phase that draws the ledger's link coordinates (`LinkPhaseAgrees`). The front's wire runs at
-`m.front` and `bigint.front`; it draws the front's rows at the one of the two that the stage
-table runs, `m.front` without Xbigint and `bigint.front` with it.
+with the ledger's front (`FrontInputs.Agrees`, `OuterInputs.Agrees`). The cycle batch runs the
+shape's link phase, which draws the ledger's link coordinates (`fullLinkPhase_agrees`). The
+front's wire runs at `m.front` and `bigint.front`; it draws the front's rows at the one of the
+two that the stage table runs, `m.front` without Xbigint and `bigint.front` with it.
 
 After the member coefficients, the cycle reduction runs its host batch: the batching
 coefficients and one challenge per Sum-check round. `ReductionHostRowsPriced` says that each of
@@ -49,9 +49,9 @@ variable (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
 `router.cycles`, `bytecode.challenges`, `keccak.records` and `product.preparation`.
 
 * `outer` says that the outer inputs agree with the ledger's front and outer members.
-* `link` says that the cycle batch's link phase draws the ledger's link coordinates. -/
+-/
 theorem scriptedSegments_exactlyPricedBy (outer : w.outer.Agrees full)
-    (link : LinkPhaseAgrees full w.phase) {st : Stage}
+    {st : Stage}
     (scripted : st ∈ [.bigintRegistration, .keccakNative, .keccakRam, .spartanOuter,
       .routerSlots, .routerCycles, .bytecodeChallenges, .keccakRecords, .productPreparation]) :
     ∀ seg ∈ stageSegments full view w st, ExactlyPricedBy seg.1 seg.2 := by
@@ -66,7 +66,7 @@ theorem scriptedSegments_exactlyPricedBy (outer : w.outer.Agrees full)
   · exact keccakRamWire_exactlyPricedBy full
   · exact outerWire_exactlyPricedBy full _ outer
   · exact routerSlotsWire_exactlyPricedBy full _ _
-  · exact routerCyclesWire_exactlyPricedBy full _ link
+  · exact routerCyclesWire_exactlyPricedBy full _
   · exact bytecodeChallengesWire_exactlyPricedBy full
   · exact keccakRecordsWire_exactlyPricedBy full
   · exact productPreparationWire_exactlyPricedBy full

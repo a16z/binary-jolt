@@ -10,14 +10,16 @@ and the closing script is priced by the tail rows (`close`). `Instances/Host/Bat
 the first two for `hostedBatches`. This file gives the other two at `hostedLayout`.
 
 Exact pricing holds stage by stage, from the pricing theorems of the segments. It needs the
-layout's segment inputs to agree with the ledger shape where the shape does not fix them:
+layout's segment inputs to agree with the ledger shape where the shape does not fix them. At
+`hostedLayout` the cycle batch's link phase is the shape's (`fullLinkPhase_agrees`) and the table
+view has the placement's committed sheet exponent (`ReductionInputs.sheets_eq`). The memory
+stream's configurations have the shape's dimensions (`StageWires.streamShape`), so they agree
+with the ledger at every ledger parts (`streamShapeMatches_of_wires`). M's bridge view has the
+shape's M windows (`StageWires.bridgeShape`), which are the ledger's reserved bridge, so it
+matches that bridge (`pointerViewMatches_of_wires`). The rest are premises:
 
 * the front inputs (`FrontInputs.Agrees`) at `m.front` and `bigint.front`;
 * the outer inputs (`OuterInputs.Agrees`) at `spartan.outer`;
-* the cycle batch's link phase (`LinkPhaseAgrees`) at `router.cycles`;
-* M's bridge view (`PointerViewMatches`) at `pointer.certificate`;
-* the memory stream's configurations (`StreamShapeMatches`) at `memory.read`;
-* the committed sheet exponent of the table view at `open.columns`;
 * the port batch's wire, which is that of a port batch with the ledger's shape
   (`PortBatchHasShape`), at `memory.bytecode`.
 
@@ -28,6 +30,8 @@ only without Xbigint, and `bigint.front` only with it (`xbigint_of_runs_mFront`,
 
 ## Main results
 
+* `reserved_eq_mBridgeWindows`, `pointerViewMatches_of_wires`: the ledger's reserved bridge has
+  the shape's M windows, and M's bridge view matches it.
 * `stageSegments_exact`: every segment of a stage other than the cycle reduction draws exactly
   its rows, at agreeing inputs.
 * `hostedLayout_segs_exact`: the `exact` field of `HostedAt` at `hostedLayout`.
@@ -85,6 +89,67 @@ private theorem streamSegments_exact {full : FullShape} {s : MemoryStream.Stream
   · exact adviceEvents_exactlyPricedBy full s hasAdvice same.advice same.adviceWords
   · exact valueEvents_exactlyPricedBy full s pair same.valueTime
 
+/-- **The memory stream's configurations agree with the ledger** at every ledger parts: the
+ledger's stream dimensions are the shape's, and the configurations have them. -/
+theorem streamShapeMatches_of_wires {s : Shape} (parts : LedgerInputParts) (w : StageWires s) :
+    StreamShapeMatches (s.ledgerShape (s.ledgerInputs parts)) w.stream w.read
+      (s.ledgerShape (s.ledgerInputs parts)).base.committed
+      (s.ledgerShape (s.ledgerInputs parts)).advice.isSome where
+  ram := w.streamShape.ram
+  time := w.streamShape.time
+  image := rfl
+  imageWords := w.streamShape.imageWords
+  advice := rfl
+  adviceWords advice mem := by
+    obtain ⟨region, inShape, rfl⟩ := Option.mem_map.1 mem
+    exact w.streamShape.adviceWords region inShape
+  valueTime := w.streamShape.valueTime
+
+/-- **A list of digit widths draws one padding weight per digit and one mirror weight per digit
+wider than one bit**: its mirror draws are its length plus its number of digits other than one.
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:258` (`MirrorCoefficients::affine_draws`) -/
+theorem length_add_mirrored : (widths : List ℕ) →
+    widths.length + (widths.filter (· != 1)).length = Ledger.mirrorDraws widths
+  | [] => rfl
+  | width :: rest => by
+    have next := length_add_mirrored rest
+    unfold Ledger.mirrorDraws Reduce.Ports.mirrorDrawCount at next ⊢
+    show rest.length + 1 + _ =
+      ∑ i : Fin (rest.length + 1), (1 + ((width :: rest).get i != 1).toNat)
+    rw [Fin.sum_univ_succ]
+    change _ = (1 + (width != 1).toNat) + ∑ i : Fin rest.length, (1 + (rest.get i != 1).toNat)
+    rw [← next, List.filter_cons]
+    cases width != 1 <;>
+      simp only [↓reduceIte, List.length_cons, Bool.toNat_true, Bool.toNat_false,
+        Bool.false_eq_true] <;> omega
+
+/-- **The ledger's reserved bridge is the one of the shape's M windows**, at every ledger
+inputs. -/
+theorem reserved_eq_mBridgeWindows (s : Shape) (inputs : Spec.Full.Epoch1.LedgerInputs) :
+    (s.ledgerShape inputs).base.reserved =
+      (mBridgeWindows s).map Epoch1.CrossingRegistration.AdmittedShape.bridgeOf := by
+  unfold mBridgeWindows
+  simp only [Spec.Full.Epoch1.Shape.ledgerShape, Spec.Full.Epoch1.Shape.ledgerBase,
+    Ledger.Epoch1.ReplayShape.reserved, Spec.Full.Epoch1.Shape.mTable]
+  cases s.core.placement.integer <;> cases s.core.bitzPlan <;>
+    first | rfl | (cases s.configuration.m <;> rfl)
+
+/-- **M's bridge view matches every reserved bridge of the ledger** at every ledger parts: the
+ledger's bridge has the shape's M windows, the view has them (`StageWires.bridgeShape`), and the
+certificate mirrors each digit wider than one bit, as the ledger's mirror draws count.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:44-55` (`pointer_groups`) -/
+theorem pointerViewMatches_of_wires {s : Shape} (parts : LedgerInputParts) (w : StageWires s) :
+    ∀ bridge ∈ (s.ledgerShape (s.ledgerInputs parts)).base.reserved,
+      PointerViewMatches w.bridge w.certificate bridge := by
+  intro bridge mem
+  rw [reserved_eq_mBridgeWindows] at mem
+  obtain ⟨windows, inShape, rfl⟩ := Option.mem_map.1 mem
+  have same := w.bridgeShape windows inShape
+  refine ⟨same.logRecords, same.sourceCount, ?_⟩
+  change _ = Ledger.mirrorDraws windows.widths
+  rw [← same.widths, ← length_add_mirrored]
+  exact Composition.mirror_count w.bridge w.certificate [] ⟨[], []⟩
+
 section Segments
 
 variable (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
@@ -96,7 +161,6 @@ priced at `m.front` without Xbigint (`off`) and at `bigint.front` with it (`on`)
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem stageSegments_exact {I' : Type} {B' : OracleBundle} {σ' : Type}
     (front : w.front.Agrees full) (outer : w.outer.Agrees full)
-    (link : LinkPhaseAgrees full w.phase)
     (pointer : ∀ bridge ∈ full.base.reserved, PointerViewMatches w.bridge w.certificate bridge)
     (stream : StreamShapeMatches full w.stream w.read full.base.committed full.advice.isSome)
     (committed : view.logCommittedSheets = full.base.logCommittedSheets)
@@ -112,7 +176,7 @@ theorem stageSegments_exact {I' : Type} {B' : OracleBundle} {σ' : Type}
   case bigintFront => exact bigintFrontSegment_exactlyPricedBy full view w (on rfl) front x mem
   case bigintRegistration | keccakNative | keccakRam | spartanOuter | routerSlots
     | routerCycles | bytecodeChallenges | keccakRecords | productPreparation =>
-    exact scriptedSegments_exactlyPricedBy full view w outer link (by decide) x mem
+    exact scriptedSegments_exactlyPricedBy full view w outer (by decide) x mem
   case mRegistration => exact slotRegistrationSegments_exact full x (List.mem_of_mem_take mem)
   case productRegistration =>
     exact slotRegistrationSegments_exact full x (List.mem_of_mem_drop (List.mem_of_mem_take mem))
@@ -154,22 +218,16 @@ end Segments
 
 /-- **Each segment of the host layout draws exactly its rows**: the `exact` field of
 `FullProtocolParts.HostedAt` at `hostedLayout`, at the ledger of the layout's parts. The
-premises are the agreements of `stageSegments_exact` at the shape's segment inputs `wires s`
-and table view `red.view s`. A stage that does not run has no segment, and the front's segment
+premises are the agreements of `stageSegments_exact` at the shape's segment inputs `wires s`.
+The table view has the ledger's committed sheet exponent, the placement's
+(`ReductionInputs.sheets_eq`), and M's bridge view matches the ledger's bridge
+(`pointerViewMatches_of_wires`). A stage that does not run has no segment, and the front's segment
 runs at the stage that matches Xbigint.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem hostedLayout_segs_exact (parts : Shape → LedgerInputParts) (red : ReductionInputs)
     (wires : ∀ s, StageWires s) (s : Shape) {I' : Type} {B' : OracleBundle} {σ' : Type}
     (front : (wires s).front.Agrees (s.ledgerShape (s.ledgerInputs (parts s))))
     (outer : (wires s).outer.Agrees (s.ledgerShape (s.ledgerInputs (parts s))))
-    (link : LinkPhaseAgrees (s.ledgerShape (s.ledgerInputs (parts s))) (wires s).phase)
-    (pointer : ∀ bridge ∈ (s.ledgerShape (s.ledgerInputs (parts s))).base.reserved,
-      PointerViewMatches (wires s).bridge (wires s).certificate bridge)
-    (stream : StreamShapeMatches (s.ledgerShape (s.ledgerInputs (parts s))) (wires s).stream
-      (wires s).read (s.ledgerShape (s.ledgerInputs (parts s))).base.committed
-      (s.ledgerShape (s.ledgerInputs (parts s))).advice.isSome)
-    (committed : (red.view s).logCommittedSheets =
-      (s.ledgerShape (s.ledgerInputs (parts s))).base.logCommittedSheets)
     (port : Schedule.PortBatchStage I' B' σ')
     (portShape : PortBatchHasShape (s.ledgerShape (s.ledgerInputs (parts s))) port)
     (portWire : (wires s).portBatch = Schedule.scheduledPortBatchSpec port.addons port.contracts
@@ -180,7 +238,9 @@ theorem hostedLayout_segs_exact (parts : Shape → LedgerInputParts) (red : Redu
   change x ∈ (if st.runs s.derivedFacts s then stageSegments _ (red.view s) (wires s) st
     else []) at mem
   split_ifs at mem with runs
-  · refine stageSegments_exact _ (red.view s) (wires s) front outer link pointer stream committed
+  · refine stageSegments_exact _ (red.view s) (wires s) front outer
+      (pointerViewMatches_of_wires (parts s) (wires s))
+      (streamShapeMatches_of_wires (parts s) (wires s)) (red.sheets_eq s)
       port portShape portWire ?_ ?_ x mem
     · rintro rfl
       exact xbigint_of_runs_mFront runs

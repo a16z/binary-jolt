@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Scripts
 import BinaryJoltQed.Piop.Openings.Defs.Protocol
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Protocol
 
@@ -24,17 +25,83 @@ where the library has one over the committed oracles.
   soundness is `Openings.configured_opening_round_by_round_sound` for the configured opening,
   whose wire is this one when the family endpoint is deferred.
 * `keccak.finish`: a named check with no move.
+* `bigint.registration`: the Xbigint registration `Spine.BigintParts.registrationExchange`
+  (`registrationStep`). Certificate: `Spine.BigintParts.registration_checked`.
+* `pointer.certificate`: M's record preparation `Integer.Bridge.prepareRecords`, or the coverage
+  check `Integer.Bridge.emptyRecordPreparation` without an M reservation
+  (`pointerCertificateStep`).
+* `router.slots`: the epoch-1 slot batch of the scripts' prefix handoff at their cycle join
+  stage (`routerSlotsStep`): the 17 rounds after a closing gather, the lane pair, the mix and the
+  rounds (`Schedule.SlotHandoff.PrefixHandoff.openBatch`) with a gather read, and the native batch
+  `Router.Slots.Virtual.nilProtocol` with none. Certificates:
+  `Schedule.SlotHandoff.roundsStep_checkedAt`, `Schedule.SlotHandoff.PrefixHandoff.checked_open`
+  and, for the native batch (the configured batch with no gather),
+  `Router.Slots.Virtual.configured_rbr_sound`.
+* `memory.read`, its read batch: `Memory.Read.pairPortProtocol` at the layout's port plan
+  (`pairReadStep`). The image, advice and value batches stay inputs.
 
 ## The stages kept as inputs
 
 Each of the following has a wire in the layout but no library script over the committed oracles
 at that wire. `HostScripts` takes its scripts as a named field whose type is the stage's
 segments (`SegmentScripts`), so the field fixes the wire and leaves the checks free: `m.front`,
-`bigint.front`, `bigint.registration`, `keccak.native`, `keccak.ram`, `spartan.outer`,
-`m.registration`, `product.registration`, `crossing.values`, `router.slots`, `router.cycles`,
-`bigint.records`, `coverage`, `pointer.certificate`, `memory.read`, `bytecode.challenges`,
+`bigint.front`, `keccak.native`, `keccak.ram`, `spartan.outer`, `m.registration`,
+`product.registration`, `crossing.values`, `router.cycles`, `bigint.records`,
+`coverage`, the image, advice and value batches of `memory.read`, `bytecode.challenges`,
 `keccak.records`, `product.preparation`, `memory.bytecode`, `sheet.fold`, `trace.opening`,
 `auxiliary.opening`, `advice.opening`, and the closing script `finish`.
+
+### The library script of each stage kept as an input
+
+Paths are under `Piop/`. "Any bundle" means the script takes any oracle bundle, so it runs over
+`committedBundle s` with no map. `Choreo.mapBundle` only remaps a script's input oracles, so a
+mapped script also needs `Integer.keepOracles` to end on `committedBundle s`
+(`Integer/Defs/Single.lean:51`). The only map out of `committedBundle s` is `sheetMap s`
+(`Composition/Full/PlainVerifier.lean:55`). No stage lacks only a bundle map.
+
+Each entry gives the stage, the library script, the bundle it runs over and what stops it.
+
+* `m.front`, `bigint.front`: `Integer.fullBitzFront`, `Integer/Exponent/Defs/Protocol.lean:249`;
+  over `exponentOracles`; ends on the auxiliary oracle; no script without a forest or in shared
+  ticks.
+* `keccak.native`: `Piop.Keccak.keccakGkr` (GKR only), `Keccak/ArkLib/Reduction.lean:364`; over
+  `keccakTables`; the Keccak tables are not committed oracles.
+* `keccak.ram`: none; nearest `Integer.Bridge.drawVector`,
+  `Integer/Bridge/Defs/Configured/Join.lean:551`; any bundle; wire length `2 + k` is not `n + 1`
+  by definition.
+* `spartan.outer`: `IndexedOuter.run`, `Composition/Proofs/Reduction/IndexedOuter.lean:133`; over
+  `SheetBundle` through `sheetMap`. With no front, product or outer member, `indexedOuterScripts`
+  gives the field. At every shape, `hostedOuterScripts` gives it from `Integer.Records.sparseDraw`
+  and `Hosted.hostProtocol`, with the native part, the members and the input claims as inputs.
+* `m.registration`: `Integer.Bridge.coverageProtocol`, `Integer/Bridge/Defs/Coverage.lean:155`; any
+  bundle; dimensions agree only by proof; needs endpoint values.
+* `product.registration`: `Spine.gatherDraws`, `Composition/Full/Spine/CarrylessSlots.lean:140`;
+  any bundle; one product per run; spec differs from `challengesThen`.
+* `crossing.values`: none; part of `RunSlots.exchange`; no separate script.
+* `router.cycles`: `Router.Cycles.configuredProtocol`, `Router/Cycles/Defs/Configured.lean:205`;
+  any bundle; needs a trace projection, native configuration and members.
+* `bigint.records`: `Integer.Bridge.bigintPrepare`, `Integer/Bridge/Defs/Configured/Join.lean:583`;
+  any bundle; last draw is `F128`, the wire's `Fin 1 → F128`.
+* `coverage`: inside `JoinHost.afterBatch`, `Integer/Bridge/Defs/Configured/Join.lean:906`; any
+  bundle; fused with the other phases after the cycle batch.
+* `memory.read` (rest): `MemoryStream.imageStep` and the advice and value steps,
+  `Composition/Full/MemoryStream/Protocol.lean:219`; over the stream's oracles; needs a map to
+  them and an upstream view.
+* `bytecode.challenges`: none; inside `Memory.Bytecode.configuredProtocol`,
+  `Memory/Bytecode/Defs/Configured.lean:368`; over `bitsOracle`; that script also runs the halt
+  check and the rounds.
+* `keccak.records`: none.
+* `product.preparation`: `Spine.Gf.recordExchange`, `Composition/Full/Spine/Gf/Slots.lean:122`; any
+  bundle; one product per run.
+* `memory.bytecode`: `Schedule.scheduledPortBatchScript`,
+  `Composition/Full/Defs/Schedule/PortBatchStage.lean:152`; any bundle; the wire is the free field
+  `StageWires.portBatch`.
+* `sheet.fold`: none.
+* `trace.opening`: `Openings.directOpening`, `Openings/Defs/Protocol.lean:45`; any bundle; the
+  alternative to `openColumns`, which the host runs.
+* `auxiliary.opening`: `Openings.auxiliaryOpening`, `Openings/Defs/Protocol.lean:127`; over
+  the auxiliary slot; the committed oracles hold no auxiliary oracle.
+* `advice.opening`: none.
 
 The stages whose rows the layout moves to another stage (`memory.image`, `advice.reduction`,
 `memory.value`, `port.parameters`) and `commit`, whose trace commitment is the witness message,
@@ -61,6 +128,8 @@ open Ledger.Full (FullShape)
 open Reduce.Cycles (TableView BatchShape ConfiguredInput CyclesOutput reduceCycles
   reduceCyclesProtocolSpec)
 open Spec.Full.Epoch1 (Shape LedgerInputParts)
+open Integer.Bridge (RecordPreparationInput RecordPreparation)
+open Memory.Read (ReadBits PortHooks PairReads PairReadInput PairReadOutput)
 open Verifier.Transcript (F128)
 open Schedule
 
@@ -113,9 +182,10 @@ end Schedule
 reduction's inputs `red` and the segment inputs `w` of the host layout. The instances have type
 `I`, and each stage hands a value of type `σ` to the next.
 
-The fields `cycles…`, `weights…`, `product…` and `opening…` say how the library's scripts read
-the carried value and fold their outputs into it. Every other field is the scripts of one stage
-that has no library script at its wire, typed by the stage's segments (module docstring).
+The fields `cycles…`, `weights…`, `product…`, `opening…`, `registration…`, `join`, `slots…`,
+`certificate…` and `read…` give the library's scripts their inputs and say how they read the
+carried value and fold their outputs into it. Every other field is the scripts of one stage that
+has no library script at its wire, typed by the stage's segments (module docstring).
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : ReductionInputs)
     (w : StageWires s) where
@@ -150,9 +220,12 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   /-- The scripts of `bigint.front`. -/
   bigintFront :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .bigintFront)
-  /-- The scripts of `bigint.registration`. -/
-  bigintRegistration : SegmentScripts I (committedBundle s) σ
-    (stageSegments full (red.view s) w .bigintRegistration)
+  /-- Rust's class checks of `bigint.registration`, between its two draws: every placed class
+  has port tiles and every native endpoint names a registered class.
+  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:337-352` -/
+  registrationClassesOk : I → σ → Bool
+  /-- How the carried value takes the Xbigint class points and gather coefficients. -/
+  registrationMerge : σ → (P G : ℕ) → (Fin P → F128) → (Fin G → F128) → σ
   /-- The scripts of `keccak.native`. -/
   keccakNative :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .keccakNative)
@@ -171,9 +244,18 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   /-- The scripts of `crossing.values`. -/
   crossingValues :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .crossingValues)
-  /-- The scripts of `router.slots`. -/
-  routerSlots :
-    SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .routerSlots)
+  /-- The cycle join stage: the binary segment whose router steps start at `router.slots`, with
+  the outer output and gather draw that they read from the carried value.
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+  join : CycleJoinStage I (committedBundle s) σ
+  /-- The epoch-1 slot batch at the join: its exit shape, routing, native input and gathers. -/
+  slots : SlotHandoff.PrefixHandoff join
+  /-- The slot batch has the layout's exit shape. -/
+  slotsExit : slots.exit = w.exit
+  /-- How the carried value takes the slot batch's output, with a gather. -/
+  slotsMerge : σ → join.link.Pre → σ
+  /-- How the carried value takes the native slot batch's output, with no gather. -/
+  slotsNativeMerge : σ → Router.Slots.Output ⟨join.view.logT⟩ → σ
   /-- The scripts of `router.cycles`. -/
   routerCycles :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .routerCycles)
@@ -182,13 +264,30 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .bigintRecords)
   /-- The scripts of `coverage`. -/
   coverage : SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .coverage)
-  /-- The scripts of `pointer.certificate`. -/
-  pointerCertificate : SegmentScripts I (committedBundle s) σ
-    (stageSegments full (red.view s) w .pointerCertificate)
-  /-- The scripts of `memory.read`: the read batch, the image, the advice reduction and
+  /-- The cycle point $r_3$ of M's record preparation, read from the carried value. -/
+  certificateCyclePoint : I → σ → Fin w.bridge.logT → F128
+  /-- The record input of M's record preparation at each read count: the pushed weights, the
+  column reads, $\mathrm{Advice}(r_3)$ and the other families' counts.
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs:489-497` -/
+  certificateInput : I → σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n
+  /-- How the carried value takes the record preparation's outcome. -/
+  certificateMerge : σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n ×
+    RecordPreparation w.bridge w.certificate n → σ
+  /-- The committed read bits of the read batch. -/
+  readBits : (committedBundle s).Data → ReadBits w.read
+  /-- The read hooks of the layout's port plan over the committed oracles. -/
+  readHooks : PortHooks w.read (committedBundle s) w.plan.toPortPlan
+  /-- The register pair reads over the committed oracles. -/
+  readPairs : PairReads w.read (committedBundle s)
+  /-- The read batch's input claims, read from the carried value.
+  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` -/
+  readInput : I → σ → PairReadInput w.read w.plan.toPortPlan
+  /-- How the carried value takes the read batch's output. -/
+  readMerge : σ → PairReadOutput w.read w.plan.toPortPlan → σ
+  /-- The scripts of `memory.read` after the read batch: the image, the advice reduction and
   `memory.value`. -/
-  memoryRead :
-    SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .memoryRead)
+  memoryStream : SegmentScripts I (committedBundle s) σ
+    (stageSegments full (red.view s) w .memoryRead).tail
   /-- The scripts of `bytecode.challenges`. -/
   bytecodeChallenges : SegmentScripts I (committedBundle s) σ
     (stageSegments full (red.view s) w .bytecodeChallenges)
@@ -240,19 +339,23 @@ def stage : Stage → Step I (committedBundle s) σ
   | .keccakFinish => Step.checkIf true "keccak.finish" h.keccakFinish
   | .mFront => h.mFront.step
   | .bigintFront => h.bigintFront.step
-  | .bigintRegistration => h.bigintRegistration.step
+  | .bigintRegistration =>
+    registrationStep full.bigint h.registrationClassesOk h.registrationMerge
   | .keccakNative => h.keccakNative.step
   | .keccakRam => h.keccakRam.step
   | .spartanOuter => h.spartanOuter.step
   | .mRegistration => h.mRegistration.step
   | .productRegistration => h.productRegistration.step
   | .crossingValues => h.crossingValues.step
-  | .routerSlots => h.routerSlots.step
+  | .routerSlots =>
+    routerSlotsStep full.base.gathered w.gathers h.slots h.slotsMerge h.slotsNativeMerge
   | .routerCycles => h.routerCycles.step
   | .bigintRecords => h.bigintRecords.step
   | .coverage => h.coverage.step
-  | .pointerCertificate => h.pointerCertificate.step
-  | .memoryRead => h.memoryRead.step
+  | .pointerCertificate => pointerCertificateStep w.bridge w.certificate full.base.reserved
+    h.certificateCyclePoint h.certificateInput h.certificateMerge
+  | .memoryRead => (pairReadStep w.read w.plan.toPortPlan h.readBits h.readHooks h.readPairs
+    h.readInput h.readMerge).andThen h.memoryStream.step
   | .bytecodeChallenges => h.bytecodeChallenges.step
   | .keccakRecords => h.keccakRecords.step
   | .productPreparation => h.productPreparation.step
@@ -272,6 +375,15 @@ theorem stage_wireIs (st : Stage) (red_ne : st ≠ .reduceCycles) :
   case crossingWeights | productReads | columnOpening | keccakFinish => exact fun _ => rfl
   case commit | memoryImage | adviceReduction | memoryValue | portParameters | finish =>
     exact RawStep.wireIs_pass
+  case bigintRegistration => exact registrationStep_wireIs full _ _
+  case pointerCertificate => exact pointerCertificateStep_wireIs _ _ _ _ _ _
+  case routerSlots =>
+    have wire := routerSlotsStep_wireIs full w.gathers h.slots h.slotsMerge h.slotsNativeMerge
+    rw [h.slotsExit] at wire
+    exact wire
+  case memoryRead =>
+    exact RawStep.WireIs.andThen (pairReadStep_wireIs _ _ _ _ _ _ _)
+      (SegmentScripts.wireIs h.memoryStream)
   all_goals exact SegmentScripts.wireIs _
 
 end HostScripts

@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
+import BinaryJoltQed.Piop.Router.Cycles.Defs.Join
 
 /-!
 # The wires of the router stages and of the memory stream's draws
@@ -22,9 +23,10 @@ prices each by its ledger rows.
   (`keccakRecordsWire`).
 * `product.preparation` draws each product's record phase (`productPreparationWire`).
 
-The slot batch reads an exit shape and gathers, and the cycle batch a link phase and an opening
-type, that the shape does not list. The layout takes them as inputs. The link phase must draw
-the coordinates of the ledger's link groups (`LinkPhaseAgrees`).
+The slot batch reads an exit shape and gathers, and the cycle batch an opening type, that the
+shape does not list. The layout takes them as inputs. The cycle batch's link phase is the
+shape's (`fullLinkPhase`): it draws the ledger's port and crossing link groups, and it is absent
+when there is none, as Rust skips the phase when `link_groups` is empty.
 
 `keccak.finish` checks the Keccak records at the cycle point and reads no transcript
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:294-299`, `finish_records`). It has
@@ -32,6 +34,8 @@ no row and, like `commit`, no segment.
 
 ## Main results
 
+* `fullLinkPhase_agrees`: the shape's link phase draws the coordinates of the ledger's link
+  groups, and draws an element when present.
 * `routerSlotsWire_exactlyPricedBy`, `routerCyclesWire_exactlyPricedBy`,
   `bytecodeChallengesWire_exactlyPricedBy`, `keccakRecordsWire_exactlyPricedBy`,
   `productPreparationWire_exactlyPricedBy`: each wire draws exactly its stage's rows.
@@ -43,9 +47,11 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor
 open Ledger.Epoch1 (coordinates)
-open Ledger.Full (FullShape lift)
+open Ledger (ChallengeGroup GroupKind group)
+open Ledger.Full (FullShape PortFamily lift)
 open Router.Slots.Virtual (RoutedGather)
 open Router.Cycles (LinkPhase)
+open Router.Cycles.Join (CrossingLinks crossingDraws)
 open VirtualOperands (ExitShape)
 
 /-! ### The router stages -/
@@ -72,14 +78,39 @@ theorem routerSlotsWire_exactlyPricedBy (full : FullShape) {B : OracleBundle} (e
       rfl)
   · exact routerSlotsRows_exactlyPricedBy_rounds full closing exit
 
-/-- **The wire of `router.cycles`**: the configured cycle batch over the shape's cycle variables,
-with the link phase `phase`, the five routers and the shape's hosted members.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
-def routerCyclesWire (full : FullShape) (phase : Option LinkPhase) (Opening : Type) :
-    OracleProtocolSpec :=
-  Router.Cycles.configuredProtocolSpec full.base.logT phase (5 + full.cycleMembers.length) Opening
+/-- **The port link groups of the cycle batch**: each port family's link in its own relation, in
+key order. Empty groups are left out, as Rust's phase groups leave them out.
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:161-184`
+(`PortLinks::push_groups`) -/
+def portLinkGroups (full : FullShape) : List ChallengeGroup :=
+  full.ports.zipIdx.flatMap fun ((flag, family), relation) => family.linkGroups flag relation
 
-/-- **The link phase draws the ledger's link coordinates**: it is present exactly when the link
+/-- **The link groups of the full cycle batch**: the length of each port link group, one flag
+family per Keccak partition and one class per Xbigint class, and the occupied crossing families
+with their record dimensions.
+`crates/binary-jolt-verifier/src/hosting.rs:203-210` (`Hosting::link_groups`),
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:58-86` (`PortLinks::new`) -/
+def fullCrossingLinks (full : FullShape) : CrossingLinks where
+  portGroups := (portLinkGroups full).map (·.kind.len)
+  portFlags := full.keccakPartitions.length
+  portClasses := full.bigintClasses.length
+  load := full.base.load
+  store := full.base.store
+
+/-- **The link phase of the full cycle batch**: absent when there is no link group, else the
+port draws followed by the crossing draws, as one phase.
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:354-386` (`draw_links`) -/
+def fullLinkPhase (full : FullShape) : Option LinkPhase :=
+  (fullCrossingLinks full).phase
+
+/-- **The wire of `router.cycles`**: the configured cycle batch over the shape's cycle variables,
+with the shape's link phase, the five routers and the shape's hosted members.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+def routerCyclesWire (full : FullShape) (Opening : Type) : OracleProtocolSpec :=
+  Router.Cycles.configuredProtocolSpec full.base.logT (fullLinkPhase full)
+    (5 + full.cycleMembers.length) Opening
+
+/-- **A link phase draws the ledger's link coordinates**: it is present exactly when the link
 groups have a coordinate, and then draws that many field elements.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:240` (`RouterSession::cycle_batch`) -/
 structure LinkPhaseAgrees (full : FullShape) (phase : Option LinkPhase) : Prop where
@@ -88,14 +119,94 @@ structure LinkPhaseAgrees (full : FullShape) (phase : Option LinkPhase) : Prop w
   /-- A present phase draws a field element. -/
   present : ∀ link ∈ phase, link.draws ≠ 0
 
-/-- **The cycle batch draws exactly the rows of `router.cycles`** at a link phase that draws the
-ledger's link coordinates. -/
-theorem routerCyclesWire_exactlyPricedBy (full : FullShape) {phase : Option LinkPhase}
-    (Opening : Type) (agrees : LinkPhaseAgrees full phase) :
-    ExactlyPricedBy (lift (FullShape.routerCyclesRows full))
-      (routerCyclesWire full phase Opening) :=
-  (routerCyclesRows_charged full.base.logT _ Opening phase full 0 rfl rfl agrees.draws
-    agrees.present (zero_le)).1
+/-- A group that `group` keeps draws an element. -/
+private theorem len_ne_zero_of_mem_group {kind : GroupKind} {relation : ℕ} {g : ChallengeGroup}
+    (mem : g ∈ group kind relation) : g.kind.len ≠ 0 := by
+  unfold group at mem
+  split_ifs at mem with zero
+  · exact absurd mem List.not_mem_nil
+  · rw [List.mem_singleton] at mem
+    subst mem
+    exact zero
+
+/-- Every port link group draws an element. -/
+private theorem len_ne_zero_of_mem_portLinkGroups {full : FullShape} {g : ChallengeGroup}
+    (mem : g ∈ portLinkGroups full) : g.kind.len ≠ 0 := by
+  simp only [portLinkGroups, List.mem_flatMap] at mem
+  obtain ⟨⟨⟨flag, family⟩, relation⟩, -, mem⟩ := mem
+  unfold PortFamily.linkGroups at mem
+  split_ifs at mem <;> rcases List.mem_append.1 mem with mem | mem <;>
+    exact len_ne_zero_of_mem_group mem
+
+/-- Raising the relation tags changes no group's length. -/
+private theorem coordinates_shift (offset : ℕ) (groups : List ChallengeGroup) :
+    coordinates (Ledger.Full.shiftRelations offset groups) = coordinates groups := by
+  simp only [coordinates, Ledger.Full.shiftRelations, List.map_map]
+  rfl
+
+/-- **The crossing link groups draw each occupied family's two coefficients and record point.** -/
+theorem coordinates_replayLinkGroups (base : Ledger.Epoch1.ReplayShape) :
+    coordinates base.linkGroups =
+      ((base.load.toList ++ base.store.toList).map crossingDraws).sum := by
+  cases hl : base.load <;> cases hs : base.store <;>
+    simp only [Ledger.Epoch1.ReplayShape.linkGroups, Ledger.Epoch1.ReplayShape.crossings, hl, hs,
+      Option.map_none, Option.map_some, Option.toList_none, Option.toList_some, List.append_nil,
+      List.nil_append, List.singleton_append, List.zipIdx_cons, List.zipIdx_nil,
+      List.flatMap_cons, List.flatMap_nil, coordinates_append, coordinates_group, GroupKind.len,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, crossingDraws] <;> rfl
+
+/-- A present link phase draws an element, when every port group does. -/
+private theorem drawCount_ne_zero {links : CrossingLinks} (ports : ∀ n ∈ links.portGroups, n ≠ 0)
+    (present : links.present = true) : links.drawCount ≠ 0 := by
+  obtain ⟨groups, _, _, load, store⟩ := links
+  simp only [CrossingLinks.present, Bool.or_eq_true, Bool.not_eq_true',
+    List.isEmpty_eq_false_iff] at present
+  simp only [CrossingLinks.drawCount, ne_eq, Nat.add_eq_zero_iff, not_and_or]
+  rcases present with (nonempty | load) | store
+  · left
+    obtain ⟨n, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+    exact fun zero => ports n mem (List.sum_eq_zero_iff.1 zero n mem)
+  · right
+    obtain ⟨m, rfl⟩ := Option.isSome_iff_exists.1 load
+    cases store <;> simp [crossingDraws]
+  · right
+    obtain ⟨m, rfl⟩ := Option.isSome_iff_exists.1 store
+    simp [crossingDraws]
+
+/-- **The full link phase draws the ledger's link coordinates.** The port groups draw their
+lengths and the crossing groups each occupied family's $2 + m$ elements. When some group is
+present, it draws an element: `group` leaves out empty groups, and a crossing family draws its
+two coefficients. -/
+theorem fullLinkPhase_agrees (full : FullShape) : LinkPhaseAgrees full (fullLinkPhase full) := by
+  have count : (fullCrossingLinks full).drawCount = coordinates full.linkGroups := by
+    rw [FullShape.linkGroups, coordinates_append, coordinates_shift, coordinates_replayLinkGroups]
+    rfl
+  constructor
+  · unfold fullLinkPhase CrossingLinks.phase
+    split_ifs with present
+    · exact count
+    · rw [← count]
+      simp only [CrossingLinks.present, Bool.or_eq_true, Bool.not_eq_true',
+        List.isEmpty_eq_false_iff, Option.isSome_iff_ne_none, not_or, ne_eq, not_not] at present
+      obtain ⟨⟨ports, load⟩, store⟩ := present
+      simp only [CrossingLinks.drawCount, ports, load, store, Option.toList_none,
+        List.append_nil, List.map_nil, List.sum_nil, Option.map_none, Option.getD_none,
+        Nat.add_zero]
+  · intro link mem
+    unfold fullLinkPhase CrossingLinks.phase at mem
+    split_ifs at mem with present
+    · rw [Option.mem_def, Option.some_inj] at mem
+      subst mem
+      refine drawCount_ne_zero (fun n mem => ?_) present
+      obtain ⟨g, gMem, rfl⟩ := List.mem_map.1 mem
+      exact len_ne_zero_of_mem_portLinkGroups gMem
+    · exact absurd mem (Option.not_mem_none _)
+
+/-- **The cycle batch draws exactly the rows of `router.cycles`**, at the shape's link phase. -/
+theorem routerCyclesWire_exactlyPricedBy (full : FullShape) (Opening : Type) :
+    ExactlyPricedBy (lift (FullShape.routerCyclesRows full)) (routerCyclesWire full Opening) :=
+  (routerCyclesRows_charged full.base.logT _ Opening (fullLinkPhase full) full 0 rfl rfl
+    (fullLinkPhase_agrees full).draws (fullLinkPhase_agrees full).present (zero_le)).1
 
 /-! ### The draws of the memory stream -/
 

@@ -56,8 +56,10 @@ The path bound, `binaryJoltFullParts_fullPathErrorLe`:
 * `BinaryJoltInputs.HostedPath`: at every admitted shape that is not plain, the extension
   stages (the add-ons' slots and the image and advice stages) have the layout's segments as
   their wire (`StagesRun`), and the layout's segment inputs agree with the shape's ledger: the
-  front and outer inputs, the link phase, M's bridge view, the memory stream, the committed
-  sheet exponent, and the port batch's wire (`StageWires.portBatch`). (c) The Xbigint slots,
+  front and outer inputs and the port batch's wire (`StageWires.portBatch`). The link phase,
+  M's bridge view, the memory stream and the committed sheet exponent agree by theorems
+  (`fullLinkPhase_agrees`, `pointerViewMatches_of_wires`, `StageWires.streamShape`,
+  `ReductionInputs.sheets_eq`). (c) The Xbigint slots,
   the image and advice stages and the segment inputs are inputs. The rest of
   `FullProtocolParts.HostedAt` is proved. The host batches run the inputs' stage scripts
   (`hostedBatches`), so `reduce.cycles` is the cycle reduction at the layout's trace length

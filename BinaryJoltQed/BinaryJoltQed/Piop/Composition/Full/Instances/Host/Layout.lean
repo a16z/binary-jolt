@@ -48,6 +48,8 @@ The port batch's wire is a parameter (`StageWires.portBatch`); it is
 ## Main definitions
 
 * `FullShape.layoutRows`: the rows of each stage in the host's layout.
+* `mBridgeWindows`, `BridgeHasWindows`: M's bridge windows at a shape, and a bridge view that
+  has them.
 * `StageWires`: the inputs of the segment definitions, and the port batch's wire.
 * `ReductionInputs`: the cycle reduction's admitted context, table view and batch shape.
 * `stageSegments`: the segments of each stage.
@@ -64,9 +66,9 @@ open Reduce.Cycles (TableView BatchShape)
 open Spec.Full.Epoch1 (Shape LedgerInputParts)
 open Schedule (Stage)
 open Integer.Bridge (BridgeView PointerCertificateView)
+open _root_.BinaryJoltQed.Piop.Composition (RecordWindows)
 open Memory.Read (ReadConfig)
 open Router.Slots.Virtual (RoutedGather)
-open Router.Cycles (LinkPhase)
 open VirtualOperands (ExitShape)
 
 namespace FullShape
@@ -86,15 +88,58 @@ theorem body_flatMap_layoutRows : Stage.body.flatMap (layoutRows full) = full.sc
 
 end FullShape
 
+/-- **The memory stream's configurations have the shape's dimensions**: the read batch's RAM
+and trace exponents, four image words per image row of a committed program, the advice region's
+word exponent and the value batch's trace exponent. Rust builds them from the checked statement,
+which the shape does not carry, so the layout takes them as inputs with these dimensions.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+structure StreamWiresMatch (s : Shape) (stream : MemoryStream.StreamConfig) (read : ReadConfig) :
+    Prop where
+  /-- The RAM exponent is the read batch's. -/
+  ram : s.logKRam.toNat = read.logKRam
+  /-- The trace exponent is the read batch's. -/
+  time : s.logT = read.logT
+  /-- A committed image has four words per image row. -/
+  imageWords : s.committedImage.isSome = true → s.committedImage.getD 0 = 2 + stream.imageRowBits
+  /-- The advice word exponent is the advice batch's. -/
+  adviceWords : ∀ advice ∈ s.advice, advice.logWords = stream.checked.toConfig.region.logWords
+  /-- The value batch's trace exponent is the shape's. -/
+  valueTime : stream.value.logT = s.logT
+
+/-- **M's bridge windows at the shape**: the shape's M windows (`Shape.mWindows`) when the
+placement reserves M records and the planner selects a BitZ plan, none otherwise. The ledger's
+reserved bridge has these dimensions (`reserved_eq_mBridgeWindows`).
+`crates/binary-jolt-verifier/src/hosting.rs:373` (`Hosting::before_bigint_records`) -/
+def mBridgeWindows (s : Shape) : Option RecordWindows :=
+  match s.core.placement.integer, s.core.bitzPlan with
+  | some reservation, some plan => some (s.mWindows reservation plan)
+  | _, _ => none
+
+/-- **M's bridge view has the dimensions of the windows `windows`**: its record exponent, its
+number of gather sources and its pointer digit widths. Rust builds the view from the
+placement's record placement: the record exponent is the placement's, the registered gathers
+must be the prepared composition's sources in order (else `ProofShape`), and the pointer digits
+are the placement's pointer.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:280-313` (`register_integer`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:68-112` (`RegisteredCoverage::register`) -/
+structure BridgeHasWindows {O : OracleBundle} (view : BridgeView O) (windows : RecordWindows) :
+    Prop where
+  /-- The record exponent is the windows'. -/
+  logRecords : view.logRecords = windows.logRecords
+  /-- The number of gather sources is the windows'. -/
+  sourceCount : view.sourceCount = windows.sources
+  /-- The pointer digit widths are the windows'. -/
+  widths : List.ofFn view.pointer.width = windows.widths
+
 /-- **The inputs of the segment definitions at a shape, and the port batch's wire.**
 
 * `front`, `outer`: the BitZ front's and the outer batch's dimensions (`frontWire`, `outerWire`).
 * `bridge`, `certificate`: M's bridge view and pointer certificate, read by the segment of M's
-  pointer certificate (`gapSegment`).
+  pointer certificate (`gapSegment`); the view has the shape's M windows (`bridgeShape`).
 * `stream`, `read`, `plan`, `pair`: the memory stream's configurations, read plan and pairing
-  flag (`streamSegments`).
+  flag (`streamSegments`); the configurations have the shape's dimensions (`streamShape`).
 * `exit`, `gathers`: the slot batch's exit shape and gathers (`routerSlotsWire`).
-* `phase`, `Opening`: the cycle batch's link phase and opening type (`routerCyclesWire`).
+* `Opening`: the cycle batch's opening type (`routerCyclesWire`).
 * `portBatch`: the wire of the bytecode batch with its port parameters. -/
 structure StageWires (s : Shape) where
   /-- The BitZ front's dimensions. -/
@@ -105,10 +150,14 @@ structure StageWires (s : Shape) where
   bridge : BridgeView (committedBundle s)
   /-- M's pointer certificate. -/
   certificate : PointerCertificateView bridge
+  /-- M's bridge view has the shape's M windows. -/
+  bridgeShape : ∀ windows ∈ mBridgeWindows s, BridgeHasWindows bridge windows
   /-- The memory stream's configuration. -/
   stream : MemoryStream.StreamConfig
   /-- The read batch's configuration. -/
   read : ReadConfig
+  /-- The memory stream's configurations have the shape's dimensions. -/
+  streamShape : StreamWiresMatch s stream read
   /-- The read batch's port plan. -/
   plan : Memory.Read.Epoch1.ReadPlan
   /-- Whether `memory.value` runs as a pair. -/
@@ -117,8 +166,6 @@ structure StageWires (s : Shape) where
   exit : ExitShape
   /-- The slot batch's gathers. -/
   gathers : List (RoutedGather (committedBundle s))
-  /-- The cycle batch's link phase. -/
-  phase : Option LinkPhase
   /-- The type of the cycle batch's opening message. -/
   Opening : Type
   /-- The wire of the bytecode batch with its port parameters. -/
@@ -138,6 +185,10 @@ structure ReductionInputs where
   widths_eq : ∀ s, (admitted s).widths = s.core.widths
   /-- The committed table that the reduction reads. -/
   view : ∀ s, TableView (admitted s) (committedBundle s)
+  /-- The committed table has the placement's sheet exponent.
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:214-218` (the placement's
+  `log_committed_sheets`) -/
+  sheets_eq : ∀ s, (view s).logCommittedSheets = s.placement.logSheets
   /-- The batch shape of the reduction. -/
   shape : ∀ s, BatchShape (admitted s)
 
@@ -177,7 +228,7 @@ def stageSegments (st : Stage) : List (List Ledger.Full.Event × OracleProtocolS
   | .memoryImage | .adviceReduction | .memoryValue | .portParameters | .reduceCycles
   | .keccakFinish | .finish => []
   | .routerSlots => [(FullShape.layoutRows full st, routerSlotsWire full w.exit w.gathers)]
-  | .routerCycles => [(FullShape.layoutRows full st, routerCyclesWire full w.phase w.Opening)]
+  | .routerCycles => [(FullShape.layoutRows full st, routerCyclesWire full w.Opening)]
   | .bytecodeChallenges => [(FullShape.layoutRows full st, bytecodeChallengesWire full)]
   | .keccakRecords => [(FullShape.layoutRows full st, keccakRecordsWire full)]
   | .productPreparation => [(FullShape.layoutRows full st, productPreparationWire full)]

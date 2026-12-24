@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlySegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MFrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 
 /-!
 # The front and the outer stage draw exactly their ledger rows
@@ -18,12 +19,18 @@ premise that the inputs are those of the ledger's front.
 * The outer inputs agree (`OuterInputs.Agrees`) when the sparse prologue draws nothing exactly
   when the front's prologue groups have no coordinate, and the members have the ledger's window
   lengths. Without Xbigint, the first part follows from header admission for the count of the
-  sparse plan that the verifier recovers (`OuterInputs.prologue_of_recovered`).
+  sparse plan that the verifier recovers (`OuterInputs.prologue_of_recovered`). With Xbigint,
+  it follows for the plan recovered from the joint plan, from the joint plan's admitted levels
+  and the live counts' capacity check (`OuterInputs.prologue_of_joint`). The members carry output
+  counts and deferral flags that the shape does not list, so their window lengths stay a
+  premise on the layout's input.
 
 ## Main results
 
 * `frontWire_exactlyPricedBy`: the front's wire draws exactly the front's rows.
 * `outerWire_exactlyPricedBy`: the outer wire draws exactly the outer stage's rows.
+* `OuterInputs.prologue_of_recovered`, `OuterInputs.prologue_of_joint`: the prologue's
+  agreement without and with Xbigint.
 -/
 
 noncomputable section
@@ -125,7 +132,9 @@ private theorem frontWire_some (full : FullShape) (inputs : FrontInputs) {front 
           inputs.source inputs.system schedule inputs.sources
       | none => optionalForestFrontProtocolSpec inputs.source inputs.system inputs.sources
           inputs.splits none := by
-  (unfold frontWire; rw [hf]) <;> rfl
+  unfold frontWire
+  rw [hf]
+  rfl
 
 /-- The front's wire without a front is empty. -/
 private theorem frontWire_none (full : FullShape) (inputs : FrontInputs)
@@ -247,5 +256,45 @@ theorem OuterInputs.prologue_of_recovered (s : Spec.Full.Epoch1.Shape)
   subst hf
   rw [draws sp recovered]
   exact drawCount_eq_zero_iff sp _ valid uses
+
+/-- **Under Xbigint, the prologue's agreement follows from the joint plan's recovery.** With
+Xbigint on, the ledger's front is the joint plan's (`ledgerShape_front_xbigint`), and there is
+none without a joint plan. Take live M counts `live` at most the declared M capacities
+(`covered`, the capacity check of the layout binding) and a joint plan whose levels form an
+admitted chain (`levels`, the field `Shape.PlanShaped.levels` of header admission). Then the
+verifier recovers a sparse plan from the joint plan's M form. If the outer inputs draw that
+plan's count (`draws`), the prologue draws nothing exactly when the ledger front's prologue
+groups have no coordinate. Sparse admission is not assumed: it fails when no M class is
+reserved (`not_admitted_of_unreserved`), and this holds with and without an M reservation.
+`crates/binary-jolt-verifier/src/verifier/outer.rs:70-84` (`verify_batch`),
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:557-565` (`bind_bigint_counts`) -/
+theorem OuterInputs.prologue_of_joint (s : Spec.Full.Epoch1.Shape)
+    (parts : Spec.Full.Epoch1.LedgerInputParts) (on : s.configuration.xbigint = true)
+    (levels : ∀ jp ∈ s.plan, jp.levelsAdmitted s.configuration.xbigint = true)
+    {live : Fin Verifier.mClassCount → ℕ} (covered : ∀ j, live j ≤ s.core.integerCapacity j)
+    (inputs : OuterInputs)
+    (draws : ∀ jp, s.plan = some jp → ∀ sp,
+      arithmeticPlan s.core.integerCapacity live jp.toBitzPlan = some sp →
+        inputs.sparseDraws = sp.shape.drawCount) :
+    ∀ front, (s.ledgerShape (s.ledgerInputs parts)).front = some front →
+      (inputs.sparseDraws = 0 ↔ coordinates front.prologueGroups = 0) := by
+  intro front hf
+  cases hplan : s.plan with
+  | none =>
+    have arith : s.derivedFacts.xbigintArithmetic = false := by
+      rw [← Bool.not_eq_true, Spec.Full.Epoch1.derivedFacts_xbigintArithmetic, hplan]
+      simp
+    simp only [Ledger.Full.FullShape.front, Spec.Full.Epoch1.Shape.ledgerShape, on, ite_true,
+      Spec.Full.Epoch1.Shape.arithmeticFront, arith, Bool.false_eq_true, ite_false,
+      Option.map_none, reduceCtorEq] at hf
+  | some jp =>
+    rw [Spine.BigintParts.ledgerShape_front_xbigint s parts on hplan, Option.some_inj] at hf
+    subst hf
+    obtain ⟨sp, recov⟩ := Option.isSome_iff_exists.mp
+      (Spine.BigintParts.arithmeticPlan_jointPlan_isSome (levels jp hplan) covered)
+    rw [draws jp hplan sp recov]
+    exact Spine.BigintParts.drawCount_eq_zero_iff_of_uses sp _
+      (Spine.BigintParts.usesPlan_of_arithmeticPlan recov)
+      (Spine.BigintParts.decodersPlanned_of_arithmeticPlan recov)
 
 end BinaryJoltQed.Piop.Composition.Full
