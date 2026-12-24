@@ -8,8 +8,7 @@ import Batteries.Tactic.OpenPrivate
 For every bit exponent up to 36, every chain of the published frontier within the row cap has a
 reservation bound (`reservationBound`, with the shared layout's census limits) that leaves room
 for `frontierProductLimit` prime-field products of the integer equations below the reservation
-that one sampler attempt allows, 227,470 units. The largest bound is 210,177 units, at $2^{20}$
-bits.
+that one sampler attempt allows, 227,470 units.
 
 The check reads each frontier line once as a list of characters and splits it at the spaces, as
 the planner's `String.splitOn` does, so the kernel never decodes the UTF-8 bytes of a line.
@@ -110,7 +109,7 @@ theorem levelChains_of_lines {n : ℕ} {P : ExponentSchedule n → Prop}
 
 /-- The prime-field products of the integer equations that a layout of $2^n$ bits may price
 while every frontier chain within the row cap still leaves room for one sampler attempt. The
-shared layout prices at most 4,000 (`PriceBounds`); a P1 layout prices more. -/
+shared layout prices at most 4,000 (`PriceBounds`); a P1 layout can price more. -/
 def frontierProductLimit (n : ℕ) : ℕ :=
   if n ≤ 13 then 60000 else if n ≤ 20 then 14500 else if n ≤ 28 then 60000
   else if n ≤ 32 then 41000 else if n = 33 then 28100 else if n = 34 then 27900

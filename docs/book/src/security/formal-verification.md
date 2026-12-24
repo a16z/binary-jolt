@@ -39,8 +39,9 @@ public program without advice.
   program has such an input. A further theorem, `binaryJolt_abortError_le`, bounds the
   completeness error by 0.2555 under two premises: the published prime counts (see below), and
   that the plan's work reservation leaves room for one sampler attempt. Lean proves the second
-  premise for every plan the planner selects for the capacities that admission accepts, from a
-  bound on the number of prime-field products that the planner prices. So a corollary,
+  premise for every selected plan that samples its prime, for the capacities that admission
+  accepts, from a bound on the number of prime-field products that the planner prices. So a
+  corollary,
   `binaryJolt_abortError_le_of_primeCount`, bounds the completeness error by 0.2555 for every
   shape in scope under the published prime counts alone.
 - **`binaryJolt_rbrKnowledgeSound`** states round-by-round knowledge soundness in ArkLib's

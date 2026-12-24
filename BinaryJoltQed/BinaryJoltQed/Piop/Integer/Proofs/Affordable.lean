@@ -145,7 +145,8 @@ check gives only a reservation up to the budget minus the expected sampler charg
 holds (`WideCountsSelected`), `not_selectedPlanAllowanceCovers` gives the negation. Those capacities
 exceed the bound that admission puts on the M records; `AdmittedSelectedPlanAllowanceCovers`
 states the condition under that bound, and `admittedSelectedPlanAllowanceCovers` proves it from
-the unproved bound `PrimaryProductsWithin` on the products of the P1 layout.
+the bound `PrimaryProductsWithin` on the products of the P1 layout, which `primaryProductsWithin`
+proves.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def SelectedPlanAllowanceCovers : Prop :=
   ∀ (counts : Fin Verifier.mClassCount → ℕ) (plan : Spec.BitzPlan) (choice : Fin 5),

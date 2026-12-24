@@ -33,7 +33,7 @@ explains the statements. File links are relative to this page.
   (`binaryJoltAbortError`). `binaryJolt_abortError_le` bounds it by 0.2555, under
   `PublishedPrimeCountBound` and the premise that the plan's work reservation leaves
   room for one attempt (`Integer.AllowanceCovers`). No Rust check enforces that premise,
-  but Lean proves it for every plan the planner selects for admitted capacities
+  but Lean proves it, for admitted capacities, for every selected plan that samples its prime
   (`Integer.admittedSelectedPlanAllowanceCovers`, with the bound
   `Integer.primaryProductsWithin` on the prime-field products of the P1 layout).
   Admission of each instance bounds the M capacities by 2^27, so

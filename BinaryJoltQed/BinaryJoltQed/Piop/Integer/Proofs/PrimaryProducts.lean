@@ -386,7 +386,8 @@ private theorem front_le (caps : MOpcode → ℕ) (mask : ℕ) :
   have equations : (p1Layout caps caps mask).equationCount ≤ 4 :=
     max_le (by decide) (maxLimit _ _ fun block _ => (opcodeBounds block.opcode).2.2.2.1)
   have height := maxLimit (p1Layout caps caps mask).blocks
-    (fun block => Nat.log 2 block.opcode.width) (k := 6) fun block _ => (opcodeBounds block.opcode).2.2.2.2.2
+    (fun block => Nat.log 2 block.opcode.width) (k := 6) fun block _ =>
+      (opcodeBounds block.opcode).2.2.2.2.2
   have constants : ((p1Layout caps caps mask).blocks.map fun block =>
       (p1Layout caps caps mask).logSlots - block.logCapacity + constantForms block.opcode +
         (if constantForms block.opcode > 0 ∧

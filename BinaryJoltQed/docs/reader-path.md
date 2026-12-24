@@ -166,10 +166,11 @@ def BinaryJoltComplete : Prop :=
   ([`Piop/Composition/Defs/Epoch1/Error.lean`](../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Error.lean)).
   It is zero when the shape reserves no M records. Otherwise it is the largest
   probability, over the instances of the shape, that one run of the sampler aborts.
-  `BinaryJoltAbortErrorLe` bounds it by 0.2555 under `PublishedPrimeCountBound` and the
-  premise that the shape's plan leaves room in the work budget for one attempt
-  (`Integer.AllowanceCovers`). Lean does not prove that premise for admitted
-  capacities. When the projection grind has bits, the Rust prover retries an aborted
+  `BinaryJoltPrimeCountAbortErrorLe` bounds it by 0.2555 under
+  `PublishedPrimeCountBound` alone. Lean proves that a selected plan that samples its
+  prime leaves room in the work budget for one attempt, for admitted capacities
+  (`Integer.admittedSelectedPlanAllowanceCovers` with `Integer.primaryProductsWithin`).
+  When the projection grind has bits, the Rust prover retries an aborted
   attempt at another nonce. These retries are outside the interactive model.
 
 `BinaryJoltPolicyComplete` quantifies over every capacity policy `p`. A policy is

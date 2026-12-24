@@ -72,10 +72,12 @@ for every shape `s` in scope.
 | `binaryJolt_pathError_le` | On every path through the protocol, the per-challenge errors sum to at most `binaryJoltError s`, the total of a public error table. |
 
 A fourth theorem, `binaryJolt_policyComplete`, gives completeness for every capacity
-policy, with the header that the policy gives. A fifth, `binaryJolt_abortError_le`, bounds
-the completeness error by 0.2555. It assumes `PublishedPrimeCountBound` and that the
-shape's plan leaves room in the work budget for one sampler attempt
-(`Integer.AllowanceCovers`), which Lean does not prove for admitted capacities.
+policy, with the header that the policy gives. A fifth,
+`binaryJolt_abortError_le_of_primeCount`, bounds the completeness error by 0.2555 for
+every shape in scope, assuming only `PublishedPrimeCountBound`. Lean proves that a
+selected plan that samples its prime leaves room in the work budget for one sampler
+attempt, for admitted capacities (`Integer.admittedSelectedPlanAllowanceCovers` with
+`Integer.primaryProductsWithin`).
 
 **Soundness.** Fix the transcript before a challenge and draw the challenge fresh and
 uniformly at random. The challenge is then

@@ -142,8 +142,8 @@ capacities that sum to at most $2^{27}$, the bound admission enforces
 (`Full.Epoch1.mCapacity_le_of_admitted`), a selected plan with a sampled prime satisfies
 `AllowanceCovers`. `admittedSelectedPlanAllowanceCovers` proves it from the bound
 `PrimaryProductsWithin` on the products of the P1 layout. The shared layout needs no premise:
-every published chain within the row cap reserves at most 210,177 units under the census limits
-of `Spec.PriceBounds`.
+under the census limits of `Spec.PriceBounds`, every published chain within the row cap leaves
+room for one attempt.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def AdmittedSelectedPlanAllowanceCovers : Prop :=
   ∀ (counts : Fin Verifier.mClassCount → ℕ) (plan : BitzPlan) (choice : Fin 5),
@@ -216,9 +216,10 @@ private theorem census_within {counts : Fin Verifier.mClassCount → ℕ}
 For capacities summing to at most $2^{27}$ whose P1 layout has at most $2^{36}$ bits, the layout
 prices at most `Spec.frontierProductLimit` products at its bit count: 14,500 from $2^{14}$ to
 $2^{20}$ bits, 41,000 from $2^{29}$ to $2^{32}$, then 28,100, 27,900, 27,600 and 27,300 at
-$2^{33}$ to $2^{36}$, and 60,000 elsewhere. The capacities with
-three classes at $2^{24} - 1$ and ten at $2^{23} - 1$ give 22,475 products at $2^{35}$ bits, and
-capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled evaluation).
+$2^{33}$ to $2^{36}$, and 60,000 elsewhere. One choice of
+three classes at $2^{24} - 1$, with the other ten at $2^{23} - 1$, gives 22,475 products at
+$2^{35}$ bits, and capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled
+evaluation).
 `wideCounts`, which admission rejects, prices 28,253 products at $2^{36}$ bits.
 `primaryProductsWithin` (`Proofs/PrimaryProducts.lean`) proves the bound for every widen mask.
 `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications` -/
@@ -247,7 +248,7 @@ private theorem best_covers {kind : BitzLayout} {layout : MLayout} {plan : BitzP
 /-- **Every plan selected for admitted capacities leaves room for one sampler attempt**, given
 the bound `PrimaryProductsWithin` on the products of the P1 layout. The shared layout needs no
 premise: its census limits hold for every capacity vector within $2^{27}$
-(`Spec.PriceBounds`), and every published chain then reserves at most 210,177 units.
+(`Spec.PriceBounds`), and every published chain then leaves room for one attempt.
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem admittedSelectedPlanAllowanceCovers (primaryProducts : PrimaryProductsWithin) :
     AdmittedSelectedPlanAllowanceCovers := by

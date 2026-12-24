@@ -119,7 +119,7 @@ Read `Integer.AllowanceCovers plan` as the condition that the plan's reservation
 of the work budget, so that the meter has 34,612 weight units after the projection grind at every
 cursor. No Rust check enforces it. Lean's compiled evaluation of the planner gives a plan that
 violates it for capacities that admission rejects (`Integer.WideCountsSelected`). For admitted
-capacities Lean proves it for every plan the planner selects
+capacities Lean proves it for every selected plan that samples its prime
 (`Integer.admittedSelectedPlanAllowanceCovers` with `Integer.primaryProductsWithin`), so
 `BinaryJoltPrimeCountAbortErrorLe` states the bound without this premise. The theorem also
 assumes the published lower bound on the number of primes in each sampling interval
@@ -144,8 +144,8 @@ over the instances of the shape, and admission of each instance bounds the sum o
 capacities by $2^{27}$ (`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`,
 reached from `RegistrationDescriptor::check_capacities`). The shape's plan is the planner's
 selection for those capacities. For such capacities the P1 layout prices at most
-`Spec.frontierProductLimit` prime-field products (`Integer.primaryProductsWithin`), and every plan
-the planner selects then leaves room for one sampler attempt
+`Spec.frontierProductLimit` prime-field products (`Integer.primaryProductsWithin`), and every
+selected plan that samples its prime then leaves room for one sampler attempt
 (`Integer.admittedSelectedPlanAllowanceCovers`).
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
 `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`,

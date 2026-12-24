@@ -57,9 +57,9 @@ output. The honest prover `binaryJoltProver` reads the cycles of the records fro
 error is zero without an M reservation. With one, the verifier draws the prime with Rust's sampler,
 and the error is the largest probability over the instances of the shape that one run of the sampler
 aborts. The bound needs no premise on the cursor or on the sampler's work allowance;
-`Configured.Epoch1.BinaryJoltAbortErrorLe` bounds the error by $0.2555$ under
-`PublishedPrimeCountBound` when the allowance covers one attempt. Without those premises Lean proves
-no bound below 1 on this error for a shape with a sampled prime. When the projection grind has bits,
+`Configured.Epoch1.BinaryJoltPrimeCountAbortErrorLe` bounds the error by $0.2555$ under
+`PublishedPrimeCountBound`. Without that premise Lean proves no bound below 1 on this error for a
+shape with a sampled prime. When the projection grind has bits,
 the Rust prover retries an aborted attempt at the next nonce that passes the grind
 (`crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_with_search`). These retries are
 outside the interactive model, which has one attempt.
