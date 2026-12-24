@@ -173,8 +173,8 @@ variable {base : SplitBase} (m : JointMLeaves base) (capacities counts : Catalog
   (widenMask : ℕ)
 
 /-- **The M leaves cover the plan's M slots**: the place of every logical bit below the class
-width of every slot that the plan gives an M class is in the M region. Unproved: this
-development does not yet build the M leaves of a joint plan. In Rust the M blocks are blocks of
+width of every slot that the plan gives an M class is in the M region. The M leaves of a plan
+(`planMLeaves`) cover them (`planMLeaves_coversPlanMSlots`). In Rust the M blocks are blocks of
 the joint layout, and their rectangles hold the bits of every M slot.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
 def CoversPlanMSlots : Prop :=

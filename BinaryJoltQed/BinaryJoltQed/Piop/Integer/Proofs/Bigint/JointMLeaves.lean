@@ -131,17 +131,20 @@ theorem logicalEntry_eq_zero (placement : AdvicePlacement sources) (data : sourc
 end LeafSources
 
 /-- **The M leaves of a joint layout**: an M layout whose logical vector sits inside the joint
-logical vector along `place`, and the projection `data` of the joint configured data onto the M
-layout's configured table. At every position the M layout places, the joint logical bit is the
-M records' logical bit. In Rust the M blocks and the Xbigint blocks are blocks of one layout and
-share its logical vector.
+logical vector along `place`, one to one on the positions it places, and the projection `data` of
+the joint configured data onto the M layout's configured table. At every position the M layout
+places, the joint logical bit is the M records' logical bit. In Rust the M blocks and the Xbigint
+blocks are blocks of one layout and share its logical vector.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout`,
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-64` (`original_sizes`) -/
 structure JointMLeaves (base : SplitBase) where
   /-- The M layout and its record projection. -/
   sources : LeafSources
   /-- The place of each M logical position in the joint logical vector. -/
-  place : Fin (2 ^ sources.layout.logBits) ↪ base.Index
+  place : Fin (2 ^ sources.layout.logBits) → base.Index
+  /-- Distinct placed M positions have distinct joint places. -/
+  injOn : ∀ index index', sources.Placed index.val → sources.Placed index'.val →
+    place index = place index' → index = index'
   /-- The M layout's configured table in the joint configured data. -/
   data : base.bundle.Data → sources.bundle.Data
   /-- The joint logical bit at a placed M position is the M records' logical bit. -/
@@ -160,7 +163,7 @@ open Classical in
 /-- **The region of the M classes**: the joint places of the positions the M layout places. -/
 noncomputable def region : Finset base.Index :=
   (Finset.univ.filter fun index : Fin (2 ^ m.sources.layout.logBits) =>
-    m.sources.Placed index.val).map m.place
+    m.sources.Placed index.val).image m.place
 
 /-- **The M classes as a group of the joint layout**: the M classes in their first-use order,
 the M dummy contribution, and the honest M values, all under the joint weight read on the M
@@ -180,14 +183,18 @@ theorem regionEq_of_total {entry : base.Entries} {values : m.part.Values}
     (inside : ∀ joint index, m.sources.Placed index.val →
       entry joint (m.place index) = reading joint index) :
     m.part.RegionEq entry values m.region := by
+  classical
   intro joint w
-  rw [total joint w, region, Finset.sum_map, Finset.sum_filter]
+  rw [total joint w, region, Finset.sum_image ?inj, Finset.sum_filter]
   congr 1
   refine Finset.sum_congr rfl fun index _ => ?_
   split_ifs with h
   · rw [inside joint index h]
     rfl
   · rw [outside joint index h, mul_zero]
+  case inj =>
+    intro x hx y hy
+    exact m.injOn x y (Finset.mem_filter.1 hx).2 (Finset.mem_filter.1 hy).2
 
 /-- **The M group's region identity on the Boolean bits**, from `compiledSourceSum_eq`. -/
 theorem regionEq_bits : m.part.RegionEq base.bitEntry m.part.honestSplit m.region :=

@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Joint
-import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Padding
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.MLeaves
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintClaims
 
 /-!
@@ -12,19 +12,22 @@ each bound piece carries the compiled weights of its class. At Rust's layout of 
 first and the fourth hold (`planXbigintLayout_covers`, `planXbigintLayout_binds`), and the
 second holds when the M leaves sit at the plan's M slots. The third holds with the plan's padding
 (`planPadding`) when the base's bits are the plan's vector of fitting live records and the M
-leaves cover the plan's M slots (`JointMLeaves.padded_planPadding`). This file states the front
-and its end claim with those premises removed.
+leaves cover the plan's M slots (`JointMLeaves.padded_planPadding`). The M leaves of the plan
+(`planMLeaves`) sit at its M slots and cover them. This file states the front and its end claim
+at those M leaves with the four premises removed. The premise that the base's bits are the
+plan's vector (`SplitBase.AtPlan`) remains, since the base is abstract.
 
 ## Main definitions
 
 * `JointMLeaves.AtPlanMSlots`: the M leaves sit at the plan's M slots.
+* `planJointSources`: the joint sources at the plan's M leaves and Xbigint layout.
 
 ## Main statements
 
 * `JointMLeaves.disjoint_planXbigintRegion`: the M region and the Xbigint region are disjoint.
 
-* `JointMLeaves.planFullBitzFront_complete`: completeness of the whole front at the plan.
-* `JointMLeaves.planFullBitzFront_round_by_round_sound`: its round-by-round soundness.
+* `planFullBitzFront_complete`: completeness of the whole front at the plan.
+* `planFullBitzFront_round_by_round_sound`: its round-by-round soundness.
 * `XbigintLayout.planClaims_of_endpoints`: true endpoints of the compiled pieces give the
   exponent claims of the plan's Xbigint front.
 -/
@@ -40,7 +43,7 @@ variable {base : SplitBase} (m : JointMLeaves base) (capacities counts : Catalog
 
 /-- **The M leaves sit at the plan's M slots**: every position that the M leaves place is, in the
 joint logical vector, the place of a logical bit of a slot that the plan gives an M class.
-Unproved: this development does not yet build the M leaves of a joint plan. In Rust the M blocks
+The M leaves of a plan sit there (`planMLeaves_atPlanMSlots`). In Rust the M blocks
 and the Xbigint blocks are blocks of one layout and share its logical vector.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
 def AtPlanMSlots : Prop :=
@@ -68,89 +71,83 @@ theorem disjoint_planXbigintRegion (atPlan : m.AtPlanMSlots capacities widenMask
   rw [hclass, hcls] at found
   cases found
 
-/-- **Completeness of the whole front at Rust's Xbigint layout of a plan**, with Rust's prime
-source. The Xbigint classes are those that `original_sizes` compiles for the plan's capacities
-`capacities`, read on the live records `counts`, and their region is the places of the live
-records' logical bits. If the carried claims and the integer equations of the joint layout hold
-and the schedule admits every prime of the source, the honest run succeeds with true pending
-claims except with the sampler's abort probability.
+end JointMLeaves
 
-The premises that remain are facts about the M leaves and the base, which this development does
-not yet build from the plan:
-* `atPlan`: the M leaves sit at the plan's M slots (`AtPlanMSlots`, unproved), which gives the
-  disjointness of the two regions (`disjoint_planXbigintRegion`);
-* `mSlots`: the M leaves cover the plan's M slots (`CoversPlanMSlots`, unproved);
-* `atBase`: the base's bits are the plan's vector of fitting live records (`SplitBase.AtPlan`,
-  unproved).
-The last two give the padding premise with the plan's padding (`padded_planPadding`). `covers`
-is `planXbigintLayout_covers`.
+variable {base : SplitBase} {capacities counts : CatalogueClass → ℕ} {widenMask : ℕ}
+  (h : base.AtPlan capacities counts widenMask) (fits : ∀ op, capacities (.m op) < 2 ^ 32)
+  (present : ∃ op, capacities (.m op) ≠ 0) {logRows : ℕ}
+  (view : base.bundle.Data ≃ ConfiguredBits logRows)
+
+/-- **The joint sources of a plan**: the plan's M leaves (`planMLeaves`), and Rust's Xbigint
+layout of the plan on the places of the live records' logical bits, with the plan's padding. -/
+noncomputable abbrev planJointSources : SplitSources :=
+  (planMLeaves h fits present view).jointSources
+    (planXbigintLayout capacities counts widenMask base.system.logBits)
+    (planXbigintRegion capacities counts widenMask base.system.logBits)
+    (planPadding capacities widenMask base.system.logBits)
+
+/-- **Completeness of the whole front at Rust's layout of a plan**, with Rust's prime source.
+The M leaves are those of the plan (`planMLeaves`). The Xbigint classes are those that
+`original_sizes` compiles for the plan's capacities `capacities`, read on the live records
+`counts`, and their region is the places of the live records' logical bits. If the carried
+claims and the integer equations of the joint layout hold and the schedule admits every prime of
+the source, the honest run succeeds with true pending claims except with the sampler's abort
+probability.
+
+The premises are facts about the plan and the base:
+* `h`: the base's bits are the plan's vector of fitting live records (`SplitBase.AtPlan`,
+  unproved, since the base is abstract);
+* `fits` and `present`: every M capacity fits in 32 bits and some M capacity is positive, so
+  the plan's M-only layout is admitted;
+* `view`: the base's committed data are the configured tables of the M-only layout's rows.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic`,
-`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:65-84` (`original_sizes`) -/
-theorem planFullBitzFront_complete
-    (atPlan : m.AtPlanMSlots capacities widenMask)
-    (mSlots : m.CoversPlanMSlots capacities widenMask)
-    (atBase : base.AtPlan capacities counts widenMask)
-    (schedule : ExponentSchedule base.system.logBits)
-    (context : FullFrontContext (m.jointSources
-      (planXbigintLayout capacities counts widenMask base.system.logBits)
-      (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits)))
+`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-84` (`original_sizes`) -/
+theorem planFullBitzFront_complete (schedule : ExponentSchedule base.system.logBits)
+    (context : FullFrontContext (planJointSources h fits present view))
     (source : PrimeSource) (hadm : schedule.AdmitsSource source) :
-    (Choreo.oracleReduction (fullBitzFront (m.jointSources
-        (planXbigintLayout capacities counts widenMask base.system.logBits)
-        (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits))
-        schedule context source)).completeness
-      (.ofStateless ⟨Choreo.uniformDraw (fullBitzFrontProtocolSpec source base.system schedule
-        (m.jointSources (planXbigintLayout capacities counts widenMask base.system.logBits)
-          (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits)))⟩)
+    (Choreo.oracleReduction
+        (fullBitzFront (planJointSources h fits present view) schedule context source)).completeness
+      (.ofStateless ⟨Choreo.uniformDraw
+        (fullBitzFrontProtocolSpec source base.system schedule
+          (planJointSources h fits present view))⟩)
       {input | input.1 ∈ FullFrontContext.inputLanguage _ context}
       {output | output.1 ∈ FullFrontContext.outputLanguage _ schedule context}
       (primeAbortProbability source) :=
-  m.fullBitzFront_complete _ (disjoint_planXbigintRegion counts atPlan)
+  (planMLeaves h fits present view).fullBitzFront_complete _
+    (JointMLeaves.disjoint_planXbigintRegion counts
+      (planMLeaves_atPlanMSlots h fits present view))
     (planXbigintLayout_covers capacities counts widenMask base.system.logBits)
-    (m.padded_planPadding atBase mSlots) schedule
-    context source hadm
+    ((planMLeaves h fits present view).padded_planPadding h
+      (planMLeaves_coversPlanMSlots h fits present view))
+    schedule context source hadm
 
-/-- **Round-by-round soundness of the whole front at Rust's Xbigint layout of a plan**, with
-Rust's prime source and the errors of `fullBitzFrontRoundError` at the joint sources. If a
-carried claim or an integer equation of the joint layout fails, acceptance with true pending
-claims on the M and Xbigint classes requires a bad challenge. A fixed prime must satisfy
-$2^D \le q$.
+/-- **Round-by-round soundness of the whole front at Rust's layout of a plan**, with Rust's
+prime source and the errors of `fullBitzFrontRoundError` at the joint sources. If a carried
+claim or an integer equation of the joint layout fails, acceptance with true pending claims on
+the M and Xbigint classes requires a bad challenge. A fixed prime must satisfy $2^D \le q$.
 
-The premises that remain are those of `planFullBitzFront_complete`: `atPlan`, `mSlots` and
-`atBase`, facts about the M leaves and the base.
+The premises are those of `planFullBitzFront_complete`: `h`, a fact about the base, and `fits`,
+`present` and `view`, which define the M leaves of the plan.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
-theorem planFullBitzFront_round_by_round_sound
-    (atPlan : m.AtPlanMSlots capacities widenMask)
-    (mSlots : m.CoversPlanMSlots capacities widenMask)
-    (atBase : base.AtPlan capacities counts widenMask)
-    (schedule : ExponentSchedule base.system.logBits)
-    (context : FullFrontContext (m.jointSources
-      (planXbigintLayout capacities counts widenMask base.system.logBits)
-      (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits)))
+theorem planFullBitzFront_round_by_round_sound (schedule : ExponentSchedule base.system.logBits)
+    (context : FullFrontContext (planJointSources h fits present view))
     (source : PrimeSource)
     (hlarge : ∀ prime hPrime hLarge hFits, source = .fixed prime hPrime hLarge hFits →
       2 ^ base.system.logBound ≤ prime) :
-    (Choreo.oracleVerifier (fullBitzFront (m.jointSources
-        (planXbigintLayout capacities counts widenMask base.system.logBits)
-        (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits))
-        schedule context source)).rbrSoundness
+    (Choreo.oracleVerifier
+        (fullBitzFront (planJointSources h fits present view) schedule context source)).rbrSoundness
       (FullFrontContext.inputLanguage _ context)
       (FullFrontContext.outputLanguage _ schedule context)
-      (fullBitzFrontRoundError source base.system schedule (m.jointSources
-        (planXbigintLayout capacities counts widenMask base.system.logBits)
-        (planXbigintRegion capacities counts widenMask base.system.logBits)
-      (planPadding capacities widenMask base.system.logBits))) :=
-  m.fullBitzFront_round_by_round_sound _ (disjoint_planXbigintRegion counts atPlan)
+      (fullBitzFrontRoundError source base.system schedule
+        (planJointSources h fits present view)) :=
+  (planMLeaves h fits present view).fullBitzFront_round_by_round_sound _
+    (JointMLeaves.disjoint_planXbigintRegion counts
+      (planMLeaves_atPlanMSlots h fits present view))
     (planXbigintLayout_covers capacities counts widenMask base.system.logBits)
-    (m.padded_planPadding atBase mSlots) schedule
-    context source hlarge
+    ((planMLeaves h fits present view).padded_planPadding h
+      (planMLeaves_coversPlanMSlots h fits present view))
+    schedule context source hlarge
 
-end JointMLeaves
 
 namespace XbigintLayout
 
