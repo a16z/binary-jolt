@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+faest = []
+
 [dependencies]
 lean_xmss = { workspace = true, features = ["std"] }
 lean_sphincs = { workspace = true, features = ["std"] }

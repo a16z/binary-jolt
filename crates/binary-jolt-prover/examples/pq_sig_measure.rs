@@ -18,7 +18,7 @@
 mod process;
 
 use binary_jolt_arith::Configuration;
-use binary_jolt_isa::{DecodeMode, PortFixture};
+use binary_jolt_isa::{DecodeMode, PortCall, PortFixture};
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
     optimized::source::SourcePreparation,
@@ -340,7 +340,7 @@ impl Prepared {
         let start = Instant::now();
         let (backend, program, inputs) = self.source(elf, input, advice)?;
         let mut counts = BTreeMap::<u64, u64>::new();
-        let mut ports = 0u64;
+        let mut keccak_calls = 0u64;
         let mut straddles = 0u64;
         let output = backend.try_execute_keccak_observed_with_ports(
             &program,
@@ -352,7 +352,7 @@ impl Prepared {
                 straddles += u64::from(second.is_some());
                 Ok(())
             },
-            |_| ports += 1,
+            |port| keccak_calls += u64::from(matches!(port.call, PortCall::Keccak(_))),
         )?;
         check_output(&output.device.outputs, output.device.panic, expected)?;
         let cycles = output.dimensions.trace_length;
@@ -369,7 +369,7 @@ impl Prepared {
                 json!({
                     "stream": true, "configuration_mask": self.configuration.mask(),
                     "cycles": cycles, "log_T": cycles.max(2).ilog2() + u32::from(!cycles.max(2).is_power_of_two()),
-                    "keccak_calls": ports, "straddle_calls": straddles,
+                    "keccak_calls": keccak_calls, "straddle_calls": straddles,
                     "public_input_bytes": input.len(), "advice_bytes": advice.len(),
                     "trace_s": start.elapsed().as_secs_f64(), "peak_rss_bytes": process::peak_rss()?,
                 })

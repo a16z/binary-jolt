@@ -3,8 +3,10 @@ set -euo pipefail
 
 # Build the signature-aggregation guest ELFs (RV64IM, Keccak through the KeccakF call) and the input generator.
 # usage: CARGO_TARGET_DIR=DIR [PQ_SIG_FAEST=1] build.sh ARTIFACT_DIRECTORY
-# Set PQ_SIG_FAEST to also build the twelve FAEST guests; they run the proposed epoch 2 calls in
-# software so their traces exceed single-proof limits and exist for row counts with `pq_sig_measure --stream`.
+# Set PQ_SIG_FAEST to also build the twelve FAEST guests and enable FAEST commands in pq-sig-inputs;
+# they run the proposed epoch 2 calls in software so their traces exceed single-proof limits and
+# exist for row counts with `pq_sig_measure --stream` (pass `--configuration-mask 27` for the
+# 128-bit sets, which use Xgf128).
 guest_sources=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 guest_outputs=${1:?"usage: build.sh ARTIFACT_DIRECTORY"}
 if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
@@ -40,8 +42,10 @@ guest_flags=(
 # CARGO_ENCODED_RUSTFLAGS separates flags with 0x1f, so a path with spaces stays one flag.
 encoded_flags=$(IFS=$'\x1f'; printf '%s' "${guest_flags[*]}")
 bins=(lean-agg lean-agg-large slh-dsa-shake-128s slh-dsa-sha2-128s)
+inputs_features=()
 if [[ -n ${PQ_SIG_FAEST:-} ]]; then
     bins+=(faest-128s faest-128f faest-em128s faest-em128f faest-192s faest-192f faest-em192s faest-em192f faest-256s faest-256f faest-em256s faest-em256f)
+    inputs_features=(--features faest)
 fi
 # The repository's rust-toolchain.toml picks the toolchain, whatever the caller's directory.
 cd -- "${guest_sources}"
@@ -54,7 +58,7 @@ RUSTC_BOOTSTRAP=1 CARGO_ENCODED_RUSTFLAGS="${encoded_flags}" \
 for bin in "${bins[@]}"; do
     cp -- "${CARGO_TARGET_DIR}/riscv64imac-unknown-none-elf/guest/${bin}" "${guest_outputs}/${bin}.elf"
 done
-cargo build --locked --manifest-path "${guest_sources}/Cargo.toml" -p pq-sig-inputs --release
+cargo build --locked --manifest-path "${guest_sources}/Cargo.toml" -p pq-sig-inputs "${inputs_features[@]}" --release
 cp -- "${CARGO_TARGET_DIR}/release/pq-sig-inputs" "${guest_outputs}/pq-sig-inputs"
 # The manifest names the leanVM revision and the SHA-256 of each artifact, so that a cached build is reused only for
 # these parameters. Another branch's build into the same directory changes the artifacts but not the manifest.
