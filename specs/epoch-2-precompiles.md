@@ -197,8 +197,10 @@ Fixtures and benchmarks:
 - [ ] Each of the four hash-based signature guests of [Workloads](#workloads) is re-run
   with one signature and the new calls. The run records the fixture, configuration,
   revision, invocation, row count and the call count of each code. For FAEST, the same
-  inputs and the guest source, or a reproducible guest artifact, are published with the
-  results before the projection counts as a measured epoch 2 run.
+  run data and inputs are published with the guest source or a reproducible guest
+  artifact. Measured epoch 2 rows come only from a trace that executes the new
+  instructions, and the count that replaces each call body by one row stays labelled as a
+  projection.
 - [ ] Paired runs of `crates/binary-jolt-bench-prod` report prove time and proof size of
   the existing benchmark programs before and after the format change. This spec sets no
   threshold for them (open).
@@ -275,7 +277,7 @@ and listings.
 | Rows today (measured) | 9,939 | 53,276 | 72,138 | 6,986,568 |
 | Hash calls (measured) | 126 Keccak | 920 Keccak | 2,024 Keccak | 2,154 SHA-256 compressions in software |
 | Share of rows in chain steps (derived) | 34.6% | 54.5% | 74.8% | 1.3% outside the compression |
-| Stores, share of rows (derived) | 32% | 43% | 70% | not measured |
+| Stores other than `sp`-relative stores, share of rows (derived) | 32% | 43% | 70% | not measured |
 | Rows remaining in scenario (a) (derived) | 30.3% | 18.0% | 17.7% | 0.74% |
 | Rows with the new calls (derived by hand) | about 4,600 | about 14,400 | about 18,300 | about 21,000 |
 
@@ -288,9 +290,9 @@ compressions remain.
   `KeccakF` permutes the state in place: per chain step 15 or 16 zero lanes, 5 to 7 lanes
   that do not change inside the loop, and 3 or 4 lanes of data. More than half the stores
   in each of the three profiled Keccak runs write zero (derived).
-- In the lean guests, shifts and ORs take about 27% of the rows (26.5% and 26.9%, derived
-  from the instruction histograms). Most move 20-byte values by 16 bits; the count also
-  includes address work.
+- In leanXMSS and leanSPHINCS, the shifts and ORs classified as block assembly take 26.5%
+  and 26.9% of all rows (derived from the instruction histograms). Most of them move
+  20-byte values by 16 bits; the class also includes address work.
 - The SHA-2 guest spends 97.6% of its rows in the software compression (3,166 rows per
   call, derived). An `H` node has 143 or 144 further rows, of which 38 byte-swap the
   sibling (derived from the listing).
@@ -1259,8 +1261,8 @@ All of these change proof bytes or interfaces in epoch 2.
   assigned custom-1 keys and match the full key.
   `crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` dispatches memory
   calls first and then rejects the remaining custom-1 keys, as it rejects unknown custom-0
-  keys today. `crates/binary-jolt-isa/src/port_fixture.rs::PortFixture::new` enables each
-  port family. For custom-1, the instruction decoder and the strict ELF path report an
+  keys today. `crates/binary-jolt-isa/src/port_fixture.rs::PortFixture::new` is extended
+  to return a fixture whenever the supplied profile enables at least one port family. For custom-1, the instruction decoder and the strict ELF path report an
   unknown word as a malformed image and a valid word of a disabled add-on as an illegal
   instruction. Under `crates/binary-jolt-isa/src/elf.rs::DecodeMode::DataHoles`, rejected
   slots produce no instruction and their bytes remain in memory. Calls
