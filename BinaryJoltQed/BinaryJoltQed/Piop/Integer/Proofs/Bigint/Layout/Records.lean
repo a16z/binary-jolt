@@ -21,9 +21,9 @@ piece of the block copies the logical bits below the class width, column by colu
 
 ## Where the proofs are
 
-`packedVector` equals the plan's `logicalVector` of `planRecords` under
-`SpanRanksFollowCapacity` and `RecordsFitWidth`. That agreement is the named statement
-`PackingAgrees`. `Layout.Ranks` proves `SpanRanksFollowCapacity`, `Layout.Width` proves
+`packedVector` equals the plan's `logicalVector` of `planRecords` when the records satisfy
+`RecordsFitWidth`. That agreement is the named statement `PackingAgrees`. Its proof also uses
+`SpanRanksFollowCapacity`, which `Layout.Ranks` proves for every capacity. `Layout.Width` proves
 `RecordsFitWidth` for fitting records, and `Layout.Packing` proves `PackingAgrees`.
 -/
 
@@ -110,13 +110,13 @@ def RecordsFitWidth (counts : CatalogueClass → ℕ)
   ∀ (cls : CatalogueClass) (rank bit : ℕ), cls.logicalBits ≤ bit →
     cls.recordBit (cls.recordAtRank counts live rank) bit = false
 
-/-- **Rust's packed vector is the plan's honest bit vector of `planRecords`.** The proof,
-`packingAgrees`, uses `SpanRanksFollowCapacity`, so that the counter equals the smaller of the
-live count and the first rank. It uses `RecordsFitWidth` for the padded columns.
+/-- **Rust's packed vector is the plan's honest bit vector of `planRecords`** when every record
+fits its width. The proof, `packingAgrees`, uses `SpanRanksFollowCapacity`, which holds for
+every capacity, so that the counter equals the smaller of the live count and the first rank.
 `crates/binary-jolt-prover/src/bitz/witness/packed.rs:400-461` (`PackedLogical::new_bigint`) -/
 def PackingAgrees (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record) : Prop :=
-  SpanRanksFollowCapacity capacities → RecordsFitWidth counts live →
+  RecordsFitWidth counts live →
     packedVector capacities counts widenMask live =
       (planLayout capacities widenMask).logicalVector (planRecords capacities counts live)
 

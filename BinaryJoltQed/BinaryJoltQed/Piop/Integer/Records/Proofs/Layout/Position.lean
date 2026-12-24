@@ -18,8 +18,9 @@ theorem cell_lt {col width row height : ℕ} (hc : col < width) (hr : row < heig
   rw [Nat.mul_succ] at h
   omega
 
-/-- The low digit and the quotient are unique. -/
-private theorem cell_inj {a b i j w : ℕ} (ha : a < w) (hb : b < w)
+/-- **The low digit and the quotient are unique**: a column below the width and a row
+determine their cell. -/
+theorem cell_inj {a b i j w : ℕ} (ha : a < w) (hb : b < w)
     (he : a + w * i = b + w * j) : i = j ∧ a = b := by
   have eq : i = j := by
     rcases lt_trichotomy i j with h | h | h

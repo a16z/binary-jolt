@@ -113,18 +113,6 @@ theorem exists_classPiece_holds {capacities : CatalogueClass → ℕ} (widenMask
 
 /-! ### The plan's layout places bits apart -/
 
-/-- A column and a local slot of one piece determine its cell. -/
-private theorem cell_inj {a b i j w : ℕ} (ha : a < w) (hb : b < w)
-    (he : a + w * i = b + w * j) : i = j ∧ a = b := by
-  have eq : i = j := by
-    rcases lt_trichotomy i j with h | h | h
-    · have := Records.LayoutProof.cell_lt ha h
-      omega
-    · exact h
-    · have := Records.LayoutProof.cell_lt hb h
-      omega
-  exact ⟨eq, by subst j; omega⟩
-
 /-- **A placed bit of the plan's layout**: the span and the piece that hold it, and its cell. -/
 theorem planLayout_bitPosition_eq {capacities : CatalogueClass → ℕ} {widenMask slot bit x : ℕ}
     (h : (planLayout capacities widenMask).bitPosition slot bit = some x) :
@@ -191,7 +179,7 @@ theorem planLayout_placesBitsApart (capacities : CatalogueClass → ℕ) (widenM
     obtain ⟨s1', -⟩ := of_decide_eq_true hs'
     obtain ⟨-, b1, -⟩ := of_decide_eq_true hold
     obtain ⟨-, b1', -⟩ := of_decide_eq_true hold'
-    obtain ⟨hi, hb⟩ := cell_inj (i := slot - piece.span.slotBase)
+    obtain ⟨hi, hb⟩ := Records.LayoutProof.cell_inj (i := slot - piece.span.slotBase)
       (j := slot' - piece.span.slotBase) c.1 c'.1 (by omega)
     omega
 

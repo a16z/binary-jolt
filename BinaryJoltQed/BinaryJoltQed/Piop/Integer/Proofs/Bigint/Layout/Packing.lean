@@ -226,7 +226,7 @@ theorem packedVector_eq_logicalVector (capacities counts : CatalogueClass → �
 `crates/binary-jolt-prover/src/bitz/witness/packed.rs:400-461` (`PackedLogical::new_bigint`) -/
 theorem packingAgrees (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ)
     (live : (cls : CatalogueClass) → ℕ → cls.Record) :
-    PackingAgrees capacities counts widenMask live := fun _ hfit =>
+    PackingAgrees capacities counts widenMask live := fun hfit =>
   packedVector_eq_logicalVector capacities counts widenMask live hfit
 
 /-- **Rust's packed vector is the plan's honest bit vector** for the live records of Rust's

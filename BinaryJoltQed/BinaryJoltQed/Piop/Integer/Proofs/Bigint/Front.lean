@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Security
 import BinaryJoltQed.Piop.Integer.Proofs.Version
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Forms
 import BinaryJoltQed.Piop.Bigint.Proofs.Class
+import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 
 /-!
 # The front's arithmetic check over catalogue classes: reductions, soundness, completeness
@@ -315,21 +316,12 @@ theorem slotForm_eval_decodedViews {slot equation : ℕ} {cls : CatalogueClass}
   rw [Finset.sum_comm]
   exact congrArg (_ + ·) (Finset.sum_congr rfl fun t _ => sample_bit layout _ _ _ _)
 
-/-- A member's value is at most the largest value of the list. -/
-private theorem le_foldr_max {blocks : List CatalogueClass} {cls : CatalogueClass}
-    (f : CatalogueClass → ℕ) (mem : cls ∈ blocks) : f cls ≤ (blocks.map f).foldr max 0 := by
-  induction blocks with
-  | nil => simp at mem
-  | cons head rest ih =>
-    simp only [List.map_cons, List.foldr_cons]
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact le_max_left _ _
-    · exact le_trans (ih mem) (le_max_right _ _)
-
 /-- A block's class has at most $E$ equations. -/
 private theorem length_le_equationCount {cls : CatalogueClass} (mem : cls ∈ layout.blocks) :
     cls.equations.length ≤ layout.equationCount :=
-  le_trans (le_foldr_max (fun cls => cls.equations.length) mem) (le_max_right _ _)
+  le_trans (ListFacts.le_foldr_max
+    (List.mem_map_of_mem (f := fun cls : CatalogueClass => cls.equations.length) mem))
+    (le_max_right _ _)
 
 /-- An unused equation slot or an unused record slot has a zero residual. -/
 private theorem residual_zero_of_none (hBound : layout.ResidualBounded)

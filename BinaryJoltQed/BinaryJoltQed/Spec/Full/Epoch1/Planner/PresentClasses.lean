@@ -1,18 +1,18 @@
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.RequestCosts
 
 /-!
-# The planner's present classes agree with the placement's count
+# The planner's present classes agree with the epoch-5 placement's count
 
-The planner reads the present classes as a list, `requestClasses`. The placement counts them,
-in `Full.Epoch1.presentClasses`. The older placement counts them over the integer entries, in
-`Full.presentClasses`. This module proves that the three agree.
+The epoch-1 model has one list of present classes, the planner's `requestClasses`. The epoch-5
+placement counts the present classes over the integer entries, in `Full.presentClasses`, and the
+index reads that count for the joint draw's guards. This module proves that the count is the
+length of the list.
 
 ## Main results
 
 * `requestClasses_eq`: the present classes are the present M classes, then the present Xbigint
   flavours.
-* `requestClasses_length`: their number is `Full.Epoch1.presentClasses`.
-* `presentClasses_integerEntries`: the count over the integer entries is the same number.
+* `presentClasses_integerEntries`: the count over the integer entries is the list's length.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
@@ -50,13 +50,6 @@ theorem requestClasses_eq (entries : Full.Epoch1.RecordEntries) :
   rw [finRange_classes, List.filter_append, List.filter_map, List.filter_map]
   congr 2
 
-/-- **The planner's present classes number `Full.Epoch1.presentClasses`.** So the planner and the
-placement see the same present classes. -/
-theorem requestClasses_length (entries : Full.Epoch1.RecordEntries) :
-    (requestClasses entries).length = Full.Epoch1.presentClasses entries := by
-  rw [requestClasses_eq, List.length_append, List.length_map, List.length_map]
-  rfl
-
 /-- **A capacity over the integer entries skips a head of another type.** -/
 theorem full_capacityOf_cons_of_ne {entry : _root_.BinaryJoltQed.Full.RecordEntry}
     {rest : _root_.BinaryJoltQed.Full.RecordEntries} {type : _root_.BinaryJoltQed.Full.RecordType}
@@ -74,8 +67,8 @@ theorem capacityOf_cons_of_ne {entry : Full.Epoch1.RecordEntry} {rest : Full.Epo
   simp [Full.Epoch1.RecordEntries.capacityOf, Full.Epoch1.RecordEntries.get, h]
 
 /-- **The integer entries keep the capacity of every M class and every Xbigint class.**
-Read `integerEntries_capacityOf entries type full h`. `full` is the integer type of the older
-model that matches the epoch-1 type `type`, as `h` states. -/
+Read `integerEntries_capacityOf entries type full h`. `full` is the epoch-5 integer type that
+matches the epoch-1 type `type`, as `h` states. -/
 theorem integerEntries_capacityOf (entries : Full.Epoch1.RecordEntries)
     (type : Full.Epoch1.RecordType) (full : _root_.BinaryJoltQed.Full.RecordType)
     (h : (∃ o, type = .m o ∧ full = .m o) ∨ (∃ f, type = .bigint f ∧ full = .bigint f)) :
@@ -102,12 +95,13 @@ theorem integerEntries_capacityOf (entries : Full.Epoch1.RecordEntries)
           (by rcases h with ⟨o, rfl, rfl⟩ | ⟨f', rfl, rfl⟩ <;> simp_all)
       | _ => rfl
 
-/-- **The older count over the integer entries is the same.** The integer entries keep every M
-and Xbigint capacity, so both counts agree. -/
+/-- **The epoch-5 count over the integer entries is the number of present classes.** The
+integer entries keep every M and Xbigint capacity. -/
 theorem presentClasses_integerEntries (entries : Full.Epoch1.RecordEntries) :
     _root_.BinaryJoltQed.Full.presentClasses entries.integerEntries =
-      Full.Epoch1.presentClasses entries := by
-  simp only [_root_.BinaryJoltQed.Full.presentClasses, Full.Epoch1.presentClasses,
+      (requestClasses entries).length := by
+  rw [requestClasses_eq, List.length_append, List.length_map, List.length_map]
+  simp only [_root_.BinaryJoltQed.Full.presentClasses,
     integerEntries_capacityOf entries (.m _) (.m _) (Or.inl ⟨_, rfl, rfl⟩),
     integerEntries_capacityOf entries (.bigint _) (.bigint _) (Or.inr ⟨_, rfl, rfl⟩)]
 

@@ -109,7 +109,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Frame.lean`](BinaryJoltQed/Spec/Full/Epoch1/Frame.lean) | The admitted statement of a full shape | hand-written |
 | [`Spec/Full/Epoch1/Instance.lean`](BinaryJoltQed/Spec/Full/Epoch1/Instance.lean) | The public input of a full shape | hand-written |
 | [`Spec/Full/Epoch1/IntegerRects.lean`](BinaryJoltQed/Spec/Full/Epoch1/IntegerRects.lean) | The M rectangles of today's placement have the full M segment sizes | hand-written |
-| [`Spec/Full/Epoch1/ListFacts.lean`](BinaryJoltQed/Spec/Full/Epoch1/ListFacts.lean) | List facts for the planner and the ledger | hand-written |
+| [`Spec/Full/Epoch1/ListFacts.lean`](BinaryJoltQed/Spec/Full/Epoch1/ListFacts.lean) | Generic list facts | hand-written |
 | [`Spec/Full/Epoch1/MirrorChoice.lean`](BinaryJoltQed/Spec/Full/Epoch1/MirrorChoice.lean) | The placement mirror chooses today's full placement | hand-written |
 | [`Spec/Full/Epoch1/MirrorLaws.lean`](BinaryJoltQed/Spec/Full/Epoch1/MirrorLaws.lean) | The planner presence law for the epoch-1 mirrors | hand-written |
 | [`Spec/Full/Epoch1/PlacementAdmitted.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlacementAdmitted.lean) | Today's placement passes the full placement check | hand-written |
@@ -123,7 +123,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Planner/PerClassProducts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PerClassProducts.lean) | The `F_q` multiplications of a per-class plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/PlanningChecks.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PlanningChecks.lean) | The planner's checks before planning | hand-written |
 | [`Spec/Full/Epoch1/Planner/PointerExtras.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PointerExtras.lean) | The pointer fields of a plan | hand-written |
-| [`Spec/Full/Epoch1/Planner/PresentClasses.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PresentClasses.lean) | The planner's present classes agree with the placement's count | hand-written |
+| [`Spec/Full/Epoch1/Planner/PresentClasses.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PresentClasses.lean) | The planner's present classes agree with the epoch-5 placement's count | hand-written |
 | [`Spec/Full/Epoch1/Planner/PricedPlanner.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PricedPlanner.lean) | The planner's prices from the header | hand-written |
 | [`Spec/Full/Epoch1/Planner/Pricing.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/Pricing.lean) | The score of one candidate schedule | hand-written |
 | [`Spec/Full/Epoch1/Planner/PrimeChoice.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/PrimeChoice.lean) | The planner's prime choice and its expected grind | hand-written |

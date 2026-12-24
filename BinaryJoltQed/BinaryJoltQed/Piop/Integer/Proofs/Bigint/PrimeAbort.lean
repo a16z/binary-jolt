@@ -10,10 +10,12 @@ with Xbigint classes. Both bounds below assume the published prime-count bound a
 $0.2555$ (`PrimeScheduleAbortLe`). With a positive projection grind, the honest prover searches
 nonces. Over independent uniform draws per nonce, that search fails below $2^{-137}$
 (`HonestNonceSearchFailureLt`). Without a positive grind, Rust runs one trial and no search.
-Both bounds are stated for schedules of the default version.
-`crates/binary-jolt-verifier/src/bitz/prime/retry.rs:118-171`
+`PrimeScheduleAbortLe` and `HonestNonceSearchFailureLt` state the two bounds for schedules of
+the default version.
+`crates/binary-jolt-verifier/src/bitz/prime/retry.rs:106` (`prove_with_search`)
 
-This file states both bounds at every version and proves them. The sampler reads only the
+This file states both bounds at every version, as `PrimeScheduleAbortLeAt` and
+`HonestNonceSearchFailureLtAt`, and proves them. The sampler reads only the
 interval, the meter and the cursor. A schedule of another version has the same sampler as a
 default-version schedule with a larger reservation. That works because the Xbigint work budget
 is below the default one.

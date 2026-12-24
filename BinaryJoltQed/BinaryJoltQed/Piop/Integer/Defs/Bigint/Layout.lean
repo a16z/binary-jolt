@@ -96,13 +96,17 @@ def classRanks (capacities : CatalogueClass → ℕ) : List (CatalogueClass × �
   BitzVersion.xbigint.catalogue.flatMap fun cls =>
     (dyadicRanges (capacities cls)).map fun (first, log) => (cls, first, log)
 
-/-- **The rank spans in slot order.** Rust sorts the ranks by decreasing height, then class
-number, then first rank, and places them from slot zero.
+/-- **Rust's order of rank spans**: decreasing height, then class number, then first rank.
+`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+def classRankBefore (left right : CatalogueClass × ℕ × ℕ) : Bool :=
+  decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
+    (left.1.number < right.1.number ∨ left.1.number = right.1.number ∧ left.2.1 ≤ right.2.1))
+
+/-- **The rank spans in slot order.** Rust sorts the ranks by `classRankBefore` and places them
+from slot zero.
 `crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
 def classSpans (capacities : CatalogueClass → ℕ) : List ClassSpan :=
-  placeSpans 0 ((classRanks capacities).mergeSort fun left right =>
-    decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
-      (left.1.number < right.1.number ∨ left.1.number = right.1.number ∧ left.2.1 ≤ right.2.1)))
+  placeSpans 0 ((classRanks capacities).mergeSort classRankBefore)
 
 /-- **The bit pieces of one span, unplaced.** A class whose width $b$ is a power of two, or
 which the widen mask widens, has one piece of $2^{\lceil \log_2 b \rceil}$ columns. Any other
@@ -114,16 +118,21 @@ def ClassSpan.pieces (widenMask : ℕ) (span : ClassSpan) : List ClassPiece :=
     [⟨span, 0, Nat.clog 2 width, 0⟩]
   else (dyadicRanges width).map fun (first, log) => ⟨span, first, log, 0⟩
 
-/-- **The bit pieces in bit order.** Rust sorts the pieces of all spans by decreasing area,
-then class number, first rank and first bit, and places them from bit zero.
+/-- **Rust's order of bit pieces**: decreasing area, then class number, first rank and first
+bit. `crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+def classPieceBefore (left right : ClassPiece) : Bool :=
+  decide (right.logArea < left.logArea ∨ right.logArea = left.logArea ∧
+    (left.span.cls.number < right.span.cls.number ∨
+      left.span.cls.number = right.span.cls.number ∧
+        (left.span.firstRank < right.span.firstRank ∨
+          left.span.firstRank = right.span.firstRank ∧ left.firstBit ≤ right.firstBit)))
+
+/-- **The bit pieces in bit order.** Rust sorts the pieces of all spans by `classPieceBefore`
+and places them from bit zero.
 `crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
 def classPieces (capacities : CatalogueClass → ℕ) (widenMask : ℕ) : List ClassPiece :=
   placePieces 0 (((classSpans capacities).flatMap (ClassSpan.pieces widenMask)).mergeSort
-    fun left right => decide (right.logArea < left.logArea ∨ right.logArea = left.logArea ∧
-      (left.span.cls.number < right.span.cls.number ∨
-        left.span.cls.number = right.span.cls.number ∧
-          (left.span.firstRank < right.span.firstRank ∨
-            left.span.firstRank = right.span.firstRank ∧ left.firstBit ≤ right.firstBit))))
+    classPieceBefore)
 
 /-- The number of slots that the spans fill.
 `crates/binary-jolt-arith/src/family/capacity/slots.rs:218` (`SlotSpans::assigned_slots`) -/

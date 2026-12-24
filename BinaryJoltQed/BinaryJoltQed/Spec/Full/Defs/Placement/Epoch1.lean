@@ -263,12 +263,6 @@ def integerReserved (entries : RecordEntries) : ℕ :=
 def bigintReserved (entries : RecordEntries) : ℕ :=
   ((List.finRange 10).map fun flavour => entries.capacityOf (.bigint flavour)).sum
 
-/-- The M and Xbigint classes with a positive capacity, which the planner treats as present.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::present_classes` -/
-def presentClasses (entries : RecordEntries) : ℕ :=
-  ((List.finRange 13).filter fun opcode => 0 < entries.capacityOf (.m opcode)).length +
-    ((List.finRange 10).filter fun flavour => 0 < entries.capacityOf (.bigint flavour)).length
-
 /-- The capacity header: each M and Xbigint count is raised to its capacity. The placement and
 the plan read only capacities, so they serve every count that fits them.
 `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_capacities` -/

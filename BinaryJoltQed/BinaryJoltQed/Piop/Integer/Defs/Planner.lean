@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Integer.Defs.PrimePlan
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 import BinaryJoltQed.Piop.Integer.Records.Defs.Layout
 import BinaryJoltQed.Verifier.Decode
+import BinaryJoltQed.Spec.Full.Defs.Header
 
 /-!
 # The prime schedule selected for an M layout
@@ -72,20 +73,16 @@ def constantForms (block : Block) : ℕ :=
     ([equation.left, equation.right, equation.output].filter fun form =>
       decide (form.constantTerm ≠ 0)).length).sum
 
-/-- The sizes of the dyadic tiles in a live prefix, given by the positions of its set bits. -/
-def tileLogs (live : ℕ) : List ℕ :=
-  (List.range live.size).filter live.testBit
-
 /-- The planner includes every reserved opcode in catalogue order, even at zero live count.
 `crates/binary-jolt-verifier/src/bitz/plan/layout.rs::Present::all` -/
 def presentOpcodes (layout : MLayout) : List MOpcode :=
   MOpcode.all.filter fun opcode => decide (layout.capacities opcode ≠ 0)
 
 /-- The most set bits of a record count up to a capacity: the set bits of the capacity, or the
-exponent of its highest bit when that is larger.
-`crates/binary-jolt-arith/src/family/capacity.rs::tile_charge` -/
-def tileCharge (capacity : ℕ) : ℕ :=
-  max (tileLogs capacity).length (Nat.log 2 capacity)
+exponent of its highest bit when that is larger. It is the header's `Full.tileCharge`.
+`crates/binary-jolt-arith/src/family/capacity.rs:64` (`tile_charge`) -/
+abbrev tileCharge (capacity : ℕ) : ℕ :=
+  BinaryJoltQed.Full.tileCharge capacity
 
 /-- **The number of prime-field multiplications in the modular prefix.** A P1 layout charges
 every block's weight and constants and every piece's record factor and position, and charges

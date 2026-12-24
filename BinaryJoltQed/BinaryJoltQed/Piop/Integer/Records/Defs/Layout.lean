@@ -224,14 +224,27 @@ def isPowerOfTwo (width : ℕ) : Bool := decide (width = 2 ^ Nat.clog 2 width)
 `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id` -/
 def widenBit (opcode : MOpcode) : ℕ := 2 ^ (6 + opcode.index.val)
 
+/-- **Rust's order of M rank spans**: decreasing height, then opcode, then first rank. Each
+entry is `(opcode, first rank, h)`.
+`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+def rankBefore (left right : MOpcode × ℕ × ℕ) : Bool :=
+  decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
+    (left.1.index < right.1.index ∨ left.1 = right.1 ∧ left.2.1 ≤ right.2.1))
+
+/-- **Rust's order of M bit pieces**: decreasing area, then opcode, first rank and first bit.
+`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+def pieceBefore (left right : BitPiece) : Bool :=
+  decide (right.logArea < left.logArea ∨ right.logArea = left.logArea ∧
+    (left.span.opcode.index < right.span.opcode.index ∨
+      left.span.opcode = right.span.opcode ∧ (left.span.firstRank < right.span.firstRank ∨
+        left.span.firstRank = right.span.firstRank ∧ left.firstBit ≤ right.firstBit)))
+
 /-- **The P1 spans for a widen mask.** See `SlotSpans`.
 `crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::with_widen_mask` -/
 def slotSpansWith (capacities : MOpcode → ℕ) (widenMask : ℕ) : SlotSpans :=
   let ranks := MOpcode.all.flatMap fun opcode =>
     (dyadicRanges (capacities opcode)).map fun (first, log) => (opcode, first, log)
-  let sorted := ranks.mergeSort fun (left right : MOpcode × ℕ × ℕ) =>
-    decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
-      (left.1.index < right.1.index ∨ left.1 = right.1 ∧ left.2.1 ≤ right.2.1))
+  let sorted := ranks.mergeSort rankBefore
   let spans := sorted.zipIdx.map fun ((opcode, first, log), index) =>
     (⟨opcode, first, log, ((sorted.take index).map fun rank => 2 ^ rank.2.2).sum⟩ : SlotSpan)
   let unplaced := spans.flatMap fun span =>
@@ -239,11 +252,7 @@ def slotSpansWith (capacities : MOpcode → ℕ) (widenMask : ℕ) : SlotSpans :
     if isPowerOfTwo width || (widenMask &&& widenBit span.opcode != 0) then
       [(⟨span, 0, Nat.clog 2 width, 0⟩ : BitPiece)]
     else (dyadicRanges width).map fun (first, log) => (⟨span, first, log, 0⟩ : BitPiece)
-  let ordered := unplaced.mergeSort fun (left right : BitPiece) =>
-    decide (right.logArea < left.logArea ∨ right.logArea = left.logArea ∧
-      (left.span.opcode.index < right.span.opcode.index ∨
-        left.span.opcode = right.span.opcode ∧ (left.span.firstRank < right.span.firstRank ∨
-          left.span.firstRank = right.span.firstRank ∧ left.firstBit ≤ right.firstBit)))
+  let ordered := unplaced.mergeSort pieceBefore
   let pieces := ordered.zipIdx.map fun (piece, index) =>
     { piece with offset := ((ordered.take index).map fun prior => 2 ^ prior.logArea).sum }
   ⟨spans, pieces, (spans.map fun span => 2 ^ span.logHeight).sum,

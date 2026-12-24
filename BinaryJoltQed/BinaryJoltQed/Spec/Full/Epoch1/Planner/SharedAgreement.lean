@@ -29,7 +29,7 @@ fails. The integer model then gives a number, since it truncates the padding at 
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
 
-open BinaryJoltQed.Piop.Integer (Planner.layoutProducts Planner.rectangleCost Planner.tileLogs
+open BinaryJoltQed.Piop.Integer (Planner.layoutProducts Planner.rectangleCost Planner.tileCharge
   Planner.presentOpcodes)
 open BinaryJoltQed.Piop.Integer.Records (MOpcode MLayout Block liveBlocks canonicalTiles)
 open BinaryJoltQed.ListFacts (mapM_eq_some_map mapM_map_congr foldl_max_eq one_le_foldr_max)
@@ -65,23 +65,6 @@ theorem mOpcode_all_eq : MOpcode.all = (List.finRange 13).map mOpcodeAt := by
   decide
 
 /-! ### Agreement of the parts -/
-
-/-- **The bit length of `n` is its bit width.** -/
-theorem size_eq_bitWidth (n : ℕ) : n.size = _root_.BinaryJoltQed.Full.bitWidth n :=
-  le_antisymm (Nat.size_le.mpr ((bitWidth_le_iff n _).mp le_rfl))
-    ((bitWidth_le_iff n _).mpr (Nat.size_le.mp le_rfl))
-
-/-- **The two tile charges agree.** -/
-theorem tileCharge_eq (capacity : ℕ) :
-    BinaryJoltQed.Piop.Integer.Planner.tileCharge capacity =
-      _root_.BinaryJoltQed.Full.tileCharge capacity := by
-  unfold BinaryJoltQed.Piop.Integer.Planner.tileCharge _root_.BinaryJoltQed.Full.tileCharge
-    Planner.tileLogs _root_.BinaryJoltQed.Full.popcount
-  rw [size_eq_bitWidth]
-  congr 1
-  split_ifs with h
-  · simp [h]
-  · exact Nat.log2_eq_log_two.symm
 
 /-- **An M class's `F_q` rows are its equations, and there is at least one.** -/
 theorem fqRows_eq (i : Fin 13) :
@@ -212,6 +195,6 @@ theorem sharedFqMultiplications_eq_layoutProducts {entries : Full.Epoch1.RecordE
   show some _ = some _
   congr 1
   simp only [MLayout.capacities, List.getD_nil, List.map_map, Function.comp_def,
-    headerMCapacities, mOpcodeAt_index, tileCharge_eq, List.length_map]
+    headerMCapacities, mOpcodeAt_index, Planner.tileCharge, List.length_map]
 
 end BinaryJoltQed.Spec.Full.Epoch1

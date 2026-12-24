@@ -253,15 +253,15 @@ private theorem slot_packing (caps : MOpcode → ℕ) (mask : ℕ) :
   have hs : sorted.Pairwise (fun a b => b.2.2 ≤ a.2.2) := by
     unfold sorted
     refine (List.pairwise_mergeSort ?_ ?_ _).imp ?_
-    · intros; simp only [decide_eq_true_eq, ← inj.eq_iff] at *; omega
-    · intros; simp only [Bool.or_eq_true, decide_eq_true_eq, ← inj.eq_iff]; omega
-    · intro a b h; simp only [decide_eq_true_eq] at h; omega
+    · intros; simp only [rankBefore, decide_eq_true_eq, ← inj.eq_iff] at *; omega
+    · intros; simp only [rankBefore, Bool.or_eq_true, decide_eq_true_eq, ← inj.eq_iff]; omega
+    · intro a b h; simp only [rankBefore, decide_eq_true_eq] at h; omega
   have ho : ordered.Pairwise (fun a b => b.logArea ≤ a.logArea) := by
     unfold ordered
     refine (List.pairwise_mergeSort ?_ ?_ _).imp ?_
-    · intros; simp only [decide_eq_true_eq, ← inj.eq_iff] at *; omega
-    · intros; simp only [Bool.or_eq_true, decide_eq_true_eq, ← inj.eq_iff]; omega
-    · intro a b h; simp only [decide_eq_true_eq] at h; omega
+    · intros; simp only [pieceBefore, decide_eq_true_eq, ← inj.eq_iff] at *; omega
+    · intros; simp only [pieceBefore, Bool.or_eq_true, decide_eq_true_eq, ← inj.eq_iff]; omega
+    · intro a b h; simp only [pieceBefore, decide_eq_true_eq] at h; omega
   refine ⟨prefix_pack sorted (fun a => a.2.2)
     (fun a n => ⟨a.1, a.2.1, a.2.2, n⟩) SlotSpan.slotBase SlotSpan.logHeight hs
       (fun _ _ => rfl) (fun _ _ => rfl), prefix_pack ordered BitPiece.logArea
@@ -408,14 +408,11 @@ theorem class_opcodes {l : MLayout} (ha : l.Admitted) (op : MOpcode) :
     let caps := l.capacities
     let ranks := MOpcode.all.flatMap fun opcode =>
       (dyadicRanges (caps opcode)).map fun (first, log) => (opcode, first, log)
-    let le := fun (left right : MOpcode × ℕ × ℕ) =>
-      decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
-        (left.1.index < right.1.index ∨ left.1 = right.1 ∧ left.2.1 ≤ right.2.1))
     have order : (l.blocks.map Block.opcode).Perm (ranks.map Prod.fst) := by
       conv_lhs => rw [same]
       simp only [p1Layout, slotSpansWith, List.map_map, Function.comp_def]
-      refine List.Perm.trans ?_ ((List.mergeSort_perm ranks le).map Prod.fst)
-      conv_rhs => rw [← List.zipIdx_map_fst 0 (ranks.mergeSort le), List.map_map]
+      refine List.Perm.trans ?_ ((List.mergeSort_perm ranks rankBefore).map Prod.fst)
+      conv_rhs => rw [← List.zipIdx_map_fst 0 (ranks.mergeSort rankBefore), List.map_map]
       exact List.Perm.refl _
     rw [order.mem_iff]
     have nonempty : (∃ range, range ∈ dyadicRanges (caps op)) ↔ caps op ≠ 0 := by

@@ -29,16 +29,19 @@ honest prover writes in slot `slot` if its class is `cls`.
   padding Xbigint record satisfies its class equations on the honest vector.
 * `Records.MLayout.toClassLayout_placesBitsApart`: an admitted M layout places bits apart.
 
-## What is not shown
+## Where the layout and the records are proved
 
 This file takes the layout and the records of each slot as inputs. `planLayout` models Rust's
 Xbigint layout, and `planLayout_placesBitsApart` proves `PlacesBitsApart` for it. `planRecords`
-models which record Rust puts in which slot, and `packedVector_eq_logicalVector` proves that
-Rust writes this vector.
+models which record Rust puts in which slot. `packedVector_eq_logicalVector` proves that Rust
+writes this vector when the records satisfy `RecordsFitWidth`: no record has a set bit past its
+class's width.
 
-Rust does not commit this vector as one table. An Xbigint piece below the record's memory bits
-reads native memory, and a piece above them reads advice.
-`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:130` (`for_rectangle`)
+Rust does not commit this vector as one table. It splits each Xbigint rectangle into 64-bit
+chunks and gives each chunk one source. A chunk below the record's memory bits reads native
+memory before or after the call, and a chunk at or above them reads advice. So one rectangle can
+mix the three sources.
+`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:130` (`BigintChunk::for_rectangle`)
 -/
 
 namespace BinaryJoltQed.Piop.Integer

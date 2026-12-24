@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Integer.PhysicalStatements
 import BinaryJoltQed.Piop.Integer.Proofs.Endpoint.Ranks
+import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 
 /-!
 # Proofs for the M claims on the original sheets
@@ -60,18 +61,6 @@ private theorem pairCell (cell : Option (ℕ × ℕ)) (a : F128) :
       a * cellAt table data cell := by
   simp only [pairCells, cellAt, Finset.mul_sum, mul_ite, ite_mul, zero_mul, mul_zero]
 
-/-- The equality weights preserve a constant, including on the zero-dimensional cube. -/
-private theorem cubeMass {R : Type} [CommRing R] {n : ℕ} (point : Fin n → R) :
-    (∑ i : Fin (2 ^ n), cubeWeight point i) = 1 := by
-  let f (j : Fin n) (b : Fin 2) := if b.val = 1 then point j else 1 - point j
-  calc
-    _ = ∑ i : Fin (2 ^ n), ∏ j, f j (finFunctionFinEquiv.symm i j) := by
-      simp [cubeWeight, f, Nat.testBit_eq_decide_div_mod_eq, finFunctionFinEquiv_symm_apply_val]
-    _ = ∏ j, ∑ b, f j b := by
-      rw [Fintype.prod_sum]
-      exact finFunctionFinEquiv.symm.sum_comp (fun b => ∏ j, f j (b j))
-    _ = 1 := by simp [Fin.sum_univ_two, f]
-
 variable {table : TableView admitted bundle} {data : bundle.Data}
   {placement : MPlacement layout} {columns : PointerColumns view}
   {certificate : PointerCertificateView view} {cyclePoint : Fin view.logT → F128}
@@ -101,7 +90,8 @@ private theorem pointerEvaluation
   have stored := fun rank chunk index => (reads.2.2.2.1 rank chunk index).2
   simp only [MPlacement.pointerClaim, pairSum, pairScale, pairCell, stored, multilinearAt,
     preparedRead reads, mul_add, Finset.sum_add_distrib]
-  rw [← Finset.sum_mul, cubeMass, one_mul, add_comm, ← add_assoc, CharTwo.add_self_eq_zero, zero_add]
+  rw [← Finset.sum_mul, Fin.sum_univ_eq_sum_range (cubeWeight point), sum_cubeWeight_eq_one,
+    one_mul, add_comm, ← add_assoc, CharTwo.add_self_eq_zero, zero_add]
 
 /-- The front cannot assign weight to a bit beyond the opcode's word. -/
 private theorem frontWeightBound (plan : ConfiguredLayout)

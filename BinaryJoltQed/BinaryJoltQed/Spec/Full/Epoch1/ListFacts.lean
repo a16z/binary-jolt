@@ -1,8 +1,8 @@
 /-!
-# List facts for the planner and the ledger
+# Generic list facts
 
 Generic facts about `List.mapM` over `Option` and about folds of `max` over natural numbers. They
-need only Lean's core library, so any planner or ledger module can use them.
+need only Lean's core library, so any module can import them.
 
 ## Main results
 

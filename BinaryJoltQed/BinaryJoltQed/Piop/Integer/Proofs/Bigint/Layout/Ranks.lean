@@ -26,15 +26,9 @@ open Records (dyadicRanges dyadicExponents dyadicStart)
 def ClassSpan.rank (span : ClassSpan) : CatalogueClass × ℕ × ℕ :=
   (span.cls, span.firstRank, span.logHeight)
 
-/-- **Rust's order of rank spans**: decreasing height, then class number, then first rank.
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
-def rankBefore (left right : CatalogueClass × ℕ × ℕ) : Bool :=
-  decide (right.2.2 < left.2.2 ∨ right.2.2 = left.2.2 ∧
-    (left.1.number < right.1.number ∨ left.1.number = right.1.number ∧ left.2.1 ≤ right.2.1))
-
 /-- The plan's spans are the sorted ranks, placed from slot zero. -/
 theorem classSpans_eq (capacities : CatalogueClass → ℕ) :
-    classSpans capacities = placeSpans 0 ((classRanks capacities).mergeSort rankBefore) := rfl
+    classSpans capacities = placeSpans 0 ((classRanks capacities).mergeSort classRankBefore) := rfl
 
 /-- **Placement keeps the ranks.** It only adds the slot bases. -/
 theorem placeSpans_map_rank : ∀ (base : ℕ) (ranks : List (CatalogueClass × ℕ × ℕ)),
@@ -46,13 +40,13 @@ theorem placeSpans_map_rank : ∀ (base : ℕ) (ranks : List (CatalogueClass × 
 
 /-- **The sorted ranks are in Rust's order.** -/
 theorem pairwise_sortedRanks (ranks : List (CatalogueClass × ℕ × ℕ)) :
-    (ranks.mergeSort rankBefore).Pairwise fun a b => rankBefore a b = true :=
+    (ranks.mergeSort classRankBefore).Pairwise fun a b => classRankBefore a b = true :=
   List.pairwise_mergeSort
     (fun a b c hab hbc => by
-      simp only [rankBefore, decide_eq_true_eq] at hab hbc ⊢
+      simp only [classRankBefore, decide_eq_true_eq] at hab hbc ⊢
       omega)
     (fun a b => by
-      simp only [rankBefore, Bool.or_eq_true, decide_eq_true_eq]
+      simp only [classRankBefore, Bool.or_eq_true, decide_eq_true_eq]
       omega)
     ranks
 
@@ -97,7 +91,7 @@ theorem classRanks_filter (capacities : CatalogueClass → ℕ) {cls : Catalogue
 decreasing height, and the split lists them that way. -/
 theorem classRanks_filter_sorted (capacities : CatalogueClass → ℕ) {cls : CatalogueClass}
     (hmem : cls ∈ BitzVersion.xbigint.catalogue) :
-    ((classRanks capacities).mergeSort rankBefore).filter (fun r => decide (r.1 = cls)) =
+    ((classRanks capacities).mergeSort classRankBefore).filter (fun r => decide (r.1 = cls)) =
       (dyadicRanges (capacities cls)).map fun r => (cls, r.1, r.2) := by
   apply List.Perm.eq_of_pairwise
     (le := fun a b : CatalogueClass × ℕ × ℕ => b.2.2 < a.2.2 ∨ b.2.2 = a.2.2 ∧ a.2.1 ≤ b.2.1)
@@ -109,7 +103,7 @@ theorem classRanks_filter_sorted (capacities : CatalogueClass → ℕ) {cls : Ca
   · refine ((pairwise_sortedRanks _).filter _).imp_of_mem fun ha hb hab => ?_
     have h1 := of_decide_eq_true (List.mem_filter.mp ha).2
     have h2 := of_decide_eq_true (List.mem_filter.mp hb).2
-    simp only [rankBefore, decide_eq_true_eq] at hab
+    simp only [classRankBefore, decide_eq_true_eq] at hab
     rw [h1, h2] at hab
     omega
   · rw [List.pairwise_map, dyadicRanges, List.pairwise_map]
@@ -144,7 +138,7 @@ records, until the live records run out. -/
 theorem spanRanksFollowCapacity (capacities : CatalogueClass → ℕ) :
     SpanRanksFollowCapacity capacities := by
   intro index span hget
-  obtain ⟨S, hS⟩ : ∃ S, S = (classRanks capacities).mergeSort rankBefore := ⟨_, rfl⟩
+  obtain ⟨S, hS⟩ : ∃ S, S = (classRanks capacities).mergeSort classRankBefore := ⟨_, rfl⟩
   have hmap : (classSpans capacities).map ClassSpan.rank = S := by
     rw [hS]; exact placeSpans_map_rank 0 _
   have hx : S[index]? = some span.rank := by

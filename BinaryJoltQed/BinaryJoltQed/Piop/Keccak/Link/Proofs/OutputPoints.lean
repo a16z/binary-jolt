@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Keccak.Link.OutputPoints
+import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 
 /-!
 # Rust's output points are the points of `outputPointOf`
@@ -185,23 +186,13 @@ theorem cornerOutputPoint_eq (nLog records : ℕ) (h : records ≤ nLog)
 
 /-! ## The points of `outputPointOf` -/
 
-/-- An element of a list is at most the list's maximum. -/
-theorem le_foldr_max {l : List ℕ} {x : ℕ} (h : x ∈ l) : x ≤ l.foldr max 0 := by
-  induction l with
-  | nil => simp at h
-  | cons y ys ih =>
-    simp only [List.foldr_cons]
-    rcases List.mem_cons.1 h with rfl | h
-    · exact le_max_left _ _
-    · exact le_trans (ih h) (le_max_right _ _)
-
 /-- **A partition's record coordinates are among the low coordinates.** The joint exponent is
 at least the partition coordinate plus the largest local exponent.
 `crates/binary-jolt-arith/src/keccak.rs:82`, `KeccakNative::from_local_logs` -/
 theorem cornerLog_le_low (keccak : KeccakShape) (c : Fin keccak.partitions.length) :
     cornerLog keccak c ≤ keccak.low := by
   have h : cornerLog keccak c ≤ (keccak.partitions.map (·.2.localLog)).foldr max 0 :=
-    le_foldr_max (List.mem_map.2 ⟨keccak.partitions.get c, by simp, rfl⟩)
+    ListFacts.le_foldr_max (List.mem_map.2 ⟨keccak.partitions.get c, by simp, rfl⟩)
   unfold KeccakShape.low KeccakShape.instanceLog
   omega
 
