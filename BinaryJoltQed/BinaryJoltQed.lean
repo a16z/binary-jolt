@@ -344,11 +344,6 @@ import BinaryJoltQed.Piop.Chains.Proofs.Tick
 import BinaryJoltQed.Piop.Chains.Proofs.TickOrder
 import BinaryJoltQed.Piop.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Chains.Proofs
-import BinaryJoltQed.Piop.ClaimGraph.Claim
-import BinaryJoltQed.Piop.ClaimGraph.Cycles
-import BinaryJoltQed.Piop.ClaimGraph.Graph
-import BinaryJoltQed.Piop.ClaimGraph.Node
-import BinaryJoltQed.Piop.ClaimGraph.SumToEval
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Arithmetic
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Bridge
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Correspondence
@@ -2259,6 +2254,9 @@ import BinaryJoltQed.Piop.SpartanOuter.Refinement
 import BinaryJoltQed.Piop.SpartanOuter.Relation
 import BinaryJoltQed.Piop.SpartanOuter.Soundness
 import BinaryJoltQed.Piop.SpartanOuter.Summand
+import BinaryJoltQed.Piop.Stages.Carry
+import BinaryJoltQed.Piop.Stages.Stage
+import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
 import BinaryJoltQed.Piop.Straddle.Defs.Executable
