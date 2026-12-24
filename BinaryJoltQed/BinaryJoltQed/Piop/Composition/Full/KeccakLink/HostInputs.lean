@@ -1,5 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CornerLink
-import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.PaddingSum
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CycleColumns
 import BinaryJoltQed.Piop.Composition.Full.Spine.Draws
 
 /-!
@@ -46,13 +45,13 @@ early link modules and a checked early link.
   `Cycles.Upstream` supply them, as that file says.
 * The padding pieces sum to the full padding read (`cyclePaddingPieces_weights_sum`), with no
   further premise.
-* The aux reads give Rust's values on a one-hot vector over one chunk's layout columns
-  (`keccakCycleReads_cycle_oneHot`, `keccakCycleReads_mirror_oneHot`). No theorem yet gives the
-  early partition's cycle or mirrored column at a record vertex from these: that column reads the
-  committed cells through the block weights and the block tiling (`cornerCycleBlocks`), and the
-  tiling argument exists only for the padding weights (`PaddingSum.lean`). The open step is a
-  lemma that evaluates the column of `cornerLinkInputs` at a vertex whose committed indicators are
-  one-hot.
+* The cycle and mirrored columns at a record vertex need no premise beyond the record's
+  indicators: `cornerLinkInputs_cycleColumn` and `cornerLinkInputs_mirrorColumn` give them as the
+  aux reads on the record's indicators of the chunk. Where those indicators are one-hot for the
+  digit $v$, the columns are $\mathrm{eq}(r_u, v)$ and the equality weight of the reflected digit
+  (`cornerLinkInputs_cycleColumn_oneHot`, `cornerLinkInputs_mirrorColumn_oneHot`). That the
+  indicators are one-hot is what the mirror certificate checks; no theorem yet derives it from the
+  `OneHot` member.
 
 ## Main definitions
 

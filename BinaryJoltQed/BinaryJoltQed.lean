@@ -751,6 +751,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.WirePricing
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.BlockLifts
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CornerLink
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CycleColumns
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.HostInputs
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.StackedCells
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carried
@@ -889,6 +890,8 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Sound
 import BinaryJoltQed.Piop.Composition.Full.Spine.Host
 import BinaryJoltQed.Piop.Composition.Full.Spine.HostKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Proof
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
