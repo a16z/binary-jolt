@@ -201,4 +201,84 @@ theorem NativeLayout.layoutOf_of_default {b a : ℕ} {native : NativeLayout}
       simp only [Option.map_some, asNative, keyLess_four]
       split <;> rfl
 
+/-- A fold that keeps its current item or takes the next one ends at its start or at an item. -/
+private theorem foldl_keeps_mem {α : Type} {f : Option α → α → Option α}
+    (step : ∀ best item y, f best item = some y → best = some y ∨ y = item) :
+    ∀ (items : List α) (start : Option α) {y : α}, items.foldl f start = some y →
+      start = some y ∨ y ∈ items
+  | [], _, _, found => Or.inl found
+  | item :: items, start, y, found => by
+    rw [List.foldl_cons] at found
+    rcases foldl_keeps_mem step items _ found with first | mem
+    · rcases step start item y first with kept | rfl
+      · exact Or.inl kept
+      · exact Or.inr List.mem_cons_self
+    · exact Or.inr (List.mem_cons_of_mem item mem)
+
+/-- **The item of least key is one of the items.** -/
+theorem leastBy_mem {α : Type} (key : α → List ℕ) {items : List α} {y : α}
+    (least : leastBy key items = some y) : y ∈ items := by
+  unfold leastBy at least
+  refine (foldl_keeps_mem ?_ items none least).resolve_left (by simp)
+  intro best item z eq
+  cases best with
+  | none => exact Or.inr (Option.some.inj eq).symm
+  | some current =>
+    dsimp only at eq
+    split at eq
+    · exact Or.inr (Option.some.inj eq).symm
+    · exact Or.inl eq
+
+/-- **The default native layout is one of the admission's candidates**: its chunk counts are a
+pair of `chunk_count_candidates`, whose indicator columns fit one sheet beside the fixed columns.
+`crates/binary-jolt-arith/src/layout.rs:106` (`chunk_count_candidates`) -/
+theorem NativeLayout.mem_candidates_of_default {b a : ℕ} {native : NativeLayout}
+    (chosen : NativeLayout.default b a = some native) :
+    ∃ key, (key, native.bytecodeChunks, native.ramChunks) ∈ Verifier.chunkCandidates b a := by
+  have admitted : layoutExponentsAdmitted b a = true := by
+    by_contra rejected
+    simp [NativeLayout.default, rejected] at chosen
+  rw [default_eq admitted] at chosen
+  obtain ⟨y, least, rfl⟩ := Option.map_eq_some_iff.1 chosen
+  obtain ⟨c, mem, rfl⟩ := List.mem_map.1 (leastBy_mem _ least)
+  exact ⟨c.1, mem⟩
+
+/-- Without overflow the native layout inserts no sheet padding. -/
+private theorem startAt_of_fits (digits : List ℕ) (start : ℕ)
+    (fits : start + Verifier.widthColumns digits ≤ Protocol.Layout.width) :
+    Protocol.Layout.startAt start digits digits.length = start + Verifier.widthColumns digits := by
+  induction digits generalizing start with
+  | nil => simp [Protocol.Layout.startAt, Verifier.widthColumns]
+  | cons d ds ih =>
+    have eq : Verifier.widthColumns (d :: ds) =
+        Protocol.Layout.indicators d + Verifier.widthColumns ds := rfl
+    rw [eq] at fits
+    have pad : Protocol.Layout.padStart start d = start := by
+      unfold Protocol.Layout.padStart
+      exact ite_eq_right (by have := Nat.mod_le start Protocol.Layout.width; omega)
+    rw [List.length_cons, Protocol.Layout.startAt, pad, ih (start + indicators d) (by omega),
+      eq, Nat.add_assoc]
+
+/-- **A candidate of `chunk_count_candidates` occupies one sheet.** Its indicator columns fit
+beside the fixed columns, so no chunk is padded to a second sheet and the used columns are the
+fixed columns and the indicators.
+`crates/binary-jolt-arith/src/layout.rs:118` (the one-sheet filter of `chunk_count_candidates`) -/
+theorem admissible_of_candidate {b a bc ram : ℕ} {key : ℕ × ℕ × ℕ × ℕ}
+    (mem : (key, bc, ram) ∈ Verifier.chunkCandidates b a) :
+    Protocol.Layout.Admissible ⟨balancedWidths a ram, balancedWidths b bc⟩ := by
+  have sum (xs ys : List ℕ) : Verifier.widthColumns (xs ++ ys) =
+      Verifier.widthColumns xs + Verifier.widthColumns ys := by
+    simp only [Verifier.widthColumns, List.map_append, List.sum_append]
+  obtain ⟨_, _, row⟩ := List.mem_flatMap.1 mem
+  obtain ⟨_, _, eq⟩ := List.mem_filterMap.1 row
+  dsimp only at eq
+  split at eq
+  · cases eq
+  rename_i fits
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Prod.mk.inj (Option.some.inj eq)).2
+  unfold Protocol.Layout.Admissible Protocol.Layout.usedColumns Protocol.Layout.placementWidths
+  dsimp only
+  rw [startAt_of_fits _ _ (by rw [sum]; omega), sum]
+  omega
+
 end BinaryJoltQed.Full

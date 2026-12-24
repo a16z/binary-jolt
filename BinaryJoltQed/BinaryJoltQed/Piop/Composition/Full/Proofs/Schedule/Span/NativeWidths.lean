@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.ReductionRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.TableShapes
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.PlacedContext
-import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.DefaultWidths
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.OneSheet
 
 /-!
 # The cycle reduction at the placement's widths of an admitted statement
@@ -20,9 +20,11 @@ native layout of `check_layout`. Rust keeps it when no record placement replaces
 Keccak family is live (`crates/binary-jolt-verifier/src/statement.rs:295`), and the M placement
 runs only under M without Xbigint (`crates/binary-jolt-verifier/src/statement/integer.rs:57`).
 Otherwise the retained search
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:742`) or the M placement
-(`crates/binary-jolt-verifier/src/statement/integer.rs:81`) may select other chunk counts, and
-the layout facts of the placement's widths stay a premise, `PlacementLayoutFacts`.
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741`) or the M placement
+(`crates/binary-jolt-verifier/src/statement/integer.rs:65`) may select other chunk counts. The
+placement's widths still pass the layout facts for every admitted header whose M and Xbigint
+placement keeps its base layout or takes a chunk-count candidate
+(`Shape.HeaderAdmitted.placementLayoutFacts`).
 
 ## Main definitions
 
@@ -52,10 +54,10 @@ open Reduce.Cycles (TableView BatchShape reduceCyclesProtocolSpec ConfiguredInpu
 /-- **The shape's placement keeps the native layout**: its chunk widths are those that
 `check_layout` builds from the shape's two exponents.
 
-Unproved. It is a fact about the placement selection, not about admission. It holds when no
-record placement replaces the native layout: no retained, straddle or Keccak family and no M
-reservation. There `Mirrors.placeEmpty` takes `NativeLayout.default`, and the missing step is
-that `NativeLayout.default` gives the widths of `layoutOf`. It fails in general: the retained
+It is a fact about the placement selection, not about admission. It holds when no record
+placement replaces the native layout: no retained, straddle or Keccak family and no M or Xbigint
+(`Shape.HeaderAdmitted.keepsNativeLayout`). There `Mirrors.placeEmpty` takes
+`NativeLayout.default`, which has the widths of `layoutOf`. It fails in general: the retained
 search and the M placement may select other chunk counts.
 `crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/statement/integer.rs:81`
@@ -63,26 +65,8 @@ search and the M placement may select other chunk counts.
 def PlacementKeepsNativeLayout (s : Shape) : Prop :=
   Verifier.layoutOf s.logKBytecode s.logKRam.toNat = some s.core.widths
 
-/-- **The empty placement takes the default native layout.** Without retained families,
-`placeEmpty` keeps the chunk counts of `NativeLayout.default`.
-`crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`) -/
-theorem placeEmpty_native {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
-    {cfg : _root_.BinaryJoltQed.Bytecode.Configuration} {logT logKRam logKBytecode : ℕ}
-    {placement : _root_.BinaryJoltQed.Full.Placement}
-    (placed : mirrors.placeEmpty cfg logT logKRam logKBytecode = some placement) :
-    _root_.BinaryJoltQed.Full.NativeLayout.default logKBytecode logKRam =
-      some placement.native := by
-  unfold _root_.BinaryJoltQed.Full.Epoch1.Mirrors.placeEmpty at placed
-  cases chosen : _root_.BinaryJoltQed.Full.NativeLayout.default logKBytecode logKRam with
-  | none => simp [chosen] at placed
-  | some native =>
-    simp only [chosen, Option.bind_eq_bind, Option.bind_some, Option.bind_eq_some_iff] at placed
-    obtain ⟨_, _, _, _, built⟩ := placed
-    cases built
-    rfl
-
-/-- **The placement keeps the native layout when it takes the default chunk counts.** This is
-the missing step: `NativeLayout.default` has the widths that `layoutOf` returns
+/-- **The placement keeps the native layout when it takes the default chunk counts**:
+`NativeLayout.default` has the widths that `layoutOf` returns
 (`NativeLayout.layoutOf_of_default`). -/
 theorem placementKeepsNativeLayout_of_default {s : Shape}
     (chosen : _root_.BinaryJoltQed.Full.NativeLayout.default s.logKBytecode s.logKRam.toNat =
@@ -110,7 +94,8 @@ theorem Shape.HeaderAdmitted.keepsNativeLayout {mirrors : _root_.BinaryJoltQed.F
   simp only [noRetained, noM, noXbigint, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
     Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at chosen
   obtain ⟨_, _, base, placed, rfl⟩ := chosen
-  exact placementKeepsNativeLayout_of_default (placeEmpty_native placed)
+  exact placementKeepsNativeLayout_of_default
+    (_root_.BinaryJoltQed.Full.Epoch1.Mirrors.placeEmpty_native placed)
 
 variable {I : InstructionSet} {oracle : CommittedOracle I} {s : Shape} (x : Instance I oracle s)
   (program : Verifier.TrustedProgram) (at_ : ProgramAtFrame x.frame program)
