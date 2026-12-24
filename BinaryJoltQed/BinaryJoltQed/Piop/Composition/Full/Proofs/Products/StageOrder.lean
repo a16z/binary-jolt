@@ -117,7 +117,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Schedule.Stage
 
 /-- **The stages where a binary product draws, checks or has a member**, in Rust's order. The
 module docstring says what the product does in each.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def productStages : List Stage :=
   [spartanOuter, productRegistration, routerSlots, routerCycles, productReads, coverage,
     memoryRead, memoryValue, productPreparation, memoryBytecode, reduceCycles, traceOpening]

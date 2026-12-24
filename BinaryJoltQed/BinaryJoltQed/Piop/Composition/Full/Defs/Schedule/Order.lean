@@ -163,7 +163,7 @@ def familyOccupied (s : Shape) (k : Full.FamilyKind) : Bool :=
 * `fact`: one of the derived facts, chosen by a projection.
 * `not`, `and`, `or`: the Boolean connectives.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive Condition
   /-- The stage always runs. -/
   | always
@@ -263,7 +263,7 @@ inductive Contributor
 * `memory`: `memory.read`, the image, the advice, `memory.value` and `memory.bytecode`.
 * `closing`: `reduce.cycles` and the openings.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive StageGroup
   /-- The commitments, the front, Keccak and the outer batch. -/
   | front
@@ -281,7 +281,7 @@ inductive StageGroup
 
 /-- **A stage of the full verifier.** The constructors are in Rust's order. Each docstring says
 what the stage does, when it runs and where Rust runs it.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive Stage
   /-- The advice commitment, when there is advice, then the trace commitment. No challenge.
   Runs always. `crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
@@ -400,7 +400,7 @@ inductive Stage
 namespace Stage
 
 /-- **Every stage, in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def all : List Stage :=
   [commit, mFront, bigintFront, bigintRegistration, keccakNative, keccakRam, spartanOuter,
     mRegistration, productRegistration, crossingValues, routerSlots,

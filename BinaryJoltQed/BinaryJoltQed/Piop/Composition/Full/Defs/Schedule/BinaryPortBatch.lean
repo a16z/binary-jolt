@@ -115,7 +115,7 @@ theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
 extensions `ext`.
 
 Why the premise is there: a host with a plain step at `memory.bytecode` runs no binary batch.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
 `prepare_ports_stream`) -/
 theorem HostBatches.stageStep_eq_binaryBytecode {hb : HostBatches I B σ}

@@ -106,7 +106,7 @@ private theorem run_of_pass {I : Type} {B : OracleBundle} {X : Step I B Unit} (h
 /-- **On a plain shape the full verifier is today's verifier.** For every derived fact, every
 extension and every choice of record pointers and crossing route, the full verifier after the
 sheet message is `PublicVerifier.remaining`. The two have the same wire by `fullWire_of_plain`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_of_plain :
     HEq (fullRemaining facts s (plainHost core π ρ) ext)
       (PublicVerifier.remaining (s := core) π ρ) :=

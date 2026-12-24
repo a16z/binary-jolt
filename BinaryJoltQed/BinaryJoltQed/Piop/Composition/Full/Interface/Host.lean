@@ -188,7 +188,7 @@ The fields beyond `HostObjects` are the verifier after the commitments, its `wir
 `schedule`, and the honest run `HonestView`. The laws `remaining_public`, `wire_priced` and
 `honestView_exists` keep them honest. Without them, a route could change the verifier, a
 challenge could go unpriced, or the honest run could be empty.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure Host extends HostObjects where
   /-- The protocol spec of the verifier after the commitments. The spine supplies it. -/
   wire : Shape → OracleProtocolSpec

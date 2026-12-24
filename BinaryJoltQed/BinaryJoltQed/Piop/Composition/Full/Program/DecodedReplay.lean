@@ -223,7 +223,7 @@ errors. This form needs no acceptance event. It stays only while its users remai
 `familyReplayedOnAccept_of_identities` here, `IdentitiesOnScheduledAccept` in `ScheduledReplay`,
 and the replay of `Proofs/InstanceReplay`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
     (key : ValidMetadata s.configuration) (names : key.toProgramMetadata = frame.metadata)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop) : Prop :=

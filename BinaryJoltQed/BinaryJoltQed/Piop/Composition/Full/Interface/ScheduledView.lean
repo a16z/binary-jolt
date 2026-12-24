@@ -48,7 +48,7 @@ of the outcome's transcript is an honest view of `H`.
 
 This is the premise that remains for `Host.scheduled`, which copies the honest view of `H`.
 Nothing in the schedule proves it. `Host.scheduledWithRunView` needs no such premise.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def ScheduledViewsHonest (cut : HostPosition → ℕ × ℕ)
     (decode : (s : Shape) → PublicStatement s → List StageMoves → H.Transcript s)
     (expose : (s : Shape) → (p : HostPosition) → List StageMoves → H.Draws s p) : Prop :=
@@ -101,7 +101,7 @@ outcome of the honest run reads `v` and `t'` at `p`, and either
 
 The reading is `scheduledReading` at the cuts `scheduledCut`. The second case only keeps the view
 total: a transcript that no honest run reaches still has a next view (`Host.honestView_exists`).
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def scheduledRunView (s : Shape) (x : FullInput s) (w : Spec.Full.Epoch1.Witness s)
     (p : HostPosition) (t : H.Transcript s) (v : H.Draws s p) (t' : H.Transcript s) : Prop :=
   let R := scheduledReading H σ facts batches ext priced hostFree extFree scheduledCut decode

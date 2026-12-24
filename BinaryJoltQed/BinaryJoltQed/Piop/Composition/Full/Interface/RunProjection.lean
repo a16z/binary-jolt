@@ -136,7 +136,7 @@ of the real run are among them. Together they tie `HonestView` to `remaining`.
 For `Host.scheduled`, `TranscriptSplit.lean` supplies a lawful reading. The views remain: the
 host's `HonestView` must be defined as, or shown to contain, the readings of the stages.
 `Host.scheduled` keeps the view of the host it is given.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure HonestViewProjects (H : Host) (R : HostReading H) : Prop where
   /-- The reading obeys its laws. -/
   laws : R.Laws

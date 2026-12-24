@@ -250,7 +250,7 @@ variable {H : HostObjects} {σ : Type}
 /-- **The call of an add-on's exchange at a position.** The slot `c` supplies the exchange, the
 access `a` its inputs. The uniform draws come from the spec (`specUniform`), not from an
 exchange value, so the wire reads no instance.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def callAt (c : SlotContents H) (s : Shape) (a : SlotAccess H c s σ) :
     ExchangePosition → AddonCall (H.Route s) (H.Instance s) (H.Bundle s) σ
   | .beforeOuter =>
@@ -389,7 +389,7 @@ def callStage? (facts : DerivedFacts) (s : Shape) (a : Addon) (p : ExchangePosit
 
 /-- **The exchange of `a` at `p` runs at the stage `st`.** The configuration enables `a`, and
 `st` is the stage of the exchange (`callStage?`).
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def callsAt (facts : DerivedFacts) (s : Shape) (a : Addon) (p : ExchangePosition) (st : Stage) :
     Bool :=
   a.enabled s.configuration && decide (a.callStage? facts s p = some st)
@@ -480,7 +480,7 @@ def addonStage (facts : DerivedFacts) (s : Shape) (host : HostBatches (R × J) B
   else guardedStep facts s host other st
 
 /-- **The verifier body with the add-ons' exchanges**: every stage but `finish`, in table order.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def addonBody (facts : DerivedFacts) (s : Shape) (host : HostBatches (R × J) B σ)
     (other : Extensions (R × J) B σ) : Step (R × J) B σ :=
   Step.chain (Stage.body.map (addonStage calls facts s host other))

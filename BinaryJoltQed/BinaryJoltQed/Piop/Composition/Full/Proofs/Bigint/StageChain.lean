@@ -162,7 +162,7 @@ inductive BigintPart
 namespace BigintPart
 
 /-- **The parts in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def all : List BigintPart :=
   [front, adviceClaims, registration, sparsePrologue, slotGathers, cycleMember, recordPhase,
     incrementRead, adviceCoverage, portReads, portParameters, bytecodeMembers, familyClaims]

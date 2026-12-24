@@ -51,7 +51,7 @@ sound from each value `y` where it starts, with start condition `post y`, at the
 How to read the conditions: as in `Router.Slots.Checked`, a condition is a claim that should
 fail at a false statement. Soundness bounds the chance that a run passes every check while the
 claim at the start is false. The data `d` is fixed, since every step keeps the committed oracles.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def Step.CheckedAt (t : Step I B σ) (rows : List Ledger.Full.Event) (i : I) (d : B.Data)
     (pre post : σ → Prop) : Prop :=
   ∀ (q : OracleProtocolSpec) (hq : Choreo.HasUniformChallenges q)

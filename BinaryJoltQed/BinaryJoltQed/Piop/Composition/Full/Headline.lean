@@ -73,7 +73,7 @@ Read the fields in four groups.
 
 The laws that tie the parts together are not fields. They are proof obligations: the route
 changes no public step, and the ledger prices every challenge of the wire.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure FullProtocolParts where
   /-- The prover's choices that the verifier does not see, such as record pointers. The spine
   supplies them. -/
@@ -123,7 +123,7 @@ The verifier then runs the stage table at the default route.
 
 Read the script's input as the public statement with the program's input oracle. A committed
 table is that oracle's data. The script's witness is the message.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def verifier :
     Choreo.OracleScript (PublicStatement s) (programBundle s) Unit .empty (P.spec s)
       (WitnessMessage s) Unit :=

@@ -157,7 +157,7 @@ This is `Binary.checked_segment_checkingPorts` at the fields of `seg`. Why each 
 `hOuter` is the outer batch's soundness, `hDecoded` the decoded pointers, `hPre` the soundness of
 the steps before the join, and `hRead` and `hHosts` the checks of the port exit. Each is the
 premise of the same name there.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:22` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 theorem checked (seg : ProductSegment view digits writes) (data : O.Data) (start : Prop)
     (hOuter : seg.host.OuterSound seg.input data start seg.outerOk seg.outerErr)
     (hDecoded : view.PointerDecoded digits)
@@ -224,7 +224,7 @@ error.
 How to read the premises: `hOuter`, `hDecoded`, `hPre`, `hRead` and `hHosts` are those of
 `ProductSegment.checked`. `hRead`, `hHosts` and `lifts` are unproved: the port exit's checks
 inside the segment, and the step from the segment to the whole verifier.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem checked_remaining (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop)
     (hOuter : ∀ data, seg.host.OuterSound seg.input data (start data) seg.outerOk seg.outerErr)

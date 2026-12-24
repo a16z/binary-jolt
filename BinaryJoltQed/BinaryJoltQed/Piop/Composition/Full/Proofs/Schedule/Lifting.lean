@@ -50,7 +50,7 @@ open Spec.Full.Epoch1 (Shape)
 
 /-- **One piece of the verifier body.** Either a whole stage that is not an add-on stage, or the
 call of the exchange of the add-on `a` at the position `p`, at the add-on stage `st`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive BodyPiece where
   /-- A stage that the host, or the image or advice package, supplies. -/
   | stage (st : Stage)
@@ -170,7 +170,7 @@ Premises:
 
 Conclusion: at the instance `i` and the data `d`, the full verifier is sound from `inv 0` at the
 host's start value, at the errors of `bodyRows ++ closeRows` on the full wire.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_checked (facts : DerivedFacts) (s : Shape)
     (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
     (hostRows : Stage → List Ledger.Full.Event)
@@ -206,7 +206,7 @@ closing script are certified as in `fullRemaining_checked`. Then the verifier of
 host, at the route `r` and the instance `i`, is sound at its error `Host.error`.
 
 This is the form `ExtensionProof.sound_of_checked` asks for, with `fin` the trivial check.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem scheduled_checked (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))

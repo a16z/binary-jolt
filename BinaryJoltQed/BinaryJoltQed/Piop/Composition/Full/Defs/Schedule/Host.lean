@@ -96,7 +96,7 @@ paired with an instance.
 * `hostFree` and `extFree` say that the host's batches and every extension stage ignore the
   route. Then the route changes no public step of the full verifier (`fullRemaining_routeFree`).
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def scheduled (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
     (ext : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))

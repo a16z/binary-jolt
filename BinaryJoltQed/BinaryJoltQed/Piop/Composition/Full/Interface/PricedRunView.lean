@@ -37,7 +37,7 @@ The decoder `decode` and the exposed values `expose` only shape the honest view.
 not read them.
 
 This is the form `ExtensionProof.sound_of_checked` asks for, with `fin` the trivial check.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem scheduledWithRunView_checked (H : Host) (σ : Shape → Type)
     (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))

@@ -114,7 +114,7 @@ Why each premise is there.
 * `members`: true tensor claims give the members' outputs. `membersFromTensors_two_family` gives
   it from one named fact per family.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
 theorem checked_ported_through_opening {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {s : Choreo .oracle (.base O) O Unit Unit A p} {data : O.Data} {state : Prop}

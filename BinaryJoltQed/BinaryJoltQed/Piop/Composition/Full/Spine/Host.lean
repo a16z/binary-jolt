@@ -71,7 +71,7 @@ view. The view exposes `expose s p []` so that every transcript continues.
 * `slotEvents_infix` says that the add-ons' rows sit inside the full ledger.
 * `batches_routeFree` and `extensions_routeFree` say that the route changes no public step.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def seedHost (batches_routeFree : ∀ s, (P.batches s).RouteFree)
     (extensions_routeFree : ∀ s st, (P.extensions s st).RouteFree) : Host where
   toHostObjects := fullHostObjects P Q
@@ -97,7 +97,7 @@ shape, and its honest view is read from the honest run of the stage table.
 
 The hypotheses are the laws of `Host` that no module proves yet. `seedHost` says what each
 means. `decode` and `expose` read the host's transcript and draws from the moves of the stages.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def fullHost : Host :=
   Host.scheduledWithRunView
     (seedHost P Q slotEvents wire_priced slotEvents_infix expose batches_routeFree

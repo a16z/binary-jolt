@@ -101,7 +101,7 @@ def PortBatchStage.toStep (d : PortBatchStage I B σ) : Step I B σ :=
 * `plain step`: the stage is `step`. Today's epoch-1 hosts give the empty step here.
 * `ports batch`: the stage is the port batch `batch`, by construction.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive BytecodeStage (I : Type) (B : OracleBundle) (σ : Type) where
   /-- Any step, for a host that runs the bytecode batch elsewhere. -/
   | plain (step : Step I B σ)

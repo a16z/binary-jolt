@@ -28,7 +28,7 @@ its own output. So `finish` is not a fact about the host output alone.
 ## Which stages reduce these claims
 
 Rust runs `router.cycles`, then `memory.read`, then `openings::verify_stream`
-(`crates/binary-jolt-verifier/src/verifier.rs:60`, `verify_body`). The memory segment ends with
+(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). The memory segment ends with
 `memory.bytecode` and the port reduction. `openings::verify_stream` runs `reduce.cycles` first
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:39`), then the opening (line 43).
 `reduce.cycles` reads the bytecode output in `from_upstream`
@@ -146,7 +146,7 @@ Why each premise is there.
 * `agree`: the opening reads the committed table.
 * `covers`: true cycle input claims make the step's output test true.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem checked_through_opening {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {X : Type} {s : Choreo .oracle (.base O) O Unit Unit X p} {data : O.Data} {state : Prop}
     {post : X → O.Data → Prop} {err : Errors p}

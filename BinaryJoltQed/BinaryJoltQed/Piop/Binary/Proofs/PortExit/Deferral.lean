@@ -249,7 +249,7 @@ Why each premise is there. The premises are those of `checked_ported_through_ope
 `noDeferral`. A run whose port reduction would hold a residual fails its last check. In Rust no
 port member defers, and `portProtocol_check_never_fails` shows the check then never fails.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
 theorem checked_ported_through_opening_of_passing {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]

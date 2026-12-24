@@ -114,7 +114,7 @@ private theorem run_of_pass {I : Type} {B : OracleBundle} {X : Step I B Unit} (h
 /-- **The full verifier of today's batches is today's verifier.** On a plain shape, for every
 extension, it is `PublicVerifier.remaining` reading the sheets through `sheetMap`. The wires are
 equal as a theorem, so the agreement is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_today
     (ext : Extensions (Spec.Epoch1.Instance s.core) (committedBundle s) Unit) :
     HEq (fullRemaining facts s (todayBatches s π ρ) ext)
@@ -146,7 +146,7 @@ verifier at `toFull i` is `PublicVerifier.remaining` at `i`, reading the sheets 
 
 At `r = P.defaultRoute s` this is the verifier inside `P.verifier s`. At a `shapeOf` shape the
 statement map is `todayStatement`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem remainingAt_of_today (P : FullProtocolParts) (hσ : P.Carried s = Unit) (r : P.Route s)
     (toFull : Spec.Epoch1.Instance s.core → PublicStatement s)
     (pull : HEq ((P.batches s).comap fun i => (r, toFull i)) (todayBatches s π ρ)) :

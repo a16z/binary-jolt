@@ -48,7 +48,7 @@ open Spec.Full.Epoch1 (Shape)
 * `carried p`: an add-on stage whose work the exchanges at `p` carry. It adds no move and no
   ledger row of its own.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 inductive StagePart
   | host
   | exchanges (p : ExchangePosition)
@@ -88,7 +88,7 @@ open StagePart ExchangePosition Schedule.LedgerSection in
 * At the start of `memory.bytecode`, the Keccak record phase anchors `beforeBytecode`. The
   product preparation and the Keccak finish are carried.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 def hostSegments : List HostSegment :=
   [⟨.commit, host, none⟩,

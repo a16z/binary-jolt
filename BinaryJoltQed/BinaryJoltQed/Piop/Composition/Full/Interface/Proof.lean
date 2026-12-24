@@ -321,7 +321,7 @@ theorem Schedule.Addon.hostedAt_iff (a : Addon) (p : ExchangePosition) :
 
 /-- **The exchange of `a` at `p` runs.** The configuration enables `a`, and some stage of the
 exchange has a part that runs (`Addon.callStage?`). `facts` are the stage table's facts about
-the statement. `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+the statement. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def Schedule.Addon.runsAt (facts : Schedule.DerivedFacts) (s : Shape) (a : Addon)
     (p : ExchangePosition) : Bool :=
   a.enabled s.configuration && (a.callStage? facts s p).isSome

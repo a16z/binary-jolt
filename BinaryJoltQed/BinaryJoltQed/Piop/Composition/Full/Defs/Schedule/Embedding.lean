@@ -89,7 +89,7 @@ plan`. Its pullback along `Instance.ofEpoch1` is `plainHost core π ρ` (`pull`)
 extension, the full verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`. The premise
 `base` says the configuration is one of masks 0 to 3. The two wires are equal as a theorem, so
 the agreement is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
     (host : HostBatches
       (Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle (shapeOf core placement plan))
@@ -135,7 +135,7 @@ the full verifier at `(r, ofEpoch1 i)` is `PublicVerifier.remaining` at `i`.
 
 The bundle `B` and the threaded value `σ` are variables, with equations `hB` and `hσ` to today's.
 A host supplies them as fields, so they are not today's by definition. The pullback is therefore
-an `HEq`. `crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+an `HEq`. `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullRemaining_routed_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) {R : Type}
     {B : OracleBundle} {σ : Type} (hB : B = SheetBundle core) (hσ : σ = Unit) (r : R)
     (host : HostBatches (R × Spec.Full.Epoch1.Instance (fullSet core.configuration) oracle
@@ -202,7 +202,7 @@ the scheduled host's verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `
 
 The premise `base` says the configuration is one of masks 0 to 3. The instances use the committed
 tables of the host's supplement.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem scheduled_remaining_ofEpoch1 (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
     (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core)
     (hσ : σ (shapeOf core placement plan) = Unit)

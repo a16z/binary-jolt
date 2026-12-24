@@ -52,7 +52,7 @@ namespace Schedule
 /-- **The add-ons with exchanges, in the order the body runs them.** At every position, an
 Xbigint exchange comes before an Xkeccak one, which comes before the products, GF then CL. The
 add-ons M and Zicclsm have no exchange.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def Addon.exchangeOrder : List Addon :=
   [.xbigint, .xkeccak, .xgf128, .zbc]
 
@@ -145,7 +145,7 @@ def ReservedRowsAssemble (H : Host) (s : Shape)
 /-- **An exchange that does not run has no rows.** If the configuration disables the add-on, or
 no part of the exchange runs at the shape, the exchange draws nothing. Entries that run in a host
 stage (`Addon.hostedAt`) are exempt: they have rows there.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def IdleExchangesEmpty (facts : DerivedFacts) (s : Shape)
     (events : Addon → ExchangePosition → List Ledger.Full.Event) : Prop :=
   ∀ a p, a.hostedAt p = false → a.runsAt facts s p = false → events a p = []

@@ -72,7 +72,7 @@ theorem HostBatches.runsPortBatchAt_of_runs {hb : HostBatches I O σ}
 /-- **The schedule runs the port batch at `memory.bytecode`.** The stage is not an extension,
 so `stageStep` reads the host's step there. For a host with `RunsPortBatchAt`, that step is the
 port batch at some statement map and merge, whatever the extensions `ext` are.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem HostBatches.RunsPortBatchAt.stageStep_eq {hb : HostBatches I O σ}
     (h : hb.RunsPortBatchAt A contracts ids native nativeTargets) (ext : Extensions I O σ) :
     ∃ (stmtOf : I → σ → BytecodeStatement host)
@@ -107,7 +107,7 @@ theorem HostBatches.runsPortBatchAt_of_ports {hb : HostBatches I O σ} {d : Port
 /-- **The schedule of a host built with the port batch runs it at `memory.bytecode`.** The
 stage is `portBatchScript` at the statement `d.stmtOf i v`, merged by `d.merge`, whatever the
 extensions `ext` are. No premise on the host's steps is needed.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem HostBatches.stageStep_eq_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
     (h : hb.bytecode = .ports d) (ext : Extensions I O σ) :
     stageStep hb ext .memoryBytecode =

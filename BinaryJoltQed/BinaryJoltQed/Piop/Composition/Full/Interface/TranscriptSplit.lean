@@ -197,7 +197,7 @@ theorem appendAll_map_closed {α : Type*} (l : List α) (segs : α → List Orac
 /-- **The full wire is its stages' wires appended in order**, then the closing script. Each body
 stage's wire is its fixed segments (`exists_stage_segments`). The full wire is all of them in
 turn (`fullWire_eq_appendAll`).
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem fullWireChains (facts : DerivedFacts) (s : Shape) (host : HostBatches I B τ)
     (ext : Extensions I B τ) : FullWireChains facts s host ext := by
   obtain ⟨segs, wire⟩ := exists_stage_segments facts s host ext

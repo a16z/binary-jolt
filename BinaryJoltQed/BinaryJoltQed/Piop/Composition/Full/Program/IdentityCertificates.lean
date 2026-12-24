@@ -263,7 +263,7 @@ with `post` true only after a bad challenge.
 
 For the full verifier, `script` is `fullRemaining` at the default route and `post` is `True`.
 No field is proved for that script yet. Each one is the claim of a stage of the schedule.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure IdentityCertificates (script : Choreo .oracle (.base O) M Unit Unit A p) (d : O.Data)
     (post : A → M.Data → Prop) (err : IdentityGroup → Errors p) (f : PlacedHeader)
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths))

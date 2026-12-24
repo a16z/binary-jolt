@@ -197,7 +197,7 @@ How to read the premises: `hOuter`, `hDecoded`, `link`, `agree`, `contract` and 
 those of `checked_segment_of`. `hPre` is `BinaryHost.CycleJoin.PreSound`.
 `hosted` and `opened` split the claims that the step after the join hands on: the bytecode
 batch takes the first (`hHosts`), the openings the second (`CheckedClaims`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:22` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
 theorem checked_segment_checkingPorts [Choreo.HasUniformChallenges outerSpec]
     (link : host.CycleJoin stage) (ports : link.PortExit) (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)

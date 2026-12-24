@@ -139,7 +139,7 @@ output (`portProtocol_linked`). So the cycle reduction need only cover linked ou
 Why each premise is there. They are those of `checked_ported_through_opening_of_passing`, with
 `members` on linked outputs.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
 theorem checked_ported_through_opening_of_linked {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]

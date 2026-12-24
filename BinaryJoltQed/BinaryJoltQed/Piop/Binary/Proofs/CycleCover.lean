@@ -89,7 +89,7 @@ every run that passes the step's checks has it. `covers` may then assume `guard`
 Why each premise is there. `first`, `keeps` and `agree` are as in `checked_through_opening`.
 `implied` lets `covers` skip outputs that the step's checks reject.
 
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem checked_through_opening_guarded {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {X : Type} {s : Choreo .oracle (.base O) O Unit Unit X p} {data : O.Data} {state : Prop}
     {post guard : X → O.Data → Prop} {err : Errors p}
