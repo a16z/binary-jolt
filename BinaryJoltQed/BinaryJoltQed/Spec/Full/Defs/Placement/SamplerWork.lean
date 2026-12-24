@@ -20,7 +20,9 @@ source from the plan, the figures and the entry cursor.
 ## What the source reads
 
 * The plan's prime source, with its row exponent, interval and projection grind. Rust's replay
-  reads the recorded grind, not one recomputed from the defect bound.
+  reads the recorded grind. The verifier recomputes the whole plan from the capacity header, so
+  the recorded grind is the one the defect bound gives
+  (`Spec.Full.Epoch1.plannerPlan_grind`).
 * The work figures, only through the reservation `work - samplerWork`.
 * The transcript cursor at the start of the prime phase. It depends on the proof's transcript,
   so neither the plan nor the shape fixes it.
@@ -46,6 +48,10 @@ depends on the capacity header as well (`Placement/PlannedWork.lean`).
 * `fixedPrime_eq_fixedPrimeAt`: the two tables of fixed primes agree.
 * `primeSourceWith_eq_source`: the source is `PrimeSchedule.source` of a schedule with the plan's
   row, interval, projection grind and reservation.
+
+`Spec/Full/Epoch1/Planner/SelectedWork.lean` proves that the planner's selected schedule records
+`JointPlan.planWork` at `JointPlan.plannedWork`, and that its recorded grind is the defect
+bound's.
 -/
 
 namespace BinaryJoltQed.Full
@@ -210,8 +216,10 @@ figures and whose entry cursor is `cursor`. Then `PrimeSchedule.source` is the s
 `PlanWork.samplerWorkAt`.
 
 The planner computes the recorded grind from the defect bound
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213`, `PrimeSource::choose`); admission
-does not check it, so the statement takes it as a hypothesis. -/
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213`, `PrimeSource::choose`). Admission
+does not check a recorded grind but recomputes the plan from the header, so the statement takes
+the grind as a hypothesis, and `Spec.Full.Epoch1.plannerPlan_primeSourceWith` discharges it for
+every plan of the planner. -/
 theorem primeSourceWith_eq_source {version : BitzVersion} (schedule : PrimeSchedule version)
     (plan : JointPlan) (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound)
     (figures : PlanWork) (cursor : LaneCursor)

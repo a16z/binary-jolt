@@ -119,6 +119,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/PlanLayout.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLayout.lean) | The plan agrees with the integer layout that Rust builds from it | hand-written |
 | [`Spec/Full/Epoch1/PlanLevels.lean`](BinaryJoltQed/Spec/Full/Epoch1/PlanLevels.lean) | The levels of the selected plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/BadPrimeSearch.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/BadPrimeSearch.lean) | Rust's binary search for the bad-prime count | hand-written |
+| [`Spec/Full/Epoch1/Planner/ChosenSource.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/ChosenSource.lean) | The shape of the prime source that the planner chooses | hand-written |
 | [`Spec/Full/Epoch1/Planner/ClosingCost.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/ClosingCost.lean) | The auxiliary closing cost | hand-written |
 | [`Spec/Full/Epoch1/Planner/DefectWidthTest.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/DefectWidthTest.lean) | Rust's defect test, branch by branch | hand-written |
 | [`Spec/Full/Epoch1/Planner/LateBatch.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/LateBatch.lean) | The late batch of sparse checks from the class catalogue | hand-written |
@@ -135,6 +136,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Epoch1/Planner/SamplerBound.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SamplerBound.lean) | The fixed-point sampler charge against its exact value | hand-written |
 | [`Spec/Full/Epoch1/Planner/SamplerCharge.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SamplerCharge.lean) | The expected charge of the prime sampler | hand-written |
 | [`Spec/Full/Epoch1/Planner/Score.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/Score.lean) | The planner's score and its order | hand-written |
+| [`Spec/Full/Epoch1/Planner/SelectedWork.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SelectedWork.lean) | The work figures of the schedule that the planner selects | hand-written |
 | [`Spec/Full/Epoch1/Planner/SharedAgreement.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SharedAgreement.lean) | The shared count agrees with the integer model's count | hand-written |
 | [`Spec/Full/Epoch1/Planner/SharedProducts.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/SharedProducts.lean) | The `F_q` multiplications of a shared-record plan | hand-written |
 | [`Spec/Full/Epoch1/Planner/TabledBucket.lean`](BinaryJoltQed/Spec/Full/Epoch1/Planner/TabledBucket.lean) | The planner's frontier buckets, read from the frontier tables | hand-written |
@@ -833,6 +835,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/PositionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PositionRows.lean) | The rows reserved at a position, add-on by add-on | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean) | The ledger error of two protocols in sequence | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedJoin.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedJoin.lean) | The ledger's rows of `router.cycles` price the configured join | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PrimeSourceRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PrimeSourceRows.lean) | The prime source's row and column in the two readings of a joint plan | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |

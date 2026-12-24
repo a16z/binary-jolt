@@ -804,6 +804,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PositionRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PrimeSourceRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.RouteFreePortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
@@ -2268,6 +2269,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.PlacementValid
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLayout
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLevels
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.BadPrimeSearch
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.ChosenSource
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.ClosingCost
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.DefectWidthTest
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.LateBatch
@@ -2284,6 +2286,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Planner.RequestCosts
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SamplerBound
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SamplerCharge
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.Score
+import BinaryJoltQed.Spec.Full.Epoch1.Planner.SelectedWork
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SharedAgreement
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.SharedProducts
 import BinaryJoltQed.Spec.Full.Epoch1.Planner.TabledBucket
