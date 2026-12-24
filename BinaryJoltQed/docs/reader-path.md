@@ -120,8 +120,8 @@ def BinaryJoltRbrKnowledgeSoundAt (s : Shape) : Prop :=
 * `binaryJoltReduction s cursor` is the protocol: the honest prover paired with the
   verifier ([section 6](#6-the-protocol)). `.verifier` takes the verifier alone.
   `cursor` is the transcript's lane cursor where the prime phase starts. Rust's prime
-  sampler charges each raw draw from it. The messages, the challenges and the errors
-  do not depend on it.
+  sampler charges each raw draw from it. The messages, the challenges and the node
+  errors do not depend on it; the completeness error does.
 * `.rbrKnowledgeSoundness relIn relOut ε` is round-by-round knowledge soundness as
   defined in ArkLib, a Lean library of interactive-proof definitions
   ([section 8](#8-round-by-round-knowledge-soundness-in-arklib)).

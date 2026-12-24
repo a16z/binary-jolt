@@ -16,7 +16,7 @@ cursor when the prime phase starts. A plan with the fixed prime draws nothing.
 ## Main results
 
 `sampledWork_eq_samplerWork` in `Proofs/SampledArithmetic.lean` identifies the meter with the one
-of the schedule the plan selects.
+of the schedule the plan selects; no proof of the composition uses it.
 -/
 
 noncomputable section

@@ -9,6 +9,9 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Arithmetic.Prime
 * `sampledSchedule_eq`: a schedule that agrees with a sampled plan at a cursor is the schedule
   the plan publishes at that cursor.
 * `sampledWork_eq_samplerWork`: the two have the same sampler meter.
+
+These two results record the correspondence with the integer library's schedule. No proof of
+the composition uses them.
 -/
 
 namespace BinaryJoltQed.Piop.Composition

@@ -167,7 +167,7 @@ private theorem single_fixed (d : (st).bundle.Data) (one : k.a.levels.nontermina
 /-- One level with a sampled prime tests the integer equations at the reserved prices. Rust's
 sampler draws the prime at the work meter of the packing's lane cursor. The premise
 `primeCount` bounds the probability of a bad sampled prime.
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample_prime` -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 private theorem single_sampled (primeCount : PublishedPrimeCountBound) (d : (st).bundle.Data)
     (one : k.a.levels.nonterminalCount = 0) {c : Fin 5} (h : k.a.plan.prime = .sampled c) :
     ReaderTests k d (reader) := by
@@ -192,7 +192,7 @@ private theorem multiple_fixed (d : (st).bundle.Data) (many : ¬k.a.levels.nonte
 /-- Several levels with a sampled prime test the integer equations at the reserved prices.
 Rust's sampler draws the prime at the work meter of the packing's lane cursor. The premise
 `primeCount` bounds the probability of a bad sampled prime.
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample_prime` -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 private theorem multiple_sampled (primeCount : PublishedPrimeCountBound) (d : (st).bundle.Data)
     (many : ¬k.a.levels.nonterminalCount = 0) {c : Fin 5} (h : k.a.plan.prime = .sampled c) :
     ReaderTests k d (reader) := by

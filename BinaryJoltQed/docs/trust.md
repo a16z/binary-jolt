@@ -1,7 +1,8 @@
 # Trust review for the epoch-1 proof
 
 **Completeness, knowledge soundness and the path bound are proved for an interactive
-protocol with ideal oracles, in which BitZ draws its prime with Rust's sampler.** No proof is left as `sorry`, Lean's placeholder for a
+protocol with ideal oracles, in which BitZ draws its prime with Rust's sampler.** No proof
+is left as `sorry`, Lean's placeholder for a
 missing proof. The theorems cover one execution of a public program without advice,
 in RV64I with optional M and Zicclsm.
 This page lists what each theorem relies on and who must make it true. The
@@ -63,7 +64,7 @@ obligation outside Lean that applies when the result is used for the Rust system
 | The instance is admitted | Premise | Completeness, soundness | The caller who builds an `Instance` | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | The source program agrees with the table and initial RAM | Premise | Completeness, soundness | Trusted preprocessing | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | The supplied input satisfies the honest-input relation (the set can be empty) | Premise | Completeness | The honest prover | [Public inputs](#public-inputs-and-explicit-assumptions) |
-| `PublishedPrimeCountBound` | Premise | Soundness | Number theory | [Prime counts](#checking-the-prime-counts) |
+| `PublishedPrimeCountBound` | Premise | Soundness; the 0.2555 bound on the completeness error | Number theory | [Prime counts](#checking-the-prime-counts) |
 | Ideal oracles for the sheets and the BitZ bit tables | Model | All | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Uniform challenges | Model | Completeness, soundness | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Rust's prime sampler, modelled in Lean, on uniformly random raw draws | Model | Completeness, soundness | The model | [Prime counts](#checking-the-prime-counts) |
@@ -127,7 +128,8 @@ Each hypothesis below appears in them or in the definitions they use.
   A deployment needs a commitment that binds the prover to extractable bits for
   each oracle and answers the queries that the model makes.
 * **The prime-count hypothesis.** `Integer.PublishedPrimeCountBound` is an explicit
-  argument of `binaryJolt_rbrKnowledgeSound`. A separate theorem needs no such bound:
+  argument of `binaryJolt_rbrKnowledgeSound` and of `binaryJolt_abortError_le`. A separate
+  theorem needs no such bound:
   `Soundness.unreserved_knowledge_sound`
   ([`Piop/Composition/Epoch1/Proofs/Sound.lean`](../BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Sound.lean))
   covers every shape whose placement has no M table. For an admitted instance, that means

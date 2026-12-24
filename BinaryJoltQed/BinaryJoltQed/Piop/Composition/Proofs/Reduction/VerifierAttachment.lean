@@ -62,7 +62,8 @@ theorem rest_empty (h : ¬ Nonempty (Instance s)) : rest s = OracleProtocolSpec.
 
 /-- Transport only the unread transcript. The bundled datum is unchanged. -/
 private theorem branch_eval {a b : Branch s} (e : a = b) (cursor : Integer.LaneCursor)
-    (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (data : (Bundle s).Data) (t : OracleTranscript (Branch.wire a)) :
+    (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (data : (Bundle s).Data)
+    (t : OracleTranscript (Branch.wire a)) :
     (Branch.scripts a cursor π ρ i).eval data t =
       (Branch.scripts b cursor π ρ i).eval data (GroupedSlots.pull (congrArg Branch.wire e) t) := by
   cases e

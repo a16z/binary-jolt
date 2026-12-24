@@ -51,15 +51,16 @@ open Spec.Epoch1 (Shape HaltingSailRun)
 most `binaryJoltAbortError s cursor`, when the challenges are uniformly random.
 
 Read the statement as ArkLib completeness under the uniform challenge oracle. The input relation
-holds when some step count gives an `HonestProverInput`. This is a halting Sail run with its
-honest header under the ladder policy, encoded in the sheets. `Set.univ` imposes no condition on
-the output. The honest prover `binaryJoltProver` reads the cycles of the records from its
-sheets. The error is zero without an M reservation. With one, the verifier draws the prime with
-Rust's sampler, and the error is the largest probability over the instances of the shape that
-one run of the sampler aborts. The bound needs no premise on the cursor or on the sampler's work
-allowance; `Configured.Epoch1.BinaryJoltAbortErrorLe` bounds the error by $0.2555$ when the
-allowance covers one attempt. When the projection grind has bits, the Rust prover retries an
-aborted attempt at the next nonce that passes the grind
+holds when some step count gives an `HonestProverInput`. This is a halting Sail run with its honest
+header under the ladder policy, encoded in the sheets. `Set.univ` imposes no condition on the
+output. The honest prover `binaryJoltProver` reads the cycles of the records from its sheets. The
+error is zero without an M reservation. With one, the verifier draws the prime with Rust's sampler,
+and the error is the largest probability over the instances of the shape that one run of the sampler
+aborts. The bound needs no premise on the cursor or on the sampler's work allowance;
+`Configured.Epoch1.BinaryJoltAbortErrorLe` bounds the error by $0.2555$ under
+`PublishedPrimeCountBound` when the allowance covers one attempt. Without those premises Lean proves
+no bound below 1 on this error for a shape with a sampled prime. When the projection grind has bits,
+the Rust prover retries an aborted attempt at the next nonce that passes the grind
 (`crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_with_search`). These retries are
 outside the interactive model, which has one attempt.
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records`,

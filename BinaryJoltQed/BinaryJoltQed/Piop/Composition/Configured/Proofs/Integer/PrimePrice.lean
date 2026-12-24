@@ -77,7 +77,7 @@ private theorem search_eq {i j : SamplingInterval} (work : SamplerWork) (draws :
 /-- With Rust's sampler, equal endpoints give the same sampled prime and the same front: the
 sampler reads only the endpoints of the interval, never its prime-count floor. Thus
 `idealInterval` and `publishedInterval` give the same front.
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample_prime` -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 theorem endpoints_sampled (s : IntegerStage) {i j : SamplingInterval} (work : SamplerWork)
     (low : i.low = j.low) (high : i.high = j.high) :
     drawPrime i work = drawPrime j work ∧

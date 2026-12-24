@@ -20,8 +20,8 @@ holds for every shape. The proofs therefore do not use the scope premise.
 * `binaryJolt_policyComplete` gives the same for every capacity policy.
 * `binaryJolt_rbrKnowledgeSound` gives knowledge soundness against Sail.
 * `binaryJolt_pathError_le` bounds the sum of the errors on each path.
-* `binaryJolt_abortError_le` bounds the completeness error by $0.2555$ when the sampler's work
-  allowance covers one attempt.
+* `binaryJolt_abortError_le` bounds the completeness error by $0.2555$ under
+  `PublishedPrimeCountBound`, when the sampler's work allowance covers one attempt.
 -/
 
 namespace BinaryJoltQed.Piop.Composition.Configured.Epoch1

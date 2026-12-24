@@ -227,7 +227,7 @@ divided by the published floor, plus $2^{-128}$ for composite acceptance
 read. `LivePlan.recovered` and `LivePlan.pinned` identify the layout. The count premise comes
 from `BatchesSound`.
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::projection_error_counts`,
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample_prime` -/
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 theorem sampled_at (h : PublishedPrimeCountBound) {choice : Fin 5} (work : SamplerWork)
     (recovered : arithmeticPlan counts live plan = some front.sparsePlan)
     (branch : plan.prime = .sampled choice) :
