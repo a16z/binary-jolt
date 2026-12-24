@@ -16,7 +16,7 @@ charge fit the budget, and the expected charge is at most 22,482 units.
 
 * `AllowanceCovers`: the plan's reservation leaves 34,674 units of the work budget.
 * `SelectedPlanAllowanceCovers`: every selected plan with a sampled prime satisfies it
-  (unproved).
+  (false for the capacities `wideCounts` in `Piop/Integer/Proofs/SelectedCovers.lean`).
 
 ## Main results
 
@@ -136,11 +136,13 @@ theorem covers_of_affordable {plan : Spec.BitzPlan} {system : IntegerSystem}
   unfold AllowanceCovers
   omega
 
-/-- **Every selected plan with a sampled prime leaves room for one sampler attempt.** Unproved.
-The planner's work check gives only a reservation up to the budget minus the expected sampler
-charge (`PrimeSchedule.allowance_lt_of_reservation` shows that this is not enough), and some
-level chains that pass it have a larger reservation. A proof has to use that the planner
-selects by proof bytes first.
+/-- **Every selected plan with a sampled prime leaves room for one sampler attempt.** False in
+the model: the planner's work check gives only a reservation up to the budget minus the expected
+sampler charge (`PrimeSchedule.allowance_lt_of_reservation` shows that this is not enough), and
+for the capacities `wideCounts` the planner selects a plan with a reservation of 227,716 units
+(`not_selectedPlanAllowanceCovers`, from the evaluated `WideCountsSelected`). Those capacities
+exceed the bound that admission puts on the M records; `AdmittedSelectedPlanAllowanceCovers`
+states the condition under that bound.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def SelectedPlanAllowanceCovers : Prop :=
   ∀ (counts : Fin Verifier.mClassCount → ℕ) (plan : Spec.BitzPlan) (choice : Fin 5),

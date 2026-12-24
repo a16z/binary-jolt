@@ -937,6 +937,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Sampler
 import BinaryJoltQed.Piop.Integer.Proofs.SamplerCursor
 import BinaryJoltQed.Piop.Integer.Proofs.SearchWork
 import BinaryJoltQed.Piop.Integer.Proofs.Security
+import BinaryJoltQed.Piop.Integer.Proofs.SelectedCovers
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Cycle
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
