@@ -8,9 +8,10 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
 a proved theorem over a host yet. So `CarrylessParts.proof` takes each field as a hypothesis
 named after it. The docstring of `CarrylessParts.proof` says what each one needs.
 
-One field reduces at once. Where Zbc is on, the slots' advice term is the live-record count
-`CarrylessParts.adviceCount` (`slots_adviceCount_of_on`). So `advice` asks that the host's
-coverage term for Zbc is that count.
+One field reduces at once. Where the slots run (Zbc on and the carry-less family has records),
+the slots' advice term is the live-record count `CarrylessParts.adviceCount`
+(`slots_adviceCount_of_runs`), and elsewhere it is zero. So `advice` asks that the host's coverage
+term for Zbc is that count where the slots run and zero elsewhere.
 
 ## Main definitions
 
@@ -18,7 +19,7 @@ coverage term for Zbc is that count.
 
 ## Main results
 
-* `CarrylessParts.slots_adviceCount_of_on`: where Zbc is on, the advice term is the count.
+* `CarrylessParts.slots_adviceCount_of_runs`: where the slots run, the advice term is the count.
 -/
 
 noncomputable section
@@ -37,11 +38,12 @@ variable {H : Host} (C : CarrylessParts H.toHostObjects)
     (C.view s).Relation (C.digits s) d →
       AddonStepValid H.sup .zbc (H.semantic s i d) (H.decodeRun s i d))
 
-/-- **Where Zbc is on, the advice term of the slots is the live-record count.** -/
-theorem slots_adviceCount_of_on {s : Shape} (on : Addon.zbc.enabled s.configuration = true)
+/-- **Where the slots run, their advice term is the live-record count.** -/
+theorem slots_adviceCount_of_runs {s : Shape} (on : runs s = true)
     (i : H.Instance s) (d : (H.Bundle s).Data) (r : Fin s.core.logT → F128) :
-    (C.slots replay).contents.adviceCount s i d r = C.adviceCount s d r :=
-  by simp [slots, gatedContents, on]; rfl
+    (C.slots replay).contents.adviceCount s i d r = C.adviceCount s d r := by
+  simp only [slots, gatedContents, on, ↓reduceIte]
+  rfl
 
 /-- **The proofs of the carry-less product, one hypothesis per field.** No field follows from a
 proved theorem over a host yet. Each hypothesis is named after its field.
@@ -56,7 +58,8 @@ proved theorem over a host yet. Each hypothesis is named after its field.
 * `encodes`: needs the placement package's `EncodesRecords`.
 * `sources_agree`: needs `Binary.BinaryView.binaryProvider_sourcesAgree` and the host's
   `NativeTrue`.
-* `advice`: needs the host's coverage term to be the count (`slots_adviceCount_of_on`). -/
+* `advice`: needs the host's coverage term to be the count where the slots run
+  (`slots_adviceCount_of_runs`). -/
 def proof (support : SupportFlags)
     (premise : (s : Shape) → H.Instance s → (H.Bundle s).Data → Prop)
     (sound : Integer.PublishedPrimeCountBound → ∀ s, SupportedShape support s →

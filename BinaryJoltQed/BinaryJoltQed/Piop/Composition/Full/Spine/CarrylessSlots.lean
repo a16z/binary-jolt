@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Defs.Component
 import BinaryJoltQed.Piop.Binary.Defs.Product
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
 
@@ -12,14 +13,19 @@ cycle join, the record draw and the bytecode batch. This file puts its parts int
 exchanges and the member lists of `SlotContents`.
 
 * `spartan.outer`: the product member `productMember` at the host's point $\tau$, target zero.
-* Before `router.slots` (`productRegistration`): the gather draw $\sigma$, then $\lambda$.
+* Before `router.slots` (`productRegistration`): one draw of $\sigma$ and $\lambda$. When the
+  carry-less gather closes the slot inputs, that draw also holds the slot lane pair, and a second
+  draw holds the two slot multipliers.
 * `router.slots`: one provider, `binaryProvider`, at the gather draw.
 * After `router.cycles` (`productReads`): the count message and the read coefficients.
 * Before `memory.bytecode` (`productPreparation`): the record draw.
 * `memory.bytecode`: the record member, with target `inputClaim`.
 * The advice term is the live-record count at the cycle point, as `traceLanguage` states it.
 
-`gatedContents` empties all of it where the Zbc flag is off.
+`gatedContents` empties all of it where the Zbc flag is off or the carry-less family has no
+records: the verifier registers a product only for a product endpoint in the proof
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204`), and reads its cycles only
+for a registered product (`crates/binary-jolt-verifier/src/verifier/lanes.rs:474`).
 
 ## What the slots cannot compute
 
@@ -33,6 +39,7 @@ Three more fields are parameters because no module defines them over the host's 
 
 ## Main definitions
 
+* `gatherSpec`, `gatherDraws`: the registration's draws, shared with the Xgf128 product.
 * `CarrylessParts`: what the slots read from the host and the parts that no module defines.
 * `carrylessContents`: the carry-less product's contents where its flag is on.
 * `carrylessSemantics`: its identities, the relation of the binary component.
@@ -45,7 +52,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 
 open Interactive Interaction PFunctor
 open Spec.Full.Epoch1 (Shape)
-open Schedule (Addon)
+open Schedule (Addon familyOccupied)
 open Router.Cycles.Join (Provider)
 open Verifier.Transcript (F128)
 open Integer.Bridge (wordBits)
@@ -72,6 +79,12 @@ structure GatherDraw (logRecords : ℕ) extends OuterReport logRecords where
   /-- The claim coefficients $\lambda$. -/
   lambdas : Fin 5 → F128
 
+/-- **The gather draw from one vector**: its first `logRecords` elements are $\sigma$, the next
+five $\lambda$. -/
+def GatherDraw.ofVector {logRecords : ℕ} (outer : OuterReport logRecords)
+    (x : Fin (logRecords + 5) → F128) : GatherDraw logRecords :=
+  { outer with sigma := fun j => x (Fin.castAdd 5 j), lambdas := fun j => x (Fin.natAdd _ j) }
+
 /-- **The host's values that the record member reads**: the word-bit point, the cycle point
 $r_3$, the write point $r_5$ and the reduced claims. -/
 structure JoinedReport (logT sources : ℕ) where
@@ -84,17 +97,65 @@ structure JoinedReport (logT sources : ℕ) where
   /-- The pushed weights, the count and the high increment. -/
   input : RecordInput sources
 
-/-- **The protocol spec of the carry-less registration**: the membership point, then the claim
-coefficients. -/
-abbrev gatherSpec (logRecords : ℕ) : OracleProtocolSpec :=
-  FreeM.append (OracleProtocolSpec.challenge (Fin logRecords → F128) OracleProtocolSpec.done)
-    fun _ => FreeM.append (OracleProtocolSpec.challenge (Fin 5 → F128) OracleProtocolSpec.done)
+/-- **Whether the gather of `product` closes the slot inputs** at the shape `s`: it is the last
+product gather and no crossing family follows it (`Ledger.Epoch1.ReplayShape.finalProduct`).
+`crates/binary-jolt-verifier/src/grinding.rs:132` (`binary_gathers`) -/
+def gatherCloses (s : Shape) (product : Ledger.Epoch1.Product) : Bool :=
+  decide (s.ledgerBase.finalProduct = some product)
+
+/-- **The protocol spec of a binary product's registration.** Rust draws $\sigma$ and $\lambda$ in
+one phase of relation 0, priced at the sum of the two groups' losses, so the model draws them as
+one vector of `logRecords + 5` elements. The closing gather's phase also accounts the slot lane
+pair in that group and the two slot multipliers in a second group, which the slot reader draws
+right after; the model draws them here, as a vector of `logRecords + 5 + 2` and one of 2.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
+`crates/binary-jolt-verifier/src/grinding/vector.rs:252` (`PhaseDraws::gather_lambdas`) -/
+def gatherSpec (logRecords : ℕ) : Bool → OracleProtocolSpec
+  | false => FreeM.append
+      (OracleProtocolSpec.challenge (Fin (logRecords + 5) → F128) OracleProtocolSpec.done)
       fun _ => OracleProtocolSpec.done
+  | true => FreeM.append
+      (OracleProtocolSpec.challenge (Fin (logRecords + 5 + 2) → F128) OracleProtocolSpec.done)
+      fun _ => FreeM.append (OracleProtocolSpec.challenge (Fin 2 → F128) OracleProtocolSpec.done)
+        fun _ => OracleProtocolSpec.done
+
+/-- Every challenge of the registration is a uniform draw. -/
+@[instance_reducible]
+def gatherSpec_uniform (logRecords : ℕ) :
+    (closing : Bool) → Choreo.HasUniformChallenges (gatherSpec logRecords closing)
+  | false => by dsimp only [gatherSpec]; exact inferInstance
+  | true => by dsimp only [gatherSpec]; exact inferInstance
 
 /-- **The protocol spec of the record preparation**: one draw of the record vector. -/
 abbrev recordSpec (drawCount : ℕ) : OracleProtocolSpec :=
   FreeM.append (OracleProtocolSpec.challenge (Fin drawCount → F128) OracleProtocolSpec.done)
     fun _ => OracleProtocolSpec.done
+
+/-- **The registration exchange of a binary product.** It draws $\sigma$ and $\lambda$ as one
+vector and returns them with the outer report `outer`. The closing gather also draws the slot
+lane pair at the end of that vector and the two slot multipliers after it; the gather draw does
+not keep them. The route plays no part.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+def gatherDraws {O : OracleBundle} {R T : Type} {logRecords : ℕ} (outer : OuterReport logRecords)
+    (after : GatherDraw logRecords → T) :
+    (closing : Bool) →
+      StageExchange O R (GatherDraw logRecords × T) (gatherSpec logRecords closing)
+  | false =>
+    { uniform := gatherSpec_uniform logRecords false
+      protocol := fun _ =>
+        (drawStep (O := O) (Fin (logRecords + 5) → F128) ()).bind fun x =>
+          let g := GatherDraw.ofVector outer x
+          Choreo.done (g, after g) (OracleMap.id _)
+      public_eq := fun _ _ => rfl }
+  | true =>
+    { uniform := gatherSpec_uniform logRecords true
+      protocol := fun _ =>
+        (drawStep (O := O) (Fin (logRecords + 5 + 2) → F128) ()).bind fun x =>
+          (drawStep (O := O) (Fin 2 → F128) ()).bind fun _ =>
+            let g := GatherDraw.ofVector outer fun j => x (Fin.castAdd 2 j)
+            Choreo.done (g, after g) (OracleMap.id _)
+      public_eq := fun _ _ => rfl }
 
 /-- **What the carry-less slots read from the host, and the parts no module defines.**
 
@@ -159,20 +220,13 @@ abbrev records (s : Shape) (g : GatherDraw (C.view s).logRecords) :
     Binary.RecordReduction (H.Bundle s) :=
   (C.view s).records (C.digits s) false g.rho g.sigma g.lambdas
 
-/-- **The registration exchange.** It draws $\sigma$, then $\lambda$, and returns them with the
-outer report. The route plays no part.
+/-- **The registration exchange** (`gatherDraws`), closing when the carry-less gather closes the
+slot inputs.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
 def gatherExchange (s : Shape) (t : H.Transcript s) (v : H.Draws s .beforeSlots) :
-    StageExchange (H.Bundle s) (H.Route s)
-      (GatherDraw (C.view s).logRecords × H.Transcript s) (gatherSpec (C.view s).logRecords) where
-  uniform := inferInstance
-  protocol _ :=
-    (drawStep (O := H.Bundle s) (Fin (C.view s).logRecords → F128) ()).bind fun sigma =>
-      (drawStep (O := H.Bundle s) (Fin 5 → F128) ()).bind fun lambdas =>
-        let g : GatherDraw (C.view s).logRecords :=
-          { C.outerReport s v with sigma := sigma, lambdas := lambdas }
-        Choreo.done (g, C.afterGather s t g) (OracleMap.id _)
-  public_eq _ _ := rfl
+    StageExchange (H.Bundle s) (H.Route s) (GatherDraw (C.view s).logRecords × H.Transcript s)
+      (gatherSpec (C.view s).logRecords (gatherCloses s .cl)) :=
+  gatherDraws (C.outerReport s v) (C.afterGather s t) (gatherCloses s .cl)
 
 /-- **The record preparation.** It draws the record vector. The route plays no part.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
@@ -206,12 +260,12 @@ def provider (s : Shape) (i : H.Instance s) (g : GatherDraw (C.view s).logRecord
 def contents : SlotContents H where
   spec s
     | .beforeOuter => OracleProtocolSpec.done
-    | .beforeSlots => gatherSpec (C.view s).logRecords
+    | .beforeSlots => gatherSpec (C.view s).logRecords (gatherCloses s .cl)
     | .afterCycles => productReadsProtocolSpec (C.reads s)
     | .beforeBytecode => recordSpec ((C.view s).recordDrawCount (C.digits s) false)
   specUniform _
     | .beforeOuter => inferInstance
-    | .beforeSlots => inferInstance
+    | .beforeSlots => gatherSpec_uniform _ _
     | .afterCycles => inferInstance
     | .beforeBytecode => inferInstance
   Early _ := Unit
@@ -260,16 +314,24 @@ def semantics
   identities_of_disabled _ _ _ off on := absurd (off.symm.trans on) Bool.false_ne_true
   replay s on i d core ids := replay s on i d core (ids on)
 
-/-- **The carry-less product as add-on slots.** Its contents are `contents` where Zbc is on and
-nothing elsewhere. -/
+/-- **Where the carry-less slots run**: Zbc is on and the carry-less family has records. Only
+there does the verifier register the product and read its cycles.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` -/
+def runs (s : Shape) : Bool :=
+  Addon.zbc.enabled s.configuration && familyOccupied s .carrylessMultiply
+
+/-- **The carry-less product as add-on slots.** Its contents are `contents` where the slots run
+(`runs`) and nothing elsewhere. -/
 def slots
     (replay : ∀ s, Addon.zbc.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
       (C.view s).Relation (C.digits s) d →
         AddonStepValid H.sup .zbc (H.semantic s i d) (H.decodeRun s i d)) :
     ExtensionSlots H where
   semantics := C.semantics replay
-  contents := gatedContents (fun s => Addon.zbc.enabled s.configuration) C.contents
-  disabled_empty s off := gatedContents_empty _ C.contents s off
+  contents := gatedContents runs C.contents
+  disabled_empty s off := gatedContents_empty _ C.contents s <| by
+    rw [runs, show Addon.zbc.enabled s.configuration = false from off, Bool.false_and]
 
 end CarrylessParts
 

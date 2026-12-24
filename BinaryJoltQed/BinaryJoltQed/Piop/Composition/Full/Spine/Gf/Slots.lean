@@ -18,7 +18,8 @@ Two facts set Xgf128 apart, both from `RegisteredProduct::prepare`
   `Constraints.Run.GfProductHolds` (`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46`,
   `roles`).
 
-`gatedContents` empties all of it where the Xgf128 flag is off.
+`gatedContents` empties all of it where the Xgf128 flag is off or the Xgf128 family has no
+records, as for Zbc (`CarrylessParts.runs`).
 
 ## Main definitions
 
@@ -39,7 +40,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 
 open Interactive Interaction PFunctor
 open Spec.Full.Epoch1 (Shape)
-open Schedule (Addon)
+open Schedule (Addon familyOccupied)
 open Router.Cycles.Join (Provider)
 open Verifier.Transcript (F128)
 open Constraints.Run (GfRecord GfSources GfProductHolds)
@@ -107,20 +108,13 @@ abbrev records (s : Shape) (g : GatherDraw (C.view s).logRecords) :
     Binary.RecordReduction (H.Bundle s) :=
   (C.view s).records (C.digits s) true g.rho g.sigma g.lambdas
 
-/-- **The registration exchange.** It draws $\sigma$, then $\lambda$, and returns them with the
-outer report. The route plays no part.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+/-- **The registration exchange** (`gatherDraws`), closing when the Xgf128 gather closes the
+slot inputs.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
 def gatherExchange (s : Shape) (t : H.Transcript s) (v : H.Draws s .beforeSlots) :
-    StageExchange (H.Bundle s) (H.Route s)
-      (GatherDraw (C.view s).logRecords × H.Transcript s) (gatherSpec (C.view s).logRecords) where
-  uniform := inferInstance
-  protocol _ :=
-    (drawStep (O := H.Bundle s) (Fin (C.view s).logRecords → F128) ()).bind fun sigma =>
-      (drawStep (O := H.Bundle s) (Fin 5 → F128) ()).bind fun lambdas =>
-        let g : GatherDraw (C.view s).logRecords :=
-          { C.outerReport s v with sigma := sigma, lambdas := lambdas }
-        Choreo.done (g, C.afterGather s t g) (OracleMap.id _)
-  public_eq _ _ := rfl
+    StageExchange (H.Bundle s) (H.Route s) (GatherDraw (C.view s).logRecords × H.Transcript s)
+      (gatherSpec (C.view s).logRecords (gatherCloses s .gf)) :=
+  gatherDraws (C.outerReport s v) (C.afterGather s t) (gatherCloses s .gf)
 
 /-- **The record preparation.** It draws the record vector, with the write coefficient. The route
 plays no part.
@@ -155,12 +149,12 @@ def provider (s : Shape) (i : H.Instance s) (g : GatherDraw (C.view s).logRecord
 def contents : SlotContents H where
   spec s
     | .beforeOuter => OracleProtocolSpec.done
-    | .beforeSlots => gatherSpec (C.view s).logRecords
+    | .beforeSlots => gatherSpec (C.view s).logRecords (gatherCloses s .gf)
     | .afterCycles => productReadsProtocolSpec (C.reads s)
     | .beforeBytecode => recordSpec ((C.view s).recordDrawCount (C.digits s) true)
   specUniform _
     | .beforeOuter => inferInstance
-    | .beforeSlots => inferInstance
+    | .beforeSlots => gatherSpec_uniform _ _
     | .afterCycles => inferInstance
     | .beforeBytecode => inferInstance
   Early _ := Unit
@@ -235,14 +229,21 @@ def semantics
   identities_of_disabled _ _ _ off on := absurd (off.symm.trans on) Bool.false_ne_true
   replay s on i d core ids := replay s on i d core (ids on).1
 
-/-- **The Xgf128 product as add-on slots.** Its contents are `contents` where Xgf128 is on and
-nothing elsewhere. -/
+/-- **Where the Xgf128 slots run**: Xgf128 is on and the Xgf128 family has records.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` -/
+def runs (s : Shape) : Bool :=
+  Addon.xgf128.enabled s.configuration && familyOccupied s .gfMultiply
+
+/-- **The Xgf128 product as add-on slots.** Its contents are `contents` where the slots run
+(`runs`) and nothing elsewhere. -/
 def slots
     (replay : C.Replay) :
     ExtensionSlots H where
   semantics := C.semantics replay
-  contents := gatedContents (fun s => Addon.xgf128.enabled s.configuration) C.contents
-  disabled_empty s off := gatedContents_empty _ C.contents s off
+  contents := gatedContents runs C.contents
+  disabled_empty s off := gatedContents_empty _ C.contents s <| by
+    rw [runs, show Addon.xgf128.enabled s.configuration = false from off, Bool.false_and]
 
 end GfParts
 
