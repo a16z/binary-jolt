@@ -759,10 +759,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean) | The closing gather's own facts, for a crossing gather and for a product gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean) | Exact pricing of the slot section with a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Handoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Handoff.lean) | The slot step after a closing gather | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/OpenBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/OpenBatch.lean) | The epoch-1 slot batch without a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/PrefixHandoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/PrefixHandoff.lean) | The slot handoff whose rounds are the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean) | The slot batch after its lane pair, from the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Pricing.lean) | Exact pricing of the slot batch | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Registration.lean) | The closing gather's certificate ends where the slot rounds start | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/TraceRouting.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/TraceRouting.lean) | The epoch-1 slot handoff at the routing of the epoch-1 trace | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamBatches.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamBatches.lean) | Exact pricing of the memory stream's image, advice and value batches | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamPricing.lean) | Exact pricing of the memory stream | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
@@ -879,6 +881,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/LedgerBase.lean) | The port families and the column closure agree with the ledger | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Lifting.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Lifting.lean) | Lifting the stage certificates to the whole scheduled verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/OccupiedShape.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/OccupiedShape.lean) | The Keccak shape of an admitted header has a partition | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/OpenSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/OpenSlots.lean) | The step at `router.slots` without a closing gather, with the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean) | The languages between the body's pieces | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean) | The body's languages, one part per owner | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PlainLedger.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PlainLedger.lean) | At a shape with no add-on the full ledger is epoch 1's | hand-written |

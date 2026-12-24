@@ -726,10 +726,12 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Batch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.ClosingFields
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.GatherPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.OpenBatch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixHandoff
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixRounds
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.TraceRouting
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamBatches
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.StreamPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
@@ -847,6 +849,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinSteps
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.LedgerBase
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.OccupiedShape
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.OpenSlots
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceLanguages
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceOwners
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PlainLedger
