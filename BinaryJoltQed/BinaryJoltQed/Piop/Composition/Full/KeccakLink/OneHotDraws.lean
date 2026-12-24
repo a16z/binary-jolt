@@ -49,9 +49,10 @@ chunk is one-hot for either value (`cornerChunkIndicators_oneHot`;
 
 * `PortBatchTestsOneHot`: the bytecode reduction tests the `OneHot` member's sum. It is
   unproved, as `Keccak.Stages.PortBatchTestsGroupFlags` is for `GroupFlags`.
-* The block step takes the member's sum as a linear form of the block whose coefficient at the
+* The block step takes the member's sum as an affine form of the block whose coefficient at the
   mirror slot of a certified chunk is that chunk's combination at $(r_{\rm link}, r_3)$
-  (`linear`, `coefficient`). No Lean model of `parse_link_draws` exists to discharge them.
+  (`affine`, `coefficient`). `LinkDraws.lean` discharges both from a model of
+  `parse_link_draws`; what stays is that the member's sum is `linkOneHotForm` of the parsed draw.
 * In Rust, $r_3$ is the cycle batch's sumcheck point, drawn one round at a time.
   `cornerMirrorCycle_checked` charges it as one uniform draw, as `card_cornerMirrorHolds_le` does.
 
@@ -311,11 +312,13 @@ How to read it. `sum values` is the member's sum with the coefficients parsed fr
 `slot k` is the block entry of the mirror coefficient $\beta_u$ of the `k`-th certified chunk.
 
 Why each premise is there:
-* `linear`, `coefficient`: the sum is a linear form of the block, with chunk `u`'s combination at
-  `(r, point)` as the coefficient of $\beta_u$. Every summand of `OneHot` is linear in the mirror
-  and padding coefficients, and the constant is $\sum_u \beta_u c_u$
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640`, `residual`). They are
-  premises because no Lean model of `parse_link_draws` exists.
+* `affine`, `coefficient`: the sum is an affine form of the block, with chunk `u`'s combination
+  at `(r, point)` as the coefficient of $\beta_u$. Every summand of `OneHot` is linear in the
+  mirror and padding coefficients, the constant is $\sum_u \beta_u c_u$, and the term
+  $(1 + \mathit{used}) \cdot v$ has no block coefficient
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640`, `residual`).
+  `LinkDraws.lean` discharges both from the model of `parse_link_draws`
+  (`cornerMirrorBlock_checked_parsed`).
 * `price`: the error covers the block's zeros of a nonzero linear form
   (`Memory.Read.prob_dot_eq`).
 * `branches`: the rest of the run, which must test the sum (`PortBatchTestsOneHot`).
@@ -324,7 +327,7 @@ Why each premise is there:
 theorem cornerMirrorBlock_checked {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {m : ℕ} (r : Fin m → F128) (point : Fin logT → F128) {n : ℕ}
     (slot : Fin (keccakCycleCertified logT).length → Fin n) (sum : (Fin n → F128) → F128)
-    (w : Fin n → F128) (linear : ∀ values, sum values = values ⬝ᵥ w)
+    (w : Fin n → F128) (a : F128) (affine : ∀ values, sum values = values ⬝ᵥ w + a)
     (coefficient : ∀ k, w (slot k) = eval point
       (cornerMirrorCombination s keccak c view data r ((keccakCycleCertified logT)[k])))
     {k : (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
@@ -340,9 +343,17 @@ theorem cornerMirrorBlock_checked {O M : OracleBundle} {A : Type} {p : OraclePro
   push Not at bad
   obtain ⟨j, hj⟩ := bad
   have nonzero : w ≠ 0 := fun zero => hj (by rw [← coefficient, zero, Pi.zero_apply])
-  refine (prEvent_mono _ _ (fun values => values ⬝ᵥ w = values ⬝ᵥ 0) fun values h => ?_).trans
-    ((Memory.Read.prob_dot_eq w 0 nonzero).trans price)
-  rw [← linear, h, dotProduct_zero]
+  refine (prEvent_mono _ _ (fun values => values ⬝ᵥ w + a = 0) fun values h => ?_).trans
+    ((Memory.Read.prob_affine_zero _ (fun x y t => ?_) fun zero => nonzero ?_).trans price)
+  · rw [← affine, h]
+  · simp only [add_dotProduct, smul_dotProduct, zero_dotProduct, smul_eq_mul]
+    ring
+  · funext i
+    have at_zero := zero 0
+    have at_single := zero (Pi.single i 1)
+    simp only [zero_dotProduct, zero_add] at at_zero
+    rw [single_dotProduct, one_mul, at_zero, add_zero] at at_single
+    exact at_single
 
 /-- **The bytecode reduction tests the `OneHot` sum.** After the link block `values` is drawn,
 the rest of the run `rest values` is sound from the claim that the member's sum `sum values` is
