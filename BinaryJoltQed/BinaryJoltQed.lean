@@ -821,6 +821,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.EndReaders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Exports
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Readers
+import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Replay
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Sound
 import BinaryJoltQed.Piop.Composition.Full.Spine.Host
@@ -828,6 +829,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.HostKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
+import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
 import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
 import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
 import BinaryJoltQed.Piop.Composition.Full.Spine.SupportedCertificates

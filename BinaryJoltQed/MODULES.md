@@ -848,6 +848,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Exports.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Exports.lean) | The values that add-ons hand to the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Gated.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gated.lean) | Slot contents that a configuration flag turns on | hand-written |
 | [`Piop/Composition/Full/Spine/Gf/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Readers.lean) | The Xgf128 product's readers of the host values | hand-written |
+| [`Piop/Composition/Full/Spine/Gf/Replay.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Replay.lean) | The Xgf128 product reads the decoded run | hand-written |
 | [`Piop/Composition/Full/Spine/Gf/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Slots.lean) | The Xgf128 product in the add-on slots | hand-written |
 | [`Piop/Composition/Full/Spine/Gf/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Sound.lean) | The soundness of the Xgf128 product from its segment | hand-written |
 | [`Piop/Composition/Full/Spine/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Host.lean) | The host of the full configuration | hand-written |
@@ -855,6 +856,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/JointTick.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/JointTick.lean) | What the shared exponent and Keccak ticks leave for later stages | hand-written |
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
+| [`Piop/Composition/Full/Spine/ProductReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ProductReplay.lean) | The carry-less product reads the decoded run | hand-written |
 | [`Piop/Composition/Full/Spine/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Readers.lean) | The carry-less product's readers of the host values | hand-written |
 | [`Piop/Composition/Full/Spine/StageInputs.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/StageInputs.lean) | The add-on stage inputs that the host records add | hand-written |
 | [`Piop/Composition/Full/Spine/SupportedCertificates.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/SupportedCertificates.lean) | Knowledge soundness of the full verifier from certificates at the supported shapes | hand-written |
