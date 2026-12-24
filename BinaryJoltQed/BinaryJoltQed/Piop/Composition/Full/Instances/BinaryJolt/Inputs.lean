@@ -322,7 +322,8 @@ structure HostedPathAt : Prop extends inp.StagesRun s where
   /-- The outer sumcheck's inputs agree with the ledger. -/
   outer : (inp.hosted.wires s).outer.Agrees (inp.ledgerAt s)
   /-- The port batch's wire is that of a port batch with the ledger's shape. -/
-  port : ∃ (I' : Type) (B' : OracleBundle) (σ' : Type) (port : Schedule.PortBatchStage I' B' σ'),
+  port : ∃ (I' : Type) (B' : OracleBundle) (σ' : Type)
+      (port : Schedule.PortBatchStage I' B' σ'),
     PortBatchHasShape (inp.ledgerAt s) port ∧
       (inp.hosted.wires s).portBatch = Schedule.scheduledPortBatchSpec port.addons
         port.contracts port.ids port.committed (shape := port.shape)
@@ -381,10 +382,9 @@ def HostedSound : Prop :=
 
 /-- **Completeness of the hosted half up to the sampler's abort at every admitted shape that is
 not plain**, among the shapes whose registration passes release admission, as in the top
-statements. Unproved: no theorem composes a stage table's completeness from the add-ons'
-honest obligations, and the host batches and the image and advice stages are inputs. The error
-is `fullAbortError`, the abort probability of the prime source of the shape's joint plan at the
-cursor.
+statements. The error is `fullAbortError`, the abort probability of the prime source of the
+shape's joint plan at the cursor. It follows from the stages' honest facts
+(`HostedCompleteUpTo.of_stages`, `Instances/BinaryJolt/HostedComplete.lean`).
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 def HostedCompleteUpTo (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) : Prop :=

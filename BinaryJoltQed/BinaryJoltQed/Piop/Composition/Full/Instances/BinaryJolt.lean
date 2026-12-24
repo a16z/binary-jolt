@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedSound
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedComplete
 
 /-!
 # The full protocol as one value, and its three top statements
@@ -39,14 +39,16 @@ Knowledge soundness, `binaryJoltFullParts_fullRbrKnowledgeSound`:
   host batches and the image and advice stages ignore the route. (c) The host stages' scripts
   and those stages are inputs; a concrete value of each, as Rust's stage functions, would prove
   the last two, and a concrete ledger with the add-ons' rows the first.
-* `addons` (`BinaryJoltInputs.AddonFacts`): the hypotheses of the add-ons' proofs. (c)
-  `bigint` (`BigintProofFacts`) is a whole `ExtensionProof` of the Xbigint slots, which no
-  module proves. `keccak` (`KeccakParts.ProofFacts`) is `replay`, `sound`, `honest`, `prices`,
-  `encodes`, `advice` of `KeccakParts.provedExtension`; `gf` and `carryless` (`ProofFacts`) are
-  `law` (`DecodesRun`), `core` (`CoreRetiresGf`, `CoreRetiresZbc`), `route`, `honest`,
-  `prices`, `encodes`, `sources_agree`, `advice` of `proofOfDecodesRun`. Soundness reads only
-  `replay`, `sound`, `law`, `core` and `route`; the others are fields of `ExtensionProof`.
-  `prices` has a proof from exact pricing for Xkeccak (`KeccakParts.prices_of_exact`). (b)
+* `addons` (`BinaryJoltInputs.AddonSoundFacts`): what soundness reads of the add-ons'
+  proofs (`SoundFacts`, `Instances/BinaryJolt/ProofFacts.lean`). (c) `bigint` is `replay`,
+  `premise`, `premise_of_core`, `tail`, `keeps` and `outer` of `BigintParts.proof` (`outer` holds
+  the unproved lift of the exchange before `spartan.outer`); `keccak` is `replay` and
+  `sound` of `KeccakParts.provedExtension`; `gf` and `carryless` are `law` (`DecodesRun`),
+  `core` (`CoreRetiresGf`, `CoreRetiresZbc`) and `route` of `proofOfDecodesRun`. The rest of
+  each proof (`ProofFacts`: `honest`, `prices`, `encodes`, `sources_agree`,
+  `advice`) serves completeness, the ledger and the provider contract, and the soundness
+  statement does not ask for it. `prices` has a proof from exact pricing for Xkeccak
+  (`KeccakParts.prices_of_exact`). (b)
 * `core` (`BinaryJoltInputs.CoreFacts`): at every admitted shape that is not plain, the verifier
   after the commitments certifies the core identities (`sound`), and they make the steps of M
   and Zicclsm valid (`checks`, `CoreChecksAddon`). (c) The core identities are an input
@@ -75,12 +77,16 @@ Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
 * At a plain shape nothing is assumed: the error is the sampler's abort error
   `Epoch1.binaryJoltAbortError` of the projected shape at the cursor
   (`placementMirrors_completeUpTo`).
-* `BinaryJoltInputs.HostedCompleteUpTo`: the hosted half is complete up to `fullAbortError` at
-  every admitted shape that is not plain. (c) It is the restriction of
-  `FullCompleteAtFrontSource` (`Full/CompleteWithAbort.lean`) to those shapes
-  (`HostedCompleteUpTo.of_frontSource`). No theorem composes a stage table's completeness from
-  the host's honest steps and the add-ons' `honest` fields; `exists_assembledRun` shows that
-  those fields are about a run that exists at the hosted host.
+* `BinaryJoltInputs.HostedStagesComplete`: at every admitted shape that is not plain, the
+  hosted half's stages carry an invariant from the honest start value to the closing script,
+  each host and add-on stage up to its error, with the errors summing to at most
+  `fullAbortError` (`FullProtocolParts.StagesComplete`). It gives `HostedCompleteUpTo`
+  (`HostedCompleteUpTo.of_stages`).
+* `HostLaws.batches_routeFree`, `HostLaws.imageAdvice_routeFree`: the honest prover follows the
+  honest route and the verifier the default route, so the stages must ignore the route.
+* No theorem yet derives an add-on stage's field of `StagesComplete` from the add-ons' `honest`
+  facts; `exists_assembledRun` shows that those facts are about a run that exists at the hosted
+  host.
 
 ## Main definitions
 
@@ -164,7 +170,7 @@ the plan checks and release admission at the inputs' mirror. At a plain shape th
 laws, the add-ons' proof hypotheses and the core's certificate.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem binaryJoltFullParts_fullRbrKnowledgeSound (primeCount : PublishedPrimeCountBound)
-    (laws : inp.HostLaws) (addons : inp.AddonFacts laws) (core : inp.CoreFacts laws)
+    (laws : inp.HostLaws) (addons : inp.AddonSoundFacts laws) (core : inp.CoreFacts laws)
     (cursor : LaneCursor) :
     FullRbrKnowledgeSound (binaryJoltFullParts inp cursor) inp.mirrors SupportFlags.all := by
   intro s _ checked released
@@ -201,11 +207,13 @@ cursor, on every honest input of a shape that passes header admission, the plan 
 release admission, the honest prover convinces the verifier under uniformly random challenges
 except with probability `binaryJoltAbort`. At a plain shape this is
 `placementMirrors_completeUpTo` at the sampler's abort error, with no further premise; elsewhere
-it is `HostedCompleteUpTo`.
+it follows from the stages' honest facts (`HostedCompleteUpTo.of_stages`).
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
-    {work : Shape → ℕ} (hosted : inp.HostedCompleteUpTo hCount work) :
+    {work : Shape → ℕ} (batches_routeFree : ∀ s, (inp.hosted.batches s).RouteFree)
+    (imageAdvice_routeFree : ∀ s st, (inp.imageAdvice s st).RouteFree)
+    (stages : inp.HostedStagesComplete hCount work) :
     FullCompleteUpTo (binaryJoltFullParts inp) inp.mirrors SupportFlags.all
       (binaryJoltAbort hCount work) := by
   intro s _ checked released cursor
@@ -221,6 +229,7 @@ theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
       (abort := Epoch1.binaryJoltAbortError) (fun _ _ => le_rfl) s
       (supportedShape_plain_of_plainShape plain) checked released cursor
   · rw [binaryJoltShapeParts_of_not_plain plain, binaryJoltAbort, ite_eq_right plain]
-    exact hosted s checked released plain cursor
+    exact BinaryJoltInputs.HostedCompleteUpTo.of_stages batches_routeFree imageAdvice_routeFree
+      stages s checked released plain cursor
 
 end BinaryJoltQed.Piop.Composition.Full

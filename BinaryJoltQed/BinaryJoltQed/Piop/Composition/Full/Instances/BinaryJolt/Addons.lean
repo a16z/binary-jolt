@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
 import BinaryJoltQed.Piop.Composition.Full.Interface.Examples
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Contents
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Slots
 
@@ -13,13 +14,11 @@ the stage runs (`Addon.callsAt`).
 
 ## Which add-on gives which slots
 
-* Xkeccak, Xgf128 and the carry-less product: the slots of `KeccakParts`, `GfParts` and
-  `CarrylessParts`, gated by the add-on's flag and its family's records. These slots do not read
-  the replay law that `slots` takes: it enters only their meaning. So the stages are those of
-  the proved extensions for every replay law (`contents_xkeccak`, `contents_xgf128`,
-  `contents_zbc`).
-* Xbigint: its slots are a parameter. No module writes its exchanges as one `SlotContents`
-  value yet.
+* Xbigint, Xkeccak, Xgf128 and the carry-less product: the slots of `BigintParts`,
+  `KeccakParts`, `GfParts` and `CarrylessParts`, gated by the add-on's flag (and, for the last
+  three, its family's records). These slots do not read the replay law that `slots` takes: it
+  enters only their meaning. So the stages are those of the proved extensions for every replay
+  law (`contents_xbigint`, `contents_xkeccak`, `contents_xgf128`, `contents_zbc`).
 * M and Zicclsm: no slots. Their registrations, crossing values and M's pointer certificate run
   in host stages (`ExchangePosition.addons`), so the schedule never reads an exchange of theirs.
 
@@ -42,15 +41,16 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open Spec.Full.Epoch1 (Shape)
 open Schedule (Addon Extensions SlotAccess slotExtensions)
-open Spine (KeccakParts GfParts CarrylessParts gatedContents)
+open Spine (BigintParts KeccakParts GfParts CarrylessParts gatedContents)
 
-/-- **The slots of the add-ons with exchanges.** Xkeccak, Xgf128 and the carry-less product come
-as their parts, whose slots the spine defines; Xbigint comes as slots.
+/-- **The slots of the add-ons with exchanges.** Each comes as its parts, whose slots the spine
+defines.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:134` (the Xbigint front),
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` (the Keccak chain),
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204` (the products) -/
 structure AddonSlots (H : HostObjects) where
-  /-- The Xbigint slots. No module defines them yet. -/
-  bigint : ExtensionSlots H
+  /-- The Xbigint parts: the front, the registration and the record phase. -/
+  bigint : BigintParts H
   /-- The Xkeccak parts. -/
   keccak : KeccakParts H
   /-- The Xgf128 parts. -/
@@ -65,11 +65,16 @@ variable {H : HostObjects} (A : AddonSlots H)
 /-- **The contents of each add-on's slots.** M and Zicclsm have the empty contents: the schedule
 never calls them. -/
 def contents : Addon → SlotContents H
-  | .xbigint => A.bigint.contents
+  | .xbigint => gatedContents (fun s => Addon.xbigint.enabled s.configuration) A.bigint.contents
   | .xkeccak => gatedContents KeccakParts.runs A.keccak.contents
   | .xgf128 => gatedContents GfParts.runs A.gf.contents
   | .zbc => gatedContents CarrylessParts.runs A.carryless.contents
   | .m | .zicclsm => emptyContents H
+
+/-- The Xbigint contents are those of the proved Xbigint slots, at every replay law. -/
+theorem contents_xbigint (replay : A.bigint.Replay) :
+    A.contents .xbigint = (A.bigint.slots replay).contents :=
+  rfl
 
 /-- The Xkeccak contents are those of the proved Xkeccak slots, at every replay law. -/
 theorem contents_xkeccak (replay : A.keccak.Replay) :

@@ -700,8 +700,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt.lean) | The full protocol as one value, and its three top statements | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Addons.lean) | The add-on stages of the full protocol, from the add-ons' slots | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean) | Completeness of the hosted half from its stages' honest facts | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean) | Knowledge soundness of the hosted half, from the core and the add-ons' proofs | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
+| [`Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean) | The hypotheses of the add-ons' proofs at a host | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
@@ -760,6 +762,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/AddonPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/AddonPricing.lean) | Exact pricing of add-on exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/BigintStepResults.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/BigintStepResults.lean) | Each Xbigint step of an admissible run has a result | hand-written |
 | [`Piop/Composition/Full/Interface/CarriedStages.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CarriedStages.lean) | Carried stages take their rows at the anchor | hand-written |
+| [`Piop/Composition/Full/Interface/Completeness/Reduction.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Completeness/Reduction.lean) | Completeness of a stage table's reduction from the honest run after the message | hand-written |
+| [`Piop/Composition/Full/Interface/Completeness/Steps.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Completeness/Steps.lean) | Completeness of the scheduled verifier from the completeness of its stages | hand-written |
 | [`Piop/Composition/Full/Interface/CoreAddons.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/CoreAddons.lean) | Extraction when the core checks M and Zicclsm | hand-written |
 | [`Piop/Composition/Full/Interface/Decomposition.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Decomposition.lean) | One ordered decomposition of the host's stages | hand-written |
 | [`Piop/Composition/Full/Interface/Examples.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Examples.lean) | The add-on interface at work | hand-written |

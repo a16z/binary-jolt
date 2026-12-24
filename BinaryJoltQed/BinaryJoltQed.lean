@@ -667,8 +667,10 @@ import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Addons
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedComplete
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedSound
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.ProofFacts
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
@@ -728,6 +730,8 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.WholeFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.BigintStepResults
 import BinaryJoltQed.Piop.Composition.Full.Interface.CarriedStages
+import BinaryJoltQed.Piop.Composition.Full.Interface.Completeness.Reduction
+import BinaryJoltQed.Piop.Composition.Full.Interface.Completeness.Steps
 import BinaryJoltQed.Piop.Composition.Full.Interface.CoreAddons
 import BinaryJoltQed.Piop.Composition.Full.Interface.Decomposition
 import BinaryJoltQed.Piop.Composition.Full.Interface.Examples

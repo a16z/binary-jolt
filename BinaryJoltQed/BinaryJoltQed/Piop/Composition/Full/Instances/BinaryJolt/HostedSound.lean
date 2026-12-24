@@ -1,8 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.ProofFacts
 import BinaryJoltQed.Piop.Composition.Full.Spine.CoreKnowledgeSound
-import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Proof
-import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Replay
-import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestAssembly
 
 /-!
@@ -15,37 +13,43 @@ builds its host, `BinaryJoltInputs.fullHost`, and proves `HostedSound` from smal
   objects are the inputs' host objects by definition (`fullHost_objects`), so the inputs' add-on
   parts are parts at this host. The add-on stages ignore the route where the image and advice
   stages do (`addonStages_routeFree`): every add-on exchange is a call.
-* The add-ons with exchanges are proved add-ons at this host: Xkeccak from
-  `KeccakParts.provedExtension`, Xgf128 and the carry-less product from `proofOfDecodesRun`.
-  Each takes the hypotheses its module names, bundled here as `ProofFacts`. Xbigint has no
-  proof in the library, so its `ExtensionProof` is a premise (`BigintProofFacts`).
-* Their premises follow from the core identities: those of Xkeccak, Xgf128 and the carry-less
-  product are `True`, and Xbigint's is asked to (`premisesFollow_of_lower`).
+* Knowledge soundness reads, of each add-on with exchanges, only its replay law and the
+  certificate of its identities where the core identities hold (`SoundFacts`,
+  `Instances/BinaryJolt/ProofFacts.lean`): `AddonSoundFacts`. With the core's certificate they
+  certify the core identities and every add-on's identities at once (`AddonSoundFacts.certify`),
+  at the same error.
+* The add-ons' whole proofs (`ProofFacts`, `AddonFacts`) give proved add-ons at this host:
+  Xbigint from `BigintParts.proof`, Xkeccak from `KeccakParts.provedExtension`, Xgf128 and the
+  carry-less product from `proofOfDecodesRun`. Their premises follow from the core identities:
+  those of Xkeccak, Xgf128 and the carry-less product are `True`, and Xbigint's is asked to
+  (`premisesFollow_of_lower`).
 * The core supplies one block: a certificate of the core identities (`CoreFacts.sound`). No
   module certifies the core identities of the full host, so it is a premise. The core also checks
   M and Zicclsm (`CoreFacts.checks`), which have no slots.
 
-Then `fullHost_rbrKnowledgeSound_of_coreBlocks` gives knowledge soundness at every admitted shape
-that is not plain (`hostedSound_of_facts`). It is used shape by shape, so nothing is asked of the
-hosted half at a plain shape beyond what the add-ons' proofs quantify over.
+Then `fullHost_rbrKnowledgeSound` with the extraction `extracts_of_core_addons` gives knowledge
+soundness at every admitted shape that is not plain (`hostedSound_of_facts`). It is used shape
+by shape, so nothing is asked of the hosted half at a plain shape beyond what the add-ons' facts
+quantify over.
 
-Completeness has no such composition yet: no theorem derives a stage table's completeness from
-the add-ons' honest obligations. This file shows that those obligations are about a run that
-exists (`exists_assembledRun`).
+Completeness composes the stages' honest facts (`Instances/BinaryJolt/HostedComplete.lean`), but
+no theorem yet derives an add-on stage's fact from the add-ons' honest obligations. This file
+shows that those obligations are about a run that exists (`exists_assembledRun`).
 
 ## Main definitions
 
 * `BinaryJoltInputs.addonRows`, `BinaryJoltInputs.HostLaws`, `BinaryJoltInputs.fullHost`: the
   ledger rows of the add-ons, the laws of `Host` that the inputs do not give, and the host.
-* `KeccakParts.ProofFacts`, `GfParts.ProofFacts`, `CarrylessParts.ProofFacts`,
-  `BigintProofFacts`: the hypotheses of each add-on's proof.
-* `BinaryJoltInputs.AddonFacts`, `BinaryJoltInputs.CoreFacts`: those of all add-ons, and the
-  core's.
+* `BinaryJoltInputs.AddonSoundFacts`, `BinaryJoltInputs.AddonFacts`: what soundness reads of
+  the add-ons, and the hypotheses of their whole proofs.
+* `BinaryJoltInputs.CoreFacts`: what the core certifies.
 
 ## Main results
 
-* `BinaryJoltInputs.hostedSound_of_facts`: `HostedSound` from the host laws, the add-ons' facts
-  and the core's.
+* `BinaryJoltInputs.AddonSoundFacts.certify`: one certificate of the core identities and every
+  add-on's identities.
+* `BinaryJoltInputs.hostedSound_of_facts`: `HostedSound` from the host laws, the add-ons'
+  soundness facts and the core's.
 * `BinaryJoltInputs.exists_assembledRun`: every honest input of the host has an assembled run of
   the inputs' add-ons.
 -/
@@ -56,128 +60,10 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open Spec.Full.Epoch1 (Shape slotSpanLogBits)
 open Schedule (Addon PlainShape Step AddonCall slotExtensions)
-open Spine (KeccakParts GfParts CarrylessParts CoreRetiresGf CoreRetiresZbc)
+open Spine (BigintParts KeccakParts GfParts CarrylessParts CoreRetiresGf CoreRetiresZbc)
 open Verifier.Transcript (F128)
 open Integer.Bridge (wordBits)
 open Integer (PublishedPrimeCountBound)
-
-/-! ### The add-ons' proof hypotheses at a host -/
-
-variable {H : Host}
-
-/-- **The hypotheses of Xkeccak's proof at the host `H`**, those of
-`KeccakParts.provedExtension` at every shape. Unproved: each is a fact about the Keccak
-component at the host's verifier.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` (the Keccak chain) -/
-structure Spine.KeccakParts.ProofFacts (C : KeccakParts H.toHostObjects) : Prop where
-  /-- The core and the Keccak relation make the Xkeccak steps valid on the decoded run. -/
-  replay : C.Replay
-  /-- The verifier certifies the Keccak relation. -/
-  sound : PublishedPrimeCountBound → ∀ s,
-    ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
-      fun i d => True → (C.slots replay).semantics.Identities s i d
-  /-- An honest input passes the two Xkeccak exchanges. -/
-  honest : ∀ s x w, H.HonestInput s x w → HonestAddonPasses H (C.slots replay) s x w
-  /-- The ledger prices the Xkeccak exchanges. -/
-  prices : ∀ s, AddonPricesMatch H .xkeccak (C.slots replay).contents s
-  /-- The honest commitment holds the Keccak records in the declared placement. -/
-  encodes : ∀ s x w, H.HonestInput s x w → H.EncodesRecords s x w .xkeccak
-  /-- The Keccak term of the advice coverage equation is the host's. -/
-  advice : ∀ s i d r,
-    (C.slots replay).contents.adviceCount s i d r = H.coverageTerm s i d .xkeccak r
-
-/-- **Xkeccak as a proved add-on**, from its hypotheses. -/
-def Spine.KeccakParts.ProofFacts.proved {C : KeccakParts H.toHostObjects} (h : C.ProofFacts) :
-    ProvedExtension H SupportFlags.all :=
-  C.provedExtension h.replay SupportFlags.all (fun b s _ => h.sound b s)
-    (fun s _ => h.honest s) (fun s _ => h.prices s) (fun s _ => h.encodes s)
-    (fun s _ => h.advice s)
-
-/-- **The hypotheses of the Xgf128 proof at the host `H`**, those of
-`GfParts.proofOfDecodesRun` at every shape. Unproved: `law` and `core` are facts about the core's
-model of the trace (`GfParts.DecodesRun`, `CoreRetiresGf`), and `route` is the product segment
-with its unproved lift to the whole verifier.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
-structure Spine.GfParts.ProofFacts (C : GfParts H.toHostObjects) where
-  /-- The view reads the decoded run at each Xgf128 step. -/
-  law : C.DecodesRun
-  /-- Given the destination words, the core retires the Xgf128 steps. -/
-  core : CoreRetiresGf H.toHostObjects
-  /-- The product segment and its route to the whole verifier. -/
-  route : ∀ s, Addon.xgf128.enabled s.configuration = true → C.SegmentRoute s
-  /-- An honest input passes the Xgf128 exchanges. -/
-  honest : ∀ s x w, H.HonestInput s x w →
-    HonestAddonPasses H (C.slots (GfParts.replay_of_decodesRun law core)) s x w
-  /-- The ledger prices the Xgf128 exchanges. -/
-  prices : ∀ s,
-    AddonPricesMatch H .xgf128 (C.slots (GfParts.replay_of_decodesRun law core)).contents s
-  /-- The honest commitment holds the Xgf128 records in the declared placement. -/
-  encodes : ∀ s x w, H.HonestInput s x w → H.EncodesRecords s x w .xgf128
-  /-- The product's cycle providers read the native openings. -/
-  sources_agree : ∀ s i e r (d : (H.Bundle s).Data) (bitPoint : Fin wordBits → F128)
-    (cyclePoint : Fin s.core.logT → F128) (native : List F128),
-    H.NativeTrue s d bitPoint cyclePoint native →
-    ∀ p ∈ (C.slots (GfParts.replay_of_decodesRun law core)).contents.cycleProviders s i e r,
-      p.SourcesAgree d bitPoint cyclePoint native
-  /-- The Xgf128 term of the advice coverage equation is the host's. -/
-  advice : ∀ s i d r,
-    (C.slots (GfParts.replay_of_decodesRun law core)).contents.adviceCount s i d r =
-      H.coverageTerm s i d .xgf128 r
-
-/-- **Xgf128 as a proved add-on**, from its hypotheses. -/
-def Spine.GfParts.ProofFacts.proved {C : GfParts H.toHostObjects} (h : C.ProofFacts) :
-    ProvedExtension H SupportFlags.all :=
-  ⟨_, C.proofOfDecodesRun h.law h.core SupportFlags.all (fun s _ => h.route s)
-    (fun s _ => h.honest s) (fun s _ => h.prices s) (fun s _ => h.encodes s)
-    (fun s _ => h.sources_agree s) (fun s _ => h.advice s)⟩
-
-/-- **The hypotheses of the carry-less product's proof at the host `H`**, those of
-`CarrylessParts.proofOfDecodesRun` at every shape. Unproved, as for `GfParts.ProofFacts`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204` (the products) -/
-structure Spine.CarrylessParts.ProofFacts (C : CarrylessParts H.toHostObjects) where
-  /-- The view reads the decoded run at each carry-less step. -/
-  law : C.DecodesRun
-  /-- Given the destination word, the core retires the carry-less steps. -/
-  core : CoreRetiresZbc H.toHostObjects
-  /-- The product segment and its route to the whole verifier. -/
-  route : ∀ s, Addon.zbc.enabled s.configuration = true → C.SegmentRoute s
-  /-- An honest input passes the carry-less exchanges. -/
-  honest : ∀ s x w, H.HonestInput s x w →
-    HonestAddonPasses H (C.slots (CarrylessParts.replay_of_decodesRun law core)) s x w
-  /-- The ledger prices the carry-less exchanges. -/
-  prices : ∀ s,
-    AddonPricesMatch H .zbc (C.slots (CarrylessParts.replay_of_decodesRun law core)).contents s
-  /-- The honest commitment holds the carry-less records in the declared placement. -/
-  encodes : ∀ s x w, H.HonestInput s x w → H.EncodesRecords s x w .zbc
-  /-- The product's cycle providers read the native openings. -/
-  sources_agree : ∀ s i e r (d : (H.Bundle s).Data) (bitPoint : Fin wordBits → F128)
-    (cyclePoint : Fin s.core.logT → F128) (native : List F128),
-    H.NativeTrue s d bitPoint cyclePoint native →
-    ∀ p ∈ (C.slots (CarrylessParts.replay_of_decodesRun law core)).contents.cycleProviders s
-      i e r, p.SourcesAgree d bitPoint cyclePoint native
-  /-- The carry-less term of the advice coverage equation is the host's. -/
-  advice : ∀ s i d r,
-    (C.slots (CarrylessParts.replay_of_decodesRun law core)).contents.adviceCount s i d r =
-      H.coverageTerm s i d .zbc r
-
-/-- **The carry-less product as a proved add-on**, from its hypotheses. -/
-def Spine.CarrylessParts.ProofFacts.proved {C : CarrylessParts H.toHostObjects}
-    (h : C.ProofFacts) : ProvedExtension H SupportFlags.all :=
-  ⟨_, C.proofOfDecodesRun h.law h.core SupportFlags.all (fun s _ => h.route s)
-    (fun s _ => h.honest s) (fun s _ => h.prices s) (fun s _ => h.encodes s)
-    (fun s _ => h.sources_agree s) (fun s _ => h.advice s)⟩
-
-/-- **The proof of the Xbigint slots at the host `H`.** Unproved: no module proves Xbigint as an
-add-on. Its premise must follow from the core identities, since it comes first in Rust's order
-(`ExchangePosition.addons`).
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
-structure BigintProofFacts (H : Host) (slots : ExtensionSlots H.toHostObjects) where
-  /-- The proofs of the slots. -/
-  proof : ExtensionProof H slots SupportFlags.all
-  /-- The slots are Xbigint's. -/
-  addon : slots.semantics.addon = .xbigint
-  /-- The core identities give the slots' premise. -/
-  premise_of_core : ∀ s i d, H.CoreIdentities s i d → proof.premise s i d
 
 /-! ### The host of the hosted half -/
 
@@ -228,10 +114,23 @@ theorem fullHost_objects (laws : inp.HostLaws) :
     (inp.fullHost laws).toHostObjects = inp.hosted.objects :=
   rfl
 
+/-- **What knowledge soundness reads of the add-ons at the host.** Of each add-on with exchanges,
+its replay law and the certificate of its identities where the core identities hold
+(`SoundFacts`). Unproved: see each field's type. -/
+structure AddonSoundFacts (laws : inp.HostLaws) where
+  /-- What Xbigint's soundness reads. -/
+  bigint : BigintParts.SoundFacts (H := inp.fullHost laws) inp.addons.bigint
+  /-- What Xkeccak's soundness reads. -/
+  keccak : KeccakParts.SoundFacts (H := inp.fullHost laws) inp.addons.keccak
+  /-- What the Xgf128 soundness reads. -/
+  gf : GfParts.SoundFacts (H := inp.fullHost laws) inp.addons.gf
+  /-- What the carry-less product's soundness reads. -/
+  carryless : CarrylessParts.SoundFacts (H := inp.fullHost laws) inp.addons.carryless
+
 /-- **The hypotheses of the add-ons' proofs at the host.** Unproved: see each field's type. -/
 structure AddonFacts (laws : inp.HostLaws) where
   /-- Xbigint's proof. -/
-  bigint : BigintProofFacts (inp.fullHost laws) inp.addons.bigint
+  bigint : BigintParts.ProofFacts (H := inp.fullHost laws) inp.addons.bigint
   /-- Xkeccak's hypotheses. -/
   keccak : KeccakParts.ProofFacts (H := inp.fullHost laws) inp.addons.keccak
   /-- Xgf128's hypotheses. -/
@@ -242,7 +141,11 @@ structure AddonFacts (laws : inp.HostLaws) where
 /-- **The proved add-ons, in Rust's order**: Xbigint, Xkeccak, Xgf128, the carry-less product. -/
 def AddonFacts.proved {laws : inp.HostLaws} (f : inp.AddonFacts laws) :
     List (ProvedExtension (inp.fullHost laws) SupportFlags.all) :=
-  [⟨_, f.bigint.proof⟩, f.keccak.proved, f.gf.proved, f.carryless.proved]
+  [f.bigint.proved, f.keccak.proved, f.gf.proved, f.carryless.proved]
+
+/-- **What soundness reads of the add-ons' whole proofs.** -/
+def AddonFacts.toSound {laws : inp.HostLaws} (f : inp.AddonFacts laws) : inp.AddonSoundFacts laws :=
+  ⟨f.bigint.toSoundFacts, f.keccak.toSoundFacts, f.gf.toSoundFacts, f.carryless.toSoundFacts⟩
 
 /-- **What the core of the hosted half certifies, at every admitted shape that is not plain.**
 Unproved: the core identities are an input (`Spine.HostParts.CoreIdentities`).
@@ -283,28 +186,66 @@ theorem AddonFacts.covers {laws : inp.HostLaws} (f : inp.AddonFacts laws) (s : S
     ∀ a : Addon, a ∉ [Addon.m, .zicclsm] → a.enabled s.configuration = true →
       ∃ e ∈ f.proved.map (·.slots), e.semantics.addon = a
   | .m, out, _ | .zicclsm, out, _ => absurd (by simp) out
-  | .xbigint, _, _ => ⟨_, .head _, f.bigint.addon⟩
+  | .xbigint, _, _ => ⟨_, .head _, rfl⟩
   | .xkeccak, _, _ => ⟨_, .tail _ (.head _), rfl⟩
   | .xgf128, _, _ => ⟨_, .tail _ (.tail _ (.head _)), rfl⟩
   | .zbc, _, _ => ⟨_, .tail _ (.tail _ (.tail _ (.head _))), rfl⟩
 
-/-- **Knowledge soundness of the hosted half from the core and the add-ons.** At every admitted
-shape that is not plain, the core block is the certificate of the core identities, and the
-proved add-ons are Xbigint, Xkeccak, Xgf128 and the carry-less product
-(`fullHost_rbrKnowledgeSound_of_coreBlocks`). `primeCount` is the published bound on the number
-of primes in each sampling interval.
+/-- **The slots of the add-ons with exchanges, in Rust's order**: Xbigint, Xkeccak, Xgf128, the
+carry-less product. -/
+def AddonSoundFacts.slots {laws : inp.HostLaws} (f : inp.AddonSoundFacts laws) :
+    List (ExtensionSlots (inp.fullHost laws).toHostObjects) :=
+  [f.bigint.slots, f.keccak.slots, f.gf.slots, f.carryless.slots]
+
+/-- **One certificate of the core identities and every add-on's identities.** Take data on which
+the core identities or an add-on's identities fail. If the core identities fail, the core's
+certificate rejects; otherwise the certificate of the first add-on whose identities fail does.
+Each input uses one certificate, so the errors do not add up (`ClaimCertificate.and`). -/
+theorem AddonSoundFacts.certify {laws : inp.HostLaws} (f : inp.AddonSoundFacts laws)
+    (bound : PublishedPrimeCountBound) {s : Shape}
+    (core : ClaimCertificate (fun i => (inp.fullHost laws).remaining s
+      ((inp.fullHost laws).defaultRoute s) i) ((inp.fullHost laws).error s)
+      ((inp.fullHost laws).CoreIdentities s)) :
+    ClaimCertificate (fun i => (inp.fullHost laws).remaining s
+      ((inp.fullHost laws).defaultRoute s) i) ((inp.fullHost laws).error s)
+      fun i d => (inp.fullHost laws).CoreIdentities s i d ∧
+        ∀ e ∈ f.slots, e.semantics.Identities s i d :=
+  ((((core.and (f.bigint.certificate s)).and (f.keccak.certificate bound s)).and
+    (f.gf.certificate s)).and (f.carryless.certificate s)).mono
+    fun _ _ ⟨⟨⟨⟨c, b⟩, k⟩, g⟩, z⟩ => ⟨c, fun e mem => by
+      simp only [AddonSoundFacts.slots, List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl | rfl
+      exacts [b c, k c, g c, z c]⟩
+
+/-- **The add-ons with exchanges cover every enabled add-on other than M and Zicclsm.** -/
+theorem AddonSoundFacts.covers {laws : inp.HostLaws} (f : inp.AddonSoundFacts laws) (s : Shape) :
+    ∀ a : Addon, a ≠ .m → a ≠ .zicclsm → a.enabled s.configuration = true →
+      ∃ e ∈ f.slots, e.semantics.addon = a
+  | .m, out, _, _ => absurd rfl out
+  | .zicclsm, _, out, _ => absurd rfl out
+  | .xbigint, _, _, _ => ⟨_, .head _, rfl⟩
+  | .xkeccak, _, _, _ => ⟨_, .tail _ (.head _), rfl⟩
+  | .xgf128, _, _, _ => ⟨_, .tail _ (.tail _ (.head _)), rfl⟩
+  | .zbc, _, _, _ => ⟨_, .tail _ (.tail _ (.tail _ (.head _))), rfl⟩
+
+/-- **Knowledge soundness of the hosted half from the core and what soundness reads of the
+add-ons.** At every admitted shape that is not plain, the core's certificate and the add-ons'
+certificates give one certificate of the core identities and the identities of Xbigint,
+Xkeccak, Xgf128 and the carry-less product (`AddonSoundFacts.certify`). Those identities, with
+the core's check of M and Zicclsm, make the decoded witness a witness of the relation
+(`extracts_of_core_addons`), and `fullHost_rbrKnowledgeSound` gives knowledge soundness.
+`primeCount` is the published bound on the number of primes in each sampling interval.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem hostedSound_of_facts (primeCount : PublishedPrimeCountBound) (laws : inp.HostLaws)
-    (addons : inp.AddonFacts laws) (core : inp.CoreFacts laws) : inp.HostedSound :=
+    (addons : inp.AddonSoundFacts laws) (core : inp.CoreFacts laws) : inp.HostedSound :=
   fun s admitted _ plain =>
-    Spine.fullHost_rbrKnowledgeSound_of_coreBlocks inp.hostedParts inp.hosted.host inp.addonRows
+    Spine.fullHost_rbrKnowledgeSound inp.hostedParts inp.hosted.host inp.addonRows
       laws.rows_infix inp.hosted.decode inp.hosted.expose laws.batches_routeFree
-      (addonStages_routeFree laws.imageAdvice_routeFree) primeCount (supportedShape_all s)
-      [Block.unconditional _ (core.sound s admitted plain)]
-      (BlockChain.snoc _ .nil fun _ _ _ => trivial)
-      (fun _ _ h => h _ List.mem_cons_self) addons.proved
-      (addons.premisesFollow _ fun _ _ h => h _ List.mem_cons_self) (addons.covers s)
-      (core.checks s admitted plain)
+      (addonStages_routeFree laws.imageAdvice_routeFree) s
+      (addons.certify primeCount (core.sound s admitted plain))
+      fun i d h => extracts_of_core_addons addons.slots i d (addons.covers s)
+        (core.checks s admitted plain .m (by simp)) (core.checks s admitted plain .zicclsm
+          (by simp)) h.1 h.2
 
 /-! ### The honest run of the add-ons -/
 
@@ -312,7 +253,7 @@ theorem hostedSound_of_facts (primeCount : PublishedPrimeCountBound) (laws : inp
 are the inputs' contents (`AddonSlots.contents`) for every add-on. -/
 def AddonFacts.slotsOf {laws : inp.HostLaws} (f : inp.AddonFacts laws) :
     Addon → ExtensionSlots (inp.fullHost laws).toHostObjects
-  | .xbigint => inp.addons.bigint
+  | .xbigint => f.bigint.proved.slots
   | .xkeccak => f.keccak.proved.slots
   | .xgf128 => f.gf.proved.slots
   | .zbc => f.carryless.proved.slots
