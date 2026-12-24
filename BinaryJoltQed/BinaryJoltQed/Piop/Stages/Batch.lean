@@ -31,6 +31,8 @@ checks against the deferred member's weighted value.
 
 ## Main definitions
 
+* `sumcheckWithSchedule`: the Sum-check with a degree for each round, from a sum claim to an
+  evaluation claim.
 * `BatchSpec`: the public data of a batch: its members, rounds, windows, degrees, input claims,
   terms and output claims.
 * `Batch`: a batch with the members' polynomials, the honest prover's values and the meaning of
@@ -51,8 +53,9 @@ checks against the deferred member's weighted value.
 ## Implementation notes
 
 The coefficients are drawn as one challenge of type `Member → F`, which is the same distribution
-as one draw per member. The rounds are the scheduled Sum-check loop `Hosted.scheduledSumcheck`,
-whose round `j` has degree `degree j`; every round has degree at least one, for the idle factors.
+as one draw per member. The rounds are `sumcheckWithSchedule`, the scheduled Sum-check loop
+`Hosted.scheduledSumcheck` with its output named as an evaluation claim; round `j` has degree
+`degree j`, and every round has degree at least one, for the idle factors.
 The terminal check comes before the output claims in the transcript of Rust, which appends the
 sent values after the check; no challenge falls between the two, so the order does not matter here.
 
@@ -76,6 +79,44 @@ open Sumcheck (sumcheckChallenges sumcheckTarget)
 open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
+
+/-! ## The Sum-check with a degree schedule -/
+
+/-- **The Sum-check with a degree schedule** over a polynomial `g` of the committed data in `n`
+variables, from the sum claim `∑_{y ∈ {0,1}ⁿ} g(y) = v` to the evaluation claim `g(r) = v'`.
+Round `j` (round `0` is drawn first) binds the variable `X_j`: the prover sends the round
+polynomial of degree at most `degree j` without its coefficient of `X`, and the verifier draws
+`r_j`. The output claim is at the point `r` of the challenges with the final value `v'`. It is
+the Sum-check stage `sumcheck` with a degree for each round.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 719-723) -/
+def sumcheckWithSchedule {O : OracleBundle} {n : ℕ} (g : O.Data → MvPolynomial (Fin n) F128)
+    (degree : Fin n → ℕ) :
+    Choreo.OracleScript SumClaim O (EvalClaim n) O
+      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (Hosted.degreeLeftOf degree)
+        n) Unit Unit :=
+  Choreo.liftContext
+    (fun σ => Hosted.scheduledSumcheck (sumcheckSummand O (Finset.univ.sup degree))
+      (Hosted.degreeLeftOf degree) n Unit (σ, (fun d => Hosted.boundedInput _ (g d), [])))
+    (evalClaimLift O (Finset.univ.sup degree))
+
+/-- **The verifier of the Sum-check with a degree schedule** on the transcript `tr` from the sum
+claim `c`: with `gᵢ`, `rᵢ` the decoded rounds from the claimed sum `v`, it makes the round checks
+`gᵢ(0) + gᵢ(1) = targetᵢ`, outputs the evaluation claim at `r = (r₁, …, rₙ)` with the value
+`v' = gₙ(rₙ)`, and keeps the committed data. -/
+theorem eval_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
+    (g : O.Data → MvPolynomial (Fin n) F128) (degree : Fin n → ℕ) (c : SumClaim) (d : O.Data)
+    (tr : OracleTranscript
+      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (Hosted.degreeLeftOf degree)
+        n)) :
+    (sumcheckWithSchedule g degree c).eval d tr =
+      let rounds := decodeRounds (Finset.univ.sup degree) (Hosted.degreeLeftOf degree) n c.value tr
+      (roundChecks (Finset.univ.sup degree) n c.value rounds,
+        ⟨sumcheckChallenges F128 (Finset.univ.sup degree) n rounds,
+          sumcheckTarget F128 (Finset.univ.sup degree) n c.value rounds⟩, d) := by
+  obtain ⟨checks, value, point, keeps⟩ := eval_recordedLoop (Finset.univ.sup degree)
+    (Hosted.degreeLeftOf degree) n c.value (fun d => Hosted.boundedInput _ (g d)) d tr
+  exact (Choreo.eval_liftContext (m := .oracle) _ (evalClaimLift O _) c d tr).trans
+    (Prod.ext checks (Prod.ext (congrArg₂ EvalClaim.mk point value) keeps))
 
 /-! ## The batch -/
 
@@ -230,41 +271,30 @@ def combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) :
     MvPolynomial (Fin B.rounds) F128 :=
   ∑ m, MvPolynomial.C (β m) * (B.window m).embed (B.summand x d m)
 
-/-- The Sum-check over the combined polynomial from the combined claim. -/
-abbrev loop (x : In) (β : B.Member → F128) :=
-  Hosted.scheduledSumcheck (sumcheckSummand O B.degreeBound) (Hosted.degreeLeftOf B.degree)
-    B.rounds Unit
-    (B.combinedClaim x β, (fun d => Hosted.boundedInput B.degreeBound (B.combinedPoly x β d), []))
-
-/-- The batch point `r`, read from the challenges that the rounds record. -/
-abbrev pointOf (res : F128 × (sumcheckSummand O B.degreeBound).Stmt 0) : Fin B.rounds → F128 :=
-  Hosted.pointOfChallenges B.rounds res.2.2
-
-/-- **The batch.** The verifier draws the coefficients `β`; the Sum-check reduces the combined
-claim `∑_m β_m v_m` to the final value `v'` at the batch point `r`; the prover sends the values
-`sent`; the verifier checks `v' = ∑_m β_m s_m(r) t_m` (unless a member defers) and outputs the
-output claims with the residual of the deferred member. -/
+/-- **The batch.** The verifier draws the coefficients `β`; the Sum-check over the combined
+polynomial `g = ∑_m β_m f̂_m` reduces the combined claim `∑_m β_m v_m` to the evaluation claim
+`g(r) = v'`, named `e`, at the batch point `r`; the prover sends the values `sent`; the verifier
+checks `v' = ∑_m β_m s_m(r) t_m` (unless a member defers) and outputs the output claims with the
+residual of the deferred member. -/
 def script : Choreo.OracleScript In O Out O B.spec Unit Unit :=
   protocol
     input x
     verifier sends challenge β : B.Member → F128
-    run res, oracles o' ← fun _ => B.loop x β
-    prover sends sent : B.SentOut := B.honestSent x (B.points x (B.pointOf res)) o'
-    verifier checks "terminal" : B.Terminal x (B.pointOf res) β res.1 sent
-    output B.makeOutput x (B.points x (B.pointOf res)) β sent
-      (B.residual x (B.pointOf res) β res.1 sent), oracles o'
+    run e, oracles o' ← fun _ =>
+      sumcheckWithSchedule (B.combinedPoly x β) B.degree ⟨B.combinedClaim x β⟩
+    prover sends sent : B.SentOut := B.honestSent x (B.points x e.point) o'
+    verifier checks "terminal" : B.Terminal x e.point β e.value sent
+    output B.makeOutput x (B.points x e.point) β sent (B.residual x e.point β e.value sent),
+      oracles o'
 
-/-- **The block is the draw of the coefficients, the rounds and the terminal**, by definition:
-the sent values, the terminal check and the output claims follow the rounds. -/
+/-- **The block is the draw of the coefficients, the Sum-check and the terminal**, by definition:
+the sent values, the terminal check and the output claims follow the Sum-check. -/
 theorem script_eq_bind (x : In) :
-    B.script x = Choreo.challenge (B.Member → F128) fun β => (B.loop x β).bind fun res =>
-      Choreo.send B.SentOut (fun _ d => pure ⟨B.honestSent x (B.points x (B.pointOf res)) d, ()⟩)
-        fun sent => Choreo.finish (OracleMap.weaken (c₀ := .base O) (c := .base O)
-          (OracleMap.id O))
-            (Choreo.VerifierComp.check "terminal"
-              (decide (B.Terminal x (B.pointOf res) β res.1 sent)) >>= fun _ =>
-            pure (B.makeOutput x (B.points x (B.pointOf res)) β sent
-              (B.residual x (B.pointOf res) β res.1 sent))) :=
+    B.script x = Choreo.challenge (B.Member → F128) fun β =>
+      (sumcheckWithSchedule (B.combinedPoly x β) B.degree ⟨B.combinedClaim x β⟩).bind fun e =>
+        Choreo.send B.SentOut (fun _ d => pure ⟨B.honestSent x (B.points x e.point) d, ()⟩)
+          fun sent => checkThenOutput "terminal" (decide (B.Terminal x e.point β e.value sent))
+            (B.makeOutput x (B.points x e.point) β sent (B.residual x e.point β e.value sent)) :=
   rfl
 
 /-- **The batch as a stage.** -/
@@ -283,17 +313,7 @@ theorem eval_stage (x : In) (d : O.Data) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :
     (B.stage.script x).eval d (B.transcript β rounds sent) =
       (B.checks x β rounds sent, B.output x β rounds sent, d) := by
-  obtain ⟨checks, value, point, keeps⟩ := eval_recordedLoop B.degreeBound
-    (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
-    (fun d => Hosted.boundedInput B.degreeBound (B.combinedPoly x β d)) d rounds
-  obtain ⟨run, hrun⟩ : ∃ run, (B.loop x β).eval d rounds = run := ⟨_, rfl⟩
-  erw [Choreo.eval.eq_6, Choreo.eval_bind, hrun]
-  erw [hrun] at checks value point keeps
-  obtain ⟨cs, res, e⟩ := run
-  dsimp only at checks value point keeps
-  subst checks keeps
-  simp only [BatchSpec.checks, BatchSpec.output]
-  rw [← point, ← value]
+  erw [Choreo.eval.eq_6, Choreo.eval_bind, eval_sumcheckWithSchedule]
   rfl
 
 /-! ## The certificate -/
@@ -420,6 +440,38 @@ theorem honest_terminal (h : B.Proof) {x : In} {d : O.Data} (pre : B.Pre x d)
     simp only [BatchSpec.residual, hdef, Option.map_some, Option.some.injEq]
     rw [hv, B.sum_eq_add_deferred _ hdef, ← B.expected_eq terms, add_sub_cancel_left]
 
+/-- **The Sum-check with a degree schedule is complete**: from a true sum claim, for a polynomial
+of degree at most `degree j ≥ 1` in each variable `X_j`, every honest run accepts with a true
+evaluation claim and keeps the data. -/
+theorem completeAt_sumcheckWithSchedule {n : ℕ} {g : O.Data → MvPolynomial (Fin n) F128}
+    {degree : Fin n → ℕ} (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)
+    {c : SumClaim} {d : O.Data} (sum : c.Holds g d) :
+    CompleteAt (sumcheckWithSchedule g degree c) d fun e o => o = d ∧ e.value =
+      MvPolynomial.eval e.point (g o) := by
+  have full := Hosted.scheduledPerfectlyComplete (O := O) (bound := Finset.univ.sup degree)
+    degree g (· = d) pos (fun j => Finset.le_sup (Finset.mem_univ j)) deg
+    Hosted.scheduled_codec_recovers
+  have lifted := Choreo.PerfectlyComplete.liftContext (L := evalClaimLift O _)
+    (relIn' := holdsAt (SumClaim.Holds g) d)
+    (relOut' := {z | z.1.2 = d ∧ z.1.1.value = MvPolynomial.eval z.1.1.point (g z.1.2)}) full
+    (fun _ _ _ h => by obtain ⟨rfl, sum⟩ := h; exact ⟨rfl, sum.symm⟩) fun _ _ _ _ _ _ out => out
+  exact fun obs hobs => lifted (c, d) () ⟨rfl, sum⟩ obs hobs
+
+/-- **The Sum-check with a degree schedule is sound**: from a false sum claim, for a polynomial of
+degree at most `degree j ≥ 1` in each variable `X_j`, a run ends with a true evaluation claim only
+through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`. -/
+theorem soundAt_sumcheckWithSchedule {n : ℕ} {g : O.Data → MvPolynomial (Fin n) F128}
+    {degree : Fin n → ℕ} (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)
+    {c : SumClaim} {d : O.Data} (A : O.Data → Prop) {state : Prop}
+    (start : A d ∧ c.value = Hosted.cubeSum (g d) → state) :
+    SoundAt (sumcheckWithSchedule g degree c) d state
+      (fun e o => A o ∧ e.value = MvPolynomial.eval e.point (g o))
+      (Hosted.scheduledRbrError (Finset.univ.sup degree) (Hosted.degreeLeftOf degree) n) :=
+  soundAt_liftContext (Checked.of_sound (Hosted.scheduledSound (O := O)
+      (bound := Finset.univ.sup degree) degree g A pos
+      (fun j => Finset.le_sup (Finset.mem_univ j)) deg Hosted.decodedDegree)
+    (a := c.value) start fun _ hp => hp) fun _ _ h => h
+
 /-- **A batch is certified** when its members satisfy `Batch.Proof`. It is perfectly complete.
 From false input claims, the coefficients make the combined claim true with probability at most
 `1 / |F|`, since a nonzero linear form in independent uniform coefficients vanishes with that
@@ -432,20 +484,16 @@ theorem stage_cert (h : B.Proof) : B.stage.Cert := by
       ⟨tr.1, _, _, (congrArg (Sigma.mk tr.1) (Generic.Transcript.append_split _ _ tr.2).symm)⟩
     exact congrArg (fun e => e.2.2) (B.eval_stage x d β rounds sent)
   · refine CompleteAt.challenge fun β => ?_
-    have full := Hosted.scheduledPerfectlyComplete (O := O) (bound := B.degreeBound) B.degree
-      (B.combinedPoly x β) (· = d) B.degree_pos (fun j => Finset.le_sup (Finset.mem_univ j))
-      (B.degreeOf_combinedPoly_le h x β) Hosted.scheduled_codec_recovers
     have sum : B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) := by
       rw [B.cubeSum_combinedPoly]
       exact Finset.sum_congr rfl fun m _ => congrArg (β m * ·) (h.claim_of_pre x d pre m)
-    refine CompleteAt.bind (mid := fun res e => e = d ∧
-        res.1 = MvPolynomial.eval (B.pointOf res) (B.combinedPoly x β e))
-      (fun obs hobs => full (B.combinedClaim x β, d) () ⟨rfl, sum⟩ obs hobs) fun res e mid => ?_
+    refine CompleteAt.bind (completeAt_sumcheckWithSchedule B.degree_pos
+      (B.degreeOf_combinedPoly_le h x β) sum.symm) fun e o mid => ?_
     obtain ⟨rfl, value⟩ := mid
     obtain ⟨terminal, residual⟩ := B.honest_terminal h pre value
     refine CompleteAt.send (completeAt_finish_check (decide_eq_true terminal) ⟨rfl, ?_⟩)
     erw [residual]
-    exact h.honest_post x e _ β pre
+    exact h.honest_post x o _ β pre
   · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d))
       (fun npre => ?_) fun β => ?_
     · have hv : (fun m => B.claim x m) - (fun m => Hosted.cubeSum (B.summand x d m)) ≠ 0 :=
@@ -455,12 +503,8 @@ theorem stage_cert (h : B.Proof) : B.stage.Cert := by
         one_div] at hProb
       simp only [B.cubeSum_combinedPoly, BatchSpec.combinedClaim]
       exact hProb.le
-    refine Checked.bind_of_accepts (mid := fun res e => True ∧
-        res.1 = MvPolynomial.eval (B.pointOf res) (B.combinedPoly x β e))
-      (Checked.of_sound (Hosted.scheduledSound (O := O) (bound := B.degreeBound) B.degree
-        (B.combinedPoly x β) (fun _ => True) B.degree_pos
-        (fun j => Finset.le_sup (Finset.mem_univ j)) (B.degreeOf_combinedPoly_le h x β)
-        Hosted.decodedDegree) (a := B.combinedClaim x β) (fun hin => hin.2) fun _ hp => hp)
+    refine Checked.bind_of_accepts (soundAt_sumcheckWithSchedule B.degree_pos
+      (B.degreeOf_combinedPoly_le h x β) (fun _ => True) fun hin => hin.2)
       fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
         ⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post⟩
   · change ∑ c ∈ challengeNodesOn oracleRoles

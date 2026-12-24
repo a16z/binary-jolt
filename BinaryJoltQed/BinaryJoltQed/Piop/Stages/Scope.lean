@@ -21,6 +21,7 @@ that the proof of a block of `k` stages has `k` steps and never names a claim it
 ## Main definitions
 
 * `drawStage`: the verifier draws one challenge and outputs it beside the input claims.
+* `checkThenOutput`: the last line of a block that checks a condition and outputs its claims.
 
 ## Main statements
 
@@ -189,12 +190,19 @@ theorem CompleteAt.send {M : OracleBundle} {A X : Type}
   subst hobs
   exact h r hr
 
+/-- **The last line of a block that checks `b` and outputs `z`**: what the lines
+`verifier checks "name" : φ` and `output z, oracles o` denote at the end of a block, with
+`b = decide φ`; it keeps the committed data. -/
+abbrev checkThenOutput {A : Type} (name : String) (b : Bool) (z : A) :
+    Choreo .oracle (.base O) O Unit Unit A OracleProtocolSpec.done :=
+  Choreo.finish (m := .oracle) (Q := Unit)
+    (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O))
+    (Choreo.VerifierComp.check name b >>= fun _ => pure z)
+
 /-- Completeness of the last line of a block that checks `b` and outputs `y`. -/
 theorem completeAt_finish_check {A : Type} {name : String}
     {b : Bool} {y : A} {d : O.Data} {post : A → O.Data → Prop} (hb : b = true) (h : post y d) :
-    CompleteAt (Choreo.finish (m := .oracle) (Q := Unit)
-      (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O))
-      (Choreo.VerifierComp.check name b >>= fun _ => pure y)) d post := by
+    CompleteAt (checkThenOutput name b y) d post := by
   subst hb
   intro obs hobs
   rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
