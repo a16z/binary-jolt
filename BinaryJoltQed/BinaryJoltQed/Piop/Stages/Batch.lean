@@ -120,7 +120,9 @@ instance proves about its members (`Batch.MemberFacts`).
 The coefficients are drawn as one challenge of type `Member → F`, which is the same distribution
 as one draw per member. The rounds are `sumcheckWithSchedule`, the scheduled Sum-check loop
 `Hosted.scheduledSumcheck` with its output named as an evaluation claim; round `j` has degree
-`degree j`, and every round has degree at least one, for the idle factors. Here the sent values
+`degree j`, and every round has degree at least one, for the idle factors. The loop takes the
+degrees indexed by the number of variables left after a round (`degreeLeft`), so the statements
+pass it `degreeLeft degree`. Here the sent values
 are a message before the terminal check, and Rust appends them to the transcript after the check
 (`engine.rs::verify`, line 773); no challenge falls between the two, so the order changes no
 challenge.
