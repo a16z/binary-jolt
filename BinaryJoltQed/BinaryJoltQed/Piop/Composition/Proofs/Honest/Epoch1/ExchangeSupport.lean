@@ -132,8 +132,6 @@ def Decomposition (d : B.Data) (ok : Bool) (tr : OracleTranscript (GroupedSlots.
         out = tail.2 ∧ m.2.1.1.2 = d ∧
         Branch p n c d ok tr tail.1 xs m.1 m.2.1.1.1 m.2.2.isSome
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem closing {f : Family} (h : History p.frame f)
     (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.ranks .store ≠ 0)
     (d : B.Data) (ok : Bool) (tr : OracleTranscript (GroupedSlots.wire p.frame q))
@@ -181,8 +179,6 @@ variable (active : ∀ u ∈ c.first.provider, u.gathers ≠ [])
     (stop : Script B D Y OracleProtocolSpec.done)
     {d : B.Data} {rs : List Rv64i.StraddleRecord}
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem neither (l : p.frame.ranks .load = 0) (s : p.frame.ranks .store = 0)
     (data : B.Data) (ok : Bool) :
     ∀ obs ∈ support ((GroupedSlots.run p n c active stop k).jointRunAux () data ok),
@@ -198,8 +194,6 @@ private theorem neither (l : p.frame.ranks .load = 0) (s : p.frame.ranks .store 
   exact ⟨xs, ⟨absent p n data .load, absent p n data .store, no_store p⟩,
     m, hm, tail, ht, out, kept, Or.inl ⟨l, s, wire, rfl, path⟩⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem load_only (l : p.frame.ranks .load ≠ 0) (s : p.frame.ranks .store = 0)
     (hr : LiveReads p n d rs) (ok : Bool) :
     ∀ obs ∈ support ((GroupedSlots.run p n c active stop k).jointRunAux () d ok),
@@ -215,8 +209,6 @@ private theorem load_only (l : p.frame.ranks .load ≠ 0) (s : p.frame.ranks .st
   exact ⟨⟨present p n d .load x good coeff, absent p n d .store, no_store p⟩,
     .load l s last tr⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem store_only (l : p.frame.ranks .load = 0) (s : p.frame.ranks .store ≠ 0)
     (hr : LiveReads p n d rs) (ok : Bool) :
     ∀ obs ∈ support ((GroupedSlots.run p n c active stop k).jointRunAux () d ok),
@@ -232,8 +224,6 @@ private theorem store_only (l : p.frame.ranks .load = 0) (s : p.frame.ranks .sto
   exact ⟨⟨absent p n d .load, present p n d .store x good coeff, idle_field p last idle⟩,
     .store l s last tr⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem both_reserved (l : p.frame.ranks .load ≠ 0) (s : p.frame.ranks .store ≠ 0)
     (hr : LiveReads p n d rs) (ok : Bool) :
     ∀ obs ∈ support ((GroupedSlots.run p n c active stop k).jointRunAux () d ok),
@@ -262,8 +252,6 @@ private theorem by_capacity (hr : LiveReads p n d rs) (ok : Bool) :
     · exact load_only p n c k active stop l s hr ok
     · exact both_reserved p n c k active stop l s hr ok
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- Decompose one supported exchange through the original opening. Reservations
 select the branch even at zero live count. The fixed registration route is
 arbitrary and the honest replies read the original sheets at their own points.

@@ -20,7 +20,7 @@ None. The security statements are in `Statements.lean`.
 
 ## References
 
-* `docs/executable-layer/mask3-events.md`.
+* `docs/arklib-model/epoch1-events.md`, section "Trace opening".
 -/
 
 noncomputable section

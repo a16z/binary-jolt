@@ -243,7 +243,6 @@ private theorem sum_of_residuals_zero (logT : ℕ) (data : bundle.Data)
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
   exact zero g hg
 
-set_option maxRecDepth 32768 in
 private theorem gather_sum (logT : ℕ) (lo st : Option (Join.CrossingGather bundle))
     (hl : ∀ c ∈ lo, c.family = .load) (hs : ∀ c ∈ st, c.family = .store)
     (data : bundle.Data)

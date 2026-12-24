@@ -531,8 +531,9 @@ def reductionEvents : List Event :=
 
 /-- The trace opening. After growth: one coefficient $\delta$ per trace column, the coefficient
 $\alpha$, $8 + s$ quadratic rounds over the committed sheets, the 128 absorbed partials and the
-endpoint check that closes the deferred residual. Otherwise: one fold coordinate per trace sheet
-and the eight late coordinates $\rho$, which the opening prices.
+endpoint check that closes the deferred residual. Otherwise: a sheet fold point of `logSheets`
+coordinates, one per bit of the sheet index, and the eight late coordinates $\rho$. The opening
+prices both points.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/

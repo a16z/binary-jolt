@@ -189,7 +189,6 @@ theorem Opening.check_eq_ok_iff {schedule : Schedule} {proof : Opening}
   · have bad : ¬ proof.Shaped schedule := fun h => hl h.levels
     simp only [unit_bind, length_check, hl, bad, false_and]
 
-set_option maxHeartbeats 4000000 in
 private theorem public_dimensions : ∀ set : Fin 6, ∀ row : Fin 32,
     let s := traceRows[set][row]
     (checkLevels s.levels[0]! s).toOption = some () := by

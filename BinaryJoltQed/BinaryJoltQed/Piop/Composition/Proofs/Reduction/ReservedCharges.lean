@@ -134,7 +134,6 @@ private theorem after_last (registered : host.registered.integer.isSome = true)
   exact ⟨[], congrArg (fun b => [(⟨"router.cycles: advice coverage without M", b⟩ :
     VerifierCheck)]) (decide_eq_true guardOK)⟩
 
-set_option maxHeartbeats 800000 in
 private theorem run_last (source : CycleSource host placement)
     (registered : host.registered.integer.isSome = true)
     (stmt : host.Statement) (data : oracles.bundle.Data) (tr : OracleTranscript source.checkedSpec) :
@@ -185,7 +184,6 @@ private theorem cut_count (n k batch total : ℕ) (ok : Bool) (sh : ReplayShape)
       ((if ok then checkedCycleEvents sh else cycleBatchEvents sh).flatMap Event.nodes).length := by
   cases ok <;> simp [position, batchSize, fullSize]
 
-set_option maxHeartbeats 1000000 in
 private theorem charged (source : CycleSource host placement) (dims : CycleDimensions host shape)
     (registered : host.registered.integer.isSome = true)
     (stmt : host.Statement) (data : oracles.bundle.Data) (tc : OracleTranscript source.checkedSpec)
@@ -236,7 +234,6 @@ private theorem charged (source : CycleSource host placement) (dims : CycleDimen
 
 end Checked
 
-set_option maxHeartbeats 1800000 in
 /-- The registered M host consumes the actual slot result, including on rejecting
 transcripts. Its terminal determines the charged prefix. In the composed script,
 the slot checks and the continuation's own checks are still required.

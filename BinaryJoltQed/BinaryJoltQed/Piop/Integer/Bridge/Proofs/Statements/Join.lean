@@ -904,7 +904,7 @@ theorem run_carriesPointers (certificate : PointerCertificateView view) (linkErr
     (hTerminal : (host.toJoinHost.withJoin.batch.withHosted view.admitted none).TerminalAgrees)
     (hLink : LinkPhaseSound linkError host.phase host.toJoinHost.withJoin.toNativeConfiguration
       none)
-    (hFamily : host.phase = none → ∀ statement data, host.native.familyHolds statement data) :
+    (_hFamily : host.phase = none → ∀ statement data, host.native.familyHolds statement data) :
     (Choreo.oracleVerifier (host.toJoinHost.runWith host.toJoinHost.withJoin)).rbrSoundness
       {input | input ∈ configuredInputLanguage host.phase
           host.toJoinHost.withJoin.toNativeConfiguration none ∧
@@ -927,7 +927,7 @@ passes with the true M count. The counts need not be the honest ones.
 theorem mInput_coverage (certificate : PointerCertificateView view)
     (output : host.toJoinHost.Output) (data : O.Data)
     (outcome : ProductOutcome host.toJoinHost.productShape)
-    (hOutput : (output, data) ∈ host.toJoinHost.outputClaims)
+    (_hOutput : (output, data) ∈ host.toJoinHost.outputClaims)
     (hResiduals : host.residualsAt certificate output data)
     (hAdvice : host.toJoinHost.advice output =
       multilinearAt (host.toJoinHost.cyclePoint output) (view.adviceTable data))

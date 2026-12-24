@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveExit
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveWeights
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MaskedEndpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryBudget
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalForms
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RetainedOpenings
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RunSlots
@@ -119,7 +120,6 @@ private theorem reports
   exact ⟨⟨parts.1.2.1.1, BytecodeFinish.retained_canonical plan.source y m d kept,
     endpoints.1⟩, endpoints.2.1⟩
 
-set_option maxHeartbeats 1000000 in
 private theorem value_step {W O G : Prop}
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
@@ -178,8 +178,12 @@ private theorem value_step {W O G : Prop}
     have returned : RecordValueChecked.Reports plan.source y rd.2.2 m := by
       rw [stable]
       exact native
-    exact ⟨returned, vector, bridge trRead trValue readOk stable point valueOk record same
-      before kept witness⟩
+    have link := bridge trRead trValue
+    dsimp only [Original.source_native, Original.placement_frame, Original.oracles_bundle] at link
+    dsimp only [g, ports, src, c, hooks, reads, target, rd, r, report, v, values, m,
+      Original.source_native, Original.placement_frame, Original.oracles_bundle]
+      at readOk stable point valueOk record same before kept returned vector ⊢
+    exact ⟨returned, vector, link readOk stable point valueOk record same before kept witness⟩
   · rintro ⟨values, vector, fixed⟩
     unfold endpoints at vector
     change r.values = Read.portTrueValues c hooks (plan.source.trace rd.2.2) rd.2.2
@@ -208,8 +212,9 @@ def Protects (state : Prop) : Prop :=
     @Checked (Original.bundle f) .empty Unit (moves plan).spec ⟨(moves plan).uniform⟩
       (rest.run (moves plan).spec h) d state (fun _ _ => True) (cost plan)
 
-set_option maxHeartbeats 1200000 in
-private theorem read_step {W O G : Prop}
+/-- Given the finish check `Finish` and the return bridge `AtReturns`, a separated memory route
+protects `O ∧ G`. -/
+theorem read_step {W O G : Prop}
     (occ : occupiedFamilies (portGeometry f) ≠ []) (separated : Separated plan y d)
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
@@ -286,7 +291,6 @@ abbrev selection :=
 abbrev storePlan :=
   selected base route (selection base route history d outer x msg sent ok coeff)
 
-set_option maxHeartbeats 800000 in
 private theorem store_finish :
     let p := Original.placement f a ht hr hw
     let plan := storePlan base route history d outer x msg sent ok coeff
@@ -299,7 +303,6 @@ private theorem store_finish :
     base route history d outer x msg sent ok coeff y m)
     (fun root => ⟨root.1, root.2.2.2⟩) (fun _ _ h => h)
 
-set_option maxHeartbeats 800000 in
 /-- Carry any fixed prior through the checked read and value. For the selected
 store the deterministic continuation receives the original fourth field
 along with the retained witness, on exactly the two passing returns.
@@ -315,10 +318,9 @@ theorem checked_store (O G : Prop) :
   exact read_step plan y d (occupied history) separated valid good
     (store_finish base route history d outer x msg sent ok coeff y) bridge
 
-set_option maxHeartbeats 800000 in
 /-- The two projections use the same configured input. In particular the
 port equation is not used to establish that input. -/
-private theorem live_bridge
+theorem live_bridge
     (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
     (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
     (sheets : f.Sheets) (O ports : Prop)
@@ -330,12 +332,13 @@ private theorem live_bridge
   unfold AtReturns
   intro g rp src hooks reads target v trRead trValue rd r values m
     _readOk _stable _point _valueOk _record _same before kept prior
-  have post : ReadTruth plan y sheets → LivePost plan.source y sheets :=
-    CrossingRegistration.live_post_of_returns plan y sheets trRead trValue
-      routeOk valid good before kept
-  exact ⟨prior, fun input => ⟨post input, recover input⟩⟩
+  have post := CrossingRegistration.live_post_of_returns plan y sheets trRead trValue
+    routeOk valid good
+  dsimp only [Original.source_native] at post
+  dsimp only [g, rp, src, hooks, reads, target, v, rd, r, values, m] at before kept ⊢
+  unfold ReadTruth at recover ⊢
+  exact ⟨prior, fun input => ⟨post before kept input, recover input⟩⟩
 
-set_option maxHeartbeats 1000000 in
 /-- The memory continuation of an evaluated selected cycle. A store may
 follow the load registration or stand alone. Both cases retain the original
 delta at the registered point and the complete slot port vector.
@@ -417,7 +420,6 @@ open MemoryBudget (readSpec valueSpec ram time)
 
 variable {s : Spec.Epoch1.Shape} (off : s.placement.integer = none) (i : Spec.Epoch1.Instance s)
 
-set_option maxHeartbeats 1000000 in
 /-- Specialize the registration to the pointers read from the original
 sheets. The reference selection supplies the reader only. Both registrations
 of the cycle plan are rebuilt using the closing history and this triple. -/

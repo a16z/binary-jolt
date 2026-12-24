@@ -40,7 +40,7 @@ locally. It absorbs only the address claim as the native output of
 `memory.bytecode`. Compare `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::transcript_outputs`
 and `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream`.
 See the [comparison with committed programs](epoch5-port.md).
-[Hosted checks](mask3-events.md#public-bytecode-and-hosted-records) can add their own outputs.
+[Hosted checks](../arklib-model/epoch1-events.md#public-bytecode-and-hosted-records) can add their own outputs.
 
 ## Errors
 

@@ -60,8 +60,6 @@ variable (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
     (off : p.frame.placement.integer.isSome = false)
     (ρ σ : Straddle.Family → ℕ → ℕ)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem selection_runs :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ
@@ -163,8 +161,6 @@ section
 local macro_rules
   | `($xs ++ [$x]) => `(binop% HAppend.hAppend $xs ([$x] : List VerifierCheck))
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- One placed outer witness, one registration response and one tail schedule
 for two crossing routes. Both continuations use the slot input of the actual
 outer result. Rejection keeps the preceding checks and discards the handles

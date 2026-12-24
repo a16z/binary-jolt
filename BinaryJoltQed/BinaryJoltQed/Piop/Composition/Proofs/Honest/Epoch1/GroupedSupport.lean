@@ -199,8 +199,6 @@ private theorem batch_wire (e : ExitShape) (gs : List (RoutedGather B)) (present
 open GroupedSlots (Gs slots resume result_eq)
 open Commitment (Closing decodedReply)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- The decoded closing reply passes exactly the configured return to its
 selection-indexed callback. The grouped transcript keeps the original draw
 and suffix, even when the incoming flag or a later check is false.

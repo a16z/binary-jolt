@@ -80,10 +80,10 @@ theorem configurationFor (b : BridgeView B) (p : Placement (committedTable b))
     fun _ => rfl, rfl, ⟨CrossingRegistration.IntegerHost.keys b p gs⟩⟩
 
 /-- The bridge on the selected bundle retains the column order of the
-original message. The registered M pointer is fixed for every endpoint
-order and coverage result, including an idle reservation. -/
+original message. No field mentions an M pointer: the verifier fixes the
+host from the public instance alone. -/
 structure Selected {u : FrontPacking} {v : u.ReaderValid} {a : u.Arithmetic}
-    {queries : FrontOracles B (u.front v a).stage} (i : Instance s) (pointer : ℕ → ℕ)
+    {queries : FrontOracles B (u.front v a).stage} (i : Instance s)
     (host : u.Host v a queries) : Prop where
   admitted : host.bridge.admitted = (reader i).admitted
   bytecode : HEq host.bridge.bytecode (reader i).program
@@ -92,8 +92,6 @@ structure Selected {u : FrontPacking} {v : u.ReaderValid} {a : u.Arithmetic}
   flat : ∀ data cycle column, host.bridge.pointer.cell data cycle column =
     queries.original.f data (Fin.ofNat _ (column.val / 256)) (Fin.ofNat _ cycle.val)
       (Fin.ofNat 256 column.val)
-  registered : ∀ claims plan order listed inc coverage,
-    (host.register claims plan order listed inc coverage).join.pointer = pointer
 
 /-- Construct the host on the actual arithmetic branch. The reader is
 fixed before the first commitment and only the extended branch has an
@@ -108,9 +106,8 @@ theorem selectedHost (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic)
       let stage := (u.front v a).stage
       (B = stage.bundle ∧ ∃ one, HEq queries (FrontOracles.single stage one)) ∨
       (a.levels.nonterminalCount ≠ 0 ∧ B = stage.extended ∧
-        HEq queries (FrontOracles.multiple stage)))
-    (pointer : ℕ → ℕ) :
-    ∃ host : u.Host v a queries, Selected i pointer host := by
+        HEq queries (FrontOracles.multiple stage))) :
+    ∃ host : u.Host v a queries, Selected i host := by
   let r := reader i
   have time : u.frame.logT = r.admitted.logT := by rw [frame]; exact r.time
   have ram : u.frame.logKRam = r.admitted.logKRam := by rw [frame]; exact r.ram
@@ -125,7 +122,7 @@ theorem selectedHost (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic)
       ram.trans (congrArg Admitted.logKRam admitted.symm),
       widths.trans (congrArg Admitted.widths admitted.symm), sheets⟩
   have present : p.frame.placement.integer.isSome = true := congrArg Option.isSome u.selected
-  obtain ⟨host, bridge, same, registered⟩ := build (branch.imp_right fun h => h.2) pointer
+  obtain ⟨host, bridge, same, -⟩ := build (branch.imp_right fun h => h.2) (fun _ => 0)
     (registrationFor b p (fun _ => id)) (configurationFor b p present)
   subst b
   have config : host.setup.bridge.bytecode.configuration =
@@ -134,25 +131,25 @@ theorem selectedHost (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic)
     rw [same]
     exact host.commitment.configuration.trans u.configuration
   exact ⟨host, admitted, bytecode, same.trans frame,
-    CrossingRegistration.IntegerHost.CoverageJoin.shape host.setup config, flat, registered⟩
+    CrossingRegistration.IntegerHost.CoverageJoin.shape host.setup config, flat⟩
 
 /-- Choose only the projection used by the selected terminal schedule. -/
 theorem hostAtLevels (u : FrontPacking) (v : u.ReaderValid) (a : u.Arithmetic)
     (i : Instance s) (frame : u.frame = i.frame)
-    (pub : HEq u.layout.pub (reader i).program.pub) (pointer : ℕ → ℕ) :
+    (pub : HEq u.layout.pub (reader i).program.pub) :
     let stage := (u.front v a).stage
     if one : a.levels.nonterminalCount = 0 then
-      ∃ host : u.Host v a (FrontOracles.single stage one), Selected i pointer host
+      ∃ host : u.Host v a (FrontOracles.single stage one), Selected i host
     else
-      ∃ host : u.Host v a (FrontOracles.multiple stage), Selected i pointer host := by
+      ∃ host : u.Host v a (FrontOracles.multiple stage), Selected i host := by
   intro stage
   split
   · rename_i one
     exact u.selectedHost v a i frame pub (FrontOracles.single stage one)
-      (.inl ⟨rfl, one, HEq.rfl⟩) pointer
+      (.inl ⟨rfl, one, HEq.rfl⟩)
   · rename_i many
     exact u.selectedHost v a i frame pub (FrontOracles.multiple stage)
-      (.inr ⟨many, rfl, HEq.rfl⟩) pointer
+      (.inr ⟨many, rfl, HEq.rfl⟩)
 
 section Original
 
@@ -230,8 +227,8 @@ private theorem joint_transport {b : BridgeView B} (p : Placement (committedTabl
 the chosen reader give the very native witness used for the joint claim.
 The bridge's separate straddle decoder is not used in this equality.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_batch` -/
-theorem Selected.joint {i : Instance s} {pointer : ℕ → ℕ} {host : u.Host v a queries}
-    (matchReader : Selected i pointer host) (d : B.Data) :
+theorem Selected.joint {i : Instance s} {host : u.Host v a queries}
+    (matchReader : Selected i host) (d : B.Data) :
     let r := reader i
     let bits := originalSheets (u := u) (v := v) (a := a) i
       (host.same.symm.trans matchReader.frame) queries d

@@ -1,13 +1,12 @@
+import BinaryJoltQed.Piop.Composition.Defs.Epoch1.UnreservedVerifier
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RunSlots
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.WireShape
 
 /-!
-# The public verifier without an integer reservation
+# Evaluation laws of the public verifier without an integer reservation
 
-The first message fixes the entire sheet oracle. Only the dimensions of the
-remaining wire come from the shape representative. The actual instance supplies
-the reader, and the pointer function is fixed before the first message.
-The evaluation laws apply to arbitrary sheets and include stopped exchanges.
+`Defs/Epoch1/UnreservedVerifier.lean` defines the verifier. This module evaluates it on
+arbitrary sheets, including stopped exchanges, and characterizes acceptance by its checks.
 -/
 
 noncomputable section
@@ -25,32 +24,12 @@ open private CrossingRegistration.memory_follows_all from
 
 variable {s : Shape}
 
-abbrev Route := Straddle.Family → ℕ → ℕ
-
-/-- A fixed choice of pointers. Agreement with live record cycles is a separate property. -/
-def zeroRoute : Route := fun _ _ => 0
-
-abbrev spec (s : Shape) := SheetExtraction.withSheetsSpec s (WireShape.spec s)
-
+/-- The wire of an instance is the wire of its slot reader. -/
 theorem localWire_eq (i : Instance s) : WireShape.localWire i = RunSlots.localWire i := rfl
 
 variable (off : s.placement.integer = none) (route : Route)
 
-/-- Transport the whole script, including the stop on a bad registration. -/
-def remaining : SheetExtraction.Remaining s (WireShape.spec s) :=
-  WireShape.remaining (s := s) fun i => RunSlots.run off i route
-
-/-- Commit before the empty-front check and the outer challenge.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def run : Choreo.OracleScript (Instance s) .empty Unit .empty (spec s) s.Sheets Unit :=
-  SheetExtraction.withSheets (remaining off route)
-
-def defaultRemaining : SheetExtraction.Remaining s (WireShape.spec s) :=
-  remaining off zeroRoute
-
-def defaultRun : Choreo.OracleScript (Instance s) .empty Unit .empty (spec s) s.Sheets Unit :=
-  run off zeroRoute
-
+/-- The remaining verifier evaluates the slot reader of the instance on the pulled transcript. -/
 theorem remaining_eval (i : Instance s) (data : (Bundle s).Data)
     (tail : OracleTranscript (WireShape.spec s)) :
     (remaining off route i).eval data tail =
@@ -87,14 +66,17 @@ def parts :=
   Generic.Transcript.split (IndexedOuter.spec s) (fun _ => RunSlots.exchangeWire i)
     (WireShape.pull i tr.2)
 
+/-- The host return of the outer batch on the first part of the pulled transcript. -/
 def host :=
   let play := IndexedOuter.readerTranscript i (parts i tr).1
   (hostProtocol (IndexedOuter.part i play.1) (shapes := []) noMembers ![0]).eval
     (d, tr.1) play.2
 
+/-- The slot input that the host return gives. -/
 def input : RunSlots.Input i :=
   slotInput (domain := ⟨(reader i).admitted.logT⟩) (shapes := []) (host i d tr).2.1
 
+/-- The outcome of the exchange on the second part of the pulled transcript. -/
 def exchange : RunSlots.Outcome :=
   (RunSlots.exchange off i route (input i d tr)).eval tr.1 (parts i tr).2
 
@@ -106,6 +88,7 @@ theorem handoff :
       OuterBind.forward i out.2.1 = input i d tr :=
   OuterBind.handoff off i (d, tr.1) (parts i tr).1
 
+/-- The verifier returns the front and host checks, followed by the outcome of the exchange. -/
 theorem reader_eval :
     (run off route i).eval d tr =
       RunSlots.prepend i (host i d tr).1 (exchange off route i d tr) :=
@@ -147,6 +130,7 @@ theorem remaining_acceptance_iff (post : Set (Unit × OracleBundle.empty.Data)) 
     (∀ c ∈ r.1, c.holds = true) ∧ r.2 ∈ post)
     (attach_eval (remaining off route) i d tr.1 tr.2))
 
+/-- The verifier accepts exactly when all of its checks hold. -/
 theorem acceptance_checks_iff :
     (Choreo.oracleVerifier (run off route)).validAcceptance (i, d) tr Set.univ ↔
       ((run off route i).eval d tr).1.all VerifierCheck.holds = true := by

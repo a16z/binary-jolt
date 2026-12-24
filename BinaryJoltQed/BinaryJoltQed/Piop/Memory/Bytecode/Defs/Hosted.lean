@@ -24,7 +24,7 @@ with no members or no occupied ports.
 
 ## References
 
-* `docs/executable-layer/mask3-events.md`.
+* `docs/arklib-model/epoch1-events.md`, section "Public bytecode and hosted records".
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`.
 -/
 

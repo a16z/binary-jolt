@@ -1029,7 +1029,7 @@ elab "finish_decoded" : tactic => finishDecoded
 accepts to a matching instruction without changing the state.
 `crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem joltDecode_agrees (w : BitVec 32) (advice : BitVec 64) (i : RiscvInstruction)
-    (hi : joltDecode w advice = some i) (s : SailState) (hinv : _root_.Step.StepInvariant s)
+    (hi : joltDecode w advice = some i) (s : SailState) (_hinv : _root_.Step.StepInvariant s)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches i ast := by
   unfold joltDecode at hi

@@ -119,7 +119,6 @@ private theorem after_last (output : p.host.Output) (data : oracles.bundle.Data)
   exact ⟨[], congrArg (fun b => [(⟨"router.cycles: advice coverage without M", b⟩ :
     VerifierCheck)]) (decide_eq_true h)⟩
 
-set_option maxHeartbeats 800000 in
 private theorem run_last (stmt : p.host.Statement) (data : oracles.bundle.Data)
     (tr : OracleTranscript p.source.checkedSpec) :
     ∃ xs : List VerifierCheck, ((p.source.run stmt).eval data tr).1 =
@@ -175,7 +174,6 @@ private theorem paid_events (sh : ReplayShape) (pending terminal ok : Bool)
   rw [splitOK, verdict]
   cases terminal <;> rfl
 
-set_option maxHeartbeats 1200000 in
 /-- On arbitrary typed slot and cycle transcripts the pending split succeeds.
 The checked cycle fragment fails only at the terminal, after the optional link,
 batching and all rounds. A passing terminal also pays for the crossing weights
@@ -221,7 +219,7 @@ theorem cycle_charges (i : Router.Slots.Input ⟨admitted.logT⟩) (d : oracles.
   have price := congrArg
     (fun xs : List Ledger.Epoch1.Node => (xs.map fun node => node.price.error).sum) prefixEq
   refine ⟨kept, splitOK, ?_, ?_, prefixEq, charge.trans price, price.symm.trans_le bound⟩
-  · rw [pending, pass, ← verdict] at position
+  · rw [pending, pass, ← verdict, ite_eq_left rfl, ite_eq_left rfl] at position
     exact position
   · exact site.trans (congrArg (fun b => some (⟨"router cycles", b⟩ : VerifierCheck)) verdict.symm)
 

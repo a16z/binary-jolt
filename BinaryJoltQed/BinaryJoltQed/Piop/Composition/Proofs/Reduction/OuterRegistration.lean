@@ -201,7 +201,6 @@ end Registration
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     {view : TableView admitted oracles.bundle}
 
-set_option maxHeartbeats 800000 in
 private theorem build_one (placed : Placement view)
     (program : Memory.Bytecode.NativeConfiguration admitted)
     (configuration : program.configuration = placed.frame.registration.configuration)
@@ -237,7 +236,6 @@ private theorem build_one (placed : Placement view)
     ⟨parts.contract, program, configuration, rfl, layout first src samples⟩
   exact slots_eq p hostEq source (binding first src samples parts) rfl access input
 
-set_option maxHeartbeats 800000 in
 /-- Fix the native builder before seeing the outer input or any transcript. Read the
 two reservations in order from the actual suffix of the outer batch. The error
 holds either the rejected load or the preceding load selection and rejected store.

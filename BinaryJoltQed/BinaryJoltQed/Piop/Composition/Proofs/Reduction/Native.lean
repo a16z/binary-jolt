@@ -34,7 +34,7 @@ private theorem families_eq {bundle : OracleBundle} (g : PortGeometry)
     Join.Families.crossingOnly lo st = cycleFamilies g false := by
   cases lo <;> cases st <;>
     cases h₁ : g.occupied .load <;> cases h₂ : g.occupied .store <;>
-      simp_all [occupiedFamilies, List.filter_cons, Join.Families.crossingOnly, cycleFamilies,
+      simp_all [occupiedFamilies, Join.Families.crossingOnly, cycleFamilies,
         crossingLinks]
 
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}

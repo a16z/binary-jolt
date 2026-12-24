@@ -37,11 +37,12 @@ private theorem upperCount (layout : IntegerPlacement) :
     obtain ⟨slots, stride⟩ := pair
     simp only [Option.toList_some, List.flatMap_singleton, wordCount, List.length_map]
 
-/-- Admission counts every load and store piece in the prefix, followed by the
-shared words, any separate upper words and the full product of cell and rank spans.
+/-- **The rectangle count of a placement with an M reservation.** Admission counts every load
+and store piece in the prefix. Then come the shared words, any separate upper words and the
+pointer spans, one per pair of cell span and rank span.
 `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::place_native_prefix`,
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::m_rects` -/
-private theorem rectangleCount (frame : Spec.Epoch1.PlacedHeader) {layout : IntegerPlacement}
+theorem placement_rects_length (frame : Spec.Epoch1.PlacedHeader) {layout : IntegerPlacement}
     (selected : frame.placement.integer = some layout) :
     let stride := layout.adviceWidth + if layout.inWord then 1 else 0
     let shared := Records.recordSpans layout.ranks (2 ^ stride)
@@ -83,7 +84,7 @@ theorem IntegerLayout.pointer_spans_suffix :
   have cells : (pointerIndicators (Protocol.Layout.balancedWidths placed.frame.logT
       layout.reservation.pointerChunks)).flatten.length =
       pointerCells placed.frame.logT layout.reservation.pointerChunks := Spec.indicatorLength _
-  have count := rectangleCount placed.frame layout.selected
+  have count := placement_rects_length placed.frame layout.selected
   dsimp only at count ⊢
   rw [layout.rectangles, cells, count, Nat.add_sub_cancel]
   simp only [bridgeSpans, physicalAt, spans, List.drop_drop, List.map_map]

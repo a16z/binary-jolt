@@ -46,7 +46,6 @@ open private Configured.LinkProof.native_keeps from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Slots
 
 -- Splitting the two dependent schedules exposes all seventeen rounds.
-set_option maxHeartbeats 600000 in
 /-- The prefix reads both the exit claim and the port vector between the schedules.
 The two loops preserve the original oracle data across those messages. -/
 private theorem prefix_data (native : Hosted.NativePart bundle slotsShape)
@@ -139,8 +138,6 @@ private theorem ensures_native {p : OracleProtocolSpec} {name : String} {flag : 
   exact ensures_return first (last := last) post same output data tr
 
 -- Specialize the two dependent protocol specifications in separate kernel checks.
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 private theorem ensures_slots_nil (routing : Router.Slots.NativeRouting domain bundle)
     (exit : ExitShape) (input : Router.Slots.Input domain) :
     Integer.FullFront.Ensures (configuredProtocol domain routing exit [] input)
@@ -153,8 +150,6 @@ private theorem ensures_slots_nil (routing : Router.Slots.NativeRouting domain b
   rintro out data ⟨⟩
   exact ⟨rfl, counted_nil out⟩
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 private theorem ensures_slots_cons (routing : Router.Slots.NativeRouting domain bundle)
     (exit : ExitShape) (g : RoutedGather bundle) (gs : List (RoutedGather bundle))
     (input : Router.Slots.Input domain) :
@@ -172,8 +167,6 @@ private theorem ensures_slots_cons (routing : Router.Slots.NativeRouting domain 
   rintro result data ⟨⟩
   exact ⟨rfl, counted_cons g gs input c result⟩
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- The verifier retains the attached data and uses one coefficient per registered
 gather, even on transcripts with a failed check. -/
 theorem eval_slots (routing : Router.Slots.NativeRouting domain bundle) (exit : ExitShape)

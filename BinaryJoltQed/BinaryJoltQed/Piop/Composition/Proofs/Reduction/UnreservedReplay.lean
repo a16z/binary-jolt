@@ -68,8 +68,6 @@ private def AddressIdentities {f : PlacedHeader} {a : Admitted}
 
 variable {dimensions : Dims} {scheme : CommitmentScheme}
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 3000000 in
 /-- The selected unreserved route runs the checked outer protocol on the original
 commitment. The passing prefix prices only cycle challenges. When M is enabled,
 the joint address identities supply the missing Advice value at every cycle.
@@ -343,7 +341,18 @@ theorem unreserved_replay (registration : Full.Epoch1.Registration)
     outputs, image, basePc, entry, publicEntry, panic, final, publicFinal, instanceOK, agrees,
     witness, binary, plans, follows, ?_⟩
   intro reduction pre data
-  refine ⟨native_checks f admitted reader ht hr hw hn inScope absent follows data, ?_⟩
+  -- `native_checks` and the goal bind the plan with different `let` chains. Expanding both
+  -- makes them agree up to reducible unfolding.
+  refine ⟨?checks, ?_⟩
+  case checks =>
+    clear plans
+    revert data pre reduction follows initial plan tail schedule build inside first sources
+      pointer access placed oracles
+    dsimp only
+    intro follows _ data
+    have checks := native_checks f admitted reader ht hr hw hn inScope absent follows data
+    dsimp only at checks
+    with_reducible exact checks
   intro samples p B trace
   refine ⟨((plans samples).2.2.2 data).1, ?_⟩
   intro identities

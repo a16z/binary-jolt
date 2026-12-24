@@ -16,6 +16,7 @@ The statements are in `Piop/Integer/Records/Statements.lean`.
 
 ## Main results
 
+* `index_lt_counts_of_atRank`: a rank lookup finds only used records.
 * `BridgeSources.prepare_iff` characterizes reuse of the admitted read plan.
 * `bridge_registration_exists` gives the ordered sources and live support.
 * `RecordPlacement.digits_valid` recovers all digits from the certificate and position checks.
@@ -196,6 +197,12 @@ private theorem record_rank {r i : ℕ} {op : MOpcode} (h : p.atRank r = some (o
   obtain ⟨_, h₁⟩ := List.getElem?_eq_some_iff.mp inv
   obtain ⟨_, h₂⟩ := List.getElem?_eq_some_iff.mp h
   exact ⟨hi, (records_nodup _).getElem_inj_iff.mp (h₁.trans h₂.symm)⟩
+
+/-- A rank lookup finds only used records. The index of the record it finds lies below the count of
+its opcode. -/
+theorem index_lt_counts_of_atRank {r i : ℕ} {op : MOpcode} (h : p.atRank r = some (op, i)) :
+    i < p.counts op :=
+  (record_rank p h).1
 
 /-- A rank is unused exactly when it lies beyond the live prefix. -/
 private theorem rank_none (r : ℕ) :

@@ -185,7 +185,6 @@ private theorem no_claim (present : Bool) (x : F128) (off : present = false) :
   subst present
   rfl
 
-set_option maxHeartbeats 1000000 in
 /-- Separate the claims at the actual slot, read and write points. An enabled
 Advice consumer with no reserved table still tests the zero target at r₃.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`,
@@ -396,8 +395,6 @@ theorem address_wire_data (d : o.bundle.Data) (tr : OracleTranscript (jointWire 
       Bytecode.configuredInputClaim a s.native (bytecodeOccupancy p.frame) (s.bytecode y c) tr.1)
     d body)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- Even on a failed wire the address is the native suffix of this host result.
 The first check, before the draw, is the public final-row guard. -/
 theorem address_of_wire (d : o.bundle.Data) (tr : OracleTranscript (jointWire p s.native [])) :
@@ -448,8 +445,6 @@ theorem original_address_rows (d : f.Sheets) :
   rw [cell]
   cases d ⟨0, Nat.two_pow_pos _⟩ cycle k <;> simp [Tables.ofBool]
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- Apply the original opening certificate at the returned port packet and datum.
 The coefficient identity is a separate obligation of the preceding address draw.
 No acceptance or agreement with an honest transcript is assumed. -/

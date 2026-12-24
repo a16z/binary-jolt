@@ -31,7 +31,7 @@ open ResumeCycles (localTail)
 open GroupedSlots (absentSelections)
 open private MemoryCarry.Finish MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private checked_members checked_step carry_checked uniform_tree from
+open private checked_members checked_step carry_checked from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private live_cycle from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
 open private Native.reported_folds from BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
@@ -71,7 +71,6 @@ private theorem finish : MemoryCarry.Finish p y d True := by
   exact Checked.weaken (BytecodeFinish.checked_bytecode_finish p.source y m p.absent d)
     (fun root => ⟨root, trivial⟩) (fun _ _ h => h)
 
-set_option maxHeartbeats 800000 in
 private theorem of_returns (empty : occupiedFamilies (portGeometry f) = [])
     (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
     (bases : ∀ x, BasePoint f ((Original.placement f a ht hr hw).bit d) x) :
@@ -85,9 +84,11 @@ private theorem of_returns (empty : occupiedFamilies (portGeometry f) = [])
   unfold MemoryCarry.AtReturns
   intro g rp src hooks reads target v trRead trValue rd r values m
     _readOk _stable _point _valueOk _record _same before kept _
-  exact ⟨trivial, live_post_of_returns p y d trRead trValue route valid bases before kept⟩
+  have post := live_post_of_returns p y d trRead trValue route valid bases
+  dsimp only [Original.source_native] at post
+  dsimp only [g, rp, src, hooks, reads, target, v, rd, r, values, m] at before kept ⊢
+  exact ⟨trivial, post before kept⟩
 
-set_option maxHeartbeats 1200000 in
 /-- The actual read, value, bytecode and opening tail protects the configured
 read input and the cycle claims together. No crossing keys or lane identities
 are needed to establish read disjointness for this plan.
@@ -182,7 +183,6 @@ private theorem folds (stmt : p.host.Statement) (d : f.Sheets)
   rw [same] at reported
   exact reported
 
-set_option maxHeartbeats 1200000 in
 private theorem staged (stmt : p.host.Statement) (d : f.Sheets)
     (empty : occupiedFamilies (portGeometry f) = [])
     {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
@@ -228,7 +228,6 @@ private theorem no_families : occupiedFamilies (portGeometry i.frame) = [] := by
   | load => simp [portGeometry, l]
   | store => simp [portGeometry, st]
 
-set_option maxHeartbeats 1200000 in
 /-- Every native return can be used as the cycle statement, even when the
 slot checks failed. The checked root retains the full cycle input as well as
 all five folds of that exact return. The rate starts at the cycle batch.
@@ -269,7 +268,7 @@ private theorem checked_align {B : OracleBundle} {r t : OracleProtocolSpec}
     Checked (GroupedSlots.align eq script) d root (fun _ _ => True)
       (BudgetSlots.along eq rate) := by
   subst t
-  exact uniform_tree (u := v) (v := u) cert
+  exact rbrTree_change_sampler (u := v) (v := u) cert
 
 private theorem nil_input {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     (r : Router.Slots.NativeRouting domain B)
@@ -278,7 +277,6 @@ private theorem nil_input {B : OracleBundle} {domain : Router.Slots.TraceDomain}
   subst gs
   rfl
 
-set_option maxHeartbeats 800000 in
 private theorem checked_neither {a : Admitted} {B : OracleBundle}
     {v : Reduce.Cycles.TableView a B} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (p : Placement v) (n : Memory.Bytecode.NativeConfiguration a) (c : Commitment.Closing p)
@@ -315,7 +313,6 @@ private theorem checked_neither {a : Admitted} {B : OracleBundle}
   rw [(GroupedSlots.slots_eval p n c xs d tr).1]
   exact next _
 
-set_option maxHeartbeats 1200000 in
 include l st in
 /-- The actual exchange reduces the three outer factors on arbitrary original
 sheets. Its only slot call uses the native tree, including the exit guard.
@@ -382,15 +379,12 @@ private theorem reports_nil {B : OracleBundle} {domain : Router.Slots.TraceDomai
     (decide (exit.memory = false)) (Router.Slots.nativeProtocol domain routing input)
     input (Configured.LinkProof.native_keeps routing input)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 800000 in
 private theorem nil_keeps {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     (routing : Router.Slots.NativeRouting domain B) (exit : VirtualOperands.ExitShape)
     (input : Router.Slots.Input domain) (d : B.Data) (tr : OracleTranscript nilProtocolSpec) :
     ((nilProtocol domain routing exit input).eval d tr).2.1.input = input := by
   exact (reports_nil routing exit input).kept d tr
 
-set_option maxHeartbeats 800000 in
 private theorem cycle_facts (aux : Auxiliary) (d : i.frame.Sheets)
     (out : ResumeCycles.Result off i route (absentSelections i.frame l st))
     (t : OracleTranscript (localTail i).spec) :
@@ -435,8 +429,6 @@ private theorem bind_result {B : OracleBundle} {X : Type} {q r : OracleProtocolS
   rewrite [joined, ev, same] at bind
   exact bind
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 private theorem evaluated_slot (aux : Auxiliary) (input : RunSlots.Input i) (d : i.frame.Sheets)
     (tr : OracleTranscript (RunSlots.exchangeWire i)) :
     let p := ResumeCycles.placement i
@@ -483,8 +475,6 @@ private theorem evaluated_slot (aux : Auxiliary) (input : RunSlots.Input i) (d :
       (bind_result call (ResumeCycles.run off i route xs) d parts.1 parts.2
         (GroupedSlots.pull wire tr) joined slot ev same)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- Split the supplied transcript at the one nil slot call. No check is
 assumed to pass. The cycle input retains the outer cycle point, the slot
 point and the five folds in catalogue order, with neither link nor weight draw.
@@ -555,7 +545,6 @@ private theorem factors (d : (Bundle s).Data) (tau : Fin (6 + (reader i).admitte
   · exact congrArg (fun v => v.2.1) triple
   · exact congrArg (fun v => v.2.2) triple
 
-set_option maxHeartbeats 800000 in
 include l st in
 /-- The precise child of the indexed outer bind protects its host output at
 the reader's point. This holds on every outer transcript, including rejections.

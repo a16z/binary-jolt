@@ -102,13 +102,13 @@ theorem LivePlan.width_le (op : MOpcode) (index : ℕ)
     lt_of_le_of_lt (Nat.zero_le _) (active.trans_le (capacityBound inst op.index))
   change (if p.wideCount = (MOpcode.all.map p.capacity).sum then 64 else 32) ≤ _
   by_cases same : p.wideCount = (MOpcode.all.map p.capacity).sum
-  · rw [if_pos same]
+  · rw [ite_eq_left same]
     rcases op with o | o
     · simp [MOpcode.width]
     · exfalso
       simp only [RecordPlacement.wideCount] at same
       cases o <;> simp [MOpcode.all, MOpcode.width, List.filter] at same <;> omega
-  · rw [if_neg same]
+  · rw [ite_eq_right same]
     rcases op with o | o <;> simp [MOpcode.width]
 
 /-- Filtering the rank numbers by the lookup keeps the indices of exactly the wide rows. -/

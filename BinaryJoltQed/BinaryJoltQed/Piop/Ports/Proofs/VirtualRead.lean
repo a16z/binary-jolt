@@ -87,6 +87,7 @@ private theorem sum_by_address (records : List CommittedRecord)
     omega
   simp only [← Finset.ite_sum_zero, Finset.sum_ite_eq, Finset.mem_range, hk, ite_true]
 
+omit [CharP F 2] in
 /-- **The read sum by cycle and word**: when every record names a cycle below `T` and every port
 lies in a RAM of `K` words, the read sum is the read-address table against the bits of RAM
 before each cycle.

@@ -74,7 +74,7 @@ theorem bytecodeChallenges_empty :
       ({ shape with m := .absent } : ReplayShape).bytecodeChallenges +
         (!(shape.zbc || shape.xgf128)).toNat := by
   cases hz : shape.zbc <;> cases hx : shape.xgf128 <;>
-    simp [bytecodeChallenges, mConfigured, pairReads, crossings, hz, hx] <;> omega
+    simp [bytecodeChallenges, mConfigured, pairReads, crossings]; omega
 
 /-- A reserved M table runs the BitZ front, which always draws $\lambda$. -/
 theorem reserved_draws_lambda (hfront : shape.front.isSome) :
@@ -125,7 +125,7 @@ private theorem stages_branch (p : Prop) [Decidable p] (a b : List Event) :
 
 private theorem stages_flatMap {α : Type} (xs : List α) (f : α → List Event) :
     stages (xs.flatMap f) = xs.flatMap fun x => stages (f x) := by
-  simp only [stages, List.filterMap_flatMap, List.map_flatMap, Function.comp_def]
+  simp only [stages, List.filterMap_flatMap, List.map_flatMap]
 
 private theorem stages_draw (i : Site) (f : Field) (g : Guard) (ps : List (List ChallengeGroup))
     (sh : List (Subdraw × ℕ)) : stages (fieldDraw i f g ps sh) = [] := by
@@ -207,7 +207,7 @@ theorem window_stages_nodup : (shape.windows.map (·.stage)).Nodup := by
     .reduction, .columns]
   have hd : ([Stage.fqOuter, .fqInner] ++ (List.range n).map Stage.exponentLayer ++ rest).Nodup := by
     have hi : Function.Injective Stage.exponentLayer := fun _ _ h => by simpa using h
-    simp [rest, List.nodup_append, List.disjoint_left, List.nodup_range.map hi]
+    simp [rest, List.nodup_append, List.nodup_range.map hi]
   have hs : stages (shape.front.map FrontShape.sparseEvents |>.getD []) = [] := by
     cases h : shape.front <;>
       simp [FrontShape.sparseEvents, draw, stages_append, stages_check, stages_phase, stages_absorb,
@@ -227,7 +227,6 @@ theorem window_stages_nodup : (shape.windows.map (·.stage)).Nodup := by
   refine hn.append ?_
   unfold rest
   repeat' first
-    | exact stages_sumcheck _
     | exact sublist_branch _ (stages_sumcheck _)
     | refine stage_cons (stages_sumcheck _) ?_
     | refine stage_cons (sublist_branch _ (stages_sumcheck _)) ?_
@@ -265,7 +264,7 @@ private theorem balanced_gather (bits claims : ℕ) (closing : Bool)
   | true =>
     cases bits <;>
       simp [Balanced, gatherParts, group, GroupKind.len, Epoch1.coordinates, phaseLoss,
-        relationBit, GroupKind.loss, Nat.add_assoc] <;> omega
+        relationBit, GroupKind.loss, Nat.add_assoc]
 
 private structure Valid (s : Squeeze) : Prop where
   nonempty : Epoch1.coordinates s.parts.flatten ≠ 0
@@ -338,7 +337,7 @@ private theorem valid_front (fr : FrontShape) : ValidDraws fr.events := by
     | apply And.intro
     | exact valid_draw _ _ _ _ _ (balanced_single _) (by simp)
     | apply valid_branch
-    | simp only [valid_append, valid_check, valid_absorb, valid_sumcheck, valid_nil,
+    | simp only [valid_append, valid_check, valid_absorb, valid_nil,
         true_and, and_true]
     | intro
 
@@ -350,7 +349,7 @@ private theorem valid_schedule : ValidDraws shape.schedule := by
     | none => exact valid_nil
     | some fr =>
       simp only [Option.map_some, Option.getD_some, FrontShape.sparseEvents, draw,
-        valid_append, valid_check, valid_nil, true_and, and_true]
+        valid_append, valid_check, valid_nil, and_true]
       repeat' first
         | apply And.intro
         | exact valid_draw _ _ _ _ _ (balanced_single _) (by simp)
@@ -398,7 +397,7 @@ theorem part_losses_sum {squeeze : Squeeze} (hmem : squeeze ∈ shape.squeezes)
   have h := (shape.valid_squeeze hmem).balanced
   unfold Balanced at h
   let parts := squeeze.parts.filter (Epoch1.coordinates · ≠ 0)
-  simp only [Squeeze.nodes, hpriced, Bool.not_true, Bool.false_eq_true, if_false, hbinary,
+  simp only [Squeeze.nodes, hpriced, Bool.not_true, Bool.false_eq_true, ite_false, hbinary,
     List.map_map]
   change (parts.map phaseLoss).sum = _ at h
   conv_lhs at h => rw [← List.zipIdx_map_fst 0 parts, List.map_map]
@@ -491,7 +490,7 @@ theorem prologue_order {front : FrontShape} (hfront : shape.front = some front)
   simp only [List.map_append]
   iterate 4 apply List.infix_append_of_infix_left
   simp only [hfront, Option.map_some, Option.getD_some, FrontShape.sparseEvents,
-    hp, if_false, draw, fieldDraw, List.flatten_cons, List.flatten_nil, List.append_nil,
+    hp, ite_false, draw, fieldDraw, List.flatten_cons, List.flatten_nil, List.append_nil,
     hsparse]
   cases ha : front.auxiliary with
   | false => simp [FrontShape.auxiliaryGroups, ha, coordinates, Event.step]
@@ -527,7 +526,7 @@ private theorem exits_batch {stage : Stage} {pre : List Event} {w : Window}
   · rename_i hn
     have he : stage = w.stage := List.mem_singleton.mp hm
     subst stage
-    rw [if_neg hn]
+    rw [ite_eq_right hn]
     exact ⟨[], [], by simp [ReplayShape.exit, Epoch1.exit, Event.step]⟩
 
 private theorem exits_none {stage : Stage} {events : List Event} (h : stage ∉ stages events) :
@@ -589,7 +588,7 @@ theorem batch_exit {stage : Stage} (hstage : stage ∈ [Stage.outer, .slots, .cy
   · unfold imageEvents
     split
     · refine exits_append shape (exits_batch shape ?_) (exits_none shape ?_)
-      all_goals simp [plainLinear, draw, stages_append, stages_absorb, stages_nil, stages_draw]
+      all_goals simp [plainLinear, draw, stages_absorb, stages_draw]
     · exact exits_none shape (by simp [stages_nil])
   · unfold valueEvents
     apply exits_batch
@@ -630,7 +629,7 @@ theorem deferred_closure (hgrows : shape.grows) :
     iterate 3 apply List.infix_append_of_infix_right
     cases hf : shape.familyReduction <;>
       simp only [sumcheck, List.isEmpty_iff, ← List.length_eq_zero_iff, hostedDegrees,
-        List.length_ofFn, Bool.false_eq_true, if_false, if_true, List.foldr_cons,
+        List.length_ofFn, Bool.false_eq_true, ite_false, ite_true, List.foldr_cons,
         List.foldr_nil, List.length_replicate, max_self, ReplayShape.exit, Epoch1.exit,
         closure, hgrows, and_self, List.map_cons, List.map_nil, Event.step] <;>
       split <;> simp [Event.step]
@@ -638,12 +637,12 @@ theorem deferred_closure (hgrows : shape.grows) :
     simp only [List.map_append]
     apply List.infix_append_of_infix_left
     apply List.infix_append_of_infix_right
-    rw [openingEvents, if_pos hgrows]
+    rw [openingEvents, ite_eq_left hgrows]
     simp only [List.map_append, List.append_assoc]
     iterate 2 apply List.infix_append_of_infix_right
     have h : 8 + shape.logCommittedSheets ≠ 0 := by omega
     simp only [sumcheck, List.isEmpty_iff, ← List.length_eq_zero_iff, hostedDegrees,
-      List.length_ofFn, List.foldr_nil, h, if_false]
+      List.length_ofFn, List.foldr_nil, h, ite_false]
     simp [Event.step]
 
 /-- **A public program checks its halt before any bytecode coefficient**: the halt check comes
@@ -663,7 +662,7 @@ theorem public_halt (hpublic : shape.committed = false) :
   iterate 3 apply List.infix_append_of_infix_left
   rw [List.append_assoc]
   apply List.infix_append_of_infix_right
-  simp only [valueEvents, bytecodeEvents, hpublic, Bool.false_eq_true, if_false,
+  simp only [valueEvents, bytecodeEvents, hpublic, Bool.false_eq_true, ite_false,
     ReplayShape.exit, Epoch1.exit, List.map_append, hd, List.map_cons, List.map_nil,
     Event.step, List.append_assoc, List.cons_append, List.nil_append]
   iterate 3 apply List.infix_append_of_infix_right
@@ -681,7 +680,7 @@ theorem slot_exits (hpending : shape.pending) :
     else []⟩
   have hh : Event.rounds w ∈ sumcheck w := by
     simp only [sumcheck, List.isEmpty_iff, ← List.length_eq_zero_iff, hostedDegrees,
-      List.length_ofFn, w, List.foldr_nil, OfNat.ofNat_ne_zero, if_false, List.mem_singleton]
+      List.length_ofFn, w, List.foldr_nil, OfNat.ofNat_ne_zero, ite_false, List.mem_singleton]
   refine ⟨w, shape.windowAt_of_mem (w := w) ?_, by simp [w, hpending]⟩
   simp only [schedule, slotEvents, List.mem_append]
   iterate 8 apply Or.inl

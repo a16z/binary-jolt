@@ -13,12 +13,12 @@ private theorem quiet_draw_none {s : Site} (g : Guard) (parts : List (List Chall
     (sh : List (Subdraw × ℕ)) (h : s.coverage? = none) :
     (draw s g parts sh).filterMap Event.coverage? = [] := by
   unfold draw fieldDraw
-  split <;> simp [List.filterMap_cons, Event.coverage?, h]
+  split <;> simp [Event.coverage?, h]
 
 private theorem quiet_rounds_none (w : Window) (h : (Event.rounds w).coverage? = none) :
     (sumcheck w).filterMap Event.coverage? = [] := by
   unfold sumcheck
-  split <;> simp [List.filterMap_cons, h]
+  split <;> simp [h]
 
 private def captured (es : List Event) := es.filterMap Event.coverage?
 
@@ -60,7 +60,7 @@ private theorem sparse_covered :
     cases ha : fr.auxiliary <;> by_cases hz : coordinates fr.prologueGroups = 0 <;>
       simp [Covers, List.filter_cons, FrontShape.sparseEvents, quiet_draw, ha, hz, Event.coverage?,
         Site.coverage?, List.filterMap_cons, CoverageRow.live, drawRow, merge_plain, query,
-        Option.filter] <;> simp [hc, ha, merge_plain, query, List.filter_cons, CoverageRow.live]
+        Option.filter] <;> simp [hc, ha]
 
 private theorem slots_covered :
     Covers shape.slotInputEvents
@@ -79,13 +79,13 @@ private theorem slots_covered :
     intro b
     by_cases h : b.logRecords = 0 <;>
       simp [Covers, List.filter_cons, nonzero_executions, plainLinear, draw, fieldDraw, group_coordinates, GroupKind.len, h,
-        List.filterMap_cons, Event.coverage?, Site.coverage?, Squeeze.coordinates,
+        Event.coverage?, Site.coverage?, Squeeze.coordinates,
         Squeeze.groups, CoverageRow.live, drawRow, merge_plain, query]
   · apply Covers.map
     rintro ⟨p, d⟩
     by_cases h : shape.finalProduct = some p <;>
       simp [Covers, List.filter_cons, draw, fieldDraw, gatherParts, h, coords_append, group_coordinates,
-        GroupKind.len, List.filterMap_cons, Event.coverage?, Site.coverage?, Squeeze.coordinates,
+        GroupKind.len, Event.coverage?, Site.coverage?, Squeeze.coordinates,
         Squeeze.groups, CoverageRow.live, drawRow, merge_plain, query, Nat.add_assoc]
   · apply Covers.flatMap
     rintro ⟨f, n⟩
@@ -108,7 +108,7 @@ private theorem cycle_covered :
       Epoch1.exit, List.filterMap_cons, Event.coverage?, Site.coverage?]
   · cases h : shape.crossings <;>
       simp [Covers, List.filter_cons, plainLinear, draw, fieldDraw, group_coordinates, GroupKind.len,
-        List.filterMap_cons, Event.coverage?, Site.coverage?, Squeeze.coordinates,
+        Event.coverage?, Site.coverage?, Squeeze.coordinates,
         Squeeze.groups, CoverageRow.live, drawRow, merge_plain, query]
   · simp [Silent, -List.filterMap_eq_nil_iff, List.filterMap_flatMap, List.flatMap_eq_nil_iff, plainLinear, quiet_draw,
       Site.coverage?, List.filterMap_cons, Event.coverage?]

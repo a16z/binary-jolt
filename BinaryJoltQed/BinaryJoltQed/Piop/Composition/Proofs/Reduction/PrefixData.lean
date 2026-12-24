@@ -29,12 +29,8 @@ open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Che
 
 namespace IntegerHost
 
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 namespace SparseReport
-
-open private reader from BinaryJoltQed.Piop.Composition.Proofs.Reduction.SparseReport
 
 section Prefix
 
@@ -75,24 +71,26 @@ private structure DataLaw {stage : IntegerStage} (r : Reader stage) where
     (r.queries.payload many).f (r.first.eval d t).2.2 = read many t
 
 variable [Choreo.HasUniformChallenges s]
-    (pre : Script st.bundle st.bundle (st.Stage × BitQuery st.plan.system) s)
+    (pre : Script (StageProof.context st).bundle (StageProof.context st).bundle
+      (StageProof.context st).StageOut s)
 
 private def singleLaw (one : st.levels.nonterminalCount = 0)
     (kept : ∀ (d : st.bundle.Data) (t : OracleTranscript s), (pre.eval d t).2.2 = d) :
-    DataLaw (reader (s := st.singleProtocolSpec s) (FrontOracles.single st one)
+    DataLaw (Reader.ofFront (s := st.singleProtocolSpec s) (FrontOracles.single st one)
       (pre.bind (st.singleChecks one))) := by
   refine ⟨fun many => (many one).elim, ?_, fun many => (many one).elim⟩
   intro d t
   change ((pre.bind (st.singleChecks one)).eval d t).2.2 = d
   let q := logicalArgumentProtocolSpec st.levels st.sources
   let cut := Generic.Transcript.split s (fun _ => q) t
-  rw [← Generic.Transcript.append_split s (fun _ => q) t, Choreo.eval_bind]
+  rw [← Generic.Transcript.append_split s (fun _ => q) t]
+  erw [Choreo.eval_bind]
   have same := checks_data st one (pre.eval d cut.1).2.1 (pre.eval d cut.1).2.2 cut.2
   exact same.trans (kept d cut.1)
 
 private def multipleLaw
     (kept : ∀ (d : st.bundle.Data) (t : OracleTranscript s), (pre.eval d t).2.2 = d) :
-    DataLaw (reader (s := configuredProtocolSpec st.levels st.sources s)
+    DataLaw (Reader.ofFront (s := configuredProtocolSpec st.levels st.sources s)
       (FrontOracles.multiple st) (pre.bind st.finishFront)) := by
   have pair (d : st.bundle.Data)
       (t : OracleTranscript (configuredProtocolSpec st.levels st.sources s)) :
@@ -100,7 +98,7 @@ private def multipleLaw
     let q := configuredPayloadProtocolSpec st.levels st.sources
     let cut := Generic.Transcript.split s (fun _ => q) t
     conv_lhs => rw [← Generic.Transcript.append_split s (fun _ => q) t]
-    rw [Choreo.eval_bind]
+    erw [Choreo.eval_bind]
     have same := finish_data st (pre.eval d cut.1).2.1 (pre.eval d cut.1).2.2 cut.2
     exact same.trans (congrArg (fun data => (data, cut.2.1)) (kept d cut.1))
   exact ⟨fun _ => messageAt st s, fun d t => congrArg Prod.fst (pair d t),
@@ -115,30 +113,46 @@ variable {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.
 local notation "st" => CommittedFront.stage (FrontPacking.front input valid arithmetic)
 local notation "R" => selected input valid arithmetic
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
+private def singleFixedLaw (one : arithmetic.levels.nonterminalCount = 0) :
+    DataLaw (Reader.ofFront (FrontOracles.single st one)
+      ((st).singleFront one (fixedSource arithmetic.plan.rank) ())) :=
+  singleLaw st ((StageProof.context st).bitzFront (fixedSource arithmetic.plan.rank) ()) one
+    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st)
+      (fixedSource arithmetic.plan.rank) () d t).1)
+
+private def singleSampledLaw (one : arithmetic.levels.nonterminalCount = 0) (choice : Fin 5) :
+    DataLaw (Reader.ofFront (FrontOracles.single st one)
+      ((st).idealSingleFront one (idealInterval arithmetic.plan.rank choice) ())) :=
+  singleLaw st ((StageProof.context st).idealBitzFront
+      (idealInterval arithmetic.plan.rank choice) ()) one
+    (fun d t => (frontContext_idealBitzFront_preserves _ (StageProof.context st)
+      (idealInterval arithmetic.plan.rank choice) () d t).1)
+
+private def multipleFixedLaw :
+    DataLaw (Reader.ofFront (FrontOracles.multiple st)
+      ((st).bitzFront (fixedSource arithmetic.plan.rank) ())) :=
+  multipleLaw st ((StageProof.context st).bitzFront (fixedSource arithmetic.plan.rank) ())
+    (fun d t => (frontContext_bitzFront_preserves _ (StageProof.context st)
+      (fixedSource arithmetic.plan.rank) () d t).1)
+
+private def multipleSampledLaw (choice : Fin 5) :
+    DataLaw (Reader.ofFront (FrontOracles.multiple st)
+      ((st).idealBitzFront (idealInterval arithmetic.plan.rank choice) ())) :=
+  multipleLaw st ((StageProof.context st).idealBitzFront
+      (idealInterval arithmetic.plan.rank choice) ())
+    (fun d t => (frontContext_idealBitzFront_preserves _ (StageProof.context st)
+      (idealInterval arithmetic.plan.rank choice) () d t).1)
+
 private def selectedLaw : DataLaw R := by
-  let ctx := StageProof.context st
-  let source := fixedSource arithmetic.plan.rank
   simp only [selected]
   split
   · rename_i one
     cases arithmetic.plan.prime with
-    | fixed =>
-      exact singleLaw st (ctx.bitzFront source ()) one
-        (fun d t => (frontContext_bitzFront_preserves _ ctx source () d t).1)
-    | sampled choice =>
-      let interval := idealInterval arithmetic.plan.rank choice
-      exact singleLaw st (ctx.idealBitzFront interval ()) one
-        (fun d t => (frontContext_idealBitzFront_preserves _ ctx interval () d t).1)
+    | fixed => exact singleFixedLaw one
+    | sampled choice => exact singleSampledLaw one choice
   · cases arithmetic.plan.prime with
-    | fixed =>
-      exact multipleLaw st (ctx.bitzFront source ())
-        (fun d t => (frontContext_bitzFront_preserves _ ctx source () d t).1)
-    | sampled choice =>
-      let interval := idealInterval arithmetic.plan.rank choice
-      exact multipleLaw st (ctx.idealBitzFront interval ())
-        (fun d t => (frontContext_idealBitzFront_preserves _ ctx interval () d t).1)
+    | fixed => exact multipleFixedLaw
+    | sampled choice => exact multipleSampledLaw choice
 
 /-- Read the auxiliary oracle from the selected fixed or sampled prime wire. -/
 def payloadAt (many : (st).levels.nonterminalCount ≠ 0) (t : OracleTranscript (R).moves.spec) :
@@ -182,8 +196,6 @@ private theorem prepend_eq (xs : List Choreo.VerifierCheck) {u v : ReboundCovera
     (same : u = v) : (xs ++ u.1, u.2) = (xs ++ v.1, v.2) :=
   congrArg (fun w : ReboundCoverage.Outcome => (xs ++ w.1, w.2)) same
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The coverage evaluation can use the data from before the sparse draw.
 The two transcript casts affect only the wires. -/
 theorem afterSplit_data (result : front.stage.Stage × front.stage.Split) (d : B.Data)
@@ -215,12 +227,14 @@ theorem afterSplit_data (result : front.stage.Stage × front.stage.Split) (d : B
     ((congrArg (fun w => OracleTranscript w) windows).mpr parts.1)).trans sparse
   refine ⟨sparse, joint, facts.2.1.trans ?_,
     ReboundCoverage.afterReport_eval setup configuration pointer ρ seed result.2 x j.2.1 d parts.2⟩
-  exact prepend_eq a.1 (prepend_eq j.1 (congrArg (fun data =>
+  have tail := prepend_eq a.1 (prepend_eq j.1 (congrArg (fun data =>
     (ReboundCoverage.afterReport setup configuration pointer ρ seed result.2 x j.2.1).eval
       data parts.2) joint))
+  with_reducible exact tail
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
+/-- After the sparse split, arbitrary crossing routes give the same checks and return. Here `ρ`
+and `σ` are two route assignments, and the other inputs stay fixed. The two continuations
+evaluate equally at every split result, datum and transcript. -/
 theorem afterSplit_routes (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     (tr : OracleTranscript (splitMoves setup plan).spec) :
     (afterSplit setup configuration pointer ρ seed pinned result).eval d tr =
@@ -241,8 +255,6 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (route : Family → ℕ → ℕ) (cert : PointerCertificateView b) (access : FrontAccess front)
     (seed : B.Data) (cov : Coverage b)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- At any decoded cut of the grouped reader the integer continuation receives
 the coverage datum. Neither slot nor cycle checks need to pass. -/
 theorem through_data (d : B.Data)
@@ -283,8 +295,6 @@ variable {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.
     (pointer : ℕ → ℕ) (ρ σ : Family → ℕ → ℕ)
     (seed : (selected input valid arithmetic).bundle.Data)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Identify both oracle projections at the actual prefix cut while retaining
 the complete ordered evaluation, including the empty-bundle return. -/
 theorem run_data (d : (input.front valid arithmetic).stage.bundle.Data)
@@ -293,7 +303,7 @@ theorem run_data (d : (input.front valid arithmetic).stage.bundle.Data)
     let tail := splitMoves host.setup (input.sparse arithmetic.levels)
     let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) tr
     let q := start.first.eval d cut.1
-    let fit := CoverageJoin.host_configuration host
+    let fit := FrontPacking.Host.bytecode_configuration host
     let pinned := input.pinned valid arithmetic
     let last := (afterSplit host.setup fit pointer ρ seed pinned q.2.1).eval q.2.2 cut.2
     start.queries.original.f q.2.2 = d ∧
@@ -306,8 +316,6 @@ theorem run_data (d : (input.front valid arithmetic).stage.bundle.Data)
     fun many => first_payload (input := input) (valid := valid) (arithmetic := arithmetic)
       many d cut.1, run_eval host pointer ρ seed d tr⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Changing only the crossing route leaves the entire verifier evaluation
 unchanged. Both runs retain the very same M provider and arithmetic wire. -/
 theorem run_routes (d : (input.front valid arithmetic).stage.bundle.Data)
@@ -317,7 +325,7 @@ theorem run_routes (d : (input.front valid arithmetic).stage.bundle.Data)
   let tail := splitMoves host.setup (input.sparse arithmetic.levels)
   let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) tr
   let q := start.first.eval d cut.1
-  have same := afterSplit_routes host.setup (CoverageJoin.host_configuration host)
+  have same := afterSplit_routes host.setup (FrontPacking.Host.bytecode_configuration host)
     pointer ρ σ seed (input.pinned valid arithmetic) q.2.1 q.2.2 cut.2
   exact (run_eval host pointer ρ seed d tr).1.trans
     ((prepend_eq q.1 same).trans (run_eval host pointer σ seed d tr).1.symm)

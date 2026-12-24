@@ -27,8 +27,6 @@ open CrossingRegistration.ResumeCycles (localTail)
 open CrossingRegistration.GroupedSlots (absentSelections)
 open Router.Slots (Checked Errors)
 open Obligations
-open private Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape}
 
@@ -148,7 +146,6 @@ variable {a : Admitted} {f : PlacedHeader}
     (y : CycleResult p.host p.source.links (Original.placement f a ht hr hw))
     (d : f.Sheets)
 
-set_option maxHeartbeats 1200000 in
 /-- Retain a consequence of the bytecode input together with the read input.
 The empty plan has no comparison endpoints to recover. -/
 private theorem checked_returns (empty : occupiedFamilies (portGeometry f) = [])
@@ -259,7 +256,6 @@ open private Router.Slots.eval_restrictSlots from
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
-set_option maxHeartbeats 1200000 in
 /-- The read and bytecode inputs refer to the same two router points. The
 unreserved Advice consumer reads zero when M is enabled. -/
 private theorem at_return (empty : occupiedFamilies (portGeometry f) = [])
@@ -327,7 +323,16 @@ private theorem cycle_test (stmt : p.host.Statement) (loss : ℕ)
     (BadCycle.carry (h.afterBatch out) result.2 pending (CrossingWeight.after_error h)) ?_
   exact fun _ _ => ⟨.done fun failed accepted => failed accepted.2⟩
 
-set_option maxHeartbeats 1200000 in
+/-- A passed cycle batch returns the slot point of the statement it was run on. -/
+private theorem slot_of_passed (stmt : p.host.Statement)
+    (tr : OracleTranscript p.source.checkedSpec)
+    (passed : ∀ chk ∈ ((p.source.run stmt).eval d tr).1, chk.holds = true) :
+    p.source.slotPoint ((p.source.run stmt).eval d tr).2.1 =
+      (p.host.native.view stmt).slotPoint :=
+  (p.source.output_points ((p.source.run stmt).eval d tr).2.1.after.output).1.trans
+    (congrArg (fun v => (p.host.native.view v).slotPoint)
+      (CrossingRegistration.cycle_wire p.source stmt d tr passed).1)
+
 /-- The link coordinates have degree zero. Only the cycle coordinates remain
 after restricting the first seventeen variables to the returned slot point. -/
 private theorem staged_test (stmt : p.host.Statement)
@@ -361,14 +366,9 @@ private theorem staged_test (stmt : p.host.Statement)
     first ?_) zero (fun _ _ ok => ok)
   intro tr result passed
   have kept : result.2.2 = d := CrossingRegistration.cycle_data p.source stmt d tr
-  let u := result.2.1
-  have wire : u.after.output.linked.statement = stmt :=
-    (CrossingRegistration.cycle_wire p.source stmt d tr passed).1
-  have slot : p.source.slotPoint u = x := by
-    exact (p.source.output_points u.after.output).1.trans
-      (congrArg (fun v => (p.host.native.view v).slotPoint) wire)
+  have slot : p.source.slotPoint result.2.1 = x := slot_of_passed p d stmt tr passed
   rw [kept]
-  refine Checked.weaken (at_return p u d empty q value (MemoryCarry.follows p u))
+  refine Checked.weaken (at_return p result.2.1 d empty q value (MemoryCarry.follows p result.2.1))
     ?_ (fun _ _ ok => ok)
   intro van
   rw [slot] at van
@@ -402,7 +402,6 @@ private theorem guarded_return {B : OracleBundle} {X : Type} {w : OracleProtocol
   rw [Choreo.eval_check] at accepted
   exact accepted.2
 
-set_option maxHeartbeats 1200000 in
 /-- The empty-gather exit guard and identity return leave the native slot
 restriction unchanged. -/
 private theorem slot_test {B : OracleBundle} {domain : Router.Slots.TraceDomain}
@@ -421,7 +420,6 @@ private theorem slot_test {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     (fun out => restrictSlots q out.claims.slotPoint = 0) Router.Slots.routerSlotsRoundError
     (Router.Slots.native_tracks routing (fun _ => q) (fun _ j => deg (.inl j)) input d)
 
-set_option maxHeartbeats 1200000 in
 /-- At zero capacity the exchange consists of a single slot call and the
 continuation on its evaluated result. -/
 private theorem exchange_test {a : Admitted} {B : OracleBundle}
@@ -457,7 +455,6 @@ end Exchange
 variable (off : s.placement.integer = none) (aux : Auxiliary)
     (empty : NoCrossingCapacity s) (i : Instance s) (d : (Bundle s).Data)
 
-set_option maxHeartbeats 1200000 in
 include empty in
 /-- Carry a polynomial chosen on the original sheets through the two router
 batches. Both checks use the selected reader at the same commitment. -/
@@ -510,9 +507,8 @@ open private Router.Slots.mleAt_eq_eval from BinaryJoltQed.Piop.Router.Slots.Pro
 open private Memory.Bytecode.mle_bits from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Language
 open private Reduce.Ports.renamed_degree from BinaryJoltQed.Piop.Reduce.Ports.Proofs.ZicclsmDecode
 
-set_option maxHeartbeats 1200000 in
-/-- No port writes occur in an empty plan, so the combined protection check
-is exactly the native one and the RAM history has no extra increments. -/
+/-- No port writes occur in an empty plan. The combined protection check is therefore exactly
+the native one, and the RAM history has no extra increments. -/
 private theorem initial_memory {a : Admitted} {B : OracleBundle}
     (n : Memory.Bytecode.NativeConfiguration a) (b : BitTable a) (data : B.Data)
     (h : Initial n (Read.emptyHooks _ B) b data) :

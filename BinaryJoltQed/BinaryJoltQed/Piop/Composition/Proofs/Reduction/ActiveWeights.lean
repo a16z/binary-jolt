@@ -334,7 +334,6 @@ namespace CrossingRegistration
 open private base_opening shared_opening native_claims read_input from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
 
-set_option maxHeartbeats 1000000 in
 /-- Attach the original native and added openings to one set of memory claims.
 A single vector of member equations suffices. The read obligation concerns
 the earlier cycle fields, independently of the later reports. -/
@@ -380,7 +379,6 @@ theorem live_post_of_claims (plan : Native o p)
 variable {f : Spec.Epoch1.PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
 
-set_option maxHeartbeats 1000000 in
 /-- On the original sheets the retained address and columns suffice, without
 using the packet's delta equation. The read point is forced by evaluation.
 The configured read input remains an antecedent for the read bind to discharge.

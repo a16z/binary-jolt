@@ -92,7 +92,7 @@ theorem layout (earlier : Earlier frame bundle logT) (sources : Sources bundle)
     rw [List.map_append, samples.load.order, samples.store.order]
     cases hl : (portGeometry frame).occupied .load <;>
       cases hs : (portGeometry frame).occupied .store <;>
-      simp [occupiedFamilies, List.filter_cons, hl, hs]
+      simp [occupiedFamilies, hl, hs]
   · intro c hc
     change c ∈ (samples.load.entry sources).toList ++ (samples.store.entry sources).toList at hc
     rcases List.mem_append.mp hc with h | h

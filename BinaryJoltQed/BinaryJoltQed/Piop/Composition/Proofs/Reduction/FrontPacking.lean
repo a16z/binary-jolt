@@ -367,6 +367,17 @@ def Host.setup {queries : FrontOracles bundle (input.front valid arithmetic).sta
   agrees := host.agrees
   register := host.register
 
+/-- The bytecode of the host's bridge has the configuration that the placed header registers.
+The native and arithmetic commitments share that header. -/
+theorem Host.bytecode_configuration
+    {queries : FrontOracles bundle (input.front valid arithmetic).stage}
+    (host : input.Host valid arithmetic queries) :
+    host.setup.bridge.bytecode.configuration =
+      host.setup.placed.frame.registration.configuration := by
+  change host.bridge.bytecode.configuration = host.placed.frame.registration.configuration
+  rw [host.same]
+  exact host.commitment.configuration.trans input.configuration
+
 /-- Run the selected arithmetic checks and continue on their actual split and
 sparse draws. A positive reservation uses this path even with no live M record.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,

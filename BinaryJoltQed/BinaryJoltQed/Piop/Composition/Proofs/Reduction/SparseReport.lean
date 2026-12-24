@@ -21,7 +21,7 @@ open Straddle (Family)
 
 namespace IntegerHost
 
-open private CoverageJoin.bind_eval CoverageJoin.host_configuration from
+open private CoverageJoin.bind_eval from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 namespace SparseReport
@@ -83,8 +83,6 @@ def afterSplit (result : front.stage.Stage × front.stage.Split) :
   let draw := sparseDraw front.stage.Stage B (front.stage.sparseShape result.2).drawCount result.1
   (CoverageJoin.align same draw).bind (afterDraw setup configuration pointer route seed pinned result.2)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Split the actual wire twice. The coverage child receives the joint output,
 its returned datum and exactly the unread tail, even on rejecting transcripts. -/
 def Evaluated (result : front.stage.Stage × front.stage.Split) (d : B.Data)
@@ -109,8 +107,6 @@ def Evaluated (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     out = (a.1 ++ (j.1 ++ z.1), z.2) ∧
     ReboundCoverage.AtReport setup configuration pointer route seed result.2 x j.2.1 j.2.2 parts.2 z
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- No reachability, acceptance or route agreement is required. -/
 theorem afterSplit_eval (result : front.stage.Stage × front.stage.Split) (d : B.Data)
     (tr : OracleTranscript (splitMoves setup plan).spec) :
@@ -139,13 +135,14 @@ structure Reader (stage : IntegerStage) where
   moves : Moves
   first : Script stage.bundle bundle (stage.Stage × stage.Split) moves.spec
 
-private def reader {stage : IntegerStage} (queries : FrontOracles B stage)
+/-- A reader built from the oracle queries of a front and its first protocol. The output bundle
+is `B`, and the moves are the challenges of that protocol. The instance asks that each of these
+challenges is drawn uniformly. -/
+def Reader.ofFront {stage : IntegerStage} (queries : FrontOracles B stage)
     (first : Script stage.bundle B (stage.Stage × stage.Split) s)
     [Choreo.HasUniformChallenges s] : Reader stage :=
   ⟨B, queries, Moves.batch s, first⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
 /-- The nonterminal count controls the auxiliary oracle, even for an idle
 reservation. The selected prime plan independently controls the first draw.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
@@ -155,14 +152,14 @@ def selected (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : in
   if one : arithmetic.levels.nonterminalCount = 0 then
     let queries := FrontOracles.single stage one
     match arithmetic.plan.prime with
-    | .fixed => reader queries (stage.singleFront one (fixedSource arithmetic.plan.rank) ())
-    | .sampled choice => reader queries
+    | .fixed => Reader.ofFront queries (stage.singleFront one (fixedSource arithmetic.plan.rank) ())
+    | .sampled choice => Reader.ofFront queries
         (stage.idealSingleFront one (idealInterval arithmetic.plan.rank choice) ())
   else
     let queries := FrontOracles.multiple stage
     match arithmetic.plan.prime with
-    | .fixed => reader queries (stage.bitzFront (fixedSource arithmetic.plan.rank) ())
-    | .sampled choice => reader queries
+    | .fixed => Reader.ofFront queries (stage.bitzFront (fixedSource arithmetic.plan.rank) ())
+    | .sampled choice => Reader.ofFront queries
         (stage.idealBitzFront (idealInterval arithmetic.plan.rank choice) ())
 
 variable {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.Arithmetic}
@@ -179,11 +176,9 @@ def moves : Moves :=
 and is never substituted for data returned by the arithmetic prefix. -/
 def run : Script (input.front valid arithmetic).stage.bundle .empty Unit (moves host).spec :=
   (selected input valid arithmetic).first.bind
-    (afterSplit host.setup (CoverageJoin.host_configuration host) pointer route seed
+    (afterSplit host.setup (FrontPacking.Host.bytecode_configuration host) pointer route seed
       (input.pinned valid arithmetic))
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Retain the arithmetic checks before the sparse and joint checks and the
 entire grouped child, using the split and datum from this transcript. -/
 theorem run_eval (d : (input.front valid arithmetic).stage.bundle.Data)
@@ -192,7 +187,7 @@ theorem run_eval (d : (input.front valid arithmetic).stage.bundle.Data)
     let tail := splitMoves host.setup (input.sparse arithmetic.levels)
     let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) tr
     let q := start.first.eval d cut.1
-    let fit := CoverageJoin.host_configuration host
+    let fit := FrontPacking.Host.bytecode_configuration host
     let pinned := input.pinned valid arithmetic
     let last := (afterSplit host.setup fit pointer route seed pinned q.2.1).eval q.2.2 cut.2
     (run host pointer route seed).eval d tr = (q.1 ++ last.1, last.2) ∧

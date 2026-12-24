@@ -74,6 +74,7 @@ theorem rank_isSome_iff (a : α) (i : ℕ) : (c.rank a i).isSome ↔ i < c.count
   rw [← List.mem_flatMap, c.records_perm.mem_iff]
   simp [c.complete]
 
+omit [DecidableEq α] in
 /-- A shared rank names a record exactly when it is in the live prefix. -/
 theorem unrank_isSome_iff (g : ℕ) : (c.unrank g).isSome ↔ g < c.live := by
   simp only [unrank, globalTile, Option.isSome_map, List.find?_isSome, global_hit]
@@ -98,6 +99,7 @@ theorem rank_unrank {g : ℕ} {a : α} {i : ℕ} (h : c.unrank g = some (a, i)) 
     c.rank a i = some g := by
   exact (c.rank_iff_unrank a i g).mpr h
 
+omit [DecidableEq α] in
 /-- A family has a tile exactly when it has a live record. A reserved class with a zero count
 contributes no tile. -/
 theorem tiles_eq_nil_iff : c.tiles = [] ↔ c.live = 0 := by
@@ -109,6 +111,7 @@ theorem tiles_eq_nil_iff : c.tiles = [] ↔ c.live = 0 := by
     have := Nat.two_pow_pos t.logSize
     omega
 
+omit [DecidableEq α] in
 /-- The live region is exactly the domain of `unrank`, whatever the reservation. -/
 theorem region_eq_live_iff (reserved g : ℕ) :
     c.region reserved g = .live ↔ (c.unrank g).isSome := by

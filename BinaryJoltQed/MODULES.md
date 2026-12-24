@@ -10,7 +10,7 @@ module comment, including any references to Rust.
 * [Spec](BinaryJoltQed/Spec/) defines the public input, admission, the execution
   relation and the rule for an honest header. [Piop/Composition](BinaryJoltQed/Piop/Composition/)
   defines the protocol and states the three theorems. Start in
-  [Proofs/Statements.lean](BinaryJoltQed/Piop/Composition/Proofs/Statements.lean).
+  [Epoch1/Proofs/Statements.lean](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean).
 * [Piop](BinaryJoltQed/Piop/) contains the individual protocol stages. Follow
   the [challenge errors](docs/arklib-model/ledger.md), the
   [memory checks for misaligned accesses](docs/arklib-model/mask3-ports.md)
@@ -107,7 +107,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Proofs/Registration.lean`](BinaryJoltQed/Spec/Full/Proofs/Registration.lean) | Facts about registrations | hand-written |
 | [`Spec/Full/Proofs/Registration/Epoch1.lean`](BinaryJoltQed/Spec/Full/Proofs/Registration/Epoch1.lean) | Wire order and descriptor order in epoch 1 | hand-written |
 | [`Spec/Program/Check.lean`](BinaryJoltQed/Spec/Program/Check.lean) | Checking a finite source program | hand-written |
-| [`Spec/Program/Proofs/Check.lean`](BinaryJoltQed/Spec/Program/Proofs/Check.lean) | From checked program bytes to the interactive guarantees | hand-written |
+| [`Spec/Program/Proofs/Check.lean`](BinaryJoltQed/Spec/Program/Proofs/Check.lean) | From checked program bytes to an admitted instance | hand-written |
 | [`Spec/Proofs/AdmissionFacts.lean`](BinaryJoltQed/Spec/Proofs/AdmissionFacts.lean) | Reusing statement checks across headers | hand-written |
 | [`Spec/Proofs/Allocation.lean`](BinaryJoltQed/Spec/Proofs/Allocation.lean) | Correctness of the sorted rectangle allocator | hand-written |
 | [`Spec/Proofs/Blocks.lean`](BinaryJoltQed/Spec/Proofs/Blocks.lean) | Dyadic spans and pointer reconstruction | hand-written |
@@ -156,7 +156,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Bridge.lean) | The integer bridge of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Correspondence.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Correspondence.lean) | Matching the challenges of a configured path to Rust's phases | hand-written |
-| [`Piop/Composition/Configured/Defs/Cross.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Cross.lean) | Comparing runs across configurations | hand-written |
 | [`Piop/Composition/Configured/Defs/Empty.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Empty.lean) | The batches without M records in any configuration in scope | hand-written |
 | [`Piop/Composition/Configured/Defs/Families.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Families.lean) | The three families of a configuration in scope | hand-written |
 | [`Piop/Composition/Configured/Defs/Live.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Live.lean) | The batches of a configured plan with M records | hand-written |
@@ -165,10 +164,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Defs/Protocol.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Protocol.lean) | The protocol for every configuration in scope | hand-written |
 | [`Piop/Composition/Configured/Defs/Router.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Router.lean) | The router terminal for every configuration in scope | hand-written |
 | [`Piop/Composition/Configured/Defs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Schedule.lean) | The batches and schedule fixed by a configured header | hand-written |
-| [`Piop/Composition/Configured/Proofs/Agreement.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Agreement.lean) | The configured protocol at mask 3 | hand-written |
+| [`Piop/Composition/Configured/Epoch1/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Configured/Epoch1/Proofs/Statements.lean) | Security of the epoch-1 PIOP for every configuration in scope | hand-written |
+| [`Piop/Composition/Configured/Epoch1/Statements.lean`](BinaryJoltQed/Piop/Composition/Configured/Epoch1/Statements.lean) | Completeness and knowledge soundness of the epoch-1 PIOP for every configuration in scope | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base.lean) | Obligations of the base family | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Completion.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Completion.lean) | Completeness of the empty and live schedules in each configuration | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/Disjoint.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Disjoint.lean) | Disjoint native and crossing writes on committed sheets | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Encoding.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Encoding.lean) | Honest tables for the base family | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/EncodingCycles.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/EncodingCycles.lean) | Native cycles in the four configurations | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/EncodingReplay.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/EncodingReplay.lean) | Replay of honest encodings with aligned accesses | hand-written |
@@ -178,15 +177,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Proofs/Base/Packing.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Packing.lean) | Honest integer claims for a configured plan | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/PackingRows.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/PackingRows.lean) | Reading the configured integer placement | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Products.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Products.lean) | Native products at the configured Memory width | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/ReadSound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/ReadSound.lean) | Base memory checks at the router point | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Residuals.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Residuals.lean) | Base checks through the shared router draws | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Router.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Router.lean) | The cycle host with a live gather | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/RouterSound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/RouterSound.lean) | Base identities on the committed sheets | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/Sound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Sound.lean) | Soundness of the base batches | hand-written |
 | [`Piop/Composition/Configured/Proofs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Bridge.lean) | The configured bridge reads the admitted cells | hand-written |
-| [`Piop/Composition/Configured/Proofs/Composition.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Composition.lean) | The family obligations imply the headline statements | hand-written |
-| [`Piop/Composition/Configured/Proofs/Cross.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Cross.lean) | Statements across configurations | hand-written |
-| [`Piop/Composition/Configured/Proofs/Families.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Families.lean) | The obligations of all three families | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer.lean) | Obligations of the M family | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/Coverage.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Coverage.lean) | Integer coverage at the outer exit | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/CycleResiduals.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/CycleResiduals.lean) | Advice coverage and pointer selection through the configured router | hand-written |
@@ -194,25 +187,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Proofs/Integer/CycleResiduals/Restriction.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/CycleResiduals/Restriction.lean) | Restricting integer identities through the configured cycle router | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/DecodedRanks.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/DecodedRanks.lean) | Decoded integer ranks | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/FrontSound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/FrontSound.lean) | Soundness of the configured integer front | hand-written |
-| [`Piop/Composition/Configured/Proofs/Integer/Identities.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Identities.lean) | Integer identities on the decoded list | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/OuterSums.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/OuterSums.lean) | Input sums of the outer batch | hand-written |
-| [`Piop/Composition/Configured/Proofs/Integer/Placement.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Placement.lean) | Placement of decoded integer records | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/PrimePrice.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/PrimePrice.lean) | Round-by-round prices of the configured integer front | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/PrimePrice/Nodes.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/PrimePrice/Nodes.lean) | Matching the arithmetic and exponent challenges to ledger entries | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/Projection.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Projection.lean) | Physical advice on arbitrary committed sheets | hand-written |
-| [`Piop/Composition/Configured/Proofs/Integer/RecordChecks.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/RecordChecks.lean) | Arithmetic checks at each live M record | hand-written |
-| [`Piop/Composition/Configured/Proofs/Integer/Sound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/Sound.lean) | Soundness of the M batches | hand-written |
 | [`Piop/Composition/Configured/Proofs/Integer/SparseSound.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Integer/SparseSound.lean) | Sparse checks on the committed M records | hand-written |
-| [`Piop/Composition/Configured/Proofs/Ledger.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Ledger.lean) | Ledger positions of a configured path | hand-written |
 | [`Piop/Composition/Configured/Proofs/Plan.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Plan.lean) | Admission facts for a configured plan with M records | hand-written |
-| [`Piop/Composition/Configured/Proofs/PolicyComplete.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/PolicyComplete.lean) | Completeness under a capacity policy | hand-written |
 | [`Piop/Composition/Configured/Proofs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Schedule.lean) | The configured batches follow the header schedule | hand-written |
 | [`Piop/Composition/Configured/Proofs/Scope.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Scope.lean) | The configurations in scope | hand-written |
-| [`Piop/Composition/Configured/Proofs/Shared/Router.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Shared/Router.lean) | Router facts for the base batch | hand-written |
-| [`Piop/Composition/Configured/Proofs/Shared/Tail.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Shared/Tail.lean) | Last reports at the memory router | hand-written |
 | [`Piop/Composition/Configured/Proofs/Sources.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Sources.lean) | Record counts, endpoint order and the auxiliary claim of a configured plan | hand-written |
-| [`Piop/Composition/Configured/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Statements.lean) | Security of the configured protocol | hand-written |
-| [`Piop/Composition/Configured/Proofs/Zicclsm.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm.lean) | Obligations of the Zicclsm family | hand-written |
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Branches.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Branches.lean) | The two integer census branches | hand-written |
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Bridge.lean) | Gather openings in the live integer bridge | hand-written |
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Bridge/Gather.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Bridge/Gather.lean) | The M gather does not use a native RAM word | hand-written |
@@ -262,14 +245,20 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Suffix.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Suffix.lean) | Applying the memory proof to each host | hand-written |
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Tail.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Tail.lean) | Memory soundness from the suffix checks | hand-written |
 | [`Piop/Composition/Configured/Proofs/Zicclsm/Value.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Zicclsm/Value.lean) | The memory value check at a fixed read report | hand-written |
-| [`Piop/Composition/Configured/Statements.lean`](BinaryJoltQed/Piop/Composition/Configured/Statements.lean) | Completeness and knowledge soundness for every configuration in scope | hand-written |
 | [`Piop/Composition/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Defs/Arithmetic.lean) | The configured BitZ argument | hand-written |
 | [`Piop/Composition/Defs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Defs/Auxiliary.lean) | The two projections after the auxiliary commitment | hand-written |
 | [`Piop/Composition/Defs/Batches.lean`](BinaryJoltQed/Piop/Composition/Defs/Batches.lean) | The schedule after the first commitment | hand-written |
 | [`Piop/Composition/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Defs/Bridge.lean) | Preparing the integer bridge | hand-written |
 | [`Piop/Composition/Defs/Correspondence.lean`](BinaryJoltQed/Piop/Composition/Defs/Correspondence.lean) | Matching the challenges of a path to Rust's phases | hand-written |
 | [`Piop/Composition/Defs/Empty.lean`](BinaryJoltQed/Piop/Composition/Defs/Empty.lean) | The batches without an M reservation | hand-written |
+| [`Piop/Composition/Defs/Epoch1/CommonSchedule.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/CommonSchedule.lean) | The public wire of the epoch-1 verifier with an integer reservation | hand-written |
+| [`Piop/Composition/Defs/Epoch1/Error.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/Error.lean) | The error expressions of the epoch-1 PIOP | hand-written |
 | [`Piop/Composition/Defs/Epoch1/Honest.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/Honest.lean) | Honest input at an admitted epoch-1 instance | hand-written |
+| [`Piop/Composition/Defs/Epoch1/Protocol.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/Protocol.lean) | The epoch-1 PIOP with ideal commitment oracles | hand-written |
+| [`Piop/Composition/Defs/Epoch1/PublicVerifier.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/PublicVerifier.lean) | The public epoch-1 verifier with one original sheet message | hand-written |
+| [`Piop/Composition/Defs/Epoch1/SheetOracle.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/SheetOracle.lean) | The first message of the epoch-1 verifier: the sheet oracle | hand-written |
+| [`Piop/Composition/Defs/Epoch1/UnreservedVerifier.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/UnreservedVerifier.lean) | The public epoch-1 verifier without an integer reservation | hand-written |
+| [`Piop/Composition/Defs/Epoch1/WireShape.lean`](BinaryJoltQed/Piop/Composition/Defs/Epoch1/WireShape.lean) | The public wire of the epoch-1 verifier without an integer reservation | hand-written |
 | [`Piop/Composition/Defs/Error.lean`](BinaryJoltQed/Piop/Composition/Defs/Error.lean) | Soundness error at a challenge node | hand-written |
 | [`Piop/Composition/Defs/Flow.lean`](BinaryJoltQed/Piop/Composition/Defs/Flow.lean) | Passing the claims from one batch to the next | hand-written |
 | [`Piop/Composition/Defs/Front.lean`](BinaryJoltQed/Piop/Composition/Defs/Front.lean) | The arithmetic plan of a live header | hand-written |
@@ -284,7 +273,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Defs/Outer.lean`](BinaryJoltQed/Piop/Composition/Defs/Outer.lean) | Spartan's outer check on the configured lanes | hand-written |
 | [`Piop/Composition/Defs/Phases.lean`](BinaryJoltQed/Piop/Composition/Defs/Phases.lean) | Phase identifiers at the batch boundaries | hand-written |
 | [`Piop/Composition/Defs/Protocol.lean`](BinaryJoltQed/Piop/Composition/Defs/Protocol.lean) | The PIOP with ideal commitment oracles | hand-written |
-| [`Piop/Composition/Defs/Recast.lean`](BinaryJoltQed/Piop/Composition/Defs/Recast.lean) | Running a script in a window fixed in advance | hand-written |
 | [`Piop/Composition/Defs/Reduction.lean`](BinaryJoltQed/Piop/Composition/Defs/Reduction.lean) | The last cycle reduction and the two opening checks | hand-written |
 | [`Piop/Composition/Defs/Reduction/Checked.lean`](BinaryJoltQed/Piop/Composition/Defs/Reduction/Checked.lean) | Checked crossing batches | hand-written |
 | [`Piop/Composition/Defs/Reduction/CrossingRegistration.lean`](BinaryJoltQed/Piop/Composition/Defs/Reduction/CrossingRegistration.lean) | Crossing registration before the slot batch | hand-written |
@@ -306,24 +294,120 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Defs/Rounds.lean`](BinaryJoltQed/Piop/Composition/Defs/Rounds.lean) | The public order of registration, routing and memory | hand-written |
 | [`Piop/Composition/Defs/Router.lean`](BinaryJoltQed/Piop/Composition/Defs/Router.lean) | The five routers of RV64IM_Zicclsm | hand-written |
 | [`Piop/Composition/Defs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Defs/Schedule.lean) | The schedule fixed by a mask-3 header | hand-written |
-| [`Piop/Composition/Defs/Script.lean`](BinaryJoltQed/Piop/Composition/Defs/Script.lean) | The PIOP as one script | hand-written |
-| [`Piop/Composition/Defs/ScriptClaims.lean`](BinaryJoltQed/Piop/Composition/Defs/ScriptClaims.lean) | The claims passed between the batches of the script | hand-written |
-| [`Piop/Composition/Defs/ScriptSteps.lean`](BinaryJoltQed/Piop/Composition/Defs/ScriptSteps.lean) | The batches of the composed script | hand-written |
 | [`Piop/Composition/Defs/Selection.lean`](BinaryJoltQed/Piop/Composition/Defs/Selection.lean) | Reading the selected placement | hand-written |
 | [`Piop/Composition/Defs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Defs/SparseWindows.lean) | Windows of the sparse outer members | hand-written |
 | [`Piop/Composition/Defs/Windows.lean`](BinaryJoltQed/Piop/Composition/Defs/Windows.lean) | The verifier's public windows | hand-written |
 | [`Piop/Composition/Defs/Witness.lean`](BinaryJoltQed/Piop/Composition/Defs/Witness.lean) | The sheets that the prover commits | hand-written |
+| [`Piop/Composition/Epoch1/Complete/Reserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Complete/Reserved.lean) | Completeness of the epoch-1 PIOP with an M reservation | hand-written |
+| [`Piop/Composition/Epoch1/Complete/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Complete/Unreserved.lean) | Completeness statements without an M reservation | hand-written |
+| [`Piop/Composition/Epoch1/Path.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path.lean) | The path bound of the epoch-1 PIOP | hand-written |
+| [`Piop/Composition/Epoch1/Path/Reserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Reserved.lean) | The path bound of the epoch-1 PIOP with an integer reservation | hand-written |
+| [`Piop/Composition/Epoch1/Path/Unreserved.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Path/Unreserved.lean) | The path bound of the epoch-1 PIOP without an integer reservation | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Complete.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Complete.lean) | Completeness of the epoch-1 PIOP on both branches | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Sound.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Sound.lean) | Knowledge soundness of the epoch-1 PIOP on both branches | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean) | Security of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Transport/Exchange.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Transport/Exchange.lean) | The reserved exchange at arbitrary pointers | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Transport/Integer.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Transport/Integer.lean) | Changing the M pointer through the final opening | hand-written |
+| [`Piop/Composition/Epoch1/Proofs/Transport/Reader.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Transport/Reader.lean) | Evaluation of the public reader at arbitrary pointers | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Blocks.lean) | The batch obligations for shapes with crossing capacity | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Blocks.lean) | Knowledge soundness for every shape with no M reservation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange.lean) | Passing sheet checks through crossing registration | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange/Corrected.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Exchange/Corrected.lean) | The crossing key draw before read separation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Memory.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Memory.lean) | Memory identities with reserved crossing tables | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Overlap.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Overlap.lean) | Uncorrected read claims for loads in use with no store table | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots.lean) | Slot and cycle checks by reservation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Corrected.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Corrected.lean) | A corrected cycle member for the load-only key check | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/CycleRun.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/CycleRun.lean) | The cycle run after a checked batch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/LoadMemory.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/LoadMemory.lean) | The memory return with only load reservations | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Store.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Crossing/Proofs/Slots/Store.lean) | Crossing values on the original sheets | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Native/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Blocks.lean) | The batch obligations for shapes with no crossing capacity | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Native/Proofs/Batches.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Proofs/Batches.lean) | Chunk and bytecode checks on the native exchange | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Native/Proofs/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Proofs/Blocks.lean) | Knowledge soundness for shapes with no crossing capacity | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Native/Proofs/Tables.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Native/Proofs/Tables.lean) | Native table checks with no crossing ranks | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Obligations.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Obligations.lean) | The sheet identities as one obligation per batch group | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Proofs/Obligations.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Proofs/Obligations.lean) | Assembling the sheet identities from the six blocks | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Blocks.lean) | The native obligations of the reserved reader, one per batch group | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Blocks.lean) | Assembling the native certificate of the reserved reader | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Callback.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Callback.lean) | A memory polynomial through the reserved cycle continuation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Coverage.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Coverage.lean) | A memory polynomial through reserved coverage | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/CycleFailure.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/CycleFailure.lean) | A failed cycle pointer through the checked cycle batch of any cycle source | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/ReadStep.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/ReadStep.lean) | The RAM read and value batches on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Report.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Report.lean) | The memory facts on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Separation.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Separation.lean) | Origin of the virtual read support for any cycle source | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Suffix.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Suffix.lean) | Tests of the reserved suffix after the cycle batch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Transfer.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Transfer.lean) | Memory facts between a bridge datum and the original sheets | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Writes.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Memory/Writes.lean) | The RAM writes of the placed crossing records | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Block.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Block.lean) | The reserved outer block | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Host.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Host.lean) | The joint outer batch tests the lane residuals | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Price.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Price.lean) | The reserved price of the joint outer batch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Reports.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Outer/Reports.lean) | The reports after the joint outer batch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Assembly.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Assembly.lean) | The slot and cycle group on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Exchange.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Exchange.lean) | The crossing value identities through the grouped slot exchange | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/KeyBranches.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/KeyBranches.lean) | The branches of the reserved key callback | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/KeySlot.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/KeySlot.lean) | Key links at the slot point of a cycle source | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Keys.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Keys.lean) | The crossing key links on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Transport.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Transport.lean) | Crossing facts between a bridge datum and the original sheets | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Values.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Native/Proofs/Slots/Values.lean) | The crossing value identities on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Obligations.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Obligations.lean) | Soundness obligations of the epoch-1 verifier with an M reservation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly.lean) | The chunk and bytecode facts on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Cycle.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Cycle.lean) | A slot polynomial through the reserved cycle continuation | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Memory.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Memory.lean) | The router facts through the reserved memory suffix | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Slots.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/BatchPoly/Slots.lean) | A slot polynomial through the grouped slot exchange | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Blocks.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Blocks.lean) | The integer certificates of the reserved reader | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Conjunction.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Conjunction.lean) | Conjunctions of checked certificates | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Coverage.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Coverage.lean) | Reserved coverage and slot prices | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/CycleJoin.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/CycleJoin.lean) | The cycle continuation of the reserved slot exchange | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Extraction.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Extraction.lean) | Extraction on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Block.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Block.lean) | The reserved arithmetic block | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Checked.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Checked.lean) | The selected reserved front tests the integer equations | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Prices.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Prices.lean) | The reserved front nodes have the prices of the front phases | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Front/Spelled.lean) | Ledger rows bound the ideal challenge errors | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/FrontCount.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/FrontCount.lean) | Charged length of the reserved arithmetic prefix | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Join.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Join.lean) | Pointer and coverage claims of the reserved reader | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/JoinRows.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/JoinRows.lean) | Projecting the reserved ledger through the joint host | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Memory.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Memory.lean) | The integer record through memory and the final opening | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Native.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Native.lean) | The native certificate of the reserved reader | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/OuterCount.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/OuterCount.lean) | The reserved sparse draw and joint outer window | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/PostReport.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/PostReport.lean) | The shared tree after the sparse report | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Prefix.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Prefix.lean) | Passing a fixed assertion through the reserved front | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/ReaderJoin.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/ReaderJoin.lean) | The public reserved reader through the cycle join | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Reading.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Reading.lean) | A bridge reading that agrees with the reserved reader | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/ReadingTransfer.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/ReadingTransfer.lean) | The packed records of the reserved reader on a reading | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/RecordHost.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/RecordHost.lean) | The shared address host with a leading record member | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/SlotCarry.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/SlotCarry.lean) | Fixed assertions through the grouped slot exchange | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/CrossingSources.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/CrossingSources.lean) | Crossing sources of the reserved join | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Exchange.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Exchange.lean) | The earlier residual sum through the grouped slot exchange | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/KeyMismatch.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/KeyMismatch.lean) | The corrected memory opening after a key mismatch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/BadCycle.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/BadCycle.lean) | Invalid crossing cycle digits on the reserved wire | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Correction.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Correction.lean) | The reserved router opening before the key check | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Cycle.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Cycle.lean) | The joined claim at the cycle batch | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Digits.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Digits.lean) | Address digits on the reserved cycle path | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Fields.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Fields.lean) | Recovering the reserved cycle fields from memory | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Folds.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Folds.lean) | Recovering the reserved slot output | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Keys.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Keys.lean) | Testing the crossing keys before interpreting the RAM read | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Live.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Live.lean) | The combined cycle opening on a reserved trace | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Load.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Load.lean) | Separating a load-only crossing from native stores | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Ram.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Ram.lean) | The reserved join's RAM port | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Read.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Read.lean) | Memory evidence for the reserved cycle return | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Resume.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Resume.lean) | Carrying the reserved slot return through the cycle draws | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Router.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Router.lean) | The five cycle routers with a reserved table | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Scale.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Scale.lean) | The common coefficient of the reserved prefix | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Sources.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Sources.lean) | Sources of the reserved join | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Window.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Member/Window.lean) | The reserved slot callback at the reader's prices | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Membership.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/Membership.lean) | Membership through coverage registration | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/PreparedJoin.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/PreparedJoin.lean) | The prepared part of the reserved join | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/SlotInput.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/SlotInput.lean) | The slot input after coverage | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/SourceTerminal.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Slots/SourceTerminal.lean) | The native terminal of the reserved join | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Block.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Block.lean) | The reserved sparse block | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Draw.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Draw.lean) | Checked sparse draws | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Endpoints.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Endpoints.lean) | The reports of the reserved reader fix the sparse endpoints | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Host.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Host.lean) | The joint outer batch tests the sparse member sums | hand-written |
+| [`Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Reserved/Proofs/Sparse/Price.lean) | The reserved price of the sparse draw | hand-written |
 | [`Piop/Composition/Epoch1/Sound/Separation.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Sound/Separation.lean) | Read separation on the selected store branch | hand-written |
+| [`Piop/Composition/Epoch1/Statements.lean`](BinaryJoltQed/Piop/Composition/Epoch1/Statements.lean) | Completeness and knowledge soundness of the epoch-1 PIOP for RV64IM_Zicclsm | hand-written |
 | [`Piop/Composition/Proofs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Proofs/Auxiliary.lean) | Opening a partial of the original payload | hand-written |
 | [`Piop/Composition/Proofs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Proofs/Bridge.lean) | Agreement of the bridge and the admitted witness | hand-written |
 | [`Piop/Composition/Proofs/Carry.lean`](BinaryJoltQed/Piop/Composition/Proofs/Carry.lean) | Carrying earlier claims across a batch | hand-written |
-| [`Piop/Composition/Proofs/Composition.lean`](BinaryJoltQed/Piop/Composition/Proofs/Composition.lean) | The two proofs through the first oracle message | hand-written |
 | [`Piop/Composition/Proofs/EmptySchedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/EmptySchedule.lean) | Routing and memory without an M reservation | hand-written |
 | [`Piop/Composition/Proofs/EndpointCounts.lean`](BinaryJoltQed/Piop/Composition/Proofs/EndpointCounts.lean) | Counts of the registered claims | hand-written |
 | [`Piop/Composition/Proofs/Front.lean`](BinaryJoltQed/Piop/Composition/Proofs/Front.lean) | Recovering the arithmetic argument from the header | hand-written |
@@ -354,6 +438,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Epoch1/IdlePrefix.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/IdlePrefix.lean) | Honest slots with no live crossings | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/Input.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Input.lean) | Reading back the indexed honest input | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/JointHostSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/JointHostSupport.lean) | Honest support of the joint bytecode and crossing host | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Live/Complete.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Live/Complete.lean) | Perfect completeness with active crossings and no M reservation | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Live/Exchange.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Live/Exchange.lean) | The honest crossing exchange with active records | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Live/Machine.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Live/Machine.lean) | Honest machine facts with active crossing records | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Live/Read.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Live/Read.lean) | The honest memory read with active crossing records | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Live/Store.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Live/Store.lean) | The honest store continuation with active crossing records | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/LiveReply.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/LiveReply.lean) | Crossing replies from the current oracle data | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/MachineRows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/MachineRows.lean) | Honest machine rows without M or crossing reservations | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/MachineTail.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/MachineTail.lean) | From the committed machine rows to the epoch-1 memory read | hand-written |
@@ -361,6 +450,45 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Epoch1/OuterSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/OuterSupport.lean) | Honest outer reports on the selected sheets | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/Placement.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Placement.lean) | Honest execution and projection of the original epoch-1 sheets | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/ReadSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/ReadSupport.lean) | Honest support of the epoch-1 read batch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Arithmetic.lean) | The honest arithmetic members in the joint outer batch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Complete.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Complete.lean) | Completeness of the reserved branch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Front.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Front.lean) | The honest BitZ front and the sparse draw with an M reservation | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Advice.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Advice.lean) | Advice tensors for the reserved arithmetic front | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/AdviceReads.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/AdviceReads.lean) | The reserved packing reads the advice words | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Bridge.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Bridge.lean) | The registered pointer on the honest epoch-1 commitment | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Bytecode.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Bytecode.lean) | From the reserved cycle report to the final reduction | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Cells.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Cells.lean) | Physical advice addresses in the epoch-1 suffix | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Columns.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Columns.lean) | The columns and tensors at the reserved finish | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Coverage.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Coverage.lean) | Registered native endpoints on a reserved front | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Cycles.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Cycles.lean) | Checked returns of the reserved cycle host | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Decode.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Decode.lean) | Decoding the crossing indicators on reserved sheets | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Fold.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Fold.lean) | The slot memory field with an integer prefix | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Gate.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Gate.lean) | Disjointness of crossing reads and the native increment | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Host.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Host.lean) | Honest execution of the bytecode host with a prepared record | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Hosted.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Hosted.lean) | A record followed by the crossing blocks | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/IO.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/IO.lean) | Public RAM checks on the selected trace | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Input.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Input.lean) | The selected arithmetic stage on the first message | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Integer.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Integer.lean) | Integer claims at the final opening | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Join.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Join.lean) | The cycle input after the reserved slot batch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Machine.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Machine.lean) | Machine equations on the reserved sheets | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Members.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Members.lean) | Crossing members after the integer join | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Native.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Native.lean) | Canonical claims from a reserved bytecode output | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Packing.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Packing.lean) | Decoding M records after the epoch-1 crossing prefix | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Play.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Play.lean) | A complete reserved play at the committed cycles | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Prefix.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Prefix.lean) | The honest reserved prefix | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Prepare.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Prepare.lean) | Preparing the M record after the cycle join | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Read.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Read.lean) | Memory input at the supported cycle return | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Records.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Records.lean) | Integer checks on one honest projection | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Report.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Report.lean) | Claims returned by the joint outer batch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Resume.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Resume.lean) | From the slot report to the joint bytecode host | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Rows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Rows.lean) | Machine rows at the selected cycle host | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Run.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Run.lean) | From the selected reader to the reserved cycle batch | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Slots.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Slots.lean) | Honest coverage and grouped slots with M | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Sources.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Sources.lean) | Sources of the reserved join | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Target.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Target.lean) | The RAM target of the selected crossing inputs | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Terminal.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Terminal.lean) | Native terminal of the reserved cycle host | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Writes.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Local/Writes.lean) | Store increments and native read openings | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/Reserved/Provider.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Reserved/Provider.lean) | The honest M provider in the cycle join | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/SlotHandoff.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/SlotHandoff.lean) | From supported slots to the checked crossing cycle batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/SlotPrefix.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/SlotPrefix.lean) | Honest support through the pending slot split | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/VacantComplete.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/VacantComplete.lean) | Perfect completeness with no live crossings and no integer reservation | hand-written |
@@ -379,7 +507,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Outer.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Outer.lean) | Honest claims at the outer window | hand-written |
 | [`Piop/Composition/Proofs/Honest/Packed.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Packed.lean) | The physical decoder on the honest sheets | hand-written |
 | [`Piop/Composition/Proofs/Honest/PhysicalCell.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/PhysicalCell.lean) | The advice reader and the tensor coordinates | hand-written |
-| [`Piop/Composition/Proofs/Honest/Policy.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Policy.lean) | Honest headers under a capacity policy | hand-written |
 | [`Piop/Composition/Proofs/Honest/Port/Input.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Port/Input.lean) | The port identities before the bytecode draw | hand-written |
 | [`Piop/Composition/Proofs/Honest/Port/Links.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Port/Links.lean) | Link claims at the port batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Port/Rows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Port/Rows.lean) | Honest port rows | hand-written |
@@ -403,7 +530,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Machine/Entries.lean`](BinaryJoltQed/Piop/Composition/Proofs/Machine/Entries.lean) | Configured entries of the committed sheets | hand-written |
 | [`Piop/Composition/Proofs/Machine/Replay.lean`](BinaryJoltQed/Piop/Composition/Proofs/Machine/Replay.lean) | Counting cycles of the extracted execution | hand-written |
 | [`Piop/Composition/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Composition/Proofs/Pointer.lean) | Physical addresses of the pointer certificate | hand-written |
-| [`Piop/Composition/Proofs/PolicyComplete.lean`](BinaryJoltQed/Piop/Composition/Proofs/PolicyComplete.lean) | Completeness under a capacity policy at mask 3 | hand-written |
 | [`Piop/Composition/Proofs/Position.lean`](BinaryJoltQed/Piop/Composition/Proofs/Position.lean) | Positions in the mask-3 ledger | hand-written |
 | [`Piop/Composition/Proofs/Position/Batches.lean`](BinaryJoltQed/Piop/Composition/Proofs/Position/Batches.lean) | Labelling the continuation after each batch output | hand-written |
 | [`Piop/Composition/Proofs/Position/Front.lean`](BinaryJoltQed/Piop/Composition/Proofs/Position/Front.lean) | Phase identifiers of the BitZ front | hand-written |
@@ -439,7 +565,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/ChosenKeys.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ChosenKeys.lean) | Link soundness and terminal agreement for selected crossings | hand-written |
 | [`Piop/Composition/Proofs/Reduction/ClosingPrice.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ClosingPrice.lean) | One linear price for the closing gather and slot lanes | hand-written |
 | [`Piop/Composition/Proofs/Reduction/ClosingRound.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ClosingRound.lean) | The final crossing coefficients and the two slot lanes | hand-written |
-| [`Piop/Composition/Proofs/Reduction/CommonSchedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/CommonSchedule.lean) | A common wire for the reserved integer reader | hand-written |
+| [`Piop/Composition/Proofs/Reduction/CommonSchedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/CommonSchedule.lean) | Transport laws for the public wire with an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/CompressedBudget.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/CompressedBudget.lean) | Compressed public prices from the cycle callback to the sheet wire | hand-written |
 | [`Piop/Composition/Proofs/Reduction/CompressedRows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/CompressedRows.lean) | Public rows at the joint reduction draw | hand-written |
 | [`Piop/Composition/Proofs/Reduction/ConcreteInteger.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ConcreteInteger.lean) | Independent reserved M builders on one transcript | hand-written |
@@ -502,6 +628,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/OpeningRows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OpeningRows.lean) | Prices of the original column opening | hand-written |
 | [`Piop/Composition/Proofs/Reduction/Original.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/Original.lean) | The original epoch-1 commitment | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OriginalFinishChecked.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OriginalFinishChecked.lean) | Closing the reduction on the original sheets | hand-written |
+| [`Piop/Composition/Proofs/Reduction/OriginalForms.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OriginalForms.lean) | One form for the original oracle terms | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OuterCycles.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterCycles.lean) | The first failing check from the outer batch through the checked cycles | hand-written |
 | [`Piop/Composition/Proofs/Reduction/OuterRegistration.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterRegistration.lean) | Crossing registration on the outer transcript without M | hand-written |
 | [`Piop/Composition/Proofs/Reduction/PackedInput.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/PackedInput.lean) | The selected arithmetic reader on the first sheet message | hand-written |
@@ -582,22 +709,19 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/TransportedMemory.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/TransportedMemory.lean) | Memory at transported cycle outputs | hand-written |
 | [`Piop/Composition/Proofs/Reduction/UniformSchedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/UniformSchedule.lean) | A common schedule after crossing registration without M | hand-written |
 | [`Piop/Composition/Proofs/Reduction/UnreservedReplay.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/UnreservedReplay.lean) | Checked native transcripts and conditional replay without an M reservation | hand-written |
-| [`Piop/Composition/Proofs/Reduction/UnreservedVerifier.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/UnreservedVerifier.lean) | The public verifier without an integer reservation | hand-written |
+| [`Piop/Composition/Proofs/Reduction/UnreservedVerifier.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/UnreservedVerifier.lean) | Evaluation laws of the public verifier without an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/ValueContinuation.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/ValueContinuation.lean) | The value continuation on the original sheets without an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/VectorPrice.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/VectorPrice.lean) | The crossing vector in the staged cycle price | hand-written |
-| [`Piop/Composition/Proofs/Reduction/VerifierAttachment.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/VerifierAttachment.lean) | The public epoch-1 verifier with one original sheet message | hand-written |
+| [`Piop/Composition/Proofs/Reduction/VerifierAttachment.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/VerifierAttachment.lean) | Evaluation laws of the public epoch-1 verifier | hand-written |
 | [`Piop/Composition/Proofs/Reduction/WeightBinding.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WeightBinding.lean) | Binding the crossing weights after the cycle batch | hand-written |
 | [`Piop/Composition/Proofs/Reduction/WindowPrices.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WindowPrices.lean) | Prices of the original opening after the cycle reduction | hand-written |
 | [`Piop/Composition/Proofs/Reduction/WireBudget.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WireBudget.lean) | The public wire budget through slots | hand-written |
-| [`Piop/Composition/Proofs/Reduction/WireShape.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WireShape.lean) | A common wire from the public outer batch through the original opening | hand-written |
+| [`Piop/Composition/Proofs/Reduction/WireShape.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WireShape.lean) | Transport laws for the public wire without an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/WriterLink.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/WriterLink.lean) | Store writes at the two memory returns | hand-written |
 | [`Piop/Composition/Proofs/Registration.lean`](BinaryJoltQed/Piop/Composition/Proofs/Registration.lean) | The schedule after registration | hand-written |
 | [`Piop/Composition/Proofs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Proofs/Schedule.lean) | The schedule determined by the header | hand-written |
-| [`Piop/Composition/Proofs/Script.lean`](BinaryJoltQed/Piop/Composition/Proofs/Script.lean) | The script is the composed protocol | hand-written |
-| [`Piop/Composition/Proofs/ScriptWindows.lean`](BinaryJoltQed/Piop/Composition/Proofs/ScriptWindows.lean) | The windows of the composed script | hand-written |
 | [`Piop/Composition/Proofs/Selection.lean`](BinaryJoltQed/Piop/Composition/Proofs/Selection.lean) | The public choices of the configured batches | hand-written |
 | [`Piop/Composition/Proofs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Proofs/SparseWindows.lean) | Agreement of the sparse reports and the public windows | hand-written |
-| [`Piop/Composition/Proofs/Statements.lean`](BinaryJoltQed/Piop/Composition/Proofs/Statements.lean) | Security of the composed protocol | hand-written |
 | [`Piop/Composition/Proofs/Windows.lean`](BinaryJoltQed/Piop/Composition/Proofs/Windows.lean) | The memory and opening windows do not depend on the claims | hand-written |
 | [`Piop/Composition/Statements.lean`](BinaryJoltQed/Piop/Composition/Statements.lean) | Completeness and knowledge soundness of the PIOP | hand-written |
 | [`Piop/CubicCodec.lean`](BinaryJoltQed/Piop/CubicCodec.lean) | Compressed cubic round messages | hand-written |
@@ -1465,11 +1589,13 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/Router.lean`](BinaryJoltQed/Constraints/Run/Proofs/Router.lean) | Sparse evaluation of the lane routers | hand-written |
 | [`Constraints/Run/Proofs/Routes.lean`](BinaryJoltQed/Constraints/Run/Proofs/Routes.lean) | Routed columns over a field of characteristic two | hand-written |
 | [`Constraints/Run/Proofs/Scan.lean`](BinaryJoltQed/Constraints/Run/Proofs/Scan.lean) | Prefixes of the RAM scan | hand-written |
-| [`Constraints/Run/Proofs/Statements.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements.lean) | Configured whole runs | hand-written |
+| [`Constraints/Run/Proofs/Statements.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements.lean) | Configured whole runs: the proofs of the statements | hand-written |
+| [`Constraints/Run/Proofs/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements/Epoch1.lean) | Reconstruction and permutation of epoch-1 crossing rows | hand-written |
 | [`Constraints/Run/Proofs/Static.lean`](BinaryJoltQed/Constraints/Run/Proofs/Static.lean) | Shift, comparison and branch outputs | hand-written |
 | [`Constraints/Run/Proofs/Variant.lean`](BinaryJoltQed/Constraints/Run/Proofs/Variant.lean) | The selected variant and the crossing correction | hand-written |
 | [`Constraints/Run/Proofs/VariantBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/VariantBlock.lean) | Bounds on variant entries | hand-written |
 | [`Constraints/Run/Statements.lean`](BinaryJoltQed/Constraints/Run/Statements.lean) | Configured whole runs: the statements | hand-written |
+| [`Constraints/Run/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Statements/Epoch1.lean) | Epoch-1 constraint equations on crossing rows | hand-written |
 | [`InstructionSet/Defs.lean`](BinaryJoltQed/InstructionSet/Defs.lean) | Instruction sets | hand-written |
 | [`InstructionSet/Laws.lean`](BinaryJoltQed/InstructionSet/Laws.lean) | The laws of an instruction set | hand-written |
 | [`InstructionSet/Preservation.lean`](BinaryJoltQed/InstructionSet/Preservation.lean) | A retired Sail step preserves the representation | hand-written |

@@ -140,13 +140,9 @@ variable (aux : Auxiliary) (D : (Bundle s).Data) (tr : OracleTranscript (Indexed
 open CrossingRegistration.ResumeCycles (memoryTail)
 open BinaryDraws (price)
 open OpeningRows (memoryRows)
-open private CrossingRegistration.ActualGather.NoM.bind_draw from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
 private theorem memory (z : Five) (v : Result (placement i)) :
     let d := D.2
     let route := RunSlots.routeAt i d
@@ -173,7 +169,6 @@ private theorem memory (z : Five) (v : Result (placement i)) :
   · have cert := GuardBases.checked_bases base.source y base.absent d
     exact Router.Slots.Checked.weaken cert (fun all => (good all).elim) (fun _ _ yes => yes)
 
-set_option maxHeartbeats 1200000 in
 private theorem selected_checked (z : Five) (v : Result (placement i)) :
     let u := reply off i D tr h x msg sent ok
     let xs := u.selections (triple z)
@@ -197,8 +192,6 @@ private theorem selected_checked (z : Five) (v : Result (placement i)) :
       (ResumedStore.invalid off i aux D tr h xs v valid)
       False.elim (fun _ _ yes => yes)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1600000 in
 /-- **The selected store closing is sound without read separation.** On the grouped closing of a
 selected store, the retained continuation protects four facts. They are the slot input with zero
 earlier residuals, the zero store discrepancy, the store opening and the zero store residual.

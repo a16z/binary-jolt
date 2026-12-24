@@ -73,7 +73,6 @@ private theorem path_follows {X Y : Type} {s t u : OracleProtocolSpec}
       (FreeM.append s fun _ => FreeM.append t fun _ => u) :=
   ⟨FreeM.append t (fun _ => u), rfl, fun _ => ⟨u, rfl, runs⟩⟩
 
-set_option maxHeartbeats 1000000 in
 /-- Expose record preparation at a fixed cycle result, before specializing the
 host and the continuation transcript to the evaluated path. -/
 private theorem continuation_coverage {placed : Placement (committedTable bridge)}
@@ -104,7 +103,6 @@ private theorem continuation_coverage {placed : Placement (committedTable bridge
     (Integer.Bridge.readPlan bridge).length (m.mInput result.after.output result.after.outcome)
     _ run data tt check
 
-set_option maxHeartbeats 1800000 in
 /-- One schedule fits all typed transcripts starting at the registered slots.
 The cycle prefix ends at a failing terminal and includes the crossing draw
 on success when present. The continuation checks its first message against

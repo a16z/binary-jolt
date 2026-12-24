@@ -43,9 +43,10 @@ open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
-/-- Transporting a schedule can change the chosen uniform sampler. Its event
-probabilities at each node are independent of that choice. -/
-private theorem uniform_tree {p : OracleProtocolSpec} {u v : Choreo.HasUniformChallenges p}
+/-- A round-by-round soundness tree for one uniform challenge sampler also serves any other
+uniform sampler on the same protocol. Transporting a schedule can change the chosen sampler. Its
+event probabilities at each node are independent of that choice. -/
+theorem rbrTree_change_sampler {p : OracleProtocolSpec} {u v : Choreo.HasUniformChallenges p}
     {state : Prop} {accept : OracleTranscript p → Prop} {err : Errors p}
     (cert : Nonempty (RBRSoundnessTree oracleRoles p state accept
       ⟨@Choreo.uniformDraw p u⟩ err)) :
@@ -96,7 +97,7 @@ private theorem checked_step {B : OracleBundle} {X : Type} {p q schedule : Oracl
         (fun _ => runs) (fun _ => h) () tr
     have price : cost = errors err later := prices rfl
     rw [bind, price]
-    exact uniform_tree (u := @Choreo.HasUniformChallenges.append p (fun _ => q) up
+    exact rbrTree_change_sampler (u := @Choreo.HasUniformChallenges.append p (fun _ => q) up
       (fun _ => uq)) (v := uniform) bound
   · exact ⟨Router.Slots.Checked.rejected fun tr _ => available ⟨tr⟩⟩
 
@@ -173,7 +174,6 @@ private theorem split_sum (host : JoinHost a oracles)
   | nil => simp [Join.claimValue, Join.joinSummand, Join.joinTerms, Hosted.cubeSum]
   | cons => exact (present rfl).elim
 
-set_option maxHeartbeats 800000 in
 /-- The final coverage check is available to the continuation even though the
 cycle soundness bound only needs the configured output and pending links. -/
 private theorem cycle_coverage (source : CycleSource host p) (stmt : host.Statement)
@@ -268,7 +268,6 @@ theorem cycle_weight_price (linkError : ℝ≥0∞) (path : Path source.checkedS
 
 end Weights
 
-set_option maxHeartbeats 1000000 in
 /-- Bind the checked terminal to the actual crossing vector. Passing checks
 give the output, datum, coverage and RAM order independently of the weight
 claims. Only the pre-draw representation step uses both individual sums.
@@ -322,7 +321,6 @@ private theorem carry_checked {B : OracleBundle} {X : Type} {s : OracleProtocolS
   · exact first.weaken (fun h => ⟨h, holds⟩) (fun _ _ h => h.1)
   · exact Router.Slots.Checked.impossible fun _ h => holds h.2
 
-set_option maxHeartbeats 1000000 in
 /-- Discharge the staged certificate at the evaluated virtual output. The
 native sums must imply the reported folds. The split and the join sum then
 recover the scaled residual using the port fields. Their equality is part

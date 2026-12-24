@@ -106,7 +106,6 @@ private theorem suffix_runs (p : Native oracles placed) (access : Openings.Colum
     (withoutInteger p.source p.absent access y).Follows (suffixSpec p) :=
   memory_follows_all p.source p.absent access y
 
-set_option maxHeartbeats 800000 in
 private theorem selected_lists (p : Native oracles placed) (access : Openings.ColumnAccess view)
     (i : Router.Slots.Input ⟨admitted.logT⟩) (data : oracles.bundle.Data)
     {tail : OracleProtocolSpec} (tr : OracleTranscript tail) (start : Batches oracles.bundle)
@@ -313,7 +312,6 @@ private theorem restrict_charges (p : Native oracles placed)
     rw [local_cut _ _ _ _ _ pos] at raw
     exact raw
 
-set_option maxHeartbeats 2000000 in
 /-- Split a full no-M transcript using the builder and schedule fixed before
 column access. Registration errors carry the rejected family response. For a
 successful pair, the passing prefix of the complete check list charges no
@@ -416,17 +414,21 @@ theorem outer_cycles (placed : Placement view)
     exact ⟨layout, rejected admitted.logT o.1 full layout⟩
   · intro samples rest h p later
     rw [h] at layout
-    let initial := withoutM placed noInteger program configuration access src samples
-      (fixed.choose samples) input
-    have same : initial = p.source.withSlots p.binding input
-        (p.source.noIntegerScript p.absent access) :=
+    replace layout : full = o.1 ++ (((withoutM placed noInteger program configuration access src
+        samples (fixed.choose samples) input).run tail
+        (schedule.choose_spec access samples input)).eval o.2.2 rest).1 := layout
+    have same : withoutM placed noInteger program configuration access src samples
+        (fixed.choose samples) input = p.source.withSlots p.binding input
+          (p.source.noIntegerScript p.absent access) :=
       (fixed.choose_spec.1 samples).2 access input
-    obtain ⟨eq, lists⟩ := selected_lists p access input o.2.2 rest initial same
+    obtain ⟨eq, lists⟩ := selected_lists p access input o.2.2 rest _ same
       (schedule.choose_spec access samples input)
     refine ⟨eq, ?_⟩
+    dsimp only at lists
     intro a b q y suffix start ok reached batch batchCount total stop sh paid
-    have combined : full = o.1 ++ (q.1 ++ (y.1 ++ suffix)) :=
-      layout.trans (congrArg (fun checks => o.1 ++ checks) lists)
+    have combined : full = o.1 ++ (q.1 ++ (y.1 ++ suffix)) := by
+      dsimp only [a, b, q, y, suffix, later]
+      with_reducible exact layout.trans (congrArg (fun checks => o.1 ++ checks) lists)
     have registered := registered_charges (oracles := oracles) placed program configuration
       scope noInteger pointer samples data parts.1
     obtain ⟨kept, splitOK, pos, site, taken, price, bound, _⟩ :=

@@ -32,7 +32,7 @@ private theorem ofPlan_of_checked (plan : BitzPlan) (schedule : ExponentSchedule
       (plan.levels.map BitzLevel.rows).getD level 0 := congrFun dimensions.2 level
   have rows := And.intro schedule.logRows_pos
     (And.intro schedule.logRows_le schedule.nonterminal_admitted)
-  simp only [ofPlan?, ← dimensions.1, ← dimensions.2, ← rowAt, dif_pos rows]
+  simp only [ofPlan?, ← dimensions.1, ← rowAt, dite_eq_left rows]
   split
   · rfl
   · rename_i mismatch
@@ -77,7 +77,7 @@ theorem schedule_geometry (plan : BitzPlan) (schedule : ExponentSchedule plan.lo
     ext
     simp
   refine ⟨?_, ?_, ?_⟩
-  · simp [← levels, planLevels, Function.comp_def, fold_max, maxColumnLog, indices] <;> rfl
+  · simp [← levels, planLevels, Function.comp_def, fold_max, maxColumnLog, indices]; rfl
   · unfold slotLog slotCount
     rw [count]
     exact congrArg Nat.size (by omega)

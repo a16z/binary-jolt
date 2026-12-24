@@ -46,7 +46,10 @@ private theorem cubic (d : B.Data) :
       (Nat.add_le_add (MvPolynomial.MLE_degreeOf _ j) (MvPolynomial.MLE_degreeOf _ j))
   · exact (MvPolynomial.MLE_degreeOf _ j).trans (by decide)
 
-private theorem terms : NativeTermsAgree (routedPart (bundle := B) table tau) := by
+/-- The routed native part agrees with its native terms. At every datum and point, the term of
+each native claim with the true native values is its summand. The equality point `tau` and the
+witness table `table` are arbitrary. -/
+theorem routed_terms_agree : NativeTermsAgree (routedPart (bundle := B) table tau) := by
   intro d point claim
   have equality : MvPolynomial.eval point (MvPolynomial.MLE'
       (fun index => Protocol.eq tau (Protocol.bits index))) = Protocol.eq tau point := by
@@ -101,7 +104,7 @@ private theorem batch_support {u : ℕ} (time : u = t) (d : B.Data)
       exact (zero_sum (B := B) table x d lanes 0).symm
     · exact fun j => j.elim0
   have perfect := Reduce.Cycles.perfect_of_complete (host_complete (native x) (shapes := []) noMembers
-    ⟨terms (B := B) table x, fun j => j.elim0⟩ (by decide))
+    ⟨routed_terms_agree (B := B) table x, fun j => j.elim0⟩ (by decide))
   obtain ⟨accepted, output⟩ := perfect (claims, d) () input result supported
   let host := hostProtocol (native x) (shapes := []) noMembers claims
   have report : result.2.1.1 = (host.eval d result.1).2 :=

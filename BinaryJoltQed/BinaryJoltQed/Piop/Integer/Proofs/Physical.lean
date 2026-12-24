@@ -10,6 +10,8 @@ The propositions are in `Piop/Integer/PhysicalStatements.lean`.
 
 ## Main results
 
+* `advice_endpoint_tensor_eq`: an advice endpoint reads its logical value from the committed
+  cells.
 * `integer_claims_exact` identifies the record and advice claims in the joint member.
 * `bridge_column_claim_exact` identifies the bridge claim in the bits member.
 -/
@@ -270,6 +272,21 @@ private theorem adviceEvaluation {records : MOpcode → ℕ → MRecord}
   by_cases bound : bit.val < claim.opcode.width
   · simp only [bound, ↓reduceIte, pairScale, pairCell, one_mul]
   · simp [bound, pairCells]
+
+/-- An advice endpoint of a split reads its logical value from the committed cells. Let `claim`
+be an advice endpoint of the split at the sparse batch and host output. Then the tensor at its
+advice claim is its logical value on `records`. The premise `reads` asks that the placement
+commits the advice words of `records`. The premise `mem` keeps the claim on the low advice word.
+-/
+theorem advice_endpoint_tensor_eq {records : MOpcode → ℕ → MRecord}
+    (reads : placement.ReadsAdvice table data records) (stage : IntegerStage)
+    (split : stage.Split) (shape : SparseShape) (prologue : Fin shape.drawCount → F128)
+    (batch : SparseBatch stage.extended) {nativeShape : NativeShape}
+    (output : HostOutput nativeShape batch.shapes) (claim : MEndpoint)
+    (mem : claim ∈ (stage.endpoints (nativeShape := nativeShape) split shape prologue batch
+      output).advice) :
+    tensorAt table data (placement.adviceClaim table claim) = claim.evaluate layout records :=
+  adviceEvaluation reads claim (adviceSupport stage split shape prologue batch output claim mem)
 
 /-- The certificate and advice claims read the original commitment. -/
 theorem integer_claims_exact : IntegerClaimsExact := by

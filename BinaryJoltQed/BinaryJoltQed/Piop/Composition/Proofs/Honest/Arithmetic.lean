@@ -147,8 +147,6 @@ private theorem prime_rows : live.front.stage.levels.maxRowLog = live.plan.rank.
   rw [(acceptedFields inst).1, Integer.Records.acceptedPlan inst, live.selected] at valid
   exact Admission.selected_rank valid live.recovered
 
--- The four prime and level branches specialize the dependent split and prologue shapes.
-set_option maxHeartbeats 800000 in
 /-- Every live plan reaches the sparse members with true split claims on the supplied sheets. -/
 theorem arithmetic_complete
     (single : live.front.levels.nonterminalCount = 0 → (split : live.front.stage.Split) →

@@ -172,7 +172,6 @@ variable (base : Native o p) (occ : occupiedFamilies (portGeometry p.frame) ≠ 
     (route : Straddle.Family → ℕ → ℕ) (xs : Selections p.frame)
     (v : Result p) (d : o.bundle.Data)
 
-set_option maxHeartbeats 1000000 in
 /-- The actual cycle checks recover the pending split. The folded identity is
 universal in the port draws, so no particular fold needs to be nonzero.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
@@ -216,9 +215,10 @@ theorem ports_of_folded :
   have actual : plan.registered.split v.pending v.portExit = some (plan.host.joined stmt) := by
     rw [joined]
     exact hx
-  exact ports_at_split plan y d registered occ ranks hot _ same pack v wire actual folded
+  have atSplit := ports_at_split plan y d registered occ ranks hot _ same pack v
+  dsimp only [y, r] at atSplit folded
+  exact atSplit wire actual folded
 
-set_option maxHeartbeats 1000000 in
 /-- Project the RAM read and the complete port vector at the selected cycle
 return. The input language is used only for its RAM and folded read equations.
 The cycle and base tests concern the original bits, including idle reservations.

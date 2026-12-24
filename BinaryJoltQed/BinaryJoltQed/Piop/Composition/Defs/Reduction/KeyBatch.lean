@@ -64,7 +64,7 @@ theorem cycleFamilies_phase (geometry : PortGeometry) (integer : Bool) :
 theorem cycleFamilies_exit (geometry : PortGeometry) (integer : Bool) :
     (cycleFamilies geometry integer).exitShape = memoryExitShape geometry := by
   simp [cycleFamilies, Join.Families.exitShape, crossingLinks, memoryExitShape]
-  <;> cases geometry.occupied .load <;> cases geometry.occupied .store <;> rfl
+  cases geometry.occupied .load <;> cases geometry.occupied .store <;> rfl
 
 /-- The record geometry determines the draw size and the native cell types. -/
 structure MatchesGeometry (geometry : Geometry) : Prop where
@@ -81,9 +81,9 @@ theorem matchesGeometry_of_families {geometry : Geometry} {integer : Bool}
   constructor
   · rw [JoinHost.phase, h, cycleFamilies_phase]
   · rw [JoinHost.load, h]
-    simp [cycleFamilies, crossingLinks] <;> cases geometry.ports.occupied .load <;> rfl
+    simp [cycleFamilies, crossingLinks]; cases geometry.ports.occupied .load <;> rfl
   · rw [JoinHost.store, h]
-    simp [cycleFamilies, crossingLinks] <;> cases geometry.ports.occupied .store <;> rfl
+    simp [cycleFamilies, crossingLinks]; cases geometry.ports.occupied .store <;> rfl
 
 /-- Project the actual cycle output to the claims used by the record members. -/
 def keyOutput {geometry : Geometry} (fit : MatchesGeometry host geometry)

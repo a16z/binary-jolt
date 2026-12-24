@@ -41,8 +41,6 @@ private theorem core_schedule (h : JoinHost a o) (k : CycleKeys h) :
   unfold keyBatch coreSchedule
   cases h.registered.joins <;> rfl
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 private theorem same_core (h g : JoinHost a o) (fam : h.families = g.families)
     (stmt : h.Statement = g.Statement) (native : HEq h.native g.native)
     (ports : HEq h.ports g.ports) (joins : Bool) (width : ℕ) :
@@ -176,8 +174,6 @@ variable (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
 
 -- Only the type identification from slot transport is needed here. Neither
 -- a slot transcript nor an inhabitant of the slot output is supplied.
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem checked_before_slots :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ
@@ -194,8 +190,6 @@ private theorem checked_before_slots :
   obtain ⟨_, _, _, _, _, _, _, joins, width, _⟩ := register_observables p prog e xs ρ σ
   exact checked_schedule s t rfl out native ports joins width rfl
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- At fixed selections and original column access, transport one builder
 across arbitrary crossing routes. Both no-M scripts follow the same slot,
 checked-cycle and memory-to-opening wire before any input is evaluated.

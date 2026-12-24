@@ -1,15 +1,19 @@
 import Batteries.Tactic.OpenPrivate
+import BinaryJoltQed.Piop.Composition.Defs.Epoch1.PublicVerifier
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CommonSchedule
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrefixData
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.UnreservedVerifier
 
 /-!
-# The public epoch-1 verifier with one original sheet message
+# Evaluation laws of the public epoch-1 verifier
 
-Placement selects the remaining wire and its uniform draws before any
-interaction. The local reader uses the actual instance, the supplied policies
-and the sheets at the head of the transcript. The evaluation equations retain
-the ordered checks and the entire return even when registration stops early.
+`Defs/Epoch1/PublicVerifier.lean` defines the verifier. This module identifies its wire
+on each branch and evaluates it. The evaluation equations retain the ordered checks and
+the entire return even when registration stops early.
+
+## Main results
+
+* `PublicVerifier.sheets_cast_eq`: reindexing a bit table along equal exponents recovers it.
 -/
 
 noncomputable section
@@ -22,95 +26,45 @@ open Commitment (Bundle reader)
 open CrossingRegistration
 open CrossingRegistration.IntegerHost
 open UnreservedVerifier (Route)
+open private Branch Branch.wire Branch.scripts branch_off branch_on from
+  BinaryJoltQed.Piop.Composition.Defs.Epoch1.PublicVerifier
 open private UnreservedVerifier.attach_eval from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.UnreservedVerifier
 
 variable {s : Shape}
 
-/-- A reserved pointer gives positive capacity even for an idle table.
-`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::has_integer_records` -/
-def input (on : s.placement.integer ≠ none) (i : Instance s) (π : ℕ → ℕ) :
-    PackedInput.Input i π :=
-  PackedInput.input i (Nat.pos_of_ne_zero fun h => on (i.placed.integer_none_iff.mpr h)) π
-
-/-- Align the entire selected reader after mapping its input on the original bundle. -/
-def reservedRemaining (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route) :
-    SheetExtraction.Remaining s (CommonSchedule.reservedSpec s on) :=
-  fun i =>
-    let k := input on i π
-    CommonSchedule.align on k ((SparseReport.run k.host π ρ k.seed).mapBundle
-      (c' := .base (Bundle s)) k.toStage)
-
+/-- The reserved remaining verifier evaluates the selected reader on the pulled transcript. -/
 theorem reserved_eval (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
     (i : Instance s) (data : (Bundle s).Data)
     (t : OracleTranscript (CommonSchedule.reservedSpec s on)) :
-    let k := input on i π
+    let k := input on i
     (reservedRemaining on π ρ i).eval data t =
       (SparseReport.run k.host π ρ k.seed).eval (k.read data.2) (CommonSchedule.pull on k t) := by
   intro k
   exact (CommonSchedule.align_eval on k ((SparseReport.run k.host π ρ k.seed).mapBundle
     (c' := .base (Bundle s)) k.toStage) data t).trans
-      (PackedInput.mapped_eval k ρ data (CommonSchedule.pull on k t))
+      (PackedInput.mapped_eval k π ρ data (CommonSchedule.pull on k t))
 
-private structure Branch (s : Shape) where
-  wire : OracleProtocolSpec
-  draws : Choreo.HasUniformChallenges wire
-  scripts : (ℕ → ℕ) → Route → SheetExtraction.Remaining s wire
-
-private def withoutM (off : s.placement.integer = none) : Branch s :=
-  ⟨WireShape.spec s, WireShape.specUniform s, fun _ => UnreservedVerifier.remaining off⟩
-
-private def withM (on : s.placement.integer ≠ none) : Branch s :=
-  ⟨CommonSchedule.reservedSpec s on, CommonSchedule.reservedUniform s on, reservedRemaining on⟩
-
-open Classical in
-private def branch (s : Shape) : Branch s :=
-  if off : s.placement.integer = none then withoutM off else withM off
-
-private theorem branch_off (off : s.placement.integer = none) : branch s = withoutM off := by
-  rw [branch, dite_eq_left off]
-
-private theorem branch_on (on : s.placement.integer ≠ none) : branch s = withM on := by
-  rw [branch, dite_eq_right on]
-
-/-- The public schedule after the first message is independent of both policies. -/
-def rest (s : Shape) : OracleProtocolSpec := (branch s).wire
-
-@[reducible] instance restUniform (s : Shape) : Choreo.HasUniformChallenges (rest s) :=
-  (branch s).draws
-
+/-- Without an integer reservation the public wire is `WireShape.spec`. -/
 theorem rest_off (off : s.placement.integer = none) : rest s = WireShape.spec s :=
   congrArg Branch.wire (branch_off off)
 
+/-- With an integer reservation the public wire is `CommonSchedule.reservedSpec`. -/
 theorem rest_on (on : s.placement.integer ≠ none) :
     rest s = CommonSchedule.reservedSpec s on :=
   congrArg Branch.wire (branch_on on)
 
+/-- An uninhabited shape has the empty public wire. -/
 theorem rest_empty (h : ¬ Nonempty (Instance s)) : rest s = OracleProtocolSpec.done := by
   by_cases off : s.placement.integer = none
   · exact (rest_off off).trans (WireShape.spec_empty h)
   · exact (rest_on off).trans (CommonSchedule.spec_empty off h)
 
-abbrev spec (s : Shape) := SheetExtraction.withSheetsSpec s (rest s)
-
-def remaining (π : ℕ → ℕ) (ρ : Route) : SheetExtraction.Remaining s (rest s) :=
-  (branch s).scripts π ρ
-
-/-- Attach all sheets once, before either the empty-front guard or the BitZ front.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def run (π : ℕ → ℕ) (ρ : Route) :
-    Choreo.OracleScript (Instance s) .empty Unit .empty (spec s) s.Sheets Unit :=
-  SheetExtraction.withSheets (remaining π ρ)
-
-/-- The public defaults carry no assertion about the pointers of live records. -/
-def defaultRun : Choreo.OracleScript (Instance s) .empty Unit .empty (spec s) s.Sheets Unit :=
-  run (fun _ => 0) UnreservedVerifier.zeroRoute
-
 /-- Transport only the unread transcript. The bundled datum is unchanged. -/
 private theorem branch_eval {a b : Branch s} (e : a = b) (π : ℕ → ℕ) (ρ : Route)
-    (i : Instance s) (data : (Bundle s).Data) (t : OracleTranscript a.wire) :
-    (a.scripts π ρ i).eval data t =
-      (b.scripts π ρ i).eval data (GroupedSlots.pull (congrArg Branch.wire e) t) := by
+    (i : Instance s) (data : (Bundle s).Data) (t : OracleTranscript (Branch.wire a)) :
+    (Branch.scripts a π ρ i).eval data t =
+      (Branch.scripts b π ρ i).eval data (GroupedSlots.pull (congrArg Branch.wire e) t) := by
   cases e
   rfl
 
@@ -119,6 +73,7 @@ section Evaluation
 variable (π : ℕ → ℕ) (ρ : Route) (i : Instance s) (d : OracleBundle.empty.Data)
     (tr : OracleTranscript (spec s))
 
+/-- The whole verifier runs the remaining verifier on the first message and the rest. -/
 theorem run_eval :
     (run π ρ i).eval d tr = (remaining π ρ i).eval (d, tr.1) tr.2 :=
   UnreservedVerifier.attach_eval (remaining π ρ) i d tr.1 tr.2
@@ -145,7 +100,7 @@ theorem run_off_eval (off : s.placement.integer = none) :
 /-- The reserved script consumes the original sheets at the selected packing.
 Only the wire is transported, including any early stop. -/
 theorem run_reserved_eval (on : s.placement.integer ≠ none) :
-    let k := input on i π
+    let k := input on i
     (run π ρ i).eval d tr =
       (SparseReport.run k.host π ρ k.seed).eval (k.read tr.1)
         (CommonSchedule.pull on k (GroupedSlots.pull (rest_on on) tr.2)) :=
@@ -157,9 +112,13 @@ end Evaluation
 
 section Original
 
-variable {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i π)
+variable {i : Instance s} (k : PackedInput.Input i)
 
-private theorem reindex {l t m n : ℕ} (sheets : l = m) (time : t = n)
+/-- Reindexing a bit table along equal exponents recovers the table it equals. The table `x` has
+`2 ^ l` sheets and `2 ^ t` cycles, and `y` has `2 ^ m` and `2 ^ n`. The premises `sheets` and
+`time` equate the exponents. The premise `same` says the two tables agree up to that change of
+type. -/
+theorem sheets_cast_eq {l t m n : ℕ} (sheets : l = m) (time : t = n)
     (x : Fin (2 ^ l) → Fin (2 ^ t) → Fin 256 → Bool)
     (y : Fin (2 ^ m) → Fin (2 ^ n) → Fin 256 → Bool) (same : HEq x y) :
     (fun a b => x (Fin.cast (congrArg (2 ^ ·) sheets.symm) a)
@@ -178,7 +137,7 @@ theorem first_sheets (w : s.Sheets)
   intro start q
   have back := SparseReport.first_original (input := k.u) (valid := k.v) (arithmetic := k.a)
     (k.read w) t
-  exact reindex
+  exact sheets_cast_eq
     (k.u.sheets.trans (congrArg (fun f : PlacedHeader => f.placement.logSheets) k.frame))
     (k.u.time.trans (congrArg PlacedHeader.logT k.frame))
     (start.queries.original.f q.2.2) w ((heq_of_eq back).trans (k.original w))
@@ -198,6 +157,7 @@ def JointAt (data : (SparseReport.selected k.u k.v k.a).bundle.Data) (w : s.Shee
       (Constraints.Run.Epoch1.routedWitness r.admitted.widths
         (fieldTable (admitted := r.admitted) tab) rows r.program.pub routes)
 
+/-- The first arithmetic return satisfies `JointAt` at the original sheets. -/
 theorem first_joint (w : s.Sheets)
     (t : OracleTranscript (SparseReport.selected k.u k.v k.a).moves.spec) :
     let start := SparseReport.selected k.u k.v k.a
@@ -208,11 +168,7 @@ theorem first_joint (w : s.Sheets)
 
 end Original
 
-open private CrossingRegistration.IntegerHost.CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Split the pulled transcript once at the selected arithmetic reader. The
 remaining evaluation uses the returned split and datum. Its report records
 the prepared source order, slot input and the stopped or continued exchange.
@@ -220,13 +176,13 @@ the prepared source order, slot input and the stopped or continued exchange.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem run_reserved_data (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : Route)
     (i : Instance s) (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
-    let k := input on i π
+    let k := input on i
     let t := CommonSchedule.pull on k (GroupedSlots.pull (rest_on on) tr.2)
     let start := SparseReport.selected k.u k.v k.a
     let tail := SparseReport.splitMoves k.host.setup (k.u.sparse k.a.levels)
     let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) t
     let q := start.first.eval (k.read tr.1) cut.1
-    let fit := CrossingRegistration.IntegerHost.CoverageJoin.host_configuration k.host
+    let fit := FrontPacking.Host.bytecode_configuration k.host
     let pinned := k.u.pinned k.v k.a
     let last := (SparseReport.afterSplit k.host.setup fit π ρ k.seed pinned q.2.1).eval
       q.2.2 cut.2

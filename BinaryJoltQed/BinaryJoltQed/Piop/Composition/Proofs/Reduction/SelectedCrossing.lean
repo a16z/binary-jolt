@@ -116,7 +116,6 @@ private theorem selection (first : Earlier placed.frame bundle bridge.logT) (s :
         obtain ⟨x, hx⟩ := y.has_crossing family hocc
         exact (Option.some_ne_none x (hx.symm.trans h)).elim
 
-set_option maxHeartbeats 1200000 in
 /-- The source order and slot input come from this report. M gathers precede
 the crossing pairs even if only a store is reserved. The cycle run receives
 both the statement and the oracle data returned by the slot evaluation. -/

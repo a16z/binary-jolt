@@ -90,7 +90,6 @@ private theorem no_checks {plan : PortPlan} (hooks : PortHooks c O plan) (r : Re
   rintro d ⟨⟩
   rfl
 
-set_option maxHeartbeats 600000 in
 private theorem port_aligned (f : PortFamily) (fs : PortPlan)
     (empty : portComparisons (f :: fs) = []) (hooks : PortHooks c O (f :: fs))
     (r : ReadInput c) (target : Option F128) :
@@ -127,7 +126,6 @@ def configuredClaims (r : ReadInput c) (target : Option F128) :
 variable (rp : ReadPlan) (hooks : PortHooks c O rp.toPortPlan)
   (r : ReadInput c) (target : Option F128) (d : O.Data)
 
-set_option maxHeartbeats 600000 in
 /-- Same result and data on every transcript, with exactly one additional Boolean decision.
 The comparison block preceding that decision is empty at every epoch-1 plan. -/
 theorem read_eval (tr : OracleTranscript (configuredProtocolSpec rp.toPortPlan c.logKRam c.logT)) :
@@ -336,7 +334,6 @@ private theorem restrict_native_report (γp : F128) (y : F128 × (Fin 3 → F128
 
 end Reports
 
-set_option maxHeartbeats 600000 in
 private theorem restrict_port (plan : PortPlan) (h : PortHooks c O plan)
     (m : Fin (memoryReads plan) → F128) (P : List F128 → Prop) (carry : CarriesThroughRounds P) :
     Checked (portProtocol c O bits plan h (r, m)) d (P [])
@@ -363,7 +360,6 @@ private theorem restrict_port (plan : PortPlan) (h : PortHooks c O plan)
     (mapped (data := e) (OracleMap.tuple fun _ => OracleMap.id O) rounds)
     (fun y tables => restrict_report c O bits r h x γ (out, z) β y tables P)
 
-set_option maxHeartbeats 600000 in
 private theorem restrict_native (P : List F128 → Prop) (carry : CarriesThroughRounds P) :
     Checked (nativeProtocol c O bits r) d (P [])
       (fun u _ => P (List.ofFn (Fin.append u.aRam u.r₄)))
@@ -469,7 +465,6 @@ private theorem body_points (τ : Fin c.logKRam → F128) (γ : Fin 3 → F128)
   · rw [addr, cycle, report_point c]
     exact coords
 
-set_option maxHeartbeats 600000 in
 private theorem port_points (m : Fin (memoryReads plan) → F128)
     (tr : OracleTranscript (configuredProtocolSpec plan c.logKRam c.logT)) :
     let tail := (Generic.Transcript.split (comparisonsProtocolSpec (portComparisons plan))
@@ -520,7 +515,6 @@ section Occupied
 variable (f : ReadFamily) (fs : ReadPlan)
   (h : PortHooks c O (ReadPlan.toPortPlan (f :: fs)))
 
-set_option maxHeartbeats 600000 in
 /-- Read back the entire protection draw, including its plan-dependent writer address
 and folds, and the round coordinates from the same transcript. No checks are assumed. -/
 theorem read_points
