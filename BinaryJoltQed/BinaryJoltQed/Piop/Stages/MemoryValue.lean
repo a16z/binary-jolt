@@ -82,6 +82,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
+open Sumcheck (sumcheckChallenges sumcheckTarget)
 open Memory.Value
 open Protocol (lt eq)
 open Verifier.Transcript (F128)
@@ -218,5 +219,71 @@ theorem memoryValue_eq_bind :
         ((valueBatch config).stage.script ⟨drawn.claims, drawn.value⟩).bind fun e =>
           outputLine e :=
   rfl
+
+/-- A sum over the two members. -/
+theorem sum_valueMember (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
+  Finset.sum_pair (by decide)
+
+/-- The expected final value of `valueBatch` at `r₅`, written out: no member defers, and each
+idle factor is `1` because both members have all the rounds. -/
+private theorem expected_valueBatch (x : MemberData config) (r₅ : Fin config.logT → F128)
+    (β : ValueMember → F128) (sent : ValueSent config) :
+    (∑ m, if (valueBatch config).deferred = some m then 0 else
+        β m * ((valueBatch config).window m).idleScale r₅ *
+          (valueBatch config).term x ((valueBatch config).points x r₅) sent m) =
+      β .registers * (valueBatch config).term x r₅ sent .registers +
+        β .ram * (valueBatch config).term x r₅ sent .ram := by
+  have idle : (MemberWindow.full : MemberWindow config.logT).idleScale r₅ = 1 :=
+    Finset.prod_eq_one fun j hj => absurd rfl ((MemberWindow.full.mem_idle).mp hj j)
+  erw [sum_valueMember]
+  change β .registers * MemberWindow.full.idleScale r₅ * _ +
+    β .ram * MemberWindow.full.idleScale r₅ * _ = _
+  rw [idle, mul_one, mul_one]
+  rfl
+
+/-- **The verifier's checks**, in transcript order. The verifier draws `γ = (γ_v, γ_f)` and the
+batching coefficients `β`. With `ι = M̃₀(a_ram, p)`, it runs the rounds from the combined claim
+`β_reg · RegistersVal + β_ram (γ_v (RamVal + ι) + γ_f (RamFinal + ι))`: with `gᵢ`, `rᵢ` the
+decoded rounds, it makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, and the challenges give the
+point `r₅` and the final value `v'`. The prover sends `rdWa`, `store`, `inc`, `ramRa` and the port
+write values `wa`. With `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`, the verifier checks
+`v' = β_reg (ℓ · rdWa · inc + ℓ · rdWa · store · inc) + β_ram (γ_v ℓ · ramRa · store · inc +
+γ_f · ramRa · store · inc + γ_v w eq(r₄, r₅) · store · inc + (γ_v ℓ + γ_f) ∑_P wa_P)`. It
+outputs the claims that the sent values are the openings at `(a_ram, p, r₅)`, and keeps the
+committed data. -/
+theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : Fin 2 → F128)
+    (β : ValueMember → F128) (rounds : OracleTranscript (valueBatch config).roundsSpec)
+    (rdWa store inc ramRa : F128) (wa : Fin config.portCount → F128) :
+    (memoryValue config x).eval d (memoryValueTranscript config γ
+        ((valueBatch config).transcript β rounds ⟨⟨rdWa, store, inc, ramRa⟩, wa⟩)) =
+      let ι := initialMemoryAt config x.aRam x.p
+      let claim := β .registers * x.registersVal +
+        β .ram * (γ 0 * (x.ramVal + ι) + γ 1 * (x.ramFinal + ι))
+      let tr := decodeRounds (valueBatch config).degreeBound (degreeLeft (valueBatch config).degree)
+        config.logT claim rounds
+      let r₅ := sumcheckChallenges F128 (valueBatch config).degreeBound config.logT tr
+      let v' := sumcheckTarget F128 (valueBatch config).degreeBound config.logT claim tr
+      let ℓ := lt r₅ x.r₄
+      let w := protectionWeightAt config x.γp x.aRam
+      (roundChecks (valueBatch config).degreeBound config.logT claim tr ++
+          [⟨"terminal", decide (v' = β .registers * (ℓ * rdWa * inc + ℓ * rdWa * store * inc) +
+            β .ram * (γ 0 * ℓ * ramRa * store * inc + γ 1 * ramRa * store * inc +
+              γ 0 * w * eq x.r₄ r₅ * store * inc + (γ 0 * ℓ + γ 1) * ∑ P, wa P))⟩],
+        ⟨x.aRam, x.p, r₅, ⟨rdWa, store, inc, ramRa⟩, wa⟩, d) := by
+  have combined : (valueBatch config).combinedClaim ⟨x, γ⟩ β = β .registers * x.registersVal +
+      β .ram * (γ 0 * (x.ramVal + initialMemoryAt config x.aRam x.p) +
+        γ 1 * (x.ramFinal + initialMemoryAt config x.aRam x.p)) :=
+    sum_valueMember _
+  rw [memoryValue_eq_bind]
+  dsimp only [memoryValueTranscript]
+  erw [Choreo.eval_bind]
+  erw [show ((ramCoefficients config).script x).eval d ⟨γ, ⟨⟩⟩ = ([], ⟨x, γ⟩, d) from rfl]
+  dsimp only
+  erw [Choreo.eval_bind, Batch.eval_stage]
+  dsimp only
+  erw [expected_valueBatch]
+  simp only [BatchSpec.decodedRounds, combined, show (valueBatch config).deferred = none from rfl,
+    ne_eq, not_true_eq_false, false_or, List.nil_append]
+  exact Prod.ext (List.append_nil _) rfl
 
 end BinaryJoltQed.Piop.Stages
