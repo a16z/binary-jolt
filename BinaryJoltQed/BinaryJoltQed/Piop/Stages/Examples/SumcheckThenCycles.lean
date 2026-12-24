@@ -31,8 +31,8 @@ output of the protocol.
 
 ## Main definitions
 
-* `SumAndCycleClaims`: the claims before the protocol.
-* `EvalAndColumnClaims`: the claims after the protocol.
+* `SumAndCycleClaims`, `SumAndCycleClaims.Holds`: the claims before the protocol.
+* `EvalAndColumnClaims`, `EvalAndColumnClaims.Holds`: the claims after the protocol.
 * `sumcheckThenCyclesSpec`, `sumcheckThenCyclesTranscript`: the messages and challenges of the
   protocol, and its transcript from those of the two stages.
 * `sumcheckThenCycles`: the protocol, one `protocol` block.
@@ -111,7 +111,7 @@ abbrev sumcheckThenCyclesSpec : OracleProtocolSpec :=
 reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂`, column values `C`
 and members' output claims `M`. -/
 def sumcheckThenCyclesTranscript (tr₁ : OracleTranscript (sumcheck f b).spec)
-    (θ : CycleCoefficients shape) (β : CycleBatching view shape)
+    (θ : CycleCoefficients shape) (β : CycleBatchingCoeffs view shape)
     (tr₂ : CycleRoundsTranscript view shape) (C : Fin view.traceColumns → F128)
     (M : CycleMemberOutputs view shape) :
     OracleTranscript (sumcheckThenCyclesSpec f b view shape) :=
@@ -140,12 +140,14 @@ cycle reduction's member coefficients `θ`, batching coefficients `β`, rounds `
 `C` and members' output claims `M`, the verifier makes the Sum-check's checks
 (`sumcheckChecks`), then the cycle reduction's (`cycleReductionChecks`). It outputs the
 Sum-check's evaluation claim (`sumcheckOutput`) with the cycle reduction's output claims
-(`cycleReductionOutput`), and keeps the committed data. The round checks of both Sum-checks hold
-on every transcript, since the verifier recovers the coefficient of `X` from the target; their
-tests are the evaluation claim and the cycle reduction's terminal check. -/
+(`cycleReductionOutput`), and keeps the committed data. The round checks of the cycle reduction
+hold on every transcript, and for `b ≥ 1` so do those of the first Sum-check
+(`cycleReductionChecks_holds_iff`, `sumcheckChecks_holds`), since the verifier recovers the
+coefficient of `X` from the target; the tests are the evaluation claim and the cycle reduction's
+terminal check. -/
 theorem eval_sumcheckThenCycles (c : SumAndCycleClaims view shape) (d : O.Data)
     (tr₁ : OracleTranscript (sumcheck f b).spec) (θ : CycleCoefficients shape)
-    (β : CycleBatching view shape) (tr₂ : CycleRoundsTranscript view shape)
+    (β : CycleBatchingCoeffs view shape) (tr₂ : CycleRoundsTranscript view shape)
     (C : Fin view.traceColumns → F128) (M : CycleMemberOutputs view shape) :
     (sumcheckThenCycles f b view shape c).eval d
         (sumcheckThenCyclesTranscript f b view shape tr₁ θ β tr₂ C M) =

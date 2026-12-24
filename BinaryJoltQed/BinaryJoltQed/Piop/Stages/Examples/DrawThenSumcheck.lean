@@ -28,7 +28,8 @@ claims by name.
 ## Main definitions
 
 * `drawChallenge`: the draw as a stage.
-* `DrawnEval`: the claims after the protocol, the challenge `ρ` and the evaluation claim.
+* `ChallengeAndEvalClaim`, `ChallengeAndEvalClaim.Holds`: the claims after the protocol, the
+  challenge `ρ` and the evaluation claim, and when they hold.
 * `drawThenSumcheckSpec`, `drawThenSumcheckTranscript`: the messages and challenges of the
   protocol, and its transcript from the draw's challenge and the Sum-check's transcript.
 * `drawThenSumcheck`: the protocol, one `protocol` block.
@@ -36,6 +37,7 @@ claims by name.
 
 ## Main statements
 
+* `drawChallenge_cert`: the draw is certified with error zero.
 * `drawThenSumcheck_eq_bind`: the block is the draw bound to the Sum-check, by `rfl`.
 * `eval_drawThenSumcheck`: the verifier's checks are the Sum-check's (`sumcheckChecks`), and its
   output is the challenge with the Sum-check's output claim (`sumcheckOutput`).
@@ -99,14 +101,14 @@ theorem drawChallenge_cert : (drawChallenge O).Cert where
   bound _ := by simp only [drawChallenge, Finset.sum_const_zero, le_refl]
 
 /-- **The claims after the protocol**: the drawn challenge and the evaluation claim. -/
-structure DrawnEval (n : ℕ) where
+structure ChallengeAndEvalClaim (n : ℕ) where
   /-- The challenge `ρ`. -/
   challenge : F128
   /-- The evaluation claim `f(r) = v'` that the Sum-check leaves. -/
   eval : EvalClaim n
 
 /-- The claims after the protocol hold when the evaluation claim holds. -/
-def DrawnEval.Holds (c : DrawnEval n) (d : O.Data) : Prop :=
+def ChallengeAndEvalClaim.Holds (c : ChallengeAndEvalClaim n) (d : O.Data) : Prop :=
   c.eval.Holds f d
 
 /-- **The messages and challenges of the protocol**: the draw's challenge, then the Sum-check's
@@ -121,7 +123,7 @@ def drawThenSumcheckTranscript (ρ : F128) (tr : OracleTranscript (sumcheck f b)
 
 /-- **The protocol**: the verifier draws `ρ`, then the Sum-check reduces the sum claim
 `∑_{x ∈ {0,1}ⁿ} f(x) = v` to the evaluation claim `f(r) = v'`. -/
-def drawThenSumcheck : Choreo.OracleScript SumClaim O (DrawnEval n) O
+def drawThenSumcheck : Choreo.OracleScript SumClaim O (ChallengeAndEvalClaim n) O
     (drawThenSumcheckSpec f b) Unit Unit :=
   protocol
     input c
@@ -139,9 +141,9 @@ theorem drawThenSumcheck_eq_bind :
 /-- **The verifier's checks.** On the challenge `ρ` followed by the Sum-check's transcript `tr`,
 the draw checks nothing, and the verifier makes the Sum-check's round checks
 (`sumcheckChecks`). It outputs `ρ` with the Sum-check's evaluation claim (`sumcheckOutput`), and
-keeps the committed data. Each round check holds on every transcript, since the verifier
-recovers the coefficient of `X` from the target; the Sum-check's test is the output claim
-`f(r) = v'`. -/
+keeps the committed data. For `b ≥ 1` each round check holds on every transcript
+(`sumcheckChecks_holds`), since the verifier recovers the coefficient of `X` from the target; the
+Sum-check's test is the output claim `f(r) = v'`. -/
 theorem eval_drawThenSumcheck (c : SumClaim) (d : O.Data) (ρ : F128)
     (tr : OracleTranscript (sumcheck f b).spec) :
     (drawThenSumcheck f b c).eval d (drawThenSumcheckTranscript f b ρ tr) =
@@ -154,11 +156,11 @@ theorem eval_drawThenSumcheck (c : SumClaim) (d : O.Data) (ρ : F128)
 
 /-- **The protocol as a stage**: the block, from the sum claim to the drawn challenge and the
 evaluation claim. Each challenge is charged by the stage that draws it. -/
-def drawThenSumcheckStage : Stage O SumClaim (DrawnEval n) where
+def drawThenSumcheckStage : Stage O SumClaim (ChallengeAndEvalClaim n) where
   spec := drawThenSumcheckSpec f b
   script := drawThenSumcheck f b
   Pre := SumClaim.Holds f
-  Post := DrawnEval.Holds f
+  Post := ChallengeAndEvalClaim.Holds f
   err := (drawChallenge O).errThen (sumcheck f b).errThenOutput
   errBound := (drawChallenge O).errBound + (sumcheck f b).errBound
 

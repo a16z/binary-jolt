@@ -31,6 +31,8 @@ round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim i
   verifier of the plain Sum-check on the decoded round polynomials.
 * `eval_recordedLoop`: the checks, the final target and the recorded point of the Sum-check loop
   over any polynomial of the committed data.
+* `roundChecks_decodeRounds`, `sumcheckChecks_holds`: for a degree bound of at least one, every
+  round check passes on every transcript.
 * `eval_sumcheck`: the verifier's checks are `sumcheckChecks`, one `"sum"` check per round, and
   its output is `sumcheckOutput`.
 * `sumcheck_cert`: the stage is perfectly complete and round-by-round sound, with total error at
@@ -40,10 +42,10 @@ round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim i
 
 The prover sends each round polynomial without its coefficient of `X` (`Hosted.scheduledCodec`),
 as the Rust verifier reads it, and the verifier recovers that coefficient from the target of the
-round. The `"sum"` check of each round therefore holds on every transcript; the Sum-check's
-test is the output claim `f(r) = v'`, which a later stage checks. `sumcheckChecks` still lists
-the round checks, in the form of ArkLib's `eval_spartan_rounds`, so that the transcript order is
-visible.
+round. The `"sum"` check of each round therefore holds on every transcript when `b ≥ 1`
+(`sumcheckChecks_holds`); the Sum-check's test is the output claim `f(r) = v'`, which a later
+stage checks. `sumcheckChecks` still lists the round checks, in the form of ArkLib's
+`eval_spartan_rounds`, so that the transcript order is visible.
 
 The stage's script is the scheduled Sum-check loop of `Hosted`, whose summand records the
 challenges, run through a `Choreo.liftContext` that reads the sum claim and names the loop's
@@ -190,8 +192,9 @@ def evalClaimLift : Choreo.ContextLift SumClaim F128 (EvalClaim n)
 claim `f(r) = v'`. In each of the `n` rounds the prover sends a round polynomial `g` of degree at
 most `b`, the verifier checks that `g(0) + g(1)` is the running claim and draws the next
 coordinate of `r`. The prover sends `g` without its coefficient of `X`, which the verifier
-recovers from the running claim, so this check holds on every transcript and the Sum-check's
-test is the output claim. A round charges the error `b / |F|`.
+recovers from the running claim, so for `b ≥ 1` this check holds on every transcript
+(`sumcheckChecks_holds`) and the Sum-check's test is the output claim. A round charges the error
+`b / |F|`.
 `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` -/
 def sumcheck : Stage O SumClaim (EvalClaim n) where
   spec := Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n
@@ -211,6 +214,41 @@ def roundChecks (bound k : ℕ) (σ : F128)
     ⟨"sum", decide (evaluate F128 bound (sumcheckMessages F128 bound k rounds i) 0 +
       evaluate F128 bound (sumcheckMessages F128 bound k rounds i) 1 =
         sumcheckRoundTargets F128 bound k σ rounds i)⟩
+
+/-- The decoded round polynomials meet their targets: `gᵢ(0) + gᵢ(1) = targetᵢ`. -/
+private theorem decodeRounds_sum {bound : ℕ} (pos : 1 ≤ bound) (degreeLeft : ℕ → ℕ) :
+    (k : ℕ) → (σ : F128) →
+    (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec bound degreeLeft k)) →
+    (i : Fin k) →
+      evaluate F128 bound
+          (sumcheckMessages F128 bound k (decodeRounds bound degreeLeft k σ tr) i) 0 +
+        evaluate F128 bound
+          (sumcheckMessages F128 bound k (decodeRounds bound degreeLeft k σ tr) i) 1 =
+        sumcheckRoundTargets F128 bound k σ (decodeRounds bound degreeLeft k σ tr) i
+  | 0, _, _, i => i.elim0
+  | k + 1, σ, ⟨msg, r, tr⟩, i => by
+    refine Fin.cases ?_ (fun i => ?_) i
+    · have one : (1 : Fin (bound + 1)).val = 1 := Nat.mod_eq_of_lt (show 1 < bound + 1 by omega)
+      have determines := (Sumcheck.Codec.omitCoeff_determines_iff (1 : Fin (bound + 1))
+        (Sumcheck.Rule.grid (![0, 1] : Fin 2 → F128))).mpr
+        (Sumcheck.Rule.coeffWeight_boolean_of_ne_zero
+          (Fin.val_ne_zero_iff.mp (by rw [one]; exact one_ne_zero))) σ
+        (fun index : Fin bound => if h : (index : ℕ) < degreeLeft k then msg ⟨index, h⟩ else 0)
+      rw [Sumcheck.Rule.apply_grid, Fin.sum_univ_two] at determines
+      exact determines
+    · exact decodeRounds_sum pos degreeLeft k _ tr i
+
+/-- **Every round check passes when the degree bound is positive.** From every claimed sum `σ`
+and on every transcript `tr`, each decoded round polynomial `gᵢ` satisfies
+`gᵢ(0) + gᵢ(1) = targetᵢ`, because the verifier recovers the coefficient of `X` of `gᵢ` from this
+equation, in which that coefficient has weight one. With `bound = 0` the omitted coefficient is
+the constant one, of weight `1 + 1 = 0`, and the check fails whenever `σ ≠ 0`. -/
+theorem roundChecks_decodeRounds {bound : ℕ} (pos : 1 ≤ bound) (degreeLeft : ℕ → ℕ) (k : ℕ)
+    (σ : F128) (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec bound degreeLeft k)) :
+    ∀ chk ∈ roundChecks bound k σ (decodeRounds bound degreeLeft k σ tr), chk.holds = true := by
+  intro chk mem
+  obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
+  exact decide_eq_true (decodeRounds_sum pos degreeLeft k σ tr i)
 
 /-- **The Sum-check loop over a polynomial of the committed data**, on the transcript `tr` from
 the claimed sum `σ`, makes the round checks of the decoded rounds, ends with the final target
@@ -237,9 +275,9 @@ theorem eval_recordedLoop (degree : ℕ → ℕ) (k : ℕ) (σ : F128)
 variable (n) in
 /-- **The checks of the Sum-check** on the transcript `tr` from the sum claim `c`: with `gᵢ` and
 `rᵢ` the round polynomials and the challenges of `tr`, decoded from the claimed sum `v`
-(`decodeRounds`), the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` (`roundChecks`). Each round check
-holds on every transcript, since the verifier recovers the coefficient of `X` from the target;
-the Sum-check's test is the output claim `f(r) = v'`. -/
+(`decodeRounds`), the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` (`roundChecks`). For `b ≥ 1` each
+round check holds on every transcript (`sumcheckChecks_holds`), since the verifier recovers the
+coefficient of `X` from the target; the Sum-check's test is the output claim `f(r) = v'`. -/
 def sumcheckChecks (c : SumClaim)
     (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n)) :
     List Choreo.VerifierCheck :=
@@ -256,8 +294,9 @@ def sumcheckOutput (c : SumClaim)
 
 /-- **The verifier's checks.** On the transcript `tr` from the sum claim `c`, the verifier makes
 the round checks `sumcheckChecks`, outputs the evaluation claim `sumcheckOutput` and keeps the
-committed data. Each round check holds on every transcript, since the verifier recovers the
-coefficient of `X` from the target; the Sum-check's test is the output claim `f(r) = v'`. -/
+committed data. For `b ≥ 1` each round check holds on every transcript (`sumcheckChecks_holds`),
+since the verifier recovers the coefficient of `X` from the target; the Sum-check's test is the
+output claim `f(r) = v'`. -/
 theorem eval_sumcheck (c : SumClaim) (d : O.Data)
     (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n)) :
     ((sumcheck f b).script c).eval d tr =
@@ -271,6 +310,15 @@ theorem eval_sumcheck (c : SumClaim) (d : O.Data)
     Choreo.eval_liftContext (sumcheckLoop f b) (evalClaimLift O b) c d tr
   rw [lifted]
   exact Prod.ext checks (Prod.ext (congrArg₂ EvalClaim.mk point value) keeps)
+
+variable (n) in
+/-- **Every check of the Sum-check passes** for a degree bound `b ≥ 1`, on every transcript `tr`
+from every sum claim `c` (`roundChecks_decodeRounds`). The verifier's test is the output claim
+`f(r) = v'`, which a later stage checks. -/
+theorem sumcheckChecks_holds (pos : 1 ≤ b) (c : SumClaim)
+    (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n)) :
+    ∀ chk ∈ sumcheckChecks n b c tr, chk.holds = true :=
+  roundChecks_decodeRounds pos _ n c.value tr
 
 /-- Every round of the schedule has degree at most `b`. -/
 theorem sumcheckSchedule_le (k : ℕ) : sumcheckSchedule n b k ≤ b := by
