@@ -260,7 +260,7 @@ impl<R> HostedRecorder<R> {
     }
 }
 
-impl<R: SumcheckRecorder<F128>> HostedRecorder<R> {
+impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
     /// Fixes the enlarged window around the native batch and draws the hosted
     /// batching coefficients, which follow the native ones.
     pub fn schedule<T: FieldTranscript<F128>>(
@@ -340,13 +340,14 @@ impl<R: SumcheckRecorder<F128>> HostedRecorder<R> {
 
     /// Absorbs the hosted output claims after the native ones.
     pub fn finish_hosted<T>(
-        self,
+        mut self,
         outputs: &[F128],
         transcript: &mut T,
     ) -> Result<HostedRecording<R::Proof>, SumcheckError<F128>>
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
+        self.inner.steps().take()?;
         if self.hosted.is_empty() {
             return Ok((self.inner.finish(outputs, transcript)?, Vec::new()));
         }
@@ -495,28 +496,30 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> SumcheckRecorder<F128> for Hosted
     type Proof = R::Proof;
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
-        self.inner.absorb_input_claims(claims, transcript);
-        if self.hosted.is_empty() {
-            return;
-        }
-        // Prefix members use the previously bound source endpoints. Adjacent
-        // inputs with one action are one step, apart from the native inputs.
-        // A declared step overrides these actions: its stage declares a send
-        // only for members that absorb and a skip only for members that do not.
-        let actions: Vec<_> = (self.hosted.iter())
+        // Prefix members use the previously bound source endpoints. The steps
+        // of `router::cycles::cycle_layout` override these actions: they send
+        // only inputs that a member absorbs and skip only those it does not.
+        let prefix = self.prefix;
+        let (values, actions): (Vec<_>, Vec<_>) = (self.hosted.iter())
             .map(|hosted| {
-                if self.prefix || !hosted.member.absorbs_input() {
-                    Action::Skip
+                if prefix || !hosted.member.absorbs_input() {
+                    (F128::zero(), Action::Skip)
                 } else {
-                    Action::Absorb
+                    (hosted.claim, Action::Absorb)
                 }
             })
-            .collect();
-        let values: Vec<_> = (self.hosted.iter())
-            .map(|hosted| hosted.member.input_claim())
-            .collect();
-        let result = (self.inner).bind(Message::Input, &values, |i| actions[i], transcript);
-        self.inner.keep(result);
+            .unzip();
+        let inner = &mut self.inner;
+        let native = inner.bind(
+            Message::Input,
+            claims,
+            false,
+            |_| Action::Absorb,
+            transcript,
+        );
+        let hosted = |()| inner.bind(Message::Input, &values, true, |i| actions[i], transcript);
+        let result = native.and_then(hosted);
+        self.inner.steps().keep(result);
     }
 
     fn absorb_round<T>(
@@ -541,6 +544,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> SumcheckRecorder<F128> for Hosted
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
+        self.inner.steps().take()?;
         if self.hosted.is_empty() {
             return self
                 .inner
@@ -570,7 +574,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> SumcheckRecorder<F128> for Hosted
             };
             #[cfg(target_os = "zkvm")]
             let fields = [exit_claim];
-            (self.inner).bind(Message::Exit, &fields, |_| Action::Send, transcript)?;
+            (self.inner).bind(Message::Exit, &fields, true, |_| Action::Send, transcript)?;
         }
         Ok(challenge)
     }

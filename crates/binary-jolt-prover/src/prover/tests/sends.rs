@@ -9,10 +9,11 @@ use crate::prover::backend::{
     CpuKernels, LinkWitness, ProvingBackend, RouterCycleValues, RouterCyclesBatchOutput,
     RouterSlotsBatchOutput, SpartanOuterBatchOutput,
 };
-use crate::recorder::{claims, Steps, StreamRecorder};
+use crate::recorder::{claims, Step, Steps, StreamRecorder};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
 use crate::stages::router::cycles::{cycle_layout, native_actions, RouterCyclesBatchSumchecks};
 use crate::stages::router::{cycles as router_cycles, slots as router_slots};
+use crate::stages::spartan::lane;
 use binary_jolt_arith::Layout;
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 use binary_jolt_transcript::event::{
@@ -32,6 +33,7 @@ use binary_jolt_verifier::verifier::{
     replay_bytes_in, verify, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use jolt_field::{One, Zero, F128};
+use jolt_kernels::KernelContext;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
     grind_round, BatchMember, BatchPrelude, DegreeSchedule, ProveRounds, SumcheckError,
@@ -274,7 +276,7 @@ fn request<'a>(
 /// gather, sends its rounds, and skips each aliased native opening in place.
 fn zbc_tape() -> Vec<(Action, EventId<'static>)> {
     // Canonical native order per member: Variant's ten cells and its Zbc
-    // capture; Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare
+    // Advice; Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare
     // keeps only its key kind; Branch reuses both PCs. The gather follows.
     let cycle_outputs = [
         (Action::Send, 0..11),
@@ -490,7 +492,8 @@ fn offset_prefix_exit_is_written_and_bound_once() {
             (Action::Send, claims(SLOTS, Message::Input, 1, 1)),
             (Action::Absorb, claims(SLOTS, Message::Output, 0, 1)),
         ],
-    );
+    )
+    .with_native(2);
     let recorder = StreamRecorder::new(&mut wire, &mut steps, Shared(&checked));
     let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(f(&[9]))));
     let mut transcript = recorded_fixture(b"offset-prefix");
@@ -581,24 +584,115 @@ fn failed_exit_share_leaves_no_exit() {
     assert_eq!(nonces, [u64::from_le_bytes(nonce.try_into().unwrap())]);
 }
 
-// keep: (e) an input segment shorter than its declared step fails the batch
-// at the first round, before the round is written or bound
-#[test]
-fn short_input_segment_fails_at_the_next_round() {
+/// Runs `run` on a stream recorder over `steps` and returns its error, after
+/// checking that no event, wire field or transcript entry preceded it.
+fn fails_first(
+    steps: &[Step],
+    run: impl FnOnce(
+        StreamRecorder<'_, Shared<'_, '_>>,
+        &mut RecordedTranscript,
+    ) -> Result<(), SumcheckError<F128>>,
+) -> SumcheckError<F128> {
+    let sink = RefCell::new(Checked::new(Offsets::default(), &[]));
     let mut wire = Output::default();
-    let mut steps = Steps::new(SLOTS, [(Action::Send, claims(SLOTS, Message::Input, 0, 2))]);
-    let mut recorder = StreamRecorder::new(&mut wire, &mut steps, ClearSends);
-    let mut transcript = recorded_fixture(b"short-input");
-    recorder.absorb_input_claims(&f(&[4]), &mut transcript);
-    let polynomial = UnivariatePoly::new(f(&[13, 1]));
-    assert!(recorder
-        .absorb_round(&polynomial, 1, &mut transcript)
-        .is_err());
+    let mut steps = Steps::new(SLOTS, steps.iter().copied());
+    let mut transcript = recorded_fixture(b"fails-first");
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, Shared(&sink));
+    let error = run(recorder, &mut transcript).unwrap_err();
+    assert!(sink.into_inner().finish().is_ok());
     assert_eq!(wire.into_bytes(), b"");
     assert_eq!(
         transcript.events(),
-        recorded_fixture(b"short-input").events()
+        recorded_fixture(b"fails-first").events()
     );
+    error
+}
+
+fn mismatch(error: &SumcheckError<F128>) -> bool {
+    format!("{error:?}").contains("do not match the batch steps")
+}
+
+// keep: (a) a stored input mismatch is the next fallible call's error, and
+// later binds have no effect: a round with a competing degree error, outputs
+// with no round, and hosted inputs after native ones
+#[test]
+fn stored_input_mismatch_is_the_next_error() {
+    let short = [(Action::Send, claims(SLOTS, Message::Input, 0, 2))];
+    let round = fails_first(&short, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4]), transcript);
+        let polynomial = UnivariatePoly::new(f(&[13, 1, 1]));
+        recorder.absorb_round(&polynomial, 1, transcript).map(drop)
+    });
+    let outputs = fails_first(&short, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4]), transcript);
+        recorder.finish(&f(&[9]), transcript).map(drop)
+    });
+    let hosted = fails_first(&short, |recorder, transcript| {
+        hosted_inputs(recorder, &f(&[4]), transcript)
+    });
+    assert!([round, outputs, hosted].iter().all(mismatch));
+}
+
+/// Binds `native` and the inputs of two prefix members, then finishes.
+fn hosted_inputs(
+    recorder: StreamRecorder<'_, Shared<'_, '_>>,
+    native: &[F128],
+    transcript: &mut RecordedTranscript,
+) -> Result<(), SumcheckError<F128>> {
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(Vec::new())));
+    recorder.absorb_input_claims(native, transcript);
+    recorder.finish_hosted(&[], transcript).map(drop)
+}
+
+// keep: (b) a final segment cut at a step boundary, an extra input cell, a
+// native input that overruns into a hosted send and a round before a pending
+// input fail before any effect
+#[test]
+fn segment_mismatches_leave_no_effect() {
+    let outputs = [
+        (Action::Send, claims(SLOTS, Message::Output, 0, 1)),
+        (Action::Skip, claims(SLOTS, Message::Output, 1, 1)),
+    ];
+    let cut = fails_first(&outputs, |recorder, transcript| {
+        recorder.finish(&f(&[9]), transcript).map(drop)
+    });
+    let input = [(Action::Skip, claims(SLOTS, Message::Input, 0, 1))];
+    let extra = fails_first(&input, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4, 5]), transcript);
+        recorder.finish(&[], transcript).map(drop)
+    });
+    let link = [
+        (Action::Skip, claims(SLOTS, Message::Input, 0, 5)),
+        (Action::Send, claims(SLOTS, Message::Input, 5, 1)),
+    ];
+    let overrun = fails_first(&link, |recorder, transcript| {
+        hosted_inputs(recorder, &f(&[1, 2, 3, 4, 5, 66]), transcript)
+    });
+    let early = fails_first(&input, |mut recorder, transcript| {
+        let polynomial = UnivariatePoly::new(f(&[13, 1]));
+        recorder.absorb_round(&polynomial, 1, transcript).map(drop)
+    });
+    assert!([cut, extra, overrun, early].iter().all(mismatch));
+}
+
+// keep: (b) a structured Zbc proof whose caller queues no gather proves its
+// cycle router with the members it hosts
+#[test]
+fn structured_zbc_cycles_prove_without_a_gather() {
+    let prepared = zbc_singleton(2);
+    let (preprocessing, witness) = (&prepared.preprocessing, &prepared.witness);
+    let (checked, _, trace, _) = admit(preprocessing, &prepared.statement, witness).unwrap();
+    let verifier = preprocessing.verifier();
+    let routes = verifier.route_tensors(witness.layout(), false).unwrap();
+    let state = preprocessing.statics().proof_state(trace, &routes).unwrap();
+    let backend = BinaryJoltBackend::optimized();
+    let mut kernels = KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state);
+    let mut transcript = recorded_fixture(b"structured-zbc");
+    let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
+    let (_, outer) = lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).unwrap();
+    let (_, slots) = router_slots::prove(&checked, &mut kernels, &mut transcript, &outer).unwrap();
+    let channels = (&mut transcript, &mut vectors);
+    let _ = router_cycles::prove(&checked, &mut kernels, channels, &outer, &slots).unwrap();
 }
 
 // keep: (c) offset cycle sends on both sides of a gather, with link and
@@ -628,7 +722,8 @@ fn offset_cycle_links_straddle_a_gather() {
         })
         .collect();
     let mut outputs = native_actions(&batch).unwrap();
-    assert!(outputs.contains(&Action::Skip));
+    let sends = outputs.iter().filter(|&&action| action == Action::Send);
+    assert_eq!(sends.count(), batch.output_claim_count());
     let native = outputs.len();
     outputs.extend(link_actions.iter().chain(&[Action::Send; 3]));
     let inputs = [

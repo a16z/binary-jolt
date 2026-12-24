@@ -423,7 +423,7 @@ to `Absorb`.
 | Slot router | `Skip` the native input `lane_a az + lane_b bz + cz + ControlOne` and gathered prefix targets from earlier claims. `Send` the prefix exit fields when present and final folds. |
 | Cycle inputs | `Skip` the five slot folds in variant, shift, memory, compare and branch order. `Send` the flag then class links. `Skip` the pending gather residual from the prefix split. `Send` the straddle inputs for the present load then store. |
 | Cycle outputs | `Skip` each aliased native opening, using the canonical source in its relation's alias map. `Send` the other native openings. For flag and class links `Skip` register, Advice and Imm references to native cells. Use native Inc if present, otherwise `Send` the first linked Inc and `Skip` later copies. `Send` weights and flag counts. For straddles `Send` shared Code and Address once and one weight per present family. |
-| Memory read and value | `Skip` native inputs derived from the router, prior reads, initial image, advice and boundary claims. `Send` the independent register and RAM outputs and new port addresses. RAM Store and Inc are `Skip` aliases of register Store and Inc before the derived-output range is applied. Neither causes an extra absorb. |
+| Memory read and value | `Skip` native inputs derived from the router, prior reads, initial image, advice and boundary claims. `Send` the independent register and RAM outputs and new port addresses. RAM Store and Inc are `Skip` aliases of register Store and Inc. Neither causes an extra absorb. |
 | Image, advice and snapshots | `Send` the initial-image input and genesis advice evaluation on their respective routes. `Send` the scheduled columns. `Skip` evaluations reconstructed from those columns at the public points. Later chunks bind the advice identity under S6 without another advice evaluation. |
 | Bytecode | `Skip` native inputs from the preceding batches and hosted inputs from earlier targets. `Send` new link addresses, the address claim and independent hosted reads. `Skip` public program columns computed from public rows, configuration and address point. `Send` committed program columns. |
 | Cycle and column reductions | `Skip` the input combinations of registered reads. `Send` the reduced columns. For growth sheets `Skip` the new input computed from the residual and the public mix of those columns, then `Send` the column rounds and endpoint partials. |
@@ -458,9 +458,9 @@ Two paths require particular care.
   then send and absorb the padded native exit, the memory share when present and
   the scheduled increments in order. Compute the exiting members' residual as
   the joint claim minus the native exit. Resume the tail with the native claim.
-  Both the callback and the direct append in
   `crates/binary-jolt-prover/src/stages/hosted.rs::HostedRecorder::absorb_round_with_encoding`
-  must use the transformed fields. The reader is
+  binds the exit vector through `StepRecorder::bind`, which writes and absorbs
+  the fields that the sink returns. The reader is
   `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix`.
   The later cycle inputs that alias slot folds do not send or bind them again.
 - **Shared tick.** A tick groups BitZ exponent and Keccak rounds on the same

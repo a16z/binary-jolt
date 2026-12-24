@@ -182,9 +182,9 @@ pub fn prove_hosting_with_bigint<
         kernels,
         transcript,
         inputs,
-        |transcript, kernels, committed| {
+        |transcript, kernels| {
             host(transcript, kernels)?;
-            Ok(ClaimRecorder::new(steps(committed)))
+            Ok(ClaimRecorder::new(steps(checked.preprocessing().key().is_some())))
         },
     )?;
     let values = BytecodeAddressValues {
@@ -220,16 +220,14 @@ where
         inputs.memory_value,
         inputs.bigint_lanes,
     )?;
-    let mut held = Steps::default();
-    let slot = &mut held;
+    let slot = &mut steps(checked.preprocessing().key().is_some());
     let (_, output) = run(
         checked,
         kernels,
         transcript,
         inputs,
-        move |transcript, kernels, committed| {
+        move |transcript, kernels| {
             host(transcript, kernels, wire)?;
-            *slot = steps(committed);
             Ok(StreamRecorder::new(wire, slot, ClearSends))
         },
     )?;
@@ -267,7 +265,6 @@ fn run<
     host: impl FnOnce(
         &mut T,
         &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
-        bool,
     ) -> Result<R, BinaryJoltProverError>,
 ) -> Result<(R::Proof, Output), BinaryJoltProverError>
 where
@@ -278,7 +275,7 @@ where
         .draw_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
     let committed = checked.preprocessing().key().is_some();
-    let recorder = host(transcript, kernels, committed)?;
+    let recorder = host(transcript, kernels)?;
     let self_checks = kernels.session().prover_self_checks();
     // The ordinary driver keeps grinding on the host. Its hosted recorder
     // collects the ready certificate members in one device call.

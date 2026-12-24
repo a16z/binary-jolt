@@ -614,7 +614,6 @@ fn plans(
     Ok((lift, round))
 }
 
-/// The action of each cell of `message` in `steps`, in cell order.
 fn cells(steps: &[Step], message: Message) -> Vec<Action> {
     let steps = steps.iter().filter(|(_, id)| id.message == message);
     steps

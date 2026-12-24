@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 pub type Step = (Action, EventId<'static>);
 
 /// The identity of a batch claims event at cell `member` of `message`.
-pub fn claims(
+pub(crate) fn claims(
     stage: &'static str,
     message: Message,
     member: usize,
@@ -35,8 +35,8 @@ pub fn claims(
 }
 
 /// Appends `width` cells of `message` under `action` from cell `at`,
-/// extending the last step when it has the same message and action.
-pub fn push_run(
+/// extending the last step when it is the contiguous run before them.
+pub(crate) fn push_run(
     steps: &mut Vec<Step>,
     stage: &'static str,
     message: Message,
@@ -46,33 +46,61 @@ pub fn push_run(
 ) {
     match steps.last_mut() {
         _ if width == 0 => {}
-        Some((last, id)) if *last == action && id.message == message => id.width += width,
+        Some((last, id))
+            if (*last, id.stage, id.message, id.member + id.width)
+                == (action, stage, message, at) =>
+        {
+            id.width += width;
+        }
         _ => steps.push((action, claims(stage, message, at, width))),
     }
 }
 
-/// The cursor through a batch's steps, owned by the stage and lent to the
-/// recorder. A supplier passes one value per cell of its segment: the cursor
-/// writes and binds `Send` cells, binds `Absorb` cells and drops `Skip` cells.
-/// Cells past the declared steps of their message take the supplier's open
-/// action. A segment is checked against the steps before its first effect.
+/// The cursor through a batch's steps. A stage lends it to a
+/// [`StreamRecorder`]; a [`ClaimRecorder`] owns its own. A supplier passes one
+/// value per cell of each segment: the cursor writes and binds `Send` cells,
+/// binds `Absorb` cells and drops `Skip` cells. A segment has no effect before
+/// it and the phase of the next declared step are checked.
+///
+/// Cells past the declared steps take the supplier's open action. Today's
+/// stages leave these parts undeclared: the hosted inputs of every stage but
+/// `router.cycles`, every exit, the native outputs of stages that declare
+/// none, the hosted output tails of `router.cycles` and public
+/// `memory.bytecode`, and every cell of a batch with no steps. A hosted tail
+/// extends the last declared run only when the actions match: public
+/// `memory.bytecode` ends in `Skip` and its hosted tail starts with `Send`. An
+/// input segment that takes a declared step has no open cells, and a hosted
+/// batch's native inputs fill exactly its first declared input event.
 #[derive(Default)]
 pub struct Steps {
     stage: &'static str,
     pending: VecDeque<Step>,
-    /// The message last bound and the number of its cells bound so far.
+    native: Option<usize>,
     at: Option<(Message, usize)>,
     round: usize,
-    /// A mismatch found where it could not be returned.
     error: Option<SumcheckError<F128>>,
 }
 
 impl Steps {
     pub fn new(stage: &'static str, steps: impl IntoIterator<Item = Step>) -> Self {
+        let pending: VecDeque<Step> = steps.into_iter().collect();
+        let native = (pending.front())
+            .filter(|(_, id)| id.message == Message::Input)
+            .map(|(_, id)| id.width);
         Self {
             stage,
-            pending: steps.into_iter().collect(),
+            pending,
+            native,
             ..Self::default()
+        }
+    }
+
+    /// Ends a hosted batch's native inputs after `width` declared cells.
+    #[cfg(test)]
+    pub(crate) fn with_native(self, width: usize) -> Self {
+        Self {
+            native: Some(width),
+            ..self
         }
     }
 
@@ -91,18 +119,16 @@ impl Steps {
         })
     }
 
-    /// Keeps the first failure for [`Self::take`].
-    fn keep(&mut self, result: Result<(), SumcheckError<F128>>) {
+    pub(crate) fn keep(&mut self, result: Result<(), SumcheckError<F128>>) {
         if let Err(error) = result {
             self.error = self.error.take().or(Some(error));
         }
     }
 
-    fn take(&mut self) -> Result<(), SumcheckError<F128>> {
+    pub(crate) fn take(&mut self) -> Result<(), SumcheckError<F128>> {
         self.error.take().map_or(Ok(()), Err)
     }
 
-    /// The next round's event, checked against a declared round step.
     fn round(&mut self, width: usize) -> Result<EventId<'static>, SumcheckError<F128>> {
         self.take()?;
         let id = EventId {
@@ -113,44 +139,60 @@ impl Steps {
             encoding: Encoding::ScheduledRound,
             width,
         };
-        if let Some(&(action, step)) = self.pending.front() {
-            if step.message == Message::Round {
-                if (action, step) != (Action::Send, id) {
-                    return Err(self.mismatch(Message::Round, self.round));
-                }
+        match self.pending.front() {
+            Some(&(Action::Send, step)) if step == id => {
                 let _ = self.pending.pop_front();
             }
+            Some((_, step)) if step.message != Message::Output => {
+                return Err(self.mismatch(step.message, step.member));
+            }
+            _ => {}
         }
         self.round += 1;
         Ok(id)
     }
 
-    /// Binds `values` as the next cells of `message`, where `open(i)` is the
-    /// action of value `i` when no declared step covers it.
+    #[expect(clippy::too_many_arguments, reason = "the segment and its two sinks")]
     fn bind<E: Sends<F128>, T: Transcript>(
         &mut self,
         sends: &mut E,
         message: Message,
         values: &[F128],
+        last: bool,
         open: impl Fn(usize) -> Action,
         transcript: &mut T,
         mut write: impl FnMut(&F128),
     ) -> Result<(), SumcheckError<F128>> {
-        let first = self
-            .at
+        self.take()?;
+        let early = |front: Message| {
+            front != message && (message == Message::Output || front == Message::Input)
+        };
+        if let Some((_, id)) = self.pending.front().filter(|(_, id)| early(id.message)) {
+            return Err(self.mismatch(id.message, id.member));
+        }
+        if let Some(native) = (self.native).filter(|&native| !last && native != values.len()) {
+            return Err(self.mismatch(message, native));
+        }
+        let first = (self.at)
             .filter(|(last, _)| *last == message)
             .map_or(0, |(_, at)| at);
         let end = first + values.len();
         let (mut at, mut taken) = (first, 0);
         let declared = self.pending.iter();
         for (_, id) in declared.take_while(|(_, id)| id.message == message) {
-            if at == end {
+            if at == end && !last {
                 break;
             }
-            if id.member != at || at + id.width > end {
-                return Err(self.mismatch(message, at));
+            let next = (at.checked_add(id.width)).filter(|&next| at < next && next <= end);
+            match next {
+                Some(next) if *id == claims(self.stage, message, at, id.width) => {
+                    (at, taken) = (next, taken + 1);
+                }
+                _ => return Err(self.mismatch(message, at)),
             }
-            (at, taken) = (at + id.width, taken + 1);
+        }
+        if message == Message::Input && taken > 0 && at < end {
+            return Err(self.mismatch(message, at));
         }
         let mut steps: Vec<Step> = self.pending.drain(..taken).collect();
         for cell in at..end {
@@ -158,8 +200,7 @@ impl Steps {
         }
         self.at = Some((message, end));
         for (action, id) in &steps {
-            let start = id.member - first;
-            let cells = values.get(start..start + id.width).unwrap_or_default();
+            let cells = &values[id.member - first..][..id.width];
             match action {
                 Action::Send => {
                     for field in sends.send(id, cells).iter() {
@@ -179,7 +220,6 @@ impl Steps {
         Ok(())
     }
 
-    /// Fails if a declared step was not reached.
     fn end(&mut self) -> Result<(), SumcheckError<F128>> {
         self.take()?;
         match self.pending.front() {
@@ -189,21 +229,20 @@ impl Steps {
     }
 }
 
-/// A recorder that binds claims through a step cursor.
 pub trait StepRecorder {
-    /// Binds `values` through [`Steps`]; `open(i)` is the action of value `i`
-    /// when no declared step covers it.
+    /// Binds `values` as the next segment of `message` through [`Steps`].
+    /// `last` marks the segment that ends the message, and `open(i)` is the
+    /// action of value `i` where no declared step covers it.
     fn bind<T: Transcript>(
         &mut self,
         message: Message,
         values: &[F128],
+        last: bool,
         open: impl Fn(usize) -> Action,
         transcript: &mut T,
     ) -> Result<(), SumcheckError<F128>>;
 
-    /// Keeps a failure from a call that cannot return it for the recorder's
-    /// next fallible call.
-    fn keep(&mut self, result: Result<(), SumcheckError<F128>>);
+    fn steps(&mut self) -> &mut Steps;
 }
 
 /// Records a batch for a structured proof. It is clear by type: the stage
@@ -229,14 +268,16 @@ impl StepRecorder for ClaimRecorder {
         &mut self,
         message: Message,
         values: &[F128],
+        last: bool,
         open: impl Fn(usize) -> Action,
         transcript: &mut T,
     ) -> Result<(), SumcheckError<F128>> {
-        (self.steps).bind(&mut ClearSends, message, values, open, transcript, |_| {})
+        let sends = &mut ClearSends;
+        (self.steps).bind(sends, message, values, last, open, transcript, |_| {})
     }
 
-    fn keep(&mut self, result: Result<(), SumcheckError<F128>>) {
-        self.steps.keep(result);
+    fn steps(&mut self) -> &mut Steps {
+        &mut self.steps
     }
 }
 
@@ -244,8 +285,8 @@ impl SumcheckRecorder<F128> for ClaimRecorder {
     type Proof = CompressedSumcheckProof<F128>;
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
-        let result = self.bind(Message::Input, claims, |_| Action::Absorb, transcript);
-        self.keep(result);
+        let result = self.bind(Message::Input, claims, true, |_| Action::Absorb, transcript);
+        self.steps.keep(result);
     }
 
     fn absorb_round<T>(
@@ -283,7 +324,7 @@ impl SumcheckRecorder<F128> for ClaimRecorder {
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
-        self.bind(Message::Output, outputs, |_| Action::Send, transcript)?;
+        self.bind(Message::Output, outputs, true, |_| Action::Send, transcript)?;
         self.steps.end()?;
         self.inner.finish(&[], transcript)
     }
@@ -316,29 +357,31 @@ impl<E: Sends<F128>> StepRecorder for StreamRecorder<'_, E> {
         &mut self,
         message: Message,
         values: &[F128],
+        last: bool,
         open: impl Fn(usize) -> Action,
         transcript: &mut T,
     ) -> Result<(), SumcheckError<F128>> {
-        let Self {
-            output,
-            steps,
-            sends,
-            ..
-        } = self;
-        let (label, kind) = (
-            steps.stage,
-            match message {
-                Message::Input => "input",
-                Message::Exit => "exit",
-                Message::Round | Message::Output => "output",
-            },
-        );
+        let label = self.steps.stage;
+        let kind = match message {
+            Message::Input => "input",
+            Message::Exit => "exit",
+            Message::Round | Message::Output => "output",
+        };
+        let output = &mut *self.output;
         let write = |field: &F128| output.append(label, kind, &field.to_raw().to_le_bytes());
-        steps.bind(sends, message, values, open, transcript, write)
+        (self.steps).bind(
+            &mut self.sends,
+            message,
+            values,
+            last,
+            open,
+            transcript,
+            write,
+        )
     }
 
-    fn keep(&mut self, result: Result<(), SumcheckError<F128>>) {
-        self.steps.keep(result);
+    fn steps(&mut self) -> &mut Steps {
+        self.steps
     }
 }
 
@@ -346,8 +389,8 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
     type Proof = CompressedSumcheckProof<F128>;
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
-        let result = self.bind(Message::Input, claims, |_| Action::Absorb, transcript);
-        self.keep(result);
+        let result = self.bind(Message::Input, claims, true, |_| Action::Absorb, transcript);
+        self.steps.keep(result);
     }
 
     fn absorb_round<T>(
@@ -372,6 +415,7 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
+        let event = self.steps.round(degree)?;
         let label = self.steps.stage;
         if degree == 0 || !matches!(encoding, RoundEncoding::ScheduledWidth) {
             return Err(SumcheckError::backend(
@@ -389,7 +433,6 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
         {
             return Err(SumcheckError::DegreeBoundExceeded { got, max: degree });
         }
-        let event = self.steps.round(degree)?;
         // The preceding claim determines the linear term, even for degree one.
         self.coefficients.clear();
         self.coefficients
@@ -420,7 +463,7 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
     where
         T: FieldTranscript<F128> + ProverTranscript,
     {
-        self.bind(Message::Output, outputs, |_| Action::Send, transcript)?;
+        self.bind(Message::Output, outputs, true, |_| Action::Send, transcript)?;
         self.steps.end()?;
         // The upstream driver requires a recording even when every round has been sent.
         ClearSumcheckRecorder::new().finish(&[], transcript)

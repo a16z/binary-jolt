@@ -19,6 +19,7 @@ use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
 use crate::prover::backend::CpuKernels;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::PortRecord;
+use crate::stages::hosted::HostedRecorder;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
 use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
@@ -112,22 +113,15 @@ where
     S: ConcreteSumcheck<F128>,
     SumcheckOutputClaims<F128, S>: OutputClaims<F128, OpeningIdOf<F128, S>>,
 {
-    let aliased: Vec<_> = (S::aliased_output_openings().into_iter())
-        .map(|(id, _)| id)
-        .collect();
+    let aliased = S::aliased_output_openings();
+    let is_aliased = |id: &OpeningIdOf<F128, S>| aliased.iter().any(|(alias, _)| alias == id);
     let wire = member.wire_output_openings();
-    let present = |id: &OpeningIdOf<F128, S>| wire.contains(id) || aliased.contains(id);
     let cells = SumcheckOutputClaims::<F128, S>::from_opening_values(|id| {
-        present(id).then(F128::zero)
+        (wire.contains(id) || is_aliased(id)).then(F128::zero)
     })
     .map_err(|_| straddle::shape())?;
-    actions.extend(cells.canonical_order().iter().map(|id| {
-        if aliased.contains(id) {
-            Action::Skip
-        } else {
-            Action::Send
-        }
-    }));
+    let action = |id| if is_aliased(id) { Action::Skip } else { Action::Send };
+    actions.extend(cells.canonical_order().iter().map(action));
     Ok(())
 }
 
@@ -272,19 +266,20 @@ impl PreparedRouterCycles {
         &self,
         checked: &CheckedInputs<'_, S>,
     ) -> Result<Vec<Step>, BinaryJoltProverError> {
+        cycle_layout(&self.batch, checked.port_links(), Self::gathers(checked), self.straddles())
+    }
+
+    /// Whether the statement's families declare the joined gather.
+    fn gathers<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> bool {
         let families = checked.families();
-        let gather = families.has_integer_records()
+        families.has_integer_records()
             || families.has_bigint_records()
             || LinkPresence::of_families(families).binary
-            || straddle::admitted(checked);
-        cycle_layout(
-            &self.batch,
-            checked.port_links(),
-            gather,
-            self.straddle
-                .as_ref()
-                .map_or(0, |(_, families)| families.iter().flatten().count()),
-        )
+            || straddle::admitted(checked)
+    }
+
+    fn straddles(&self) -> usize {
+        (self.straddle.as_ref()).map_or(0, |(_, families)| families.iter().flatten().count())
     }
 
     pub fn prove_host_stream<
@@ -489,14 +484,25 @@ impl PreparedRouterCycles {
         >,
         transcript: &mut T,
     ) -> Result<(BatchProof<RouterCycleValues>, Output), BinaryJoltProverError> {
+        let links = checked.port_links();
+        let linked = links.flags.len() + links.classes.len() + self.straddles();
+        let [direct, gathered] =
+            [false, true].map(|gather| cycle_layout(&self.batch, links, gather, self.straddles()));
+        let (direct, gathered) = (direct?, gathered?);
         let self_checks = kernels.session().prover_self_checks();
-        let proved = self.batch.prove_with_self_checks(
+        // A structured caller queues the gather only when it proves one, and members
+        // beyond the links are the gather only when the families declare it.
+        let declared = Self::gathers(checked);
+        let proved = self.batch.prove_with_recorder(
             kernels,
             &mut SequentialRounds,
             &self.inputs,
             &self.points,
             &self.challenges,
-            ClaimRecorder::new(Steps::new(STAGE, self.steps(checked)?)),
+            |members| {
+                let steps = if declared && members.len() > linked { gathered } else { direct };
+                HostedRecorder::new(ClaimRecorder::new(Steps::new(STAGE, steps)), members)
+            },
             transcript,
             self_checks,
         )?;
@@ -578,7 +584,8 @@ mod tests {
     use jolt_sumcheck::SumcheckRecorder;
     use std::error::Error;
 
-    // keep: (d) The first port transmits Inc, and a joined gather skips one input.
+    // keep: (d) The first port transmits Inc, a joined gather skips one input,
+    // and the native cells skip the ten RV64I aliases.
     #[test]
     fn cycle_stream_sends_link_cells_once() -> Result<(), Box<dyn Error>> {
         let links = PortLinks {
@@ -593,6 +600,8 @@ mod tests {
         let batch = RouterCyclesBatchSumchecks::for_geometry(3, &layout)?;
         let actions = native_actions(&batch)?;
         let native = actions.len();
+        let skips = (0..native).filter(|&cell| actions[cell] == Action::Skip);
+        assert_eq!(skips.collect::<Vec<_>>(), [10, 15, 17, 18, 19, 20, 22, 23, 24, 25]);
         for joined in [false, true] {
             let gather = 6;
             let inputs: Vec<_> = (0..gather + usize::from(joined) + 2)

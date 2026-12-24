@@ -194,17 +194,16 @@ fn stream_interleaves_prefix_exit_and_rounds() {
     )
     .unwrap();
     let mut output = Output::default();
+    let slots = "router.slots";
     let mut steps = Steps::new(
-        "router.slots",
+        slots,
         [
-            (Action::Absorb, claims("router.slots", Message::Input, 0, 1)),
-            (Action::Send, claims("router.slots", Message::Input, 1, 1)),
-            (
-                Action::Absorb,
-                claims("router.slots", Message::Output, 0, 1),
-            ),
+            (Action::Absorb, claims(slots, Message::Input, 0, 1)),
+            (Action::Send, claims(slots, Message::Input, 1, 1)),
+            (Action::Absorb, claims(slots, Message::Output, 0, 1)),
         ],
-    );
+    )
+    .with_native(2);
     let mut stream = HostedRecorder::new(
         StreamRecorder::new(&mut output, &mut steps, ClearSends),
         vec![Box::new(Prefix), Box::new(Prefix)],

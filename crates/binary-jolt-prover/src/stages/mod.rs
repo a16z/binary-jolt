@@ -144,13 +144,13 @@ pub trait StageProver<F: JoltField, B: ?Sized, S>: StageAggregates<F> {
         StreamRecorder<'a, E>: SumcheckRecorder<F>,
         T: FieldTranscript<F> + ProverTranscript,
     {
-        let proved = self.prove_with_recorder(
+        let proved = self.prove_with_self_checks(
             kernels,
             scheduler,
             inputs,
             input_points,
             challenges,
-            |members| HostedRecorder::new(recorder, members),
+            recorder,
             transcript,
             self_checks,
         )?;
