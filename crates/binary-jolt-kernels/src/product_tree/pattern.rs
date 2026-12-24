@@ -1,8 +1,14 @@
+#[cfg(not(all(
+    target_arch = "aarch64",
+    target_feature = "aes",
+    not(feature = "binary-mul-count")
+)))]
+use super::mul_four;
 use super::{
     add_evals,
     dense::DenseLayer,
     leaves::BlockStreams,
-    mul_four, pair_evals, pattern_rounds, product_evals, quadratic_nodes,
+    pair_evals, pattern_rounds, product_evals, quadratic_nodes,
     sparse::{constant_evals, project_columns, ColumnWeights, SparseColumns},
     BitLeaves, Endpoint, MaterializedLayer, ProductTreeError, RoundSums, ONE, TABLE_LOG, ZERO,
 };
@@ -432,10 +438,9 @@ impl<'a> PatternRounds<'a> {
                     if A == 4 {
                         let low4 = [low[0], low[1], low[2], low[3]];
                         let high4 = [high[0], high[1], high[2], high[3]];
-                        sums.add_of::<4>(
-                            weight,
-                            super::aarch64::product_evals_endpoints(low4, high4, endpoint),
-                        );
+                        sums.add_factors_4(super::aarch64::weighted_pair_evals_endpoints(
+                            weight, low4, high4, endpoint,
+                        ));
                         continue;
                     }
                     let slopes = simd::xor(low, high);
@@ -485,8 +490,28 @@ impl<'a> PatternRounds<'a> {
                         .map(u64::to_le_bytes);
                     for (i, &weight) in weights.iter().enumerate() {
                         let [a, b, c, d] = bytes.map(|lane| usize::from(lane[i]));
-                        let [low, high] = lut_nodes(&left, &right, 4, [a, b, c, d], endpoint);
-                        sums.add_of::<4>(weight, mul_four(low, high));
+                        #[cfg(all(
+                            target_arch = "aarch64",
+                            target_feature = "aes",
+                            not(feature = "binary-mul-count")
+                        ))]
+                        sums.add_factors_4(super::aarch64::weighted_lut_nodes(
+                            weight,
+                            &left,
+                            &right,
+                            4,
+                            [a, b, c, d],
+                            endpoint,
+                        ));
+                        #[cfg(not(all(
+                            target_arch = "aarch64",
+                            target_feature = "aes",
+                            not(feature = "binary-mul-count")
+                        )))]
+                        {
+                            let [low, high] = lut_nodes(&left, &right, 4, [a, b, c, d], endpoint);
+                            sums.add_of::<4>(weight, mul_four(low, high));
+                        }
                     }
                 }
             }
@@ -497,8 +522,28 @@ impl<'a> PatternRounds<'a> {
                     sums.add_one(weight);
                     return;
                 }
-                let [low, high] = lut_nodes(&left, &right, bits, [a, b, c, d], endpoint);
-                sums.add_of::<4>(weight, mul_four(low, high));
+                #[cfg(all(
+                    target_arch = "aarch64",
+                    target_feature = "aes",
+                    not(feature = "binary-mul-count")
+                ))]
+                sums.add_factors_4(super::aarch64::weighted_lut_nodes(
+                    weight,
+                    &left,
+                    &right,
+                    bits,
+                    [a, b, c, d],
+                    endpoint,
+                ));
+                #[cfg(not(all(
+                    target_arch = "aarch64",
+                    target_feature = "aes",
+                    not(feature = "binary-mul-count")
+                )))]
+                {
+                    let [low, high] = lut_nodes(&left, &right, bits, [a, b, c, d], endpoint);
+                    sums.add_of::<4>(weight, mul_four(low, high));
+                }
             });
         }
         sums
@@ -931,6 +976,11 @@ fn build_pair_lut(t0: &[F128], t1: &[F128], bits: usize) -> [F128; 256] {
     lut
 }
 
+#[cfg(not(all(
+    target_arch = "aarch64",
+    target_feature = "aes",
+    not(feature = "binary-mul-count")
+)))]
 #[inline(always)]
 fn lut_nodes(
     left: &[F128; 256],
@@ -939,38 +989,23 @@ fn lut_nodes(
     [a, b, c, d]: [usize; 4],
     endpoint: Endpoint,
 ) -> [[F128; 4]; 2] {
-    #[cfg(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
-        not(feature = "binary-mul-count")
-    ))]
+    let pairs = [
+        lut_coefficients(left, bits, a, b),
+        lut_coefficients(right, bits, c, d),
+    ];
+    #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
     {
-        super::aarch64::lut_nodes(left, right, bits, [a, b, c, d], endpoint)
+        let [[_, b, c], [_, e, f]] = pairs;
+        let scaled = simd::mul_word([b, c, e, f], [2, 4, 2, 4]);
+        std::array::from_fn(|i| {
+            let [a, b, c] = pairs[i];
+            let two = a + scaled[2 * i] + scaled[2 * i + 1];
+            let delta = b + c;
+            [endpoint.select(a, a + delta), c, two, two + delta]
+        })
     }
-    #[cfg(not(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
-        not(feature = "binary-mul-count")
-    )))]
-    {
-        let pairs = [
-            lut_coefficients(left, bits, a, b),
-            lut_coefficients(right, bits, c, d),
-        ];
-        #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
-        {
-            let [[_, b, c], [_, e, f]] = pairs;
-            let scaled = simd::mul_word([b, c, e, f], [2, 4, 2, 4]);
-            std::array::from_fn(|i| {
-                let [a, b, c] = pairs[i];
-                let two = a + scaled[2 * i] + scaled[2 * i + 1];
-                let delta = b + c;
-                [endpoint.select(a, a + delta), c, two, two + delta]
-            })
-        }
-        #[cfg(not(all(target_arch = "x86_64", not(feature = "binary-mul-count"))))]
-        pairs.map(|p| quadratic_nodes(p, endpoint))
-    }
+    #[cfg(not(all(target_arch = "x86_64", not(feature = "binary-mul-count"))))]
+    pairs.map(|p| quadratic_nodes(p, endpoint))
 }
 
 #[inline(always)]

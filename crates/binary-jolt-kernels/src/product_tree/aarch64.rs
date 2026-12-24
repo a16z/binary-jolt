@@ -71,17 +71,36 @@ fn mul_x2_v(v: V) -> V {
 /// Precomputed `F128` scalar hoisted across a dense or sparse bind round.
 #[derive(Clone, Copy)]
 pub(super) struct Scalar {
-    k_lo: V,
-    k_hi: V,
-    k0: u64,
-    k1: u64,
+    lo: V,
+    hi: V,
 }
 
 impl Scalar {
     #[inline(always)]
     pub(super) fn new(r: F128) -> Self {
-        let (k_lo, k_hi, k0, k1) = ScalarPair::prepare(r);
-        Self { k_lo, k_hi, k0, k1 }
+        let (lo, hi) = ScalarPair::prepare(r);
+        Self { lo, hi }
+    }
+
+    #[inline(always)]
+    fn mul(self, rhs: V) -> V {
+        // SAFETY: module cfg guarantees NEON and AES (PMULL).
+        unsafe {
+            let r_lo = vgetq_lane_u64::<0>(rhs);
+            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.lo)));
+            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.lo),
+            ));
+            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.hi)));
+            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.hi),
+            ));
+            let low = veorq_u64(p0, p1);
+            let mid = veorq_u64(p2, p3);
+            xor3(low, low_to_high(mid), tail(mid))
+        }
     }
 
     #[inline(always)]
@@ -89,15 +108,15 @@ impl Scalar {
         // SAFETY: module cfg guarantees NEON and AES (PMULL).
         unsafe {
             let r_lo = vgetq_lane_u64::<0>(rhs);
-            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, self.k0));
+            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.lo)));
             let p1 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.k_lo),
+                vreinterpretq_p64_u64(self.lo),
             ));
-            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, self.k1));
+            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.hi)));
             let p3 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.k_hi),
+                vreinterpretq_p64_u64(self.hi),
             ));
             let low = xor3(addend, p0, p1);
             let mid = veorq_u64(p2, p3);
@@ -152,30 +171,25 @@ pub(super) fn pair_evals_endpoints(
     quadratic_from_evals(p00, p11, p2, endpoint)
 }
 
+/// Factors `weight` into `(low[0], high[0])` so the caller can accumulate
+/// `w_left[i] * right[i]` directly into `Sums` without an intermediate `mul_four`.
 #[inline(always)]
-pub(super) fn product_evals_endpoints(
+pub(super) fn weighted_pair_evals_endpoints(
+    weight: F128,
     low: [F128; 4],
     high: [F128; 4],
     endpoint: Endpoint,
-) -> [F128; 4] {
-    let left = pair_evals_endpoints([low[0], low[1]], [high[0], high[1]], endpoint);
+) -> [[F128; 4]; 2] {
+    let ws = Scalar::new(weight);
+    let wl0 = unpack(ws.mul(pack(low[0])));
+    let wh0 = unpack(ws.mul(pack(high[0])));
+    let w_left = pair_evals_endpoints([wl0, low[1]], [wh0, high[1]], endpoint);
     let right = pair_evals_endpoints([low[2], low[3]], [high[2], high[3]], endpoint);
-    [
-        left[0] * right[0],
-        left[1] * right[1],
-        left[2] * right[2],
-        left[3] * right[3],
-    ]
+    [w_left, right]
 }
 
 #[inline(always)]
-fn lut_pair_nodes(lut: &[F128; 256], bits: usize, a: usize, b: usize, endpoint: Endpoint) -> [F128; 4] {
-    let mask = (1 << bits) - 1;
-    let low = (a & mask) << bits;
-    let high = a & (mask << bits);
-    let p00 = pack(lut[low | (b & mask)]);
-    let p11 = pack(lut[high | (b >> bits)]);
-    let middle = xor2(pack(lut[low | (b >> bits)]), pack(lut[high | (b & mask)]));
+fn evals_from_lut_basis(p00: V, p11: V, middle: V, endpoint: Endpoint) -> [F128; 4] {
     let p2 = xor3(p00, middle, p11);
     let delta = xor2(p00, p11);
     let at = match endpoint {
@@ -187,17 +201,43 @@ fn lut_pair_nodes(lut: &[F128; 256], bits: usize, a: usize, b: usize, endpoint: 
 }
 
 #[inline(always)]
-pub(super) fn lut_nodes(
+fn lut_pair_nodes(
+    lut: &[F128; 256],
+    bits: usize,
+    a: usize,
+    b: usize,
+    endpoint: Endpoint,
+) -> [F128; 4] {
+    let mask = (1 << bits) - 1;
+    let low = (a & mask) << bits;
+    let high = a & (mask << bits);
+    let p00 = pack(lut[low | (b & mask)]);
+    let p11 = pack(lut[high | (b >> bits)]);
+    let middle = xor2(pack(lut[low | (b >> bits)]), pack(lut[high | (b & mask)]));
+    evals_from_lut_basis(p00, p11, middle, endpoint)
+}
+
+/// Factors `weight` into the 3-element left LUT basis `(p00, p11, middle)`
+/// so the caller accumulates `w_left[i] * right[i]` directly into `Sums`.
+#[inline(always)]
+pub(super) fn weighted_lut_nodes(
+    weight: F128,
     left: &[F128; 256],
     right: &[F128; 256],
     bits: usize,
     [a, b, c, d]: [usize; 4],
     endpoint: Endpoint,
 ) -> [[F128; 4]; 2] {
-    [
-        lut_pair_nodes(left, bits, a, b, endpoint),
-        lut_pair_nodes(right, bits, c, d, endpoint),
-    ]
+    let mask = (1 << bits) - 1;
+    let lo = (a & mask) << bits;
+    let hi = a & (mask << bits);
+    let p00 = pack(left[lo | (b & mask)]);
+    let p11 = pack(left[hi | (b >> bits)]);
+    let middle = xor2(pack(left[lo | (b >> bits)]), pack(left[hi | (b & mask)]));
+    let ws = Scalar::new(weight);
+    let w_left = evals_from_lut_basis(ws.mul(p00), ws.mul(p11), ws.mul(middle), endpoint);
+    let right = lut_pair_nodes(right, bits, c, d, endpoint);
+    [w_left, right]
 }
 
 #[inline(always)]
@@ -220,47 +260,27 @@ fn low_to_high(v: V) -> V {
 
 #[derive(Clone, Copy)]
 struct ScalarPair {
-    k_lo0: V,
-    k_hi0: V,
-    k0_0: u64,
-    k1_0: u64,
-    k_lo1: V,
-    k_hi1: V,
-    k0_1: u64,
-    k1_1: u64,
+    lo0: V,
+    hi0: V,
+    lo1: V,
+    hi1: V,
 }
 
 impl ScalarPair {
     #[inline(always)]
     fn new(c0: F128, c1: F128) -> Self {
-        let (k_lo0, k_hi0, k0_0, k1_0) = Self::prepare(c0);
-        let (k_lo1, k_hi1, k0_1, k1_1) = Self::prepare(c1);
-        Self {
-            k_lo0,
-            k_hi0,
-            k0_0,
-            k1_0,
-            k_lo1,
-            k_hi1,
-            k0_1,
-            k1_1,
-        }
+        let (lo0, hi0) = Self::prepare(c0);
+        let (lo1, hi1) = Self::prepare(c1);
+        Self { lo0, hi0, lo1, hi1 }
     }
 
     #[inline(always)]
-    fn prepare(r: F128) -> (V, V, u64, u64) {
+    fn prepare(r: F128) -> (V, V) {
         // SAFETY: module cfg guarantees NEON and AES (PMULL).
         unsafe {
             let t = pack(r);
             let u = veorq_u64(low_to_high(t), tail(t));
-            let k_lo = vzip1q_u64(t, u);
-            let k_hi = vzip2q_u64(t, u);
-            (
-                k_lo,
-                k_hi,
-                vgetq_lane_u64::<0>(k_lo),
-                vgetq_lane_u64::<0>(k_hi),
-            )
+            (vzip1q_u64(t, u), vzip2q_u64(t, u))
         }
     }
 
@@ -270,27 +290,27 @@ impl ScalarPair {
         // SAFETY: module cfg guarantees NEON and AES (PMULL).
         unsafe {
             let x0_lo = vgetq_lane_u64::<0>(x0);
-            let p0 = vreinterpretq_u64_p128(vmull_p64(x0_lo, self.k0_0));
+            let p0 = vreinterpretq_u64_p128(vmull_p64(x0_lo, vgetq_lane_u64::<0>(self.lo0)));
             let p1 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(x0),
-                vreinterpretq_p64_u64(self.k_lo0),
+                vreinterpretq_p64_u64(self.lo0),
             ));
-            let p2 = vreinterpretq_u64_p128(vmull_p64(x0_lo, self.k1_0));
+            let p2 = vreinterpretq_u64_p128(vmull_p64(x0_lo, vgetq_lane_u64::<0>(self.hi0)));
             let p3 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(x0),
-                vreinterpretq_p64_u64(self.k_hi0),
+                vreinterpretq_p64_u64(self.hi0),
             ));
 
             let x1_lo = vgetq_lane_u64::<0>(x1);
-            let q0 = vreinterpretq_u64_p128(vmull_p64(x1_lo, self.k0_1));
+            let q0 = vreinterpretq_u64_p128(vmull_p64(x1_lo, vgetq_lane_u64::<0>(self.lo1)));
             let q1 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(x1),
-                vreinterpretq_p64_u64(self.k_lo1),
+                vreinterpretq_p64_u64(self.lo1),
             ));
-            let q2 = vreinterpretq_u64_p128(vmull_p64(x1_lo, self.k1_1));
+            let q2 = vreinterpretq_u64_p128(vmull_p64(x1_lo, vgetq_lane_u64::<0>(self.hi1)));
             let q3 = vreinterpretq_u64_p128(vmull_high_p64(
                 vreinterpretq_p64_u64(x1),
-                vreinterpretq_p64_u64(self.k_hi1),
+                vreinterpretq_p64_u64(self.hi1),
             ));
 
             let low = xor3(xor3(addend, p0, p1), q0, q1);
@@ -527,7 +547,7 @@ mod tests {
         }
     }
 
-    // keep: (c) NEON quadratic_nodes, product_evals_endpoints, lut_nodes and hoisted Scalar match portable formulas.
+    // keep: (c) NEON quadratic_nodes, weighted pair/LUT kernels and hoisted Scalar match portable formulas.
     #[test]
     fn neon_evals_and_hoisted_scalar_match_portable() {
         let mut seed = 0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344_u128;
@@ -540,6 +560,7 @@ mod tests {
         let r = next();
         let scalar = Scalar::new(r);
         for _ in 0..64 {
+            let weight = next();
             let low: [F128; 4] = std::array::from_fn(|_| next());
             let high: [F128; 4] = std::array::from_fn(|_| next());
             let expected_bind: [F128; 4] =
@@ -559,10 +580,9 @@ mod tests {
                 let slopes: [F128; 4] = std::array::from_fn(|i| low[i] + high[i]);
                 let left = pair_evals([low[0], low[1]], [slopes[0], slopes[1]], ep);
                 let right = pair_evals([low[2], low[3]], [slopes[2], slopes[3]], ep);
-                assert_eq!(
-                    product_evals_endpoints(low, high, ep),
-                    mul_four(left, right)
-                );
+                let expected = mul_four(left, right).map(|v| weight * v);
+                let [wl, wr] = weighted_pair_evals_endpoints(weight, low, high, ep);
+                assert_eq!(mul_four(wl, wr), expected);
             }
         }
         let mut lut_l = [ZERO; 256];
@@ -573,6 +593,7 @@ mod tests {
         }
         for ep in [Endpoint::Zero, Endpoint::One] {
             for [a, b, c, d] in [[0, 0, 0, 0], [0x3a, 0xf1, 0x84, 0x0c], [0xff, 0xaa, 0x55, 0x77]] {
+                let weight = next();
                 let ref_pair = |lut: &[F128; 256], x: usize, y: usize| {
                     let lo = (x & 15) << 4;
                     let hi = x & 0xf0;
@@ -588,10 +609,10 @@ mod tests {
                     let two = p00 + (mid + p2.mul_x()).mul_x();
                     [at, p2, two, two + delta]
                 };
-                assert_eq!(
-                    lut_nodes(&lut_l, &lut_r, 4, [a, b, c, d], ep),
-                    [ref_pair(&lut_l, a, b), ref_pair(&lut_r, c, d)]
-                );
+                let expected =
+                    mul_four(ref_pair(&lut_l, a, b), ref_pair(&lut_r, c, d)).map(|v| weight * v);
+                let [wl, wr] = weighted_lut_nodes(weight, &lut_l, &lut_r, 4, [a, b, c, d], ep);
+                assert_eq!(mul_four(wl, wr), expected);
             }
         }
     }

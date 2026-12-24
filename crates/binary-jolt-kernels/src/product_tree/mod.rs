@@ -186,10 +186,9 @@ impl RoundSums {
         if A == 4 {
             let low4 = [low[0], low[1], low[2], low[3]];
             let high4 = [high[0], high[1], high[2], high[3]];
-            self.add_of::<4>(
-                weight,
-                aarch64::product_evals_endpoints(low4, high4, endpoint),
-            );
+            self.add_factors_4(aarch64::weighted_pair_evals_endpoints(
+                weight, low4, high4, endpoint,
+            ));
             return;
         }
         let slopes = simd::xor(low, high);
@@ -223,6 +222,16 @@ impl RoundSums {
     #[inline(always)]
     fn add_of<const A: usize>(&mut self, weight: F128, evals: F128x4) {
         self.lanes.fmadd::<A>(evals, [weight; 4]);
+    }
+
+    #[cfg(all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    ))]
+    #[inline(always)]
+    fn add_factors_4(&mut self, [left, right]: [[F128; 4]; 2]) {
+        self.lanes.fmadd::<4>(left, right);
     }
 
     #[inline(always)]
