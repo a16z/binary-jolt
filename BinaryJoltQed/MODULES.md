@@ -866,6 +866,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/StageInputs.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/StageInputs.lean) | The add-on stage inputs that the host records add | hand-written |
 | [`Piop/Composition/Full/Spine/TraceWidth.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/TraceWidth.lean) | The full shape's trace width against a committed table's column counts | hand-written |
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |
+| [`Piop/Composition/Full/Spine/ZbcPrices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcPrices.lean) | The ledger prices of the carry-less product | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcSound.lean) | The soundness of the carry-less product from its segment | hand-written |
 | [`Piop/Composition/Proofs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Proofs/Auxiliary.lean) | Opening a partial of the original payload | hand-written |
 | [`Piop/Composition/Proofs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Proofs/Bridge.lean) | Agreement of the bridge and the admitted witness | hand-written |
