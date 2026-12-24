@@ -335,6 +335,7 @@ import BinaryJoltQed.Piop.Chains.Proofs.Composition
 import BinaryJoltQed.Piop.Chains.Proofs.MergedTick
 import BinaryJoltQed.Piop.Chains.Proofs.MergedTickPath
 import BinaryJoltQed.Piop.Chains.Proofs.Tick
+import BinaryJoltQed.Piop.Chains.Proofs.TickOrder
 import BinaryJoltQed.Piop.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Chains.Proofs
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Arithmetic
@@ -673,6 +674,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ScheduledTicks
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws

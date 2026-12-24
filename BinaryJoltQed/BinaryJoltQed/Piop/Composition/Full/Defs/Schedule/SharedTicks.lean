@@ -14,6 +14,8 @@ The stage table marks these configurations with the derived fact `sharedTicks`. 
 `keccakNative` is off, and the integer front runs the joint chain at its exponent forest. This
 file gives the joint chain as a schedule step. The front's host step, of M or of Xbigint, places
 it. The two chains are parameters: their layers come from the integer and Keccak packages.
+`Interface/Addon/ScheduledTicks.lean` shows that this chain is the tick part of the priced front
+(`tickPart_eq_mergedChainsSpec`) and prices the step's wire with the ledger's tick rows.
 
 ## Main definitions
 

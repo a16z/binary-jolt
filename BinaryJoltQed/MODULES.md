@@ -362,6 +362,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Proofs/MergedTick.lean`](BinaryJoltQed/Piop/Chains/Proofs/MergedTick.lean) | Security of the shared tick with a merged draw | hand-written |
 | [`Piop/Chains/Proofs/MergedTickPath.lean`](BinaryJoltQed/Piop/Chains/Proofs/MergedTickPath.lean) | The error of the merged tick along a path | hand-written |
 | [`Piop/Chains/Proofs/Tick.lean`](BinaryJoltQed/Piop/Chains/Proofs/Tick.lean) | Security of a shared tick | hand-written |
+| [`Piop/Chains/Proofs/TickOrder.lean`](BinaryJoltQed/Piop/Chains/Proofs/TickOrder.lean) | The chain with merged ticks, tick by tick | hand-written |
 | [`Piop/Chains/Proofs/Widen.lean`](BinaryJoltQed/Piop/Chains/Proofs/Widen.lean) | The layers of a layer stream on a larger oracle bundle | hand-written |
 | [`Piop/Composition/Configured/Defs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Arithmetic.lean) | The BitZ front and physical placement of a configured plan with M records | hand-written |
 | [`Piop/Composition/Configured/Defs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Configured/Defs/Bridge.lean) | The integer bridge of a configured plan with M records | hand-written |
@@ -699,6 +700,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/OptionalForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/OptionalForest.lean) | The BitZ front with an optional exponent forest | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean) | The priced ticks are the ticks the schedule runs | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedForest.lean) | The exponent forest with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean) | The priced draws of a shared tick | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SingleDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SingleDraws.lean) | Single draws in a row are one squeeze, at every length | hand-written |

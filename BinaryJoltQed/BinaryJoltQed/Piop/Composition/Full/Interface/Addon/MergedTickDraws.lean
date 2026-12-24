@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Chains.Defs.MergedTick
+import BinaryJoltQed.Piop.Chains.Defs.SplitWiden
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Keccak.Chains.SplitOpening
 
@@ -82,18 +83,20 @@ theorem mergedTickSpec_exactlyPricedBy {bits : ℕ} (schedule : Integer.Exponent
   rwa [List.nil_append, List.nil_append, ← tickEvents_shared_eq] at whole
 
 /-- **The merged tick of a BitZ layer and a Keccak GKR layer is exactly priced by its rows.** The
-BitZ layer `bitz` has its steps `steps`. The Keccak layer `k` of the GKR at the joint statement's
-shape opens through `Piop.Keccak.layerSplitOpening`: its body sends the product coefficients and
-draws nothing. Each closing draws one priced challenge.
+two layers run on one bundle `J`, and the Keccak layer reads its tables through `route`
+(`Chains.Layer.widen`). The BitZ layer `bitz` has its steps `steps`. The Keccak layer `k` of the
+GKR at the joint statement's shape opens through `Piop.Keccak.layerSplitOpening`: its body sends
+the product coefficients and draws nothing. Each closing draws one priced challenge.
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
 theorem keccakMergedTick_exactlyPricedBy {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
-    (keccak : KeccakShape) (bitz layer : ℕ)
-    (steps : Integer.BitzLayerSteps (Piop.Keccak.keccakTables (gkrShape keccak) F128) X schedule
-      bitz)
+    (keccak : KeccakShape) (bitz layer : ℕ) {J : OracleBundle}
+    (route : OracleMap J (Piop.Keccak.keccakTables (gkrShape keccak) F128))
+    (steps : Integer.BitzLayerSteps J X schedule bitz)
     (params : Params F128) [SampleableType params.productPoints] (k : Fin (gkrShape keccak).depth) :
     ExactlyPricedBy (tickEvents schedule keccak (some bitz) (some layer))
-      (mergedTickSpec (Integer.bitzLayer schedule steps) (Piop.Keccak.chainLayer params k)
-        (Piop.Keccak.layerSplitOpening params k)) :=
+      (mergedTickSpec (Integer.bitzLayer schedule steps)
+        ((Piop.Keccak.chainLayer params k).widen route)
+        ((Piop.Keccak.layerSplitOpening params k).widen route)) :=
   mergedTickSpec_exactlyPricedBy schedule keccak bitz layer _ rfl
     (gkrShape_yVars_add_localVars keccak) PricedByNodeCount.done
     (PricedByNodeCount.message fun _ => PricedByNodeCount.done)
