@@ -1483,8 +1483,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/ProtocolSpec.lean) | Message and challenge types of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Schedule.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Schedule.lean) | The levels, tensors and tables of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Sources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Sources.lean) | Compiling the logical bits of the M records | hand-written |
+| [`Piop/Integer/Exponent/Defs/SplitParts.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/SplitParts.lean) | The classes of one layout in parts | hand-written |
 | [`Piop/Integer/Exponent/Defs/SplitSources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/SplitSources.lean) | The split sources that the exponent front reads | hand-written |
 | [`Piop/Integer/Exponent/Defs/XbigintLeaves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/XbigintLeaves.lean) | The Xbigint leaf classes of the exponent argument | hand-written |
+| [`Piop/Integer/Exponent/Defs/XbigintSources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/XbigintSources.lean) | The Xbigint classes as split sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Argument.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Argument.lean) | The column and slot challenges before the layer loop | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Arithmetic.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Arithmetic.lean) | Arithmetic behind the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Collisions.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Collisions.lean) | Column and slot collision bounds for the exponent forest | hand-written |
@@ -1513,6 +1515,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Local.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Local.lean) | Round-by-round soundness with a different reduction for each input | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Model.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Model.lean) | A common forest for Boolean bits and physical advice reads | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Moves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Moves.lean) | Security of point draws and vector sends, including empty vectors | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Parts.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Parts.lean) | The split identity from the identities of the parts | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Payload.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Payload.lean) | The honest payload stores the successive partial bits | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Plan.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Plan.lean) | Reading the admitted chain back as an exponent schedule | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Prefix.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Prefix.lean) | Security of the optional commitment and the terminal disclosure | hand-written |
@@ -1537,6 +1540,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Forms.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Forms.lean) | The Xbigint classes read their forms on decoded bits | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Front.lean) | The front's arithmetic check over catalogue classes: reductions, soundness, completeness | hand-written |
 | [`Piop/Integer/Proofs/Bigint/FrontError.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/FrontError.lean) | The front's error over catalogue classes, added up along a run | hand-written |
+| [`Piop/Integer/Proofs/Bigint/JointSources.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/JointSources.lean) | The split identity of the joint M and Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Bigint/KeepsData.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/KeepsData.lean) | The BitZ front's head hands the committed oracles on unchanged | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Apart.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Apart.lean) | The Xbigint plan places logical bits apart | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Complete.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Complete.lean) | Completeness of the Xbigint front on the plan's layout | hand-written |
@@ -1553,6 +1557,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/RecordBits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordBits.lean) | The logical bits of an Xbigint record decode to its views | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordVector.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordVector.lean) | The honest bit vector of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Residual.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Residual.lean) | The residual bound of a class layout | hand-written |
+| [`Piop/Integer/Proofs/Bigint/XbigintClaims.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintClaims.lean) | The end claim of the Xbigint front | hand-written |
+| [`Piop/Integer/Proofs/Bigint/XbigintSources.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintSources.lean) | The split identity of the Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
 | [`Piop/Integer/Proofs/CompleteBind.lean`](BinaryJoltQed/Piop/Integer/Proofs/CompleteBind.lean) | Completeness of sequentially composed oracle scripts | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |

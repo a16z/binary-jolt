@@ -1451,8 +1451,10 @@ import BinaryJoltQed.Piop.Integer.Exponent.Defs.Protocol
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Sources
+import BinaryJoltQed.Piop.Integer.Exponent.Defs.SplitParts
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.SplitSources
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintLeaves
+import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintSources
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Argument
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Arithmetic
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Collisions
@@ -1481,6 +1483,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Leaf.Splits
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Local
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Model
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Moves
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Parts
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Payload
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Plan
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Prefix
@@ -1505,6 +1508,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Affordable
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Forms
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.JointSources
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Apart
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Complete
@@ -1521,6 +1525,8 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Residual
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintClaims
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.XbigintSources
 import BinaryJoltQed.Piop.Integer.Proofs.Catalogue
 import BinaryJoltQed.Piop.Integer.Proofs.CompleteBind
 import BinaryJoltQed.Piop.Integer.Proofs.Composition
