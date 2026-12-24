@@ -24,12 +24,11 @@ use binary_jolt_transcript::schedule::{EndState, Schedule, Values};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::WordLift;
-use binary_jolt_verifier::proof::ReadCheckingValues;
 use binary_jolt_verifier::public::io::word_at;
-use binary_jolt_verifier::stages::append_output_values;
+use binary_jolt_verifier::stages::engine::{self, Checked, Decoded, Instance};
 use binary_jolt_verifier::stages::memory::read::verify::{
-    MemoryReadBatchChallenges, MemoryReadBatchInputClaims, MemoryReadBatchOutputClaims,
-    MemoryReadBatchSumchecks as VerifierBatch, Output,
+    MemoryReadBatchChallenges, MemoryReadBatchInputClaims,
+    MemoryReadBatchSumchecks as VerifierBatch, Output, Prepared, ReadInputs,
 };
 use binary_jolt_verifier::stages::memory::read::RamOutputCheck;
 use binary_jolt_verifier::stages::reduce::ports::PortFamilies;
@@ -38,15 +37,15 @@ use binary_jolt_verifier::sumcheck::degree_schedule;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use jolt_field::{Zero, F128};
 use jolt_sumcheck::{BatchPrelude, SequentialRounds};
-use jolt_transcript::ProverState;
+use jolt_transcript::{ClearDomain, ProverState};
 
 pub(in crate::backend) use self::events::ReadPorts;
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
 pub(super) use self::ingress::emit_compact_for_audit;
 use self::ingress::Ingress;
 use super::composite::{
-    bank_ids, capture, device_error, reserve_banks, run_batch, shape_error, upload, SourceLayout,
-    SourceTables,
+    bank_ids, capture, device_error, reserve_banks, run_sent, shape_error, upload, SourceLayout,
+    SourceTables, Translated,
 };
 use super::registers::{gf_capacity, BankLayout, Banks};
 use super::CudaSession;
@@ -619,44 +618,6 @@ fn blank_transcript() -> BinaryJoltTranscript {
     ProverState::new_with_seed(&[0; 32].into(), &0_u64, [0; 32])
 }
 
-fn wire_values(
-    routes: &[ReadMember],
-    kind: RegisterMember,
-    mut cells: &[F128],
-) -> Option<ReadCheckingValues> {
-    let (mut registers, mut ram, mut ram_final) = (None, None, None);
-    for &route in routes {
-        let (member, rest) = cells.split_at_checked(route.outputs(kind))?;
-        match route {
-            ReadMember::Registers => registers = Some(member),
-            ReadMember::Ram => ram = Some(member),
-            ReadMember::Output => ram_final = member.first().copied(),
-        }
-        cells = rest;
-    }
-    let [rs1_ra, rs2_ra, rd_wa, registers_val, pair @ ..] = registers? else {
-        return None;
-    };
-    let [ram_ra, ram_val] = ram? else {
-        return None;
-    };
-    cells.is_empty().then_some(ReadCheckingValues {
-        rs1_ra: *rs1_ra,
-        rs2_ra: *rs2_ra,
-        rd_wa: *rd_wa,
-        registers_val: *registers_val,
-        ram_ra: *ram_ra,
-        ram_val: *ram_val,
-        ram_final,
-        pair: if pair.is_empty() {
-            None
-        } else {
-            Some(pair.try_into().ok()?)
-        },
-        ports: Default::default(),
-    })
-}
-
 fn schedule(
     batch: &VerifierBatch<F128>,
     claims: &MemoryReadBatchInputClaims<F128>,
@@ -964,7 +925,7 @@ where
     }
     session.allow_host(BATCH)?;
     let _cpu = tracing::info_span!("cuda.memory.read.cpu").entered();
-    let mut steps = binary_jolt_prover::stages::memory::read::steps(&prepared.batch);
+    let mut steps = prepared.steps()?;
     let proved = prepared.batch.prove(
         kernels,
         &mut SequentialRounds,
@@ -974,18 +935,11 @@ where
         StreamRecorder::new(out, &mut steps, sends),
         transcript,
     )?;
-    let ram = &proved.output_claims.ram_read_checking;
-    out.fields("memory.read.ra", &ram.port_ra);
-    out.fields("memory.read.wa", &ram.port_wa);
-    append_output_values(transcript, &ram.port_ra);
-    append_output_values(transcript, &ram.port_wa);
     let relation = &prepared.batch.ram_read_checking;
-    let values = proved.output_claims.into_wire();
-    let output = prepared.protection.output(
-        relation,
-        MemoryReadBatchOutputClaims::from_wire(&values),
-        proved.output_points,
-    )?;
+    let output =
+        prepared
+            .protection
+            .output(relation, proved.output_claims.into(), proved.output_points)?;
     Ok((output, false))
 }
 

@@ -4,50 +4,52 @@ use super::sends::{
     events, finish, prove, prove_statement, request, Offsets, Selected, Unpad, CYCLES, SLOTS,
 };
 use super::{admit, zbc_singleton};
+use crate::commitment::driver::BitsCommitmentDriver;
 use crate::continuation::{chunk_execution, committed_program};
+use crate::plane::BinaryJoltWitness;
+use crate::prover::ProverPreprocessing;
 use crate::stages::memory::advice::prove_stream;
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::{Addon, Configuration, ROW_WORDS};
 use binary_jolt_transcript::event::{Action, Checked, ClearSends, Encoding, EventId, Message};
 use binary_jolt_transcript::schedule::Output;
+use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::advice::reduction::{
     advice_columns_event, advice_evaluation_event, advice_round_event, verify_stream, DEGREE, STAGE,
 };
 use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::continuation::snapshot_event;
+use binary_jolt_verifier::ids::{CommittedPolynomial, OpeningId, RelationId, VirtualPolynomial};
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::stream::{ProofChannel, Stream};
-use binary_jolt_verifier::stages::engine::Instance;
+use binary_jolt_verifier::proof::LinkPresence;
+use binary_jolt_verifier::stages::engine::{Batch, Instance};
 use binary_jolt_verifier::stages::memory::image::verify::Inputs;
 use binary_jolt_verifier::stages::memory::image::{
     ImageInitEval, MemoryImageBatchInputPoints, MemoryImageBatchSumchecks,
 };
+use binary_jolt_verifier::stages::memory::read::verify::{Prepared as ReadBatch, ReadInputs};
+use binary_jolt_verifier::stages::memory::read::{
+    MemoryReadBatchInputClaims, MemoryReadBatchInputPoints, MemoryReadBatchSumchecks,
+};
+use binary_jolt_verifier::stages::memory::value::verify::{
+    Inputs as ValueInputs, Prepared as ValueBatch, ValueInputClaims,
+};
+use binary_jolt_verifier::stages::memory::value::MemoryValueBatchSumchecks;
 use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
-use binary_jolt_verifier::statement::TraceExponent;
+use binary_jolt_verifier::statement::{Statement, TraceExponent};
+use binary_jolt_verifier::test_utils::dump::{verify_dump, Value};
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
     outer_groups, outer_plan, replay_bytes_in, replay_chunk_bytes, verify, Chunk, OuterMember,
     VerifyRequest,
 };
 use jolt_field::{Zero, F128};
-use jolt_transcript::ClearDomain;
+use jolt_transcript::{ClearDomain, ProverState};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-/// The `memory.image` plan events of `prepared`'s image size.
-fn image_events(prepared: &Prepared) -> Vec<(Action, EventId<'static>)> {
-    let program = prepared.preprocessing.verifier().program();
-    let m = program.metadata().geometry.log_image_words();
-    let relation = ImageInitEval::new(vec![F128::zero(); m], vec![F128::zero(); 6], 0, m);
-    let relation = relation.unwrap();
-    let inputs = Inputs {
-        points: MemoryImageBatchInputPoints {
-            image_init_eval: relation.input_points(),
-        },
-        batch: MemoryImageBatchSumchecks {
-            image_init_eval: relation,
-        },
-    };
-    let instance = Instance::<_, ClearDomain>::new(&inputs).unwrap();
+fn batch_events<B: Batch<ClearDomain>>(batch: &B) -> Vec<(Action, EventId<'static>)> {
+    let instance = Instance::<_, ClearDomain>::new(batch).unwrap();
     instance.plan().events().collect()
 }
 
@@ -122,6 +124,104 @@ const NATIVE: [(usize, usize); 8] = [
     (22, 1),
     (23, 4),
 ];
+
+/// The plan events of `stage` at the geometry of `statement`, with the output
+/// events (action, width) of `outputs`.
+fn plan_events<S: BitsCommitmentDriver>(
+    proving: Proving<'_, S>,
+    stage: &'static str,
+    outputs: &[(Action, usize)],
+) -> Vec<(Action, EventId<'static>)> {
+    let mut member = 0;
+    let outputs = outputs.iter().flat_map(|&(action, width)| {
+        member += width;
+        let members = member - width..member - width + 1;
+        events(action, stage, Message::Output, members, 0..1, width)
+    });
+    let planned = geometry_events(proving, stage).into_iter();
+    (planned.filter(|(_, id)| id.message != Message::Output))
+        .chain(outputs)
+        .collect()
+}
+
+type Proving<'a, S> = (
+    &'a ProverPreprocessing<S>,
+    &'a Statement,
+    &'a BinaryJoltWitness,
+);
+
+/// The plan events of `stage` at the geometry of `statement`, without ports.
+fn geometry_events<S: BitsCommitmentDriver>(
+    (preprocessing, statement, witness): Proving<'_, S>,
+    stage: &str,
+) -> Vec<(Action, EventId<'static>)> {
+    let (checked, ..) = admit(preprocessing, statement, witness).unwrap();
+    let (log_T, layout) = (checked.log_T(), checked.layout());
+    let gf = LinkPresence::of_families(checked.families()).gf;
+    let transcript =
+        &mut ProverState::<LaneKeccak>::new_with_seed(&[0; 32].into(), &0_u64, [0; 32]);
+    match stage {
+        "memory.read" => {
+            let mut batch = MemoryReadBatchSumchecks::for_geometry(log_T, layout).unwrap();
+            batch.registers_read_checking = batch.registers_read_checking.with_pair_reads(gf);
+            if checked
+                .continuation()
+                .is_some_and(|chunk| chunk.has_output())
+            {
+                batch.ram_output_check = None;
+            }
+            let challenges = batch.draw_challenges(transcript).unwrap();
+            let output = batch.ram_output_check.as_ref();
+            let claims = MemoryReadBatchInputClaims {
+                registers_read_checking: Default::default(),
+                ram_read_checking: Default::default(),
+                ram_output_check: output.map(|_| Default::default()),
+            };
+            let points = MemoryReadBatchInputPoints {
+                registers_read_checking: batch.registers_read_checking.input_points(),
+                ram_read_checking: batch.ram_read_checking.input_points(),
+                ram_output_check: output.map(|_| Default::default()),
+            };
+            let cells = ReadInputs::installed(&batch, &claims);
+            batch_events(&ReadBatch::new(&batch, &points, &challenges, cells))
+        }
+        "memory.value" => {
+            let mut batch = MemoryValueBatchSumchecks::for_geometry(log_T, layout).unwrap();
+            batch.registers_val_evaluation = batch.registers_val_evaluation.with_pair_writes(gf);
+            let challenges = batch.draw_ordered_challenges(transcript).unwrap();
+            let inputs = ValueInputs {
+                points: batch.input_points(),
+                claims: ValueInputClaims {
+                    registers_val_evaluation: Default::default(),
+                    ram_val_evaluation: Default::default(),
+                },
+                batch,
+            };
+            batch_events(&ValueBatch::new(
+                &inputs,
+                &challenges,
+                &Default::default(),
+                Default::default(),
+            ))
+        }
+        _ => {
+            let m = (preprocessing.verifier().program())
+                .metadata()
+                .geometry
+                .log_image_words();
+            let relation = ImageInitEval::new(vec![F128::zero(); m], vec![F128::zero(); 6], 0, m);
+            let relation = relation.unwrap();
+            batch_events(&Inputs {
+                points: MemoryImageBatchInputPoints {
+                    image_init_eval: relation.input_points(),
+                },
+                batch: MemoryImageBatchSumchecks {
+                    image_init_eval: relation,
+                },
+            })
+        }
+    }
+}
 
 /// What a program's planned batch did: the prover's events and the
 /// verifier's receives and operations, without values.
@@ -202,17 +302,42 @@ fn image(value: i32) -> Prepared {
     program(Configuration::RV64I, ProgramMode::Committed, &body)
 }
 
+/// A committed Zicclsm program with one straddling store and load, whose
+/// shape does not depend on `value`.
+fn straddle(value: i32) -> Prepared {
+    let body = [
+        asm::auipc(5, 1),
+        asm::addi(6, 0, value),
+        asm::sh(5, 6, 7),
+        asm::lh(10, 5, 7),
+    ];
+    program(
+        Configuration::RV64I.with(Addon::Zicclsm),
+        ProgramMode::Committed,
+        &body,
+    )
+}
+
+/// The u64 GF(2^128) multiply program, whose register reads and writes pair.
+fn gf(value: i32) -> Prepared {
+    let mut words = fixture::single_record_words(1);
+    words[2] = asm::addi(2, 0, value);
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    fixture::prepare_elf(
+        &elf,
+        fixture::family_configuration(1),
+        ProgramMode::Public,
+        &[],
+    )
+}
+
 // keep: (c) under an offset sink, each planned batch produces exactly its
 // plan's events, the verifier receives exactly its plan's sends at the same
 // cursors, only the unpadding verifier accepts, and two programs of one shape
-// do the same work
+// do the same work; paired registers add their cells, and with straddle ports
+// read sends RA and WA and value sends WA last
 #[test]
 fn planned_batches_send_what_their_plans_read() {
-    const IMAGE: &[&str] = &["memory.image"];
-    let work = agree(&image(3), IMAGE, &image_events(&image(3)));
-    assert_ne!(work.1, Vec::new());
-    assert_eq!(agree(&image(9), IMAGE, &image_events(&image(9))), work);
-
     let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
     let xkeccak = Configuration::RV64I.with(Addon::Xkeccak);
     let base = [asm::auipc(20, 0), asm::addi(20, 20, -8)];
@@ -273,6 +398,39 @@ fn planned_batches_send_what_their_plans_read() {
     same(keccak(1024), keccak(1032), &[SLOTS, CYCLES], hash);
     // A store-only straddle value has occurrence 1 and none before it.
     same(store(7, &[]), store(9, &[]), &[VALUE], value.collect());
+    type Row = (
+        &'static [&'static str],
+        fn(i32) -> Prepared,
+        &'static [(Action, usize)],
+    );
+    let (read, update): (&[&str], &[&str]) = (&["memory.read"], &["memory.value"]);
+    let rows: [Row; 7] = [
+        (&["memory.image"], image, &[(Action::Send, 256)]),
+        (read, image, &[(Action::Send, 7)]),
+        (read, gf, &[(Action::Send, 11)]),
+        (update, gf, &[(Action::Send, 6), (Action::Skip, 2)]),
+        (
+            read,
+            straddle,
+            &[(Action::Send, 7), (Action::Send, 2), (Action::Send, 1)],
+        ),
+        (update, image, &[(Action::Send, 4), (Action::Skip, 2)]),
+        (
+            update,
+            straddle,
+            &[(Action::Send, 4), (Action::Skip, 2), (Action::Send, 1)],
+        ),
+    ];
+    for (stages, program, outputs) in rows {
+        let prepared = program(3);
+        let proving = (
+            &prepared.preprocessing,
+            &prepared.statement,
+            &prepared.witness,
+        );
+        let tape = plan_events(proving, stages[0], outputs);
+        same(prepared, program(9), stages, tape);
+    }
 }
 
 // keep: (c) under an offset sink, the outer batch with a hosted GF(2) product
@@ -286,6 +444,38 @@ fn outer_batch_sends_what_its_plan_reads() {
         !agree(&prepared, stages, &expected).1.is_empty(),
         "{stages:?}"
     );
+}
+
+// keep: (c) batch `memory.value` opens RAM Store and Inc as the register
+// member's cells, under their own opening identities, and the two differ
+#[test]
+fn value_reuses_the_register_store_and_inc() {
+    let prepared = fixture::prepare(Configuration::RV64I, ProgramMode::Public);
+    let (proof, _) = prove(&prepared, &mut ClearSends);
+    let (verified, dump) = verify_dump(request(&prepared, &proof));
+    verified.unwrap();
+    let opening = |wanted| {
+        dump.iter().find_map(|(key, value)| match value {
+            Value::Opening { id, value, .. } if key.stage == "memory.value" && *id == wanted => {
+                Some(*value)
+            }
+            _ => None,
+        })
+    };
+    let [registers, ram] = [
+        RelationId::RegistersValEvaluation,
+        RelationId::RamValEvaluation,
+    ]
+    .map(|relation| {
+        let store = OpeningId::virtual_polynomial(VirtualPolynomial::Store, relation);
+        [
+            store,
+            OpeningId::committed(CommittedPolynomial::Inc, relation),
+        ]
+        .map(opening)
+    });
+    assert_eq!(registers, ram);
+    assert!(registers.iter().all(Option::is_some) && registers[0] != registers[1]);
 }
 
 // keep: (c) under an offset sink, the advice evaluation, each round and the
@@ -325,7 +515,9 @@ fn advice_bindings_send_what_the_verifier_reads() {
 }
 
 // keep: (c) each chunk sends its present snapshot vector under its fixed
-// ordinal, the first chunk's output with occurrence 1 and nothing at 0
+// ordinal, the first chunk's output with occurrence 1 and nothing at 0, and the
+// first chunk's read and value batches, without a final RAM claim, send what
+// their plans read
 #[test]
 fn snapshots_send_what_the_chunk_verifier_reads() {
     let mut words = vec![asm::addi(5, 0, 1); 20];
@@ -338,25 +530,36 @@ fn snapshots_send_what_the_chunk_verifier_reads() {
     for (chunk, occurrence) in chunks.iter().zip([1, 0]) {
         let (action, mut event) = snapshot_event(occurrence == 0);
         event.occurrence = occurrence;
-        let (expected, stage) = ([(action, event)], "memory.snapshot");
-        let offsets = Offsets {
-            stage,
-            ..Offsets::default()
-        };
-        let mut sends = Selected(&[stage], Checked::new(offsets, &expected));
-        let (proof, prover) =
-            prove_statement(&preprocessing, &chunk.statement, &chunk.witness, &mut sends);
-        let offsets = finish(sends);
-        let verifier = preprocessing.verifier();
-        let request =
-            || VerifyRequest::chunk_bytes(verifier, &chunk.statement, &proof, Chunk::default());
-        let mut unpad = Unpad {
-            stage,
-            ..Unpad::default()
-        };
-        let replayed = replay_chunk_bytes::<RecordedTranscript, _, _>(request(), &mut unpad);
-        assert_eq!(replayed.unwrap().events(), prover.events());
-        assert!(verify(request()).is_err());
-        check_reads(&expected, &offsets, &unpad);
+        let proving = (&preprocessing, &chunk.statement, &chunk.witness);
+        let mut stages = vec![("memory.snapshot", vec![(action, event)])];
+        if occurrence == 1 {
+            let value = [(Action::Send, 4), (Action::Skip, 2)];
+            stages.push((
+                "memory.read",
+                plan_events(proving, "memory.read", &[(Action::Send, 6)]),
+            ));
+            stages.push(("memory.value", plan_events(proving, "memory.value", &value)));
+        }
+        for (stage, expected) in stages {
+            let offsets = Offsets {
+                stage,
+                ..Offsets::default()
+            };
+            let mut sends = Selected(&[stage], Checked::new(offsets, &expected));
+            let (proof, prover) =
+                prove_statement(&preprocessing, &chunk.statement, &chunk.witness, &mut sends);
+            let offsets = finish(sends);
+            let verifier = preprocessing.verifier();
+            let request =
+                || VerifyRequest::chunk_bytes(verifier, &chunk.statement, &proof, Chunk::default());
+            let mut unpad = Unpad {
+                stage,
+                ..Unpad::default()
+            };
+            let replayed = replay_chunk_bytes::<RecordedTranscript, _, _>(request(), &mut unpad);
+            assert_eq!(replayed.unwrap().events(), prover.events());
+            assert!(verify(request()).is_err());
+            check_reads(&expected, &offsets, &unpad);
+        }
     }
 }

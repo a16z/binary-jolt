@@ -3,6 +3,7 @@ use super::{
     advice, continuation, memory_bytecode, memory_image, memory_read, memory_value, AdvisedRam,
     BytecodeHosts, LateInputs, Memory, TensorClaim, VerifiedRead,
 };
+use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
     advice::AdvisedExecutionBinding,
     commitment::BitsCommitmentScheme,
@@ -49,6 +50,8 @@ pub(in crate::verifier) fn verify<
         &mut router.phases,
         &router.slots,
         &cycles.output,
+        ReadInputs::upstream(&router.slots, &cycles.output),
+        domain,
     )
     .map_err(|error| in_batch(error, "memory.read"))?;
     let image = (checked.static_geometry().is_some() && !checked.role().has_input())
@@ -92,6 +95,7 @@ pub(in crate::verifier) fn verify<
                 .as_ref()
                 .and_then(|eval| eval.at(address, bit))
         },
+        domain,
     )
     .map_err(|error| in_batch(error, "memory.value"))?;
 

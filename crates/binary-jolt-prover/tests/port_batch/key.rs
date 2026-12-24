@@ -13,6 +13,7 @@ use jolt_transcript::ClearDomain;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::stages::link::pointer::PointerLayout;
+use binary_jolt_verifier::stages::memory::read::verify::ReadInputs;
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadOutput;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use binary_jolt_verifier::stages::memory::value::Output as MemoryValueOutput;
@@ -280,6 +281,8 @@ impl Key {
             &mut router.phases,
             &router_slots_output,
             &router_cycles_output,
+            ReadInputs::upstream(&router_slots_output, &router_cycles_output),
+            &mut ClearDomain,
         )
         .unwrap()
         .output;
@@ -302,6 +305,7 @@ impl Key {
             &Default::default(),
             Default::default(),
             |_, _| None,
+            &mut ClearDomain,
         )
         .unwrap();
         let inputs = bytecode::verify::from_upstream(

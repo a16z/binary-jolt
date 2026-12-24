@@ -66,6 +66,8 @@ fn faces(
         &mut router.phases,
         &router_slots_output,
         &router_cycles_output,
+        memory_read::verify::ReadInputs::upstream(&router_slots_output, &router_cycles_output),
+        &mut ClearDomain,
     )
     .unwrap()
     .output;
@@ -86,6 +88,7 @@ fn faces(
         &Default::default(),
         Default::default(),
         |_, _| None,
+        &mut ClearDomain,
     )
     .unwrap();
     let inputs = memory_bytecode::verify::from_upstream(

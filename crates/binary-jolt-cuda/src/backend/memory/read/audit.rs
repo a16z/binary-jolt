@@ -58,14 +58,17 @@ impl CudaSession<'_> {
         }
         let output =
             CpuBackend.memory_read_stream(checked, kernels, channels, inputs, &mut ClearSends)?;
-        let native = output.claims.native_values();
-        let values = wire_values(&candidate.routes, kind, &native)
-            .ok_or_else(|| device_error(shape_error()))?;
-        assert!(values.pair.is_some());
-        assert_eq!(
-            MemoryReadBatchOutputClaims::from_wire(&values).native_values(),
-            native
+        let cells = ReadInputs::installed(&prepared.batch, &prepared.claims);
+        let declared = Prepared::new(
+            &prepared.batch,
+            &prepared.points,
+            &prepared.challenges,
+            cells,
         );
+        let instance = Instance::<_, ClearDomain>::new(&declared)?;
+        let translated = Translated::new(instance.plan().events(), &candidate.schedule);
+        assert!(translated.is_some_and(|sent| sent.bound(&candidate.values).is_ok()));
+        assert!(output.claims.registers_read_checking.pair.is_some());
         // Only the projection metadata crosses this boundary in the admission test.
         let address = output.a_ram()?;
         ports

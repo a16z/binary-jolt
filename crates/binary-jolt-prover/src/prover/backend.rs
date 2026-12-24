@@ -806,28 +806,6 @@ pub trait ProvingBackend {
         )
     }
 
-    /// Proves the read checks.
-    fn memory_read<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        transcript: &mut T,
-        vectors: &mut VectorProver,
-        inputs: MemoryReadInputs<'_>,
-    ) -> Result<(BatchProof<ReadCheckingValues>, MemoryReadBatchOutput), BinaryJoltProverError>
-    {
-        let read = memory_read::prove_with_ports(
-            checked,
-            kernels,
-            transcript,
-            vectors,
-            inputs.router_slots,
-            inputs.memory,
-            inputs.router_cycles,
-        )?;
-        Ok((read.proof, read.output))
-    }
-
     /// Send the read batch and port openings.
     fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
@@ -856,27 +834,6 @@ pub trait ProvingBackend {
         sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         memory_image::prove_stream(checked, kernels, transcript, slots, read, wire, sends)
-    }
-
-    /// Proves the value checks.
-    fn memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        transcript: &mut T,
-        inputs: MemoryValueInputs<'_>,
-    ) -> Result<(BatchProof<ValEvaluationValues>, MemoryValueBatchOutput), BinaryJoltProverError>
-    {
-        memory_value::prove_with_advice(
-            checked,
-            kernels,
-            transcript,
-            inputs.router_slots,
-            inputs.memory_read,
-            inputs.memory_image,
-            inputs.snapshots,
-            inputs.advice,
-        )
     }
 
     /// Send register and RAM value openings, followed by the port writes.

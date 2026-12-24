@@ -7,11 +7,13 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::CpuKernels;
 use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_transcript::event::{Action, ClearSends, EventId, Message, Sends};
 use binary_jolt_transcript::schedule::{
     extract, replay_filtered, Channel, ClaimChannels, EndState, ExtractionTranscript, Failure,
-    FieldSource, Op, Output, ReducedClaim, Schedule, ScheduleRecorder, Values,
+    FieldSource, Op, Output, ReducedClaim, Run, Schedule, ScheduleRecorder, ValueRange, Values,
 };
 use binary_jolt_verifier::points::{equality_table, WordLift};
+use binary_jolt_verifier::stages::append_output_values;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{Zero, F128};
@@ -35,6 +37,111 @@ pub(super) fn shape_error() -> ScheduleError {
     ScheduleError::Op {
         op_index: 0,
         kind: Failure::TableShape,
+    }
+}
+
+/// A plan's events as a device route makes them: the device sends the rounds
+/// and the native cells, the first output event, and the host sends each later
+/// output `Send` as a tail. Every sent field passes through the clear sink
+/// under its plan identity. A skipped cell is a copy that the device does not
+/// compute.
+pub(super) struct Translated {
+    derived: ValueRange,
+    rounds: Vec<EventId<'static>>,
+    native: EventId<'static>,
+    tails: Vec<(Action, EventId<'static>)>,
+}
+
+impl Translated {
+    /// Checks the device schedule against a plan's events: the plan skips
+    /// every input, as many as the batch claim's inputs, names one round per
+    /// round absorb, and its first output event sends exactly the computed
+    /// absorbs.
+    pub(super) fn new(
+        events: impl Iterator<Item = (Action, EventId<'static>)>,
+        schedule: &Schedule,
+    ) -> Option<Self> {
+        let (mut inputs, mut rounds, mut outputs) = (0, Vec::new(), Vec::new());
+        for (action, id) in events {
+            match (id.message, action) {
+                (Message::Input, Action::Skip) => inputs += id.width,
+                (Message::Round, _) => rounds.push(id),
+                (Message::Output, _) => outputs.push((action, id)),
+                (Message::Input | Message::Exit, _) => return None,
+            }
+        }
+        let ops = schedule.ops().iter();
+        let computed: usize = ops
+            .clone()
+            .filter_map(computed)
+            .map(|slots| slots.len())
+            .sum();
+        let absorbs = ops
+            .filter(|op| matches!(op, Op::AbsorbRound { .. }))
+            .count();
+        let derived = schedule.batch_claim()?.inputs;
+        match outputs.split_first()? {
+            (&(Action::Send, native), tails)
+                if inputs == derived.len as usize
+                    && rounds.len() == absorbs
+                    && native.width == computed =>
+            {
+                Some(Self {
+                    derived,
+                    rounds,
+                    native,
+                    tails: tails.to_vec(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Refuses `values` unless they omit exactly the inputs the plan skips.
+    pub(super) fn bound(&self, values: &Values) -> Result<(), BinaryJoltProverError> {
+        (values.derived_ranges() == [self.derived])
+            .then_some(())
+            .ok_or_else(|| device_error(shape_error()))
+    }
+
+    /// The widths of the host tails.
+    pub(super) fn tails(&self) -> impl Iterator<Item = usize> + '_ {
+        (self.tails.iter())
+            .filter(|(action, _)| *action == Action::Send)
+            .map(|(_, id)| id.width)
+    }
+
+    /// The sent cells of `cells`, all of a batch's output cells in plan order.
+    pub(super) fn sent(&self, cells: &[F128]) -> Option<Vec<F128>> {
+        let mut sent = cells.get(..self.native.width)?.to_vec();
+        let mut rest = cells.get(self.native.width..)?;
+        for (action, id) in &self.tails {
+            let (cells, next) = rest.split_at_checked(id.width)?;
+            if *action == Action::Send {
+                sent.extend_from_slice(cells);
+            }
+            rest = next;
+        }
+        rest.is_empty().then_some(sent)
+    }
+
+    /// Writes and binds the host tails of `fields`, the sent cells in plan order.
+    pub(super) fn send_tails(
+        &self,
+        label: &'static str,
+        fields: &[F128],
+        out: &mut Output,
+        transcript: &mut BinaryJoltTranscript,
+    ) -> Result<(), ScheduleError> {
+        let mut rest = fields.get(self.native.width..).ok_or_else(shape_error)?;
+        for (_, id) in (self.tails.iter()).filter(|(action, _)| *action == Action::Send) {
+            let (tail, next) = rest.split_at_checked(id.width).ok_or_else(shape_error)?;
+            let tail = ClearSends.send(id, tail);
+            out.fields(label, &tail);
+            append_output_values(transcript, &tail);
+            rest = next;
+        }
+        rest.is_empty().then_some(()).ok_or_else(shape_error)
     }
 }
 
@@ -86,6 +193,33 @@ pub(super) fn capture<E>(
 
 type Receipt = (CompressedSumcheckProof<F128>, ReducedClaim, Vec<F128>);
 
+/// The slots of a computed absorb.
+fn computed(op: &Op) -> Option<Range<u32>> {
+    match op {
+        Op::Absorb {
+            values,
+            source: FieldSource::Computed,
+            ..
+        } => Some(values.start..values.start + values.len),
+        _ => None,
+    }
+}
+
+fn device_run(
+    batch: &Batch,
+    ctx: &ProofContext,
+    transcript: &BinaryJoltTranscript,
+    values: &mut Values,
+    members: &[BoundMember<'_>],
+    run_span: Span,
+) -> Result<Run, BinaryJoltProverError> {
+    let start = EndState::capture(transcript)
+        .map_err(|kind| device_error(ScheduleError::Op { op_index: 0, kind }))?;
+    run_span
+        .in_scope(|| batch.run(ctx, &start, values, members))
+        .map_err(device_error)
+}
+
 pub(in crate::backend) fn run_batch(
     batch: &Batch,
     ctx: &ProofContext,
@@ -95,32 +229,75 @@ pub(in crate::backend) fn run_batch(
     run_span: Span,
     replay_span: Span,
 ) -> Result<Receipt, BinaryJoltProverError> {
-    let start = EndState::capture(transcript)
-        .map_err(|kind| device_error(ScheduleError::Op { op_index: 0, kind }))?;
-    let run = run_span
-        .in_scope(|| batch.run(ctx, &start, values, members))
-        .map_err(device_error)?;
+    let run = device_run(batch, ctx, transcript, values, members, run_span)?;
     let _replay = replay_span.entered();
-    let wire = run
-        .records
-        .rounds
-        .iter()
-        .flat_map(|round| round.compressed.iter().copied())
-        .collect::<Vec<_>>();
-    let slots = (batch.schedule().ops().iter())
-        .filter_map(|op| match op {
-            Op::Absorb {
-                values,
-                source: FieldSource::Computed,
-                ..
-            } => Some(values.start..values.start + values.len),
-            _ => None,
+    let wire = (run.records.rounds.iter()).flat_map(|round| round.compressed.iter().copied());
+    let wire = wire.collect();
+    let write = |index| !derived.contains(&index);
+    replay(
+        batch.schedule(),
+        (transcript, out),
+        values,
+        run,
+        wire,
+        write,
+    )
+}
+
+/// [`run_batch`] on a route that [`Translated::new`] checked: the rounds and
+/// the native cells pass through the clear sink under their plan identities,
+/// and the replay writes the native cells.
+pub(super) fn run_sent(
+    batch: &Batch,
+    ctx: &ProofContext,
+    io: (&mut BinaryJoltTranscript, &mut Output),
+    values: &mut Values,
+    members: &[BoundMember<'_>],
+    (run_span, replay_span): (Span, Span),
+    sent: &Translated,
+) -> Result<Receipt, BinaryJoltProverError> {
+    sent.bound(values)?;
+    let run = device_run(batch, ctx, io.0, values, members, run_span)?;
+    let _replay = replay_span.entered();
+    sent.replay(batch.schedule(), io, values, run)
+}
+
+impl Translated {
+    pub(super) fn replay(
+        &self,
+        schedule: &Schedule,
+        io: (&mut BinaryJoltTranscript, &mut Output),
+        values: &mut Values,
+        mut run: Run,
+    ) -> Result<Receipt, BinaryJoltProverError> {
+        if run.records.rounds.len() != self.rounds.len() {
+            return Err(device_error(shape_error()));
+        }
+        let wire = (run.records.rounds.iter().zip(&self.rounds))
+            .flat_map(|(round, id)| ClearSends.send(id, &round.compressed).into_owned())
+            .collect();
+        run.records.computed = ClearSends
+            .send(&self.native, &run.records.computed)
+            .into_owned();
+        replay(schedule, io, values, run, wire, |index| {
+            index < self.native.width
         })
-        .flatten();
+    }
+}
+
+fn replay(
+    schedule: &Schedule,
+    (transcript, out): (&mut BinaryJoltTranscript, &mut Output),
+    values: &mut Values,
+    run: Run,
+    wire: Vec<F128>,
+    mut write: impl FnMut(usize) -> bool,
+) -> Result<Receipt, BinaryJoltProverError> {
+    let slots = schedule.ops().iter().filter_map(computed).flatten();
     let mut computed = slots.zip(run.records.computed.iter().copied());
     let mut index = 0;
     let reduced = replay_filtered(
-        batch.schedule(),
+        schedule,
         transcript,
         values,
         &run,
@@ -133,9 +310,8 @@ pub(in crate::backend) fn run_batch(
             if source != FieldSource::Computed {
                 return false;
             }
-            let send = !derived.contains(&index);
             index += 1;
-            send
+            write(index - 1)
         }),
     )
     .map_err(|error| {
@@ -146,10 +322,7 @@ pub(in crate::backend) fn run_batch(
     })?
     .ok_or_else(|| device_error(shape_error()))?;
     let proof = CompressedSumcheckProof {
-        round_polynomials: run
-            .records
-            .rounds
-            .into_iter()
+        round_polynomials: (run.records.rounds.into_iter())
             .map(|round| CompressedPoly::new(round.compressed))
             .collect(),
         pow_nonces: run.records.nonces.into_iter().flatten().collect(),

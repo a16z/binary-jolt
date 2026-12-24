@@ -318,10 +318,17 @@ fn terminal_batch<S: BitsCommitmentProver>(
     let cycles = session.read_cycles(&checked).unwrap().output;
     let slots = session.slots;
     let channel = &mut session.channel;
-    let read =
-        memory_read::verify::verify_stream(&checked, channel, &mut session.phases, &slots, &cycles)
-            .unwrap()
-            .output;
+    let read = memory_read::verify::verify_stream(
+        &checked,
+        channel,
+        &mut session.phases,
+        &slots,
+        &cycles,
+        memory_read::verify::ReadInputs::upstream(&slots, &cycles),
+        &mut ClearDomain,
+    )
+    .unwrap()
+    .output;
     let image =
         memory_image::verify::verify_stream(&checked, channel, &slots, &read, &mut ClearDomain)
             .unwrap();
@@ -334,6 +341,7 @@ fn terminal_batch<S: BitsCommitmentProver>(
         &Default::default(),
         Default::default(),
         |_, _| None,
+        &mut ClearDomain,
     )
     .unwrap();
     let inputs =
