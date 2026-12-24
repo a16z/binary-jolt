@@ -284,7 +284,10 @@ endpoints, so that form holds only where no split closes. A native tail fixes th
 
 `TailCertifiesBoundary.of_halves` proves it from the RAM sources' content, the layout of
 segment 0 at both boundary points, the committed starts and the output half
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). With an occupied short
+partition it is false (`TailCertifiesBoundary.false_of_unwritten`): the output opening weighs the
+short partition's 21 unwritten output lanes, which no endpoint reads
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:125-132`). -/
 def TailCertifiesBoundary (routedHold : List (RoutedClaim keccak) → Prop)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128))) (d : O.Data) : Prop :=

@@ -1800,11 +1800,13 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Ram.lean) | Soundness and completeness of the two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/RamDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/RamDraw.lean) | The coefficient draw of the Keccak RAM gathers is checked | hand-written |
 | [`Piop/Keccak/Link/Proofs/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Records.lean) | The early Keccak record phase agrees with the ledger | hand-written |
+| [`Piop/Keccak/Link/Proofs/SegmentZero.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SegmentZero.lean) | Segment 0 read from the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/Sources.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Sources.lean) | The honest Keccak RAM sources name the port words | hand-written |
 | [`Piop/Keccak/Link/Proofs/Split.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Split.lean) | What the boundary split check gives the RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitCheckpoint.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitCheckpoint.lean) | The checkpoint side of the boundary split | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitSelector.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitSelector.lean) | The two selector events of the split check | hand-written |
 | [`Piop/Keccak/Link/Proofs/TermLimit.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TermLimit.lean) | The Keccak RAM gathers stay within Rust's term limit | hand-written |
+| [`Piop/Keccak/Link/Proofs/UnwrittenLanes.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/UnwrittenLanes.lean) | The unwritten output lanes of the short partition | hand-written |
 | [`Piop/Keccak/Link/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Ram.lean) | The two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/RamRouting.lean`](BinaryJoltQed/Piop/Keccak/Link/RamRouting.lean) | The routing pass that computes the Keccak RAM openings and endpoints | hand-written |
 | [`Piop/Keccak/Link/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Records.lean) | The early Keccak record phase | hand-written |

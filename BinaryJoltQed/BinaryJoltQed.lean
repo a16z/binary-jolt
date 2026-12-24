@@ -1768,11 +1768,13 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.RamDraw
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Records
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.SegmentZero
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Sources
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Split
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitCheckpoint
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitSelector
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.TermLimit
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.UnwrittenLanes
 import BinaryJoltQed.Piop.Keccak.Link.Ram
 import BinaryJoltQed.Piop.Keccak.Link.RamRouting
 import BinaryJoltQed.Piop.Keccak.Link.Records
