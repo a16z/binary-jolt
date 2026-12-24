@@ -23,18 +23,55 @@ Where the forest shares no tick with the Keccak GKR (`FrontTail.Lone`), the tail
 `FrontTail.loneExchange`: the library's `Integer.exponentFront` on the configured bits, run on the
 host's bundle by `Integer.onHost`, which hands the host's bundle on. It keeps the host's data, so
 a tail built from it has `TailKeeps` (`tailKeeps_of_hosted`), and `Integer.onHost_checked` moves
-the library's certificate to the host's data at the same errors. Three parts are missing to prove
+the library's certificate to the host's data at the same errors. Four parts are missing to prove
 `TailChecked`:
 
-1. The tail's result: `Fronted` and `endpoints` are fields of the parts. They must be the
-   library's claims (`Integer.ExponentClaims`) and their native endpoints
-   (`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`), so that
-   `Integer.exponentClaimsLanguage` gives `EndpointsTrue` and the claim `deferred` on the
-   primitive, advice and auxiliary leaves.
+1. The tail's result. `Fronted` and `endpoints` are fields of the parts, and the certificate
+   needs the tail's end claim to imply the library's (`Integer.exponentClaimsLanguage`): a true
+   `tailPost` must make every pending claim hold. Two facts block this where the forest runs
+   alone.
+   * The library's leaves are the M-extension leaves only: a class is an `MOpcode` with a
+     record word, a flag or a decoded part (`Integer.PieceClass`, `Integer.LeafSources`). The
+     verifier's Xbigint front also binds `PieceClass::BigintAdvice` and
+     `PieceClass::BigintNative` pieces
+     (`crates/binary-jolt-verifier/src/bitz/leaves.rs:89` to `:97`), and turns each
+     `BigintNative` piece into one native endpoint
+     (`crates/binary-jolt-verifier/src/bitz/leaves.rs:292`, in `normalize_endpoints`). So no
+     library claim is a native Xbigint endpoint, and `Fronted` cannot be
+     `Integer.ExponentClaims` with `endpoints` their native endpoints. The library's leaf sources
+     need the two Xbigint classes, with offset weights, before `FrontTail.loneExchange` runs the
+     verifier's forest; the split vector's length (`Integer.pieceCount`) counts them.
+   * `Integer.onHost` hands on the host's bundle and drops the auxiliary payload. An end claim
+     on the host's data then cannot name the payload, and the auxiliary claims
+     (`Integer.AuxiliaryClaim.Holds`) read it. Where the forest has a nonterminal level, the
+     tail has to hand on the host's bundle with the payload commitment added, which changes the
+     output bundle of `BigintParts.tail`.
 2. The error: the ledger's error of the tail's rows must bound
-   `Integer.exponentFrontRoundError`, row by row.
-3. With shared ticks, a script and certificate of the forest interleaved with the Keccak layers:
-   the merged ticks (`mergedTicks`) have a spec and prices, no script.
+   `Integer.exponentFrontRoundError` at each challenge. The two agree in transcript order on
+   every transcript (`Integer.prices_ledger`): the column point at $C/2^{128}$, the slot point at
+   $s/2^{128}$, $4/2^{128}$ per layer round, $2/2^{128}$ per selector and $1/2^{128}$ for the
+   combination. The bound at each node follows by `ChargedBelow.append` over the payload, the
+   terminal partials, the two points, the roots, the layers and the leaf step, with each part's
+   rows from `Ledger.Epoch1.FrontShape.exponentEvents` and its exact pricing from
+   `forest_exactlyPricedBy`; it is not written yet.
+3. The certificate at a lone shape follows from parts 1 and 2: the library's certificate
+   (`Integer.exponentFront_round_by_round_sound`) through `Router.Slots.Checked.of_sound`, then
+   `Integer.onHost_checked`, then `Router.Slots.Checked.mono_errors`. The cast along
+   `FrontTail.loneSpec_eq` also needs `BigintParts.tailUniform` to agree with the library's
+   uniform challenges, as in `Transport.knowledgeSound_cast_uniform`: both are samplers, data
+   that equal specs need not share.
+4. With shared ticks, a script and certificate of the forest interleaved with the Keccak layers.
+   The merged ticks (`mergedTicks`) have a spec and prices, no script. The missing script runs,
+   after the payload, the terminal partials, the two points and the roots of
+   `Integer.exponentArgument`, the layers as merged ticks: tick `l` runs BitZ layer `l`
+   (`Integer.bitzLayer` on the steps `FrontTail.steps`) with Keccak layer `FrontTail.index l`
+   (`Piop.Keccak.chainLayer`, opened by `Piop.Keccak.layerSplitOpening`, through
+   `FrontTail.route`), then the leaf step
+   (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`, `Tick::verify`). Its
+   certificate would come from `Chains.mergedChains_round_by_round_sound` for the merged layers,
+   `Integer.taggedLayer_sound` for each BitZ layer, and the library's leaf-step soundness, joined
+   by `Router.Slots.Checked.bind`; the Keccak half's end claim is the GKR's, which the Keccak
+   link checks.
 
 ## What the tail hands on
 
