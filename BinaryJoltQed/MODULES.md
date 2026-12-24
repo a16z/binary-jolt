@@ -828,6 +828,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean) | A schedule whose `memory.bytecode` stage is the port batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PositionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PositionRows.lean) | The rows reserved at a position, add-on by add-on | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedAppend.lean) | The ledger error of two protocols in sequence | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PricedJoin.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PricedJoin.lean) | The ledger's rows of `router.cycles` price the configured join | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/RouteFreePortBatch.lean) | The scheduled port batch ignores the route | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |

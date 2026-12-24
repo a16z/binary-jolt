@@ -802,6 +802,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PositionRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.RouteFreePortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments

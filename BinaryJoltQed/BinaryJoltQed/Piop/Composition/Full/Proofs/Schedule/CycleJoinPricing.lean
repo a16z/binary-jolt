@@ -9,7 +9,7 @@ The ledger's rows of `router.cycles` are `FullShape.routerCyclesRows`: the link 
 batching, the cycle Sum-check and its exit. They hold no row of the slot batch or of
 `memory.value`, which Rust runs at other stages (`JoinRows.lean`). The scheduled host runs the
 configured join alone at these rows (`Schedule.JoinSlots.joinStep`). Its pricing premise is
-`CycleRowsPriceJoin`.
+`CycleRowsPriceJoin`, which `FullShape.routerCyclesRows_priceJoin` proves at these rows.
 
 ## Main definitions
 
@@ -63,8 +63,9 @@ says that the rows price every draw of the join and every path uses all of them.
 that each draw's row charges at least the join's own error at that draw: `linkError` for the
 link draw, then the batch core's errors.
 
-How to read it: this is the pricing premise of the join's step. It is not proved for
-`FullShape.routerCyclesRows`. That needs a map from the join's configuration to the ledger shape.
+How to read it: this is the pricing premise of the join's step.
+`FullShape.routerCyclesRows_priceJoin` proves it for `FullShape.routerCyclesRows` when the join
+has the ledger's dimensions (`CycleShapeMatch`) and its link error is at most the link row's price.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
 structure CycleRowsPriceJoin (linkError : ℝ≥0∞) (rows : List Ledger.Full.Event) : Prop where
   /-- The rows price the join exactly. -/

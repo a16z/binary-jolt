@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
 import BinaryJoltQed.Piop.Router.Cycles.Proofs.Keeps
 
@@ -313,7 +314,10 @@ the router steps' output claims and the reported port exit claims.
 Why each premise is there:
 * `agree`, `contract`, `linkSound`, `hPre`: the configured join's own soundness and that of the
   slot batch.
-* `preExact`, `afterExact`, `priced`: the ledger's rows price each part exactly.
+* `preExact`, `afterExact`: the ledger's rows price the parts before and after the join exactly.
+* `shape`, `link`: the join has the ledger's dimensions of `router.cycles`, and its link error is
+  at most the link row's price. Then the ledger's rows of `router.cycles` price the join
+  (`FullShape.routerCyclesRows_priceJoin`).
 * `joined_merge`: the value passed on records the router steps' output.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
@@ -334,7 +338,8 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     {outerOk : d.host.Outer → Prop}
     (preExact : ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec)
     (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
-    (priced : CycleRowsPriceJoin d.stage linkError (lift (FullShape.routerCyclesRows full)))
+    (shape : CycleShapeMatch d.stage full)
+    (link : linkError ≤ Ledger.nodeError (Ledger.phaseLoss full.linkGroups))
     (hPre : d.link.PreSound
       (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
         sent reported reported_after) digits data outerOk
@@ -363,7 +368,8 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     HostBatches.stageStep_withJoinSteps_memoryValue]
   exact ⟨r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported
       reported_after digits data _ preExact hPre i,
-    r.joinStep_checkedAt linkError agree contract linkSound data _ priced
+    r.joinStep_checkedAt linkError agree contract linkSound data _
+      (FullShape.routerCyclesRows_priceJoin d.stage full shape linkError link)
       (fun u => held (sent u) data) i,
     r.afterStep_checkedAt sent reported reported_after held data _ afterExact joined
       joined_merge i⟩
