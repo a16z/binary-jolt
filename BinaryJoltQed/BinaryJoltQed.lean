@@ -733,6 +733,7 @@ import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Protocol
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Soundness
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Steps
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Wiring
+import BinaryJoltQed.Piop.Composition.Full.PlainShapes
 import BinaryJoltQed.Piop.Composition.Full.PlainVerifier
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseReplay
 import BinaryJoltQed.Piop.Composition.Full.Program.BaseSource
