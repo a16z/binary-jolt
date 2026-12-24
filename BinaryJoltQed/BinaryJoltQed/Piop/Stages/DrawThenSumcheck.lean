@@ -18,19 +18,24 @@ protocol
   output ⟨ρ, e⟩, oracles o
 ```
 
-The sum claim `c` stays in scope while the draw runs, and the Sum-check reads it from there.
+The sum claim `c` stays in scope while the draw runs, and the Sum-check reads it from there: the
+`fun _ =>` of each `run` line ignores the output of the line above, because each stage reads its
+claims by name.
 
 ## Main definitions
 
 * `drawChallenge`: the draw as a stage.
 * `DrawnEval`: the claims after the protocol, the challenge `ρ` and the evaluation claim.
+* `drawThenSumcheckSpec`, `drawThenSumcheckTranscript`: the messages and challenges of the
+  protocol, and its transcript from the draw's challenge and the Sum-check's transcript.
 * `drawThenSumcheck`: the protocol, one `protocol` block.
 * `drawThenSumcheckStage`: the protocol as a stage, whose script is the block.
 
 ## Main statements
 
 * `drawThenSumcheck_eq_bind`: the block is the draw bound to the Sum-check, by `rfl`.
-* `eval_drawThenSumcheck`: the verifier's checks are the Sum-check's round checks, in order.
+* `eval_drawThenSumcheck`: the verifier's checks are the Sum-check's (`sumcheckChecks`), and its
+  output is the challenge with the Sum-check's output claim (`sumcheckOutput`).
 * `drawThenSumcheck_cert`: the protocol is perfectly complete and round-by-round sound, with
   total error at most `n · b / |F|`.
 
@@ -100,11 +105,20 @@ structure DrawnEval (n : ℕ) where
 def DrawnEval.Holds (c : DrawnEval n) (d : O.Data) : Prop :=
   c.eval.Holds f d
 
+/-- **The messages and challenges of the protocol**: the draw's challenge, then the Sum-check's
+rounds. -/
+abbrev drawThenSumcheckSpec : OracleProtocolSpec :=
+  (drawChallenge O).spec.append fun _ => (sumcheck f b).specThenOutput
+
+/-- **The transcript of the protocol**: the challenge `ρ`, then the Sum-check's transcript `tr`. -/
+def drawThenSumcheckTranscript (ρ : F128) (tr : OracleTranscript (sumcheck f b).spec) :
+    OracleTranscript (drawThenSumcheckSpec f b) :=
+  Generic.Transcript.append _ (fun _ => _) ⟨ρ, ⟨⟩⟩ (Generic.Transcript.append _ (fun _ => _) tr ⟨⟩)
+
 /-- **The protocol**: the verifier draws `ρ`, then the Sum-check reduces the sum claim
 `∑_{x ∈ {0,1}ⁿ} f(x) = v` to the evaluation claim `f(r) = v'`. -/
 def drawThenSumcheck : Choreo.OracleScript SumClaim O (DrawnEval n) O
-    ((drawChallenge O).spec.append fun _ =>
-      (sumcheck f b).spec.append fun _ => OracleProtocolSpec.done) Unit Unit :=
+    (drawThenSumcheckSpec f b) Unit Unit :=
   protocol
     input c
     run ρ ← fun _ => (drawChallenge O).script ()
@@ -115,23 +129,20 @@ def drawThenSumcheck : Choreo.OracleScript SumClaim O (DrawnEval n) O
 theorem drawThenSumcheck_eq_bind :
     drawThenSumcheck f b = fun c =>
       ((drawChallenge O).script ()).bind fun ρ => ((sumcheck f b).script c).bind fun e =>
-        Choreo.finish (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O))
-          (pure ⟨ρ, e⟩) :=
+        outputLine ⟨ρ, e⟩ :=
   rfl
 
 /-- **The verifier's checks.** On the challenge `ρ` followed by the Sum-check's transcript `tr`,
-let `gᵢ` and `rᵢ` be the round polynomials and the challenges of `tr`, decoded from the claimed
-sum `v`. The verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` (`sumChecks`). It
-outputs `ρ` with the evaluation claim at `r = (r₁, …, rₙ)` with the value `gₙ(rₙ)`, and keeps the
-committed data. -/
+the draw checks nothing, and the verifier makes the Sum-check's round checks
+(`sumcheckChecks`). It outputs `ρ` with the Sum-check's evaluation claim (`sumcheckOutput`), and
+keeps the committed data. Each round check holds on every transcript, since the verifier
+recovers the coefficient of `X` from the target; the Sum-check's test is the output claim
+`f(r) = v'`. -/
 theorem eval_drawThenSumcheck (c : SumClaim) (d : O.Data) (ρ : F128)
     (tr : OracleTranscript (sumcheck f b).spec) :
-    (drawThenSumcheck f b c).eval d (Generic.Transcript.append _ (fun _ => _) ⟨ρ, ⟨⟩⟩
-        (Generic.Transcript.append _ (fun _ => _) tr ⟨⟩)) =
-      let rounds := decodeRounds b (schedule n b) n c.value tr
-      (sumChecks b n c.value rounds,
-        ⟨ρ, sumcheckChallenges F128 b n rounds, sumcheckTarget F128 b n c.value rounds⟩, d) := by
-  rw [drawThenSumcheck_eq_bind]
+    (drawThenSumcheck f b c).eval d (drawThenSumcheckTranscript f b ρ tr) =
+      (sumcheckChecks n b c tr, ⟨ρ, sumcheckOutput n b c tr⟩, d) := by
+  rw [drawThenSumcheck_eq_bind, drawThenSumcheckTranscript]
   erw [Choreo.eval_bind]
   dsimp only
   erw [Choreo.eval_bind, eval_sumcheck]
@@ -140,13 +151,12 @@ theorem eval_drawThenSumcheck (c : SumClaim) (d : O.Data) (ρ : F128)
 /-- **The protocol as a stage**: the block, from the sum claim to the drawn challenge and the
 evaluation claim. Each challenge is charged by the stage that draws it. -/
 def drawThenSumcheckStage : Stage O SumClaim (DrawnEval n) where
-  spec := (drawChallenge O).spec.append fun _ =>
-    (sumcheck f b).spec.append fun _ => OracleProtocolSpec.done
+  spec := drawThenSumcheckSpec f b
   script := drawThenSumcheck f b
   Pre := SumClaim.Holds f
   Post := DrawnEval.Holds f
-  err := (drawChallenge O).errThen ((sumcheck f b).errThen fun _ => 0)
-  errBound := (drawChallenge O).errBound + ((sumcheck f b).errBound + 0)
+  err := (drawChallenge O).errThen (sumcheck f b).errThenOutput
+  errBound := (drawChallenge O).errBound + (sumcheck f b).errBound
 
 /-- **The protocol is certified**, for a polynomial of degree at most `b ≥ 1` in each variable:
 from a true sum claim every honest run accepts with a true evaluation claim, and from a false sum
@@ -168,9 +178,10 @@ theorem drawThenSumcheck_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i �
     refine CompleteAt.bind (sum.completeAt pre) fun y e' reduced => ?_
     exact completeAt_output reduced
   · intro c d
-    refine (Checked.bind_of_accepts (draw.checked_beside (SumClaim.Holds f c) () d)
+    refine (Checked.bind_of_accepts (draw.soundAt_beside (SumClaim.Holds f c) () d)
       fun tr _ => ?_).weaken (fun h => h.2) fun _ _ h => h
     refine Checked.bind_of_accepts
-      ((sum.checked_beside (fun _ => True) c _).weaken (fun h => ⟨trivial, h.1⟩) fun _ _ h => h)
-      fun tr' _ => checked_output fun h => ⟨h, trivial⟩
-  · exact draw.sum_errThen_le (sum.sum_errThen_le fun _ => by simp)
+      (Checked.weaken (sum.soundAt_beside (fun _ => True) c _) (fun h => ⟨trivial, h.1⟩)
+        fun _ _ h => h)
+      fun tr' _ => soundAt_output fun h => ⟨h, trivial⟩
+  · exact draw.sum_errThen_le sum.sum_errThenOutput_le

@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Sumcheck
+import BinaryJoltQed.Piop.Stages.CycleBatch
 import BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Refinement
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Reduction
 
@@ -10,19 +11,42 @@ columns at their own points, and reduces all of them to the values of the trace 
 cycle point `r₆`. This file names those claims, one field per claim, states the verifier's
 checks, and certifies the stage from the theorems of `Reduce.Cycles`.
 
-Write `t` for the number of cycle variables and `Bits(j, y)` for the entry of the committed trace
-table at cycle `j` and column `y`, and `Bits(r, y) = ∑_j eq(r, j) Bits(j, y)` for its extension
-at a cycle point `r`. The input claims are eight openings of tables that the earlier stages read,
-the added column claims, the tensor claims of the joint family member and the mirror identities
-of the chunks (`CycleInputClaims`). The output claims are the column values `C_y = Bits(r₆, y)`
-and, when the table grows, the family endpoint (`CycleOutputClaims`).
+**Tables.** The trace has `2^logT` cycles. Three tables of the committed data appear, each read
+cycle first:
+* `Bits₀(j, y)`, the 256 columns `y` of sheet 0 at cycle `j` (`tableBits`), from which the
+  one-hot chunks and the router's tables are read;
+* `Trace(j, y)`, all `W_T` trace columns `y` at cycle `j`, sheet 0 and the further trace sheets;
+* `Cells(j, z)`, all committed columns `z` at cycle `j`, the trace columns and the growth sheets.
+For a table `T` and a cycle point `r`, `T(r, y) = ∑_j eq(r, j) T(j, y)` is its extension in the
+cycle. The table *grows* when it has growth sheets, committed columns beyond the trace columns.
+
+**The batch.** The stage runs one Sum-check over the `logT` cycle variables, the *host batch*,
+which batches several *members* (`CycleBatchMember`). A member has an input claim, a sum over the
+cycles of a summand built from the tables, and a *terminal term*, the value of its summand at the
+final point `r₆` as the verifier computes it from the column values `C = Trace(r₆, ·)` that the
+prover sends. The *tensor claims* are the claims `v_i = ∑_j ∑_z ω_i(j, z) Cells(j, z)` that the
+families, the port straddles, Keccak and the big-integer records leave over the committed table;
+the family member batches them. When the table grows, the verifier cannot compute the family's
+terminal term from `C`, which holds only the trace columns: the family member *defers*, and the
+part of the final value that it carries, the residual, becomes the family endpoint, an output
+claim that the opening stage proves. After `C` the prover sends `M`, the output claims of the
+hosted members; the only hosted member here, the deferring family member, sends none.
+
+**The verifier.** It draws the member coefficients `δ, κ, γ, μ, γ_F` (`CycleCoefficients`), which
+combine the input claims into one claim per member, then the batching coefficients `β`, one per
+member. It runs the Sum-check from the combined claim `σ = ∑_m β_m · claim_m` for `logT` rounds of
+degree `D`, to the point `r₆` and the final value `s`, reads `C` and `M`, and checks
+`s = ∑_m β_m · term_m(r₆, C)` over the members that do not defer.
 
 ## Main definitions
 
-* `tableBits`: the committed trace table `Bits`.
+* `tableBits`: the table `Bits₀`.
 * `CycleInputClaims`, `CycleOutputClaims`: the input and output claims, one field per claim.
 * `hostTranscript`, `cycleTranscript`: the transcripts of a host batch and of the stage.
 * `cycleReduction`: the final cycle reduction as a stage.
+* `cycleCombinedClaim`, `cycleExpectedValue`: the combined claim `σ` and the value `e` that the
+  terminal check expects.
+* `cycleReductionChecks`, `cycleReductionOutput`: the verifier's checks and its output claims.
 
 ## Main statements
 
@@ -30,15 +54,17 @@ and, when the table grows, the family endpoint (`CycleOutputClaims`).
   languages (`Reduce.Cycles.InputClaimsHold`, `Reduce.Cycles.outputLanguage`).
 * `eval_hostProtocol`: the checks of a host batch: its Sum-check rounds, at most one deferral,
   and the terminal check.
-* `eval_cycleReduction`: the verifier's checks of the stage, in transcript order.
+* `eval_cycleReduction`: the verifier's checks of the stage, in transcript order, are
+  `cycleReductionChecks`, and its output is `cycleReductionOutput`.
 * `cycleReduction_cert`: the stage is perfectly complete and round-by-round sound, with total
-  error at most `(2 + t · D) / 2¹²⁸`.
+  error at most `(2 + logT · D) / 2¹²⁸`.
 
 ## Implementation notes
 
 The stage's script is `Reduce.Cycles.reduceCycles`: the member coefficients, then the host batch
 of `Hosted` with the family context attached to the oracles. `eval_cycleReduction` reads the
-host's checks through `eval_hostProtocol`, which reads the rounds through `eval_recordedLoop`.
+host's checks through `eval_hostProtocol`, and reads the batch's placement of the members back
+as sums over the named members (`combinedClaim_eq`, `expectedFinalValue_eq`).
 
 The claims form a `Prop` structure over the input record `Reduce.Cycles.ConfiguredInput`, one
 field per claim, so that each claim has a name and a formula. The mirror claim is stated as a
@@ -51,7 +77,7 @@ record, through the identity map.
 
 ## References
 
-* `sections/04_piop.tex`, "one row of Bits" (`figures/piop_stages`).
+* Binary Jolt book, chapter "Layout", section "Stage order" (`reduce.cycles`).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`
 -/
 
@@ -68,15 +94,15 @@ open scoped ENNReal
 variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
   (shape : BatchShape admitted)
 
-/-- The committed trace table: `Bits(j, y)` is column `y` of the first sheet of the trace at
-cycle `j`. -/
+/-- The table `Bits₀`: `Bits₀(j, y)` is column `y` of sheet 0 of the trace at cycle `j`. -/
 def tableBits (d : O.Data) : Fin (2 ^ admitted.logT) → Fin 256 → F128 :=
   fun j => sheetZero (view.traceRow d j)
 
 /-- **The input claims of the final cycle reduction** about the committed data `d`. The input `x`
 carries the claimed values, the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the RAM address
 point `a_ram`, the bytecode address point `a_bc` and the five bytecode folds. Each field is one
-claim, an opening of a table built from `Bits` at the points where an earlier stage left it.
+claim at the points where an earlier stage left it: the openings and the mirror identities read
+tables built from `Bits₀`, the added column claims read `Trace`, and the tensor claims `Cells`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim of the bytecode read stage,
@@ -118,11 +144,12 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
   inc : x.base.claims.inc =
     tableAt (EvalContext.slice (pointOf x.base.x) 0 6) (pointOf x.base.r₅)
       (Tables.incTable (tableBits view d))
-  /-- Each added column claim: `v_i = ∑_j eq(r₃, j) ∑_y w_{i,y} Bits(j, y)`. -/
+  /-- Each added column claim: `v_i = ∑_j eq(r₃, j) ∑_y w_{i,y} Trace(j, y)` over all trace
+  columns `y`. -/
   added : ∀ i, (x.added i).value = ∑ j, Protocol.eq (pointOf x.base.r₃) (Protocol.bits j) *
     ∑ y, (x.added i).columnWeight y * view.traceRow d j y
-  /-- Each tensor claim of the joint family member: `v_i = ∑_j ∑_y ω_i(j, y) Bits(j, y)` over all
-  committed columns `y`, growth sheets included. -/
+  /-- Each tensor claim of the joint family member: `v_i = ∑_j ∑_z ω_i(j, z) Cells(j, z)` over
+  all committed columns `z`, growth sheets included. -/
   family : ∀ i, (x.family i).value = ∑ j, ∑ z, (x.family i).weight j z * view.cells d j z
   /-- The mirror identity of each chunk `c` of the mirror set: the batched mirror residual
   `∑_j eq(X, j) (Chunk_c(Y, j) Chunk_c(1 + Y, j) - ∏_h Y_h (1 + Y_h))` vanishes at
@@ -142,14 +169,14 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
 final cycle point `r₆ = y.point`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 structure CycleOutputClaims (y : CyclesOutput view shape) (d : O.Data) : Prop where
-  /-- Each column value is the trace column at `r₆`: `C_y = Bits(r₆, y)`. -/
+  /-- Each column value is the trace column at `r₆`: `C_y = Trace(r₆, y)`. -/
   columns : ∀ c, y.columns c = columnValuesAt view y.point d c
-  /-- The family endpoint is present exactly when the joint family member defers, which is
-  when the table grows. -/
+  /-- The family endpoint is present exactly when the batch has a joint family member and the
+  table grows. -/
   deferred : y.endpoint.isSome = familyDeferred view shape
   /-- The family endpoint's residual is its weight `w` times the member's value at `r₆`:
-  `u = w · ∑_i γ_i ∑_y ω̂_i(r₆, y) Bits(r₆, y)` over all committed columns `y`, growth sheets
-  included, where `ω̂_i(r₆, y)` is the weight of tensor claim `i` extended in the cycle. The
+  `u = w · ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z)` over all committed columns `z`, growth sheets
+  included, where `ω̂_i(r₆, z)` is the weight of tensor claim `i` extended in the cycle. The
   opening stage proves it. -/
   endpoint : ∀ e ∈ y.endpoint,
     e.residual = e.weight * familyGrowthValue view e.claims e.gammas y.point d
@@ -186,21 +213,22 @@ theorem cycleOutputClaims_iff (y : CyclesOutput view shape) (d : O.Data) :
 
 /-- **The final cycle reduction** over the committed table `view`, for the batch shape `shape`.
 
-1. The verifier draws the member coefficients `δ, κ, γ, μ, γ_F`. They combine the input claims
-   into one claim per member: `δ` the five router and register column claims, `κ` the added
-   column claims, `γ` the two RAM address claims, `μ` the mirror claims, `γ_F` the tensor
-   claims.
-2. The host batch draws the batching coefficients `β` and runs `t` rounds of Sum-check of
-   degree `D`, to the point `r₆`. In each round the prover sends the round polynomial and the
-   verifier checks it against the running claim.
-3. The prover sends the column values `C`. The verifier checks the terminal value
-   `s = ∑ β · term(C)` over the checked members. Under growth the family member defers, and its
-   residual becomes the family endpoint.
+1. The verifier draws the member coefficients `δ, κ, γ, μ, γ_F` (`CycleCoefficients`). They
+   combine the input claims into one claim per member (`CycleBatchMember.claim`): `δ` the five
+   router and register column claims, `κ` the added column claims, `γ` the two RAM address
+   claims, `μ` the mirror claims, `γ_F` the tensor claims.
+2. The host batch draws the batching coefficients `β`, one per member, and runs `logT` rounds of
+   Sum-check of degree `D` from the combined claim `σ = ∑_m β_m · claim_m`, to the point `r₆` and
+   the final value `s`. In each round the prover sends the round polynomial and the verifier
+   checks it against the running claim.
+3. The prover sends the column values `C` and the members' output claims `M`, which are empty.
+   Unless the family member defers, the verifier checks the terminal value
+   `s = ∑_m β_m · term_m(r₆, C)` (`CycleBatchMember.term`) over the members that do not defer.
 
-The output claims (`CycleOutputClaims`) are the column values `C_y = Bits(r₆, y)` and, when the
-family member defers, the family endpoint with the residual `s - e`. The stage keeps the
-committed table. It charges `1 / 2¹²⁸` at each of the two coefficient draws and `D / 2¹²⁸` at
-each round.
+The output claims (`CycleOutputClaims`) are the column values `C_y = Trace(r₆, y)` and, when the
+family member defers, the family endpoint with the residual `s - e`, where `e` is that sum. The
+stage keeps the committed table. It charges `1 / 2¹²⁸` at each of the two coefficient draws and
+`D / 2¹²⁸` at each round.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 def cycleReduction : Stage O (ConfiguredInput view shape) (CyclesOutput view shape) where
   spec := reduceCyclesProtocolSpec view shape
@@ -228,8 +256,8 @@ def hostTranscript (β : Fin (hostShape.claimCount + memberShapes.length) → F1
     ⟨C, M, ⟨⟩⟩)
 
 /-- **The checks of a host batch.** On the coefficients `β`, the rounds `tr`, the native values
-`C` and the member outputs `M`, the host batch combines the input claims into `t = β ⬝ᵥ claims`
-and makes the round checks of its Sum-check from `t` (`sumChecks`), to the point `r` and the
+`C` and the member outputs `M`, the host batch combines the input claims into `σ = β ⬝ᵥ claims`
+and makes the round checks of its Sum-check from `σ` (`sumChecks`), to the point `r` and the
 final value `s`. It then checks that at most one member defers, and, when none does, that
 `s = e` for the value `e` that the terminal expects from `C` and `M` (`expectedFinalValue`). It
 outputs `r`, `β`, `C`, `M` and, when a member defers, the residual `s - e`. -/
@@ -240,14 +268,14 @@ theorem eval_hostProtocol (native : NativePart O hostShape)
     (C : Fin hostShape.valueCount → F128)
     (M : (member : Fin memberShapes.length) → Fin (memberShapes.get member).outputCount → F128) :
     (hostProtocol native members claims).eval d (hostTranscript β tr C M) =
-      let t := β ⬝ᵥ claims
+      let σ := β ⬝ᵥ claims
       let rounds := decodeRounds (hostDegreeBound hostShape memberShapes)
         (degreeLeftOf (degreeSchedule hostShape memberShapes)) (hostRounds hostShape memberShapes)
-        t tr
+        σ tr
       let r := sumcheckChallenges F128 _ _ rounds
-      let s := sumcheckTarget F128 _ _ t rounds
+      let s := sumcheckTarget F128 _ _ σ rounds
       let e := expectedFinalValue native members β r C M
-      (sumChecks _ _ t rounds ++
+      (sumChecks _ _ σ rounds ++
           [⟨"at most one deferral", decide (deferralCount memberShapes ≤ 1)⟩,
             ⟨"hosted terminal", decide ((deferredMember memberShapes).isSome ∨ s = e)⟩],
         (r, β, C, M, (deferredMember memberShapes).map fun _ => s - e), d) := by
@@ -274,69 +302,119 @@ theorem eval_hostProtocol (native : NativePart O hostShape)
 
 end Host
 
-/-- **The transcript of the final cycle reduction**: the member coefficients `κ`, then the host
-batch with the batching coefficients `β`, the compressed rounds `tr`, the column values `C` and
-the family member's output claims `M`. -/
-def cycleTranscript (κ : MemberCoefficients shape)
-    (β : Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128)
-    (tr : OracleTranscript (hostRoundsProtocolSpec (nativeShape view shape)
-      (familyShapes view shape)))
-    (C : Fin (nativeShape view shape).valueCount → F128)
-    (M : (member : Fin (familyShapes view shape).length) →
-      Fin ((familyShapes view shape).get member).outputCount → F128) :
-    OracleTranscript (cycleReduction view shape).spec :=
-  ⟨κ, Generic.Transcript.append _ (fun _ => OracleProtocolSpec.done) (hostTranscript β tr C M)
-    ⟨⟩⟩
+/-- The batching coefficients `β` of the final cycle reduction, one per member present, in member
+order (`CycleBatchMember.weight`). -/
+abbrev CycleBatching : Type :=
+  Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128
 
-/-- **The verifier's checks.** On the member coefficients `κ`, the batching coefficients `β`, the
-rounds `tr`, the column values `C` and the family outputs `M`, the verifier combines the input
-claims into one claim per member with `κ` (`hostClaims`) and those into `t` with `β`. It makes
-the round checks of the host's Sum-check from `t` (`sumChecks`), to the point `r` and the final
-value `s`, then checks that at most one member defers and, when none does, the terminal
-`s = e`, where `e` sums `weight · term(C, M)` over the native claims and the members that do not
-defer (`expectedFinalValue`). It outputs `r₆`, the last `t` coordinates of `r`, with `C` and,
-when the family member defers, the family endpoint with the residual `s - e`. It keeps the
+/-- The compressed round messages and challenges of the batch's Sum-check. -/
+abbrev CycleRoundsTranscript : Type :=
+  OracleTranscript (hostRoundsProtocolSpec (nativeShape view shape) (familyShapes view shape))
+
+/-- The output claims `M` of the hosted members, none here. -/
+abbrev CycleMemberOutputs : Type :=
+  (member : Fin (familyShapes view shape).length) →
+    Fin ((familyShapes view shape).get member).outputCount → F128
+
+/-- **The transcript of the final cycle reduction**: the member coefficients `δ, κ, γ, μ, γ_F`,
+then the host batch with the batching coefficients `β`, the compressed rounds `tr`, the column
+values `C` and the members' output claims `M`. -/
+def cycleTranscript (a : CycleCoefficients shape) (β : CycleBatching view shape)
+    (tr : CycleRoundsTranscript view shape) (C : Fin view.traceColumns → F128)
+    (M : CycleMemberOutputs view shape) : OracleTranscript (cycleReduction view shape).spec :=
+  ⟨a.toChallenge, Generic.Transcript.append _ (fun _ => OracleProtocolSpec.done)
+    (hostTranscript β tr C M) ⟨⟩⟩
+
+variable {view shape}
+
+/-- **The combined claim** `σ = ∑_m β_m · claim_m` of the batch. -/
+def cycleCombinedClaim (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
+    (β : CycleBatching view shape) : F128 :=
+  ∑ m : CycleBatchMember, m.weight β * m.claim x a
+
+variable (view shape) in
+/-- **The decoded rounds of the batch's Sum-check** from the combined claim `σ`: `logT` rounds of
+degree at most `D`. -/
+def cycleRounds (σ : F128) (tr : CycleRoundsTranscript view shape) :=
+  decodeRounds (hostDegreeBound (nativeShape view shape) (familyShapes view shape))
+    (degreeLeftOf (degreeSchedule (nativeShape view shape) (familyShapes view shape)))
+    (hostRounds (nativeShape view shape) (familyShapes view shape)) σ tr
+
+/-- **The value that the terminal check expects** at the final point `r₆` from the column values
+`C`: `e = ∑_m β_m · term_m(r₆, C)` over the members that do not defer. -/
+def cycleExpectedValue (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
+    (β : CycleBatching view shape) (r₆ : Fin admitted.logT → F128)
+    (C : Fin view.traceColumns → F128) : F128 :=
+  ∑ m : CycleBatchMember, if m.defers view shape then 0 else m.weight β * m.term x a r₆ C
+
+/-- **The checks of the final cycle reduction**, in transcript order, on the member coefficients
+`a`, the batching coefficients `β`, the rounds `tr` and the column values `C`. Let `σ` be the
+combined claim, `r₆` and `s` the point and the final value of the decoded rounds, and `e` the
+value that the terminal check expects.
+1. The round checks of the Sum-check from `σ` (`sumChecks`). Each holds on every transcript,
+   since the verifier recovers the coefficient of `X` from the target; the Sum-check's test is
+   the terminal check.
+2. At most one member defers. This holds on every transcript: the family is the only member that
+   can defer.
+3. The terminal check: the family member defers, or `s = e`. -/
+def cycleReductionChecks (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
+    (β : CycleBatching view shape) (tr : CycleRoundsTranscript view shape)
+    (C : Fin view.traceColumns → F128) : List Choreo.VerifierCheck :=
+  let σ := cycleCombinedClaim x a β
+  let rounds := cycleRounds view shape σ tr
+  let r₆ := tailPoint admitted.logT (sumcheckChallenges F128 _ _ rounds)
+  let s := sumcheckTarget F128 _ _ σ rounds
+  sumChecks _ _ σ rounds ++
+    [⟨"at most one deferral", true⟩,
+      ⟨"hosted terminal", decide (familyDeferred view shape = true ∨
+        s = cycleExpectedValue x a β r₆ C)⟩]
+
+/-- **The output claims of the final cycle reduction**: the final point `r₆`, the column values
+`C` and, when the family member defers, the family endpoint: the tensor claims, their
+coefficients `γ_F`, the family's batching coefficient `β_F` and the residual `s - e`. -/
+def cycleReductionOutput (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
+    (β : CycleBatching view shape) (tr : CycleRoundsTranscript view shape)
+    (C : Fin view.traceColumns → F128) : CyclesOutput view shape :=
+  let σ := cycleCombinedClaim x a β
+  let rounds := cycleRounds view shape σ tr
+  let r₆ := tailPoint admitted.logT (sumcheckChallenges F128 _ _ rounds)
+  let s := sumcheckTarget F128 _ _ σ rounds
+  ⟨r₆, C, if familyDeferred view shape then
+      some ⟨x.family, a.γF, CycleBatchMember.family.weight β, s - cycleExpectedValue x a β r₆ C⟩
+    else none⟩
+
+variable (view shape)
+
+/-- **The verifier's checks.** On the member coefficients `a`, the batching coefficients `β`, the
+rounds `tr`, the column values `C` and the members' output claims `M`, the verifier makes the
+checks `cycleReductionChecks` and outputs `cycleReductionOutput`; `M` does not enter. It keeps the
 committed data. -/
 theorem eval_cycleReduction (x : ConfiguredInput view shape) (d : O.Data)
-    (κ : MemberCoefficients shape)
-    (β : Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128)
-    (tr : OracleTranscript (hostRoundsProtocolSpec (nativeShape view shape)
-      (familyShapes view shape)))
-    (C : Fin (nativeShape view shape).valueCount → F128)
-    (M : (member : Fin (familyShapes view shape).length) →
-      Fin ((familyShapes view shape).get member).outputCount → F128) :
-    ((cycleReduction view shape).script x).eval d (cycleTranscript view shape κ β tr C M) =
-      let t := β ⬝ᵥ hostClaims view shape x κ
-      let rounds := decodeRounds (hostDegreeBound (nativeShape view shape)
-        (familyShapes view shape)) (degreeLeftOf (degreeSchedule (nativeShape view shape)
-          (familyShapes view shape))) (hostRounds (nativeShape view shape)
-            (familyShapes view shape)) t tr
-      let r := sumcheckChallenges F128 _ _ rounds
-      let s := sumcheckTarget F128 _ _ t rounds
-      let e := expectedFinalValue (nativePart view shape x κ) (familyMembers view shape) β r C M
-      (sumChecks _ _ t rounds ++
-          [⟨"at most one deferral", decide (deferralCount (familyShapes view shape) ≤ 1)⟩,
-            ⟨"hosted terminal",
-              decide ((deferredMember (familyShapes view shape)).isSome ∨ s = e)⟩],
-        ⟨tailPoint admitted.logT r, C, familyEndpointOf (x.family, κ.2.2.2.2) β r
-          ((deferredMember (familyShapes view shape)).map fun _ => s - e)⟩, d) := by
-  have host := eval_hostProtocol (nativePart view shape x κ) (familyMembers view shape)
-    (hostClaims view shape x κ) β (d, x.family, κ.2.2.2.2) tr C M
+    (a : CycleCoefficients shape) (β : CycleBatching view shape)
+    (tr : CycleRoundsTranscript view shape) (C : Fin view.traceColumns → F128)
+    (M : CycleMemberOutputs view shape) :
+    ((cycleReduction view shape).script x).eval d (cycleTranscript view shape a β tr C M) =
+      (cycleReductionChecks x a β tr C, cycleReductionOutput x a β tr C, d) := by
+  have host := eval_hostProtocol (nativePart view shape x a.toChallenge) (familyMembers view shape)
+    (hostClaims view shape x a.toChallenge) β (d, x.family, a.γF) tr C M
+  simp only [combinedClaim_eq, expectedFinalValue_eq, decide_eq_true (deferralCount_le view shape),
+    deferredMember_isSome] at host
   erw [Choreo.eval_bind (p₂ := OracleProtocolSpec.done) (Out := O) (R := Unit)
     (StmtOut := CyclesOutput view shape)
-    ((hostedBatch view shape x κ (hostClaims view shape x κ)).mapBundle (OracleMap.weaken
-      (c₀ := .base O) (c := .base O)
-      ((attachContext O (x.family, κ.2.2.2.2)).comp (OracleMap.id O))))]
+    ((hostedBatch view shape x a.toChallenge (hostClaims view shape x a.toChallenge)).mapBundle
+      (OracleMap.weaken (c₀ := .base O) (c := .base O)
+        ((attachContext O (x.family, a.γF)).comp (OracleMap.id O))))]
   rw [Choreo.eval_mapBundle]
   erw [host]
   dsimp only
+  rw [familyEndpointOf_eq]
   exact Prod.ext (List.append_nil _) rfl
 
 /-- **The final cycle reduction is certified**: from true input claims every honest run accepts
 with true output claims (`Reduce.Cycles.reduceCycles_honest_run`); from false input claims a run
 ends with true output claims only through a bad challenge
 (`Reduce.Cycles.reduceCycles_round_by_round_sound`); and the errors along a run sum to at most
-`(2 + t · D) / 2¹²⁸` (`Reduce.Cycles.reduceCycles_path_error_le`). -/
+`(2 + logT · D) / 2¹²⁸` (`Reduce.Cycles.reduceCycles_path_error_le`). -/
 theorem cycleReduction_cert : (cycleReduction view shape).Cert where
   keeps := Composition.Configured.reduceCycles_keeps_data
   complete d := by

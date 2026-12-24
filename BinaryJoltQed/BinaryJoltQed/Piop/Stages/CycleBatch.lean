@@ -181,7 +181,8 @@ def term (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
       ∏ c, chunkValueAt admitted.widths (sheetZero C) (ramChunk admitted.widths c)
         (digitPoint x.base (ramChunk admitted.widths c))
   | bitsReduction =>
-    ∑ y : Fin view.traceColumns, (bitsColumnWeight x.base a.δ 1 0 y * Protocol.eq (pointOf x.base.r₃) r₆ +
+    ∑ y : Fin view.traceColumns,
+      (bitsColumnWeight x.base a.δ 1 0 y * Protocol.eq (pointOf x.base.r₃) r₆ +
         bitsColumnWeight x.base a.δ 0 1 y * Protocol.eq (pointOf x.base.r₅) r₆) * C y +
       ∑ i, a.κ i * ∑ y, (x.added i).columnWeight y * Protocol.eq (pointOf x.base.r₃) r₆ * C y
   | chunkMirror =>
@@ -408,15 +409,16 @@ theorem deferredMember_isSome :
   unfold familyShapes
   split <;> simp_all
 
-/-- **The family endpoint**: when the family member defers, the tensor claims, their coefficients
-`γ_F`, the family's batching coefficient `β_F` and the residual `u`; otherwise none.
+/-- **The family endpoint**: when the family member defers, the tensor claims and their
+coefficients `γ_F` of the family context, the family's batching coefficient `β_F` and the
+residual `u`; otherwise none.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
-theorem familyEndpointOf_eq (x : ConfiguredInput view shape) (a : CycleCoefficients shape)
+theorem familyEndpointOf_eq (context : FamilyContext view (familySize shape))
     (β : Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128)
     (r : Fin (hostRounds (nativeShape view shape) (familyShapes view shape)) → F128) (u : F128) :
-    familyEndpointOf (x.family, a.γF) β r ((deferredMember (familyShapes view shape)).map
-        fun _ => u) =
-      if familyDeferred view shape then some ⟨x.family, a.γF, family.weight β, u⟩ else none := by
+    familyEndpointOf context β r ((deferredMember (familyShapes view shape)).map fun _ => u) =
+      if familyDeferred view shape then some ⟨context.1, context.2, family.weight β, u⟩
+      else none := by
   unfold familyEndpointOf
   cases hd : familyDeferred view shape
   · have none : deferredMember (familyShapes view shape) = none := by
