@@ -2286,11 +2286,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Relation.lean`](BinaryJoltQed/Piop/SpartanOuter/Relation.lean) | From the zero-check of Spartan's outer Sum-check to the machine constraints | hand-written |
 | [`Piop/SpartanOuter/Soundness.lean`](BinaryJoltQed/Piop/SpartanOuter/Soundness.lean) | Soundness of Spartan's outer Sum-check | hand-written |
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
-| [`Piop/Stages/Carry.lean`](BinaryJoltQed/Piop/Stages/Carry.lean) | Round-by-round soundness of a lifted script that carries claims | hand-written |
 | [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
+| [`Piop/Stages/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/DrawThenSumcheck.lean) | A draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
-| [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | A draw, then a Sum-check from a sum claim to an evaluation claim | hand-written |
-| [`Piop/Stages/Tail.lean`](BinaryJoltQed/Piop/Stages/Tail.lean) | A Sum-check followed by the final cycle reduction | hand-written |
+| [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
+| [`Piop/Stages/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/SumcheckThenCycles.lean) | A Sum-check, then the final cycle reduction | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |

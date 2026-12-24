@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Carry
+import BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 
 /-!
 # Stages of claims and their certificates
@@ -10,47 +10,68 @@ input claims accepts and leaves true output claims. It is sound when a run from 
 reaches an accepting transcript with true output claims only through a bad challenge, with the
 probability of each bad challenge bounded by an error.
 
-A `Stage` bundles an ArkLib oracle script from a record of input claims to a record of output
-claims with what the claims say about the committed data and with the error of each challenge.
-Its certificate (`Stage.Cert`) states completeness and soundness in ArkLib's terms. A protocol
-is a `protocol` block of `run` lines over stages, each lifted with `Choreo.liftContext` so that
-the claims it does not read pass through it:
+A `Stage` bundles an ArkLib oracle script from input claims to output claims with what the claims
+say about the committed data and with the error of each challenge. Its certificate (`Stage.Cert`)
+states completeness and soundness in ArkLib's terms. A protocol is a `protocol` block whose `run`
+lines run stages on claims named earlier in the block. The claims a stage does not read stay in
+scope as names, and the block's `output` line collects the claims it hands on:
 
 ```
 protocol
   input c
-  run stage₁.script.liftContext lift₁
-  run stage₂.script.liftContext lift₂
+  run e ← fun _ => stage₁.script c.first
+  run y, oracles o ← fun _ => stage₂.script c.second
+  output ⟨e, y⟩, oracles o
 ```
 
-Its certificate comes from `Stage.Cert.carry` for each lift and `Stage.Cert.bind` along the
-block, which unfolds to `Choreo.bind` by `rfl`.
+The block is itself a stage, whose script is the block. Its certificate is proved one input at a
+time: `Stage.Cert.checked_beside` and `Stage.Cert.completeAt` give each `run` line's soundness and
+completeness at that input, `Router.Slots.Checked.bind_of_accepts` and `CompleteAt.bind` chain
+them along the block, and `Stage.Cert.of_inputs` collects them into a certificate.
 
 ## Main definitions
 
 * `Stage`: a stage over the committed data, from input claims to output claims.
 * `Stage.Cert`: its certificate: it keeps the data, it is perfectly complete, it is
   round-by-round sound, and its errors along a run sum to at most its error bound.
-* `Stage.bind`: one stage followed by another.
-* `Stage.carry`: a stage run inside a larger record of claims, which carries the rest.
+* `CompleteAt`: completeness at one input and one committed table.
+* `Stage.errThen`: the errors of a block that runs a stage and then the rest of the block.
 
 ## Main statements
 
-* `Stage.Cert.bind`: the certificate of a sequence, with the error bounds added.
-* `Stage.Cert.carry`: the certificate of a stage that carries claims.
-* `eval_liftContext_bind`: the verifier of two lifted stages in sequence runs the first stage's
-  verifier on its claims, then the second's on the claims the first leaves.
-* `Stage.Cert.checked`: the certificate as a soundness tree at each input, the form the
-  theorems about the whole verifier consume.
+* `Stage.Cert.of_inputs`: a certificate from soundness and completeness at each input.
+* `Stage.Cert.checked_beside`: a certified stage is sound at one input beside any fact about the
+  committed data, which it cannot change.
+* `Stage.Cert.completeAt`, `CompleteAt.bind`: completeness at one input, and along a block.
+* `Stage.Cert.sum_errThen_le`: the errors along a run of a block add up stage by stage.
 
 ## Implementation notes
 
 Every stage here keeps the committed data: claim reductions read the trace commitment and commit
-nothing. This is what lets a lift carry a claim about the data through a stage. Completeness is
-stated at each committed table `d` (`holdsAt`), so that ArkLib's `PerfectlyComplete.liftContext`
-and `PerfectlyComplete.bind` apply without a premise about the data. ArkLib's soundness of a lift
-asks a condition that fails for carried claims; `Stages.rbrSoundness_liftContext_carry` replaces
-it.
+nothing. This is what lets a claim about the data stay true or false while another stage runs, and
+so lets a later `run` line read it from scope. Soundness is proved one input at a time because a
+later line of a block may read any earlier name, also the block's input, which the composition
+theorems of ArkLib (`Choreo.rbrSoundnessUsing_bind`, `PerfectlyComplete.bind`) do not allow. The
+per-input soundness trees are `Router.Slots.Checked`, and `Router.Slots.Checked.sound` turns them
+back into ArkLib's round-by-round soundness.
+
+A stage may assume a claim that a later stage establishes. In Binary Jolt the earlier stages read
+the one-hot chunks of the trace as if they were well formed, and the final cycle reduction checks
+the chunk mirror identity in its terminal sum
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs:147-151`). Here the assumed fact is
+an input claim of the later stage (`CycleInputClaims.mirror`), which the block reads from its own
+input. The stages in between do not carry it: each of them keeps the data about which it speaks,
+so `Stage.Cert.checked_beside` covers the runs in which it is false. In the earlier form, where
+each stage passed the untouched claims on in a record, the fact had to be a field of every record
+between the two stages.
+
+Every stage has one fixed oracle bundle `O`, so a stage cannot commit an oracle. Binary Jolt has no
+stage that commits after the first stage starts: the verifier reads the one trace commitment at
+the start of the execution body
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:113`, `read_body`), and in the
+protocol the witness message is the only oracle message and comes first
+(`Composition.Full.withMessage`). The folded oracles of the WHIR opening belong to the commitment
+scheme, not to a stage.
 
 ## References
 
@@ -88,7 +109,7 @@ structure Stage (O : OracleBundle) (In Out : Type) where
 
 attribute [instance] Stage.uniform
 
-variable {O : OracleBundle} {In Mid Out X Y : Type}
+variable {O M N : OracleBundle} {In Out A B : Type} {p q : OracleProtocolSpec}
 
 /-- The claims `C` true of the committed table `d`, as a relation of ArkLib's completeness: the
 statements `x` at the data `d` with `C x d`, with the empty prover state. -/
@@ -101,114 +122,135 @@ round-by-round sound from `Pre` to `Post` with the error `err`: from false input
 ends with true output claims only if some challenge `c` turns the claims true, which has
 probability at most `err c`. Along every run the errors sum to at most `errBound`. -/
 structure Stage.Cert (s : Stage O In Out) : Prop where
-  /-- Every run hands on the committed data unchanged. -/
+  /-- Every run, accepting or not, outputs the committed data it was given. -/
   keeps : ∀ x d tr, ((s.script x).eval d tr).2.2 = d
-  /-- Perfect completeness at each committed table. -/
+  /-- From input claims true of `d`, every honest run accepts with output claims true of `d`. -/
   complete : ∀ d, Choreo.PerfectlyComplete s.script (holdsAt s.Pre d) (holdsAt s.Post d)
-  /-- Round-by-round soundness with uniform challenges. -/
+  /-- From false input claims, the verifier accepts true output claims only after a challenge
+  `c` that turns the claims true, which happens with probability at most `err c`. -/
   sound : (Choreo.oracleVerifier s.script).rbrSoundness {z | s.Pre z.1 z.2}
     {z | s.Post z.1 z.2} s.err
-  /-- The errors along every run. -/
+  /-- Along every path of the protocol, the errors of the challenges sum to at most
+  `errBound`. -/
   bound : ∀ path, ∑ c ∈ challengeNodesOn oracleRoles s.spec path, s.err c ≤ s.errBound
 
-/-- **One stage followed by another.** The output claims of `s₁` are the input claims of `s₂`.
-The errors are those of the stage that owns each challenge, and the error bounds add. -/
-def Stage.bind (s₁ : Stage O In Mid) (s₂ : Stage O Mid Out) : Stage O In Out where
-  spec := s₁.spec.append fun _ => s₂.spec
-  script x := (s₁.script x).bind s₂.script
-  Pre := s₁.Pre
-  Post := s₂.Post
-  err := combineDraw (m := fun _ => ℝ≥0∞) oracleRoles s₁.spec (fun _ => s₂.spec) s₁.err
-    fun _ => s₂.err
-  errBound := s₁.errBound + s₂.errBound
+/-! ## Soundness and completeness at one input -/
 
-/-- **The certificate of a sequence.** If `s₁` and `s₂` are certified and the output claims of
-`s₁` mean what the input claims of `s₂` mean, then `s₁` followed by `s₂` is certified with error
-bound `s₁.errBound + s₂.errBound`. -/
-theorem Stage.Cert.bind {s₁ : Stage O In Mid} {s₂ : Stage O Mid Out} (c₁ : s₁.Cert)
-    (c₂ : s₂.Cert) (same : s₁.Post = s₂.Pre) : (s₁.bind s₂).Cert where
-  keeps x d tr := by
-    obtain ⟨tr₁, tr₂, rfl⟩ : ∃ tr₁ tr₂, tr = Generic.Transcript.append s₁.spec
-        (fun _ => s₂.spec) tr₁ tr₂ :=
-      ⟨_, _, (Generic.Transcript.append_split _ _ tr).symm⟩
-    change (((s₁.script x).bind s₂.script).eval d _).2.2 = d
-    rw [Choreo.eval_bind]
-    exact (c₂.keeps _ _ tr₂).trans (c₁.keeps x d tr₁)
+/-- **Completeness at one input**: every outcome of the honest run of `s` on the committed
+table `d` accepts, with an output claim and output data that satisfy `post`. -/
+def CompleteAt (s : Choreo .oracle (.base O) M Unit Unit A p) (d : O.Data)
+    (post : A → M.Data → Prop) : Prop :=
+  ∀ obs ∈ support (s.jointRunAux () d true), obs.2.2 = some obs.2.1.1 ∧
+    post obs.2.1.1.1 obs.2.1.1.2
+
+/-- **Completeness along a block.** If every honest run of `s` accepts with an output in `mid`,
+and the rest `k` is complete from every output in `mid`, then `s` followed by `k` is complete.
+The rest may read any name in scope, not only the output of `s`. -/
+theorem CompleteAt.bind {s : Choreo .oracle (.base O) M Unit Unit A p}
+    {k : A → Choreo .oracle (.base M) N Unit Unit B q} {d : O.Data} {mid : A → M.Data → Prop}
+    {post : B → N.Data → Prop} (hs : CompleteAt s d mid)
+    (hk : ∀ a e, mid a e → CompleteAt (k a) e post) : CompleteAt (s.bind k) d post := by
+  intro obs hobs
+  obtain ⟨o₁, h₁, o₂, h₂, he⟩ :=
+    Choreo.support_jointRunAux_bindPath (p₂ := fun _ => q) s (fun _ => k) () d true obs hobs
+  obtain ⟨accept, out⟩ := hs o₁ h₁
+  rw [accept, Option.isSome_some] at h₂
+  rw [he]
+  exact hk _ _ out o₂ h₂
+
+/-- **A certificate from each input.** A stage that keeps the data, is complete at each input
+with true input claims, is sound at each input with the error `err`, and whose errors sum to at
+most `errBound` along every path is certified. -/
+theorem Stage.Cert.of_inputs {s : Stage O In Out}
+    (keeps : ∀ x d tr, ((s.script x).eval d tr).2.2 = d)
+    (complete : ∀ x d, s.Pre x d → CompleteAt (s.script x) d fun y e => e = d ∧ s.Post y d)
+    (sound : ∀ x d, Checked (s.script x) d (s.Pre x d) s.Post s.err)
+    (bound : ∀ path, ∑ c ∈ challengeNodesOn oracleRoles s.spec path, s.err c ≤ s.errBound) :
+    s.Cert where
+  keeps := keeps
   complete d := by
-    have second := c₂.complete d
-    rw [← same] at second
-    exact Choreo.PerfectlyComplete.bind (c₁.complete d) second
-  sound := by
-    have second := c₂.sound
-    rw [← same] at second
-    have both := Choreo.rbrSoundnessUsing_bind s₁.script s₂.script c₁.sound second
-    have draw : Choreo.uniformDraw (s₁.bind s₂).spec = combineDraw oracleRoles s₁.spec
-        (fun _ => s₂.spec) (Choreo.uniformDraw s₁.spec) fun _ => Choreo.uniformDraw s₂.spec :=
-      Choreo.uniformDraw_append s₁.spec fun _ => s₂.spec
-    rw [Choreo.rbrSoundness_iff_uniformDraw, draw]
-    exact both
-  bound path := (sum_challengeNodesOn_combineDraw _ _ _ _ path).le.trans
-    (add_le_add (c₁.bound _) (c₂.bound _))
+    rintro ⟨x, e⟩ ⟨⟩ ⟨same, pre⟩ obs hobs
+    subst same
+    exact complete x e pre obs hobs
+  sound := Checked.sound sound
+  bound := bound
 
-/-- **A stage that carries claims.** The stage `s` runs on the part `L.proj x` of a larger record
-`x` of claims, and `L.lift x` puts its output back into the record. The record's input and output
-claims mean `Pre'` and `Post'`. The protocol, the errors and the bound are those of `s`. -/
-def Stage.carry (s : Stage O In Out) (L : Choreo.ContextLift X In Y Out O O Unit Unit Unit Unit)
-    (Pre' : X → O.Data → Prop) (Post' : Y → O.Data → Prop) : Stage O X Y where
-  spec := s.spec
-  script := s.script.liftContext L
-  Pre := Pre'
-  Post := Post'
-  err := s.err
-  errBound := s.errBound
-
-/-- **The certificate of a stage that carries claims.** Let the lift `L` read the committed data
-unchanged and carry the claims `carried`: the record's input claims are the stage's input claims
-and `carried`, and the record's output claims are the stage's output claims and `carried`. Then
-the stage inside the record is certified with the same error bound. -/
-theorem Stage.Cert.carry {s : Stage O In Out} (c : s.Cert)
-    {L : Choreo.ContextLift X In Y Out O O Unit Unit Unit Unit} {Pre' : X → O.Data → Prop}
-    {Post' : Y → O.Data → Prop} (carried : X → O.Data → Prop)
-    (data : ∀ x d, (L.oracles x).f d = d)
-    (pre : ∀ x d, Pre' x d ↔ s.Pre (L.proj x) d ∧ carried x d)
-    (post : ∀ x y d, Post' (L.lift x y) d ↔ s.Post y d ∧ carried x d) :
-    (s.carry L Pre' Post').Cert where
-  keeps x d tr :=
-    (congrArg (fun r => r.2.2) (Choreo.eval_liftContext s.script L x d tr)).trans
-      ((c.keeps _ _ tr).trans (data x d))
-  complete d := Choreo.PerfectlyComplete.liftContext (c.complete d)
-    (fun x e _ h => ⟨(data x e).trans h.1, ((pre x d).1 h.2).1⟩)
-    fun x _ _ o _ h out => ⟨out.1, (post x o.1 d).2 ⟨out.2, ((pre x d).1 h.2).2⟩⟩
-  sound := rbrSoundness_liftContext_carry carried c.sound c.keeps data
-    (fun x d h held => (pre x d).2 ⟨h, held⟩) fun x y d h => (post x y d).1 h
-  bound := c.bound
+/-- **Completeness at one input.** From true input claims at the table `d`, every honest run of
+a certified stage accepts, keeps `d`, and leaves true output claims. -/
+theorem Stage.Cert.completeAt {s : Stage O In Out} (c : s.Cert) {x : In} {d : O.Data}
+    (pre : s.Pre x d) : CompleteAt (s.script x) d fun y e => e = d ∧ s.Post y d :=
+  fun obs hobs => c.complete d (x, d) () ⟨rfl, pre⟩ obs hobs
 
 /-- **The certificate as a soundness tree.** At every input `x` and committed table `d`, a run
 from false input claims reaches an accepting transcript with true output claims only through a
-bad challenge. This is the form (`Router.Slots.Checked`) that the theorems about the whole
-verifier consume. -/
+bad challenge. -/
 theorem Stage.Cert.checked {s : Stage O In Out} (c : s.Cert) (x : In) (d : O.Data) :
     Checked (s.script x) d (s.Pre x d) s.Post s.err :=
   Checked.of_sound c.sound id fun _ h => h
 
-/-- **The verifier of two lifted stages in sequence.** On the transcript `tr₁` of the first
-stage followed by the transcript `tr₂` of the second, the verifier runs the first stage on the
-claims `L₁` gives it, puts its output claims back into the record, then runs the second stage on
-the claims `L₂` gives it. -/
-theorem eval_liftContext_bind {A B C D Z : Type} {spec₁ spec₂ : OracleProtocolSpec}
-    (s₁ : Choreo.OracleScript A O B O spec₁ Unit Unit)
-    (L₁ : Choreo.ContextLift X A Y B O O Unit Unit Unit Unit)
-    (s₂ : Choreo.OracleScript C O D O spec₂ Unit Unit)
-    (L₂ : Choreo.ContextLift Y C Z D O O Unit Unit Unit Unit) (x : X) (d : O.Data)
-    (tr₁ : OracleTranscript spec₁) (tr₂ : OracleTranscript spec₂) :
-    ((s₁.liftContext L₁ x).bind (s₂.liftContext L₂)).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁ tr₂) =
-      let first := (s₁ (L₁.proj x)).eval ((L₁.oracles x).f d) tr₁
-      let y := L₁.lift x first.2.1
-      let second := (s₂ (L₂.proj y)).eval ((L₂.oracles y).f first.2.2) tr₂
-      (first.1 ++ second.1, L₂.lift y second.2.1, second.2.2) := by
-  erw [Choreo.eval_bind, Choreo.eval_liftContext]
+/-- **A stage beside the rest of the scope.** Let `rest` be a fact about the committed data, such
+as the claims in scope that the stage does not read. From false input claims or a false `rest`,
+a run of a certified stage ends with true output claims and a true `rest` only through a bad
+challenge of the stage. If `rest` is false it stays false, because the stage keeps the data, and
+no run ends with it true. -/
+theorem Stage.Cert.checked_beside {s : Stage O In Out} (c : s.Cert) (rest : O.Data → Prop)
+    (x : In) (d : O.Data) :
+    Checked (s.script x) d (s.Pre x d ∧ rest d) (fun y e => s.Post y e ∧ rest e) s.err := by
+  by_cases held : rest d
+  · exact (c.checked x d).weaken (fun h => ⟨h, held⟩) fun _ _ h => h.1
+  · refine Checked.impossible fun tr h => held ?_
+    rw [← c.keeps x d tr]
+    exact h.2
+
+/-! ## The lines of a block -/
+
+/-- **A block keeps the committed data** when its first part does on every transcript and the
+rest does at every output of the first part. -/
+theorem eval_bind_keeps {s : Choreo .oracle (.base O) O Unit Unit A p}
+    {k : A → Choreo .oracle (.base O) O Unit Unit B q} {d : O.Data}
+    (hs : ∀ tr, (s.eval d tr).2.2 = d) (hk : ∀ a tr, ((k a).eval d tr).2.2 = d)
+    (tr : OracleTranscript (p.append fun _ => q)) : ((s.bind k).eval d tr).2.2 = d := by
+  rw [← Generic.Transcript.append_split p (fun _ => q) tr, Choreo.eval_bind]
   dsimp only
-  erw [Choreo.eval_liftContext]
+  rw [hs]
+  exact hk _ _
+
+/-- **The `output` line of a block is sound.** It makes no check and draws no challenge, so it
+ends with a true output only from a true state. -/
+theorem checked_output {z : A} {d : O.Data} {state : Prop} {post : A → O.Data → Prop}
+    {err : ChallengeNode oracleRoles OracleProtocolSpec.done → ℝ≥0∞} (h : post z d → state) :
+    Checked (Choreo.finish (m := .oracle) (Q := Unit)
+      (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O)) (pure z))
+      d state post err := by
+  by_cases held : state
+  · exact Checked.of_holds held
+  · exact Checked.impossible fun _ out => held (h out)
+
+/-- **The `output` line of a block is complete** when its output satisfies `post`. -/
+theorem completeAt_output {z : A} {d : O.Data} {post : A → O.Data → Prop} (h : post z d) :
+    CompleteAt (Choreo.finish (m := .oracle) (Q := Unit)
+      (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O)) (pure z) :
+        Choreo .oracle (.base O) O Unit Unit A OracleProtocolSpec.done) d post := by
+  intro obs hobs
+  rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
+  subst hobs
+  exact ⟨rfl, h⟩
+
+/-! ## The errors of a block -/
+
+/-- **The errors of a block** that runs the stage `s` and then the rest of the block, whose
+errors are `rest`: each challenge is charged by the part that draws it. -/
+def Stage.errThen (s : Stage O In Out) (rest : ChallengeNode oracleRoles q → ℝ≥0∞) :
+    ChallengeNode oracleRoles (s.spec.append fun _ => q) → ℝ≥0∞ :=
+  combineDraw (m := fun _ => ℝ≥0∞) oracleRoles s.spec (fun _ => q) s.err fun _ => rest
+
+/-- **The errors along a block add up.** Along every path, the errors of `s` followed by a rest
+whose errors sum to at most `bound` sum to at most `s.errBound + bound`. -/
+theorem Stage.Cert.sum_errThen_le {s : Stage O In Out} (c : s.Cert)
+    {rest : ChallengeNode oracleRoles q → ℝ≥0∞} {bound : ℝ≥0∞}
+    (h : ∀ path, ∑ x ∈ challengeNodesOn oracleRoles q path, rest x ≤ bound) (path) :
+    ∑ x ∈ challengeNodesOn oracleRoles (s.spec.append fun _ => q) path, s.errThen rest x ≤
+      s.errBound + bound :=
+  (sum_challengeNodesOn_combineDraw _ _ _ _ path).le.trans (add_le_add (c.bound _) (h _))
 
 end BinaryJoltQed.Piop.Stages
