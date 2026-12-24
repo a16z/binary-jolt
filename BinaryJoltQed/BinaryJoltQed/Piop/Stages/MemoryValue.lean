@@ -259,13 +259,12 @@ theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : 
       let ι := initialMemoryAt config x.aRam x.p
       let claim := β .registers * x.registersVal +
         β .ram * (γ 0 * (x.ramVal + ι) + γ 1 * (x.ramFinal + ι))
-      let tr := decodeRounds (valueBatch config).degreeBound (degreeLeft (valueBatch config).degree)
-        config.logT claim rounds
-      let r₅ := sumcheckChallenges F128 (valueBatch config).degreeBound config.logT tr
-      let v' := sumcheckTarget F128 (valueBatch config).degreeBound config.logT claim tr
+      let tr := (valueBatch config).decode claim rounds
+      let r₅ := (valueBatch config).point tr
+      let v' := (valueBatch config).finalValue claim tr
       let ℓ := lt r₅ x.r₄
       let w := protectionWeightAt config x.γp x.aRam
-      (roundChecks (valueBatch config).degreeBound config.logT claim tr ++
+      ((valueBatch config).roundChecks claim tr ++
           [⟨"terminal", decide (v' = β .registers * (ℓ * rdWa * inc + ℓ * rdWa * store * inc) +
             β .ram * (γ 0 * ℓ * ramRa * store * inc + γ 1 * ramRa * store * inc +
               γ 0 * w * eq x.r₄ r₅ * store * inc + (γ 0 * ℓ + γ 1) * ∑ P, wa P))⟩],
@@ -282,7 +281,7 @@ theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : 
   erw [Choreo.eval_bind, Batch.eval_stage]
   dsimp only
   erw [expected_valueBatch]
-  simp only [BatchSpec.decodedRounds, combined, show (valueBatch config).deferred = none from rfl,
+  simp only [combined, show (valueBatch config).deferred = none from rfl,
     ne_eq, not_true_eq_false, false_or, List.nil_append]
   exact Prod.ext (List.append_nil _) rfl
 
