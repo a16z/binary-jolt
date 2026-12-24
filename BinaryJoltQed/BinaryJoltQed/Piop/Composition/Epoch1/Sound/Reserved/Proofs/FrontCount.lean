@@ -165,6 +165,30 @@ theorem sampled_prime_spells {choice : Fin 5} (prime : k.a.plan.prime = .sampled
   by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
     simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
 
+/-- A sampled prime drawn by Rust's sampler spells the arithmetic phases. The verifier draws the
+raw values of the sampler as one nontrivial challenge before the modular argument, in place of
+the ideal sampler's prime, so the front still has one prime node and spells the identifiers of
+the arithmetic phases of the plan, for every sampler work meter. The premise `prime` selects the
+sampled branch with the interval `choice`, whose phase map is `PhaseMap.sampledRaw`.
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
+theorem sampled_raw_prime_spells {choice : Fin 5} (prime : k.a.plan.prime = .sampled choice)
+    (work : SamplerWork) :
+    Spells (PhaseMap.sampledRaw (st).plan.system (idealInterval k.a.plan.rank choice) work)
+      ((arithmeticPhases s.integerCapacity k.a.plan).map Phase.id) := by
+  have := rawDraws_nontrivial
+  have initial : Spells (spec := primeProtocolSpec (.sampled (idealInterval k.a.plan.rank choice)
+      work)) (fun _ => some ⟨.bitzArithmetic, 0, .draw 0⟩) [⟨.bitzArithmetic, 0, .draw 0⟩] :=
+    .challenge rfl (.done _)
+  have names := initial.append (modular_ids (st).plan.system true)
+  have equations := (congrArg MLayout.equationCount k.layout).trans
+    (k.a.plan.bound_equationCount _ _)
+  have slots : k.a.plan.logSlots = k.u.layout.layout.logSlots := k.uses.2.2.1
+  have bits : k.a.plan.logBits = k.u.layout.layout.logBits := k.uses.2.2.2.1
+  simp only [arithmeticPhases, prime, ← equations, List.map_append, round_ids,
+    List.length_replicate, List.append_assoc, slots, bits, joint_count k]
+  by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
+    simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
+
 /-- The exponent checks spell the exponent phases. The exponent checks of the front draw
 their challenges under the identifiers of the exponent phases of the arithmetic plan. This
 needs no premise, because the front uses the very plan that the reader recovered. -/

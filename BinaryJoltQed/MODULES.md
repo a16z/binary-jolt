@@ -294,6 +294,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Defs/Rounds.lean`](BinaryJoltQed/Piop/Composition/Defs/Rounds.lean) | The public order of registration, routing and memory | hand-written |
 | [`Piop/Composition/Defs/Router.lean`](BinaryJoltQed/Piop/Composition/Defs/Router.lean) | The five routers of RV64IM_Zicclsm | hand-written |
 | [`Piop/Composition/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Composition/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
+| [`Piop/Composition/Defs/SampledPhases.lean`](BinaryJoltQed/Piop/Composition/Defs/SampledPhases.lean) | The phases of the front with Rust's prime sampler | hand-written |
 | [`Piop/Composition/Defs/Schedule.lean`](BinaryJoltQed/Piop/Composition/Defs/Schedule.lean) | The schedule fixed by a mask-3 header | hand-written |
 | [`Piop/Composition/Defs/Selection.lean`](BinaryJoltQed/Piop/Composition/Defs/Selection.lean) | Reading the selected placement | hand-written |
 | [`Piop/Composition/Defs/SparseWindows.lean`](BinaryJoltQed/Piop/Composition/Defs/SparseWindows.lean) | Windows of the sparse outer members | hand-written |

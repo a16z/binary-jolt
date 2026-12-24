@@ -293,6 +293,7 @@ import BinaryJoltQed.Piop.Composition.Defs.Registration
 import BinaryJoltQed.Piop.Composition.Defs.Rounds
 import BinaryJoltQed.Piop.Composition.Defs.Router
 import BinaryJoltQed.Piop.Composition.Defs.SampledArithmetic
+import BinaryJoltQed.Piop.Composition.Defs.SampledPhases
 import BinaryJoltQed.Piop.Composition.Defs.Schedule
 import BinaryJoltQed.Piop.Composition.Defs.Selection
 import BinaryJoltQed.Piop.Composition.Defs.SparseWindows
