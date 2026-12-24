@@ -12,7 +12,7 @@ Here the digits are the stored pointer's (`CommittedPointer.toDigitPointer`), an
 the one whose pointers are the decoded cycles (`BinaryView.decodedBy`). So `hDecoded` holds by
 `BinaryView.pointerDecoded_decodedBy`. The final claims become the stored pointer's tensor
 claims (`RecordReduction.ReadClaimsHold`), with the batch's other output claims and the
-deferred claims (`BinaryHost.BytecodeBatch.done_iff_readClaimsHold`).
+claims handed to the openings (`BinaryHost.BytecodeBatch.done_iff_readClaimsHold`).
 
 ## Main statements
 
@@ -50,7 +50,8 @@ variable {O : OracleBundle} (base : BinaryView O) (pointer : CommittedPointer O 
 /-- **Soundness of the Zbc segment for a stored pointer.** Read the record pointers from the
 stored pointer's digits. Suppose some live record breaks the carry-less product equation. Then
 an accepting run ends with true final claims only after a bad draw. The final claims are the
-batch's other output claims `Rest`, the stored pointer's tensor claims and the deferred claims.
+batch's other output claims `Rest`, the stored pointer's tensor claims and the claims handed to
+the openings.
 
 How to read it: the view is `base.decodedBy pointer.toDigitPointer`, the view `base` with its
 pointers replaced by the cycles that the stored digits decode to. The conclusion is
@@ -80,6 +81,9 @@ theorem checked_storedZbcSegment (hKind : base.kind = .carryless)
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop} {sigma : host.Output → Fin base.logRecords → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin ((base.decodedBy pointer.toDigitPointer).records
@@ -103,14 +107,15 @@ theorem checked_storedZbcSegment (hKind : base.kind = .carryless)
             (lambdas w)).ReadClaimsHold pointer out
             (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
             (host.writePoint (batch.report w).2) (draws w) (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors base.logRecords
         ((base.decodedBy pointer.toDigitPointer).canonicalDrawCount pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   (checked_canonicalZbcSegment (view := base.decodedBy pointer.toDigitPointer)
     pointer.toDigitPointer hKind records rows host link ports linkError agree contract linkSound
     batch x data start hColumns preErr afterErr hOuter
-    (base.pointerDecoded_decodedBy pointer.toDigitPointer) hPre).weaken id
+    (base.pointerDecoded_decodedBy pointer.toDigitPointer) hPre
+    hosted opened hRead hHosts).weaken id
     fun w out h => (BinaryHost.BytecodeBatch.done_iff_readClaimsHold
       (view := base.decodedBy pointer.toDigitPointer) pointer hSplit hPlaced hRounds _ w out).mpr
         h
@@ -118,7 +123,8 @@ theorem checked_storedZbcSegment (hKind : base.kind = .carryless)
 /-- **Soundness of the Xgf128 segment for a stored pointer.** Read the record pointers from the
 stored pointer's digits. Suppose some live record breaks the field product equation. Then an
 accepting run ends with true final claims only after a bad draw. The final claims are the
-batch's other output claims `Rest`, the stored pointer's tensor claims and the deferred claims.
+batch's other output claims `Rest`, the stored pointer's tensor claims and the claims handed to
+the openings.
 
 How to read it: the view is `base.decodedBy pointer.toDigitPointer`, the view `base` with its
 pointers replaced by the cycles that the stored digits decode to. The conclusion is
@@ -148,6 +154,9 @@ theorem checked_storedGfSegment (hKind : base.kind = .gf128)
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop} {sigma : host.Output → Fin base.logRecords → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin ((base.decodedBy pointer.toDigitPointer).records
@@ -171,14 +180,15 @@ theorem checked_storedGfSegment (hKind : base.kind = .gf128)
             (lambdas w)).ReadClaimsHold pointer out
             (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
             (host.writePoint (batch.report w).2) (draws w) (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors base.logRecords
         ((base.decodedBy pointer.toDigitPointer).canonicalDrawCount pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   (checked_canonicalGfSegment (view := base.decodedBy pointer.toDigitPointer)
     pointer.toDigitPointer hKind records sources host link ports linkError agree contract linkSound
     batch x data start hColumns preErr afterErr hOuter
-    (base.pointerDecoded_decodedBy pointer.toDigitPointer) hPre).weaken id
+    (base.pointerDecoded_decodedBy pointer.toDigitPointer) hPre
+    hosted opened hRead hHosts).weaken id
     fun w out h => (BinaryHost.BytecodeBatch.done_iff_readClaimsHold
       (view := base.decodedBy pointer.toDigitPointer) pointer hSplit hPlaced hRounds _ w out).mpr
         h

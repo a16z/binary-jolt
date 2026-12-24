@@ -15,12 +15,14 @@ This file states what the segment of `Defs/Component.lean` guarantees.
 * Each binary draw fails only on a small set: the zero-check point with probability $m/q$
   (`prob_zeroCheckBad_le`), the membership point with $m/q$ (`prob_membershipBad_le`) and the
   gather coefficients with $1/q$ (`prob_gatherBad_le`).
-* `checked_join`: the router steps' certificate, from the cycle join's own soundness, the step
-  before it (`BinaryHost.CycleJoin.PreSound`) and decoded pointers
-  (`BinaryView.PointerDecoded`).
-* `checked_segment`: a certificate for the whole segment. If the component's relation is false,
-  the host's final claims hold only after a bad draw. The host supplies certificates for the
-  outer batch and the bytecode batch (`Proofs/HostSteps.lean`).
+* `checked_join_of`: the router steps' certificate, from the cycle join's certification of the
+  digits, decoded pointers (`BinaryView.PointerDecoded`) and any certificate of the join's
+  outputs.
+* `checked_segment_of`: a certificate for the whole segment. If the component's relation is
+  false, the host's final claims hold only after a bad draw. The host supplies certificates for
+  the outer batch, the join's outputs and the bytecode batch (`Proofs/HostSteps.lean`).
+  `checked_segment_checkingPorts` (`Proofs/PortChecks.lean`) instantiates it with the port
+  exit's claims checked inside the segment.
 * `segment_claims_complete`: on honest data, the claims between the phases hold for every draw.
 
 ## The certificate at the cycle point
@@ -415,54 +417,32 @@ theorem checked_join_of {preSpec afterSpec : OracleProtocolSpec}
       exact ⟨⟨hHolds, hInput.2.2.2⟩, hHolds, hMore⟩
   · exact Checked.impossible fun _ h => hPacked h.2.2.1.2.2
 
-omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges bytecodeSpec] in
-/-- **The router steps' certificate from the cycle join.** If the join residual is nonzero, the
-digits do not encode the view's pointers, or the packed claim is false, the router steps accept
-with reduced claims in the record input language and true deferred claims only after a bad draw.
+/-- **Soundness of the binary component's segment, from any certificate of the join's outputs.**
+If the component's relation or `start` is false, the host's final claims `done` hold on an
+accepting run only after a bad draw. The error of each draw is `segmentErrors`.
 
-How to read it: two certificates of the same steps are joined (`Checked.and`).
-* The cycle join certifies the digits when they do not decode at all
-  (`BinaryHost.CycleJoin.checked_certified`).
-* When the digits encode the pointers, a nonzero sum of the prior term and the residual gives a
-  false join input or a false port exit claim. The join's soundness and the report of the port
-  exit give false deferred claims (`BinaryHost.CycleJoin.checked_outputs`).
-Digits that decode to other cycles are excluded by `hDecoded`. A false packed claim makes the
-deferred claims false. The reduced claims themselves are free here: the record draw and the
-bytecode batch check them. -/
-theorem checked_join {preSpec afterSpec : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
-    {stage : CycleStage O}
-    (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec
-      (stage.joinSpec preSpec afterSpec) bytecodeSpec)
-    (link : host.CycleJoin stage) (ports : link.PortExit) (linkError : ℝ≥0∞)
-    (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
-    (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
-    (data : O.Data) {outerOk : host.Outer → Prop}
-    (preErr : Errors preSpec) (afterErr : Errors afterSpec)
-    (hDecoded : view.PointerDecoded digits) (hPre : link.PreSound ports digits data outerOk preErr)
-    (y : host.Outer) (sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) :
-    Checked (host.join y sigma lambdas) data
-      (host.prior y sigma data +
-          view.gatherResidual (host.endpoint y) sigma (host.values y) lambdas data = 0 ∧
-        digits.Encodes data view.logRecords (view.pointer data) ∧
-        (∀ record, view.live ≤ record → view.pointer data record = 0) ∧
-        view.PackedClaim (host.endpoint y) (host.values y) data ∧ outerOk y ∧ True)
-      (fun z out => out = data ∧
-        (host.recordInput z, data) ∈
-          (view.records digits writes (host.endpoint y) sigma lambdas).inputLanguage
-            (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) ∧
-        link.DeferredClaims ports y z data ∧ True)
-      (stage.joinErrors linkError preErr afterErr) :=
-  checked_join_of digits writes host link linkError agree contract linkSound data preErr afterErr
-    hDecoded (fun y sigma lambdas => link.checked_outputs ports linkError agree contract
-      linkSound digits data preErr afterErr hPre y sigma lambdas) y sigma lambdas
-
-/-- **Soundness of the segment, from any certificate of the join's outputs.** This is
-`checked_segment` with the port exit's claims replaced by any claims `more` that the router
-steps' certificate `hOutputs` puts beside the join's outputs. The bytecode batch receives the
-join's outputs, `more` and the packed claim. A caller that checks the port exit inside the
-segment takes `more` to be the claims that the later stages of the segment check
-(`checked_segment_checkingPorts`). -/
+How to read the premises. A certificate `Checked s data state post err` does not say that a
+true input gives a true output. It says the converse, outside a bad draw: if `state` is false,
+then the step accepts with `post` true only with probability at most the errors `err`.
+* `link`, `agree`, `contract`, `linkSound`: the host's router steps run the configured cycle
+  join, which is sound.
+* `hOuter`: the outer batch is sound at the zero-check point (`BinaryHost.OuterSound`).
+* `hDecoded`: the view's pointers are the decoded cycles (`BinaryView.PointerDecoded`). Every
+  view has such a version (`BinaryView.pointerDecoded_decodedBy`).
+* `hOutputs`: when the digits encode the pointers, a nonzero sum of the prior term and the
+  gather residual makes the join's outputs or the claims `more` false outside a bad draw.
+  `checked_segment_checkingPorts` takes for `more` the increment claims and the claims that the
+  step after the join hands on, with the memory claim checked inside the router steps.
+* `hBytecode`: if the record member's input claim, the join's outputs, `more` or the packed
+  claim are false, the bytecode batch accepts with `done` only after a bad draw. The batch
+  receives the outer output `y` and the gather draw $(\sigma, \lambda)$, so its record member
+  uses the weights of that draw. A real batch meets it
+  (`BinaryHost.BytecodeBatch.checked_of_input`).
+The reduced claims of the join need no premise: the record draw checks them
+(`checked_recordPhase`). The data never changes: the host's steps keep it.
+The proof runs the phases backwards: `checked_recordPhase`, `checked_join_of`, then
+`checked_gatherPhase`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
 theorem checked_segment_of {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
     {stage : CycleStage O}
@@ -521,65 +501,9 @@ theorem checked_segment_of {preSpec afterSpec : OracleProtocolSpec}
         fun draws => hBytecode True y sigma lambdas z draws).weaken
       (fun h => ⟨rfl, h.1, h.2.1, h.2.2⟩) fun _ _ h => h
 
-/-- **Soundness of the binary component's segment.** If the component's relation is false, the
-host's final claims `done` hold on an accepting run only after a bad draw. The error of each
-draw is `segmentErrors`.
-
-How to read the premises. A certificate `Checked s data state post err` does not say that a
-true input gives a true output. It says the converse, outside a bad draw: if `state` is false,
-then the step accepts with `post` true only with probability at most the errors `err`.
-* `link`, `agree`, `contract`, `linkSound`: the host's router steps run the configured cycle
-  join, which is sound.
-* `hOuter`: the outer batch is sound at the zero-check point (`BinaryHost.OuterSound`).
-* `hDecoded`: the view's pointers are the decoded cycles (`BinaryView.PointerDecoded`). Every
-  view has such a version (`BinaryView.pointerDecoded_decodedBy`).
-* `ports`: the memory and increment claims sent before the join (`BinaryHost.CycleJoin.PortExit`).
-  Later stages check them. Without ports, use `BinaryHost.CycleJoin.noPorts`.
-* `hPre`: the step before the join carries a nonzero sum of the prior term and the gather
-  residual into a false join input or a false port exit claim (`BinaryHost.CycleJoin.PreSound`).
-* `hBytecode`: if the record member's input claim or the deferred claims are false, the bytecode
-  batch accepts with `done` only after a bad draw. The batch receives the outer output `y` and
-  the gather draw $(\sigma, \lambda)$, so its record member uses the weights of that draw. A
-  real batch meets it (`BinaryHost.BytecodeBatch.checked`).
-The reduced claims of the join need no premise: the record draw checks them
-(`checked_recordPhase`). The data never changes: the host's steps keep it.
-The proof runs the phases backwards: `checked_recordPhase`, `checked_join`, then
-`checked_gatherPhase`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
-theorem checked_segment {preSpec afterSpec : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
-    {stage : CycleStage O}
-    (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec
-      (stage.joinSpec preSpec afterSpec) bytecodeSpec)
-    (link : host.CycleJoin stage) (ports : link.PortExit) (linkError : ℝ≥0∞)
-    (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
-    (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
-    (x : host.Input) (data : O.Data) (start : Prop)
-    {outerOk : host.Outer → Prop} {done : host.Output → O.Data → Prop}
-    {outerErr : Errors outerSpec} (preErr : Errors preSpec) (afterErr : Errors afterSpec)
-    {bytecodeErr : Errors bytecodeSpec}
-    (hOuter : host.OuterSound x data start outerOk outerErr)
-    (hDecoded : view.PointerDecoded digits) (hPre : link.PreSound ports digits data outerOk preErr)
-    (hBytecode : ∀ (keep : Prop) y sigma lambdas z
-      (draws : Fin (view.records digits writes (host.endpoint y) sigma lambdas).drawCount → F128),
-      Checked (host.bytecode y sigma lambdas z draws) data
-      ((view.records digits writes (host.endpoint y) sigma lambdas).inputClaim draws
-          (host.recordInput z) =
-        cubeSum ((view.records digits writes (host.endpoint y) sigma lambdas).summand
-          (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
-        link.DeferredClaims ports y z data ∧ keep)
-      (fun w out => done w out ∧ keep) bytecodeErr) :
-    Checked (segment digits writes host x) data (view.Relation digits data ∧ start) done
-      (segmentErrors view.logRecords (view.recordDrawCount digits writes)
-        outerErr (stage.joinErrors linkError preErr afterErr) bytecodeErr) :=
-  checked_segment_of digits writes host link linkError agree contract linkSound x data start
-    preErr afterErr hOuter hDecoded
-    (fun y sigma lambdas => link.checked_outputs ports linkError agree contract linkSound digits
-      data preErr afterErr hPre y sigma lambdas) hBytecode
-
 omit [Choreo.HasUniformChallenges outerSpec] [Choreo.HasUniformChallenges joinSpec]
   [Choreo.HasUniformChallenges bytecodeSpec] in
-/-- **The bytecode premise of `checked_segment` is satisfiable.** The forwarding host
+/-- **The bytecode premise of `checked_segment_of` is satisfiable.** The forwarding host
 (`BinaryHost.forwarding`) meets it at every error, with the final claims `forwardedClaim`.
 
 How to read it: the bytecode step receives the outer output `y` and the gather draw

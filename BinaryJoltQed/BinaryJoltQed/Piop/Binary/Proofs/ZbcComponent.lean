@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Binary.Proofs.Component
+import BinaryJoltQed.Piop.Binary.Proofs.PortChecks
 import BinaryJoltQed.Piop.Binary.Proofs.Typed
 
 /-!
@@ -9,8 +9,8 @@ and `CLMULR`. Zbc has no write term, so the segment runs with `writes = false`.
 
 * `zbcHolds_of_relation`: on Boolean columns, the component's relation gives the typed
   carry-less relation for every live record.
-* `checked_zbcSegment`: if some live record breaks the typed relation, the host's final claims
-  hold on an accepting run only after a bad draw.
+* `checked_zbcSegment`: if some live record breaks the typed relation, the bytecode batch's
+  final claims hold on an accepting run only after a bad draw.
 * `zbc_recordDrawCount`: the record draw has $6 + m$ entries plus the mirror draws.
 * `zbc_componentError`: the component's error written out.
 -/
@@ -85,10 +85,11 @@ variable {view : BinaryView O} (digits : DigitPointer O view.logT)
 
 /-- **Soundness of the Zbc segment.** Suppose the view is a Zbc view whose columns at each live
 record are those of a typed record and its row. If some live record breaks the carry-less
-product equation, the host's final claims `done` hold on an accepting run only after a bad
-draw. The error of each draw is `segmentErrors`.
+product equation, the bytecode batch's final claims hold on an accepting run only after a bad
+draw. Those claims are its output claims and the claims it hands to the openings
+(`BinaryHost.CycleJoin.CheckedClaims`). The error of each draw is `segmentErrors`.
 
-How to read it: the premises are those of `checked_segment` with `writes = false`.
+How to read it: the premises are those of `checked_segment_checkingPorts` with `writes = false`.
 `hKind` and `hColumns` turn the component's relation into the typed relation
 (`zbcHolds_of_relation`).
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
@@ -102,30 +103,25 @@ theorem checked_zbcSegment (hKind : view.kind = .carryless)
     (link : host.CycleJoin stage) (ports : link.PortExit) (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
     (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
+    (batch : host.BytecodeBatch digits false)
     (x : host.Input) (data : O.Data) (start : Prop)
     (hColumns : ∀ record < view.live,
       view.CarrylessColumns data record (records record) (rows record))
-    {outerOk : host.Outer → Prop} {done : host.Output → O.Data → Prop}
-    {outerErr : Errors outerSpec} (preErr : Errors preSpec) (afterErr : Errors afterSpec)
-    {bytecodeErr : Errors bytecodeSpec}
+    {outerOk : host.Outer → Prop} {outerErr : Errors outerSpec}
+    (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hDecoded : view.PointerDecoded digits)
     (hPre : link.PreSound ports digits data outerOk preErr)
-    (hBytecode : ∀ (keep : Prop) y sigma lambdas z
-      (draws : Fin (view.records digits false (host.endpoint y) sigma lambdas).drawCount → F128),
-      Checked (host.bytecode y sigma lambdas z draws) data
-      ((view.records digits false (host.endpoint y) sigma lambdas).inputClaim draws
-          (host.recordInput z) =
-        cubeSum ((view.records digits false (host.endpoint y) sigma lambdas).summand
-          (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
-        link.DeferredClaims ports y z data ∧ keep)
-      (fun w out => done w out ∧ keep) bytecodeErr) :
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted) :
     Checked (segment digits false host x) data
-      ((∀ record < view.live, (records record).ProductHolds (rows record)) ∧ start) done
+      ((∀ record < view.live, (records record).ProductHolds (rows record)) ∧ start)
+      (batch.Done (link.CheckedClaims opened))
       (segmentErrors view.logRecords (view.recordDrawCount digits false)
-        outerErr (stage.joinErrors linkError preErr afterErr) bytecodeErr) :=
-  (checked_segment digits false host link ports linkError agree contract linkSound
-    x data start preErr afterErr hOuter hDecoded hPre hBytecode).weaken
+        outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
+  (checked_segment_checkingPorts link ports linkError agree contract linkSound batch hosted opened
+    x data start preErr afterErr hOuter hDecoded hPre hRead hHosts).weaken
     (fun h => ⟨view.zbcHolds_of_relation hKind digits data records rows hColumns h.1, h.2⟩)
     fun _ _ h => h
 

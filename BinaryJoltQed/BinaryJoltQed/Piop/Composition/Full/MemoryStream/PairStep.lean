@@ -23,57 +23,27 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Composition.Full.MemoryStream
 
-open Interactive Interaction PFunctor Sumcheck
+open Interactive Interaction PFunctor
 open BinaryJoltQed.Verifier.Transcript (F128)
 open BinaryJoltQed.Piop.Memory.Value (ValueConfig ValueInput HighIncrementTable UpstreamView
-  projectInput valueProtocol valueProtocolSpec pairValueSummand quarticCodec
-  coefficientPairProtocolSpec pairValuesProtocolSpec RamValueIdentity RamValueIdentityWith
+  projectInput valueProtocol valueProtocolSpec RamValueIdentity RamValueIdentityWith
   RamFinalIdentity RamFinalIdentityWith)
 
 section PairBatch
 
 variable (config : ValueConfig) (high : HighIncrementTable config)
 
-/-- Fixing cycle coordinates leaves the shared oracle data unchanged. -/
-private theorem pair_fixOracles {n : ℕ} (point : Fin n → F128) (witness : config.Oracle.Data) :
-    ((pairValueSummand config high).fixOracles point).f witness = witness := by
-  induction n with
-  | zero => rfl
-  | succ n ih => exact ih (Fin.tail point)
-
 /-- **The pair batch keeps the RAM point and the oracle data.** On every input, data and
 transcript, the output's address point and bit point are the input's, and the returned data is
-the data the batch started from, even on a run that fails its check.
+the data the batch started from, even on a run that fails its check. This is
+`Memory.Value.pairProtocol_eval_keeps` at the flag `pair = true`.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
 theorem pairBatch_eval_keeps (input : ValueInput config) (witness : config.Oracle.Data)
     (transcript : OracleTranscript (valueProtocolSpec true config.logT config.portCount)) :
     ((valueProtocol true config high input).eval witness transcript).2.1.1.aRam = input.aRam ∧
       ((valueProtocol true config high input).eval witness transcript).2.1.1.p = input.p ∧
-      ((valueProtocol true config high input).eval witness transcript).2.2 = witness := by
-  obtain ⟨⟨γ, ⟨⟩⟩, afterRam, rfl⟩ : ∃ first rest,
-      transcript = Generic.Transcript.append _ _ first rest :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ transcript).symm⟩
-  obtain ⟨⟨β, ⟨⟩⟩, afterBatch, rfl⟩ : ∃ second rest,
-      afterRam = Generic.Transcript.append coefficientPairProtocolSpec
-        (fun _ => FreeM.append (quarticCodec.sumcheckProtocolSpec config.logT)
-          fun _ => pairValuesProtocolSpec config.portCount) second rest :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ afterRam).symm⟩
-  obtain ⟨rounds, ⟨rdWa, store, inc, rdReflected, incHi, ramRa, wa, ⟨⟩⟩, rfl⟩ :
-      ∃ rounds messages,
-      afterBatch = Generic.Transcript.append (quarticCodec.sumcheckProtocolSpec config.logT)
-        (fun _ => pairValuesProtocolSpec config.portCount) rounds messages :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ afterBatch).symm⟩
-  unfold valueProtocol Memory.Value.pairProtocol
-  dsimp only
-  erw [Choreo.eval_bind, Batching.eval_combineClaims]
-  dsimp only
-  erw [Choreo.eval_bind, Batching.eval_combineClaims]
-  dsimp only
-  erw [Choreo.eval_bind]
-  dsimp only
-  refine ⟨rfl, rfl, ?_⟩
-  erw [Summand.eval_sumcheckWith, Summand.eval_sumcheck_data]
-  exact pair_fixOracles config high _ witness
+      ((valueProtocol true config high input).eval witness transcript).2.2 = witness :=
+  Memory.Value.pairProtocol_eval_keeps config high input witness transcript
 
 end PairBatch
 

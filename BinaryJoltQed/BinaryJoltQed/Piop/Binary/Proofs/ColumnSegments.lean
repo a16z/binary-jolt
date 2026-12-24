@@ -64,6 +64,9 @@ theorem checked_columnZbcSegment
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports family.pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop}
     {sigma : host.Output → Fin (Full.clog2 family.pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
@@ -93,7 +96,7 @@ theorem checked_columnZbcSegment
             family.pointer out (host.bitPoint (batch.report w).2)
             (host.cyclePoint (batch.report w).2) (host.writePoint (batch.report w).2) (draws w)
             (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 family.pointer.family.capacity)
         (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
           family.pointer.toDigitPointer)
@@ -101,7 +104,7 @@ theorem checked_columnZbcSegment
   checked_tiledZbcSegment base family _ _ host link ports linkError agree contract linkSound
     batch x data start
     (PlacedBinaryFamily.carrylessColumns base family family.pointer.toDigitPointer data hTrace)
-    preErr afterErr hOuter hPre hSplit
+    preErr afterErr hOuter hPre hosted opened hRead hHosts hSplit
 
 /-- **Soundness of the Xgf128 segment of a placed family, for the records its columns hold.**
 Read each live record's operation from its class, its high increment from its committed column,
@@ -136,6 +139,9 @@ theorem checked_columnGfSegment
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports family.pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop}
     {sigma : host.Output → Fin (Full.clog2 family.pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
@@ -165,7 +171,7 @@ theorem checked_columnGfSegment
             family.pointer out (host.bitPoint (batch.report w).2)
             (host.cyclePoint (batch.report w).2) (host.writePoint (batch.report w).2) (draws w)
             (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 family.pointer.family.capacity)
         (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
           family.pointer.toDigitPointer)
@@ -173,6 +179,6 @@ theorem checked_columnGfSegment
   checked_tiledGfSegment base family _ _ host link ports linkError agree contract linkSound
     batch x data start
     (PlacedBinaryFamily.gfColumns base family family.pointer.toDigitPointer data hTrace)
-    preErr afterErr hOuter hPre hSplit
+    preErr afterErr hOuter hPre hosted opened hRead hHosts hSplit
 
 end BinaryJoltQed.Piop.Binary

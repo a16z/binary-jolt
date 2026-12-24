@@ -125,7 +125,7 @@ theorem BinaryView.onPlacement_kind {gf : Bool}
 committed digits of the placed Zbc family. Suppose some live record breaks the carry-less
 product equation. Then an accepting run ends with true final claims only after a bad draw. The
 final claims are the batch's other output claims `Rest`, Rust's claims on the committed cells
-and the deferred claims.
+and the claims handed to the openings.
 
 How to read it: the view is the view on the placement with its pointers replaced by the cycles
 that the stored digits decode to. The conclusion is `checked_storedZbcSegment` at that view,
@@ -162,6 +162,9 @@ theorem checked_placedZbcSegment
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop}
     {sigma : host.Output → Fin (Full.clog2 pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
@@ -185,7 +188,7 @@ theorem checked_placedZbcSegment
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold pointer
             out (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
             (host.writePoint (batch.report w).2) (draws w) (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 pointer.family.capacity)
         (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
           pointer.toDigitPointer)
@@ -193,6 +196,7 @@ theorem checked_placedZbcSegment
   (checked_storedZbcSegment (base.onPlacement pointer hLive) pointer
     (BinaryView.onPlacement_kind base pointer hLive hPlaced) records rows host link ports
     linkError agree contract linkSound batch x data start hColumns preErr afterErr hOuter hPre
+    hosted opened hRead hHosts
     hSplit hPlaced rfl).weaken id
     fun _w out h => ⟨⟨h.1.1, (BinaryView.onPlacement_readClaimsHold_iff base pointer hLive out
       _ _ _ _ _ _ _ _ _).mpr h.1.2⟩, h.2⟩
@@ -201,7 +205,7 @@ theorem checked_placedZbcSegment
 committed digits of the placed Xgf128 family. Suppose some live record breaks the field product
 equation. Then an accepting run ends with true final claims only after a bad draw. The final
 claims are the batch's other output claims `Rest`, Rust's claims on the committed cells and the
-deferred claims.
+claims handed to the openings.
 
 How to read it: the view is the view on the placement with its pointers replaced by the cycles
 that the stored digits decode to. The conclusion is `checked_storedGfSegment` at that view,
@@ -239,6 +243,9 @@ theorem checked_placedGfSegment
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {Rest : host.Output → O.Data → Prop}
     {sigma : host.Output → Fin (Full.clog2 pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
@@ -262,7 +269,7 @@ theorem checked_placedGfSegment
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold pointer
             out (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
             (host.writePoint (batch.report w).2) (draws w) (point w) (values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 pointer.family.capacity)
         (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
           pointer.toDigitPointer)
@@ -270,6 +277,7 @@ theorem checked_placedGfSegment
   (checked_storedGfSegment (base.onPlacement pointer hLive) pointer
     (BinaryView.onPlacement_kind base pointer hLive hPlaced) records sources host link ports
     linkError agree contract linkSound batch x data start hColumns preErr afterErr hOuter hPre
+    hosted opened hRead hHosts
     hSplit hPlaced rfl).weaken id
     fun _w out h => ⟨⟨h.1.1, (BinaryView.onPlacement_readClaimsHold_iff base pointer hLive out
       _ _ _ _ _ _ _ _ _).mpr h.1.2⟩, h.2⟩

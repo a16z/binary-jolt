@@ -33,7 +33,7 @@ $\sum_i \mathrm{eq}(\rho, i) \sum_{b < 64} \pi_{c_i}(b) \, h_{i,b}$ over all $2^
 
 How to read it: `committed data i b` is bit $b$ of record $i$'s committed word. A slot outside
 the tiles has class `none`, and its weights are zero for Zbc.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`),
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`),
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:33` (`pack_h`) -/
 def BinaryView.packedRead (view : BinaryView O) (data : O.Data)
     (rho : Fin view.logRecords → F128) : F128 :=

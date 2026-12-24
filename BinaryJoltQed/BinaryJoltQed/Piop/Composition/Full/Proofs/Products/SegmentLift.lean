@@ -52,9 +52,9 @@ open Binary (BinaryView DigitPointer BinaryHost CycleStage segment segmentErrors
 open Constraints.Run (GfRecord GfSources GfProductHolds)
 
 /-- **The host's steps around one binary product**, with the facts about them that the segment's
-certificate needs (`Binary.checked_segment`).
+certificate needs (`Binary.checked_segment_checkingPorts`).
 
-Read the fields in three groups.
+Read the fields in four groups.
 * The host's protocol specs and the steps themselves: the outer batch, the cycle join and the
   bytecode batch (`host`, `stage`, `batch`), and the segment's input `input`.
 * The cycle join's facts: the host's router steps run it (`link`), its port exit claims
@@ -143,7 +143,7 @@ def Done (seg : ProductSegment view digits writes) : seg.host.Output → O.Data 
 /-- **`memory.read` checks the segment's memory claim**: `ReadChecksMemory` at the fields of
 `seg` (unproved; see there). -/
 abbrev ReadsMemory (seg : ProductSegment view digits writes) : Prop :=
-  seg.ports.ReadChecksMemory seg.linkError seg.afterErr fun z d => seg.hosted z d ∧ seg.opened z d
+  seg.ports.ReadChecksMemory seg.afterErr fun z d => seg.hosted z d ∧ seg.opened z d
 
 /-- **The segment's bytecode batch hosts the port families**: `HostsPorts` at the fields of `seg`
 (unproved; see there). -/
@@ -201,10 +201,15 @@ The stages between the join and the record draw (`Proofs/Products/StageOrder.lea
 8) all run in the step after the join (`CycleJoin.after`), and none has a Lean certificate there.
 * 5, the product reads, and 6, advice coverage: none is needed for this claim. The count $C$
   enters the record member's input, which the record draw checks.
-* 7, `memory.read`: assumed by `ReadsMemory`. `Binary.PortInventory.memoryHolds_checked`
-  certifies the pair read batch alone and is not composed into the step.
+* 7, `memory.read`: assumed by `ReadsMemory`, over the step after the join only; the join keeps
+  the data (`Binary.BinaryHost.CycleJoin.PortExit.checked_read`).
+  `Binary.PortInventory.memoryHolds_checked_through_value` certifies the pair read batch
+  followed by the pair value batch and is the starting point of a proof. It lacks the image,
+  advice and continuation steps between the two batches, and the genesis term of the memory
+  stream's value stage.
 * 8, `memory.value`: its outputs are among the claims `hosted` and `opened` that `ReadsMemory`
-  asks the step to hand on. `Binary.pairValue_checked` is not composed into the step. -/
+  asks the step to hand on. It is composed with the read batch in
+  `Binary.PortInventory.memoryHolds_checked_through_value`, not in the step. -/
 def Lifts (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop) : Prop :=
   ∀ data, Checked (segment digits writes seg.host seg.input) data

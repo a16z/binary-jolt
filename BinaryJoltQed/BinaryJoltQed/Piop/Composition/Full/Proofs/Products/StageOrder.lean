@@ -80,27 +80,28 @@ namespace `Binary`, files under `Piop/Binary/Proofs/`. Both products use the sam
 
 | Stage | Certificate | Start state | End state | Error |
 |---|---|---|---|---|
-| 1, draw of $\tau$ | `checked_drawStep` (`Component.lean`), used in `checked_segment` | the relation | zero-check claim at $\tau$, membership, encoded digits | $m/q$ (`prob_zeroCheckBad_le`) |
+| 1, draw of $\tau$ | `checked_drawStep` (`Component.lean`), used in `checked_segment_of` | the relation | zero-check claim at $\tau$, membership, encoded digits | $m/q$ (`prob_zeroCheckBad_le`) |
 | 1, outer batch | none; premise `BinaryHost.OuterSound` (`HostSteps.lean`) | zero-check claim | `outerOk` and the packed claim | the host's |
 | 2 | `checked_gatherPhase` (`Component.lean`) | the outer claims | the join's input: prior plus gather residual is zero | $m/q$, then $1/q$ (`prob_membershipBad_le`, `prob_gatherBad_le`) |
 | 3 and 4 | `checked_join_of` (`Component.lean`) with `CycleJoin.checked_outputs_checkingMemory` (`PortChecks.lean`); premises `BinaryHost.CycleJoin`, `CycleJoin.PreSound`, `Router.Cycles.LinkPhaseSound` | the join's input | the record input language at $(r_{\mathrm{bit}}, r_3, r_5)$, the join's outputs, the increment claims and the claims handed on after the join | `CycleStage.joinErrors` |
 | 3 and 4, pointer certificate at $r_3$ | `BinaryHost.CycleJoin.checked_certified` (`CycleResidual.lean`) | decoded digits | certified at $r_3$ | the join's own, nothing added |
 | 5 | none (`Spine.CarrylessParts.productReads` is a field, not a script); runs in `CycleJoin.after`, and the count $C$ is checked by the record draw | | | |
 | 6 | none (the spine's coverage block); runs in `CycleJoin.after` | | | |
-| 7 | premise `CycleJoin.PortExit.ReadChecksMemory` (`PortChecks.lean`), over the join and `CycleJoin.after`; `memoryHolds_checked` (`PortExit/Memory.lean`) certifies the pair read batch alone, not composed | the memory claim | the claims handed on after the join | the join's, then `CycleJoin.after`'s |
-| 8 | inside the premise of stage 7; `pairValue_checked` (`PortExit/ValueStage.lean`), not composed with the segment | the pair read output | the value stage's claims | the value batch's |
+| 7 | premise `CycleJoin.PortExit.ReadChecksMemory` (`PortChecks.lean`), over `CycleJoin.after`; `PortExit.checked_read` adds the join, which keeps the data (`Router.Cycles.configuredProtocol_keeps`); `PortInventory.memoryHolds_checked_through_value` (`PortExit/ValueStage.lean`) is the closest certificate, not composed with the segment | the memory claim | the claims handed on after the join | `CycleJoin.after`'s |
+| 8 | inside the premise of stage 7; `PortInventory.memoryHolds_checked_through_value` (`PortExit/ValueStage.lean`) composes the pair value batch with stage 7's pair read batch, without the image, advice and continuation steps between them and without the memory stream's genesis term | the pair read output | the value stage's claims | the value batch's |
 | 9 | `checked_recordPhase` (`Component.lean`) | the record input language and the join's facts | the bytecode batch's final claims | $(m + 1)/q$ |
 | 9, Xgf128 write term | `checked_recordPhase_highCertified` (`WriteTerm.lean`) | the high increment certified at $(r_{\mathrm{bit}}, r_5)$ | the same | $(m + 1)/q$ |
 | 10 | `BinaryHost.BytecodeBatch.checked_of_input` (`HostSteps.lean`), from the batch's own soundness; premise `BytecodeBatch.HostsPorts` (`PortChecks.lean`) for the port families | the record member's claim, the increment claims and the claims handed to the batch | `BytecodeBatch.Done` with `CycleJoin.CheckedClaims` | the batch's |
 | 11 and 12 | none for the product's claims (`ProductSegment.Lifts`, fact 3); `checked_through_opening` (`OpenedExit.lean`) covers the port exit only | `CycleJoin.CheckedClaims` and the batch's output claims | | |
 
 Stages 1 to 4, 9 and 10 are already composed into one certificate of the segment:
-`checked_segment` (`Component.lean`), with `writes` free. It defers the port exit's claims, which
-stages 7 and 10 check. `checked_segment_checkingPorts` (`PortChecks.lean`) charges those checks to
-the segment under the premises of stages 7 and 10, and it is the form that
-`ProductSegment.Lifts` lifts. Its typed forms are
-`checked_zbcSegment` (`ZbcComponent.lean`), `checked_canonicalZbcSegment` and
-`checked_canonicalGfSegment` (`Canonical.lean`). The Xgf128 high increment on the Boolean cube
+`checked_segment_of` (`Component.lean`), with `writes` free and any claims beside the join's
+outputs. `checked_segment_checkingPorts` (`PortChecks.lean`) instantiates it with the port exit's
+claims checked inside the segment, under the premises of stages 7 and 10, and it is the form that
+`ProductSegment.Lifts` lifts. Its typed forms are `checked_zbcSegment` (`ZbcComponent.lean`),
+`checked_canonicalZbcSegment` and `checked_canonicalGfSegment` (`Canonical.lean`), and the
+stored, placed, tiled, column, core, hosted and scheduled forms built on the canonical ones. All
+of them end in `CycleJoin.CheckedClaims`, without the port exit's claims. The Xgf128 high increment on the Boolean cube
 needs `BinaryView.HighCubeFromPoint` (`BooleanIncrement.lean`), a named premise.
 
 ## Main definitions

@@ -99,51 +99,14 @@ section ValueStage
 
 variable (vc : Memory.Value.ValueConfig) (high : Memory.Value.HighIncrementTable vc)
 
-private theorem pair_fixOracles {n : ℕ} (point : Fin n → F128) (witness : vc.Oracle.Data) :
-    ((Memory.Value.pairValueSummand vc high).fixOracles point).f witness = witness := by
-  induction n with
-  | zero => rfl
-  | succ n ih => exact ih (Fin.tail point)
-
-private theorem pair_rounds_keep
-    (claim : F128 × (Memory.Value.pairValueSummand vc high).Stmt vc.logT)
-    (witness : vc.Oracle.Data)
-    (rounds : OracleTranscript (Memory.Value.quarticCodec.sumcheckProtocolSpec vc.logT)) :
-    (((Memory.Value.pairValueSummand vc high).sumcheckWith ![0, 1] Memory.Value.quarticCodec
-      vc.logT Unit claim).eval witness rounds).2.2 = witness := by
-  erw [Summand.eval_sumcheckWith, Summand.eval_sumcheck_data]
-  exact pair_fixOracles vc high _ witness
-
 /-- **The pair value stage keeps its oracle data.** Every run returns the data it starts from,
 even a run that fails its check.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:333` (`verify_with_advice`) -/
 theorem pairValue_keeps (input : Memory.Value.ValueInput vc) (witness : vc.Oracle.Data)
     (transcript : OracleTranscript
       (Memory.Value.pairValueEvaluationProtocolSpec vc.logT vc.portCount)) :
-    ((Memory.Value.pairProtocol vc high input).eval witness transcript).2.2 = witness := by
-  obtain ⟨⟨γ, ⟨⟩⟩, afterRam, rfl⟩ : ∃ first rest,
-      transcript = Generic.Transcript.append _ _ first rest :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ transcript).symm⟩
-  obtain ⟨⟨β, ⟨⟩⟩, afterBatch, rfl⟩ : ∃ second rest,
-      afterRam = Generic.Transcript.append Memory.Value.coefficientPairProtocolSpec
-        (fun _ => FreeM.append (Memory.Value.quarticCodec.sumcheckProtocolSpec vc.logT)
-          fun _ => Memory.Value.pairValuesProtocolSpec vc.portCount) second rest :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ afterRam).symm⟩
-  obtain ⟨rounds, ⟨rdWa, store, inc, rdReflected, incHi, ramRa, wa, ⟨⟩⟩, rfl⟩ :
-      ∃ rounds messages,
-      afterBatch = Generic.Transcript.append
-        (Memory.Value.quarticCodec.sumcheckProtocolSpec vc.logT)
-        (fun _ => Memory.Value.pairValuesProtocolSpec vc.portCount) rounds messages :=
-    ⟨_, _, (Generic.Transcript.append_split _ _ afterBatch).symm⟩
-  unfold Memory.Value.pairProtocol
-  dsimp only
-  erw [Choreo.eval_bind, Batching.eval_combineClaims]
-  dsimp only
-  erw [Choreo.eval_bind, Batching.eval_combineClaims]
-  dsimp only
-  erw [Choreo.eval_bind]
-  dsimp only
-  exact pair_rounds_keep vc high _ witness rounds
+    ((Memory.Value.pairProtocol vc high input).eval witness transcript).2.2 = witness :=
+  (Memory.Value.pairProtocol_eval_keeps vc high input witness transcript).2.2
 
 /-- **The pair value stage is checked, with a carried test.** If the value stage's input claims
 are false, or the carried test `carried` is false, the stage passes its check with true output

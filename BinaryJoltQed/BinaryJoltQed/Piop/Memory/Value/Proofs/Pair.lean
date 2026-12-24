@@ -413,4 +413,47 @@ theorem pairValue_knowledge_sound : PairValueKnowledgeSound := by
   exact Choreo.rbrKnowledgeSoundnessUsing_of_rbrSoundnessUsing
     (pairValue_round_by_round_sound pair config high)
 
+/-- **Fixing cycle coordinates leaves the pair summand's oracle data unchanged.** The pair value
+summand reads its oracles through the data it is given; fixing a coordinate only changes its
+statement. -/
+theorem pairValueSummand_fixOracles {n : ℕ} (point : Fin n → F128) :
+    ((pairValueSummand config high).fixOracles point).f witness = witness := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact ih (Fin.tail point)
+
+/-- **The pair value batch keeps the RAM point and the oracle data.** On every input, data and
+transcript, the output's address point and bit point are the input's, and the returned data is
+the data the batch started from, even on a run that fails its check.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+theorem pairProtocol_eval_keeps
+    (transcript : OracleTranscript (pairValueEvaluationProtocolSpec config.logT config.portCount)) :
+    ((pairProtocol config high input).eval witness transcript).2.1.1.aRam = input.aRam ∧
+      ((pairProtocol config high input).eval witness transcript).2.1.1.p = input.p ∧
+      ((pairProtocol config high input).eval witness transcript).2.2 = witness := by
+  obtain ⟨⟨γ, ⟨⟩⟩, afterRam, rfl⟩ : ∃ first rest,
+      transcript = Generic.Transcript.append _ _ first rest :=
+    ⟨_, _, (Generic.Transcript.append_split _ _ transcript).symm⟩
+  obtain ⟨⟨β, ⟨⟩⟩, afterBatch, rfl⟩ : ∃ second rest,
+      afterRam = Generic.Transcript.append coefficientPairProtocolSpec
+        (fun _ => PFunctor.FreeM.append (quarticCodec.sumcheckProtocolSpec config.logT)
+          fun _ => pairValuesProtocolSpec config.portCount) second rest :=
+    ⟨_, _, (Generic.Transcript.append_split _ _ afterRam).symm⟩
+  obtain ⟨rounds, ⟨rdWa, store, inc, rdReflected, incHi, ramRa, wa, ⟨⟩⟩, rfl⟩ :
+      ∃ rounds messages,
+      afterBatch = Generic.Transcript.append (quarticCodec.sumcheckProtocolSpec config.logT)
+        (fun _ => pairValuesProtocolSpec config.portCount) rounds messages :=
+    ⟨_, _, (Generic.Transcript.append_split _ _ afterBatch).symm⟩
+  unfold pairProtocol
+  dsimp only
+  erw [Choreo.eval_bind, Batching.eval_combineClaims]
+  dsimp only
+  erw [Choreo.eval_bind, Batching.eval_combineClaims]
+  dsimp only
+  erw [Choreo.eval_bind]
+  dsimp only
+  refine ⟨rfl, rfl, ?_⟩
+  erw [Sumcheck.Summand.eval_sumcheckWith, Sumcheck.Summand.eval_sumcheck_data]
+  exact pairValueSummand_fixOracles config high witness _
+
 end BinaryJoltQed.Piop.Memory.Value

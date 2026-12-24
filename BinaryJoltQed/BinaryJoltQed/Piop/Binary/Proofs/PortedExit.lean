@@ -450,7 +450,7 @@ How to read it: `FamilyReads.incrementPart` weights each committed increment of 
 records with $\alpha$ times its `RamPost` gather at $r_{\mathrm{bit}}$. `reduce.ports` takes
 the claim as the residual of the provider's family. It adds $\mu'$ times the claim to the
 target of the write member.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
 (`PortBatchInputs::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`) -/
 def IncrementsHold (inventory : PortInventory O) (claims : PortedClaims inventory.providerCount)

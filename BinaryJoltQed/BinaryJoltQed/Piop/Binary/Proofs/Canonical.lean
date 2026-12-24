@@ -29,7 +29,7 @@ no choice. It then runs completeness and soundness through that reduction.
     output claims later. `crates/binary-jolt-verifier/src/verifier/lanes.rs:430`
     (`RouterSession::read_cycles`).
   * `batch`: the `memory.bytecode` batch with the record member, sound by its own field. It
-    meets the segment's bytecode premise (`BinaryHost.BytecodeBatch.checked`).
+    meets the segment's bytecode premise (`BinaryHost.BytecodeBatch.checked_of_input`).
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118`
     (`RegisteredProduct::prepare`).
   * `hOuter`: the outer batch's product zero-check (`BinaryHost.OuterSound`).
@@ -46,15 +46,21 @@ no choice. It then runs completeness and soundness through that reduction.
   * `hDecoded`: the view's pointers are the cycles the digits decode to
     (`BinaryView.PointerDecoded`). No verifier stage checks it. It fixes what the relation
     means, and the view `decodedBy` meets it (`BinaryView.pointerDecoded_decodedBy`).
-  * The final claims hand three claims to later stages
-    (`BinaryHost.CycleJoin.DeferredClaims`). The join's openings check its output claims. The
-    packed opening checks the packed claim.
-    `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`).
-    `memory.read` checks the memory claim, and `reduce.ports` checks the increment claims.
+  * `hosted`, `opened`, `hRead`, `hHosts`: the segment checks the port exit's claims itself
+    (`checked_segment_checkingPorts`). `memory.read` checks the memory claim inside the step
+    after the join (`BinaryHost.CycleJoin.PortExit.ReadChecksMemory`), and the port families of
+    the bytecode batch check the increment claims (`BinaryHost.BytecodeBatch.HostsPorts`).
+    `hosted` and `opened` are the claims that the step after the join hands to the batch and to
+    the openings. Neither premise is proved for the host's steps.
     `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352`
     (`RamReadPorts::read_memory`),
-    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
+    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
     (`PortBatchInputs::new`).
+  * The final claims hand three claims to the openings
+    (`BinaryHost.CycleJoin.CheckedClaims`): the join's output claims, `opened` and the packed
+    claim. The join's openings check its output claims, and the packed opening checks the
+    packed claim.
+    `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`).
   The reduced claims of the join need no premise. The record draw checks them against the
   committed digits and words, wherever they come from.
 -/
@@ -216,7 +222,7 @@ theorem honestClaims_mem_traceLanguage (data : O.Data) (hRelation : view.Relatio
 
 /-- **The packed read opens the committed part**: its true value is $\tilde H(\rho)$, the honest
 fourth output of the product zero-check.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
 theorem packedRead_eq_output (data : O.Data) :
     view.packedRead data rho = productOutputs view data rho 3 := by
   show _ = multilinearAt rho (view.recordTable (view.high data))
@@ -315,7 +321,8 @@ variable {view : BinaryView O} (digits : DigitPointer O view.logT)
 at each live record are a typed record and its row. Run the segment with the canonical record
 reduction. Suppose some live record breaks the carry-less product equation. Then the bytecode
 batch's final claims hold on an accepting run only after a bad draw. Those claims are its
-output claims and the deferred claims (`BinaryHost.CycleJoin.DeferredClaims`).
+output claims and the claims it hands to the openings
+(`BinaryHost.CycleJoin.CheckedClaims`).
 
 How to read it: the premises are listed in the module docstring, with what discharges each.
 `hKind` and `hColumns` turn the component's relation into the typed relation
@@ -339,15 +346,18 @@ theorem checked_canonicalZbcSegment (hKind : view.kind = .carryless)
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hDecoded : view.PointerDecoded digits)
-    (hPre : link.PreSound ports digits data outerOk preErr) :
+    (hPre : link.PreSound ports digits data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted) :
     Checked (segment digits view.kind.writes host x) data
       ((∀ record < view.live, (records record).ProductHolds (rows record)) ∧ start)
-      (batch.Done (link.DeferredClaims ports))
+      (batch.Done (link.CheckedClaims opened))
       (segmentErrors view.logRecords (view.canonicalDrawCount digits)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
-  (checked_segment digits view.kind.writes host link ports linkError agree contract linkSound
-    x data start preErr afterErr hOuter hDecoded hPre
-    (batch.checked (link.DeferredClaims ports) data)).weaken
+  (checked_segment_checkingPorts (digits := digits) (writes := view.kind.writes) link ports
+    linkError agree contract linkSound batch hosted opened x data start preErr afterErr hOuter
+    hDecoded hPre hRead hHosts).weaken
     (fun h => ⟨view.zbcHolds_of_relation hKind digits data records rows hColumns h.1, h.2⟩)
     fun _ _ h => h
 
@@ -355,7 +365,8 @@ theorem checked_canonicalZbcSegment (hKind : view.kind = .carryless)
 columns at each live record are a typed record and its sources. Run the segment with the
 canonical record reduction. Suppose some live record breaks the field product equation. Then
 the bytecode batch's final claims hold on an accepting run only after a bad draw. Those claims
-are its output claims and the deferred claims (`BinaryHost.CycleJoin.DeferredClaims`).
+are its output claims and the claims it hands to the openings
+(`BinaryHost.CycleJoin.CheckedClaims`).
 
 How to read it: the premises are listed in the module docstring, with what discharges each.
 The record draw binds the high increment to the committed word read at $r_5$
@@ -382,15 +393,18 @@ theorem checked_canonicalGfSegment (hKind : view.kind = .gf128)
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hDecoded : view.PointerDecoded digits)
-    (hPre : link.PreSound ports digits data outerOk preErr) :
+    (hPre : link.PreSound ports digits data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted) :
     Checked (segment digits view.kind.writes host x) data
       ((∀ record < view.live, GfProductHolds (sources record) (records record)) ∧ start)
-      (batch.Done (link.DeferredClaims ports))
+      (batch.Done (link.CheckedClaims opened))
       (segmentErrors view.logRecords (view.canonicalDrawCount digits)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
-  (checked_segment digits view.kind.writes host link ports linkError agree contract linkSound
-    x data start preErr afterErr hOuter hDecoded hPre
-    (batch.checked (link.DeferredClaims ports) data)).weaken
+  (checked_segment_checkingPorts (digits := digits) (writes := view.kind.writes) link ports
+    linkError agree contract linkSound batch hosted opened x data start preErr afterErr hOuter
+    hDecoded hPre hRead hHosts).weaken
     (fun h => ⟨view.gfHolds_of_relation digits hKind data records sources hColumns h.1, h.2⟩)
     fun _ _ h => h
 

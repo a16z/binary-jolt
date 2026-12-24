@@ -55,7 +55,7 @@ Why `passed` is there. The reduction's statement is built from `a`. Its soundnes
 about `a` that only the earlier stage's output test gives, such as `trueIncrement` in
 `incrementsChecked_of_ports`. The output test of the joined run asks for that test too.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
 (`PortBatchInputs::new`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`PortFamily::plan_write`) -/

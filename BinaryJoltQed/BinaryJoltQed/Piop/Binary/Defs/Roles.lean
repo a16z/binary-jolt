@@ -249,7 +249,7 @@ def virtualPart (data : O.Data) (record : ℕ) : F128 :=
 
 /-- **The committed part $H_i$** of the product of record `i`: its committed word, packed by
 the weights of its class.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
 def high (data : O.Data) (record : ℕ) : F128 :=
   ∑ bit ∈ Finset.range 64, view.kind.packWeight (view.classOf record) bit *
     view.committed data record bit

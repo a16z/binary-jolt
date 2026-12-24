@@ -126,7 +126,7 @@ $\mathrm{eq}(r, c_i)$ for a record at cycle $c_i$. `bitWeight` reads the committ
 record `i` at the bit point. At every point this says that the high increment is the committed
 high words scattered to their cycles.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
 def HighCertified (data : O.Data) (high : Fin 64 → Fin (2 ^ view.logT) → F128)
     (p : Fin wordBits → F128) (r : Fin view.logT → F128) : Prop :=
   highExtension high p r = ∑ record : Fin (2 ^ view.logRecords),

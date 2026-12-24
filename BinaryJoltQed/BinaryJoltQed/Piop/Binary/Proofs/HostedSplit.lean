@@ -106,9 +106,9 @@ variable {O : OracleBundle} (base : BinaryView O) (pointer : CommittedPointer O 
 
 /-- **Soundness of the Zbc segment on the placement, with the hosted bytecode batch.** It is
 `checked_placedZbcSegment` with the premise `hSplit` proved. The bytecode batch's output
-language is the hosted one (`hosted`). The other output claims are the hosted ones beside the
+language is the hosted one (`output`). The other output claims are the hosted ones beside the
 record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`) -/
 theorem checked_placedZbcSegment_of_hosted
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries false =
       some (pointer.family, pointer.rects))
@@ -134,37 +134,41 @@ theorem checked_placedZbcSegment_of_hosted
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {sigma : host.Output → Fin (Full.clog2 pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin (((base.onPlacement pointer hLive).decodedBy
       pointer.toDigitPointer).records pointer.toDigitPointer
       (base.onPlacement pointer hLive).kind.writes (host.endpoint (batch.report w).1) (sigma w)
       (lambdas w)).drawCount → F128}
-    (hosted : batch.HostedOutput sigma lambdas draws) :
+    (output : batch.HostedOutput sigma lambdas draws) :
     Checked (segment (view := (base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer)
         pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes host x) data
       ((∀ record < base.live, (records record).ProductHolds (rows record)) ∧ start)
       (fun w out =>
-        (hosted.Rest w out ∧
+        (output.Rest w out ∧
           (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).records
             pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold pointer
             out (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
-            (host.writePoint (batch.report w).2) (draws w) (hosted.point w) (hosted.values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+            (host.writePoint (batch.report w).2) (draws w) (output.point w) (output.values w)) ∧
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 pointer.family.capacity)
         (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
           pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_placedZbcSegment base pointer hLive hPlaced records rows host link ports linkError
     agree contract linkSound batch x data start hColumns preErr afterErr hOuter hPre
-    hosted.recordReadsSplit
+    hosted opened hRead hHosts
+    output.recordReadsSplit
 
 /-- **Soundness of the Xgf128 segment on the placement, with the hosted bytecode batch.** It is
 `checked_placedGfSegment` with the premise `hSplit` proved. The bytecode batch's output
-language is the hosted one (`hosted`). The other output claims are the hosted ones beside the
+language is the hosted one (`output`). The other output claims are the hosted ones beside the
 record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`) -/
 theorem checked_placedGfSegment_of_hosted
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries true =
       some (pointer.family, pointer.rects))
@@ -190,31 +194,35 @@ theorem checked_placedGfSegment_of_hosted
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {sigma : host.Output → Fin (Full.clog2 pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin (((base.onPlacement pointer hLive).decodedBy
       pointer.toDigitPointer).records pointer.toDigitPointer
       (base.onPlacement pointer hLive).kind.writes (host.endpoint (batch.report w).1) (sigma w)
       (lambdas w)).drawCount → F128}
-    (hosted : batch.HostedOutput sigma lambdas draws) :
+    (output : batch.HostedOutput sigma lambdas draws) :
     Checked (segment (view := (base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer)
         pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes host x) data
       ((∀ record < base.live, GfProductHolds (sources record) (records record)) ∧ start)
       (fun w out =>
-        (hosted.Rest w out ∧
+        (output.Rest w out ∧
           (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).records
             pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold pointer
             out (host.bitPoint (batch.report w).2) (host.cyclePoint (batch.report w).2)
-            (host.writePoint (batch.report w).2) (draws w) (hosted.point w) (hosted.values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+            (host.writePoint (batch.report w).2) (draws w) (output.point w) (output.values w)) ∧
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 pointer.family.capacity)
         (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).canonicalDrawCount
           pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_placedGfSegment base pointer hLive hPlaced records sources host link ports linkError
     agree contract linkSound batch x data start hColumns preErr afterErr hOuter hPre
-    hosted.recordReadsSplit
+    hosted opened hRead hHosts
+    output.recordReadsSplit
 end Placed
 
 section Tiled
@@ -226,9 +234,9 @@ variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool}
 
 /-- **Soundness of the Zbc segment of a placed family with its class tiles, with the hosted
 bytecode batch.** It is `checked_tiledZbcSegment` with the premise `hSplit` proved. The
-bytecode batch's output language is the hosted one (`hosted`). The other output claims are the
+bytecode batch's output language is the hosted one (`output`). The other output claims are the
 hosted ones beside the record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`) -/
 theorem checked_tiledZbcSegment_of_hosted
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
@@ -253,38 +261,42 @@ theorem checked_tiledZbcSegment_of_hosted
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports family.pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {sigma : host.Output → Fin (Full.clog2 family.pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin (((base.onPlacedFamily family).decodedBy
       family.pointer.toDigitPointer).records family.pointer.toDigitPointer
       (base.onPlacedFamily family).kind.writes (host.endpoint (batch.report w).1) (sigma w)
       (lambdas w)).drawCount → F128}
-    (hosted : batch.HostedOutput sigma lambdas draws) :
+    (output : batch.HostedOutput sigma lambdas draws) :
     Checked (segment
         (view := (base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
         family.pointer.toDigitPointer (base.onPlacedFamily family).kind.writes host x) data
       ((∀ record < family.census.live, (records record).ProductHolds (rows record)) ∧ start)
       (fun w out =>
-        (hosted.Rest w out ∧
+        (output.Rest w out ∧
           (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).records
             family.pointer.toDigitPointer (base.onPlacedFamily family).kind.writes
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold
             family.pointer out (host.bitPoint (batch.report w).2)
             (host.cyclePoint (batch.report w).2) (host.writePoint (batch.report w).2) (draws w)
-            (hosted.point w) (hosted.values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+            (output.point w) (output.values w)) ∧
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 family.pointer.family.capacity)
         (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
           family.pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_tiledZbcSegment base family records rows host link ports linkError agree contract
-    linkSound batch x data start hColumns preErr afterErr hOuter hPre hosted.recordReadsSplit
+    linkSound batch x data start hColumns preErr afterErr hOuter hPre
+    hosted opened hRead hHosts output.recordReadsSplit
 
 /-- **Soundness of the Xgf128 segment of a placed family with its class tiles, with the hosted
 bytecode batch.** It is `checked_tiledGfSegment` with the premise `hSplit` proved. The
-bytecode batch's output language is the hosted one (`hosted`). The other output claims are the
+bytecode batch's output language is the hosted one (`output`). The other output claims are the
 hosted ones beside the record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:445` (`finish_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`) -/
 theorem checked_tiledGfSegment_of_hosted
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
@@ -309,33 +321,37 @@ theorem checked_tiledGfSegment_of_hosted
     (preErr : Errors preSpec) (afterErr : Errors afterSpec)
     (hOuter : host.OuterSound x data start outerOk outerErr)
     (hPre : link.PreSound ports family.pointer.toDigitPointer data outerOk preErr)
+    (hosted opened : host.Joined → O.Data → Prop)
+    (hRead : ports.ReadChecksMemory afterErr fun z d => hosted z d ∧ opened z d)
+    (hHosts : batch.HostsPorts ports hosted)
     {sigma : host.Output → Fin (Full.clog2 family.pointer.family.capacity) → F128}
     {lambdas : host.Output → Fin 5 → F128}
     {draws : (w : host.Output) → Fin (((base.onPlacedFamily family).decodedBy
       family.pointer.toDigitPointer).records family.pointer.toDigitPointer
       (base.onPlacedFamily family).kind.writes (host.endpoint (batch.report w).1) (sigma w)
       (lambdas w)).drawCount → F128}
-    (hosted : batch.HostedOutput sigma lambdas draws) :
+    (output : batch.HostedOutput sigma lambdas draws) :
     Checked (segment
         (view := (base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer)
         family.pointer.toDigitPointer (base.onPlacedFamily family).kind.writes host x) data
       ((∀ record < family.census.live, GfProductHolds (sources record) (records record)) ∧
         start)
       (fun w out =>
-        (hosted.Rest w out ∧
+        (output.Rest w out ∧
           (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).records
             family.pointer.toDigitPointer (base.onPlacedFamily family).kind.writes
             (host.endpoint (batch.report w).1) (sigma w) (lambdas w)).StoredClaimsHold
             family.pointer out (host.bitPoint (batch.report w).2)
             (host.cyclePoint (batch.report w).2) (host.writePoint (batch.report w).2) (draws w)
-            (hosted.point w) (hosted.values w)) ∧
-          link.DeferredClaims ports (batch.report w).1 (batch.report w).2 out)
+            (output.point w) (output.values w)) ∧
+          link.CheckedClaims opened (batch.report w).1 (batch.report w).2 out)
       (segmentErrors (Full.clog2 family.pointer.family.capacity)
         (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).canonicalDrawCount
           family.pointer.toDigitPointer)
         outerErr (stage.joinErrors linkError preErr afterErr) batch.err) :=
   checked_tiledGfSegment base family records sources host link ports linkError agree contract
-    linkSound batch x data start hColumns preErr afterErr hOuter hPre hosted.recordReadsSplit
+    linkSound batch x data start hColumns preErr afterErr hOuter hPre
+    hosted opened hRead hHosts output.recordReadsSplit
 end Tiled
 
 end BinaryJoltQed.Piop.Binary

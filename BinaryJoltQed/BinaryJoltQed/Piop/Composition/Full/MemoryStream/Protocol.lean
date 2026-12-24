@@ -26,6 +26,17 @@ batch reads two more values after `inc`, `rd_reflected` and `inc_hi`
 (`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298`). The value step is then
 the pair batch `Memory.Value.valueProtocol true`, and the record keeps the two values.
 
+Two links to the binary product are open: no theorem states them. A host must set `pair` from
+the presence of the Xgf128 family, and must take `StreamConfig.high` and the record's
+`pairValues.incHi` to be the binary product's high increment. Rust's product preparation reads
+the value stage's own `inc_hi`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129`, the `prepare` call), while
+the Lean product reads it from the bytecode draws (`Spine.gfHighIncrement`). A stream with
+`pair = false` at an Xgf128 shape, or with another `high` table, still meets
+`memoryStreamChecked`, but it certifies a message stream that differs from Rust's. The binary
+port exit's `Binary.readThenValue` is a second model of the read and value batches, without the
+genesis term, and no theorem relates it to this stream.
+
 All three batches read one oracle bundle, the value stage's. The image view and the advice table
 are views of it. The stream carries one record, `StreamRecord`: the read record, the image
 batch's output and the advice batch's output. The value stage reads its genesis term from that

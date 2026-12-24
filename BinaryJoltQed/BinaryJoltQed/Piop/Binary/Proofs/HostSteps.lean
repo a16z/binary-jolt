@@ -22,14 +22,14 @@ from each of them, and proves what follows from the stages' own soundness.
   (`BinaryHost.CycleJoin.PortExit`). The router steps report them unchanged, so their truth
   passes through the join (`BinaryHost.CycleJoin.PortExit.checked_carried`). Without ports
   there are none (`BinaryHost.CycleJoin.noPorts`).
-* **The deferred claims.** The segment hands three claims to later stages: the cycle join's
-  output claims, the port exit's claims and the packed claim
-  (`BinaryHost.CycleJoin.DeferredClaims`).
+* **The claims after the join.** The segment hands the cycle join's output claims and the
+  packed claim to the openings. It checks the port exit's claims itself, inside the step after
+  the join and the bytecode batch (`checked_segment_checkingPorts` in `Proofs/PortChecks.lean`).
 * **The outer batch** (`BinaryHost.OuterSound`): a false zero-check claim gives a false endpoint
   claim outside a bad draw.
 * **The bytecode batch** (`BinaryHost.BytecodeBatch`): the record member's batch, with its own
   soundness as a field. It meets the segment's bytecode premise
-  (`BinaryHost.BytecodeBatch.checked`).
+  (`BinaryHost.BytecodeBatch.checked_of_input`).
 
 ## The claims that leave the binary stage unchecked
 
@@ -46,7 +46,7 @@ The binary stage checks none of these claims. Each is checked by a later stage.
 * The join's output claims: the openings of the final stage.
   `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`).
 * The packed claim at the product endpoint: the packed opening.
-  `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`).
+  `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`).
 * The memory claim $c_{\mathrm{mem}}$: `memory.read` takes it as one more read target of the
   RAM read check.
   `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:136` (`verify_inputs`),
@@ -55,7 +55,7 @@ The binary stage checks none of these claims. Each is checked by a later stage.
 * The increment claims $c_{\Delta,P}$: `reduce.ports`, in the `memory.bytecode` stream, takes
   each as the residual of its provider's family.
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:151` (`verify`, the
-  `port_prefix` call), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
+  `port_prefix` call), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
   (`PortBatchInputs::new`).
 
 The reduced claims of the record reduction are not host obligations. The pushed weights, the
@@ -138,7 +138,7 @@ Why each field is there.
 * `IncrementsHold`: `reduce.ports` checks each $c_{\Delta,P}$ as its family's residual.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:107`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
 (`PortBatchInputs::new`) -/
 structure BinaryHost.CycleJoin.PortExit (link : host.CycleJoin stage) : Type 1 where
   /-- The fields sent after the gather residual: the memory claim and the increment claims. -/
@@ -215,16 +215,6 @@ theorem BinaryHost.CycleJoin.PortExit.checked_carried {link : host.CycleJoin sta
         joinErr fun _ => afterErr) :=
   ports.checked_carried_of ports.Holds u data cert
 
-/-- **The claims the segment defers to later stages**: the cycle join's output claims, the port
-exit's claims and the packed claim at the product endpoint. The openings of the final stage
-check the first and the last. `memory.read` and `reduce.ports` check the port exit's claims.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:47` (`packed_claim`) -/
-def BinaryHost.CycleJoin.DeferredClaims (link : host.CycleJoin stage) (ports : link.PortExit)
-    (y : host.Outer) (z : host.Joined) (data : O.Data) : Prop :=
-  stage.OutputHolds (link.cycleOutput z) data ∧ ports.Holds (ports.reported z) data ∧
-    view.PackedClaim (host.endpoint y) (host.values y) data
-
 /-- **The step before the join carries the gather residual.** Take digits that encode the view's
 pointers, with cycle zero at every dead record. Suppose the prior term plus the gather residual
 is nonzero, or the outer facts `outerOk` fail. Then the step before the join accepts with a true
@@ -239,9 +229,9 @@ prior term `host.prior`. So the premise asks the prior term plus the gather resi
 A nonzero residual alone does not break this equation: in characteristic two, a residual equal
 to the prior term cancels it. For a fixed prior term, the equation fixes the gather residual.
 The join's input alone does not fix it. The join's input and the port exit's claims together
-do, given the prior term. The port exit's claims are deferred: the router steps report them
-(`PortExit.reported_after`), and `memory.read` and `reduce.ports` check them
-(`BinaryHost.CycleJoin.DeferredClaims`). Use `noPorts` only when no memory or increment claim
+do, given the prior term. The router steps report the port exit's claims
+(`PortExit.reported_after`), and `memory.read` and `reduce.ports` check them inside the segment
+(`checked_segment_checkingPorts`). Use `noPorts` only when no memory or increment claim
 remains. Then its claims are trivially true.
 Why the implication: digits that do not encode the pointers are caught elsewhere, by the
 certificate (`checked_certified`) or by `PointerDecoded`.
@@ -350,7 +340,7 @@ Why each field is there.
   statement made from the segment's values.
 * `keeps`: the batch keeps the oracle data.
 * `report`, `report_eq`: the batch's output names the outer output and the join's output it
-  was given. Later stages read the deferred claims through it.
+  was given. The batch's final claims `Done` read the carried claims through it.
 * `inputLanguage`, `outputLanguage`, `err`, `sound`: the batch is round-by-round sound.
 * `claim_of_input`: a true input of the batch makes the record member's claim true. For a
   batch with one member, the input language is that member's sum, so this holds.
@@ -446,24 +436,6 @@ theorem checked_of_input (batch : host.BytecodeBatch digits writes)
   have hKeeps := batch.keeps (batch.statement y sigma lambdas z draws) data tr
   rw [hReport, hKeeps] at hDone
   exact hDone
-
-/-- **The bytecode batch meets the segment's bytecode premise.** If the record member's claim
-or the carried claims are false, the batch accepts with its final claims `Done` only after a
-bad draw. The error is the batch's own. This is `checked_of_input` with nothing fixed by the
-input beyond the member's claim. -/
-theorem checked (batch : host.BytecodeBatch digits writes)
-    (carried : host.Outer → host.Joined → O.Data → Prop) (data : O.Data) :
-    ∀ (keep : Prop) y sigma lambdas z
-      (draws : Fin (view.records digits writes (host.endpoint y) sigma lambdas).drawCount → F128),
-      Checked (host.bytecode y sigma lambdas z draws) data
-      ((view.records digits writes (host.endpoint y) sigma lambdas).inputClaim draws
-          (host.recordInput z) =
-        cubeSum ((view.records digits writes (host.endpoint y) sigma lambdas).summand
-          (host.bitPoint z) (host.cyclePoint z) (host.writePoint z) draws data) ∧
-        carried y z data ∧ keep)
-      (fun w out => batch.Done carried w out ∧ keep) batch.err :=
-  batch.checked_of_input carried (fun _ _ _ => True) carried (fun _ _ _ _ _ _ _ => trivial)
-    (fun _ _ _ _ h => h) data
 
 end BinaryHost.BytecodeBatch
 
