@@ -29,6 +29,8 @@ that the proof of a block of `k` stages has `k` steps and never names a claim it
 * `Stage.Cert.passScope`: a fact that no stage reads passes a certified stage.
 * `CompleteAt.challenge`: completeness of a challenge, from completeness at every value.
 * `drawStage_cert`: the one-draw stage is certified with the error of its draw.
+* `CompleteAt.send`, `completeAt_finish_check`, `soundAt_done`: completeness of a message from
+  the honest prover and of a last check, and soundness of a last line.
 
 ## Implementation notes
 
@@ -165,5 +167,49 @@ theorem drawStage_cert {C : Type} [SampleableType C] {Pre : In → O.Data → Pr
     obtain ⟨_, ⟨⟩⟩ := path
     rw [sum_challengeNodesOn_receiver (h := rfl), challengeNodesOn_pure, Finset.sum_empty,
       add_zero]
+
+/-! ## The last lines of a block -/
+
+/-- Completeness of a prover message whose value the honest prover computes from the data. -/
+theorem CompleteAt.send {M : OracleBundle} {A X : Type}
+    {q : OracleProtocolSpec} {v : O.Data → X} {k : X → Choreo .oracle (.base O) M Unit Unit A q}
+    {d : O.Data} {post : A → M.Data → Prop} (h : CompleteAt (k (v d)) d post) :
+    CompleteAt (Choreo.send X (fun _ e => pure ⟨v e, ()⟩) k) d post := by
+  intro obs hobs
+  rw [Choreo.jointRunAux_send] at hobs
+  erw [mem_support_bind_iff] at hobs
+  obtain ⟨⟨s, ⟨⟩⟩, hs, hobs⟩ := hobs
+  rw [Choreo.support_liftUnif] at hs
+  erw [mem_support_pure_iff] at hs
+  cases hs
+  erw [mem_support_bind_iff] at hobs
+  obtain ⟨r, hr, hobs⟩ := hobs
+  rw [Choreo.support_simulateQ_liftChalMessage] at hr
+  erw [mem_support_pure_iff] at hobs
+  subst hobs
+  exact h r hr
+
+/-- Completeness of the last line of a block that checks `b` and outputs `y`. -/
+theorem completeAt_finish_check {A : Type} {name : String}
+    {b : Bool} {y : A} {d : O.Data} {post : A → O.Data → Prop} (hb : b = true) (h : post y d) :
+    CompleteAt (Choreo.finish (m := .oracle) (Q := Unit)
+      (OracleMap.weaken (c₀ := .base O) (c := .base O) (OracleMap.id O))
+      (Choreo.VerifierComp.check name b >>= fun _ => pure y)) d post := by
+  subst hb
+  intro obs hobs
+  rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
+  subst hobs
+  exact ⟨rfl, h⟩
+
+/-- Soundness of the last line of a block: a false state stays false unless the checks pass and
+the output claims hold. -/
+theorem soundAt_done {M : OracleBundle} {A : Type}
+    {s : Choreo .oracle (.base O) M Unit Unit A OracleProtocolSpec.done} {d : O.Data}
+    {state : Prop} {post : A → M.Data → Prop}
+    {err : ChallengeNode oracleRoles OracleProtocolSpec.done → ℝ≥0∞}
+    (h : (∀ chk ∈ (s.eval d ⟨⟩).1, chk.holds = true) →
+      post (s.eval d ⟨⟩).2.1 (s.eval d ⟨⟩).2.2 → state) :
+    SoundAt s d state post err :=
+  ⟨.done fun hn accept => hn (h accept.1 accept.2)⟩
 
 end BinaryJoltQed.Piop.Stages

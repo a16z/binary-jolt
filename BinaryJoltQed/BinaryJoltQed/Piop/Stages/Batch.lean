@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Scope
+import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Sumcheck
 
 /-!
@@ -30,8 +31,6 @@ checks against the deferred member's weighted value.
 
 ## Main definitions
 
-* `MemberWindow`: the rounds in which a member's variables are bound, with its point, idle factor
-  and extension `MemberWindow.embed`.
 * `BatchSpec`: the public data of a batch: its members, rounds, windows, degrees, input claims,
   terms and output claims.
 * `Batch`: a batch with the members' polynomials, the honest prover's values and the meaning of
@@ -77,119 +76,6 @@ open Sumcheck (sumcheckChallenges sumcheckTarget)
 open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
-
-/-! ## Windows -/
-
-/-- **The window of a member** in a batch of `rounds` rounds: the member has `len` variables, and
-its variable `k` is bound in round `coords k`. Distinct variables are bound in distinct rounds. -/
-structure MemberWindow (rounds : ℕ) where
-  /-- The number of variables of the member. -/
-  len : ℕ
-  /-- The round in which each variable is bound. -/
-  coords : Fin len → Fin rounds
-  /-- Distinct variables are bound in distinct rounds. -/
-  injective : Function.Injective coords
-
-namespace MemberWindow
-
-variable {rounds : ℕ} (w : MemberWindow rounds)
-
-/-- The window of `len` consecutive rounds from round `offset`. -/
-def range (offset len : ℕ) (fits : offset + len ≤ rounds) : MemberWindow rounds where
-  len := len
-  coords k := ⟨offset + k, by omega⟩
-  injective _ _ h := Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))
-
-/-- The member's point: the challenges of the rounds of its window, `r|_window`. -/
-def point (r : Fin rounds → F128) : Fin w.len → F128 :=
-  fun k => r (w.coords k)
-
-/-- The rounds outside the window, in which the member is idle. -/
-def idle : Finset (Fin rounds) :=
-  Finset.univ \ Finset.univ.image w.coords
-
-/-- **The idle factor at `r`**: `s(r) = ∏_{j ∉ window} (1 − r_j)`. -/
-def idleScale (r : Fin rounds → F128) : F128 :=
-  ∏ j ∈ w.idle, (1 - r j)
-
-/-- **The extension of a member's polynomial to all rounds**:
-`f̂(X) = ∏_{j ∉ window} (1 − X_j) · f(X|_window)`. -/
-def embed (p : MvPolynomial (Fin w.len) F128) : MvPolynomial (Fin rounds) F128 :=
-  (∏ j ∈ w.idle, (1 - MvPolynomial.X j)) * MvPolynomial.rename w.coords p
-
-theorem mem_idle {j : Fin rounds} : j ∈ w.idle ↔ ∀ k, w.coords k ≠ j := by
-  simp [idle]
-
-/-- The extension at `r` is the idle factor times the polynomial at the member's point. -/
-theorem eval_embed (r : Fin rounds → F128) (p : MvPolynomial (Fin w.len) F128) :
-    MvPolynomial.eval r (w.embed p) = w.idleScale r * MvPolynomial.eval (w.point r) p := by
-  rw [embed, map_mul, MvPolynomial.eval_rename, map_prod]
-  simp only [map_sub, map_one, MvPolynomial.eval_X]
-  rfl
-
-/-- **The extension has the member's sum**: the sum of `f̂` over `{0,1}ⁿ` is the sum of `f` over
-`{0,1}^ℓ`, since the idle factor vanishes unless every idle coordinate is `0`. -/
-theorem cubeSum_embed (p : MvPolynomial (Fin w.len) F128) :
-    Hosted.cubeSum (w.embed p) = Hosted.cubeSum p := by
-  classical
-  let pad (u : Fin w.len → Fin 2) : Fin rounds → Fin 2 := Function.extend w.coords u 0
-  have recover (u : Fin w.len → Fin 2) (k : Fin w.len) : pad u (w.coords k) = u k :=
-    w.injective.extend_apply u 0 k
-  have outside (u : Fin w.len → Fin 2) {j : Fin rounds} (hj : j ∈ w.idle) : pad u j = 0 :=
-    Function.extend_apply' _ _ _ fun ⟨k, hk⟩ => (w.mem_idle.mp hj) k hk
-  have inj : Function.Injective pad := fun u v h => funext fun k => by
-    rw [← recover u k, h, recover]
-  unfold Hosted.cubeSum
-  simp only [eval_embed]
-  symm
-  refine Fintype.sum_of_injective pad inj _ _ (fun v notPad => ?_) fun u => ?_
-  · obtain ⟨j, hj, one⟩ : ∃ j ∈ w.idle, v j = 1 := by
-      by_contra! none
-      refine notPad ⟨fun k => v (w.coords k), funext fun j => ?_⟩
-      by_cases hj : j ∈ w.idle
-      · rw [outside _ hj]
-        have := none j hj
-        revert this
-        generalize v j = t
-        fin_cases t <;> simp
-      · obtain ⟨k, rfl⟩ : ∃ k, w.coords k = j := by simpa [mem_idle] using hj
-        exact recover _ k
-    rw [idleScale, Finset.prod_eq_zero hj (by simp [one]), zero_mul]
-  · have scale : w.idleScale ((![0, 1] : Fin 2 → F128) ∘ pad u) = 1 :=
-      Finset.prod_eq_one fun j hj => by simp [outside u hj]
-    have at_point : w.point ((![0, 1] : Fin 2 → F128) ∘ pad u) = ![0, 1] ∘ u :=
-      funext fun k => congrArg (![0, 1] : Fin 2 → F128) (recover u k)
-    rw [scale, one_mul, at_point]
-
-/-- **The degree of the extension.** If each variable `k` of the member has degree at most
-`deg (coords k)`, and every round has degree at least one, then the extension has degree at most
-`deg j` in every round `j`: one from the idle factor outside the window, the member's degree
-inside it. -/
-theorem degreeOf_embed_le (deg : Fin rounds → ℕ) (pos : ∀ j, 1 ≤ deg j)
-    (p : MvPolynomial (Fin w.len) F128) (h : ∀ k, p.degreeOf k ≤ deg (w.coords k))
-    (j : Fin rounds) : (w.embed p).degreeOf j ≤ deg j := by
-  classical
-  have idleDegree : (∏ i ∈ w.idle, (1 - MvPolynomial.X i : MvPolynomial (Fin rounds) F128)).degreeOf
-      j ≤ if j ∈ w.idle then 1 else 0 := by
-    refine (MvPolynomial.degreeOf_prod_le _ _ _).trans ?_
-    refine (Finset.sum_le_sum fun i _ => MvPolynomial.degreeOf_sub_le j 1
-      (MvPolynomial.X i)).trans ?_
-    simp [MvPolynomial.degreeOf_X]
-  refine (MvPolynomial.degreeOf_mul_le _ _ _).trans ?_
-  by_cases hj : j ∈ w.idle
-  · have zero : (MvPolynomial.rename w.coords p).degreeOf j = 0 := by
-      by_contra hne
-      obtain ⟨k, -, hk⟩ := MvPolynomial.mem_vars_rename _ _
-        (MvPolynomial.mem_vars_iff_degreeOf_ne_zero.mpr hne)
-      exact (w.mem_idle.mp hj) k hk
-    rw [zero, add_zero]
-    exact (idleDegree.trans (by simp [hj])).trans (pos j)
-  · obtain ⟨k, rfl⟩ : ∃ k, w.coords k = j := by simpa [mem_idle] using hj
-    rw [MvPolynomial.degreeOf_rename_of_injective w.injective k,
-      Nat.le_zero.mp (idleDegree.trans (by simp [hj])), zero_add]
-    exact h k
-
-end MemberWindow
 
 /-! ## The batch -/
 
@@ -409,6 +295,190 @@ theorem eval_stage (x : In) (d : O.Data) (β : B.Member → F128)
   simp only [BatchSpec.checks, BatchSpec.output]
   rw [← point, ← value]
   rfl
+
+/-! ## The certificate -/
+
+/-- **The value of member `m` at the batch point**: `f_m(r|_window)`. -/
+def memberValue (x : In) (d : O.Data) (r : Fin B.rounds → F128) (m : B.Member) : F128 :=
+  MvPolynomial.eval ((B.window m).point r) (B.summand x d m)
+
+/-- **What an instance proves about its members.** Each member's polynomial has degree at most
+the round degree in each variable. The input claims hold exactly when each member's claim is the
+sum of its polynomial over the Boolean cube. The honest prover's values give each member that
+does not defer its value at the batch point as its term, and true output claims, with the
+deferred member's weighted value as the residual. Conversely, true output claims give each
+member that does not defer its value as its term, and the deferred member's weighted value as
+the residual. -/
+structure Proof : Prop where
+  /-- Each variable of a member has at most the degree of the round in which it is bound. -/
+  degree_le : ∀ x d m (k : Fin (B.window m).len),
+    (B.summand x d m).degreeOf k ≤ B.degree ((B.window m).coords k)
+  /-- True input claims are the sums of the members' polynomials. -/
+  claim_of_pre : ∀ x d, B.Pre x d → ∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m)
+  /-- The input claims are true when they are the sums of the members' polynomials. -/
+  pre_of_claim : ∀ x d, (∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m)) → B.Pre x d
+  /-- The honest values give each member that does not defer its value as its term. -/
+  honest_term : ∀ x d r m, B.Pre x d → B.deferred ≠ some m →
+    B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m
+  /-- The honest values give true output claims. -/
+  honest_post : ∀ x d r β, B.Pre x d →
+    B.Post (B.makeOutput x (B.points x r) β (B.honestSent x (B.points x r) d)
+      (B.deferred.map fun m => β m * (B.window m).idleScale r * B.memberValue x d r m)) d
+  /-- True output claims give each member that does not defer its value as its term. -/
+  term_of_post : ∀ x d r β sent residual,
+    B.Post (B.makeOutput x (B.points x r) β sent residual) d →
+      ∀ m, B.deferred ≠ some m → B.term x (B.points x r) sent m = B.memberValue x d r m
+  /-- True output claims give the deferred member's weighted value as the residual. -/
+  residual_of_post : ∀ x d r β sent residual,
+    B.Post (B.makeOutput x (B.points x r) β sent residual) d →
+      ∀ m, B.deferred = some m →
+        residual = some (β m * (B.window m).idleScale r * B.memberValue x d r m)
+
+/-- The combined polynomial at `r` is `∑_m β_m s_m(r) f_m(r|_window)`. -/
+theorem eval_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) (r : Fin B.rounds → F128) :
+    MvPolynomial.eval r (B.combinedPoly x β d) =
+      ∑ m, β m * (B.window m).idleScale r * B.memberValue x d r m := by
+  simp only [combinedPoly, map_sum, map_mul, MvPolynomial.eval_C, MemberWindow.eval_embed,
+    memberValue, mul_assoc]
+
+/-- The sum of the combined polynomial over the Boolean cube is `∑_m β_m ∑_y f_m(y)`. -/
+theorem cubeSum_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) :
+    Hosted.cubeSum (B.combinedPoly x β d) = ∑ m, β m * Hosted.cubeSum (B.summand x d m) := by
+  unfold Hosted.cubeSum combinedPoly
+  simp only [map_sum, map_mul, MvPolynomial.eval_C]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun m _ => ?_
+  have same := (B.window m).cubeSum_embed (B.summand x d m)
+  unfold Hosted.cubeSum at same
+  rw [← Finset.mul_sum, same]
+
+/-- The combined polynomial has degree at most `deg j` in round `j`. -/
+theorem degreeOf_combinedPoly_le (h : B.Proof) (x : In) (β : B.Member → F128) (d : O.Data)
+    (j : Fin B.rounds) : (B.combinedPoly x β d).degreeOf j ≤ B.degree j := by
+  refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun m _ => ?_)
+  exact (MvPolynomial.degreeOf_C_mul_le _ _ _).trans
+    ((B.window m).degreeOf_embed_le B.degree B.degree_pos _ (h.degree_le x d m) j)
+
+/-- The expected value, with each term of a member that does not defer replaced by its value. -/
+theorem expected_eq {x : In} {d : O.Data} {r : Fin B.rounds → F128} {β : B.Member → F128}
+    {sent : B.SentOut}
+    (terms : ∀ m, B.deferred ≠ some m → B.term x (B.points x r) sent m = B.memberValue x d r m) :
+    B.expected x r β sent = ∑ m, if B.deferred = some m then 0 else
+      β m * (B.window m).idleScale r * B.memberValue x d r m :=
+  Finset.sum_congr rfl fun m _ => by
+    by_cases hm : B.deferred = some m
+    · simp only [hm, ite_true]
+    · simp only [hm, ite_false, terms m hm]
+
+/-- A sum over the members is the sum over the members that do not defer plus the deferred
+member's summand. -/
+theorem sum_eq_add_deferred (f : B.Member → F128) {m₀ : B.Member} (hm : B.deferred = some m₀) :
+    ∑ m, f m = (∑ m, if B.deferred = some m then 0 else f m) + f m₀ := by
+  have split (m : B.Member) :
+      f m = (if B.deferred = some m then 0 else f m) + if m₀ = m then f m else 0 := by
+    rw [hm]
+    by_cases same : m₀ = m <;> simp [same]
+  rw [Finset.sum_congr rfl fun m _ => split m, Finset.sum_add_distrib, Finset.sum_ite_eq]
+  simp
+
+/-- **The final value from the terminal check and the output claims.** If the terminal check
+passes and the output claims are true, then the final value is the combined polynomial at the
+batch point. -/
+theorem value_of_post (h : B.Proof) {x : In} {d : O.Data} {r : Fin B.rounds → F128}
+    {β : B.Member → F128} {value : F128} {sent : B.SentOut}
+    (terminal : B.Terminal x r β value sent)
+    (post : B.Post (B.makeOutput x (B.points x r) β sent (B.residual x r β value sent)) d) :
+    value = MvPolynomial.eval r (B.combinedPoly x β d) := by
+  have terms := h.term_of_post x d r β sent _ post
+  rw [B.eval_combinedPoly]
+  rcases hdef : B.deferred with _ | m₀
+  · rcases terminal with none | same
+    · exact absurd hdef none
+    · rw [same, B.expected_eq terms]
+      simp [hdef]
+  · have residual := h.residual_of_post x d r β sent _ post m₀ hdef
+    rw [BatchSpec.residual, hdef, Option.map_some, Option.some.injEq] at residual
+    rw [B.sum_eq_add_deferred _ hdef, ← B.expected_eq terms, ← residual, add_sub_cancel]
+
+/-- **The honest run passes the terminal check** and leaves the deferred member's weighted value
+as the residual. -/
+theorem honest_terminal (h : B.Proof) {x : In} {d : O.Data} (pre : B.Pre x d)
+    {r : Fin B.rounds → F128} {β : B.Member → F128} {value : F128}
+    (hv : value = MvPolynomial.eval r (B.combinedPoly x β d)) :
+    B.Terminal x r β value (B.honestSent x (B.points x r) d) ∧
+      B.residual x r β value (B.honestSent x (B.points x r) d) =
+        B.deferred.map fun m => β m * (B.window m).idleScale r * B.memberValue x d r m := by
+  have terms := fun m => h.honest_term x d r m pre
+  rw [B.eval_combinedPoly] at hv
+  cases hdef : B.deferred with
+  | none =>
+    refine ⟨Or.inr ?_, by simp only [BatchSpec.residual, hdef, Option.map_none]⟩
+    rw [hv, B.expected_eq terms]
+    simp [hdef]
+  | some m₀ =>
+    refine ⟨Or.inl (by simp [hdef]), ?_⟩
+    simp only [BatchSpec.residual, hdef, Option.map_some, Option.some.injEq]
+    rw [hv, B.sum_eq_add_deferred _ hdef, ← B.expected_eq terms, add_sub_cancel_left]
+
+/-- **A batch is certified** when its members satisfy `Batch.Proof`. It is perfectly complete.
+From false input claims, the coefficients make the combined claim true with probability at most
+`1 / |F|`, since a nonzero linear form in independent uniform coefficients vanishes with that
+probability; from a false combined claim, a round of degree `deg_j` makes it true with
+probability at most `deg_j / |F|`; and from a false final claim, the terminal check and true
+output claims cannot both hold. The errors along a run sum to `B.errBound`. -/
+theorem stage_cert (h : B.Proof) : B.stage.Cert := by
+  refine Stage.Cert.of_inputs (fun x d tr => ?_) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
+  · obtain ⟨β, rounds, sent, rfl⟩ : ∃ β rounds sent, tr = B.transcript β rounds sent :=
+      ⟨tr.1, _, _, (congrArg (Sigma.mk tr.1) (Generic.Transcript.append_split _ _ tr.2).symm)⟩
+    exact congrArg (fun e => e.2.2) (B.eval_stage x d β rounds sent)
+  · refine CompleteAt.challenge fun β => ?_
+    have full := Hosted.scheduledPerfectlyComplete (O := O) (bound := B.degreeBound) B.degree
+      (B.combinedPoly x β) (· = d) B.degree_pos (fun j => Finset.le_sup (Finset.mem_univ j))
+      (B.degreeOf_combinedPoly_le h x β) Hosted.scheduled_codec_recovers
+    have sum : B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) := by
+      rw [B.cubeSum_combinedPoly]
+      exact Finset.sum_congr rfl fun m _ => congrArg (β m * ·) (h.claim_of_pre x d pre m)
+    refine CompleteAt.bind (mid := fun res e => e = d ∧
+        res.1 = MvPolynomial.eval (B.pointOf res) (B.combinedPoly x β e))
+      (fun obs hobs => full (B.combinedClaim x β, d) () ⟨rfl, sum⟩ obs hobs) fun res e mid => ?_
+    obtain ⟨rfl, value⟩ := mid
+    obtain ⟨terminal, residual⟩ := B.honest_terminal h pre value
+    refine CompleteAt.send (completeAt_finish_check (decide_eq_true terminal) ⟨rfl, ?_⟩)
+    erw [residual]
+    exact h.honest_post x e _ β pre
+  · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d))
+      (fun npre => ?_) fun β => ?_
+    · have hv : (fun m => B.claim x m) - (fun m => Hosted.cubeSum (B.summand x d m)) ≠ 0 :=
+        fun h0 => npre (h.pre_of_claim x d fun m => sub_eq_zero.mp (congrFun h0 m))
+      have hProb := CoreDefinitions.prob_dotProduct_independentGenerator_eq_zero _ hv
+      simp only [CoreDefinitions.independentGenerator, dotProduct_sub, sub_eq_zero,
+        one_div] at hProb
+      simp only [B.cubeSum_combinedPoly, BatchSpec.combinedClaim]
+      exact hProb.le
+    refine Checked.bind_of_accepts (mid := fun res e => True ∧
+        res.1 = MvPolynomial.eval (B.pointOf res) (B.combinedPoly x β e))
+      (Checked.of_sound (Hosted.scheduledSound (O := O) (bound := B.degreeBound) B.degree
+        (B.combinedPoly x β) (fun _ => True) B.degree_pos
+        (fun j => Finset.le_sup (Finset.mem_univ j)) (B.degreeOf_combinedPoly_le h x β)
+        Hosted.decodedDegree) (a := B.combinedClaim x β) (fun hin => hin.2) fun _ hp => hp)
+      fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
+        ⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post⟩
+  · change ∑ c ∈ challengeNodesOn oracleRoles
+      (OracleProtocolSpec.challenge (B.Member → F128) B.afterDrawSpec) path, B.rbrError c ≤ _
+    obtain ⟨β, path⟩ := path
+    rw [sum_challengeNodesOn_receiver (h := rfl)]
+    refine add_le_add le_rfl ((sum_challengeNodesOn_combineDraw _ _ _ _ path).le.trans ?_)
+    rw [Finset.sum_const_zero, add_zero]
+    refine (Choreo.sum_challengeNodesOn_repeatDownNodes_le B.rounds OracleProtocolSpec.done _ _
+      (fun k => (((Hosted.degreeLeftOf B.degree k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞)) 0
+      (fun k => (Hosted.scheduledCodec B.degreeBound
+        (Hosted.degreeLeftOf B.degree k)).sum_challengeNodesOn_roundProtocolSpec_le _)
+      (fun tail => by rcases tail with ⟨⟩; simp) _).trans ?_
+    rw [add_zero]
+    refine le_of_eq (Fintype.sum_equiv Fin.revPerm _ _ fun k => ?_)
+    simp only [Hosted.degreeLeftOf, k.isLt, dite_true, Fin.revPerm_apply, Fin.rev]
+    congr 5
+    omega
 
 end Batch
 
