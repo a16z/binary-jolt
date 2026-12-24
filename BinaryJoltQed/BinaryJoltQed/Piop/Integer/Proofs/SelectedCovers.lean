@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Integer.Proofs.Affordable
-import BinaryJoltQed.Spec.Defs.Plan
+import BinaryJoltQed.Spec.Proofs.FrontierReservation
+import BinaryJoltQed.Spec.Proofs.SharedPlan
 import Batteries.Tactic.OpenPrivate
 
 /-!
@@ -18,12 +19,19 @@ returns that plan; the kernel cannot check the evaluation, which runs through we
 definitions such as `String.splitOn`, `List.mergeSort` and `Nat.clog`. These capacities sum to
 more than $2^{27}$, so no admitted header declares them.
 
+For admitted capacities the selected plan prices a published chain within the row cap, and the
+census of the capacities bounds every term of its reservation except the prime-field products of
+the P1 layout. Every published chain leaves room for `Spec.frontierProductLimit` products, which
+covers the shared layout's at most 4,000. The P1 layout's products remain a premise.
+
 ## Main definitions
 
 * `wideCounts`, `WideCountsSelected`: the capacities and the plan the planner selects for them
   (evaluated, unproved).
 * `AdmittedSelectedPlanAllowanceCovers`: the condition for every capacity vector that admission
-  accepts (unproved).
+  accepts.
+* `PrimaryProductsWithin`: the bound on the products of the P1 layout of admitted capacities
+  (unproved).
 
 ## Main results
 
@@ -31,14 +39,21 @@ more than $2^{27}$, so no admitted header declares them.
   241,984 units.
 * `not_selectedPlanAllowanceCovers`: the selected plan of `wideCounts` refutes
   `SelectedPlanAllowanceCovers`.
+* `admittedSelectedPlanAllowanceCovers`: `PrimaryProductsWithin` gives
+  `AdmittedSelectedPlanAllowanceCovers`.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
 
-open Spec (BitzPlan BitzLayout BitzPrime BitzLevel selectedPlan)
-open BinaryJoltQed.Piop.Integer.Records (MLayout)
-open private Candidate Candidate.plan priceSchedule bestSchedule samplerCharge
+open Spec (BitzPlan BitzLayout BitzPrime BitzLevel selectedPlan rowLogCap reservationBound
+  frontierProductLimit productAllowance frontierReservation sumLimit liveTotal primaryTotal)
+open BinaryJoltQed.Piop.Integer.Records (MLayout MOpcode Block liveBlocks p1Layout
+  optimalWidenMask slotSpansWith)
+open private Candidate Candidate.plan priceSchedule bestSchedule samplerCharge levelChains
+  scaledWork scheduleCost ScheduleCost.reservation frontProducts sparseCost layoutClasses
   from BinaryJoltQed.Spec.Defs.Plan
+open private maxLimit opcodeBounds sparseBounds productLimit
+  from BinaryJoltQed.Spec.Proofs.SharedPlan
 
 /-- The plan the search returns comes from a priced chain, which fits the work budget together
 with the expected sampler charge. -/
@@ -121,19 +136,151 @@ theorem not_selectedPlanAllowanceCovers (selected : WideCountsSelected) :
     ¬ SelectedPlanAllowanceCovers := fun covers =>
   absurd (covers wideCounts _ 0 selected rfl) (by unfold AllowanceCovers workBudget; decide)
 
-/-- **Every plan selected for admitted capacities leaves room for one sampler attempt.**
-Unproved. Admission bounds the summed M capacities by $2^{27}$
-(`Full.Epoch1.mCapacity_le_of_admitted`). A search over capacity vectors with that bound, run outside
-Lean on a port of the planner that is not in this repository, found no selected reservation
-above about 210,100 units, against the limit of 227,470. A proof needs two facts. For the shared layout, the census bounds of
-`Spec.PriceBounds` give a reservation of at most `Spec.reservationBound` of the chain, which the
-same port puts at 210,177 units at most for every published chain within the row cap. For the
-P1 layout, it needs a bound on the prime-field products of the layout: at $2^{36}$ bits about
-28,000 products already exceed the limit (`wideCounts` has 28,253).
+/-- **Every plan selected for admitted capacities leaves room for one sampler attempt**: for
+capacities that sum to at most $2^{27}$, the bound admission enforces
+(`Full.Epoch1.mCapacity_le_of_admitted`), a selected plan with a sampled prime satisfies
+`AllowanceCovers`. `admittedSelectedPlanAllowanceCovers` proves it from the bound
+`PrimaryProductsWithin` on the products of the P1 layout. The shared layout needs no premise:
+every published chain within the row cap reserves at most 210,177 units under the census limits
+of `Spec.PriceBounds`.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def AdmittedSelectedPlanAllowanceCovers : Prop :=
   ∀ (counts : Fin Verifier.mClassCount → ℕ) (plan : BitzPlan) (choice : Fin 5),
     ∑ i, counts i ≤ 2 ^ 27 → selectedPlan counts = some plan → plan.prime = .sampled choice →
       AllowanceCovers plan
+
+/-- A guard of the option monad that passes holds. -/
+private theorem guard_holds {p : Prop} [Decidable p] {u : Unit}
+    (passed : (guard p : Option Unit) = some u) : p := by
+  unfold guard at passed
+  split at passed
+  · assumption
+  · cases passed
+
+/-- The plan the search returns prices a frontier chain within the row cap, and its reservation
+is that chain's priced reservation.
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
+private theorem best_chain {kind : BitzLayout} {layout : MLayout} {plan : BitzPlan}
+    (best : bestSchedule kind layout = some plan) :
+    ∃ chain ∈ levelChains layout.logBits, chain.maxRowLog ≤ rowLogCap layout.logBits ∧
+      plan.reservation = ScheduleCost.reservation (scheduleCost layout chain) := by
+  obtain ⟨candidate, head, rfl⟩ := Option.map_eq_some_iff.mp best
+  obtain ⟨chain, member, price⟩ :=
+    List.mem_filterMap.mp (List.mem_mergeSort.mp (List.mem_of_head? head))
+  unfold priceSchedule at price
+  obtain ⟨_, capped, inTable⟩ := Option.bind_eq_some_iff.mp price
+  split at inTable
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq]
+      at inTable
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := inTable
+    exact ⟨chain, member, (guard_holds capped).2, rfl⟩
+  · contradiction
+
+/-- **The priced reservation is within the chain's reservation bound plus the product
+allowance**: with the census limits of `Spec.PriceBounds` other than the products, a layout that
+prices at most `products` prime-field products reserves at most the units `reservationBound`
+gives for 4,000 products plus 41/25 units for each further product.
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
+private theorem cost_within {layout : MLayout} (slots : layout.logSlots ≤ 27)
+    (equations : ((layoutClasses layout).map fun op => op.integerClass.equations.length).sum ≤ 52)
+    (late : (sparseCost layout).1 ≤ 300 ∧ (sparseCost layout).2 ≤ 50) {products : ℕ}
+    (front : frontProducts layout ≤ products) (chain : ExponentSchedule layout.logBits) :
+    ScheduleCost.reservation (scheduleCost layout chain) ≤
+      reservationBound chain + (41 * (products - 4000) + 24) / 25 := by
+  have derived := List.length_filter_le (fun i : ℕ => i != 0)
+    ((List.range chain.layerCount).map chain.parentVars)
+  rw [List.length_map, List.length_range] at derived
+  simp only [scheduleCost, reservationBound, scaledWork]
+  split_ifs <;> omega
+
+/-- Capacities summing to at most $2^{27}$ bound the equation rows and the late sparse checks of
+any layout over them. -/
+private theorem census_within {counts : Fin Verifier.mClassCount → ℕ}
+    (total : ∑ i, counts i ≤ 2 ^ 27) {layout : MLayout}
+    (byOpcode : layout.counts = fun op => counts op.index) :
+    ((layoutClasses layout).map fun op => op.integerClass.equations.length).sum ≤ 52 ∧
+      (sparseCost layout).1 ≤ 300 ∧ (sparseCost layout).2 ≤ 50 := by
+  have small (op : MOpcode) : layout.counts op ≤ 2 ^ 27 := by
+    rw [byOpcode]
+    exact (Finset.single_le_sum (f := counts) (fun _ _ => Nat.zero_le _)
+      (Finset.mem_univ _)).trans total
+  refine ⟨?_, sparseBounds layout small⟩
+  refine (sumLimit _ _ (k := 4) fun op _ => (opcodeBounds op).2.2.2.1).trans ?_
+  have length : (layoutClasses layout).length ≤ 13 := by
+    unfold layoutClasses
+    exact (List.length_filter_le ..).trans (by decide)
+  omega
+
+/-- **The P1 layout of admitted capacities prices few enough prime-field products.** Unproved.
+For capacities summing to at most $2^{27}$ whose P1 layout has at most $2^{36}$ bits, the layout
+prices at most `Spec.frontierProductLimit` products at its bit count: 14,500 up to $2^{20}$ bits,
+41,000 from $2^{29}$ to $2^{32}$ and 27,300 above, with 60,000 elsewhere. The capacities with
+three classes at $2^{24} - 1$ and ten at $2^{23} - 1$ give 22,475 products at $2^{35}$ bits, and
+capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled evaluation). A proof
+needs a bound on the rank spans of each class from the capacities and on the bit pieces of each
+span from the widen mask. `wideCounts`, which admission rejects, prices 28,253 products at
+$2^{36}$ bits.
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications` -/
+def PrimaryProductsWithin : Prop :=
+  ∀ counts : Fin Verifier.mClassCount → ℕ, ∑ i, counts i ≤ 2 ^ 27 →
+    let byOpcode := fun op : MOpcode => counts op.index
+    let layout := p1Layout byOpcode byOpcode (optimalWidenMask byOpcode)
+    layout.logBits ≤ 36 → frontProducts layout ≤ frontierProductLimit layout.logBits
+
+/-- A plan the search returns for a layout of at most $2^{36}$ bits and 27 slot bits, with the
+census limits and at most `frontierProductLimit` products, leaves room for one sampler attempt. -/
+private theorem best_covers {kind : BitzLayout} {layout : MLayout} {plan : BitzPlan}
+    (best : bestSchedule kind layout = some plan) (bits : layout.logBits ≤ 36)
+    (slots : layout.logSlots ≤ 27)
+    (census : ((layoutClasses layout).map fun op => op.integerClass.equations.length).sum ≤ 52 ∧
+      (sparseCost layout).1 ≤ 300 ∧ (sparseCost layout).2 ≤ 50)
+    (front : frontProducts layout ≤ frontierProductLimit layout.logBits) :
+    AllowanceCovers plan := by
+  obtain ⟨chain, member, cap, reserved⟩ := best_chain best
+  have cost := cost_within slots census.1 census.2 front chain
+  have room := frontierReservation bits member cap
+  unfold productAllowance at room
+  unfold AllowanceCovers workBudget
+  omega
+
+/-- **Every plan selected for admitted capacities leaves room for one sampler attempt**, given
+the bound `PrimaryProductsWithin` on the products of the P1 layout. The shared layout needs no
+premise: its census limits hold for every capacity vector within $2^{27}$
+(`Spec.PriceBounds`), and every published chain then reserves at most 210,177 units.
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
+theorem admittedSelectedPlanAllowanceCovers (primaryProducts : PrimaryProductsWithin) :
+    AdmittedSelectedPlanAllowanceCovers := by
+  intro counts plan _ total selected _
+  have small (op : MOpcode) : counts op.index ≤ 2 ^ 27 :=
+    (Finset.single_le_sum (f := counts) (fun _ _ => Nat.zero_le _)
+      (Finset.mem_univ _)).trans total
+  unfold selectedPlan at selected
+  obtain ⟨_, _, bounded⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨_, bits, routed⟩ := Option.bind_eq_some_iff.mp bounded
+  dsimp only at routed
+  split at routed
+  · rename_i hPrimary
+    cases Option.some.inj routed
+    have bits := guard_holds bits
+    refine best_covers hPrimary bits ?_ (census_within total rfl)
+      (primaryProducts counts total bits)
+    change Nat.clog 2 (slotSpansWith (fun op => counts op.index) _).equations ≤ 27
+    rw [primaryTotal]
+    exact Nat.clog_le_of_le_pow total
+  · obtain ⟨_, guards, shared⟩ := Option.bind_eq_some_iff.mp routed
+    have guards := guard_holds guards
+    have slots : Nat.clog 2 ((liveBlocks fun op => counts op.index).map Block.records).sum ≤ 27 :=
+      Nat.clog_le_of_le_pow (by rw [liveTotal]; exact total)
+    have width : Nat.clog 2 (((liveBlocks fun op => counts op.index).map fun b =>
+        b.opcode.integerClass.logicalBits).foldr max 0) ≤ 9 :=
+      Nat.clog_le_of_le_pow (maxLimit _ _ fun b _ => (opcodeBounds b.opcode).2.1)
+    have length : (liveBlocks fun op => counts op.index).length ≤ 13 := by
+      rw [liveBlocks, List.length_map]
+      exact (List.length_filter_le ..).trans (by decide)
+    refine best_covers shared guards.2.2.1 slots (census_within total rfl) ?_
+    exact (productLimit counts _ _ _ slots width length
+      fun op => (small op).trans_lt (by decide)).trans (by
+        unfold frontierProductLimit
+        split_ifs <;> decide)
 
 end BinaryJoltQed.Piop.Integer
