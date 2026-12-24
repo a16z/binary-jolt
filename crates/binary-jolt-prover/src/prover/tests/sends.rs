@@ -2,7 +2,10 @@ use super::fixture::Prepared;
 use super::{admit, prove_typed, zbc_singleton, SourcePreparation};
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::transparent::TransparentBits;
+use crate::commitment::BitsCommitmentProver;
+use crate::plane::BinaryJoltWitness;
 use crate::prover::backend::SinkBackend;
+use crate::prover::ProverPreprocessing;
 use crate::recorder::{claims, Step, Steps, StreamRecorder};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
 use crate::stages::router::cycles::{cycle_layout, native_actions, RouterCyclesBatchSumchecks};
@@ -20,6 +23,7 @@ use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, FlagLink, PortLinks};
+use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
     replay_bytes_in, verify, ByteAdmission, Bytes, Single, VerifyRequest,
@@ -225,25 +229,29 @@ impl StageDomain for Unpad {
 }
 
 /// Proves `prepared` on the CPU with every sent element passed through `sends`.
-pub(super) fn prove<E: Sends<F128>>(
-    prepared: &Prepared,
+pub(super) fn prove<E: Sends<F128>>(p: &Prepared, sends: &mut E) -> (Vec<u8>, RecordedTranscript) {
+    prove_statement(&p.preprocessing, &p.statement, &p.witness, sends)
+}
+
+pub(super) fn prove_statement<S: BitsCommitmentProver, E: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
     sends: &mut E,
-) -> (Vec<u8>, RecordedTranscript) {
-    let (checked, log_K_ram, trace, family) = admit(
-        &prepared.preprocessing,
-        &prepared.statement,
-        &prepared.witness,
-    )
-    .unwrap();
-    prove_typed::<TransparentBits, RecordedTranscript, u64, E>(
-        &prepared.preprocessing,
+) -> (Vec<u8>, RecordedTranscript)
+where
+    S::TraceParameters: Default,
+{
+    let (checked, log_K_ram, trace, family) = admit(preprocessing, statement, witness).unwrap();
+    prove_typed::<S, RecordedTranscript, u64, E>(
+        preprocessing,
         checked,
         log_K_ram,
         trace,
         family,
         &BinaryJoltBackend::optimized(),
         (&SinkBackend::default(), sends),
-        &(),
+        &S::TraceParameters::default(),
         SourcePreparation::Cpu,
         |_| {},
     )

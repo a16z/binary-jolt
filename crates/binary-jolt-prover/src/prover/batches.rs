@@ -488,8 +488,10 @@ fn prove_from_outer<
                 ("snapshot.out", snapshot.c_out.take())
             };
             let columns = columns.ok_or(ProofDecodeError::ProofShape)?;
-            wire.fields(tag, columns.as_ref());
-            Ok(columns)
+            let event = continuation::snapshot_event(input).1;
+            let sent = sends.send(&event, columns.as_ref()).into_owned();
+            wire.fields(tag, &sent);
+            Ok((columns, sent))
         })
     })?;
     drop(snapshot);

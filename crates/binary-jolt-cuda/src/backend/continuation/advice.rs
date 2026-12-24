@@ -261,8 +261,7 @@ impl CudaSession<'_> {
                 request.rows,
                 request.address,
                 request.bit,
-                transcript,
-                wire,
+                (transcript, wire, &mut ClearSends),
             )
             .map_err(device);
         }

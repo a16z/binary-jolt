@@ -2,12 +2,14 @@
 
 use super::{AdviceError, AdviceRegion};
 use crate::bitz::proof::wire::{write_nonce, write_values, Reader, WireBound};
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::points::{eq_index, PointsError};
 use crate::proof::stream::ProofChannel;
 use crate::public::image_init::word_weights;
 use crate::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
 use binary_jolt_arith::{LOG_ROW_WORDS, LOG_SHEET_COLUMNS, SHEET_COLUMNS};
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::{
@@ -18,6 +20,39 @@ use jolt_transcript::{FieldTranscript, VerificationError};
 use thiserror::Error;
 
 pub const DEGREE: usize = 2;
+pub const STAGE: &str = "advice.reduction";
+
+fn advice_event(
+    message: Message,
+    occurrence: usize,
+    encoding: Encoding,
+    width: usize,
+) -> (Action, EventId<'static>) {
+    let event = EventId {
+        stage: STAGE,
+        message,
+        member: 0,
+        occurrence,
+        encoding,
+        width,
+    };
+    (Action::Send, event)
+}
+
+/// The evaluation, sent before the rounds.
+pub fn advice_evaluation_event() -> (Action, EventId<'static>) {
+    advice_event(Message::Input, 0, Encoding::Claims, 1)
+}
+
+/// The round sent as the reduction's round `round`.
+pub fn advice_round_event(round: usize, width: usize) -> (Action, EventId<'static>) {
+    advice_event(Message::Round, round, Encoding::ScheduledRound, width)
+}
+
+/// The columns, sent after the terminal check and before the column point.
+pub fn advice_columns_event() -> (Action, EventId<'static>) {
+    advice_event(Message::Output, 0, Encoding::Claims, SHEET_COLUMNS)
+}
 
 #[derive(Debug, Error)]
 pub enum AdviceReductionError {
@@ -214,7 +249,12 @@ fn weighted_prefix(address: &[F128], point: &[F128], prefix: u64, domain: u64) -
     less
 }
 
-/// Checks the masked terminal formula, binds its columns, then compresses the PCS claim.
+/// Checks the masked terminal formula, binds `sent` (the columns' wire
+/// fields), then compresses the PCS claim.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the claim, the columns and their wire fields"
+)]
 pub fn finish<T: FieldTranscript<F128>>(
     region: &AdviceRegion,
     address: &[F128],
@@ -222,6 +262,7 @@ pub fn finish<T: FieldTranscript<F128>>(
     point: &[F128],
     terminal: F128,
     columns: &[F128; SHEET_COLUMNS],
+    sent: &[F128],
     transcript: &mut T,
 ) -> Result<ColumnsClaim, AdviceReductionError> {
     validate_points(region, address, bit)?;
@@ -258,7 +299,7 @@ pub fn finish<T: FieldTranscript<F128>>(
     if terminal != expected {
         return Err(AdviceReductionError::Claim);
     }
-    for column in columns {
+    for column in sent {
         transcript.append(column);
     }
     let column_point: Vec<F128> = transcript.challenge_vector(LOG_SHEET_COLUMNS)?;
@@ -275,26 +316,32 @@ pub fn finish<T: FieldTranscript<F128>>(
 }
 
 /// Genesis supplies the single-instance input before the first compressed round.
-pub fn verify_stream<T: FieldTranscript<F128>>(
+pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
     region: &AdviceRegion,
     address: &[F128],
     bit: &[F128],
     channel: &mut ProofChannel<'_, T>,
+    domain: &mut D,
 ) -> Result<(F128, ColumnsClaim), BinaryJoltVerifierError> {
     validate_points(region, address, bit).map_err(AdviceError::from)?;
-    let [evaluation] = channel.stream.values()?;
-    channel.transcript.append(&evaluation);
+    let [sent] = channel.stream.values()?;
+    channel.transcript.append(&sent);
+    domain.receive(&advice_evaluation_event().1);
+    let evaluation = domain.private(sent)?;
     let schedule = DegreeSchedule::binary_uniform(usize::from(region.log_words()), DEGREE);
-    let reduction = channel.reduce_rounds("advice.reduction", &schedule, evaluation)?;
-    let mut columns = [F128::default(); SHEET_COLUMNS];
-    channel.stream.values_into(&mut columns)?;
+    let (point, terminal) = channel.reduce_rounds_in(STAGE, &schedule, evaluation, domain)?;
+    let mut sent = [F128::default(); SHEET_COLUMNS];
+    channel.stream.values_into(&mut sent)?;
+    domain.receive(&advice_columns_event().1);
+    let columns = domain.private_array(sent)?;
     let claim = finish(
         region,
         address,
         bit,
-        reduction.point.as_slice(),
-        reduction.value,
+        &point,
+        terminal,
         &columns,
+        &sent,
         &mut channel.transcript,
     )
     .map_err(AdviceError::from)?;
@@ -321,6 +368,7 @@ pub fn verify<T: FieldTranscript<F128>>(
         &reduction.challenges,
         reduction.output_claim,
         &proof.columns,
+        &proof.columns,
         transcript,
     )?;
     Ok((proof.evaluation, claim))
@@ -340,7 +388,7 @@ mod tests {
         use crate::{proof::stream::Stream, transcript::recorded_fixture};
         use binary_jolt_transcript::sumcheck::append_scheduled_round;
         use jolt_sumcheck::grind_round;
-        use jolt_transcript::Transcript;
+        use jolt_transcript::{ClearDomain, Transcript};
 
         let region = AdviceRegion {
             start_word: 0,
@@ -380,6 +428,7 @@ mod tests {
             &reduced.challenges,
             reduced.output_claim,
             &[zero; SHEET_COLUMNS],
+            &[zero; SHEET_COLUMNS],
             &mut reference,
         )
         .unwrap();
@@ -388,7 +437,8 @@ mod tests {
                 stream: Stream::new(bytes, 72),
                 transcript: recorded_fixture(b"genesis-stream"),
             };
-            let (value, claim) = verify_stream(&region, &address, &bit, &mut channel)?;
+            let (value, claim) =
+                verify_stream(&region, &address, &bit, &mut channel, &mut ClearDomain)?;
             channel.stream.finish()?;
             assert_eq!(value, zero);
             assert_eq!(claim, expected);

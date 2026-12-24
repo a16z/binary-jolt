@@ -17,8 +17,8 @@ pub enum Message {
 }
 
 /// How the transcript frames an event's fields. An encoding frames elements
-/// of one field, so a log of events keeps the field of each; both encodings
-/// here frame binary-field elements.
+/// of one field, so a log of events keeps the field of each; every encoding
+/// here frames binary-field elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
     /// Each field is bound with its own field frame.
@@ -26,6 +26,8 @@ pub enum Encoding {
     /// The scheduled round vector: the constant term, the terms above the
     /// linear one and zeros up to the round's degree, bound as one message.
     ScheduledRound,
+    /// The fields bound as one vector message.
+    Vector,
 }
 
 /// What the prover does with an event's fields.
@@ -43,7 +45,9 @@ pub enum Action {
 /// claim, counting aliased native openings in their canonical places, and zero
 /// for rounds and exits. `occurrence` numbers the events with equal stage,
 /// message and member from zero in transcript order, so for a round it is the
-/// round number. `width` counts the event's fields.
+/// round number; a binding between batches instead takes a fixed public
+/// ordinal, which skips the ordinals of absent peers. `width` counts the
+/// event's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EventId<'a> {
     /// The batch label.

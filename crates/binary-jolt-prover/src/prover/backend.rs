@@ -191,9 +191,10 @@ pub trait ProvingBackend {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut Output,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
-        Ok(advice::reduce_stream(state, request, transcript, wire)?)
+        let sink = (transcript, wire, sends);
+        Ok(advice::reduce_stream(state, request, sink)?)
     }
 
     fn reduce_advice_stream_for_generation<T: PreparedTranscript>(

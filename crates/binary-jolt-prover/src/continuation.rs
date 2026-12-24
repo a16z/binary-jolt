@@ -23,6 +23,8 @@ use sysinfo::System;
 
 mod advice;
 mod budget;
+#[cfg(test)]
+pub(crate) use budget::tests::committed_program;
 #[path = "family/capacity.rs"]
 pub mod capacity;
 mod caps;
