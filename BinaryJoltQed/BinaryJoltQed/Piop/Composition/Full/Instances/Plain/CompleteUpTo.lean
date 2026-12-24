@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Complete
+import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Header
 import BinaryJoltQed.Piop.Composition.Full.CompleteWithAbort
 
 /-!
@@ -15,6 +15,12 @@ that error to the plain parts `plainParts projectedMap`.
   statement map.
 * `ProjectedPartsCompleteUpTo`: `FullCompleteUpTo` for `plainParts projectedMap` at the epoch-1
   error of the projected shape.
+
+## Main results
+
+* `policyInput_of_honestRun`: the full honest input gives the epoch-1 input at the shape's
+  capacity profile, with today's honest sheets.
+* `ShapeProjects.policyInput`: the same at every projecting shape, at the projection map.
 -/
 
 noncomputable section
@@ -23,7 +29,7 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open scoped ENNReal
 open Interactive Interaction
-open Spec.Full.Epoch1 (Shape)
+open Spec.Full.Epoch1 (Shape shapeOf)
 open Schedule (PlainShape)
 
 /-- **Completeness of today's script behind the full witness message, up to an error.**
@@ -38,11 +44,9 @@ The policy is the shape's capacities and not the ladder: the full honest input f
 counts and the final PC of the header, and the shape fixes the capacities, which the ladder need
 not give.
 
-The two honest provers differ in one input. The epoch-1 prover `binaryJoltProver` reads the
-record pointers and the crossing route from its sheets, while the plain parts' route is `Unit`,
-so their prover follows the script at the public defaults (`π = 0`, the zero crossing route). A
-proof needs either that the honest messages do not depend on these values, or a route of the
-plain parts that carries them.
+The two honest provers read the same route: the plain parts' prover reads the record pointers
+and the crossing route from its sheets at `f x` (`PlainRoute.honest`), as `binaryJoltProver`
+does, while both verifiers run at the public defaults.
 `crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
 `crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers` -/
 def PlainCompleteTransport
@@ -78,5 +82,38 @@ def ProjectedPartsCompleteUpTo (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirro
     (abort : Spec.Epoch1.Shape → ℝ≥0∞) : Prop :=
   FullCompleteUpTo (fun _ => plainParts projectedMap) mirrors SupportFlags.plain
     fun s _ => abort s.core
+
+/-- **The full honest input is an epoch-1 input at the shape's capacity profile.** Take a full
+statement `x` at `shapeOf core placement plan` that projects, any input oracle data and a full
+witness `w` with the full honest input `HonestRun`. Then today's honest sheets of the projection
+after `w.1` steps are an input of the profile policy of the shape's capacities: the run halts
+(`haltingSailRun_of_honestRun`), the profile declares the projection's header
+(`profileHeader_of_honestRun`), and the sheets encode the run (`Epoch1.honestTable_of_run`).
+`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+theorem policyInput_of_honestRun {core : Spec.Epoch1.Shape}
+    {placement : _root_.BinaryJoltQed.Full.Placement}
+    {plan : Option _root_.BinaryJoltQed.Full.JointPlan}
+    (x : PublicStatement (shapeOf core placement plan)) (h : x.Projects)
+    (data : (programBundle (shapeOf core placement plan)).Data)
+    (w : Spec.Full.Epoch1.Witness (shapeOf core placement plan))
+    (honest : HonestRun (Program.committedSupplement fullTyping) (semanticInstance x data) w) :
+    Epoch1.Policy.Input (.profile (shapeOf core placement plan).core.records.capacityOf)
+      (x.toEpoch1 h) (Epoch1.encodeSheets (x.toEpoch1 h) w.1) := by
+  have run : Spec.Epoch1.HaltingSailRun (x.toEpoch1 h) w.1 :=
+    haltingSailRun_of_honestRun x h data w honest
+  exact ⟨w.1, run, profileHeader_of_honestRun x h data w honest,
+    Epoch1.honestTable_of_run (x.toEpoch1 h) w.1 run⟩
+
+/-- **At a projecting shape the full honest input is an epoch-1 input of the projection** at the
+shape's capacity profile, with today's honest sheets (`policyInput_of_honestRun`). -/
+theorem ShapeProjects.policyInput {s : Shape} (h : ShapeProjects s) (x : PublicStatement s)
+    (data : (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s)
+    (honest : HonestRun (Program.committedSupplement fullTyping) (semanticInstance x data) w) :
+    Epoch1.Policy.Input (.profile s.core.records.capacityOf)
+      ((shapeOfStatement h.plain x).toEpoch1 (h.projects x))
+      (Epoch1.encodeSheets ((shapeOfStatement h.plain x).toEpoch1 (h.projects x)) w.1) := by
+  obtain ⟨core, placement, plan, rfl⟩ : ∃ core placement plan, s = shapeOf core placement plan :=
+    ⟨_, _, _, h.plain.eq_shapeOf⟩
+  exact policyInput_of_honestRun (shapeOfStatement h.plain x) (h.projects x) data w honest
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -84,30 +84,14 @@ theorem plainParts_atNode_le (plain : PlainShape s)
       ((congrArg List.length lead).trans (List.length_map _)) nodes c
   · exact (ChallengeNode.elim_done (PublicVerifier.rest_empty h) c).elim
 
-/-- An empty body draws as the closing script does. -/
-private theorem uniform_of_pass {I : Type} {B : OracleBundle} {X : Step I B Unit}
-    (h : X = Step.pass) {W : OracleProtocolSpec} (u : Choreo.HasUniformChallenges W) :
-    HEq (X.uniform W u) u := by
-  subst h
-  rfl
-
 /-- **At a plain shape the parts draw every challenge as the epoch-1 verifier does**, where the
 map is `some f`. The body of the parts' verifier is the empty step, so the draws are those of the
 closing script, the epoch-1 verifier after the sheet message. -/
 theorem plainParts_uniform (plain : PlainShape s) (hs : toEpoch1 s = some f) :
     HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1).batches s)
         ((plainParts toEpoch1).extensions s))
-      (PublicVerifier.restUniform s.core) := by
-  have hb := plainParts_batches toEpoch1 hs
-  generalize (plainParts toEpoch1).batches s = B at hb ⊢
-  subst hb
-  have pass : fullStep s.derivedFacts s
-      ((todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap fun x => f x.2)
-      (Extensions.comap (fun x : Unit × PublicStatement s => f x.2) fun _ => Step.pass) =
-        Step.pass := by
-    rw [fullStep_comap, fullStep_today plain]
-    rfl
-  exact uniform_of_pass pass _
+      (PublicVerifier.restUniform s.core) :=
+  (plainParts_wire_uniform toEpoch1 plain hs).2
 
 /-- Knowledge soundness of the parts' verifier on a wire equal to the epoch-1 wire. -/
 private theorem knowledgeSound_of_wire (plain : PlainShape s)
@@ -154,8 +138,10 @@ theorem plainParts_rbrKnowledgeSoundAt (plain : PlainShape s) (hs : toEpoch1 s =
       FullRelation fullTyping s x w) :
     (plainParts toEpoch1).RbrKnowledgeSoundAt s :=
   knowledgeSound_of_wire toEpoch1 plain epoch1 rel (plainParts_wire toEpoch1 plain hs)
-    (plainParts_uniform toEpoch1 plain hs) ((plainParts toEpoch1).remainingAt s ())
-    (plainParts_remainingAt toEpoch1 plain hs) (plainParts_nodeError toEpoch1 plain hs)
+    (plainParts_uniform toEpoch1 plain hs)
+    ((plainParts toEpoch1).remainingAt s PlainRoute.default)
+    (plainParts_remainingAt toEpoch1 plain hs PlainRoute.default)
+    (plainParts_nodeError toEpoch1 plain hs)
 
 /-- **Knowledge soundness of the plain parts at the plain flags.** A supported shape at the plain
 flags that passes the plan checks is plain (`plainShape_of_planLayoutAdmitted`). Under the

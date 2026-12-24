@@ -276,7 +276,7 @@ theorem ChallengeNode.elim_done {p : OracleProtocolSpec} (h : p = OracleProtocol
 `silentBatches` and every extension stage of the plain parts is the empty step, whatever the
 stage conditions. -/
 theorem fullStep_silent (facts : DerivedFacts)
-    (ext : Extensions (Unit × PublicStatement s) (committedBundle s) Unit)
+    (ext : Extensions (PlainRoute × PublicStatement s) (committedBundle s) Unit)
     (empty : ∀ st, ext st = Step.pass) : fullStep facts s (silentBatches s) ext = Step.pass := by
   apply Step.chain_eq_pass
   intro a mem

@@ -31,13 +31,16 @@ per family group with a claim), it is the joint span of the cycle reduction on t
 ## Main definitions
 
 * `jointSpanFrom`: `k` rows for the priced draw at position `J`, one row for each other one.
+* `PlainRoute`: the prover's route, the M record pointers and the crossing route.
+* `routedTodayBatches`: today's batches at the route of the input.
 * `silentBatches`: the verifier at a shape with no statement map.
 * `plainParts`: today's protocol as full protocol parts.
 
 ## Main results
 
-* `plainParts_remainingAt`: at a plain shape the parts' verifier after the witness message is
-  `plainRemaining`.
+* `plainParts_pull`: at every route the parts' batches are today's at that route.
+* `plainParts_remainingAt`: at a plain shape the parts' verifier after the witness message at a
+  route is `plainRemaining` at that route.
 * `plainParts_wire`: at a plain shape the parts' wire is the epoch-1 wire after the sheet message.
 -/
 
@@ -69,11 +72,51 @@ def plainLedgerParts : LedgerInputParts where
   keccakPortClaims := 0
   bigint := ⟨fun _ => [], fun _ => [], fun _ => ⟨0, 0, [], [], false, false⟩, 0, 0⟩
 
+/-- **The prover's hidden route at a plain shape**: the M record pointers `π` and the crossing
+route `ρ` of the epoch-1 script `PublicVerifier.run π ρ`. Rust's verifier reads neither: the
+pointers are the cycles of the records that the prover commits, and the verifier meets them only
+as committed data in the proof stream. The prover computes them from its records.
+`crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers`,
+`crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles` -/
+abbrev PlainRoute : Type :=
+  (ℕ → ℕ) × UnreservedVerifier.Route
+
+/-- **The public default route**: the zero record pointers and the zero crossing route, at which
+the epoch-1 verifier `binaryJolt` runs. -/
+def PlainRoute.default : PlainRoute :=
+  (fun _ => 0, UnreservedVerifier.zeroRoute)
+
+/-- **The honest route of the sheets**: the M pointers and the crossing route that the epoch-1
+prover `binaryJoltProver` reads from its sheets at the instance `i`.
+`crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers`,
+`crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles` -/
+def PlainRoute.honest {c : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance c) (w : c.Sheets) :
+    PlainRoute :=
+  (honestPointer i w, Epoch1.honestRoute i w)
+
+/-- **Today's verifier as host batches that read the route.** At the route `r` and the epoch-1
+instance `i` it is `todayBatches` at the pointers `r.1` and the crossing route `r.2`
+(`routedTodayBatches_comap`). Every host stage is the empty step. -/
+def routedTodayBatches (s : Shape) :
+    HostBatches (PlainRoute × Spec.Epoch1.Instance s.core) (committedBundle s) Unit where
+  start _ := ()
+  bytecode := .plain Step.pass
+  step _ := Step.pass
+  closeWire := PublicVerifier.rest s.core
+  closeUniform := PublicVerifier.restUniform s.core
+  close x _ := (PublicVerifier.remaining x.1.1 x.1.2 x.2).mapBundle
+    (c' := .base (committedBundle s)) (sheetMap s)
+
+/-- At a fixed route the routed batches are today's batches at that route's values. -/
+theorem routedTodayBatches_comap (s : Shape) (r : PlainRoute) :
+    (routedTodayBatches s).comap (fun i => (r, i)) = todayBatches s r.1 r.2 :=
+  rfl
+
 /-- **The verifier at a shape with no statement map**: every stage is the empty step and the
 closing script has no move. The plain parts run it where they have no epoch-1 instance to read,
 and no theorem about them is stated there. -/
 def silentBatches (s : Shape) :
-    HostBatches (Unit × PublicStatement s) (committedBundle s) Unit where
+    HostBatches (PlainRoute × PublicStatement s) (committedBundle s) Unit where
   start _ := ()
   bytecode := .plain Step.pass
   step _ := Step.pass
@@ -86,10 +129,13 @@ def silentBatches (s : Shape) :
 instance, or `none`. A total map cannot exist: outside today's scope the epoch-1 instances of
 `s.core` form an empty type (the field `scope`), while the full statements need not.
 
-* There is no hidden route and no carried value: `Route` and `Carried` are `Unit`.
-* Where the map is `some f`, the host batches are `todayBatches` at the public defaults (`π = 0`
-  and the zero crossing route) read along `f`: every host stage is empty and the closing script
-  is the epoch-1 verifier after the sheet message at `f x`. Where it is `none`, the batches are
+* The route is epoch 1's (`PlainRoute`): the M record pointers and the crossing route. The
+  verifier runs at the public defaults (`π = 0` and the zero crossing route). Where the map is
+  `some f`, the honest prover reads both from its sheets at `f x`, as `binaryJoltProver` does.
+  There is no carried value: `Carried` is `Unit`.
+* Where the map is `some f`, the host batches at the route `r` are `todayBatches` at `r` read
+  along `f` (`routedTodayBatches`): every host stage is empty and the closing script is the
+  epoch-1 verifier after the sheet message at `f x`. Where it is `none`, the batches are
   `silentBatches`.
 * Every extension stage is the empty step. At a plain shape none runs.
 * The span map gives the joint draw of the cycle reduction its native row and one row per family
@@ -103,12 +149,14 @@ the ledger parts are not Rust's there.
 def plainParts
     (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core)) :
     FullProtocolParts where
-  Route _ := Unit
-  defaultRoute _ := ()
-  honestRoute _ _ _ := ()
+  Route _ := PlainRoute
+  defaultRoute _ := PlainRoute.default
+  honestRoute s x w := match toEpoch1 s with
+    | some f => PlainRoute.honest (f x.1) (encodeSheets (f x.1) w.1)
+    | none => PlainRoute.default
   Carried _ := Unit
   batches s := match toEpoch1 s with
-    | some f => (todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap fun x => f x.2
+    | some f => (routedTodayBatches s).comap fun x => (x.1, f x.2)
     | none => silentBatches s
   extensions _ _ := Step.pass
   wireSpan s := jointSpanFrom 0
@@ -124,37 +172,51 @@ def plainParts
 variable (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
   {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
 
-/-- Where the map is `some f`, the parts' host batches are today's read along `f`. -/
+/-- Where the map is `some f`, the parts' host batches are the routed batches read along `f`. -/
 theorem plainParts_batches (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).batches s =
-      (todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap fun x => f x.2 := by
+    (plainParts toEpoch1).batches s = (routedTodayBatches s).comap fun x => (x.1, f x.2) := by
   simp only [plainParts, hs]
 
-/-- **At a plain shape the parts' verifier after the witness message is today's.** Where the map
-is `some f`, it runs the epoch-1 verifier after the sheet message at `f x`, at the public
-defaults, and reads the sheets of the witness message (`plainRemaining`).
+/-- **At every route the parts' host batches are today's read along `f`**, at that route's
+pointers and crossing route, where the map is `some f`. -/
+theorem plainParts_pull (hs : toEpoch1 s = some f) (r : PlainRoute) :
+    ((plainParts toEpoch1).batches s).comap (fun x => (r, x)) =
+      (todayBatches s r.1 r.2).comap f := by
+  rw [plainParts_batches toEpoch1 hs]
+  rfl
+
+/-- Where the map is `some f`, the honest route reads the pointers and the crossing route from the
+honest sheets at `f x`. -/
+theorem plainParts_honestRoute (hs : toEpoch1 s = some f)
+    (x : PublicStatement s × (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s) :
+    (plainParts toEpoch1).honestRoute s x w =
+      PlainRoute.honest (f x.1) (encodeSheets (f x.1) w.1) := by
+  simp only [plainParts, hs]
+
+/-- **At a plain shape the parts' verifier after the witness message at the route `r` is
+today's** at the pointers `r.1` and the crossing route `r.2`, where the map is `some f`. It runs
+the epoch-1 verifier after the sheet message at `f x` and reads the sheets of the witness message
+(`plainRemaining`). The verifier runs at the default route, the public defaults.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
-theorem plainParts_remainingAt (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    HEq ((plainParts toEpoch1).remainingAt s ())
-      (plainRemaining f (fun _ => 0) UnreservedVerifier.zeroRoute) :=
-  remainingAt_eq_plainRemaining f _ _ plain (plainParts toEpoch1) rfl ()
-    (heq_of_eq (congrArg (fun b => b.comap fun x => ((), x))
-      (plainParts_batches toEpoch1 hs)))
+theorem plainParts_remainingAt (plain : PlainShape s) (hs : toEpoch1 s = some f)
+    (r : PlainRoute) :
+    HEq ((plainParts toEpoch1).remainingAt s r) (plainRemaining f r.1 r.2) :=
+  remainingAt_eq_plainRemaining f _ _ plain (plainParts toEpoch1) rfl r
+    (heq_of_eq (plainParts_pull toEpoch1 hs r))
+
+/-- **At a plain shape the parts' wire is the epoch-1 wire after the sheet message, with the
+epoch-1 draws**, where the map is `some f`. -/
+theorem plainParts_wire_uniform (plain : PlainShape s) (hs : toEpoch1 s = some f) :
+    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core ∧
+      HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1).batches s)
+        ((plainParts toEpoch1).extensions s)) (PublicVerifier.restUniform s.core) :=
+  fullWire_today_comap f _ _ plain s.derivedFacts rfl _ _ (fun x => (PlainRoute.default, x))
+    (heq_of_eq (plainParts_pull toEpoch1 hs PlainRoute.default))
 
 /-- **At a plain shape the parts' wire is the epoch-1 wire after the sheet message**, where the
 map is `some f`. -/
 theorem plainParts_wire (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core := by
-  have hb := plainParts_batches toEpoch1 hs
-  change fullWire s.derivedFacts s ((plainParts toEpoch1).batches s)
-    ((plainParts toEpoch1).extensions s) = _
-  generalize (plainParts toEpoch1).batches s = B at hb ⊢
-  subst hb
-  change fullWire s.derivedFacts s
-    ((todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap
-      fun x : Unit × PublicStatement s => f x.2)
-    (Extensions.comap (fun x : Unit × PublicStatement s => f x.2) fun _ => Step.pass) = _
-  rw [fullWire_comap, fullWire, fullStep_today plain]
-  rfl
+    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core :=
+  (plainParts_wire_uniform toEpoch1 plain hs).1
 
 end BinaryJoltQed.Piop.Composition.Full

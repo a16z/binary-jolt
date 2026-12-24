@@ -660,6 +660,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Complete
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.CompleteUpTo
+import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Header
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Projected
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound

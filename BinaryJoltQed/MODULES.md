@@ -693,6 +693,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Complete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Complete.lean) | Completeness inputs of today's protocol at the projected statement | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean) | Completeness of today's protocol at the projected statement, up to an abort error | hand-written |
+| [`Piop/Composition/Full/Instances/Plain/Header.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Header.lean) | The honest run declares the instance's header at the shape's capacities | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Path.lean) | The path bound of today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Projected.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Projected.lean) | Today's protocol as full protocol parts at the projected statement | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Sound.lean) | Knowledge soundness of today's protocol as full protocol parts | hand-written |
