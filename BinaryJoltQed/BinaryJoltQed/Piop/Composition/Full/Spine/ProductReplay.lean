@@ -121,7 +121,7 @@ counts of all add-ons and must equal the `ADVICE` selector at the cycle point
 `check_port_advice_coverage`), and the membership claim ties each record's class to the
 immediate of its row (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45`,
 `binary_membership`). No field of `CarrylessParts` or of the host relates the view's columns to
-`H.decodeRun`, so this needs the core package's model of the trace. -/
+`H.decodeRun`, so this needs the core's model of the trace. -/
 structure DecodesRun : Prop where
   /-- The view has the carry-less roles. -/
   kind : ∀ s, (C.view s).kind = .carryless
