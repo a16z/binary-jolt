@@ -46,7 +46,7 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 open Interactive Interaction PFunctor Interaction.TwoParty.Lens
 open Router.Slots (Checked Errors)
 open Verifier.Transcript (F128)
-open Piop.Keccak (Params OutputClaim Claims ChainHolds keccakTables keccakGkrProtocolSpec
+open Piop.Keccak (Params OutputClaim Claims keccakTables keccakGkrProtocolSpec
   keccakGkrRoundError layerRoundError tailRoundError fieldShare)
 open Piop.Keccak.Concrete (ghashParams productPoints_card)
 open Piop.Keccak.Link (SplitTargets NativeOutputs RoutedClaim gkrShape)
@@ -417,15 +417,16 @@ theorem nativeChain_checked_ledger (hwords : ghashParams.WordsInjective)
       (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
     (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
     (other : F128) (routedHold : List (RoutedClaim keccak) → Prop) (d : O.Data)
-    (bridge : TailCertifiesBoundary keccak tables ghashParams routedHold view sources d) :
+    (bridge : TailCertifiesSegments keccak tables ghashParams routedHold view sources d)
+    (output : OutputHalfWritten keccak tables ghashParams routedHold view sources d) :
     Checked (nativeChain keccak ghashParams view tables honestOutputs honestSplit) d
-      (ChainHolds (gkrShape keccak) (view.f d).start (view.f d).outputs)
+      (Piop.Keccak.Link.WrittenChainHolds keccak (view.f d))
       (fun out _ => RoutedDrawCloses logT sources other routedHold out (d, view.f d))
       (ledgerError (keccak.nativeEvents ++ keccak.ramEvents)
         (nativeChainSpec keccak ghashParams)) :=
   checked_of_errors_le
     (nativeChain_checked keccak tables ghashParams hwords hcorrect htail view honestOutputs
-      honestSplit logT sources other routedHold d bridge)
+      honestSplit logT sources other routedHold d bridge output)
     (nativeChain_errorsBelow keccak)
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

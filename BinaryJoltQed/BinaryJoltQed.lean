@@ -1718,6 +1718,7 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Quadratic
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Reduction
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Steps
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Tail
+import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.WrittenLanes
 import BinaryJoltQed.Piop.Keccak.ArkLib.Statements
 import BinaryJoltQed.Piop.Keccak.ArkLib.TailAgreement
 import BinaryJoltQed.Piop.Keccak.ArkLib.VerifierAgreement
@@ -1782,6 +1783,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.Split
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitCheckpoint
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SplitSelector
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.TermLimit
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.TopDraw
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.UnwrittenLanes
 import BinaryJoltQed.Piop.Keccak.Link.Ram
 import BinaryJoltQed.Piop.Keccak.Link.RamRouting

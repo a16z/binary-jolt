@@ -1750,6 +1750,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/ArkLib/Sound/Reduction.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Reduction.lean) | Knowledge soundness of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Steps.lean) | Soundness of the steps of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Tail.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Tail.lean) | Round-by-round soundness of the tail of the Keccak GKR | hand-written |
+| [`Piop/Keccak/ArkLib/Sound/WrittenLanes.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/WrittenLanes.lean) | The Keccak GKR with an output side on each partition's written lanes | hand-written |
 | [`Piop/Keccak/ArkLib/Statements.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Statements.lean) | Statements about the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/TailAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/TailAgreement.lean) | The tail of the Keccak GKR oracle reduction against `verifyTail` | hand-written |
 | [`Piop/Keccak/ArkLib/VerifierAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/VerifierAgreement.lean) | Accepting alike: the ArkLib Keccak GKR verifier against `verifyReduction` | hand-written |
@@ -1814,6 +1815,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/SplitCheckpoint.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitCheckpoint.lean) | The checkpoint side of the boundary split | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitSelector.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitSelector.lean) | The two selector events of the split check | hand-written |
 | [`Piop/Keccak/Link/Proofs/TermLimit.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TermLimit.lean) | The Keccak RAM gathers stay within Rust's term limit | hand-written |
+| [`Piop/Keccak/Link/Proofs/TopDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TopDraw.lean) | The native statement per partition: the low draw and the top draw on the written lanes | hand-written |
 | [`Piop/Keccak/Link/Proofs/UnwrittenLanes.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/UnwrittenLanes.lean) | The unwritten output lanes of the short partition | hand-written |
 | [`Piop/Keccak/Link/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Ram.lean) | The two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/RamRouting.lean`](BinaryJoltQed/Piop/Keccak/Link/RamRouting.lean) | The routing pass that computes the Keccak RAM openings and endpoints | hand-written |
