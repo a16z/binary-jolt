@@ -18,6 +18,8 @@ round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim i
 * `SumClaim`, `EvalClaim`: the claims `∑_{x ∈ {0,1}ⁿ} f(x) = v` and `f(r) = v`.
 * `decodeRounds`: the round polynomials and challenges of a Sum-check transcript.
 * `roundChecks`: the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` of the decoded rounds.
+* `degreeLeft`: a degree for each round, indexed as the round loop takes it, by the number of
+  variables left after the round.
 * `sumcheckSummand`, `sumcheckSchedule`, `sumcheckLoop`: the summand, the degree of each round
   and the Sum-check loop of `Hosted` over `f`.
 * `evalClaimLift`: the lift that reads the sum claim and names the loop's output as an evaluation
@@ -150,10 +152,17 @@ name its point `r`. -/
 abbrev sumcheckSummand (O : OracleBundle) (b : ℕ) :=
   (Hosted.symbolicSummand O b).recordChallenges
 
+/-- **The degree schedule as the round loop takes it.** The loop counts the variables left after
+a round, not the rounds: `degreeLeft degree k` is the degree of round `n − 1 − k`, the round after
+which `k` variables are left, and `0` when `k ≥ n`. So the first round has degree
+`degreeLeft degree (n − 1) = degree 0`, and the last has `degreeLeft degree 0 = degree (n − 1)`. -/
+abbrev degreeLeft {n : ℕ} (degree : Fin n → ℕ) : ℕ → ℕ :=
+  Hosted.degreeLeftOf degree
+
 variable (n) in
 /-- The degree schedule of the Sum-check: `b` in every one of the `n` rounds. -/
 abbrev sumcheckSchedule : ℕ → ℕ :=
-  Hosted.degreeLeftOf fun _ : Fin n => b
+  degreeLeft fun _ : Fin n => b
 
 /-- Every run of the Sum-check over the summand keeps the committed data. -/
 theorem scheduledSumcheck_keeps (degree : ℕ → ℕ) :
@@ -322,7 +331,7 @@ theorem sumcheckChecks_holds (pos : 1 ≤ b) (c : SumClaim)
 
 /-- Every round of the schedule has degree at most `b`. -/
 theorem sumcheckSchedule_le (k : ℕ) : sumcheckSchedule n b k ≤ b := by
-  unfold sumcheckSchedule Hosted.degreeLeftOf
+  unfold sumcheckSchedule degreeLeft Hosted.degreeLeftOf
   split_ifs
   exacts [le_rfl, Nat.zero_le _]
 

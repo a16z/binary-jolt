@@ -70,7 +70,7 @@ theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     (start : A d ∧ c.value = Hosted.cubeSum (g d) → state) :
     SoundAt (sumcheckWithSchedule g degree c) d state
       (fun e o => A o ∧ e.value = MvPolynomial.eval e.point (g o))
-      (Hosted.scheduledRbrError (Finset.univ.sup degree) (Hosted.degreeLeftOf degree) n) :=
+      (Hosted.scheduledRbrError (Finset.univ.sup degree) (degreeLeft degree) n) :=
   soundAt_liftContext (Checked.of_sound (Hosted.scheduledSound (O := O)
       (bound := Finset.univ.sup degree) degree g A pos
       (fun j => Finset.le_sup (Finset.mem_univ j)) deg Hosted.decodedDegree)

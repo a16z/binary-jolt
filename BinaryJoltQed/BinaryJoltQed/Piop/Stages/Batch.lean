@@ -71,15 +71,21 @@ and the terminal check is
   terms and output claims.
 * `Batch`: a batch with the members' polynomials, the honest prover's values and the meaning of
   its input and output claims.
+* `BatchSpec.combinedClaim`, `Batch.combinedPoly`: the combined claim `∑_m β_m v_m` and the
+  combined polynomial `g = ∑_m β_m f̂_m`.
 * `Batch.script`: the batch, one `protocol` block; `Batch.stage`: the batch as a stage.
-* `BatchSpec.Terminal`, `BatchSpec.residual`: the terminal check and the residual of a deferred
-  member.
-* `BatchSpec.transcript`, `BatchSpec.checks`, `BatchSpec.output`: the transcript of a run, the
-  verifier's checks on it and its output claims.
+* `BatchSpec.expected`, `BatchSpec.Terminal`, `BatchSpec.residual`: the expected final value
+  `∑_m β_m s_m(r) t_m`, the terminal check and the residual of a deferred member.
+* `BatchSpec.spec`, `BatchSpec.degreeBound`: the messages and challenges of a batch, and the
+  largest degree of a round.
+* `BatchSpec.transcript`, `BatchSpec.decodedRounds`, `BatchSpec.checks`, `BatchSpec.output`: the
+  transcript of a run, its decoded rounds, the verifier's checks on it and its output claims.
 * `BatchSpec.rbrError`, `BatchSpec.errBound`: the error of each challenge and their sum.
 
 ## Main statements
 
+* `eval_sumcheckWithSchedule`: the verifier of the Sum-check with a degree schedule makes the
+  round checks of the decoded rounds and outputs the evaluation claim at their point.
 * `Batch.script_eq_bind`: the block is the draw, the Sum-check and the terminal, by `rfl`.
 * `Batch.eval_stage`: on a full transcript, the verifier's checks are the round checks and then
   the terminal check `v' = ∑_m β_m s_m(r) t_m`, and its output claims carry the residual of a
@@ -140,16 +146,17 @@ variables, from the sum claim `∑_{y ∈ {0,1}ⁿ} g(y) = v` to the evaluation 
 Round `j` (round `0` is drawn first) binds the variable `X_j`: the prover sends the round
 polynomial of degree at most `degree j` without its coefficient of `X`, and the verifier draws
 `r_j`. The output claim is at the point `r` of the challenges with the final value `v'`. It is
-the Sum-check stage `sumcheck` with a degree for each round.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 719-723) -/
+the Sum-check stage `sumcheck` with a degree for each round: with `degree j = b` for every `j`,
+its rounds are those of `sumcheck`.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 720-723) -/
 def sumcheckWithSchedule {O : OracleBundle} {n : ℕ} (g : O.Data → MvPolynomial (Fin n) F128)
     (degree : Fin n → ℕ) :
     Choreo.OracleScript SumClaim O (EvalClaim n) O
-      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (Hosted.degreeLeftOf degree)
-        n) Unit Unit :=
+      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (degreeLeft degree) n)
+      Unit Unit :=
   Choreo.liftContext
     (fun σ => Hosted.scheduledSumcheck (sumcheckSummand O (Finset.univ.sup degree))
-      (Hosted.degreeLeftOf degree) n Unit (σ, (fun d => Hosted.boundedInput _ (g d), [])))
+      (degreeLeft degree) n Unit (σ, (fun d => Hosted.boundedInput _ (g d), [])))
     (evalClaimLift O (Finset.univ.sup degree))
 
 /-- **The verifier of the Sum-check with a degree schedule** on the transcript `tr` from the sum
@@ -159,15 +166,14 @@ claim `c`: with `gᵢ`, `rᵢ` the decoded rounds from the claimed sum `v`, it m
 theorem eval_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     (g : O.Data → MvPolynomial (Fin n) F128) (degree : Fin n → ℕ) (c : SumClaim) (d : O.Data)
     (tr : OracleTranscript
-      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (Hosted.degreeLeftOf degree)
-        n)) :
+      (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree) (degreeLeft degree) n)) :
     (sumcheckWithSchedule g degree c).eval d tr =
-      let rounds := decodeRounds (Finset.univ.sup degree) (Hosted.degreeLeftOf degree) n c.value tr
+      let rounds := decodeRounds (Finset.univ.sup degree) (degreeLeft degree) n c.value tr
       (roundChecks (Finset.univ.sup degree) n c.value rounds,
         ⟨sumcheckChallenges F128 (Finset.univ.sup degree) n rounds,
           sumcheckTarget F128 (Finset.univ.sup degree) n c.value rounds⟩, d) := by
   obtain ⟨checks, value, point, keeps⟩ := eval_recordedLoop (Finset.univ.sup degree)
-    (Hosted.degreeLeftOf degree) n c.value (fun d => Hosted.boundedInput _ (g d)) d tr
+    (degreeLeft degree) n c.value (fun d => Hosted.boundedInput _ (g d)) d tr
   exact (Choreo.eval_liftContext (m := .oracle) _ (evalClaimLift O _) c d tr).trans
     (Prod.ext checks (Prod.ext (congrArg₂ EvalClaim.mk point value) keeps))
 
@@ -257,7 +263,7 @@ def degreeBound : ℕ :=
 
 /-- The messages and challenges of the rounds. -/
 abbrev roundsSpec : OracleProtocolSpec :=
-  Hosted.scheduledSumcheckProtocolSpec B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds
+  Hosted.scheduledSumcheckProtocolSpec B.degreeBound (degreeLeft B.degree) B.rounds
 
 /-- The messages and challenges after the coefficients: the rounds, then the sent values. -/
 abbrev roundsThenSentSpec : OracleProtocolSpec :=
@@ -270,6 +276,14 @@ abbrev spec : OracleProtocolSpec :=
 /-- **The combined claim** `∑_m β_m v_m`. -/
 def combinedClaim (x : In) (β : B.Member → F128) : F128 :=
   ∑ m, β m * B.claim x m
+
+/-- **The decoded rounds of a batch**: the round polynomials `gᵢ` and the challenges `rᵢ` of the
+transcript of the rounds, from the combined claim `∑_m β_m v_m`. The prover sends each `gᵢ`
+without its coefficient of `X`, which the verifier recovers from the target of the round
+(`decodeRounds`). -/
+def decodedRounds (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec) :
+    OracleTranscript (Sumcheck.sumcheckProtocolSpec F128 B.degreeBound B.rounds) :=
+  decodeRounds B.degreeBound (degreeLeft B.degree) B.rounds (B.combinedClaim x β) rounds
 
 /-- **The expected final value** at the batch point `r`: `∑_m β_m s_m(r) t_m` over the members
 that do not defer. -/
@@ -305,8 +319,7 @@ combined claim, the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the termi
 them out. -/
 def checks (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : List Choreo.VerifierCheck :=
-  let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
-    rounds
+  let tr := B.decodedRounds x β rounds
   let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
   let value := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
   roundChecks B.degreeBound B.rounds (B.combinedClaim x β) tr ++
@@ -316,8 +329,7 @@ def checks (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.rounds
 `v'` of the decoded rounds. -/
 def output (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : Out :=
-  let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
-    rounds
+  let tr := B.decodedRounds x β rounds
   let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
   let value := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
   B.makeOutput x (B.points x r) β sent (B.residual x r β value sent)
@@ -325,7 +337,7 @@ def output (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.rounds
 /-- The errors of the rounds: `deg_j / |F|` at the challenge of round `j`. -/
 def roundsError : ChallengeNode oracleRoles B.roundsThenSentSpec → ℝ≥0∞ :=
   combineDraw (m := fun _ => ℝ≥0∞) oracleRoles B.roundsSpec _
-    (Hosted.scheduledRbrError B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds) fun _ _ => 0
+    (Hosted.scheduledRbrError B.degreeBound (degreeLeft B.degree) B.rounds) fun _ _ => 0
 
 /-- **The error of each challenge**: `1 / |F|` at the coefficients, and `deg_j / |F|` at the
 challenge of round `j`. -/
@@ -388,17 +400,20 @@ def stage : Stage O In Out where
   errBound := B.errBound
 
 /-- **The verifier's checks**, in transcript order. On the coefficients `β`, the rounds and the
-sent values, let `gᵢ`, `rᵢ` be the decoded rounds from the combined claim `∑_m β_m v_m`, let
-`r = (r₀, …, r_{n−1})` be the batch point and `v' = g_{n−1}(r_{n−1})` the final value. The
-verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check
-`v' = ∑_m β_m s_m(r) t_m` over the members that do not defer, which passes at once when a member
-defers. It outputs the output claims at the points of `r`, with the residual
-`v' − ∑_m β_m s_m(r) t_m` when a member defers, and keeps the committed data. -/
+sent values, let `gᵢ`, `rᵢ` be the decoded rounds from the combined claim `∑_m β_m v_m`
+(`decodedRounds`), let `r = (r₀, …, r_{n−1})` be the batch point and `v' = g_{n−1}(r_{n−1})` the
+final value. The verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal
+check `v' = ∑_m β_m s_m(r) t_m` over the members that do not defer, which passes at once when a
+member defers. It outputs the output claims at the points of `r`, with the residual
+`v' − ∑_m β_m s_m(r) t_m` when a member defers, and keeps the committed data.
+
+The round checks pass on every transcript, since every round has degree at least one and the
+verifier recovers each coefficient of `X` from the round's target (`roundChecks_decodeRounds`);
+the batch's test is the terminal check. -/
 theorem eval_stage (x : In) (d : O.Data) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :
     (B.stage.script x).eval d (B.transcript β rounds sent) =
-      let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds
-        (B.combinedClaim x β) rounds
+      let tr := B.decodedRounds x β rounds
       let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
       let v' := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
       let expected := ∑ m, if B.deferred = some m then 0 else

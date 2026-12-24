@@ -382,7 +382,7 @@ theorem eval_hostProtocol (native : NativePart O hostShape)
     (hostProtocol native members claims).eval d (hostTranscript β tr C M) =
       let σ := β ⬝ᵥ claims
       let rounds := decodeRounds (hostDegreeBound hostShape memberShapes)
-        (degreeLeftOf (degreeSchedule hostShape memberShapes)) (hostRounds hostShape memberShapes)
+        (degreeLeft (degreeSchedule hostShape memberShapes)) (hostRounds hostShape memberShapes)
         σ tr
       let r := sumcheckChallenges F128 _ _ rounds
       let s := sumcheckTarget F128 _ _ σ rounds
@@ -392,12 +392,12 @@ theorem eval_hostProtocol (native : NativePart O hostShape)
             ⟨"hosted terminal", decide ((deferredMember memberShapes).isSome ∨ s = e)⟩],
         (r, β, C, M, (deferredMember memberShapes).map fun _ => s - e), d) := by
   obtain ⟨checks, value, point, keeps⟩ := eval_recordedLoop (O := O)
-    (hostDegreeBound hostShape memberShapes) (degreeLeftOf (degreeSchedule hostShape memberShapes))
+    (hostDegreeBound hostShape memberShapes) (degreeLeft (degreeSchedule hostShape memberShapes))
     (hostRounds hostShape memberShapes) (β ⬝ᵥ claims)
     (fun data => boundedInput _ (hostPolynomial native members β data)) d tr
   obtain ⟨statement, challenges, run, point⟩ : ∃ statement challenges,
       (scheduledSumcheck (hostSummand O hostShape memberShapes)
-        (degreeLeftOf (degreeSchedule hostShape memberShapes)) (hostRounds hostShape memberShapes)
+        (degreeLeft (degreeSchedule hostShape memberShapes)) (hostRounds hostShape memberShapes)
         Unit (β ⬝ᵥ claims, hostInitialStatement native members β)).eval d tr =
         (roundChecks _ _ (β ⬝ᵥ claims) _, (sumcheckTarget F128 _ _ (β ⬝ᵥ claims) _, statement,
           challenges), d) ∧
@@ -439,7 +439,7 @@ def cycleRounds (σ : F128) (tr : CycleRoundsTranscript view shape) :
       (hostDegreeBound (nativeShape view shape) (familyShapes view shape))
       (hostRounds (nativeShape view shape) (familyShapes view shape))) :=
   decodeRounds (hostDegreeBound (nativeShape view shape) (familyShapes view shape))
-    (degreeLeftOf (degreeSchedule (nativeShape view shape) (familyShapes view shape)))
+    (degreeLeft (degreeSchedule (nativeShape view shape) (familyShapes view shape)))
     (hostRounds (nativeShape view shape) (familyShapes view shape)) σ tr
 
 /-- **The value that the terminal check expects** at the final point `r₆` from the column values
