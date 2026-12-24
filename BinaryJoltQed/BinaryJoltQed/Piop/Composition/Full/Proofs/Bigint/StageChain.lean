@@ -62,26 +62,47 @@ there.
 ## The certificate of each part
 
 A certificate here is a soundness statement about a verifier script: round-by-round soundness, or
-`Router.Slots.Checked`. Only two parts have one. The other parts have no Lean script yet, so
-nothing can be certified for them. The column "enters at" names where the schedule would take
-the part's certificate (`Schedule.fullRemaining_checked`): through `SlotContents.SlotChecked`
-for an exchange, or through the host stage's piece certificate for a member list.
+`Router.Slots.Checked`. Four parts have a script and a certificate. The others have no Lean script
+yet, so nothing can be certified for them. The column "enters at" names where the schedule would
+take the part's certificate (`Schedule.fullRemaining_checked`): through
+`SlotContents.SlotChecked` for an exchange, or through the host stage's piece certificate for a
+member list.
 
-| part | certificate | start | end | error | enters at |
-|---|---|---|---|---|---|
-| front | `ClassLayout.classFront_round_by_round_sound` | `integerLanguage` | `bitQueryLanguage` | `bitzFrontRoundError` | the front |
-| advice claims | none (no draw) | | | | `beforeOuter` |
-| registration | none | | | | `beforeOuter` |
-| sparse prologue | none | | | | `outerMembers` |
-| slot gathers | none | | | | `registrations` |
-| cycle member | none | | | | `registrations` |
-| record phase | none | | | | `afterCycles` |
-| increment read | none | | | | `afterCycles` |
-| advice coverage | none | | | | `adviceCount` |
-| port reads | none | | | | `portIds` |
-| port parameters | none | | | | `portIds` |
-| bytecode members | `PortInventory.portChecked_of_keccak_bigint` | `IncrementsHold` | `portPost` | `portErrors` | `bytecodeMembers`, `portIds` |
-| family claims | none | | | | `cycleClaims` |
+| part | script | certificate | enters at |
+|---|---|---|---|
+| front | `bitzFront` | yes | the front |
+| advice claims | `adviceClaimsExchange` | yes | `beforeOuter` |
+| registration | `registrationExchange` | yes | `beforeOuter` |
+| sparse prologue | none | none | `outerMembers` |
+| slot gathers | none | none | `registrations` |
+| cycle member | none | none | `registrations` |
+| record phase | none | none | `afterCycles` |
+| increment read | none | none | `afterCycles` |
+| advice coverage | none | none | `adviceCount` |
+| port reads | none | none | `portIds` |
+| port parameters | none | none | `portIds` |
+| bytecode members | `drawProtocol` | yes | `bytecodeMembers`, `portIds` |
+| family claims | none | none | `cycleClaims` |
+
+The four certificates, with their start claim, end claim and error:
+
+* front: `ClassLayout.classFront_round_by_round_sound`, from `integerLanguage` to
+  `bitQueryLanguage`, at `bitzFrontRoundError`.
+* advice claims: `BigintParts.adviceClaims_checked`, from "the derived claims meet `post`" to
+  `post`, at every error. The part has no draw and no ledger row.
+* registration: `BigintParts.registration_checkedAt_rows`, from "every native endpoint closes and
+  every class's membership holds" to `Bigint.GathersClose`, at the errors of
+  `BigintRecords.registrationEvents`.
+* bytecode members: `PortInventory.portChecked_of_keccak_bigint`, from `IncrementsHold` to
+  `portPost`, at `portErrors`.
+
+The advice claims and the registration are in `Spine.BigintParts`
+(`Full/Spine/Bigint/Registration.lean`). The advice claims' script takes the result of the
+derivation as an argument: no Lean definition computes Rust's `advice_claims_with_plan` yet. The
+registration's script takes its shape checks as one Boolean and the endpoint residuals as a
+parameter, as `Bigint.gatherCoefficients_checked` does. Its certificate takes the premise `hLog`
+that each class's record exponent is that of a ledger class; for the classes that the shape
+registers, this is the private `ledger_logRecords` of `Bigint/Proofs/RegistrationSpec.lean`.
 
 The front's certificate is about the front alone, over the committed bits. The stage-context form
 `frontContext_bitzFront_round_by_round_sound` puts it over a larger oracle bundle. The port
@@ -98,21 +119,24 @@ Lemmas that a certificate would use, but that are not certificates of a script:
   member's terminal is its summand), `RecordReduction.verifierReadClaimsHold_iff_of_recordRects`
   (the opened record claims are the packed reads).
 
-No two parts with a certificate are adjacent, so no run of parts composes. Even two adjacent
-certificates would not compose by `Checked.bind` alone: the verifier runs other add-ons' parts
-between them in the same host stages. The schedule composes certificates per host piece instead.
-That needs the Xbigint contents as one `SlotContents` value, as `Spine.CarrylessParts.slots`
-gives for the carry-less product. No such value exists for Xbigint.
+The advice claims and the registration are adjacent and run in one host stage. Their exchanges
+can compose by `Checked.bind`, since the advice claims keep the committed data; no Lean statement
+composes them yet. No other two parts with a certificate are adjacent. Certificates of parts in
+different host stages do not compose by `Checked.bind` alone: the verifier runs other add-ons'
+parts between them in the same host stages. The schedule composes certificates per host piece
+instead. That needs the Xbigint contents as one `SlotContents` value, as
+`Spine.CarrylessParts.slots` gives for the carry-less product. No such value exists for Xbigint.
 
 ## The ledger's charges
 
 `Ledger.Full.FullShape` charges Xbigint in five places. The registration rows
-(`BigintRecords.registrationEvents`), the record and increment rows
+(`BigintRecords.registrationEvents`) price the registration's certificate
+(`BigintParts.registration_checkedAt_rows`). The record and increment rows
 (`BigintRecords.recordEvents`) and the family coefficients (`.familyGammas .bigint`) have no
 certificate: each is charged on the ledger side only. The front rows include the auxiliary
 commitment and the exponent forest, which the front's certificate does not cover. The record
-members join the bytecode batch's rounds, which all add-ons share. So no error has been compared
-with its rows yet.
+members join the bytecode batch's rounds, which all add-ons share. So apart from the
+registration, no error has been compared with its rows yet.
 
 ## Main definitions
 

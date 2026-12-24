@@ -865,6 +865,7 @@ import BinaryJoltQed.Piop.Composition.Full.Sound.Route
 import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
 import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessProof
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots
