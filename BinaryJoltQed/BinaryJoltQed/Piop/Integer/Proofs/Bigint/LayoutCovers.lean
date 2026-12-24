@@ -363,19 +363,19 @@ theorem classPieces_filter_span (capacities : CatalogueClass → ℕ) (widenMask
   congr 1
   apply List.Perm.eq_of_pairwise (le := fun a b => classPieceBefore a b = true)
   · intro a b ha hb hab hba
-    have hsa := of_decide_eq_true (List.mem_filter.1 ha).2
+    have hspa := of_decide_eq_true (List.mem_filter.1 ha).2
     have hoa : a.offset = 0 := by
       obtain ⟨s, -, hp⟩ := List.mem_flatMap.1 (List.mem_mergeSort.1 (List.mem_filter.1 ha).1)
       exact offset_of_mem_pieces hp
-    have hsb := ClassSpan.span_of_mem_pieces hb
+    have hspb := ClassSpan.span_of_mem_pieces hb
     have hob := offset_of_mem_pieces hb
-    simp only [classPieceBefore, ClassPiece.logArea, hsa, hsb, decide_eq_true_eq] at hab hba
+    simp only [classPieceBefore, ClassPiece.logArea, hspa, hspb, decide_eq_true_eq] at hab hba
     have hw : a.logWidth = b.logWidth := by omega
     have hf : a.firstBit = b.firstBit := by omega
     cases a
     cases b
-    simp only at hsa hsb hoa hob hw hf
-    subst hsa hsb hoa hob hw hf
+    simp only at hspa hspb hoa hob hw hf
+    subst hspa hspb hoa hob hw hf
     rfl
   · exact (pairwise_sortedPieces _).filter _
   · exact pieces_pairwise_before widenMask span
