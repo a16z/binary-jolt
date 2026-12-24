@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.Seq
 
 /-!
 # Example: two batches of Sum-checks, the second on the evaluation claims of the first
@@ -46,8 +47,8 @@ the output claims true, and the input claims `True` follow from any output claim
   the committed data.
 * `sumsToEvals`, `eqSumsToEvals`: the two batches.
 * `assemble`: the input claims of the second batch from the output claims of the first.
-* `evalThenEval`: the protocol, one `protocol` block; `evalThenEvalStage`: the protocol as a
-  stage.
+* `evalThenEvalStage`: the protocol as a stage, the two batches in sequence (`Stage.seq`);
+  `evalThenEval`: the protocol, one `protocol` block.
 * `wholeAndLow`: a batch with a member idle in its last round and a record of points, beside the
   protocol; `wholeAndLow_cert` certifies it.
 
@@ -56,7 +57,7 @@ the output claims true, and the input claims `True` follow from any output claim
 * `cubeSum_eqPolynomial_mul`: `∑_y eq(r, y) p(y) = p(r)` for a multilinear `p`.
 * `assemble_holds`, `holds_of_assemble`: the evaluation claims hold exactly when the assembled
   sum claims do.
-* `evalThenEval_eq_bind`: the block is the first batch bound to the second, by `rfl`.
+* `evalThenEval_eq_seq`: the block is the sequence of the two batches, by `rfl`.
 * `eval_evalThenEval`: the verifier's checks are the first batch's and then the second's, and its
   output is the second batch's.
 * `evalThenEval_cert`: the protocol is perfectly complete and round-by-round sound, with total
@@ -67,8 +68,7 @@ the output claims true, and the input claims `True` follow from any output claim
 The certificate of the protocol is assembled from the certificates of the two batches: each
 batch gives its members' facts as a `Batch.MemberFacts`, the seam between them is
 `assemble_holds` (forward, for completeness) and `holds_of_assemble` (backward, for soundness),
-and `Stage.Cert.bindScope` and `Stage.Cert.bindComplete` carry the claims across the first
-batch.
+and `Stage.Cert.seq` composes the two.
 
 ## References
 
@@ -243,32 +243,24 @@ variable (f)
 
 /-! ## The protocol -/
 
-/-- **The messages and challenges of the protocol**: the first batch's, then the second's. -/
-abbrev evalThenEvalSpec : OracleProtocolSpec :=
-  (sumsToEvals f).stage.spec.append fun _ => (eqSumsToEvals f).stage.specThenOutput
-
-/-- **The transcript of the protocol**: the first batch's transcript `tr`, then the second's
-`tr'`. -/
-def evalThenEvalTranscript (tr : OracleTranscript (sumsToEvals f).stage.spec)
-    (tr' : OracleTranscript (eqSumsToEvals f).stage.spec) :
-    OracleTranscript (evalThenEvalSpec f) :=
-  Generic.Transcript.append _ (fun _ => _) tr (Generic.Transcript.append _ (fun _ => _) tr' ⟨⟩)
+/-- **The protocol as a stage**: the first batch, then the second on the assembled output claims
+of the first (`Stage.seq`), from the sum claims to the evaluation claims at the second batch's
+point. Each challenge is charged by the batch that draws it. -/
+def evalThenEvalStage : Stage O (SumClaims ι) (EvalClaims ι n) :=
+  (sumsToEvals f).stage.seq (eqSumsToEvals f).stage assemble
 
 /-- **The protocol**: the first batch reduces the sum claims to evaluation claims at `r`, and the
 second batch reduces those, read as sums against `eq(r, ·)`, to evaluation claims at `r'`. -/
 def evalThenEval : Choreo.OracleScript (SumClaims ι) O (EvalClaims ι n) O
-    (evalThenEvalSpec f) Unit Unit :=
+    (evalThenEvalStage f).spec Unit Unit :=
   protocol
     input c
     run e ← fun _ => (sumsToEvals f).stage.script c
     run e', oracles o ← fun _ => (eqSumsToEvals f).stage.script (assemble e)
     output e', oracles o
 
-/-- **The block is the first batch bound to the second**, by definition. -/
-theorem evalThenEval_eq_bind :
-    evalThenEval f = fun c =>
-      ((sumsToEvals f).stage.script c).bind fun e =>
-        ((eqSumsToEvals f).stage.script (assemble e)).bind fun e' => outputLine e' :=
+/-- **The block is the sequence of the two batches**, by definition. -/
+theorem evalThenEval_eq_seq : evalThenEval f = (evalThenEvalStage f).script :=
   rfl
 
 /-- **The verifier's checks.** On the first batch's coefficients `β`, rounds and sent values,
@@ -278,50 +270,31 @@ It outputs the second batch's output claims and keeps the committed data. -/
 theorem eval_evalThenEval (c : SumClaims ι) (d : O.Data)
     (β : ι → F128) (rounds : OracleTranscript (sumsToEvals f).roundsSpec) (sent : ι → F128)
     (β' : ι → F128) (rounds' : OracleTranscript (eqSumsToEvals f).roundsSpec) (sent' : ι → F128) :
-    (evalThenEval f c).eval d (evalThenEvalTranscript f ((sumsToEvals f).transcript β rounds sent)
-      ((eqSumsToEvals f).transcript β' rounds' sent')) =
+    (evalThenEval f c).eval d ((sumsToEvals f).stage.seqTranscript (eqSumsToEvals f).stage
+        ((sumsToEvals f).transcript β rounds sent)
+        ((eqSumsToEvals f).transcript β' rounds' sent')) =
       ((sumsToEvals f).checks c β rounds sent ++ (eqSumsToEvals f).checks
           (assemble ((sumsToEvals f).output c β rounds sent)) β' rounds' sent',
         (eqSumsToEvals f).output (assemble ((sumsToEvals f).output c β rounds sent)) β' rounds'
           sent', d) := by
-  rw [evalThenEval_eq_bind]
-  dsimp only [evalThenEvalTranscript]
-  erw [Choreo.eval_bind, Batch.eval_stage]
+  refine (Stage.eval_seq (sumsToEvals f).stage (eqSumsToEvals f).stage assemble c d _ _).trans ?_
   dsimp only
-  erw [Choreo.eval_bind, Batch.eval_stage]
-  exact Prod.ext (congrArg ((sumsToEvals f).checks c β rounds sent ++ ·) (List.append_nil _)) rfl
-
-/-- **The protocol as a stage**: the block, from the sum claims to the evaluation claims at the
-second batch's point. Each challenge is charged by the batch that draws it. -/
-def evalThenEvalStage : Stage O (SumClaims ι) (EvalClaims ι n) where
-  spec := evalThenEvalSpec f
-  script := evalThenEval f
-  Pre := SumClaims.Holds f
-  Post := EvalClaims.Holds f
-  err := (sumsToEvals f).stage.errThen (eqSumsToEvals f).stage.errThenOutput
-  errBound := (sumsToEvals f).errBound + (eqSumsToEvals f).errBound
+  rw [Batch.eval_stage (sumsToEvals f) c d β rounds sent]
+  dsimp only
+  rw [Batch.eval_stage (eqSumsToEvals f) _ d β' rounds' sent']
+  rfl
 
 variable {f}
 
 /-- **The protocol is certified**, for multilinear polynomials: from true sum claims every honest
 run accepts with true evaluation claims, and from false sum claims a run ends with true
-evaluation claims only through a bad challenge of one of the two batches. -/
+evaluation claims only through a bad challenge of one of the two batches. The seam holds in both
+directions because every `f_m` is multilinear (`assemble_holds`, `holds_of_assemble`). -/
 theorem evalThenEval_cert (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
-    (evalThenEvalStage f).Cert := by
-  have first := (sumsToEvals f).stage_cert (sumsToEvals_memberFacts deg)
-  have second := (eqSumsToEvals f).stage_cert (eqSumsToEvals_memberFacts deg)
-  refine Stage.Cert.of_inputs ?_ ?_ ?_ ?_
-  · exact fun c d => eval_bind_keeps (first.keeps c d) fun _ =>
-      eval_bind_keeps (second.keeps _ d) fun _ _ => rfl
-  · intro c d pre
-    refine first.bindComplete pre fun e post => ?_
-    refine CompleteAt.bind (second.completeAt (assemble_holds deg post)) fun e' o reduced => ?_
-    exact completeAt_output reduced
-  · intro c d
-    refine first.bindScope (frame := True) (fun h => h.1) fun e => ?_
-    exact (Checked.bind_of_accepts (second.soundAt (assemble e) d) fun _ _ =>
-      soundAt_output id).weaken (fun h => ⟨holds_of_assemble deg h, trivial⟩) fun _ _ h => h
-  · exact first.sum_errThen_le second.sum_errThenOutput_le
+    (evalThenEvalStage f).Cert :=
+  Stage.Cert.seq ((sumsToEvals f).stage_cert (sumsToEvals_memberFacts deg))
+    ((eqSumsToEvals f).stage_cert (eqSumsToEvals_memberFacts deg))
+    fun _ _ => ⟨assemble_holds deg, holds_of_assemble deg⟩
 
 /-! ## A batch with a short member -/
 

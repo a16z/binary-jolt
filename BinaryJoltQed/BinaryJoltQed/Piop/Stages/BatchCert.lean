@@ -10,7 +10,7 @@ Completeness: from true input claims the combined claim `∑_m β_m v_m` is the 
 polynomial `g = ∑_m β_m f̂_m` over the cube at every `β`, the honest Sum-check ends with
 `v' = g(r)`, and the honest sent values pass the terminal check and give true output claims.
 
-Soundness has three bad events, one per kind of challenge.
+Soundness has two bad events, one per kind of challenge, and the terminal check adds none.
 
 * The coefficients: from false input claims, the combined claim is true only if `β` is a zero of
   the nonzero linear form `∑_m β_m (v_m − ∑_y f_m(y))`, which has probability `1 / |F|`.
@@ -28,6 +28,8 @@ Soundness has three bad events, one per kind of challenge.
 * `completeAt_sumcheckWithSchedule`, `soundAt_sumcheckWithSchedule`: the Sum-check with a degree
   schedule is complete and sound.
 * `Batch.value_of_post`: the terminal check and true output claims give `v' = g(r)`.
+* `Batch.MemberFacts.ofHonest`: the member facts of a batch with no deferred member whose output
+  claims say that the sent values are the honest ones, from the degrees and the honest terms.
 * `Batch.stage_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified.
 -/
 
@@ -62,7 +64,10 @@ theorem completeAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
 
 /-- **The Sum-check with a degree schedule is sound**: from a false sum claim, for a polynomial of
 degree at most `degree j ≥ 1` in each variable `X_j`, a run ends with a true evaluation claim only
-through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`. -/
+through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`.
+The fact `A` about the committed data is carried to the output claim unchanged, since the
+Sum-check keeps the data; a block passes the claims in scope there, or `True`. The claim `state`
+before the Sum-check is false whenever `A` fails or the sum claim is false (`start`). -/
 theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)
@@ -118,6 +123,31 @@ structure MemberFacts : Prop where
     B.Post (B.makeOutput x (B.points x r) β sent residual) d →
       ∀ m, B.deferred = some m →
         residual = some (β m * (B.window m).idleScale r * B.memberValue x d r m)
+
+/-- **The member facts of a batch whose sent values are the honest ones.** Suppose that no member
+defers, that the input claims hold exactly when each member's claim is the sum of its polynomial
+over the cube, and that the output claims hold exactly when the sent values are the honest
+prover's. Then the members satisfy `MemberFacts` once each member's polynomial has degree at most
+the round degree in each variable and the honest values give each member its value at the batch
+point as its term. -/
+theorem MemberFacts.ofHonest (none : B.deferred = none)
+    (pre : ∀ x d, B.Pre x d ↔ ∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m))
+    (post : ∀ x d r β sent residual, B.Post (B.makeOutput x (B.points x r) β sent residual) d ↔
+      sent = B.honestSent x (B.points x r) d)
+    (degree_le : ∀ x d m (k : Fin (B.window m).len),
+      (B.summand x d m).degreeOf k ≤ B.degree ((B.window m).coords k))
+    (honest_term : ∀ x d r m,
+      B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m) :
+    B.MemberFacts where
+  degree_le := degree_le
+  claim_of_pre x d := (pre x d).mp
+  pre_of_claim x d := (pre x d).mpr
+  honest_term x d r m _ _ := honest_term x d r m
+  honest_post x d r β _ := (post x d r β _ _).mpr rfl
+  term_of_post x d r β sent residual h m _ := by
+    rw [(post x d r β sent residual).mp h]
+    exact honest_term x d r m
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch none.symm.trans h
 
 /-- The combined polynomial at `r` is `∑_m β_m s_m(r) f_m(r|_window)`. -/
 theorem eval_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) (r : Fin B.rounds → F128) :

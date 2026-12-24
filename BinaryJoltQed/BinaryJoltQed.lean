@@ -2264,6 +2264,7 @@ import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
 import BinaryJoltQed.Piop.Stages.MemoryValue
 import BinaryJoltQed.Piop.Stages.MemoryValueCert
 import BinaryJoltQed.Piop.Stages.Scope
+import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.Window

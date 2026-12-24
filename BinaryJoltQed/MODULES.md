@@ -2296,6 +2296,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/MemoryValue.lean`](BinaryJoltQed/Piop/Stages/MemoryValue.lean) | The value evaluation `memory.value` as a draw and a batch | hand-written |
 | [`Piop/Stages/MemoryValueCert.lean`](BinaryJoltQed/Piop/Stages/MemoryValueCert.lean) | `memory.value` is certified | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
+| [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
 | [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
