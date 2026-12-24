@@ -115,9 +115,10 @@ theorem not_reductionBatchHasShape_of_pass (host : HostBatches I B σ)
 /-- **Today's batches do not have the stage layout.** Today's script runs the cycle reduction
 inside its closing script, so its stage `reduce.cycles` is empty.
 `crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`) -/
-theorem not_reductionBatchHasShape_todayBatches (s : Shape) (π : ℕ → ℕ)
+theorem not_reductionBatchHasShape_todayBatches (s : Shape) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ)
     (ρ : Composition.Epoch1.UnreservedVerifier.Route) :
-    ¬ ReductionBatchHasShape view shape full (todayBatches s π ρ) :=
+    ¬ ReductionBatchHasShape view shape full (todayBatches s cursor π ρ) :=
   not_reductionBatchHasShape_of_pass view shape full _ rfl
 
 end Batch

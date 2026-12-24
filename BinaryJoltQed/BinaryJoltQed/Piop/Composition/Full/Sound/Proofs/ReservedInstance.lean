@@ -22,19 +22,20 @@ namespace BinaryJoltQed.Piop.Composition.Full
 open Epoch1.ReservedExtraction (reservedRate)
 open Spec.Epoch1 (Shape Instance)
 
-variable {s : Shape} {on : s.placement.integer ≠ none} {π : ℕ → ℕ}
-  {ρ : Epoch1.UnreservedVerifier.Route}
+variable {s : Shape} {on : s.placement.integer ≠ none} {cursor : Integer.LaneCursor}
+  {π : ℕ → ℕ} {ρ : Epoch1.UnreservedVerifier.Route}
 
 /-- **A reserved certificate is a claim certificate.** `ReservedExtraction.Block` is
 `ClaimCertificate` for the reserved reader at the reserved price. Its claims read only the
 sheets, the second component of the committed data.
 
-The verifier family is the reserved reader `reservedRemaining` on each instance. The error
-table is `reservedRate`, the reserved row of the compressed ledger at each challenge.
+The verifier family is the reserved reader `reservedRemaining` on each instance, with the
+prime sampler at the lane cursor `cursor`. The error table is `reservedRate`, the reserved row
+of the compressed ledger at each challenge.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem reserved_block_iff {claim : Instance s → s.Sheets → Prop} :
-    Epoch1.ReservedExtraction.Block on π ρ claim ↔
-      ClaimCertificate (Epoch1.PublicVerifier.reservedRemaining on π ρ) (reservedRate on)
+    Epoch1.ReservedExtraction.Block on cursor π ρ claim ↔
+      ClaimCertificate (Epoch1.PublicVerifier.reservedRemaining on cursor π ρ) (reservedRate on)
         fun i d => claim i d.2 :=
   Iff.rfl
 
@@ -45,9 +46,10 @@ applies `BlockChain.certify`.
 So the reserved assembly in `ReservedExtraction.identities_of_blocks` is a block chain. Its
 tiers order the blocks, and each premise follows from lower tiers. -/
 theorem reserved_block_and {first second : Instance s → s.Sheets → Prop}
-    (hf : Epoch1.ReservedExtraction.Block on π ρ first)
-    (hs : Epoch1.ReservedExtraction.Block on π ρ second) :
-    Epoch1.ReservedExtraction.Block on π ρ fun i sheets => first i sheets ∧ second i sheets := by
+    (hf : Epoch1.ReservedExtraction.Block on cursor π ρ first)
+    (hs : Epoch1.ReservedExtraction.Block on cursor π ρ second) :
+    Epoch1.ReservedExtraction.Block on cursor π ρ fun i sheets =>
+      first i sheets ∧ second i sheets := by
   rw [reserved_block_iff] at hf hs ⊢
   let one := Block.unconditional _ hf
   let two := Block.unconditional _ hs

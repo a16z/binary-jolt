@@ -10,8 +10,9 @@ theorem. Three restrictions of that theorem separate it from the full statement
 
 ## The record pointers `π` and the crossing route `ρ`
 
-The epoch-1 script `PublicVerifier.run π ρ` takes the M record pointers `π` and the crossing route
-`ρ` as parameters. Rust's verifier takes neither: `verify_body` reads the checked inputs and the
+The epoch-1 script `PublicVerifier.run cursor π ρ` takes the M record pointers `π` and the
+crossing route `ρ` as parameters, besides the lane cursor `cursor` at which the prime sampler
+starts. Rust's verifier takes neither `π` nor `ρ`: `verify_body` reads the checked inputs and the
 proof stream only (`crates/binary-jolt-verifier/src/verifier.rs:78`). Only the prover computes
 them, from the records it commits
 (`crates/binary-jolt-prover/src/bitz/bridge/committed.rs:782`, `unified_pointers`;
@@ -25,8 +26,8 @@ plain parts are free to fix any values, so the epoch-1 theorem must hold at all 
 
 `Epoch1.Soundness.rbrKnowledgeSound` holds only at the defaults. Without an M reservation its
 proof `unreserved_knowledge_sound` already holds at every `π` and `ρ`. With one, the proof takes
-the certificate `ReservedIdentities on π ρ`, and `Epoch1.Soundness.reservedIdentities` builds it
-only at the defaults, although every certificate that it combines holds at every `π` and `ρ`.
+the certificate `ReservedIdentities on cursor π ρ`, and `Epoch1.Soundness.reservedIdentities` builds
+it only at the defaults, although every certificate that it combines holds at every `π` and `ρ`.
 `reservedIdentities_route` builds it at every `π` and `ρ`, and `epoch1_knowledgeSound_route` is
 the epoch-1 theorem at every `π` and `ρ`. `parts_knowledgeSound_route` then reaches the parts'
 verifier at whatever values the parts fix.
@@ -84,45 +85,45 @@ combines hold at every `π` and `ρ`. The premise `primeCount` prices a bad prim
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 theorem reservedIdentities_route {core : Spec.Epoch1.Shape}
     (primeCount : Integer.PublishedPrimeCountBound) (on : core.placement.integer ≠ none)
-    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
-    ReservedExtraction.ReservedIdentities on π ρ :=
-  ReservedExtraction.identities_of_blocks (ReservedExtraction.reading_nonempty on π)
-    (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on π ρ i d).weaken And.left
+    (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
+    ReservedExtraction.ReservedIdentities on cursor π ρ :=
+  ReservedExtraction.identities_of_blocks (ReservedExtraction.reading_nonempty on cursor π)
+    (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on cursor π ρ i d).weaken And.left
       fun _ _ h => h)
-    (fun i d => (ReservedExtraction.pointer_parity_checked on π ρ i d).weaken
+    (fun i d => (ReservedExtraction.pointer_parity_checked on cursor π ρ i d).weaken
       (fun h r => (h r).1) fun _ _ ok => ok)
-    (fun i d => (ReservedExtraction.pointer_parity_checked on π ρ i d).weaken
+    (fun i d => (ReservedExtraction.pointer_parity_checked on cursor π ρ i d).weaken
       (fun h r => (h r).2) fun _ _ ok => ok)
-    (fun i d => ReservedExtraction.membership_checked on π ρ i d)
-    (fun i d => ReservedExtraction.SparseBlock.sparse_checked on π ρ i d)
-    (fun i d => ReservedExtraction.FrontBlock.arithmetic_checked primeCount on π ρ i d)
+    (fun i d => ReservedExtraction.membership_checked on cursor π ρ i d)
+    (fun i d => ReservedExtraction.SparseBlock.sparse_checked on cursor π ρ i d)
+    (fun i d => ReservedExtraction.FrontBlock.arithmetic_checked primeCount on cursor π ρ i d)
     (ReservedNative.nativeBlock_of_blocks
-      (fun i d chunks => ReservedNative.OuterBlock.outer_checked on π ρ i d chunks)
-      (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on π ρ i d).weaken And.left
-        fun _ _ h => h)
-      (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on π ρ i d).weaken And.right
-        fun _ _ h => h)
-      (fun i d _ lanes chunks _ => ReservedNative.SlotAssembly.slot_cycle_checked i d on π ρ
+      (fun i d chunks => ReservedNative.OuterBlock.outer_checked on cursor π ρ i d chunks)
+      (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on cursor π ρ i d).weaken
+        And.left fun _ _ h => h)
+      (fun i d => (ReservedExtraction.BatchPoly.batch_facts_checked on cursor π ρ i d).weaken
+        And.right fun _ _ h => h)
+      (fun i d _ lanes chunks _ => ReservedNative.SlotAssembly.slot_cycle_checked i d on cursor π ρ
         lanes chunks)
-      (fun i d _ _ chunks _ slots lanes => ReservedNative.MemoryReport.memory_checked on π ρ i d
-        chunks lanes slots))
+      (fun i d _ _ chunks _ slots lanes => ReservedNative.MemoryReport.memory_checked on cursor π ρ
+        i d chunks lanes slots))
 
 /-- **Epoch-1 knowledge soundness at every record pointer and crossing route.** The epoch-1
-script `PublicVerifier.run π ρ` is round-by-round knowledge sound for halting Sail runs at the
-node errors `binaryJoltNodeError core`, for every `π` and `ρ`. The prime count bound is needed
+script `PublicVerifier.run cursor π ρ` is round-by-round knowledge sound for halting Sail runs at
+the node errors `binaryJoltNodeError core`, for every `π` and `ρ`. The prime count bound is needed
 only when the placement reserves an M table. `Epoch1.Soundness.rbrKnowledgeSound` is the case
 `π = 0`, `ρ = zeroRoute`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem epoch1_knowledgeSound_route {core : Spec.Epoch1.Shape}
     (primeCount : core.placement.integer ≠ none → Integer.PublishedPrimeCountBound)
-    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
-    (Choreo.oracleVerifier (PublicVerifier.run (s := core) π ρ)).rbrKnowledgeSoundness
+    (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) :
+    (Choreo.oracleVerifier (PublicVerifier.run (s := core) cursor π ρ)).rbrKnowledgeSoundness
       (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True)
       (Epoch1.binaryJoltNodeError core) := by
   by_cases off : core.placement.integer = none
-  · exact Soundness.unreserved_knowledge_sound off π ρ
-  · exact ReservedExtraction.reserved_knowledge_sound off π ρ
-      (reservedIdentities_route (primeCount off) off π ρ)
+  · exact Soundness.unreserved_knowledge_sound off cursor π ρ
+  · exact ReservedExtraction.reserved_knowledge_sound off cursor π ρ
+      (reservedIdentities_route (primeCount off) off cursor π ρ)
 
 variable {s : Shape} (toEpoch1 : PublicStatement s → Spec.Epoch1.Instance s.core)
 
@@ -135,9 +136,10 @@ Sail runs of `toEpoch1 x`, at `P.nodeError s`. The prime count bound is needed o
 reserves an M table.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem parts_knowledgeSound_route (plain : PlainShape s) (P : FullProtocolParts)
-    (hσ : P.Carried s = Unit) {π : ℕ → ℕ} {ρ : UnreservedVerifier.Route}
+    (hσ : P.Carried s = Unit) {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    {ρ : UnreservedVerifier.Route}
     (pull : HEq ((P.batches s).comap fun x => (P.defaultRoute s, x))
-      ((todayBatches s π ρ).comap toEpoch1))
+      ((todayBatches s cursor π ρ).comap toEpoch1))
     (primeCount : s.core.placement.integer ≠ none → Integer.PublishedPrimeCountBound)
     (dominates : ∀ (c : ChallengeNode oracleRoles (P.wire s))
       (c' : ChallengeNode oracleRoles (PublicVerifier.rest s.core)), HEq c c' →
@@ -147,7 +149,8 @@ theorem parts_knowledgeSound_route (plain : PlainShape s) (P : FullProtocolParts
       (WitIn := fun _ => Spec.Full.Epoch1.Witness s) (W := fun _ _ => Unit)
       (fun x w => HaltingSailRun (toEpoch1 x.1) w.1) (fun _ _ _ (_ : Unit) => True)
       (P.nodeError s) :=
-  parts_knowledgeSound toEpoch1 π ρ plain P hσ pull (epoch1_knowledgeSound_route primeCount π ρ)
+  parts_knowledgeSound toEpoch1 cursor π ρ plain P hσ pull
+    (epoch1_knowledgeSound_route primeCount cursor π ρ)
     dominates
 
 /-- **A plain shape is supported by every set of flags.** It uses no committed program, no

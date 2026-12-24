@@ -139,13 +139,18 @@ theorem pathErrorLeAt_of_full (full : FullPathErrorLe P mirrors support) {s : Sh
 end FullProtocolParts
 
 /-- **Epoch-1 completeness at one shape.** The body of `Configured.Epoch1.BinaryJoltComplete` at
-the shape `core`.
-`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`) -/
+the shape `core`: at every lane cursor of the prime phase, under uniformly random challenges, the
+honest prover fails with probability at most `binaryJoltAbortError core cursor`. That error is
+zero when the shape's plan fixes its prime, and is the abort probability of one run of Rust's
+prime sampler when the plan samples it.
+`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`),
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample` -/
 def epoch1CompleteAt (core : Spec.Epoch1.Shape) : Prop :=
-  ∀ oracle : StatefulOracle unifSpec
-      (challengeSpec oracleRoles (Composition.Epoch1.binaryJoltProtocolSpec core)),
-    (Composition.Epoch1.binaryJoltReduction core).completeness oracle
-      {input | Nonempty (Composition.Epoch1.HonestProverInput input.1.1 input.2)} Set.univ 0
+  ∀ cursor : Integer.LaneCursor,
+    (Composition.Epoch1.binaryJoltReduction core cursor).completeness
+      (.ofStateless ⟨Choreo.uniformDraw (Composition.Epoch1.binaryJoltProtocolSpec core)⟩)
+      {input | Nonempty (Composition.Epoch1.HonestProverInput input.1.1 input.2)} Set.univ
+      (Composition.Epoch1.binaryJoltAbortError core cursor)
 
 /-- **The epoch-1 path bound at one shape.** The body of `Configured.Epoch1.BinaryJoltPathErrorLe`
 at the shape `core`.
@@ -205,7 +210,9 @@ variable (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mir
 
 /-- **At today's shapes full completeness is epoch-1 completeness.** At each `TodayShape` `core`,
 completeness of the parts at `todayFullShape mirrors core` holds exactly when epoch-1
-completeness holds at `core`.
+completeness holds at `core`. The full side has error zero; the epoch-1 side carries the abort
+error of Rust's prime sampler, so the equivalence fails for parts whose verifier draws a sampled
+prime with that sampler (`CompleteWithAbort.lean` states completeness up to that error).
 
 Unproved. The epoch-1 side is a theorem, so this says the parts are complete at today's shapes.
 The route needs the path map between the two messages and the verifier agreement
