@@ -22,9 +22,9 @@ others as hypotheses, each named after its field.
 ## Main statements
 
 * `KeccakParts.pricesMatch_of_exact`, `KeccakParts.prices_of_exact`: the `prices` field, from
-  the exact pricing of the two exchanges by `nativeEvents` and `linkEvents` where the slots run.
-  `nativeSpec` and `linkSpec` are fields, so that pricing stays a premise. For the concrete
-  protocols it is `keccakNative_exactlyPricedBy`, `keccakRam_exactlyPricedBy` and
+  the exact pricing of the record link exchange by `linkEvents` where the slots run. The native
+  exchange is the native chain, priced by `KeccakParts.native_exactlyPricedBy`. `linkSpec` is a
+  field, so its pricing stays a premise; for the concrete protocol it is
   `keccakRecords_exactlyPricedBy`.
 -/
 
@@ -73,14 +73,13 @@ theorem slots_spec_of_runs {s : Shape} (on : runs s = true) (p : ExchangePositio
   rw [on]
   rfl
 
-/-- **The ledger prices the Xkeccak slots** at a shape where, if the slots run, the rows of each
-exchange price it exactly: `nativeEvents` the native chain with the RAM draw, and `linkEvents`
-the record link draws. Where the slots do not run, they are empty. The other two positions have
+/-- **The ledger prices the Xkeccak slots** at a shape where, if the slots run, `linkEvents`
+prices the record link draws exactly. `nativeEvents` prices the native chain with the RAM draw
+(`native_exactlyPricedBy`). Where the slots do not run, they are empty. The other two positions have
 no exchange and no row. Both exchanges run wherever the slots do (`xkeccak_runsAt_of_runs`), so
 no row lies at an idle exchange.
 `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
 theorem pricesMatch_of_exact {s : Shape}
-    (native : runs s = true → ExactlyPricedBy (C.nativeEvents s) (C.nativeSpec s))
     (link : runs s = true → ExactlyPricedBy (C.linkEvents s) (C.linkSpec s)) :
     AddonPricesMatch H .xkeccak (C.slots replay).contents s := by
   intro p
@@ -93,7 +92,7 @@ theorem pricesMatch_of_exact {s : Shape}
       exact exactlyPricedBy_done
     rw [C.slots_events_of_runs replay on, C.slots_spec_of_runs replay on]
     cases p
-    · exact native on
+    · exact C.native_exactlyPricedBy s
     · exact exactlyPricedBy_done
     · exact exactlyPricedBy_done
     · exact link on
@@ -106,16 +105,14 @@ theorem pricesMatch_of_exact {s : Shape}
     · rfl
     · exact absurd (xkeccak_runsAt_of_runs on (.inr rfl)) (by rw [idle]; decide)
 
-/-- **The `prices` field of `proofOf`**, from the exact pricing of the two exchanges at each
+/-- **The `prices` field of `proofOf`**, from the exact pricing of the record link exchange at each
 supported shape where the slots run (`pricesMatch_of_exact`). -/
 theorem prices_of_exact (support : SupportFlags)
-    (native : ∀ s, SupportedShape support s → runs s = true →
-      ExactlyPricedBy (C.nativeEvents s) (C.nativeSpec s))
     (link : ∀ s, SupportedShape support s → runs s = true →
       ExactlyPricedBy (C.linkEvents s) (C.linkSpec s)) :
     ∀ s, SupportedShape support s →
       AddonPricesMatch H (C.slots replay).semantics.addon (C.slots replay).contents s :=
-  fun s supported => C.pricesMatch_of_exact replay (native s supported) (link s supported)
+  fun s supported => C.pricesMatch_of_exact replay (link s supported)
 
 /-- **The proofs of Xkeccak, from the five fields it does not prove.** The premise is `True`.
 Source agreement holds because Xkeccak has no provider. The other fields are hypotheses named after

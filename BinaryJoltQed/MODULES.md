@@ -1006,6 +1006,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Keccak/Native.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Native.lean) | The Keccak GKR as a script on the host's committed data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Proof.lean) | Xkeccak as a proved add-on, from its remaining certificates | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Slots.lean) | Xkeccak in the add-on slots | hand-written |
+| [`Piop/Composition/Full/Spine/Keccak/Statement.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Statement.lean) | The routing and the statement of the native Keccak chain, certified at their ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/Objects.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Objects.lean) | The objects of the full host | hand-written |
 | [`Piop/Composition/Full/Spine/ProductReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ProductReplay.lean) | The carry-less product reads the decoded run | hand-written |
@@ -1786,6 +1787,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Proofs/Claim.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Claim.lean) | Level states, word openings and the output claim | hand-written |
 | [`Piop/Keccak/Proofs/Halves.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Halves.lean) | The 12 + 12 split agrees with the Keccak extension halves | hand-written |
 | [`Piop/Keccak/Proofs/HonestProver.lean`](BinaryJoltQed/Piop/Keccak/Proofs/HonestProver.lean) | The honest prover of the Keccak GKR as a term | hand-written |
+| [`Piop/Keccak/Proofs/InstanceSplit.lean`](BinaryJoltQed/Piop/Keccak/Proofs/InstanceSplit.lean) | A false Keccak chain at an instance point drawn in two parts | hand-written |
 | [`Piop/Keccak/Proofs/Layer.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Layer.lean) | Completeness and soundness of one Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Proofs/Opening/QuadraticRounds.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Opening/QuadraticRounds.lean) | Sum-check rounds of degree two in each variable | hand-written |
 | [`Piop/Keccak/Proofs/Opening/Summands.lean`](BinaryJoltQed/Piop/Keccak/Proofs/Opening/Summands.lean) | The round summands of the Keccak GKR tail | hand-written |

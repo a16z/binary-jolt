@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
-import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Chain
+import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 
 /-!
 # Xkeccak in the add-on slots
@@ -29,14 +30,17 @@ records: Rust builds the Keccak chain only when the header has Keccak port table
 ## What the slots cannot compute
 
 The host objects leave the transcript, the draws and the committed data abstract. So
-`KeccakParts` takes as fields the parts that no module defines over them: the two exchanges as
-scripts, the early members and their tensor claims, the advice term, the port ids, the ledger
-rows and the component's relation.
+`KeccakParts` takes as fields the parts that no module defines over them: the data of the native
+chain and the transcript after it, the record link exchange as a script, the early members and
+their tensor claims, the advice term, the port ids, the record link rows and the component's
+relation. The native exchange is the native chain on those data (`KeccakParts.native`).
 
 ## Main definitions
 
 * `ramRegistrations`: the RAM gathers of a draw, each read by no provider.
 * `KeccakParts`: what the slots read from the host and the parts no module defines.
+* `KeccakParts.native`, `KeccakParts.nativeEvents`: the exchange before `spartan.outer` as the
+  native chain, and its ledger rows.
 * `KeccakParts.contents`, `KeccakParts.semantics`, `KeccakParts.slots`: the Xkeccak contents,
   its identities, and Xkeccak as an `ExtensionSlots` value.
 
@@ -55,6 +59,11 @@ open Schedule (Addon familyOccupied)
 open Verifier.Transcript (F128)
 open Router.Slots.Virtual (RamSources)
 open Reduce.Ports (HostedClaim)
+open Piop.Keccak (Claims keccakTables)
+open Piop.Keccak.Link (gkrShape NativeOutputs SplitTargets)
+open Piop.Keccak.Concrete (ghashParams)
+open Ledger.Full (KeccakShape)
+open VirtualOperands (RecordTable)
 
 /-- **The Keccak RAM gathers of `router.slots`**, pre-state first, each read by no provider.
 Without RAM endpoints there is no gather.
@@ -74,29 +83,36 @@ theorem ramRegistrations_providers {O : OracleBundle} {logT : ℕ} (sources : Ra
 
 Read the fields in four groups.
 * The committed RAM sources that the RAM gathers read: `ramSources`.
-* The exchange before `spartan.outer`: `native`, with its spec. It runs the native chain, the
-  Keccak GKR and the routing finish, then draws the RAM coefficients. No module writes it as a
-  script over the host's transcript.
+* The data of the exchange before `spartan.outer`: the Keccak shape `keccak`, the table view
+  `view`, the record tables `tables`, the honest outputs and split values, and the transcript
+  after the exchange `afterNative`. The exchange itself is `KeccakParts.native`, the native
+  chain `nativeChain` on these data.
 * The exchange before `memory.bytecode`: `links`, with its spec and its result `Recorded`. It
   draws each partition's record link and receives the address. `portAddresses` reads the
   addresses from it, `earlyMembers` the members of `memory.bytecode` and `cycleClaims` their
   tensor claims.
-* The advice term, the port ids, the ledger rows and the component's relation `Relation`. -/
+* The advice term, the port ids, the ledger rows of the record link draws and the component's
+  relation `Relation`. -/
 structure KeccakParts (H : HostObjects) where
   /-- The RAM sources of the committed data that the RAM gathers read. -/
   ramSources : (s : Shape) → RamSources (H.Bundle s)
-  /-- The protocol spec of the native chain and the RAM draw. -/
-  nativeSpec : Shape → OracleProtocolSpec
-  /-- Every challenge of the native chain is a uniform draw. -/
-  nativeUniform : ∀ s, Choreo.HasUniformChallenges (nativeSpec s)
-  /-- **The exchange before `spartan.outer`**: the native chain, the Keccak GKR, the routing
-  finish and the RAM coefficients, with the RAM draw as result. `nativeChain` (`Chain.lean`)
-  is this chain as a script, with result the draw only. The field stays because the exchange
-  also returns the host's transcript after the chain, and `HostObjects.Transcript` has no
-  update that a script could compute.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176` -/
-  native : (s : Shape) → H.Instance s → H.Transcript s → H.Draws s .beforeOuter →
-    StageExchange (H.Bundle s) (H.Route s) (Option KeccakRamDraw × H.Transcript s) (nativeSpec s)
+  /-- The Keccak shape: its partitions and the counts of low and top instance coordinates. -/
+  keccak : Shape → KeccakShape
+  /-- The view of the GKR's tables on the committed data. -/
+  view : (s : Shape) → OracleMap (H.Bundle s) (keccakTables (gkrShape (keccak s)) F128)
+  /-- The partitions' record tables, which give the RAM endpoints of the routing pass. -/
+  tables : (s : Shape) → Fin (keccak s).partitions.length → RecordTable
+  /-- The honest prover's partition outputs at the low coordinates.
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:141-144` -/
+  honestOutputs : (s : Shape) → (Fin (keccak s).low → F128) → (H.Bundle s).Data →
+    NativeOutputs (keccak s)
+  /-- The honest prover's split values after the GKR.
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:165-182` -/
+  honestSplit : (s : Shape) → Claims (gkrShape (keccak s)) F128 →
+    ((H.Bundle s).sum (keccakTables (gkrShape (keccak s)) F128)).Data → SplitTargets (keccak s)
+  /-- The host's transcript after the native chain and the RAM draw. The host's transcript type
+  is abstract, so the slot cannot compute it. -/
+  afterNative : (s : Shape) → H.Transcript s → Option KeccakRamDraw → H.Transcript s
   /-- The result of the record link exchange. -/
   Recorded : Shape → Type
   /-- The protocol spec of the record link exchange. -/
@@ -121,11 +137,10 @@ structure KeccakParts (H : HostObjects) where
   flag link counts.
   `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
   (`check_port_advice_coverage`) -/
-  adviceCount : (s : Shape) → H.Instance s → (H.Bundle s).Data → (Fin s.core.logT → F128) → F128
+  adviceCount : (s : Shape) → H.Instance s → (H.Bundle s).Data → (Fin s.core.logT → F128) →
+    F128
   /-- The Keccak port families. -/
   portIds : Shape → List Ports.PortId
-  /-- The ledger rows of the native chain and the RAM draw. -/
-  nativeEvents : Shape → List Ledger.Full.Event
   /-- The ledger rows of the record link draws. -/
   linkEvents : Shape → List Ledger.Full.Event
   /-- The relation of the Keccak component on the committed data: each record's post-state is
@@ -136,6 +151,49 @@ namespace KeccakParts
 
 variable {H : HostObjects} (C : KeccakParts H)
 
+/-- **The protocol of the exchange before `spartan.outer`**: the native chain, then the empty
+step that returns the host's transcript. Rust fixes the GKR's packing and product points
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point`). -/
+abbrev nativeSpec (s : Shape) : OracleProtocolSpec :=
+  FreeM.append (nativeChainSpec (C.keccak s) ghashParams) fun _ => OracleProtocolSpec.done
+
+/-- Every challenge of the exchange before `spartan.outer` is a uniform draw. -/
+instance nativeSpec_uniform (s : Shape) : Choreo.HasUniformChallenges (C.nativeSpec s) :=
+  @Choreo.HasUniformChallenges.append _ _ (nativeChainSpec_uniform _ _) fun _ => inferInstance
+
+/-- **The exchange before `spartan.outer`**: the native chain on the host's data
+(`nativeChain`), whose result is the RAM draw, then the host's transcript after it. The route
+plays no part.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176` -/
+def native (s : Shape) (t : H.Transcript s) :
+    StageExchange (H.Bundle s) (H.Route s) (Option KeccakRamDraw × H.Transcript s)
+      (C.nativeSpec s) where
+  uniform := C.nativeSpec_uniform s
+  protocol _ :=
+    (nativeChain (C.keccak s) ghashParams (C.view s) (C.tables s) (C.honestOutputs s)
+      (C.honestSplit s)).bind fun r => Choreo.done (r, C.afterNative s t r) (OracleMap.id _)
+  public_eq _ _ := rfl
+
+/-- **The ledger rows of the exchange before `spartan.outer`**: the native chain's rows, then
+the RAM row. These are the ledger's rows where the chain shares no tick with the exponent forest
+(`Ledger.Full.FullShape.keccakEvents`).
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178` (`read_body`) -/
+def nativeEvents (s : Shape) : List Ledger.Full.Event :=
+  (C.keccak s).nativeEvents ++ (C.keccak s).ramEvents
+
+/-- **The rows price the exchange before `spartan.outer` exactly.** The native chain is priced by
+`nativeChain_exactlyPricedBy`, and the empty step after it draws nothing. Rust draws the product
+point from a set of $2^{128} - 2^{64}$ elements, so the GKR's product draws are priced.
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:37` (`product_point`) -/
+theorem native_exactlyPricedBy (s : Shape) :
+    ExactlyPricedBy (C.nativeEvents s) (C.nativeSpec s) := by
+  have run := ExactlyPricedBy.append
+    (nativeChain_exactlyPricedBy (C.keccak s) ghashParams
+      (lt_of_lt_of_le (by norm_num) Piop.Keccak.Concrete.productPoints_card))
+    fun _ => exactlyPricedBy_done
+  rw [List.append_nil] at run
+  exact run
+
 /-- **The Xkeccak slot contents where its flag is on and the Keccak family has records.** -/
 def contents : SlotContents H where
   spec s
@@ -144,12 +202,12 @@ def contents : SlotContents H where
     | .afterCycles => OracleProtocolSpec.done
     | .beforeBytecode => C.linkSpec s
   specUniform s
-    | .beforeOuter => C.nativeUniform s
+    | .beforeOuter => C.nativeSpec_uniform s
     | .beforeSlots => inferInstance
     | .afterCycles => inferInstance
     | .beforeBytecode => C.linkUniform s
   Early _ := Option KeccakRamDraw
-  beforeOuter s i t v := C.native s i t v
+  beforeOuter s _ t _ := C.native s t
   outerMembers _ _ _ _ := []
   Registered _ := Unit
   beforeSlots _ _ _ t _ := .skip ((), t)

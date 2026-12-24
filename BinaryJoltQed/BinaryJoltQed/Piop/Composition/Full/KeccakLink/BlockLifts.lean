@@ -14,7 +14,8 @@ This file builds them from a Keccak corner's committed cells, as `tensor_claims`
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`, `tensor_claims`;
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`, `RecordPieces::new`).
 * It adds a correction only for public zero records that store indicators. Only a pointer that
-  is not affine stores any (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:75`,
+  is not affine stores any
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:75`,
   in `stored_zero_columns`). Every pointer of a Keccak partition is affine. So the list of zero
   columns is empty, and no correction is added
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:54`).

@@ -974,6 +974,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Gkr
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Native
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Proof
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Slots
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Statement
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.Spine.ProductReplay
@@ -1754,6 +1755,7 @@ import BinaryJoltQed.Piop.Keccak.Proofs.Chain
 import BinaryJoltQed.Piop.Keccak.Proofs.Claim
 import BinaryJoltQed.Piop.Keccak.Proofs.Halves
 import BinaryJoltQed.Piop.Keccak.Proofs.HonestProver
+import BinaryJoltQed.Piop.Keccak.Proofs.InstanceSplit
 import BinaryJoltQed.Piop.Keccak.Proofs.Layer
 import BinaryJoltQed.Piop.Keccak.Proofs.Opening.QuadraticRounds
 import BinaryJoltQed.Piop.Keccak.Proofs.Opening.Summands
