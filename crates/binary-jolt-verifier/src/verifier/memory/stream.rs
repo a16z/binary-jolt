@@ -62,17 +62,19 @@ pub(in crate::verifier) fn verify<
     let advice_eval = binding
         .filter(|_| router.genesis.is_some())
         .map(|advice| {
-            advice::reduction::verify_stream(&advice.identity.region(), address, r_bit, channel)
+            let region = advice.identity.region();
+            advice::reduction::verify_stream(&region, address, r_bit, channel, domain)
         })
         .transpose()?;
     let requests =
-        continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |_| {
-            channel
-                .stream
-                .vector(256)?
-                .into_boxed_slice()
+        continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |input| {
+            let sent = channel.stream.vector(256)?;
+            domain.receive(&continuation::snapshot_event(input).1);
+            let columns = domain.coefficients(&sent)?.into_owned().into_boxed_slice();
+            let columns = columns
                 .try_into()
-                .map_err(|_| ProofDecodeError::ProofShape.into())
+                .map_err(|_| ProofDecodeError::ProofShape)?;
+            Ok((columns, sent))
         })?;
     record!(stage("memory.value"));
     let value = memory_value::verify::verify_stream(

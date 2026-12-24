@@ -5,13 +5,14 @@ use std::ptr;
 use binary_jolt_arith::{LOG_ROW_WORDS, ROW_WORDS};
 use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
 use binary_jolt_prover::prover::backend::AdviceReductionRequest;
+use binary_jolt_transcript::event::{ClearSends, Sends};
 use binary_jolt_transcript::schedule::{
     replay_stream, BatchClaim, Channel, EndState, Error as TranscriptScheduleError, Failure,
     FieldSource, Op, Output, RoundEncoding, RoundForm, Schedule, ValueRange, Values,
 };
 use binary_jolt_verifier::advice::reduction::{
-    aligned_variables, finish, instance, validate_points, AdviceReductionError,
-    AdviceReductionProof, DEGREE,
+    advice_columns_event, advice_evaluation_event, advice_round_event, aligned_variables, finish,
+    instance, validate_points, AdviceReductionError, AdviceReductionProof, DEGREE,
 };
 use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::points::{eq_index, equality_table, PointsError, WordLift};
@@ -360,11 +361,15 @@ impl AdviceLayout {
             return Err(AdviceDeviceError::Replay);
         };
         let replay = if let Some(out) = output.as_deref_mut() {
-            let coefficients = run
-                .records
-                .rounds
-                .iter()
-                .flat_map(|round| round.compressed.iter().copied())
+            let event = advice_evaluation_event().1;
+            let sent: [F128; 1] = (*ClearSends.send(&event, &[*evaluation]))
+                .try_into()
+                .map_err(|_| AdviceDeviceError::Replay)?;
+            let coefficients = (run.records.rounds.iter().enumerate())
+                .flat_map(|(round, wire)| {
+                    let event = advice_round_event(round, wire.compressed.len()).1;
+                    ClearSends.send(&event, &wire.compressed).into_owned()
+                })
                 .collect::<Vec<_>>();
             let plan = schedule(u32::from(region.log_words()), self.pow)
                 .map_err(|_| AdviceDeviceError::Binding)?;
@@ -374,7 +379,7 @@ impl AdviceLayout {
                 &mut schedule_values(self.geometry.log_words()),
                 &run,
                 &coefficients,
-                |_, _| Ok(*evaluation),
+                |_, _| Ok(sent[0]),
                 out,
             )
             .map_err(|_| AdviceDeviceError::Replay)?
@@ -406,8 +411,9 @@ impl AdviceLayout {
             .get(LOG_ROW_WORDS..)
             .ok_or(AdviceDeviceError::Binding)?;
         let columns = oracle.evaluate_columns(row_point)?;
+        let sent = ClearSends.send(&advice_columns_event().1, columns.as_ref());
         if let Some(out) = output {
-            out.fields("advice.columns", columns.as_ref());
+            out.fields("advice.columns", &sent);
         }
         let claim = finish(
             &region,
@@ -416,6 +422,7 @@ impl AdviceLayout {
             &challenges,
             terminal,
             &columns,
+            &sent,
             transcript,
         )?;
         Ok((

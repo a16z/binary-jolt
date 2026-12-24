@@ -641,7 +641,7 @@ Plans are for batches only. Each transcript binding between batches is one share
 - the verifier has its domain receive the identity before the first field, decodes the fields as private values, uses the decoded values for its arithmetic and appends the raw fields it read, once, with today's encoding;
 - an empty case (no pointer, no family, no snapshot) calls nothing and stays silent.
 
-The stage labels below are new, except `open.columns` and `advice.reduction`, which are the labels of the rounds next to those bindings today; all of them appear only in event identities and never in the transcript. A vector bound as one `Fields128` message uses a new `Encoding` variant (proposed `Encoding::Vector`), added in slice 4 where the coverage vectors first need it.
+The stage labels below are new, except `open.columns` and `advice.reduction`, which are the labels of the rounds next to those bindings today; all of them appear only in event identities and never in the transcript. A vector bound as one `Fields128` message uses the `Encoding` variant `Encoding::Vector`, added in slice 8, whose first half lands before slice 4 and whose snapshot vectors first need it.
 
 | Binding and function | Stage | Message | Member | Occurrence | Encoding | Width | Action | Today's site | Slice |
 |---|---|---|---|---|---|---|---|---|---|
@@ -669,7 +669,7 @@ The rows are grouped by slice, and they cannot be concatenated to give a proof's
 
 The column rounds keep the existing round driver and its round events.
 
-**Fixed ordinals.** The occurrence of an adjacent binding is a fixed public ordinal, not a count of emitted peers: a store-only straddle value has occurrence 1, and so does an output-only snapshot, with no event of occurrence 0 before it. `event.rs::Checked` accepts that, but the rustdoc of `event.rs::EventId` says that occurrences number the emitted peers from zero. Slice 4, which adds the first identity functions, documents the exception in that rustdoc, with no change to the type. Slice 5 tests the store-only straddle and slice 8 the output-only snapshot.
+**Fixed ordinals.** The occurrence of an adjacent binding is a fixed public ordinal, not a count of emitted peers: a store-only straddle value has occurrence 1, and so does an output-only snapshot, with no event of occurrence 0 before it. `event.rs::Checked` accepts that, but the rustdoc of `event.rs::EventId` says that occurrences number the emitted peers from zero. Slice 8, whose first half adds the first identity functions, documents the exception in that rustdoc, with no change to the type. Slice 5 tests the store-only straddle and slice 8 the output-only snapshot.
 
 Slice 1b threads the sink through the `ProvingBackend` stream methods, `prove_from_outer` and chunk proving, and one domain through `verify_body`, `read_body`, the memory stream and chunk replay (`replay_chunk_bytes` and `run_stream_in` take the caller's domain). The promise that a new domain or sink needs no per-stage code covers the eight batches and these bindings.
 
@@ -687,8 +687,8 @@ The top-level entry points (`verify(VerifyRequest)`, `prove`, `ProverPreprocessi
 
 | Crate and item | Change |
 |---|---|
-| transcript `event::{EventId, Sends, ClearSends, Checked, Action, Message, EventError}` | unchanged, except the rustdoc of `EventId` on fixed ordinals (slice 4) |
-| transcript `event::Encoding` | gains a vector variant in slice 4 |
+| transcript `event::{EventId, Sends, ClearSends, Checked, Action, Message, EventError}` | unchanged, except the rustdoc of `EventId` on fixed ordinals (slice 8) |
+| transcript `event::Encoding` | gains a vector variant in slice 8 |
 | verifier `<batch>_members!` callbacks and the `*BatchSumchecks` structs | unchanged |
 | verifier `stages::wire::{Part, Plan}` and `stages::engine::{Evidence, Decoded, Wire, Endpoint, Hosted, Members, Checked, Batch, Instance, verify}` | new; public where the prover, CUDA or an integration test uses them (`Decoded` under `test-utils`, and from slice 2 also under the `prover` feature) |
 | verifier `Mode` and the prefix result | new in slice 5 |
@@ -863,7 +863,7 @@ What stays: the schedule code (`HostSchedule`, `PrefixExit`, `boolean_rounds`), 
 ### Slice 8: advice, snapshots, the clear boundary, book
 
 - **Verifier and prover.** The advice evaluation and columns and the snapshot vectors get their identity functions, the sink and the domain, with today's framing: the advice evaluation before its rounds (the existing round driver), the accepted columns before the column-point draw, then each present snapshot vector with its own eight draws. The prover's `AdviceChannel::send_round` emits the advice round events from its round index and passes each round through the sink before it writes, appends and grinds; the advice columns go to the wire and the transcript as the sink returns them, while the check and the folding keep the original fields (see [Bindings outside the batches](#bindings-outside-the-batches)). CUDA `reduce_session_advice_stream` and `AdviceLayout::reduce_with_factors` send through the clear sink with the same identities. `Channel::reduce_rounds` goes with its last callers, and its two tests (`sumcheck.rs::equal_length_with_different_round_widths`, `stream/tests.rs::ordinary_stream_checks_inline_nonce_at_its_own_offset`) move to `reduce_rounds_in`. `ClearBoundary` replaces the `Value = F128` bound at the outside consumers.
-- **Tests.** The agreement test's advice and snapshot rows, scoped per chunk, including the advice round events and an output-only snapshot with occurrence 1 and no event of occurrence 0, and the opaque-value run. CUDA: `backend/continuation/tests.rs::device_resident_snapshot_stream_advised_matches_cpu` and the advice `mock-cuda` check.
+- **Tests.** The agreement test's advice and snapshot rows, scoped per chunk, including the advice round events (the advice row runs the reduction's prover and verifier alone, because the advised entries take only the clear sink) and an output-only snapshot with occurrence 1 and no event of occurrence 0, and the opaque-value run. CUDA: `backend/continuation/tests.rs::device_resident_snapshot_stream_advised_matches_cpu` and the advice `mock-cuda` check.
 - **Lean.** `Channel::reduce_rounds`: 7. `Channel::reduce_window` (21) stays.
 - **Book.** Fold this spec into the chapters under [Documentation](#documentation); delete it and its index row.
 

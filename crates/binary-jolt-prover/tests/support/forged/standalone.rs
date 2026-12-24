@@ -305,7 +305,8 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
             .unwrap();
         let cols = snapshot_columns(id, view.initial_ram(), address);
         wire.fields("snapshot.in", cols.as_ref());
-        Ok(cols)
+        let sent = cols.to_vec();
+        Ok((cols, sent))
     })
     .unwrap();
     let value = CpuBackend

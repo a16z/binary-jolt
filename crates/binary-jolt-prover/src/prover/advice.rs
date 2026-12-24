@@ -6,7 +6,7 @@ use binary_jolt_pcs::{
     commit::{commit_with_parameters, ProverState},
     open::{open, open_stream},
 };
-use binary_jolt_transcript::schedule::Output;
+use binary_jolt_transcript::{event::Sends, schedule::Output};
 use binary_jolt_verifier::{
     advice::{
         reduction::AdviceReductionProof, AdviceError, AdviceIdentity, AdviceRegion,
@@ -236,11 +236,10 @@ pub(super) fn reduce<T: PreparedTranscript>(
     }
 }
 
-pub(super) fn reduce_stream<T: PreparedTranscript>(
+pub(super) fn reduce_stream<T: PreparedTranscript, E: Sends<F128>>(
     state: &AdviceCommitmentState,
     request: AdviceReductionRequest<'_>,
-    transcript: &mut T,
-    wire: &mut Output,
+    sink: (&mut T, &mut Output, &mut E),
 ) -> Result<(F128, ColumnsClaim), AdviceError> {
     match state {
         AdviceCommitmentState::Host(_) => Ok(advice::prove_stream(
@@ -248,8 +247,7 @@ pub(super) fn reduce_stream<T: PreparedTranscript>(
             request.rows,
             request.address,
             request.bit,
-            transcript,
-            wire,
+            sink,
         )?),
         AdviceCommitmentState::Device(_) => Err(AdviceError::Identity),
     }
