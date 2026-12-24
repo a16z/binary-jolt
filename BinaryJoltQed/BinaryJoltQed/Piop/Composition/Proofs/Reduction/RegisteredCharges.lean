@@ -178,42 +178,25 @@ private theorem two_steps {bundle : OracleBundle} {X Y : Type}
   simp only [Generic.Transcript.split_append] at second
   exact first.trans (and_congr_right fun _ => second)
 
-private theorem staged {placed : Placement view} (p : Native oracles placed)
-    (i : Router.Slots.Input ⟨admitted.logT⟩) (data : oracles.bundle.Data)
-    (ts : OracleTranscript (Router.Slots.Virtual.configuredProtocolSpec p.host.exit
-      p.registered.gathers)) (tc : OracleTranscript p.source.checkedSpec)
-    (access : Openings.ColumnAccess view) (tail : OracleProtocolSpec)
-    (runs : ∀ y, (withoutInteger p.source p.absent access y).Follows tail)
-    (tt : OracleTranscript tail) :
-    let slots := Router.Slots.Virtual.configuredProtocol ⟨admitted.logT⟩ p.source.routing
-      p.host.exit p.registered.gathers i
-    let q := slots.eval data ts
-    let y := (p.source.run (p.binding.statement q.2.1)).eval q.2.2 tc
-    let s := Router.Slots.Virtual.configuredProtocolSpec p.host.exit p.registered.gathers
-    let later := FreeM.append p.source.checkedSpec fun _ => tail
-    let schedule := FreeM.append s fun _ => later
-    let tr := Generic.Transcript.append s (fun _ => later) ts
-      (Generic.Transcript.append p.source.checkedSpec (fun _ => tail) tc tt)
-    let start := p.source.withSlots p.binding i (p.source.noIntegerScript p.absent access)
-    ∃ h : start.Follows schedule,
-      (((start.run schedule h).eval data tr).1.all VerifierCheck.holds = true ↔
-        q.1.all VerifierCheck.holds = true ∧ y.1.all VerifierCheck.holds = true ∧
-          (((withoutInteger p.source p.absent access y.2.1).run tail
-            (runs y.2.1)).eval y.2.2 tt).1.all VerifierCheck.holds = true) := by
-  intro slots q y s later schedule tr start
-  exact two_steps (s := s) (t := p.source.checkedSpec) (u := tail) slots
-    (fun out => p.source.run (p.binding.statement out))
-    (PhaseMap.hosted .routerSlots 2)
-    (PhaseMap.append (p.host.runSpec (keyBatch p.host p.source.links).toBatch)
-      (FreeM.append p.host.afterBatchSpec fun _ => OracleProtocolSpec.done)
-      (PhaseMap.hosted .routerCycles (1 + p.host.phase.isSome.toNat))
-      (PhaseMap.append p.host.afterBatchSpec OracleProtocolSpec.done p.source.postPhases
-        (fun node => node.val.elim)))
-    (withoutInteger p.source p.absent access) runs data ts tc tt
+/-- The phases of the checked cycle batch and its suffix. -/
+private def cyclePhases {placed : Placement view} (p : Native oracles placed) :
+    PhaseMap p.source.checkedSpec :=
+  PhaseMap.append (p.host.runSpec (keyBatch p.host p.source.links).toBatch)
+    (FreeM.append p.host.afterBatchSpec fun _ => OracleProtocolSpec.done)
+    (PhaseMap.hosted .routerCycles (1 + p.host.phase.isSome.toNat))
+    (PhaseMap.append p.host.afterBatchSpec OracleProtocolSpec.done p.source.postPhases
+      (fun node => node.val.elim))
 
--- TODO(budget): tried a staged form with the slot result as a parameter and unfolding the goal's
--- lets before matching; matching the staged iff against the goal still needs about 250k.
-set_option maxHeartbeats 1600000 in
+/-- The native slot and cycle script in the nested form of `two_steps`. -/
+private theorem slots_step {placed : Placement view} (p : Native oracles placed)
+    (i : Router.Slots.Input ⟨admitted.logT⟩) (access : Openings.ColumnAccess view) :
+    p.source.withSlots p.binding i (p.source.noIntegerScript p.absent access) =
+      Batches.step (Router.Slots.Virtual.configuredProtocol ⟨admitted.logT⟩ p.source.routing
+        p.host.exit p.registered.gathers i) (PhaseMap.hosted .routerSlots 2) fun out =>
+        Batches.step (p.source.run (p.binding.statement out)) (cyclePhases p)
+          (withoutInteger p.source p.absent access) :=
+  rfl
+
 /-- For every successful selection, construct the native no-M host from the
 sampled point, response and coefficients. Evaluate its slots on the actual
 outer result. The cycle terminal determines the assigned prefix, independently
@@ -322,8 +305,16 @@ theorem registered_charges (placed : Placement view)
   obtain ⟨kept, splitOK, position, site, prefixEq, price, bound⟩ :=
     p.cycle_charges i output.2 ts tc
   refine ⟨kept, splitOK, position, site, prefixEq, price, bound, ?_⟩
-  intro access tail runs tt s later schedule tr
-  rw [script access]
-  exact staged p i output.2 ts tc access tail runs tt
+  intro access tail runs tt
+  have step : withoutM placed noInteger program configuration access src samples parts i =
+      Batches.step slots (PhaseMap.hosted .routerSlots 2) fun out =>
+        Batches.step (p.source.run (p.binding.statement out)) (cyclePhases p)
+          (withoutInteger p.source noInteger access) :=
+    (script access).trans (slots_step p i access)
+  rw [step]
+  have st := two_steps (t := p.source.checkedSpec) (u := tail) slots
+    (fun out => p.source.run (p.binding.statement out)) (PhaseMap.hosted .routerSlots 2)
+    (cyclePhases p) (withoutInteger p.source noInteger access) runs output.2 ts tc tt
+  with_reducible exact st
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

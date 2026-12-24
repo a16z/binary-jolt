@@ -356,7 +356,6 @@ private theorem advice_memory {f : PlacedHeader}
     (Protocol.Tables.fetch a.widths (fieldTable ((Original.oracles f a ht).trace d))
       (Bytecode.adviceRowTable p.program)) = 0
   unfold MemoryCarry.Protects
-  intro rest h
   let s := p.source
   let off := p.absent
   let _ : Choreo.HasUniformChallenges (MemoryCarry.moves p).spec :=
@@ -388,7 +387,10 @@ private theorem advice_memory {f : PlacedHeader}
   let readCost := Read.configuredRoundError plan a.logKRam a.logT
   let valueCost := Value.valueEvaluationRoundError a.logT (Read.writerCount plan)
   let lastCost := BytecodeFinish.combinedErrors s
-
+  have step : withoutInteger p.source p.absent (Original.access f a) z =
+      Batches.step read (PhaseMap.hosted .memoryRead 3) after := rfl
+  rw [step]
+  intro rest h
   refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun _ _ => S) (err := readCost)
@@ -405,7 +407,9 @@ private theorem advice_memory {f : PlacedHeader}
     (err := valueCost) lastCost (errors valueCost lastCost) (fun _ => rfl) Obligations.held ?_
   intro trValue vals _valueOk
   have stable := (RecordValueChecked.kept _ view r rd.2.2 trValue).2
-  have same : vals.2.2 = d := stable.trans kept
+  have same : vals.2.2 = d := by
+    show @Eq (Original.bundle f).Data vals.2.2 d
+    with_reducible exact stable.trans kept
   rw [same]
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)
@@ -716,10 +720,6 @@ private theorem live_memory {f : PlacedHeader} {a : Admitted} {ht : f.logT = a.l
   · exact Checked.weaken (GuardBases.checked_bases _ y (NoM.selected base route xs).absent d)
       (fun all => (good all).elim) (fun _ _ yes => yes)
 
--- TODO(budget): tried `live_memory` over a variable plan, explicit plan indices, and `subst` of
--- `selected base route xs = p`; the final `exact` still costs about 6 s, matching the lemma's
--- conclusion with `NoM.AtLiveMemory` at the resumed plan.
-set_option maxHeartbeats 1200000 in
 private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame)
     (v : Result (placement i)) :
     let d := D.2
@@ -742,8 +742,12 @@ private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame
   intro valid hot separate
   unfold NoM.AtLiveMemory
   intro stmt ports body r y passed _kept _linked _split _coverage _alpha _ram
-  exact live_memory p p route xs rfl occ v d (RunSlots.routeAt_agrees off i xs d) valid hot body
-    passed (fun good => separate good body passed) (MemoryCarry.follows p y)
+  have sep := fun good => separate good body passed
+  have st := live_memory p p route xs rfl occ v d (RunSlots.routeAt_agrees off i xs d) valid hot
+    body passed fun good => by with_reducible exact sep good
+  unfold MemoryCarry.Protects at st
+  show @Checked (Original.bundle i.frame) _ _ _ _ _ _ _ _ _
+  with_reducible exact st _
 
 private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.frame .load)
     (xs : Selections i.frame) (v : Result (placement i)) :
@@ -792,6 +796,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     (reader i).program p.configuration p.scope p.absent route xs
   have links := p.key_link_sound (FitCycles.dimensions i aux p)
     (p.key_matching_bound (shape := AdmittedShape.replay i aux))
+  have memory := load_memory off i D h xs v valid hot (by with_reducible exact separate valid)
   have tree := CrossingRegistration.ActualGather.NoM.live_step p occ v D.2 True
     (withoutInteger p.source p.absent access)
     (q := (MemoryCarry.moves p).spec) (schedule := (localTail i).spec)
@@ -799,7 +804,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups))
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) keys.1 links
-    (load_memory off i D h xs v valid hot (separate valid))
+    (by with_reducible exact memory)
   refine Checked.weaken tree ?_ (fun _ _ yes => yes)
   intro root
   have out := root.1

@@ -301,10 +301,29 @@ def LiveInputs (xs : Selections i.frame) (v : Result (placement i)) : Prop :=
       let r := (plan.source.run (NoM.statement plan (NoM.occupied h) v)).eval d t
       (∀ chk ∈ r.1, chk.holds = true) → MemoryCarry.Separated plan r.2.1 d
 
--- TODO(budget): tried unfolding the statement's lets before matching and splitting the two
--- branches; the selections from `checked_at_sheets` match the reply only after about 200k.
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1200000 in
+-- `MemoryCarry.checked_at_sheets` with the registration's selections named by a variable
+-- `xs`. A caller passes the reply's selections and their equation from `reply_eq`, so the
+-- plan of the conclusion is the caller's plan without evaluating the outer protocol.
+private theorem at_sheets (seed xs : Selections i.frame) (history : History i.frame .store)
+    (d : i.frame.Sheets) (outer : OracleTranscript (NoM.outerSpec (reader i).admitted.logT))
+    (x : Point i.frame .store) (msg : Message .store) (sent : ValueFields F128)
+    (ok : decode .store msg = some sent) (coeff : Triple)
+    (same : MemoryCarry.selection (ResumeCycles.plan off i (RunSlots.routeAt i d) seed)
+      (RunSlots.routeAt i d) history d outer x msg sent ok coeff = xs) :
+    let plan := ResumeCycles.plan off i (RunSlots.routeAt i d) xs
+    let p := placement i
+    BadCycle.Valid p d → (∀ address, BasePoint i.frame (p.bit d) address) →
+    Protocol.ChunksOneHot (reader i).admitted.widths (Memory.Read.readFieldTable (plan.trace d)) →
+    ∀ (v : Result p) (tr : OracleTranscript plan.source.checkedSpec),
+      let run := (plan.source.run (NoM.statement plan (NoM.occupied history) v)).eval d tr
+      let y := run.2.1
+      (∀ chk ∈ run.1, chk.holds = true) → MemoryCarry.Separated plan y d →
+      MemoryCarry.Protects plan y d (StoreOpening p d x sent ∧ LivePost plan.source y d ∧
+        v.port = Router.Slots.Virtual.honestPortFields (reader i).admitted.logT
+          plan.host.registered.gathers (exitOf p) v.alpha v.prefixPoint d) := by
+  subst same
+  exact MemoryCarry.checked_at_sheets off i seed history d outer x msg sent ok coeff
+
 private theorem memory (z : Five) (v : Result (placement i)) :
     let d := D.2
     let route := RunSlots.routeAt i d
@@ -326,9 +345,18 @@ private theorem memory (z : Five) (v : Result (placement i)) :
   rw [paid]
   by_cases good : ∀ address, BasePoint i.frame ((placement i).bit d) address
   · obtain ⟨chunks, separate⟩ := need valid good
-    have cert := MemoryCarry.checked_at_sheets off i xs h d (IndexedOuter.readerTranscript i tr)
-      x msg sent ok (triple z) valid good chunks v body passed (separate body passed)
-    exact cert (MemoryCarry.follows base y)
+    have same := congrArg (fun r => r.selections (triple z))
+      (reply_eq off i D tr h x msg sent ok xs)
+    have sep := separate body passed
+    have cert := at_sheets off i xs xs h d (IndexedOuter.readerTranscript i tr)
+      x msg sent ok (triple z) same.symm valid good chunks v body passed
+      (by with_reducible exact sep)
+    unfold MemoryCarry.Protects at cert
+    show @Checked (Original.bundle i.frame) _ _ (MemoryCarry.moves base).spec
+      ⟨(MemoryCarry.moves base).uniform⟩
+      ((withoutInteger base.source base.absent (Original.access i.frame (reader i).admitted)
+        y).run (MemoryCarry.moves base).spec (MemoryCarry.follows base y)) _ _ _ _
+    with_reducible exact cert _
   · have cert := GuardBases.checked_bases base.source y base.absent d
     exact Router.Slots.Checked.weaken cert (fun all => (good all).elim) (fun _ _ yes => yes)
 
