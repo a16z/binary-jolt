@@ -889,6 +889,7 @@ import BinaryJoltQed.Piop.Integer.PhaseStatements
 import BinaryJoltQed.Piop.Integer.PhysicalStatements
 import BinaryJoltQed.Piop.Integer.PlacementStatements
 import BinaryJoltQed.Piop.Integer.Proofs.AdmittedPlacement
+import BinaryJoltQed.Piop.Integer.Proofs.Affordable
 import BinaryJoltQed.Piop.Integer.Proofs.CompleteBind
 import BinaryJoltQed.Piop.Integer.Proofs.Composition
 import BinaryJoltQed.Piop.Integer.Proofs.Configured.Encoding

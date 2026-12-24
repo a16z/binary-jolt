@@ -890,6 +890,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/PhysicalStatements.lean`](BinaryJoltQed/Piop/Integer/PhysicalStatements.lean) | The original-root claims left by the M reductions | hand-written |
 | [`Piop/Integer/PlacementStatements.lean`](BinaryJoltQed/Piop/Integer/PlacementStatements.lean) | The integer argument on a placed honest witness | hand-written |
 | [`Piop/Integer/Proofs/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Integer/Proofs/AdmittedPlacement.lean) | Packing the integer bridge after admission | hand-written |
+| [`Piop/Integer/Proofs/Affordable.lean`](BinaryJoltQed/Piop/Integer/Proofs/Affordable.lean) | When the sampler's work allowance covers one attempt | hand-written |
 | [`Piop/Integer/Proofs/CompleteBind.lean`](BinaryJoltQed/Piop/Integer/Proofs/CompleteBind.lean) | Completeness of sequentially composed oracle scripts | hand-written |
 | [`Piop/Integer/Proofs/Composition.lean`](BinaryJoltQed/Piop/Integer/Proofs/Composition.lean) | Proofs of the stage composition statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured.lean) | Proofs of the configured integer statements | hand-written |
