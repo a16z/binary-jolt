@@ -81,10 +81,13 @@ private theorem advice (x : (SparseReport.selected k.u k.v k.a).bundle.Data)
     k.host.commitment.traceLength sheets k.selected.flat k.a x split
     (stage.sparseShape split) batch.draws batch.batch (nativeShape := outerShape b.logT) output holds
 
-/-- Every supported play on the selected reader accepts when both sets of pointers agree. -/
+/-- When both sets of pointers agree, the honest play on the selected reader succeeds except
+when the prime sampler aborts. -/
 private theorem play (committed : Committed i d) (names : NamesCycles i d.2 π ρ) :
-    ∀ obs ∈ support ((SparseReport.run k.host π ρ k.seed).jointRunAux () (k.read d.2) true),
-      obs.2.2 = some obs.2.1.1 := by
+    1 - primeAbortProbability
+        (sampledSource k.a.plan (k.u.front k.v k.a).stage.plan.system k.u.cursor) ≤
+      honestSuccess (SparseReport.run k.host π ρ k.seed) (SparseReport.moves k.host).uniform.draw
+        () (k.read d.2) true Set.univ := by
   refine supported i d ρ k committed names ?_
   intro stage q x original joint rs reads split draw batch output r b front fit
     bridge hot pointers live endpoints pending cov covered xs replies out truth count
