@@ -534,8 +534,8 @@ bytecode draw, the port parameters when present, joint batching and the schedule
 In the native window each round also restricts the mirror residuals at the same challenge.
 Terminal agreement connects the member checks to their summands. The verifier checks the
 deferral count itself.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def HostedRoundByRoundSound : Prop :=
   ∀ (admitted : Admitted) (native : NativeConfiguration admitted) (occupancy : Occupancy)
       (members : BytecodeMembers admitted),

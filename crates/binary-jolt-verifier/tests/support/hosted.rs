@@ -21,16 +21,6 @@ pub fn verify_standalone<T: FieldTranscript<F128>>(
     proof: &CompressedSumcheckProof<F128>,
     transcript: &mut T,
 ) -> Result<Vec<HostedEndpoint>, VerifierError> {
-    verify_standalone_batch(stage, members, Some(rounds), proof, transcript)
-}
-
-pub(super) fn verify_standalone_batch<T: FieldTranscript<F128>>(
-    stage: &str,
-    members: &[&dyn HostedMember],
-    stated: Option<&DegreeSchedule>,
-    proof: &CompressedSumcheckProof<F128>,
-    transcript: &mut T,
-) -> Result<Vec<HostedEndpoint>, VerifierError> {
     let error = |reason: String| VerifierError::StageClaimSumcheckFailed {
         stage: stage.to_owned(),
         reason,
@@ -40,7 +30,7 @@ pub(super) fn verify_standalone_batch<T: FieldTranscript<F128>>(
         .map(|member| member.degrees())
         .collect::<Vec<_>>();
     let schedule = HostSchedule::standalone(&degrees)?;
-    if stated.is_some_and(|rounds| !rounds.degrees().eq(schedule.degrees().iter().copied())) {
+    if !rounds.degrees().eq(schedule.degrees().iter().copied()) {
         return Err(error(
             "the round schedule does not match the members".to_owned(),
         ));

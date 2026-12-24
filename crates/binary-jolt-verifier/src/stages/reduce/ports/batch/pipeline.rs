@@ -3,7 +3,7 @@
 use super::super::family::{PortError, PortPoints};
 use super::super::members::missing;
 use super::super::PushedWeight;
-use super::carrier::{host_inputs, with_port_members, FamilyInput, PortEndpoint};
+use super::carrier::{cells, with_port_members, FamilyInput, Held, PortEndpoint};
 use super::draws::draw_parameters;
 use super::late::{late_links, LateInputs, LateLink};
 use super::members::{FamilyBound, VirtualView};
@@ -13,7 +13,6 @@ use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::ProofChannel;
 use crate::proof::PortBatchProof;
-use crate::stages::hosted::{HostInput, HostedMember};
 use crate::stages::memory::read::ports::RamPortFields;
 use crate::stages::memory::read::verify::Output as ReadOutput;
 use crate::stages::memory::value::verify::Output as ValueOutput;
@@ -22,6 +21,7 @@ use crate::statement::CheckedInputs;
 use binary_jolt_arith::straddle::Family;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
+use std::cell::OnceCell;
 
 /// What batch `reduce.ports` reads from the RAM batches: the RAM port
 /// fields, the opening points and each occupied family's bound values, in
@@ -130,7 +130,7 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
     proof: Option<&PortBatchProof>,
     transcript: &mut T,
     vectors: &mut impl VectorChallenges<T>,
-    run: impl FnOnce(&mut T, &[&dyn HostedMember]) -> Result<R, BinaryJoltVerifierError>,
+    run: impl FnOnce(&mut T, &[Held<'_>]) -> Result<R, BinaryJoltVerifierError>,
 ) -> Result<(R, Option<Vec<PortEndpoint>>), BinaryJoltVerifierError> {
     let ports = checked.port_families();
     let proof = match (ports.is_empty(), proof) {
@@ -169,41 +169,27 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
         &links,
         &points,
         fields,
-        (&proof.fields, false),
+        (&cells(&proof.fields), false),
         |members| run(transcript, members),
     )?;
     Ok((result, Some(endpoints)))
 }
 
-/// Port inputs close the Bytecode prologue. The endpoint fields follow all
+/// Draws the port parameters in the Bytecode prologue, then runs batch
+/// `memory.bytecode` with the family checks, whose endpoint fields follow all
 /// other members' outputs, once per occupied family.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the host supplies earlier outputs, the channel and both sides of the reduction"
-)]
-pub(crate) fn prepare_ports_stream<
-    'wire,
-    S: BitsCommitmentScheme,
-    T: FieldTranscript<F128>,
-    R,
-    Q,
->(
+pub(crate) fn prepare_ports_stream<'wire, S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
     checked: &CheckedInputs<'_, S>,
     memory: (&ReadOutput, &ValueOutput),
     prefix: Option<&PortPrefix<'_>>,
     (r_bit, late, router): (&[F128], LateInputs<'_>, Option<&RouterOutput>),
     channel: &mut ProofChannel<'wire, T>,
     phases: &mut StreamPhases,
-    reduce: impl FnOnce(
-        &mut ProofChannel<'wire, T>,
-        &[HostInput<'_>],
-    ) -> Result<R, BinaryJoltVerifierError>,
-    finish: impl FnOnce(&mut T, R, &[&dyn HostedMember]) -> Result<Q, BinaryJoltVerifierError>,
-) -> Result<(Q, Option<Vec<PortEndpoint>>), BinaryJoltVerifierError> {
+    run: impl FnOnce(&mut ProofChannel<'wire, T>, &[Held<'_>]) -> Result<R, BinaryJoltVerifierError>,
+) -> Result<(R, Option<Vec<PortEndpoint>>), BinaryJoltVerifierError> {
     let ports = checked.port_families();
     if ports.is_empty() {
-        let reduced = reduce(channel, &[])?;
-        return Ok((finish(&mut channel.transcript, reduced, &[])?, None));
+        return Ok((run(channel, &[])?, None));
     }
     let PortBatchInputs {
         fields,
@@ -233,14 +219,7 @@ pub(crate) fn prepare_ports_stream<
         .iter()
         .map(|link| link.as_ref().map(LateLink::family))
         .collect();
-    let hosts = host_inputs(ports, &inputs, &links)?;
-    let reduced = reduce(channel, &hosts)?;
-    let sent = ports
-        .schedule()
-        .fields
-        .iter()
-        .map(|&len| channel.stream.vector(len))
-        .collect::<Result<Vec<_>, _>>()?;
+    let sent: Vec<_> = ports.families().iter().map(|_| OnceCell::new()).collect();
     let (result, endpoints) = with_port_members(
         ports,
         &inputs,
@@ -248,7 +227,7 @@ pub(crate) fn prepare_ports_stream<
         &points,
         fields,
         (&sent, false),
-        |members| finish(&mut channel.transcript, reduced, members),
+        |held| run(channel, held),
     )?;
     Ok((result, Some(endpoints)))
 }

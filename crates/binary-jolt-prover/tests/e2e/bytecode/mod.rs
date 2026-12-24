@@ -34,12 +34,14 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::points::{eq_index, next, to_high_to_low, PointsError};
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
-use binary_jolt_verifier::proof::{BatchProof, BitsColumns, BytecodeAddressValues, StaticColumns};
+use binary_jolt_verifier::proof::{BatchProof, BitsColumns};
 use binary_jolt_verifier::public::bytecode::{
     packed_columns, BytecodeReadPoints, BytecodeWeights, HaltSuccessor,
 };
+use binary_jolt_verifier::stages::engine::Decoded;
 use binary_jolt_verifier::stages::memory::bytecode::bytecode_read::BytecodeReadAddress;
 use binary_jolt_verifier::stages::memory::bytecode::verify as verify6a;
+use binary_jolt_verifier::stages::memory::bytecode::verify::Shape;
 use binary_jolt_verifier::stages::memory::bytecode::{
     MemoryBytecodeBatchChallenges, MemoryBytecodeBatchInputClaims, MemoryBytecodeBatchInputPoints,
     MemoryBytecodeBatchSumchecks as VerifierMemoryBytecodeBatch,
@@ -56,7 +58,6 @@ use binary_jolt_verifier::stages::reduce::cycles::{
     ReduceCyclesBatchOutputClaims, ReduceCyclesBatchOutputPoints,
 };
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
-use binary_jolt_verifier::sumcheck::RoundEvidence;
 use bytecode_support::{columns, functions, lift};
 use common::constants::RAM_START_ADDRESS;
 use jolt_field::{CanonicalEncoding, One, Ring, Zero, F128};
@@ -64,8 +65,9 @@ use jolt_kernels::{KernelContext, KernelError};
 use jolt_poly::Polynomial;
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_sumcheck::SequentialRounds;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::stages::relations::ConcreteSumcheck;
+use jolt_verifier::VerifierError;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use std::sync::Arc;
 use support::narrow;
@@ -205,6 +207,9 @@ fn checked<'a>(
     let log_T = witness.trace_exponent().unwrap();
     CheckedInputs::of_statement(preprocessing, statement, log_T, 5, final_pc).unwrap()
 }
+
+/// A preprocessing, a statement and a final PC that define the address batch.
+type Program<'a> = (&'a ProverPreprocessing<TransparentBits>, &'a Statement, u64);
 
 struct Fixture {
     preprocessing: ProverPreprocessing<TransparentBits>,
@@ -361,26 +366,42 @@ impl Fixture {
             .unwrap()
             .batch
     }
-    /// Draws `batch`'s challenges from the committed trace's transcript and
-    /// verifies the proved rounds on `inputs`.
+    /// The honest preprocessing, statement and final PC.
+    fn honest(&self) -> Program<'_> {
+        (
+            &self.preprocessing,
+            &self.statement,
+            self.witness.final_pc(),
+        )
+    }
+    /// Verifies the proved address batch of `program` on `inputs` from the
+    /// committed trace's transcript.
     fn verify_address(
         &self,
-        batch: &MemoryBytecodeBatchSumchecks<F128>,
+        (preprocessing, statement, final_pc): Program<'_>,
         inputs: &MemoryBytecodeBatchInputClaims<F128>,
         address: &AddressProof,
     ) -> Result<(BinaryTranscript, MemoryBytecodeBatchChallenges<F128>), BinaryJoltVerifierError>
     {
+        let checked = checked(preprocessing, statement, &self.witness, final_pc);
+        let prepared = verify6a::from_points(&checked, self.points.clone(), inputs.clone())?;
         let (mut transcript, _) = self.transcript();
-        let challenges = batch.draw_challenges(&mut transcript).unwrap();
-        let _ = batch.verify_hosted(
-            inputs,
-            &self.input_points,
+        let challenges = verify6a::draw_host_challenges(&checked, &prepared, &mut transcript)?;
+        let claims = &address.output_claims.bytecode_read_address;
+        let fields = [vec![claims.address_claim], claims.columns.clone()].concat();
+        let rounds = &address.recorded.proof;
+        let mut evidence = Decoded::hosted("memory.bytecode", &mut transcript, rounds, fields);
+        let columns = checked.preprocessing().key().map(|_| claims.columns.len());
+        let shape = Shape {
+            senders: Vec::new(),
+            columns: Some(columns),
+        };
+        let _ = verify6a::verify(
+            &checked,
+            prepared.view(),
             &challenges,
-            &address.output_claims,
-            &address.recorded.proof,
-            &[],
-            &mut transcript,
-            &[],
+            &shape,
+            (&mut evidence, &mut ClearDomain),
         )?;
         Ok((transcript, challenges))
     }
@@ -389,13 +410,8 @@ impl Fixture {
         &self,
         address: &AddressProof,
     ) -> (BinaryTranscript, MemoryBytecodeBatchChallenges<F128>) {
-        let (mut transcript, challenges) = self
-            .verify_address(&self.batch, &self.inputs, address)
-            .unwrap();
-        self.batch
-            .append_output_claims(&mut transcript, &address.output_claims);
-        static_columns(&mut transcript);
-        (transcript, challenges)
+        self.verify_address(self.honest(), &self.inputs, address)
+            .unwrap()
     }
     /// Whether the committed trace opens to `columns` at `rho` and the proved cycle.
     fn opens(

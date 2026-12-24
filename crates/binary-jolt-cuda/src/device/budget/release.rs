@@ -438,12 +438,8 @@ impl Shape {
         shape.memory_value(layout)?;
         shape.memory_bytecode(layout.log_K_bytecode())?;
         let hosting = checked.hosting().map_err(|_| Rv64iPlanError::Geometry)?;
-        let bigint_bytecode = shape.hosted_bytecode_for_descriptor(
-            families,
-            &hosting,
-            checked.port_families(),
-            checked.port_links(),
-        )?;
+        let bigint_bytecode =
+            shape.hosted_bytecode_for_descriptor(families, &hosting, checked.port_families())?;
         if let Some(bytecode_plans) = bigint_bytecode {
             shape.declare_bigint_ports_for_descriptor(
                 families,
@@ -588,8 +584,7 @@ impl Shape {
         )?;
         self.memory_value(layout)?;
         self.memory_bytecode(layout.log_K_bytecode())?;
-        let bigint_bytecode =
-            self.hosted_bytecode_for_descriptor(families, &hosting, &ports, &links)?;
+        let bigint_bytecode = self.hosted_bytecode_for_descriptor(families, &hosting, &ports)?;
         if let Some(bytecode_plans) = bigint_bytecode {
             self.declare_bigint_ports_for_descriptor(
                 families,

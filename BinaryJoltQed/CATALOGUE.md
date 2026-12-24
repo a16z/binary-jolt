@@ -87,12 +87,13 @@ For a role without an output it rejects a public row at the final PC that
 does not match the halt selected by the panic bit.
 
 The verifier computes all 256 columns locally at $a_{\rm bc}$. Compare
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`
 and `crates/binary-jolt-verifier/src/public/bytecode.rs::packed_bytecode_columns`.
 After the terminal check, the verifier absorbs **only the address claim** for the
-native member (`verify.rs::transcript_outputs`). The driver then absorbs any
-hosted members’ outputs in order (`verify.rs::Inputs::finish_stream`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`).
+native member, then any hosted members’ outputs in order: `verify.rs::Bytecode::outputs`
+reads them, and `crates/binary-jolt-verifier/src/stages/engine.rs::verify` appends
+them through `crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`.
+`verify.rs::finish` then computes the bytecode folds.
 See also [`verifyPrepared`](BinaryJoltQed/Verifier/Stages/Memory/Bytecode.lean).
 
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` passes
@@ -162,7 +163,7 @@ The derived values, and some verifier steps outside the member expressions, eval
 | `eq` | $a_{\rm ram}$ | a | `ramOutputCheck.eqTau` |
 | `eq` | $a_{\rm ram}$, table sum | a | `ramOutputCheck.ioMask`, `ramOutputCheck.valIo`, `ramValEvaluation.ramInitialInput`, `ramValEvaluation.protectionWeight` |
 | `eq` | $a_{\rm bc}$ | b | `bytecodeReadAddress.eqFinal` |
-| `eq` | $a_{\rm bc}$, table sum | b | `bytecodeReadCycle.bytecodeFold(w)`. Verifier, batch `memory.bytecode`: `packed_bytecode_columns` evaluates every column of the packed bytecode sheet at $a_{\rm bc}$ from `points::equality_table` (`stages/memory/bytecode/verify.rs::Inputs::reduce_stream`, `public/bytecode.rs::packed_columns`, `public/bytecode.rs::packed_bytecode_columns`) |
+| `eq` | $a_{\rm bc}$, table sum | b | `bytecodeReadCycle.bytecodeFold(w)`. Verifier, batch `memory.bytecode`: `packed_bytecode_columns` evaluates every column of the packed bytecode sheet at $a_{\rm bc}$ from `points::equality_table` (`stages/memory/bytecode/verify.rs::verify`, `public/bytecode.rs::packed_columns`, `public/bytecode.rs::packed_bytecode_columns`) |
 | `eq` | the Variant, ShiftKind, AccessKind and KeyKind selector slots of $x$, table sum | selector bits: variant 6, shiftKind 3, accessKind 4, keyKind 3 | `bytecodeReadCycle.bytecodeFold(w)` |
 | `eq` | $a_{\rm reg}$, table sum | register bits, 5 | `bytecodeReadCycle.bytecodeFold(w)` |
 | `eq` | $p_d$ | $k_{\mathrm{Pos}_d}$, 3 | `bitsReduction.posZero(i)`, `bitsReduction.columnWeight(i)` |

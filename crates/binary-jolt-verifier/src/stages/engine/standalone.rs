@@ -6,7 +6,7 @@ use super::{
 };
 use crate::domain::{StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::stages::hosted::HostSchedule;
+use crate::stages::hosted::{HostSchedule, HostedMember};
 use crate::stages::wire::{Part, Plan};
 use binary_jolt_transcript::event::Action;
 use jolt_field::F128;
@@ -56,6 +56,54 @@ impl HostedOnly<'_, ClearDomain> {
         let mut evidence = Decoded::hosted(self.label, transcript, rounds, fields);
         Ok(verify(Instance::new(self)?, &mut evidence, &mut ClearDomain)?.endpoints)
     }
+}
+
+/// A clear member checks the outputs it holds, which the engine binds as
+/// its decoded fields.
+struct Clear<'m>(&'m dyn HostedMember);
+
+impl Clear<'_> {
+    fn bound(&self) -> &[F128] {
+        if self.0.absorbs_outputs() {
+            self.0.output_claims()
+        } else {
+            self.0.wire_outputs()
+        }
+    }
+}
+
+impl Hosted<ClearDomain, F128, Vec<F128>> for Clear<'_> {
+    fn degrees(&self) -> &[usize] {
+        self.0.degrees()
+    }
+
+    fn input(&self, claim: &F128, _: &mut ClearDomain) -> Read<F128> {
+        Ok(*claim)
+    }
+
+    fn terminal(&self, _: &Vec<F128>, point: &[F128], _: &mut ClearDomain) -> Read<Sum<F128>> {
+        Ok(Sum::new(self.0.expected_final_claim(point)?))
+    }
+}
+
+/// Verifies clear hosted members alone over the stated `rounds`; each
+/// member's input is absorbed and its bound outputs are its fields.
+pub fn verify_clear<T: FieldTranscript<F128>>(
+    label: &'static str,
+    members: &[&dyn HostedMember],
+    rounds: &DegreeSchedule,
+    proof: &CompressedSumcheckProof<F128>,
+    transcript: &mut T,
+) -> Read<Vec<Endpoint>> {
+    let clear = members
+        .iter()
+        .map(|&member| Clear(member))
+        .collect::<Vec<_>>();
+    let fields = clear.iter().flat_map(Clear::bound).copied().collect();
+    let supplied = clear
+        .iter()
+        .map(|m| (m as Member<'_, _>, m.0.input_claim(), m.bound().len()));
+    HostedOnly::new(label, rounds, supplied.collect()).verify(transcript, proof, fields)
 }
 
 /// The plan of a standalone check under the stated round schedule, over

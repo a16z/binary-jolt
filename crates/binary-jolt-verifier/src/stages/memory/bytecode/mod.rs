@@ -51,5 +51,5 @@ impl<F: JoltField> MemoryBytecodeBatchSumchecks<F> {
     }
 }
 
-use crate::proof::batch_geometry;
-memory_bytecode_batch_sumchecks_members!(batch_geometry);
+use crate::proof::batch_prelude;
+memory_bytecode_batch_sumchecks_members!(batch_prelude);

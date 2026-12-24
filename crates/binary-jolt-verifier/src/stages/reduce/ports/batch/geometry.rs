@@ -15,6 +15,7 @@ use crate::grinding::{PhaseGroups, PhaseSite};
 #[cfg(feature = "test-utils")]
 use crate::stages::hosted::HostSchedule;
 use crate::stages::link::pointer::PointerLayout;
+use crate::stages::link::record::RecordRelation;
 use crate::stages::memory::read::ports::{RamPortFields, RamPortPlan};
 use crate::stages::memory::read::verify::RamProtection;
 use crate::stages::reduce::cycles::family::RecordPieces;
@@ -649,6 +650,15 @@ impl PortFamilies {
 
     pub(super) fn plans(&self) -> &[Arc<FamilyPlan>] {
         &self.plans
+    }
+
+    /// Each family's member relations in member order: its planned members,
+    /// then its link members.
+    pub fn relations(&self) -> impl Iterator<Item = Vec<RecordRelation>> + '_ {
+        (self.plans.iter()).map(|plan| {
+            let members = plan.members.iter().chain(&plan.link_members);
+            members.map(|member| member.relation).collect()
+        })
     }
 
     pub fn schedule(&self) -> &PortSchedule {

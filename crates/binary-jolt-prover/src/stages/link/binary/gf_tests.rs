@@ -15,7 +15,6 @@ use binary_jolt_verifier::stages::engine::{Hosted, HostedOnly};
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
-use binary_jolt_verifier::stages::memory::bytecode::verify::AddressMember;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_transcript::{protocol_tag, prover_transcript, ClearDomain, FieldTranscript, Keccak};
@@ -55,7 +54,7 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for Check<'_> {
         point: &[F128],
         domain: &mut ClearDomain,
     ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
-        self.0.member(outputs.clone())?.terminal(domain, point)
+        self.0.terminal(outputs, domain, point)
     }
 }
 

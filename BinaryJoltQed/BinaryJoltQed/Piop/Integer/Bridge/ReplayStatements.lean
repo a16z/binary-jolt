@@ -192,7 +192,7 @@ of occupied port families, the batching weights and the round challenges in that
 The record may be absent or have an empty window. The replay returns the same address,
 record and port openings as the interactive batch.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def BytecodeReplayRefines : Prop :=
   ∀ {O : OracleBundle} (schedule : BytecodeSchedule O),
     let batch := schedule.batch
@@ -209,7 +209,7 @@ def BytecodeReplayRefines : Prop :=
 
 /-- Without any hosted member the configured bytecode protocol consumes the native
 coefficients, the single batching weight and the address rounds. There are no record reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def EmptyBytecodeReplayRefines : Prop :=
   ∀ (admitted : Admitted) (native : Memory.Bytecode.NativeConfiguration admitted)
     (occupancy : Memory.Bytecode.Occupancy)

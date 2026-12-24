@@ -1059,8 +1059,8 @@ degree 2.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`).
 - The hosted batch draws one coefficient per native and hosted member, with no member
   input absorbed
-  (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::host_inputs`).
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::hosted`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`).
   The hosts come in the order integer record, products, then port members. Each
   crossing family's members are the four record relations, access, write for a writer,
   bounds and OneHot
@@ -1072,9 +1072,11 @@ degree 2.
   fields. For a public program it derives the bytecode columns from public rows. It
   checks the outputs. It absorbs the address claim as the only native value, then the
   outputs of the hosted members
-  (`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream`).
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`
+  reads them and `crates/binary-jolt-verifier/src/stages/engine.rs::verify` appends them
+  through `crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`;
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` computes the
+  bytecode folds).
 
 **Comparison.** The halt check, the draw counts, the order of draws and the member
 order agree. The ledger records the halt check without a challenge, so it charges

@@ -5,13 +5,11 @@ use super::{
 };
 use crate::bitz::bridge::records::RecordRelation;
 use crate::bitz::bridge::weights::{prefix_mass, Omega};
-use crate::domain::{Bound, StageDomain, Sum};
+use crate::domain::{StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::points;
-use crate::proof::stream::{Source, Stream};
 use crate::stages::hosted::HostedMember;
 use crate::stages::link::record::{ProductTerm, RecordCheckError};
-use crate::stages::memory::bytecode::verify::AddressMember;
 use crate::stages::reduce::cycles::family::{TensorClaim, TensorRead, Window};
 use binary_jolt_arith::family::capacity::{ranges, RecordEntries, RecordType};
 use binary_jolt_arith::family::segments::Rect;
@@ -270,18 +268,6 @@ impl<V: Clone> RecordReduction<V> {
     pub fn terms(&self) -> &[ProductTerm] {
         &self.terms
     }
-
-    pub fn read_in<'a, D: StageDomain<Value = V>>(
-        &self,
-        stream: &mut Stream<'a, impl Source<'a>>,
-        domain: &mut D,
-    ) -> Result<RecordCheck<'_, V>, BinaryJoltVerifierError> {
-        let wire = stream.vector(self.read_count())?;
-        Ok(RecordCheck {
-            reduction: self,
-            bound: domain.private_vector(wire)?,
-        })
-    }
 }
 
 impl RecordReduction {
@@ -291,7 +277,7 @@ impl RecordReduction {
         }
         Ok(RecordCheck {
             reduction: self,
-            bound: ClearDomain.public_vector(values),
+            values,
         })
     }
 
@@ -305,24 +291,26 @@ impl RecordReduction {
     }
 }
 
-pub struct RecordCheck<'a, V = F128> {
-    reduction: &'a RecordReduction<V>,
-    bound: Bound<V>,
+pub struct RecordCheck<'a> {
+    reduction: &'a RecordReduction,
+    values: Vec<F128>,
 }
 
-impl<V> RecordCheck<'_, V> {
-    pub fn values(&self) -> &[V] {
-        &self.bound.values
+impl RecordCheck<'_> {
+    pub fn values(&self) -> &[F128] {
+        &self.values
     }
 }
 
-impl<V: Clone, D: StageDomain<Value = V>> AddressMember<D> for RecordCheck<'_, V> {
-    fn wire(&self, domain: &D) -> &[F128] {
-        domain.wire(&self.bound)
-    }
-
-    fn terminal(&self, domain: &mut D, point: &[F128]) -> Result<Sum<V>, BinaryJoltVerifierError> {
-        let r = self.reduction;
+impl<V: Clone> RecordReduction<V> {
+    /// The record relation at `point` over the sent `values`.
+    pub fn terminal<D: StageDomain<Value = V>>(
+        &self,
+        values: &[V],
+        domain: &mut D,
+        point: &[F128],
+    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
+        let r = self;
         let live = prefix_mass(point, r.live)?;
         let weight = r.omega.evaluate(point, &r.r_bit)? + live * r.coverage;
         let public = [points::eq(point, &r.tau).map_err(error)?, live, weight];
@@ -336,10 +324,10 @@ impl<V: Clone, D: StageDomain<Value = V>> AddressMember<D> for RecordCheck<'_, V
                     scale *= *value;
                     continue;
                 }
-                let value = self.values().get(column - public.len()).ok_or_else(|| {
+                let value = values.get(column - public.len()).ok_or_else(|| {
                     error(RecordCheckError::Column {
                         column,
-                        columns: public.len() + self.values().len(),
+                        columns: public.len() + values.len(),
                     })
                 })?;
                 if let Some(previous) = last.replace(value.clone()) {
@@ -380,7 +368,8 @@ impl HostedMember for RecordCheck<'_> {
         self.values()
     }
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.terminal(&mut ClearDomain, point)
+        (self.reduction)
+            .terminal(&self.values, &mut ClearDomain, point)
             .map(|sum| sum.affine)
             .map_err(|failure| {
                 if let BinaryJoltVerifierError::Verifier(source) = failure {

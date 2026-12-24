@@ -63,6 +63,7 @@ use binary_jolt_verifier::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, StaticOpening,
 };
 use binary_jolt_verifier::continuation::{Continuation, Role};
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -81,6 +82,7 @@ pub use binary_jolt_verifier::stages::link::{
         KeccakPortRecord, KeccakPortShape,
     },
 };
+use binary_jolt_verifier::stages::memory::bytecode::verify::Group;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::stages::reduce::cycles::family::FamilyMember;
 pub use binary_jolt_verifier::stages::{
@@ -868,6 +870,7 @@ pub trait ProvingBackend {
             inputs.memory_read,
             inputs.memory_value,
             inputs.bigint_lanes,
+            &Group::for_checked(checked).map_err(BinaryJoltVerifierError::from)?,
             host,
         )
     }
@@ -883,6 +886,7 @@ pub trait ProvingBackend {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut Output,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {

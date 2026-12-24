@@ -54,7 +54,7 @@ def hostedInputLanguage (native : NativeConfiguration admitted) (occupancy : Occ
 The bytecode output uses the host's native value and the last $b$ coordinates of its point.
 At this address the configured output language checks both the address claim and every
 covered bytecode mirror residual at $r_3$.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def hostedOutputLanguage (native : NativeConfiguration admitted) (occupancy : Occupancy)
     (members : BytecodeMembers admitted) :
     Set (HostedOutput native occupancy (some members) × members.bundle.Data) :=

@@ -102,11 +102,6 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::stages::memory::bytecode::verify::Reduced<jolt_algebra::binary::f128::F128>>::finish_in::<jolt_transcript::claim_domain::ClearDomain, binary_jolt_verifier::whir::verify::WhirBits, &dyn binary_jolt_verifier::stages::hosted::HostedMember, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>>",
-      "word": "0xc0001073",
-      "count": 1
-    },
-    {
       "function": "<binary_jolt_verifier::stages::memory::read::MemoryReadBatchSumchecks<jolt_algebra::binary::f128::F128>>::new_with_output::<alloc::sync::Arc<jolt_program::preprocess::public_io::PublicIoMemory>>",
       "word": "0xc0001073",
       "count": 1
@@ -297,6 +292,11 @@
       "count": 1
     },
     {
+      "function": "binary_jolt_verifier::stages::memory::bytecode::verify::finish::<binary_jolt_verifier::whir::verify::WhirBits, jolt_transcript::claim_domain::ClearDomain>",
+      "word": "0xc0001073",
+      "count": 1
+    },
+    {
       "function": "binary_jolt_verifier::stages::memory::read::verify::verify_stream::<binary_jolt_verifier::whir::verify::WhirBits, &[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>",
       "word": "0xc0001073",
       "count": 1
@@ -312,7 +312,7 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::stages::reduce::ports::batch::carrier::with_port_members::<(binary_jolt_verifier::stages::memory::bytecode::verify::Output, alloc::vec::Vec<binary_jolt_verifier::stages::hosted::HostedEndpoint>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::option::Option<alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), binary_jolt_verifier::stages::reduce::ports::batch::pipeline::prepare_ports_stream<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, (binary_jolt_verifier::stages::memory::bytecode::verify::Reduced<jolt_algebra::binary::f128::F128>, alloc::vec::Vec<binary_jolt_verifier::stages::link::keccak_port::link::members::LinkCheck>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::bitz::bridge::coverage::RecordCheck>, alloc::vec::Vec<binary_jolt_verifier::stages::link::binary::gf::RecordCheck>, alloc::vec::Vec<binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordCheck>), (binary_jolt_verifier::stages::memory::bytecode::verify::Output, alloc::vec::Vec<binary_jolt_verifier::stages::hosted::HostedEndpoint>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::option::Option<alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), binary_jolt_verifier::verifier::memory::stream::verify<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#16}, binary_jolt_verifier::verifier::memory::stream::verify<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#17}>::{closure#4}>",
+      "function": "binary_jolt_verifier::stages::reduce::ports::batch::pipeline::prepare_ports_stream::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, (binary_jolt_verifier::stages::memory::bytecode::verify::Output, alloc::vec::Vec<binary_jolt_verifier::stages::engine::Endpoint>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::option::Option<alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), binary_jolt_verifier::verifier::memory::stream::verify<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#16}>",
       "word": "0xc0001073",
       "count": 1
     },

@@ -363,8 +363,8 @@ The moves are those of `protocol`:
 This is the specialization without hosted members. The host draws one joint coefficient
 vector after preparing the ports.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def configuredProtocol (admitted : Admitted) (native : NativeConfiguration admitted)
     (occupancy : Occupancy) :
     Choreo.OracleScript (ConfiguredInput admitted native occupancy) (bitsOracle admitted)

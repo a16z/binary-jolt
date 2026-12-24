@@ -3,6 +3,8 @@ use crate::continuation::port_events;
 use crate::stages::link::ports::engine::PortFamilyEngine;
 use binary_jolt_isa::PortWords;
 use binary_jolt_kernels::memory::ports::RamPortAccess;
+use binary_jolt_verifier::stages::engine::verify_clear;
+use binary_jolt_verifier::stages::hosted::HostedMember;
 use binary_jolt_verifier::stages::reduce::cycles::{
     BitsReduction, BitsReductionChallenges, BitsReductionOutputClaims,
 };
@@ -26,7 +28,7 @@ fn changed_crossing_records_and_counts_fail() {
                     .unwrap();
                 assert_ne!(sums[index], targets[index], "{relation:?}");
                 assert!(
-                    matches!(&verdict, Err(VerifierError::StageClaimSumcheckFailed { stage, .. }) if stage == "reduce.ports"),
+                    matches!(&verdict, Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { stage, .. })) if stage == "reduce.ports"),
                     "{verdict:?}"
                 );
             } else {
@@ -406,7 +408,7 @@ fn wrong_shared_address_coefficient_fails() {
         columns: BitsReductionOutputClaims { columns },
     };
     let verify = |check: &AddressReduction| {
-        verify_standalone(
+        verify_clear(
             "reduce.cycles",
             &[check],
             &schedule,
@@ -423,6 +425,6 @@ fn wrong_shared_address_coefficient_fails() {
         outcomes[0].final_claim
     );
     assert!(
-        matches!(verify(&check), Err(VerifierError::StageClaimSumcheckFailed { stage, .. }) if stage == "reduce.cycles")
+        matches!(verify(&check), Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { stage, .. })) if stage == "reduce.cycles")
     );
 }

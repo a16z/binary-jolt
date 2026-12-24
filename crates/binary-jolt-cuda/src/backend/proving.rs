@@ -1213,6 +1213,7 @@ impl ProvingBackend for CudaSession<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {

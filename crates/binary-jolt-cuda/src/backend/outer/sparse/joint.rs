@@ -38,7 +38,7 @@ use super::{
 };
 use crate::backend::{
     bitz::BitzError,
-    memory::{replay_verifier, run_batch},
+    memory::{replay_verifier, run_batch, send_all},
 };
 use crate::bitz::aux_reduce::FoldedReduction;
 use crate::device::encoding::{from_limbs, limbs};
@@ -710,7 +710,7 @@ impl JointBatch {
         let (rounds, reduced, _) = run_batch(
             device_batch,
             ctx,
-            (transcript, out, 0..0),
+            (transcript, out, send_all),
             &mut values,
             &members,
             tracing::info_span!("cuda.outer.joint"),

@@ -702,6 +702,7 @@ impl ProvingBackend for Audit<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
@@ -712,9 +713,9 @@ impl ProvingBackend for Audit<'_> {
             kernels,
             channels,
             inputs,
-            |t, k, out| {
+            |t, k, out, s| {
                 let before = memory::replay_verifier(t.integer_prover_transcript());
-                host(t, k, out)?;
+                host(t, k, out, s)?;
                 layouts.check_record_batch(
                     checked,
                     k,

@@ -372,9 +372,20 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
     )
     .unwrap();
     check_batch(6, bytecode_inputs.batch.geometry().unwrap());
-    let memory_bytecode_output = bytecode_inputs
-        .verify_native_stream(&checked, channel)
-        .unwrap();
+    let draws = memory_bytecode::verify::draw_host_challenges(
+        &checked,
+        &bytecode_inputs,
+        &mut channel.transcript,
+    );
+    let draws = draws.unwrap();
+    let (memory_bytecode_output, ..) = memory_bytecode::verify::verify(
+        &checked,
+        bytecode_inputs.view(),
+        &draws,
+        &Default::default(),
+        (channel, &mut ClearDomain),
+    )
+    .unwrap();
     check_batch(
         7,
         reduce_cycles::verify::from_upstream(

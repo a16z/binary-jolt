@@ -22,10 +22,10 @@ pub use batch::PortContribution;
 pub use batch::{
     draw_parameters, family_members, late_links, member_targets, parameter_groups,
     segment_variables, tensor_claims, FamilyBound, FamilyDraws, FamilyInput, FamilyLink,
-    FamilyLinks, LateInputs, LateLink, LinkSelector, LinkTerm, PortBatchInputs, PortClaims,
+    FamilyLinks, Held, LateInputs, LateLink, LinkSelector, LinkTerm, PortBatchInputs, PortClaims,
     PortEndpoint, PortFamilies, PortGeometry, PortLink, PortSchedule, VirtualView,
 };
-pub use check::{PortCheck, PushedWeight};
+pub use check::{port_terminal, PushedWeight};
 pub use direction::{
     Direction, FamilyLowering, FlavourLowering, Increment, OldWord, PortLowering, View, WordForm,
     WordSource,

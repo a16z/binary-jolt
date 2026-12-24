@@ -1,5 +1,5 @@
 //! Resident Bytecode projections for `Family::BigintRecord` and Xbigint `Family::Port`
-//! behind `Group::for_statement`, `Sources`, `PortChecks`, `ProjectionPlan`, and `ResidentProjection`.
+//! behind `hosted_groups`, `Sources`, `ProjectionPlan`, and `ResidentProjection`.
 
 #[cfg(all(test, not(feature = "cuda")))]
 mod occupied;
@@ -27,7 +27,6 @@ use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 use binary_jolt_verifier::bitz::bridge::certificate::PointerRelation;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::hosted::HostedMember;
 use binary_jolt_verifier::stages::link::keccak::RoutedClaims;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
 use binary_jolt_verifier::stages::link::record::RecordRelation;
@@ -46,7 +45,7 @@ use super::{
 };
 use crate::device::ffi::SUCCESS;
 use crate::device::schedule::bytecode::projection::{
-    CheckVisitor, Family, Group, Operation, ProjectionPlan, ResidentProjection, Sources, Step,
+    Family, Group, Operation, Piece, ProjectionPlan, ResidentProjection, Sources, Step,
 };
 use crate::device::schedule::hosted_records::ports::{PortProjectionPlan, PortSourceBinding};
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
@@ -1085,25 +1084,8 @@ impl ResidentProjection for PreparedBigintRecord<'_> {
         }
     }
 
-    fn with_checks(
-        &self,
-        wires: &[&[F128]],
-        visit: &mut CheckVisitor<'_>,
-    ) -> Result<(), BinaryJoltProverError> {
-        let shape_err =
-            || BinaryJoltProverError::Device(Box::new(ScheduleError::at(0, Failure::ClaimShape)));
-        let [wire] = wires else {
-            return Err(shape_err());
-        };
-        if wire.len() != self.plan.fields {
-            return Err(shape_err());
-        }
-        let check = self
-            .reduction
-            .member(wire.to_vec())
-            .map_err(BinaryJoltVerifierError::from)?;
-        let members: [&dyn HostedMember; 1] = [&check];
-        visit(&members)
+    fn piece(&self) -> Result<Piece<'_>, BinaryJoltProverError> {
+        Ok(Piece::Bigint(&self.reduction))
     }
 }
 

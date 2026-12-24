@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::ops::{Range, RangeInclusive};
+use std::ops::RangeInclusive;
 
 use binary_jolt_arith::{BitLinearMap, Layout};
 use binary_jolt_kernels::source::layout::TraceLayout;
@@ -70,13 +70,8 @@ impl Translated {
                 (Message::Input | Message::Exit, _) => return None,
             }
         }
-        let ops = schedule.ops().iter();
-        let computed: usize = ops
-            .clone()
-            .filter_map(computed)
-            .map(|slots| slots.len())
-            .sum();
-        let absorbs = ops
+        let computed = schedule.computed_slots().count();
+        let absorbs = (schedule.ops().iter())
             .filter(|op| matches!(op, Op::AbsorbRound { .. }))
             .count();
         let derived = schedule.batch_claim()?.inputs;
@@ -193,18 +188,6 @@ pub(super) fn capture<E>(
 
 type Receipt = (CompressedSumcheckProof<F128>, ReducedClaim, Vec<F128>);
 
-/// The slots of a computed absorb.
-fn computed(op: &Op) -> Option<Range<u32>> {
-    match op {
-        Op::Absorb {
-            values,
-            source: FieldSource::Computed,
-            ..
-        } => Some(values.start..values.start + values.len),
-        _ => None,
-    }
-}
-
 fn device_run(
     batch: &Batch,
     ctx: &ProofContext,
@@ -220,10 +203,28 @@ fn device_run(
         .map_err(device_error)
 }
 
+/// The round fields a batch replays and, per computed field in absorb order,
+/// whether the replay writes it.
+pub(crate) type Sent = (Vec<F128>, Vec<bool>);
+
+/// Writes every round and computed field of a batch as the device made it.
+pub(in crate::backend) fn send_all(
+    rounds: &[F128],
+    computed: &[F128],
+) -> Result<Sent, BinaryJoltProverError> {
+    Ok((rounds.to_vec(), vec![true; computed.len()]))
+}
+
+/// Runs `batch` on the device, passes its round fields and computed fields
+/// to `send`, and replays the fields `send` returns on the host.
 pub(in crate::backend) fn run_batch(
     batch: &Batch,
     ctx: &ProofContext,
-    (transcript, out, derived): (&mut BinaryJoltTranscript, &mut Output, Range<usize>),
+    (transcript, out, send): (
+        &mut BinaryJoltTranscript,
+        &mut Output,
+        impl FnOnce(&[F128], &[F128]) -> Result<Sent, BinaryJoltProverError>,
+    ),
     values: &mut Values,
     members: &[BoundMember<'_>],
     run_span: Span,
@@ -231,17 +232,8 @@ pub(in crate::backend) fn run_batch(
 ) -> Result<Receipt, BinaryJoltProverError> {
     let run = device_run(batch, ctx, transcript, values, members, run_span)?;
     let _replay = replay_span.entered();
-    let wire = (run.records.rounds.iter()).flat_map(|round| round.compressed.iter().copied());
-    let wire = wire.collect();
-    let write = |index| !derived.contains(&index);
-    replay(
-        batch.schedule(),
-        (transcript, out),
-        values,
-        run,
-        wire,
-        write,
-    )
+    let reduced = replay(batch.schedule(), (transcript, out, send), values, &run)?;
+    Ok(receipt(run, reduced))
 }
 
 /// [`run_batch`] on a route that [`Translated::new`] checked: the rounds and
@@ -275,33 +267,66 @@ impl Translated {
         }
         let wire = (run.records.rounds.iter().zip(&self.rounds))
             .flat_map(|(round, id)| ClearSends.send(id, &round.compressed).into_owned())
-            .collect();
+            .collect::<Vec<_>>();
         run.records.computed = ClearSends
             .send(&self.native, &run.records.computed)
             .into_owned();
-        replay(schedule, io, values, run, wire, |index| {
+        let reduced = replay_wire(schedule, io, values, &run, &wire, |index| {
             index < self.native.width
-        })
+        })?;
+        Ok(receipt(run, reduced))
     }
 }
 
-fn replay(
+fn receipt(run: Run, reduced: ReducedClaim) -> Receipt {
+    let proof = CompressedSumcheckProof {
+        round_polynomials: (run.records.rounds.into_iter())
+            .map(|round| CompressedPoly::new(round.compressed))
+            .collect(),
+        pow_nonces: run.records.nonces.into_iter().flatten().collect(),
+    };
+    (proof, reduced, run.records.computed)
+}
+
+/// Passes `run`'s round fields and computed fields to `send` and replays the
+/// fields `send` returns on `schedule`, writing the computed fields its mask
+/// selects.
+pub(crate) fn replay(
+    schedule: &Schedule,
+    (transcript, out, send): (
+        &mut BinaryJoltTranscript,
+        &mut Output,
+        impl FnOnce(&[F128], &[F128]) -> Result<Sent, BinaryJoltProverError>,
+    ),
+    values: &mut Values,
+    run: &Run,
+) -> Result<ReducedClaim, BinaryJoltProverError> {
+    let wire = (run.records.rounds.iter())
+        .flat_map(|round| round.compressed.iter().copied())
+        .collect::<Vec<_>>();
+    let (wire, written) = send(&wire, &run.records.computed)?;
+    let write = |index: usize| written.get(index).copied().unwrap_or(false);
+    replay_wire(schedule, (transcript, out), values, run, &wire, write)
+}
+
+/// Replays `wire` and `run`'s computed fields on `schedule`, writing the
+/// computed fields whose absorb-order index `write` selects.
+fn replay_wire(
     schedule: &Schedule,
     (transcript, out): (&mut BinaryJoltTranscript, &mut Output),
     values: &mut Values,
-    run: Run,
-    wire: Vec<F128>,
+    run: &Run,
+    wire: &[F128],
     mut write: impl FnMut(usize) -> bool,
-) -> Result<Receipt, BinaryJoltProverError> {
-    let slots = schedule.ops().iter().filter_map(computed).flatten();
-    let mut computed = slots.zip(run.records.computed.iter().copied());
+) -> Result<ReducedClaim, BinaryJoltProverError> {
+    let mut computed = (schedule.computed_slots()).zip(run.records.computed.iter().copied());
     let mut index = 0;
-    let reduced = replay_filtered(
+    replay_filtered(
         schedule,
         transcript,
         values,
-        &run,
-        &wire,
+        run,
+        wire,
         |slot, _| {
             let (at, value) = computed.next().ok_or(Failure::UnsetValue)?;
             (slot == at).then_some(value).ok_or(Failure::UnsetValue)
@@ -320,14 +345,7 @@ fn replay(
             kind: error.0.kind,
         })
     })?
-    .ok_or_else(|| device_error(shape_error()))?;
-    let proof = CompressedSumcheckProof {
-        round_polynomials: (run.records.rounds.into_iter())
-            .map(|round| CompressedPoly::new(round.compressed))
-            .collect(),
-        pow_nonces: run.records.nonces.into_iter().flatten().collect(),
-    };
-    Ok((proof, reduced, run.records.computed))
+    .ok_or_else(|| device_error(shape_error()))
 }
 
 #[derive(Debug)]

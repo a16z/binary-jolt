@@ -34,6 +34,7 @@ impl BigintPointerRead<'_> {
 }
 
 pub struct BigintRecordReduction {
+    class: usize,
     shape: RecordShape,
     pointer: BigintPointer,
     degrees: Vec<usize>,
@@ -164,6 +165,7 @@ impl BigintRecordReduction {
         )?;
         let degrees = vec![shape.relation().masked_degree(); shape.log_records()];
         Ok(Self {
+            class: placement.ordinal(),
             shape,
             pointer: pointer.clone(),
             certificate,
@@ -212,6 +214,11 @@ impl BigintRecordReduction {
 
     pub fn degrees(&self) -> &[usize] {
         &self.degrees
+    }
+
+    /// The ordinal of the class this reduction checks.
+    pub fn class(&self) -> usize {
+        self.class
     }
 
     pub fn read_count(&self) -> usize {
