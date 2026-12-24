@@ -701,9 +701,11 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledView
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
 import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Append
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Bind
 import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Defs
 import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Headline
 import BinaryJoltQed.Piop.Composition.Full.Interface.Span.PathBound
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Reduction
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigint
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigintRun
@@ -805,6 +807,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.RouteFreePortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SpanCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StageRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.TableShapes

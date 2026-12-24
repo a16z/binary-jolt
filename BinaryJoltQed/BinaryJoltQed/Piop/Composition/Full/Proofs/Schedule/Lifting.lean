@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StepCertificate
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SpanCertificate
 
 /-!
 # Lifting the stage certificates to the whole scheduled verifier
@@ -25,6 +25,16 @@ pieces' steps (`addonBody_eq_chain`).
 * For an exchange that does not run, that its end condition implies its start condition.
 * For the closing script, its certificate from the last condition.
 
+## At a span map of the wire
+
+When a challenge takes a run of several rows, every piece before it must be certified against a
+rest priced at a span map (`Step.SpanCheckedAt`), with the span maps of its segments
+(`segs`). The span forms (`fullRemaining_spanChecked`, `Host.scheduled_spanChecked`) then give
+soundness at the span error of a span map `w` of the full wire, when `w` is the pieces' span
+maps in order, then the closing script's. The unit-span forms keep their own proof: a unit-span
+certificate says nothing about a rest whose challenges take several rows, so they are no
+special case of the span forms.
+
 ## Main definitions
 
 * `BodyPiece`, `bodyPieces`: the pieces of the body, in order.
@@ -35,9 +45,11 @@ pieces' steps (`addonBody_eq_chain`).
 
 * `addonBody_eq_chain`: the body is the chain of its pieces.
 * `BodyPiece.checkedAt_call`: the certificate of an exchange piece, from its two cases.
-* `addonBody_checkedAt`: the body is certified at `bodyRows`.
+* `addonBody_checkedAt`, `addonBody_spanCheckedAt`: the body is certified at `bodyRows`.
 * `fullRemaining_checked`: the full verifier is sound at the body's rows and the closing rows.
+* `fullRemaining_spanChecked`: the same at a span map of the full wire.
 * `Host.scheduled_checked`: the scheduled host's verifier is sound at the host's error.
+* `Host.scheduled_spanChecked`: the same for the host with a span map of its wire.
 -/
 
 noncomputable section
@@ -191,6 +203,66 @@ theorem fullRemaining_checked (facts : DerivedFacts) (s : Shape)
   rw [addonBody_eq_fullStep] at body
   exact body host.closeWire host.closeUniform closeRows (host.close i) fin (host.start i) close
 
+/-- **The body is certified at the rows of its pieces and the span maps of their segments.**
+This is `addonBody_checkedAt` at span maps: the piece `x` has the segments `segs x`, and every
+piece is certified against a rest priced at any span map. -/
+theorem addonBody_spanCheckedAt (facts : DerivedFacts) (s : Shape)
+    (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
+    (hostRows : Stage → List Ledger.Full.Event)
+    (events : Addon → ExchangePosition → List Ledger.Full.Event)
+    (segs : BodyPiece → List (Σ p : OracleProtocolSpec, SpanMap p)) (i : R × J) (d : B.Data)
+    (inv : ℕ → σ → Prop)
+    (cert : ∀ n (h : n < bodyPieces.length),
+      (bodyPieces[n].step calls facts s host other).SpanCheckedAt
+        (bodyPieces[n].rows hostRows events facts s) (segs bodyPieces[n]) i d (inv n)
+        (inv (n + 1))) :
+    (addonBody calls facts s host other).SpanCheckedAt (bodyRows hostRows events facts s)
+      (bodyPieces.flatMap segs) i d (inv 0) (inv bodyPieces.length) := by
+  rw [addonBody_eq_chain]
+  exact Step.SpanCheckedAt.chain _ _ segs bodyPieces inv cert
+
+/-- **The full verifier is sound at a span map of the full wire.** This is
+`fullRemaining_checked` when a challenge may take a run of several rows, as the member
+coefficients of the cycle reduction do.
+
+Premises:
+* `cert`: every piece of the body is certified at its rows and the span maps of its segments
+  `segs`, between `inv n` and `inv (n + 1)`, against a rest at any span map.
+* `close`: the closing script is sound at `closeRows` at the span map `closeSpan`, from the last
+  condition, with the final check `fin`.
+* `span_eq`: the span map `w` of the full wire is the pieces' span maps in order, then
+  `closeSpan`. This fixes where each challenge's run of rows starts.
+
+Conclusion: at the instance `i` and the data `d`, the full verifier is sound from `inv 0` at the
+host's start value, at the span errors of `bodyRows ++ closeRows` at `w`. If every segment's span
+map is valid, so is `w` (`validSpan_append`).
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (a joint draw) -/
+theorem fullRemaining_spanChecked (facts : DerivedFacts) (s : Shape)
+    (host : HostBatches (R × J) B σ) (other : Extensions (R × J) B σ)
+    (hostRows : Stage → List Ledger.Full.Event)
+    (events : Addon → ExchangePosition → List Ledger.Full.Event)
+    (segs : BodyPiece → List (Σ p : OracleProtocolSpec, SpanMap p))
+    (closeRows : List Ledger.Full.Event) (closeSpan : SpanMap host.closeWire) (i : R × J)
+    (d : B.Data) (inv : ℕ → σ → Prop) (fin : Unit → OracleBundle.empty.Data → Prop)
+    (cert : ∀ n (h : n < bodyPieces.length),
+      (bodyPieces[n].step calls facts s host other).SpanCheckedAt
+        (bodyPieces[n].rows hostRows events facts s) (segs bodyPieces[n]) i d (inv n)
+        (inv (n + 1)))
+    (close : ∀ y, haveI := host.closeUniform
+      Checked (host.close i y) d (inv bodyPieces.length y) fin
+        (spanLedgerError closeRows host.closeWire closeSpan))
+    {w : SpanMap (fullWire facts s host (slotExtensions calls facts s other))}
+    (span_eq : HEq w (appendAllSpan (bodyPieces.flatMap segs) closeSpan)) :
+    Checked (fullRemaining facts s host (slotExtensions calls facts s other) i) d
+      (inv 0 (host.start i)) fin
+      (spanLedgerError (bodyRows hostRows events facts s ++ closeRows)
+        (fullWire facts s host (slotExtensions calls facts s other)) w) := by
+  have body := addonBody_spanCheckedAt calls facts s host other hostRows events segs i d inv cert
+  rw [addonBody_eq_fullStep] at body
+  exact body.sound host.closeWire host.closeUniform closeRows closeSpan (host.close i) fin
+    (host.start i) close w span_eq
+
 end Schedule
 
 open Interactive Interaction Schedule
@@ -234,6 +306,46 @@ theorem scheduled_checked (H : Host) (σ : Shape → Type) (facts : Shape → De
   rw [scheduled_error, ledger]
   exact fullRemaining_checked (calls s) (facts s) s (batches s) (other s) hostRows events
     closeRows (r, i) d inv fin cert close
+
+/-- **The scheduled host with a span map of its wire is sound at its error.** This is
+`Host.scheduled_checked` at the span map `w` of the full wire (`Host.respan`): each challenge
+takes the errors of the run of rows that `w` gives it. The premises are those of
+`fullRemaining_spanChecked`, and the host's ledger at `s` is the body's rows, then the closing
+rows (`ledger`).
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+theorem scheduled_spanChecked (H : Host) (σ : Shape → Type) (facts : Shape → DerivedFacts)
+    (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+    (other : ∀ s, Extensions (H.Route s × H.Instance s) (H.Bundle s) (σ s))
+    (calls : ∀ s, Addon → ExchangePosition →
+      AddonCall (H.Route s) (H.Instance s) (H.Bundle s) (σ s))
+    (hostFree : ∀ s, (batches s).RouteFree)
+    (extFree : ∀ s st, (slotExtensions (calls s) (facts s) s (other s) st).RouteFree)
+    (w : ∀ s, SpanMap ((H.scheduled σ facts batches
+      (fun s => slotExtensions (calls s) (facts s) s (other s)) hostFree extFree).wire s))
+    (s : Shape) (r : H.Route s) (i : H.Instance s) (d : (H.Bundle s).Data)
+    (hostRows : Stage → List Ledger.Full.Event)
+    (events : Addon → ExchangePosition → List Ledger.Full.Event)
+    (segs : BodyPiece → List (Σ p : OracleProtocolSpec, SpanMap p))
+    (closeRows : List Ledger.Full.Event) (closeSpan : SpanMap (batches s).closeWire)
+    (inv : ℕ → σ s → Prop) (fin : Unit → OracleBundle.empty.Data → Prop)
+    (ledger : H.schedule s = bodyRows hostRows events (facts s) s ++ closeRows)
+    (cert : ∀ n (h : n < bodyPieces.length),
+      (bodyPieces[n].step (calls s) (facts s) s (batches s) (other s)).SpanCheckedAt
+        (bodyPieces[n].rows hostRows events (facts s) s) (segs bodyPieces[n]) (r, i) d (inv n)
+        (inv (n + 1)))
+    (close : ∀ y, haveI := (batches s).closeUniform
+      Checked ((batches s).close (r, i) y) d (inv bodyPieces.length y) fin
+        (spanLedgerError closeRows (batches s).closeWire closeSpan))
+    (span_eq : HEq (w s) (appendAllSpan (bodyPieces.flatMap segs) closeSpan)) :
+    Checked ((H.scheduled σ facts batches (fun s => slotExtensions (calls s) (facts s) s (other s))
+        hostFree extFree).remaining s r i) d
+      (inv 0 ((batches s).start (r, i))) fin
+      (((H.scheduled σ facts batches (fun s => slotExtensions (calls s) (facts s) s (other s))
+        hostFree extFree).respan w).error s) := by
+  show Checked _ d _ fin (spanLedgerError (H.schedule s) _ (w s))
+  rw [ledger]
+  exact fullRemaining_spanChecked (calls s) (facts s) s (batches s) (other s) hostRows events
+    segs closeRows closeSpan (r, i) d inv fin cert close span_eq
 
 end Host
 

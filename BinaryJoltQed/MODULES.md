@@ -730,9 +730,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
 | [`Piop/Composition/Full/Interface/Span/Append.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Append.lean) | Span maps of protocols run one after another | hand-written |
+| [`Piop/Composition/Full/Interface/Span/Bind.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Bind.lean) | The span error of two protocols in sequence | hand-written |
 | [`Piop/Composition/Full/Interface/Span/Defs.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Defs.lean) | Challenges that take a run of ledger rows | hand-written |
 | [`Piop/Composition/Full/Interface/Span/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Headline.lean) | The full path bound at a span map of the wire | hand-written |
 | [`Piop/Composition/Full/Interface/Span/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/PathBound.lean) | A protocol priced at a span map meets the ledger total on every path | hand-written |
+| [`Piop/Composition/Full/Interface/Span/Reduction.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Reduction.lean) | The span map of a wire with the joint draw of the cycle reduction | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
 | [`Piop/Composition/Full/Interface/TracedBigint.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigint.lean) | The tracer's Xbigint outputs in an honest run | hand-written |
 | [`Piop/Composition/Full/Interface/TracedBigintRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigintRun.lean) | The Xbigint records of a run, read from its trace | hand-written |
@@ -834,6 +836,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledPortBatch.lean) | A schedule that runs the port batch at `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/ScheduledSegments.lean) | The binary segments with the scheduled bytecode batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean) | Certificates of schedule steps at a span map | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StageRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StageRows.lean) | The full ledger as one row list per stage | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StepCertificate.lean) | Certificates of schedule steps at ledger rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/TableShapes.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/TableShapes.lean) | The ledger's cycle dimensions are those of the full table | hand-written |
