@@ -929,7 +929,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prologue.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prologue.lean) | The sparse prologue under Xbigint | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/RecordPhase.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/RecordPhase.lean) | The Xbigint record phase, as an exchange | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Registration.lean) | The Xbigint parts before `spartan.outer`: advice claims and registration | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Slots.lean) | The Xbigint slot gathers and their provider | hand-written |
 | [`Piop/Composition/Full/Spine/BigintDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/BigintDraws.lean) | The Xbigint values that the full host exposes | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessProof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessProof.lean) | The proofs of the carry-less product, as far as they exist | hand-written |
 | [`Piop/Composition/Full/Spine/CarrylessSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/CarrylessSlots.lean) | The carry-less product in the add-on slots | hand-written |

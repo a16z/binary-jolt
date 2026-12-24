@@ -897,7 +897,9 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.RecordPhase
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Slots
 import BinaryJoltQed.Piop.Composition.Full.Spine.BigintDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessProof
 import BinaryJoltQed.Piop.Composition.Full.Spine.CarrylessSlots

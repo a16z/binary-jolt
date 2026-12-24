@@ -61,8 +61,9 @@ there.
 
 ## The certificate of each part
 
-A certificate here is a soundness statement about a verifier script: round-by-round soundness, or
-`Router.Slots.Checked`. Four parts have a script and a certificate. The others have no Lean script
+A certificate here is a soundness statement about a verifier script: round-by-round soundness,
+`Router.Slots.Checked`, or for a part that a shared batch checks, the contract that batch asks of
+the part. Six parts have a script and a certificate. The others have no Lean script
 yet, so nothing can be certified for them. The column "enters at" names where the schedule would
 take the part's certificate (`Schedule.fullRemaining_checked`): through
 `SlotContents.SlotChecked` for an exchange, or through the host stage's piece certificate for a
@@ -74,9 +75,9 @@ member list.
 | advice claims | `adviceClaimsExchange` | yes | `beforeOuter` |
 | registration | `registrationExchange` | yes | `beforeOuter` |
 | sparse prologue | `[]` (no Xbigint member) | pricing only | `outerMembers` |
-| slot gathers | none | none | `registrations` |
-| cycle member | none | none | `registrations` |
-| record phase | none | none | `afterCycles` |
+| slot gathers | `BigintGathers.registrations` | yes | `registrations` |
+| cycle member | `BigintGathers.provider` | yes | `registrations` |
+| record phase | `recordsExchange` | none | `afterCycles` |
 | increment read | none | none | `afterCycles` |
 | advice coverage | none | none | `adviceCount` |
 | port reads | none | none | `portIds` |
@@ -84,7 +85,7 @@ member list.
 | bytecode members | `drawProtocol` | yes | `bytecodeMembers`, `portIds` |
 | family claims | none | none | `cycleClaims` |
 
-The four certificates, with their start claim, end claim and error:
+The four exchange certificates, with their start claim, end claim and error:
 
 * front: `ClassLayout.classFront_round_by_round_sound`, from `integerLanguage` to
   `bitQueryLanguage`, at `bitzFrontRoundError`.
@@ -95,6 +96,19 @@ The four certificates, with their start claim, end claim and error:
   `BigintRecords.registrationEvents`.
 * bytecode members: `PortInventory.portChecked_of_keccak_bigint`, from `IncrementsHold` to
   `portPost`, at `portErrors`.
+* slot gathers: the four gathers `RamPre`, `RamPost`, `Advice`, `Imm` that `router.slots` checks
+  with its shared draws. `BigintParts.BigintGathers.gathersClose_iff` says that the
+  registration's end claim `Bigint.GathersClose` is the statement that their residuals close the
+  router's sum (`BigintGathers.gathers_residual` gives the sum). The degree bound is the slot
+  batch's own: every gather product has degree two per variable.
+* cycle member: one provider reads all four gathers. `BigintGathers.provider_fixed` and
+  `BigintGathers.provider_sourcesAgree` are the provider contract that the joined member's
+  certificate `Router.Cycles.Join.join_terms_agree` asks of each provider. The degree bound is
+  two per cycle variable for every provider (`Router.Cycles.Join.joinSummand_bounded`).
+  `BigintGathers.provider_terminal` says that the provider's terminal is Rust's: each gather's
+  coefficient times its group of pushed weights times its native source, the RAM groups empty.
+  It keeps the source connection as premises: the native `Advice` and `Imm` openings are the two
+  tables at the common points, as for the binary products.
 
 * sparse prologue: Xbigint adds no member, since Rust's prologue walks the M blocks only and
   rejects an Xbigint decoder input (`crates/binary-jolt-verifier/src/bitz/sparse.rs:750`). Its
@@ -107,18 +121,29 @@ The four certificates, with their start claim, end claim and error:
   sparse admission under Xbigint (`BigintParts.not_admitted_of_unreserved`).
 
 The advice claims and the registration are in `Spine.BigintParts`
-(`Full/Spine/Bigint/Registration.lean`). The advice claims' script takes the result of the
-derivation as an argument: no Lean definition computes Rust's `advice_claims_with_plan`, since
-its inputs (the front's normalized advice endpoints and the committed rectangles of the classes)
-have no Lean type yet. The registration's script takes its shape checks as one Boolean and the
-endpoint residuals as a parameter, as `Bigint.gatherCoefficients_checked` does. For the classes
-that the shape registers, `BigintParts.registration_checkedAt_shape` gives the certificate at
-the shape's ledger rows, with no premise on sizes or record exponents.
+(`Full/Spine/Bigint/Registration.lean`). The slot gathers and the cycle member are in
+`Spine.BigintParts.BigintGathers` (`Full/Spine/Bigint/Slots.lean`). The advice claims' script takes
+the result of the derivation as an argument: no Lean definition computes Rust's
+`advice_claims_with_plan`, since its inputs (the front's normalized advice endpoints and the
+committed rectangles of the classes) have no Lean type yet. The registration's script takes its
+shape checks as one Boolean and the endpoint residuals as a parameter, as
+`Bigint.gatherCoefficients_checked` does. For the classes that the shape registers,
+`BigintParts.registration_checkedAt_shape` gives the certificate at the shape's ledger rows, with no
+premise on sizes or record exponents.
 
 The front's certificate is about the front alone, over the committed bits. The stage-context form
 `frontContext_bitzFront_round_by_round_sound` puts it over a larger oracle bundle. The port
 certificate is about the bytecode batch with Keccak and Xbigint port members. It runs the port
 draws of the port parameters too (`drawProtocol`), so it also covers that part's draws.
+
+The record phase has a script, `BigintParts.recordsExchange` (`Full/Spine/Bigint/RecordPhase.lean`),
+but no certificate. The library lacks two statements, which would live in `Piop/Bigint/Proofs/`:
+the split of the phase vector into each class's draws `Bigint.ClassDraws` in Rust's order (the
+shared pushed-weight coefficients, then each class's $\beta$, point and mirror coefficients), as
+`Bigint.splitGammas` does for the registration; and a bound on the record members' input claims
+$\mu_A P_A + \mu_I P_I + \beta\, c$ at those draws: a false pushed weight or coverage count leaves
+the input equal to the true one with probability at most $1/q$, and with true values the input is
+the cube sum of the record member's summand.
 
 Lemmas that a certificate would use, but that are not certificates of a script:
 
@@ -144,9 +169,10 @@ instead. That needs the Xbigint contents as one `SlotContents` value, as
 (`BigintRecords.registrationEvents`) price the registration's certificate
 (`BigintParts.registration_checkedAt_rows`). The record and increment rows
 (`BigintRecords.recordEvents`) and the family coefficients (`.familyGammas .bigint`) have no
-certificate: each is charged on the ledger side only. The front rows include the auxiliary
-commitment and the exponent forest, which the front's certificate does not cover. The record
-members join the bytecode batch's rounds, which all add-ons share. So apart from the
+certificate: each is charged on the ledger side only. The record and increment rows price the record
+phase's script exactly (`BigintParts.recordsExchange_exactlyPricedBy`). The front rows include the
+auxiliary commitment and the exponent forest, which the front's certificate does not cover. The
+record members join the bytecode batch's rounds, which all add-ons share. So apart from the
 registration, no error has been compared with its rows yet.
 
 ## Main definitions
