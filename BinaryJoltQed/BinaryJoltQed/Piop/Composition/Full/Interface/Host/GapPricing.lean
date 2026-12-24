@@ -27,8 +27,8 @@ Each stage runs the protocol of the configured join after its batch
 (`Integer.Bridge.JoinHost.afterBatchSpec`) or of M's record preparation
 (`Integer.Bridge.recordPreparationProtocolSpec`), and the ledger's rows of the stage
 (`FullShape.stageRows`) price it exactly (`gapSegment_exactlyPricedBy`). The Xbigint records
-follow the ledger's exchange (`bigintRecordsProtocolSpec`), which draws the increment's
-coefficient only when the cycle stage sends the increment, as `increment_claim` does
+follow the ledger's exchange (`bigintRecordsProtocolSpec`), which always draws the increment's
+coefficient after the record phase, as `increment_claim` does
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:540`). The coverage contribution is a
 prover message: it takes no row, so the coverage stage's protocol is empty and the message opens
 the pointer certificate's protocol.
@@ -207,7 +207,6 @@ nothing otherwise.
 def bigintGapSpec : Option Ledger.Full.BigintRecords → OracleProtocolSpec
   | none => OracleProtocolSpec.done
   | some records => bigintRecordsProtocolSpec (coordinates records.recordGroups)
-    records.increment.toNat
 
 /-- **The Xbigint records' rows price their protocol.** -/
 theorem bigintGap_exactlyPricedBy :

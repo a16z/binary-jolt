@@ -85,8 +85,6 @@ structure BigintRecords where
   /-- The number of pushed weights that the record phase combines.
   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::record_phase` -/
   pushed : ℕ
-  /-- Whether the cycle stage sends the Xbigint increment. -/
-  increment : Bool
   /-- The tensor and deferred claims of the Xbigint family group. -/
   familyClaims : ℕ
 
@@ -142,11 +140,12 @@ def recordGroups : List ChallengeGroup :=
     records.classes.zipIdx.flatMap fun (bigint, relation) =>
       group (.linear 1) relation ++ bigint.certificate.flatMap (group · relation)
 
-/-- After the cycle stage: the record phase, then the increment's column-read coefficient.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
+/-- After the cycle stage: the record phase, then the increment's column-read coefficient. The
+cycle stage always sends the Xbigint increment, so the coefficient is always drawn.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues::from_fields` -/
 def recordEvents : List Event :=
-  draw .bigintRecord (.phase 1) records.recordGroups ++
-    if records.increment then plainLinear .bigintIncrement 1 else []
+  draw .bigintRecord (.phase 1) records.recordGroups ++ plainLinear .bigintIncrement 1
 
 end BigintRecords
 
@@ -256,13 +255,13 @@ def bytecodeChallenges : ℕ :=
 
 /-- **The native challenges of the cycle reduction.** Five bits coefficients come first. The
 increment link adds one when the load or a port family owns it. The bridge adds one when the cycle
-stage leaves column claims, as the Xbigint increment does. Crossings add one. Two RAM product
+stage leaves column claims, as the Xbigint increment always does. Crossings add one. Two RAM product
 coefficients and one mirror coefficient per certified chunk follow.
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs::PortLinks::inc_owner`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs::BitsReduction` -/
 def reduceChallenges : ℕ :=
   5 + (full.base.load.isSome || !full.ports.isEmpty).toNat +
-    (full.base.bridged || (full.bigint.map (·.increment)).getD false).toNat +
+    (full.base.bridged || full.bigint.isSome).toNat +
     (!full.base.crossings.isEmpty).toNat + 2 + full.base.certifiedChunks
 
 /-- Whether the cycle reduction hosts the family member: some family has records. -/

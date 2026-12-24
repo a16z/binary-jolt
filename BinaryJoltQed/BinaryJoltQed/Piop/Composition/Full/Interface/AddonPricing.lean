@@ -180,33 +180,31 @@ theorem bigintRegistration_exactlyPricedBy (records : Ledger.Full.BigintRecords)
 
 /-- **The Xbigint records exchange after the cycle stage.** The verifier draws the record phase,
 `coefficients` field elements in all. It then draws the column-read coefficient of the Xbigint
-increment, `increments` of them: one when the cycle stage sends the increment, none otherwise.
+increment, which the cycle stage always sends.
 
-Read it as two vector challenges and no prover message.
+Read it as two vector challenges and no prover message; the second has one coordinate. Rust draws
+that coefficient as one scalar (`FieldTranscript::challenge`), which is the configured join's
+`Integer.Bridge.bigintSpec`; this spec draws a vector of one coordinate in its place, and the
+ledger's rows price both (`bigintRecords_exactlyPricedBy`, `bigintSpec_exactlyPricedBy`).
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RouterSession::read_cycles`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`) -/
-abbrev bigintRecordsProtocolSpec (coefficients increments : ℕ) : OracleProtocolSpec :=
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`),
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155`,
+`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:61` (`draw`) -/
+abbrev bigintRecordsProtocolSpec (coefficients : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin coefficients → F128)
-    (OracleProtocolSpec.challenge (Fin increments → F128) OracleProtocolSpec.done)
-
-/-- The increment's rows are one plain draw of `increment.toNat` coefficients. With no
-increment, the draw is empty and the ledger leaves it out. -/
-theorem bigintIncrement_rows (records : Ledger.Full.BigintRecords) :
-    (if records.increment then Ledger.Full.plainLinear .bigintIncrement 1 else []) =
-      Ledger.Full.draw .bigintIncrement .plain (group (.linear records.increment.toNat) 0) := by
-  cases records.increment <;> rfl
+    (OracleProtocolSpec.challenge (Fin 1 → F128) OracleProtocolSpec.done)
 
 /-- **The Xbigint records are exactly priced by their rows.** The rows are the record phase,
-then the increment's plain draw when the cycle stage sends the increment. Each prices one vector
-challenge, or is left out with it when the vector is empty.
+then the increment's plain draw of one coefficient. Each prices one vector challenge; the record
+phase is left out with its vector when that vector is empty.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RouterSession::read_cycles`) -/
 theorem bigintRecords_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
-      (bigintRecordsProtocolSpec (coordinates records.recordGroups) records.increment.toNat) := by
+      (bigintRecordsProtocolSpec (coordinates records.recordGroups)) := by
   have last := exactlyPricedBy_vectorDraw .bigintIncrement (guard := .plain)
-    (group (.linear records.increment.toNat) 0) rfl exactlyPricedBy_done
-  rw [coordinates_group, List.append_nil, ← bigintIncrement_rows] at last
+    (group (.linear 1) 0) rfl exactlyPricedBy_done
+  rw [coordinates_group, List.append_nil] at last
   exact exactlyPricedBy_vectorDraw .bigintRecord records.recordGroups rfl last
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -40,7 +40,6 @@ is to be replaced by a function of the shape.
 * `certificate`, `recordMembers`, `port`: a class's pointer certificate groups, record members
   and RAM port family. They come from the class's placement and the port plan.
 * `endpoints`: the number of native Xbigint endpoints.
-* `increment`: whether the cycle stage sends the Xbigint increment.
 * `familyClaims`: the tensor and deferred claims of the Xbigint family group. -/
 structure BigintRecordParts where
   /-- The pointer certificate groups of a class's record.
@@ -52,8 +51,6 @@ structure BigintRecordParts where
   port : Call → PortFamily
   /-- The number of native Xbigint endpoints. -/
   endpoints : ℕ
-  /-- Whether the cycle stage sends the Xbigint increment. -/
-  increment : Bool
   /-- The tensor and deferred claims of the Xbigint family group. -/
   familyClaims : ℕ
 
@@ -85,7 +82,6 @@ def Shape.bigintRecords (s : Shape) (parts : BigintRecordParts) : BigintRecords 
   classes := (Piop.Integer.occupiedBigint s.bigintCounts).map (s.bigintClass parts)
   endpoints := parts.endpoints
   pushed := membershipSourceCount * (Piop.Integer.occupiedBigint s.bigintCounts).length
-  increment := parts.increment
   familyClaims := parts.familyClaims
 
 end BinaryJoltQed.Spec.Full.Epoch1

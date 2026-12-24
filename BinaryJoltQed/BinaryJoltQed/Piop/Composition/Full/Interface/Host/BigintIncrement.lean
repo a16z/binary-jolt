@@ -12,18 +12,16 @@ the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bi
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:171`), and `ReadPlan::column_claim` draws
 one scalar per read (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155`).
 
-The configured join draws it always (`Integer.Bridge.bigintSpec`). The ledger draws it only when
-`BigintRecords.increment` is set, and the shape takes that flag as a parameter
-(`Spec.Full.Epoch1.BigintRecordParts.increment`). So the ledger agrees with Rust exactly for the
-shapes that set the flag. For those, the ledger's rows price the configured join's Xbigint
-protocol exactly (`bigintSpec_exactlyPricedBy`).
+The configured join draws it always (`Integer.Bridge.bigintSpec`), and so does the ledger
+(`BigintRecords.recordEvents`). So the ledger's rows price the configured join's Xbigint protocol
+exactly for every shape (`bigintSpec_exactlyPricedBy`).
 
 ## Main results
 
 * `drawSpec_exactlyPricedBy`: a priced vector draw prices the configured join's vector draw.
 * `exactlyPricedBy_scalarDraw`: a plain draw of one coefficient prices one scalar challenge.
-* `bigintSpec_exactlyPricedBy`: with the increment sent, the Xbigint record rows price the
-  configured join's Xbigint protocol.
+* `bigintSpec_exactlyPricedBy`: the Xbigint record rows price the configured join's Xbigint
+  protocol.
 * `bigintStage_exactlyPricedBy`: the same for the stage's rows of a full shape.
 -/
 
@@ -67,35 +65,29 @@ theorem exactlyPricedBy_scalarDraw (site : Ledger.Full.Site) :
     ledgerNodes_draw_length site _ rfl, coordinates_group]
   rfl
 
-/-- **With the increment sent, the Xbigint record rows price the configured join's protocol.**
-The rows are the record phase and the plain draw of the increment's coefficient. The configured
-join draws the record coefficients as one vector, then the increment's coefficient as one scalar
-(`Integer.Bridge.bigintSpec`).
-
-`sent` says that the ledger lists the increment's draw. Rust always draws it
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:469`); the shape takes it as a parameter.
+/-- **The Xbigint record rows price the configured join's protocol.** The rows are the record
+phase and the plain draw of the increment's coefficient. The configured join draws the record
+coefficients as one vector, then the increment's coefficient as one scalar
+(`Integer.Bridge.bigintSpec`), as Rust does: the increment is always decoded
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`) and its coefficient drawn
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:469`).
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RouterSession::read_cycles`) -/
-theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords)
-    (sent : records.increment = true) :
+theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
-      (Integer.Bridge.bigintSpec (some (coordinates records.recordGroups))) := by
-  unfold Ledger.Full.BigintRecords.recordEvents
-  rw [sent, ite_eq_left rfl]
-  exact ExactlyPricedBy.append (drawSpec_exactlyPricedBy .bigintRecord records.recordGroups rfl)
+      (Integer.Bridge.bigintSpec (some (coordinates records.recordGroups))) :=
+  ExactlyPricedBy.append (drawSpec_exactlyPricedBy .bigintRecord records.recordGroups rfl)
     fun _ => exactlyPricedBy_scalarDraw .bigintIncrement
 
-/-- **The Xbigint stage's rows price the configured join's Xbigint protocol**, when the shape
-sends the increment with its records. Without Xbigint records, both are empty.
+/-- **The Xbigint stage's rows price the configured join's Xbigint protocol.** Without Xbigint
+records, both are empty.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RouterSession::read_cycles`) -/
-theorem bigintStage_exactlyPricedBy (full : FullShape)
-    (sent : ∀ records ∈ full.bigint, records.increment = true) :
+theorem bigintStage_exactlyPricedBy (full : FullShape) :
     ExactlyPricedBy (FullShape.stageRows full .bigintRecords)
       (Integer.Bridge.bigintSpec (full.bigint.map fun records =>
         coordinates records.recordGroups)) := by
   unfold FullShape.stageRows
   cases bigint : full.bigint with
   | none => exact exactlyPricedBy_done
-  | some records => exact bigintSpec_exactlyPricedBy records (sent records bigint)
+  | some records => exact bigintSpec_exactlyPricedBy records
 
 end BinaryJoltQed.Piop.Composition.Full
