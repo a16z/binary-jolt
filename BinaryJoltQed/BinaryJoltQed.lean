@@ -830,6 +830,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Readers
 import BinaryJoltQed.Piop.Composition.Full.Spine.StageInputs
 import BinaryJoltQed.Piop.Composition.Full.Spine.TraceWidth
 import BinaryJoltQed.Piop.Composition.Full.Spine.Transcript
+import BinaryJoltQed.Piop.Composition.Full.Spine.ZbcSound
 import BinaryJoltQed.Piop.Composition.Proofs.Auxiliary
 import BinaryJoltQed.Piop.Composition.Proofs.Bridge
 import BinaryJoltQed.Piop.Composition.Proofs.Carry
