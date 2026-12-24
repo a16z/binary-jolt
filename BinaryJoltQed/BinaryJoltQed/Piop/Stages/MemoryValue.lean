@@ -286,4 +286,22 @@ theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : 
     ne_eq, not_true_eq_false, false_or, List.nil_append]
   exact Prod.ext (List.append_nil _) rfl
 
+/-! ## What this stage needs from memory.read
+
+The stage reads one record, `Memory.Value.ValueInput config`:
+`⟨registersVal, ramVal, ramFinal, aRam, p, r₄, γp⟩`.
+* `registersVal`, `ramVal`, `ramFinal`: memory.read's claims `RegistersVal(a_reg, p, r₄)`,
+  the protected `RamVal(a_ram, p, r₄)` and `RamFinal(a_ram, p)`.
+* `aRam`, `r₄`: the address part and the cycle part of memory.read's point.
+* `p`: the bit part of memory.read's final point, which Rust checks equal to the router's bit
+  point.
+* `γp`: memory.read's protection draw; Rust passes the weight `w = γ_p C̃(a_ram)` instead.
+
+The read-then-value block builds this record from memory.read's output record in one
+definition, field by field. Its proof that memory.read's output claims hold gives
+`(input, d) ∈ Memory.Value.inputLanguage config`: `RegisterIdentity`, `RamValueIdentity` and
+`RamFinalIdentity`.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
+(lines 119-237) -/
+
 end BinaryJoltQed.Piop.Stages
