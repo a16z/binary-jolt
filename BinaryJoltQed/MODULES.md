@@ -701,6 +701,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Host/LedgerParts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LedgerParts.lean) | The ledger parts that Rust computes from the header | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The host layout's segments are priced by their rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
+| [`Piop/Composition/Full/Instances/Join/Oracles.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Oracles.lean) | The cycle join's oracles in the full configuration | hand-written |
+| [`Piop/Composition/Full/Instances/Join/Prior.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Prior.lean) | The binary host whose prior term is the other registered gathers' residual | hand-written |
+| [`Piop/Composition/Full/Instances/Join/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Slots.lean) | The epoch-1 slot handoff of the full configuration with the registered gathers | hand-written |
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Complete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Complete.lean) | Completeness inputs of today's protocol at the projected statement | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean) | Completeness of today's protocol at the projected statement, up to an abort error | hand-written |

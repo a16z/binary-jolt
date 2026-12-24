@@ -23,7 +23,7 @@ those claims and nothing else, so no other outer fact can be certified by this s
 * `Schedule.HostBatches.withJoinSteps_openBlock_checkedAt_prefix`: the registration stages and
   the step at `router.slots` are certified as one block at the slot section's rows.
 * `Schedule.SlotHandoff.PrefixHandoff.gathersCarry_of_split`: the gathers' registered sum gives
-  the join's gathered part once the gathers are the other providers' and the binary ones
+  the join's gathered part once the binary gathers sit between the other providers' gathers
   (`PrefixHandoff.GathersSplit`).
 -/
 
@@ -132,12 +132,15 @@ theorem Schedule.HostBatches.withJoinSteps_openBlock_checkedAt_prefix (full : Fu
     (Schedule.JoinSlots.slotsSound_prefixHandoff_open admitted hlogs mirrors config sameT sent
       reported reported_after digits data full noClosing shape gather i carry reads))
 
-/-- **The handoff's gathers are the other providers' gathers, then the binary gathers.** When
+/-- **The handoff's gathers are the binary gathers between the other providers' gathers.** When
 the digits encode the view's pointers, with cycle zero at every dead record, the gathers that
 the slot batch reads at the outer output `y` and the gather draw $(\sigma, \lambda)$ are some
-gathers whose residuals add up to the prior term, followed by the binary product's gathers at
-the view's pointers. Unproved here: the full configuration leaves the binary host's prior term
-and the handoff's gathers abstract, so nothing ties them.
+gathers `before`, then the binary product's gathers at the view's pointers, then some gathers
+`after`, and the residuals of `before` and `after` add up to the prior term. Rust appends M's
+coverage gathers and the binary products' gathers, then Xbigint's, Keccak's and the crossings'
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`), so the
+binary gathers need not come last. `Schedule.SlotHandoff.PrefixHandoff.registered` builds a
+handoff at which this holds.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`,
 the binary gathers), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:58-62` (`draw_mix`,
 the sum over every registered gather) -/
@@ -145,11 +148,11 @@ def Schedule.SlotHandoff.PrefixHandoff.GathersSplit (p : Schedule.SlotHandoff.Pr
     Prop :=
   ∀ y sigma lambdas, digits.Encodes data d.view.logRecords (d.view.pointer data) ∧
       (∀ record, d.view.live ≤ record → d.view.pointer data record = 0) →
-    ∃ others : List (RoutedGather (committedBundle s)),
-      p.gathersOf y sigma lambdas = others ++ d.view.binaryGathers (d.host.endpoint y) sigma
+    ∃ before after : List (RoutedGather (committedBundle s)),
+      p.gathersOf y sigma lambdas = before ++ d.view.binaryGathers (d.host.endpoint y) sigma
         (BinaryJoltQed.Piop.Binary.BinaryView.gatheredValues (d.host.values y)) lambdas
-        (d.view.pointer data) ∧
-      (others.map fun g => g.residual d.view.logT data).sum = d.host.prior y sigma data
+        (d.view.pointer data) ++ after ∧
+      ((before ++ after).map fun g => g.residual d.view.logT data).sum = d.host.prior y sigma data
 
 /-- **The gathers' registered sum gives the join's gathered part, once the gathers split.** The
 registered sum holds exactly when the gathers' residuals add up to zero
@@ -158,9 +161,11 @@ term plus the binary gather residual. -/
 theorem Schedule.SlotHandoff.PrefixHandoff.gathersCarry_of_split
     (split : p.GathersSplit digits data) : p.GathersCarry digits data := by
   intro y sigma lambdas held encoded
-  obtain ⟨others, gathers_eq, prior_eq⟩ := split y sigma lambdas encoded
+  obtain ⟨before, after, gathers_eq, prior_eq⟩ := split y sigma lambdas encoded
   have zero := (Router.Slots.Virtual.registeredSum_iff d.view.logT _ data).1 held
-  rw [gathers_eq, List.map_append, List.sum_append, prior_eq] at zero
-  exact zero
+  rw [gathers_eq, List.map_append, List.map_append, List.sum_append, List.sum_append] at zero
+  rw [List.map_append, List.sum_append] at prior_eq
+  rw [← prior_eq]
+  exact (add_right_comm _ _ _).trans zero
 
 end BinaryJoltQed.Piop.Composition.Full
