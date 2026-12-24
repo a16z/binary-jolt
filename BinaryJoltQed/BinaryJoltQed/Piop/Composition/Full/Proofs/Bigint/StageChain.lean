@@ -119,12 +119,12 @@ The five exchange certificates, with their start claim, end claim and error:
 * sparse prologue: Xbigint adds no member, since Rust's prologue walks the M blocks only and
   rejects an Xbigint decoder input (`crates/binary-jolt-verifier/src/bitz/sparse.rs:750`). Its
   script is the empty member list. What Xbigint changes is the front the outer stage reads:
-  `BigintParts.ledgerShape_outerEvents_exactlyPricedBy_xbigint` prices the outer stage at the
+  `BigintParts.ledgerShape_outerEvents_exactlyPricedBy_jointPlan` prices the outer stage at the
   joint plan's front, for the sparse plan that the verifier recovers from the joint plan
-  (`BigintParts.arithmeticPlan_jointPlan_isSome`). It keeps one premise,
-  `BigintParts.DecodersPlanned`: every reserved remainder class has its decoder pieces. That is
-  proved without an M reservation and unproved with one, since the recovered plan does not pass
-  sparse admission under Xbigint (`BigintParts.not_admitted_of_unreserved`).
+  (`BigintParts.arithmeticPlan_jointPlan_isSome`). The recovered plan does not pass sparse
+  admission under Xbigint (`BigintParts.not_admitted_of_unreserved`), but its layout keeps the
+  blocks of the declared M capacities, so every reserved remainder class has its decoder pieces
+  (`BigintParts.decodersPlanned_of_arithmeticPlan`) and no premise remains.
 
 The advice claims and the registration are in `Spine.BigintParts`
 (`Full/Spine/Bigint/Registration.lean`). The slot gathers and the cycle member are in
@@ -146,8 +146,11 @@ The record phase and the increment read share one exchange, `BigintParts.records
 (`Full/Spine/Bigint/RecordPhase.lean`). `Bigint.recordDraws` splits its phase vector into each
 class's draws in Rust's order. `RecordReduction.inputClaim_eq_cubeSum` says that at the true
 pushes and count the record input is the member's cube sum, and `Bigint.prob_recordInputs_le`
-bounds a false start claim by $1/q$. The true increment value stays a parameter of
-`BigintParts.records_checked`: no Lean definition reads the increment columns.
+bounds a false start claim by $1/q$. `BigintParts.incrementColumns` reads the true increment
+from the committed columns, and `BigintParts.records_checkedAt_increment` states the certificate
+at it. `MemberClass.trueAdvice_eq_pushedAt` and `MemberClass.trueImm_eq_pushedAt` say that the
+record input's true pushes are the cycle member's pushed weights on a pointer that names each
+call's cycle.
 
 Lemmas that a certificate would use, but that are not certificates of a script:
 
@@ -173,13 +176,12 @@ instead. That needs the Xbigint contents as one `SlotContents` value, as
 (`BigintRecords.registrationEvents`) price the registration's certificate
 (`BigintParts.registration_checkedAt_rows`). The record and increment rows
 (`BigintRecords.recordEvents`) price the record phase's script exactly
-(`BigintParts.recordsExchange_exactlyPricedBy`), and its certificate
-`BigintParts.records_checked` asks $1/q$ of each draw; no statement compares that with the rows'
-phase loss yet. The family coefficients (`.familyGammas .bigint`) have no certificate: they are
-charged on the ledger side only. The front rows include the auxiliary commitment and the
-exponent forest, which the front's certificate does not cover. The record members join the
-bytecode batch's rounds, which all add-ons share. So apart from the registration, no error has
-been compared with its rows yet.
+(`BigintParts.recordsExchange_exactlyPricedBy`) and its certificate
+(`BigintParts.records_checkedAt_rows`). The family coefficients (`.familyGammas .bigint`) have
+no certificate: they are charged on the ledger side only. The front rows include the auxiliary
+commitment and the exponent forest, which the front's certificate does not cover. The record members join the
+bytecode batch's rounds, which all add-ons share. So apart from the registration and the record
+phase, no error has been compared with its rows yet.
 
 ## Main definitions
 

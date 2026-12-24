@@ -40,11 +40,14 @@ fact, that every reserved remainder class has its decoder pieces (`DecodersPlann
 * `not_admitted_of_unreserved`: with no M reservation, no sparse plan that uses a plan passes
   sparse admission.
 * `DecodersPlanned`: every reserved remainder class has its decoder pieces in the sparse plan,
-  proved with sparse admission or with no M reservation, and unproved for the joint plan.
+  proved here with sparse admission or with no M reservation, and for the plan recovered from
+  the joint plan by `decodersPlanned_of_arithmeticPlan` (`Full/Spine/Bigint/JointDecoders.lean`).
 * `drawCount_eq_zero_iff_of_uses`: such a sparse plan that uses the front's plan draws nothing
   exactly when the front's prologue groups have no coordinate.
 * `ledgerShape_outerEvents_exactlyPricedBy_xbigint`: the outer stage's rows then price its
-  protocol exactly, for the recovered sparse plan.
+  protocol exactly, for the recovered sparse plan with its decoder pieces.
+  `ledgerShape_outerEvents_exactlyPricedBy_jointPlan` (`Full/Spine/Bigint/JointDecoders.lean`)
+  is the same statement with no decoder premise.
 -/
 
 noncomputable section
@@ -129,10 +132,11 @@ theorem not_admitted_of_unreserved {sp : SparsePlan} {b : Spec.BitzPlan}
 block of `sp` with a decoder (`REM`, `REMW`), the plan's decoder inventory has a piece of that
 class, so the prologue draws its decoder coefficients.
 
-This is proved for a plan that passes sparse admission (`decodersPlanned_of_admitted`) and for a
-plan with no M reservation (`decodersPlanned_of_unreserved`). It is unproved for the sparse plan
-recovered from the joint plan when an M class is reserved: sparse admission fails there, and the
-library's proof that the inventory lists the decoder pieces (`LeafProof.parts`) asks for it.
+This is proved for a plan that passes sparse admission (`decodersPlanned_of_admitted`), for a
+plan with no M reservation (`decodersPlanned_of_unreserved`), and for the sparse plan recovered
+from the joint plan (`decodersPlanned_of_arithmeticPlan`). Sparse admission fails for the last
+one, but its layout keeps the blocks and placement of the declared M capacities, and that is all
+the decoder inventory reads (`LeafProof.parts_of_placed`).
 Rust plans the two decoder sources of every reserved remainder class
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseGeometry::new`), and the prologue
 draws one coefficient per decoder input of a class
@@ -224,16 +228,17 @@ theorem drawCount_eq_zero_iff_of_uses (sp : SparsePlan) (f : FrontShape)
 /-- **Under Xbigint the outer stage is exactly priced by its rows.** Take the sparse plan `sp`
 that the verifier recovers from the joint plan's M form at the declared M capacities and the live
 counts `live` (`arithmeticPlan_jointPlan_isSome` gives one when the joint plan's levels pass
-admission), and whose remainder classes have their decoder pieces (`DecodersPlanned`, unproved
-for this plan when an M class is reserved). The outer stage's rows price the protocol that draws
-`sp`'s prologue coefficients, then the F2 point and the hosted batch with the members `shapes`.
+admission), and whose remainder classes have their decoder pieces (`DecodersPlanned`). The outer
+stage's rows price the protocol that draws `sp`'s prologue coefficients, then the F2 point and
+the hosted batch with the members `shapes`.
 
 How to read it: Xbigint adds no member to the prologue, so the protocol is the one of the M
 front, read at the joint plan. Sparse admission of `sp` is not assumed: it fails in general under
 Xbigint (`not_admitted_of_unreserved`), and the pricing needs only
-`drawCount_eq_zero_iff_of_uses`. With no M reservation `decodersPlanned_of_unreserved` discharges
-`decoders`. `lengths` says that the members' windows have the lengths of the
-ledger's outer members.
+`drawCount_eq_zero_iff_of_uses`. `decodersPlanned_of_arithmeticPlan` discharges `decoders` for
+every recovered plan, and `ledgerShape_outerEvents_exactlyPricedBy_jointPlan` is this statement
+without it. `lengths` says that the members' windows have the lengths of the ledger's outer
+members.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713` (`SparsePrologue::verify_in`) -/
 theorem ledgerShape_outerEvents_exactlyPricedBy_xbigint (s : Shape) (parts : LedgerInputParts)

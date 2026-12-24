@@ -202,6 +202,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.GatherWeight
 import BinaryJoltQed.Piop.Bigint.Proofs.Masses
 import BinaryJoltQed.Piop.Bigint.Proofs.MembershipDraw
 import BinaryJoltQed.Piop.Bigint.Proofs.PhaseDraws
+import BinaryJoltQed.Piop.Bigint.Proofs.Pushes
 import BinaryJoltQed.Piop.Bigint.Proofs.RecordDraws
 import BinaryJoltQed.Piop.Bigint.Proofs.RecordInput
 import BinaryJoltQed.Piop.Bigint.Proofs.Records
@@ -909,8 +910,10 @@ import BinaryJoltQed.Piop.Composition.Full.Sound.Route
 import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
 import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Proof
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.RecordPhase
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Registration
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Slots

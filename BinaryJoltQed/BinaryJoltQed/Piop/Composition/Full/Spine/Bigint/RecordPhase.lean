@@ -35,6 +35,9 @@ gathers, which are fixed before the phase. So a run that fails one rejects in bo
 * `incrementRead_checked`: the increment's coefficient is certified at error $1/q$.
 * `records_checked`: the record phase and the increment read are certified at any error that
   gives each draw $1/q$.
+* `one_le_recordPhaseLoss`: the ledger charges the record phase at least loss one.
+* `records_checkedAt_rows`: the same certificate at the errors of the ledger's rows
+  `BigintRecords.recordEvents`.
 
 ## How the certificate reads the phase
 
@@ -54,11 +57,12 @@ $\gamma$ with probability at most $1/q$.
 ## What stays a parameter
 
 * The Boolean `shapeOk` of the shape checks.
-* The true increment value $\mathrm{inc}^*$: no Lean definition here reads the increment
-  columns (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157`, `Read::Inc`).
-* The ledger's rows: `records_checked` asks that each draw's error is at least $1/q$. The ledger
-  charges the phase loss of `BigintRecords.recordGroups`, then loss one for the increment. No
-  statement here compares them.
+* The true increment value $\mathrm{inc}^*$. `incrementColumns`
+  (`Full/Spine/Bigint/Increment.lean`) reads it from the committed columns, and
+  `records_checkedAt_increment` states this certificate at it
+  (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157`, `Read::Inc`).
+* The sizes: `records_checkedAt_rows` asks that the ledger's record groups draw as many
+  coordinates as the classes' phase vector, and that some class is placed.
 -/
 
 noncomputable section
@@ -69,6 +73,8 @@ open Interactive Interaction OracleComp Verifier.Transcript
 open scoped ENNReal
 open Router.Slots (Checked Errors)
 open Integer.Bridge (wordBits)
+open Ledger (nodeError phaseLoss)
+open Ledger.Epoch1 (coordinates)
 open BinaryJoltQed.Piop.Bigint (RecordReduction GatherDraws recordCoordinates RecordInputsTrue
   RecordInputsClose prob_recordInputs_le prob_coefficient_le)
 
@@ -176,5 +182,123 @@ theorem records_checked (classes : Fin n → RecordReduction O)
         w 0 * inc = w 0 * trueInc
     · exact Checked.of_holds h
     · exact Checked.impossible fun _ => h
+
+/-! ### The ledger's errors of the record phase -/
+
+/-- **The record phase charges at least loss one.** Each class draws its coverage coefficient as
+a linear group of loss one in its own relation, so the phase loss is at least one; with no class,
+the phase enters no relation and the ledger charges loss one by convention.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem one_le_recordPhaseLoss (records : Ledger.Full.BigintRecords) :
+    1 ≤ phaseLoss records.recordGroups := by
+  rcases h : records.classes with _ | ⟨c, cs⟩
+  · unfold Ledger.Full.BigintRecords.recordGroups
+    rw [h]
+    split <;> simp [phaseLoss]
+  · have mem : (⟨.linear 1, [0]⟩ : Ledger.ChallengeGroup) ∈ records.recordGroups := by
+      unfold Ledger.Full.BigintRecords.recordGroups
+      rw [h]
+      simp [List.zipIdx_cons, Ledger.group, Ledger.GroupKind.len]
+    exact Bigint.loss_le_phaseLoss mem (List.mem_singleton_self 0)
+
+/-- **The errors of the record rows, in order.** The phase has one node at the phase loss, left
+out when the phase vector has no coordinate. The increment's coefficient has one node of loss
+one. -/
+private theorem recordRows_errors (records : Ledger.Full.BigintRecords) :
+    (ledgerNodes records.recordEvents).map (·.charge.error) =
+      (if coordinates records.recordGroups = 0 then []
+        else [nodeError (phaseLoss records.recordGroups)]) ++ [nodeError 1] := by
+  have increment : Ledger.Full.plainLinear .bigintIncrement 1 =
+      [.squeeze ⟨.bigintIncrement, .plain, Ledger.group (.linear 1) 0⟩] := by
+    unfold Ledger.Full.plainLinear Ledger.Full.draw
+    exact ite_eq_right (by simp [coordinates_group, Ledger.GroupKind.len])
+  have linear : phaseLoss (Ledger.group (.linear 1) 0) = 1 := by
+    simp [Ledger.group, Ledger.GroupKind.len, phaseLoss, Ledger.relationBit,
+      Ledger.GroupKind.loss]
+  change (ledgerNodes (Ledger.Full.draw .bigintRecord (.phase 1) records.recordGroups ++
+    Ledger.Full.plainLinear .bigintIncrement 1)).map _ = _
+  rw [increment]
+  unfold Ledger.Full.draw
+  split
+  · change [nodeError (phaseLoss _)] = [nodeError 1]
+    rw [linear]
+  · change [nodeError (phaseLoss _), nodeError (phaseLoss _)] = [_, nodeError 1]
+    rw [linear]
+
+/-- **The ledger's error of the record phase vector** is the phase loss over the field, when the
+vector has a coordinate. -/
+theorem recordRows_root (records : Ledger.Full.BigintRecords) {D : ℕ}
+    (hD : coordinates records.recordGroups = D) (hPos : D ≠ 0) :
+    ledgerError records.recordEvents (bigintRecordsProtocolSpec D) ⟨.inl ⟨⟩, rfl⟩ =
+      nodeError (phaseLoss records.recordGroups) := by
+  have errors := recordRows_errors records
+  rw [hD, ite_eq_right hPos] at errors
+  have wide : ¬ Subsingleton (Fin D → F128) := fun single =>
+    hPos ((subsingleton_vector_iff F128 D).mp single)
+  unfold ledgerError
+  split
+  · exact (wide ‹_›).elim
+  · rw [← List.getElem?_map, errors]
+    rfl
+
+/-- **The ledger's error of the increment's coefficient** is one loss over the field, after
+every phase vector. -/
+theorem recordRows_increment (records : Ledger.Full.BigintRecords) {D : ℕ}
+    (hD : coordinates records.recordGroups = D) (hPos : D ≠ 0) (v : Fin D → F128) :
+    errChild oracleRoles (ledgerError records.recordEvents (bigintRecordsProtocolSpec D)) v
+      ⟨.inl ⟨⟩, rfl⟩ = nodeError 1 := by
+  have errors := recordRows_errors records
+  rw [hD, ite_eq_right hPos] at errors
+  have wide : ¬ Subsingleton (Fin 1 → F128) := fun single =>
+    one_ne_zero ((subsingleton_vector_iff F128 1).mp single)
+  have width := drawWidth_challenge (Fin D → F128)
+  unfold errChild ledgerError
+  split
+  · exact (wide ‹_›).elim
+  · rw [← List.getElem?_map, errors]
+    change (_ : List ℝ≥0∞)[drawWidth oracleRoles (OraclePos.challenge (Fin D → F128)) + 0]?.getD
+      ⊤ = _
+    rw [width, ite_eq_right (mt (subsingleton_vector_iff F128 D).mp hPos)]
+    rfl
+
+/-- **The record phase and the increment read are certified at their ledger rows.** This is
+`records_checked` at the errors of `BigintRecords.recordEvents`: the phase vector at its phase
+loss over the field, which is at least $1/q$ (`one_le_recordPhaseLoss`), then the increment's
+coefficient at $1/q$.
+
+Why each premise:
+* `hD`: the ledger's record groups draw as many coordinates as the classes' phase vector: two
+  pushed coefficients per class, then each class's coverage coefficient and certificate draws.
+* `hClasses`: some class is placed. With no class Rust places no Xbigint record and runs no
+  record phase; every placed class draws at least its coverage coefficient, so the phase vector
+  is then not empty.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (the phase) -/
+theorem records_checkedAt_rows (records : Ledger.Full.BigintRecords)
+    (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))
+    (bitPoint : Fin wordBits → F128) (cycles : ∀ j, Fin (classes j).logT → F128)
+    (data : O.Data) (pushed : Fin 2 → Fin n → F128) (counts : Fin n → F128) (inc trueInc : F128)
+    (shapeOk : Bool) (after : (Fin (recordCoordinates classes) → F128) → (Fin 1 → F128) → T)
+    (r : R) (hD : coordinates records.recordGroups = recordCoordinates classes)
+    (hClasses : n ≠ 0) :
+    Checked ((recordsExchange (O := O) (R := R) _ shapeOk after).protocol r) data
+      (RecordInputsTrue classes gathers bitPoint cycles data pushed counts ∧ inc = trueInc)
+      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1 ∧
+        out.2.1 0 * inc = out.2.1 0 * trueInc)
+      (ledgerError records.recordEvents (bigintRecordsProtocolSpec (recordCoordinates classes)))
+    := by
+  have hPos : recordCoordinates classes ≠ 0 := by
+    unfold recordCoordinates
+    omega
+  refine records_checked classes gathers bitPoint cycles data pushed counts inc trueInc shapeOk
+    after r ?_ fun v => ?_
+  · rw [recordRows_root records hD hPos]
+    change _ ≤ ((phaseLoss records.recordGroups : ℕ) : ℝ≥0∞) / Fintype.card F128
+    rw [← one_div]
+    gcongr
+    exact_mod_cast one_le_recordPhaseLoss records
+  · rw [recordRows_increment records hD hPos]
+    change _ ≤ ((1 : ℕ) : ℝ≥0∞) / Fintype.card F128
+    rw [Nat.cast_one, one_div]
 
 end BinaryJoltQed.Piop.Composition.Full.Spine.BigintParts
