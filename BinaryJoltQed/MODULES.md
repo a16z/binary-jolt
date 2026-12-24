@@ -976,6 +976,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/Increment.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Increment.lean) | The Xbigint increment read of the committed columns | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/IncrementView.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/IncrementView.lean) | The Xbigint increment read from one bridge view | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/LoneJoined.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneJoined.lean) | The lone Xbigint tail on the joined bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/LoneTail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneTail.lean) | The Xbigint front's tail where the forest runs alone | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterLift.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterLift.lean) | The lift of the Xbigint exchange before `spartan.outer` to the whole verifier | hand-written |
@@ -1537,6 +1538,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Layout/Records.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Records.lean) | The records of the Xbigint plan's slots | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Unique.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Unique.lean) | One span per slot and one piece per bit in the Xbigint plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Width.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Width.lean) | The plan's records have no set bit past their class width | hand-written |
+| [`Piop/Integer/Proofs/Bigint/LeafPieces.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LeafPieces.lean) | The leaf step for the Xbigint classes | hand-written |
 | [`Piop/Integer/Proofs/Bigint/OnHost.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/OnHost.lean) | A script on a projection of the host's bundle that hands the host's bundle on | hand-written |
 | [`Piop/Integer/Proofs/Bigint/PrimeAbort.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/PrimeAbort.lean) | The prime sampler's abort at every version | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordBits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordBits.lean) | The logical bits of an Xbigint record decode to its views | hand-written |

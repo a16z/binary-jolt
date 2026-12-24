@@ -10,7 +10,8 @@ values, the verifier draws challenges and checks equations. Examples are the reg
 binary product before `router.slots` and the record phases before `memory.bytecode`.
 
 A `StageExchange` packages one such exchange. It reads the committed oracles, adds no new
-oracle, and hands the committed oracles on to the rest of the verifier. So it has the form that
+oracle, and hands the committed oracles on to the rest of the verifier. A `BundleExchange` may
+end with more oracles than it reads, such as a payload it commits. So it has the form that
 a stage of the schedule takes. The protocol spec is an index of the type, so the add-on fixes it
 before the exchange runs. The prover's private state is `Unit`. A route steers the honest
 prover, and the law `public_eq` says that the route changes no public step. An add-on that is
@@ -18,7 +19,9 @@ off runs the empty exchange `StageExchange.skip`.
 
 ## Main definitions
 
-* `StageExchange`: the uniform draws and the steps of one exchange over a fixed protocol spec.
+* `BundleExchange`: the uniform draws and the steps of one exchange over a fixed protocol spec,
+  from one oracle bundle to another.
+* `StageExchange`: an exchange that ends with the oracles it reads.
 * `StageExchange.skip`: the empty exchange with a fixed result.
 * `StageExchange.Skips`: an exchange is the empty one.
 * `StageExchange.SkipsAt`: an exchange is the empty one and returns the transcript it was given.
@@ -41,10 +44,12 @@ namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction Choreo OracleComp
 
-/-- **One exchange of an add-on between two shared batches.** The exchange reads the committed
-oracles `O`, runs over the fixed protocol spec `spec`, and returns a value of type `Out` to the
-later parts of the same add-on. It ends with the committed oracles `O`, so the rest of the
-verifier still reads them.
+/-- **One exchange of an add-on between two shared batches, which may add oracles.** The
+exchange reads the committed oracles `In`, runs over the fixed protocol spec `spec`, and returns
+a value of type `Out` to the later parts of the same add-on. It ends with the oracles `OutB`,
+which the rest of the verifier reads: the committed oracles, with the oracles the exchange sends
+added, such as the auxiliary payload of the Xbigint front
+(`crates/binary-jolt-verifier/src/bitz/front.rs:389`).
 
 * `uniform` says that every challenge of `spec` is a uniform draw.
 * `protocol r` gives the prover and verifier steps when the honest prover follows the route
@@ -55,13 +60,18 @@ verifier still reads them.
 The spec is a type index, not a field. Every value at one shape and position therefore has the
 same challenge nodes, whatever the earlier draws were. That lets the ledger price the nodes.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
-structure StageExchange (O : OracleBundle) (R Out : Type) (spec : OracleProtocolSpec) where
+structure BundleExchange (In OutB : OracleBundle) (R Out : Type) (spec : OracleProtocolSpec) where
   /-- Every challenge of `spec` is a uniform draw. -/
   uniform : Choreo.HasUniformChallenges spec
   /-- The prover and verifier steps on a route. -/
-  protocol : R → Choreo .oracle (.base O) O Unit Unit Out spec
+  protocol : R → Choreo .oracle (.base In) OutB Unit Unit Out spec
   /-- The route changes no public step. -/
   public_eq : ∀ r r', (protocol r).toPublic = (protocol r').toPublic
+
+/-- **One exchange of an add-on that hands the committed oracles on unchanged.** It reads the
+committed oracles `O`, adds no oracle to them, and ends with `O`, so the rest of the verifier
+still reads them. -/
+abbrev StageExchange (O : OracleBundle) := BundleExchange O O
 
 namespace StageExchange
 

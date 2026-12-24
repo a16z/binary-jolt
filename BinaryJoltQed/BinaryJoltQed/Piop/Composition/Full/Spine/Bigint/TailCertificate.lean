@@ -43,9 +43,10 @@ the library's certificate to the host's data at the same errors. Of the four par
      verifier's forest; the split vector's length (`Integer.pieceCount`) counts them.
    * `Integer.onHost` hands on the host's bundle and drops the auxiliary payload. An end claim
      on the host's data then cannot name the payload, and the auxiliary claims
-     (`Integer.AuxiliaryClaim.Holds`) read it. Where the forest has a nonterminal level, the
-     tail has to hand on the host's bundle with the payload commitment added, which changes the
-     output bundle of `BigintParts.tail`.
+     (`Integer.AuxiliaryClaim.Holds`) read it. `FrontTail.loneJoinExchange` keeps the payload
+     (`Integer.onHostJoin`) and is certified at the ledger's error with an end claim that reads
+     it (`BigintParts.loneJoin_checked`); `BigintParts.tail` still has the host's bundle as its
+     output bundle.
 2. The error: the ledger's error of the tail's rows must bound
    `Integer.exponentFrontRoundError` at each challenge. The two agree in transcript order on
    every transcript (`Integer.prices_ledger`): the column point at $C/2^{128}$, the slot point at

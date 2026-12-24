@@ -29,7 +29,8 @@ states the leaf-step fact they need. It changes nothing in the M-extension model
 * `XbigintClassBits`, `XbigintEndpoint.Holds`: the class's logical bits and the endpoint's claim
   on them.
 * `XbigintBoundLeaf.PieceClaim`: the piece's claim on the logical vector, at the query weight.
-* `XbigintEndpointsGivePieces`: true endpoints give the piece's claim. Unproved.
+* `XbigintEndpointsGivePieces`: true endpoints give the piece's claim
+  (proved as `xbigintEndpointsGivePieces`).
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -192,11 +193,12 @@ def XbigintBoundLeaf.Compiled {logBits : ℕ}
     ∀ entry ∈ weights, pulls ordinal (64 * entry.1) 64 entry.2
   | .advice .., .offsets _ | .native .., .original _ => False
 
-/-- **The leaf step for the Xbigint classes: true endpoints give the piece's claim.** This is
-unproved. For a bound Xbigint piece whose compiled weight pulls back the query weight along the
-placement (`XbigintBoundLeaf.Compiled`), and logical bits that the placement puts into the
-logical vector, a true endpoint (`XbigintEndpoint.Holds`) gives the piece's claim on the logical
-vector (`XbigintBoundLeaf.PieceClaim`). It is the Xbigint counterpart of what
+/-- **The leaf step for the Xbigint classes: true endpoints give the piece's claim.** It holds
+(`xbigintEndpointsGivePieces`): the two sums agree term by term. For a bound Xbigint piece
+whose compiled weight pulls back the query weight along the placement
+(`XbigintBoundLeaf.Compiled`), and logical bits that the placement puts into the logical vector,
+a true endpoint (`XbigintEndpoint.Holds`) gives the piece's claim on the logical vector
+(`XbigintBoundLeaf.PieceClaim`). It is the Xbigint counterpart of what
 `CompiledSourceSumEq` gives the M-extension classes; the leaf step joins the pieces' claims into
 the claim of the original table.
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`),
