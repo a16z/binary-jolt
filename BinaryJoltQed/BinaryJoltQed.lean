@@ -646,9 +646,11 @@ import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Projection
 import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
+import BinaryJoltQed.Piop.Composition.Full.Examples.Degenerate
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
+import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Sound

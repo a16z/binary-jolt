@@ -677,9 +677,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Embedding/Projection.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Projection.lean) | Full statements at a plain shape as epoch-1 instances | hand-written |
 | [`Piop/Composition/Full/Embedding/ProjectionRelation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/ProjectionRelation.lean) | The full relation at a projecting statement is the epoch-1 relation | hand-written |
 | [`Piop/Composition/Full/Embedding/Relation.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Relation.lean) | Under a base configuration the full relation is today's relation | hand-written |
+| [`Piop/Composition/Full/Examples/Degenerate.lean`](BinaryJoltQed/Piop/Composition/Full/Examples/Degenerate.lean) | Parts with no challenge satisfy the three headlines | hand-written |
 | [`Piop/Composition/Full/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Headline.lean) | The top statements of the full configuration | hand-written |
 | [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | At today's shapes the full top statements are the epoch-1 top statements | hand-written |
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
+| [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Path.lean) | The path bound of today's protocol as full protocol parts | hand-written |
