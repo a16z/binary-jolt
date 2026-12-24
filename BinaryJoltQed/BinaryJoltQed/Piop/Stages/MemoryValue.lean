@@ -49,9 +49,9 @@ claim is the sum of its polynomial over the cube, as `Batch.MemberFacts.pre_of_c
 ## Main statements
 
 * `memoryValue_eq_bind`: the block is the draw bound to the batch, by `rfl`.
+* `eval_memoryValue`: the verifier's checks on a full transcript, in transcript order.
 
-`MemoryValueCert.lean` states what the verifier checks (`eval_memoryValue`) and certifies the
-stage (`memoryValue_cert`).
+`MemoryValueCert.lean` certifies the stage (`memoryValue_cert`).
 
 ## Implementation notes
 
