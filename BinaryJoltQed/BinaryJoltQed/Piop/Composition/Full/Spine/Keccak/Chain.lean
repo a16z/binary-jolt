@@ -357,7 +357,7 @@ theorem NativeTail.lanePointOf_output (run : NativeTail keccak params) :
   exact lanePointOf_wordClaim params _ _ _
 
 /-- **Closed post-state RAM endpoints and true routed claims bind each partition's written lanes
-at the head's lane point (unproved).** For every native tail and checked split of its claims: if
+at the head's lane point.** For every native tail and checked split of its claims: if
 every RAM endpoint closes on the RAM sources of the host's data `d` beside its viewed tables, and
 the routed claims hold, then for every partition `c` the claimed lanes below its written width,
 weighted by the lane factor at the head's lane point, sum to the same as the output table's lanes
@@ -372,7 +372,8 @@ output at unallocated records, and the routed output flags true, that equation i
 asks nothing of a lane past the written width, so raising an unwritten lane
 (`NativeTail.bump_not_both`) leaves both sides unchanged. It is one equation per partition, not
 one per lane: two written lanes can err with opposite weights, which the lane point catches
-(`Piop.Keccak.lanesSide_prob`). No module proves the multilinear identity.
+(`Piop.Keccak.lanesSide_prob`). `OutputHalfWritten.of_tables` proves it from the viewed output
+table through the endpoint's multilinear identity (`outputEndpoint_residual_written`).
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446` (`Routing::finish`) -/
 def OutputHalfWritten (routedHold : List (RoutedClaim keccak) → Prop)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))

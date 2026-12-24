@@ -1808,6 +1808,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/NativeTail.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeTail.lean) | The checked openings of a successful native tail | hand-written |
 | [`Piop/Keccak/Link/Proofs/OutputPoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/OutputPoints.lean) | Rust's output points are the points of `outputPointOf` | hand-written |
 | [`Piop/Keccak/Link/Proofs/PortBridge.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PortBridge.lean) | The Keccak RAM gathers and the port check | hand-written |
+| [`Piop/Keccak/Link/Proofs/PostState.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PostState.lean) | The multilinear identity of the post-state endpoint | hand-written |
 | [`Piop/Keccak/Link/Proofs/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Ram.lean) | Soundness and completeness of the two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/RamDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/RamDraw.lean) | The coefficient draw of the Keccak RAM gathers is checked | hand-written |
 | [`Piop/Keccak/Link/Proofs/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Records.lean) | The early Keccak record phase agrees with the ledger | hand-written |

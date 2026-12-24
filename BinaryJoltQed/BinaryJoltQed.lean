@@ -1776,6 +1776,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeTail
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PortBridge
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.PostState
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.RamDraw
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Records
