@@ -768,6 +768,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OpeningPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OpeningPricing.lean) | Exact pricing of the openings and the close | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterFront.lean) | The sparse prologue of the outer stage draws what its nonce row prices | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Affine.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Affine.lean) | The affine peel bound | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Draw.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Draw.lean) | The coefficient draw of a gather that does not close the slot inputs | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Product.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Product.lean) | The peel step of a binary product that does not close the slot inputs | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Split.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Split.lean) | The registered gathers split in the order of the transcript | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Straddle.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Straddle.lean) | The peel step of a crossing family that does not close the slot inputs | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Batch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Batch.lean) | The slot batch's split soundness from the lane test and the rounds | hand-written |
