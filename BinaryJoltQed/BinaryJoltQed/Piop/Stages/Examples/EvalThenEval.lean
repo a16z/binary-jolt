@@ -64,9 +64,10 @@ the input claims `True` follow from any output claims.
 ## Implementation notes
 
 The certificate of the protocol is assembled from the certificates of the two batches: each
-batch gives its members' facts as a `Batch.MemberFacts`, the seam between them is `assemble_holds` (forward,
-for completeness) and `holds_of_assemble` (backward, for soundness), and `Stage.Cert.bindScope`
-and `Stage.Cert.bindComplete` carry the claims across the first batch.
+batch gives its members' facts as a `Batch.MemberFacts`, the seam between them is
+`assemble_holds` (forward, for completeness) and `holds_of_assemble` (backward, for soundness),
+and `Stage.Cert.bindScope` and `Stage.Cert.bindComplete` carry the claims across the first
+batch.
 
 ## References
 
