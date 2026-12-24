@@ -17,7 +17,7 @@ in Rust's order (`crates/binary-jolt-verifier/src/verifier/outer.rs:63`, `verify
    (`Hosted.hostProtocolSpec` at the outer native shape).
 
 The batch has one round per round of its longest window. So the rounds match row for row when the
-members' windows have the lengths of the ledger's members (`hostRounds_eq_length_hostedDegrees`).
+members' windows have the lengths of the ledger's members (`hostRounds_eq_hostedLength`).
 
 Without a front and without products, the stage is the epoch-1 outer batch that the full
 configuration runs without an M reservation (`Schedule.Unreserved.outerStep`), and its rows price
@@ -25,7 +25,7 @@ that batch's protocol `Epoch1.IndexedOuter.spec` exactly (`outerEvents_exactlyPr
 
 ## Main results
 
-* `hostProtocolSpec_pricedByNodeCount`: a host batch takes one node for its coefficients and one
+* `hostBatch_pricedByNodeCount`: a host batch takes one node for its coefficients and one
   per round.
 * `outerBatch_exactlyPricedBy`: the F2 draw and the batch are exactly priced by their rows.
 * `sparseEvents_exactlyPricedBy`: the sparse prologue is exactly priced by its rows.
@@ -56,7 +56,7 @@ theorem length_hostedDegrees (rounds degree : ℕ) (members : List (List ℕ)) :
 /-- **A host batch has the ledger's rounds** when its members' windows have the lengths of the
 ledger's member degree lists, in order. Both take the longest window.
 `crates/binary-jolt-verifier/src/stages/hosted.rs` (`HostSchedule::rounds`) -/
-theorem hostRounds_eq_length_hostedDegrees (shape : NativeShape) (degree : ℕ) :
+theorem hostRounds_eq_hostedLength (shape : NativeShape) (degree : ℕ) :
     ∀ (shapes : List MemberShape) (members : List (List ℕ)),
       members.map List.length = shapes.map MemberShape.windowLength →
       hostRounds shape shapes = (Ledger.hostedDegrees shape.rounds degree members).length
@@ -65,7 +65,7 @@ theorem hostRounds_eq_length_hostedDegrees (shape : NativeShape) (degree : ℕ) 
   | _ :: _, [], lengths => nomatch lengths
   | member :: shapes, degrees :: members, lengths => by
     simp only [List.map_cons, List.cons.injEq] at lengths
-    have rest := hostRounds_eq_length_hostedDegrees shape degree shapes members lengths.2
+    have rest := hostRounds_eq_hostedLength shape degree shapes members lengths.2
     rw [length_hostedDegrees] at rest ⊢
     simp only [hostRounds, List.foldr_cons] at rest ⊢
     rw [← rest, lengths.1]
@@ -96,7 +96,7 @@ round. The prover's values after the rounds draw nothing.
 The premise `claims` is needed: with no claim and no member, the coefficient vector is empty and
 draws nothing.
 `crates/binary-jolt-verifier/src/stages/hosted.rs` (`reduce`, `append_outputs`) -/
-theorem hostProtocolSpec_pricedByNodeCount (shape : NativeShape) (shapes : List MemberShape)
+theorem hostBatch_pricedByNodeCount (shape : NativeShape) (shapes : List MemberShape)
     (claims : 0 < shape.claimCount) :
     PricedByNodeCount (1 + hostRounds shape shapes) (hostProtocolSpec shape shapes) := by
   have many : ¬ Subsingleton (Fin (shape.claimCount + shapes.length) → F128) := by
@@ -144,7 +144,7 @@ theorem outerBatch_exactlyPricedBy (t : ℕ) (groups : List ChallengeGroup) (cou
         (hostProtocolSpec (outerShape t) shapes)) := by
   unfold outerBatchEvents
   simp only [Ledger.Full.lift_append, List.append_assoc]
-  refine ExactlyPricedBy.challenge ?_ (hostProtocolSpec_pricedByNodeCount (outerShape t) shapes
+  refine ExactlyPricedBy.challenge ?_ (hostBatch_pricedByNodeCount (outerShape t) shapes
     Nat.one_pos _ ?_)
   · rw [length_ledgerNodes_lift, Ledger.Epoch1.draw,
       length_nodes_fieldDraw _ _ (show (Ledger.Epoch1.Guard.phase 1).priced = true from rfl),
@@ -156,7 +156,7 @@ theorem outerBatch_exactlyPricedBy (t : ℕ) (groups : List ChallengeGroup) (cou
   · rw [ledgerNodes_append, ledgerNodes_append, List.length_append, List.length_append,
       length_ledgerNodes_plainLinear, length_ledgerNodes_exit, length_ledgerNodes_lift,
       length_nodes_hostedSumcheck,
-      ← hostRounds_eq_length_hostedDegrees (outerShape t) 3 shapes members lengths,
+      ← hostRounds_eq_hostedLength (outerShape t) 3 shapes members lengths,
       ite_eq_right (show ¬ 1 + count = 0 by omega), Nat.add_zero]
 
 /-! ### The sparse prologue -/

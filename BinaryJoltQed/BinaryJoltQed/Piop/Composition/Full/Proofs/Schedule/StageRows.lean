@@ -136,7 +136,7 @@ def columnOpeningRows : List Ledger.Epoch1.Event :=
 
 /-- **The sheet fold and its column point**, when the cycle reduction closes on its own.
 `crates/binary-jolt-verifier/src/verifier/openings.rs:77` (`SheetFold::new`) -/
-def sheetFoldRows : List Ledger.Epoch1.Event :=
+def sheetFoldOpeningRows : List Ledger.Epoch1.Event :=
   if full.grows then []
   else
     Ledger.Epoch1.draw .sheetFold .opening [group (.point full.base.logSheets) 0] ++
@@ -180,7 +180,7 @@ def stageRows : Stage → List Ledger.Full.Event
   | .keccakFinish => []
   | .reduceCycles => full.reductionEvents
   | .columnOpening => lift (columnOpeningRows full)
-  | .sheetFold => lift (sheetFoldRows full)
+  | .sheetFold => lift (sheetFoldOpeningRows full)
   | .traceOpening => []
   | .auxiliaryOpening => lift ((full.front.map Ledger.Epoch1.FrontShape.openingEvents).getD [])
   | .adviceOpening => (full.advice.map Ledger.Full.AdviceShape.openingEvents).getD []
@@ -237,7 +237,7 @@ theorem openingEvents_eq_stageRows :
       stageRows full .adviceOpening := by
   by_cases h : full.grows <;>
     simp only [Ledger.Full.FullShape.openingEvents, stageRows, columnOpeningRows,
-      sheetFoldRows, h, ↓reduceIte, Bool.false_eq_true, Ledger.Full.lift_nil,
+      sheetFoldOpeningRows, h, ↓reduceIte, Bool.false_eq_true, Ledger.Full.lift_nil,
       Ledger.Full.lift_append, List.append_nil, List.nil_append, List.append_assoc]
 
 /-- **Every body stage in Rust's order**, written out. -/
