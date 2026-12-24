@@ -846,6 +846,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.ScheduledSegments
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SharedTicks
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.DefaultWidths
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.Lift
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.MetadataProgram
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.NativeWidths
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.OneSheet
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Span.PlacedContext

@@ -26,7 +26,6 @@ frame (`ProgramAtFrame`).
 * `PlacementLayoutFacts`: the placement's widths pass the layout facts at the shape's exponents.
 * `ProgramAtFrame`: a trusted program has the frame's metadata, extent and RAM bound.
 * `Instance.placedContext`: the admitted context of a full statement at the placement's widths.
-* `PublicSource.trusted`: the trusted program of a public source, for an RV64I program.
 
 ## Main results
 
@@ -34,7 +33,9 @@ frame (`ProgramAtFrame`).
   placement widths and its trace exponent is the shape's.
 * `Instance.placementLayoutFacts_of_keeps`: the layout facts hold when the placement keeps the
   native layout.
-* `PublicSource.trusted_atFrame`: the trusted program of a public source is at the frame.
+
+`PublicSource.metadataProgram` (`MetadataProgram.lean`) is a program at the frame for a public
+source of any configuration.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
@@ -72,57 +73,6 @@ structure ProgramAtFrame (frame : Frame) (program : TrustedProgram) : Prop where
   /-- `ImageOutsideRam` passed: the image region ends inside the frame's RAM. -/
   imageInRam : program.imageStart + 2 ^ program.logImageWords ≤ 2 ^ Protocol.Tables.logKRam
     frame.widths
-
-section Public
-
-variable {I : InstructionSet} {configuration : _root_.BinaryJoltQed.Bytecode.Configuration}
-  {frame : Frame}
-
-/-- **The trusted program of a public source.** It has the frame's metadata, the source's rows
-and image, and the digest of those, which `PublicProgram::new` caches. A trusted program
-describes an RV64I program: its rows are encoded against the RV64I variant list (`encoded`), and
-every valid row is the row of an instruction outside M (`rv64i`). The public source does not
-record these two facts, and they fail for a configuration with M, Zbc, Xgf128, Xkeccak or
-Xbigint, whose rows hold other variants; so they are premises.
-`crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
-def PublicSource.trusted (source : PublicSource I configuration frame)
-    (encoded : Protocol.RowsEncoded frame.lowestAddress.toBitVec
-      (source.rows.toRows frame.metadata.pcBase frame.logKBytecode))
-    (rv64i : Run.SourceRows frame.lowestAddress.toBitVec
-      (source.rows.toRows frame.metadata.pcBase frame.logKBytecode)) : TrustedProgram where
-  logKBytecode := frame.logKBytecode
-  pcBase := frame.metadata.pcBase
-  entryPc := frame.metadata.entryPc
-  lowestAddress := frame.lowestAddress
-  rows := source.rows
-  image := source.image
-  digest := source.rows.publicDigest frame.logKBytecode frame.metadata.pcBase
-    frame.metadata.entryPc frame.lowestAddress source.image
-  digest_eq := rfl
-  dimension := frame.metadata.dimension
-  sized := source.sized
-  imageOk := source.imageOk
-  pcRange := source.pcRange
-  entryAligned := frame.metadata.entryAligned
-  encoded := encoded
-  source := rv64i
-  first := source.first
-  extent := frame.extent
-  extent_eq := source.extentOf
-
-/-- **The trusted program of a public source is at the frame.** Its metadata is the frame's,
-its rows have the frame's extent, and the source's image check (`ImageOutsideRam`) is the
-image bound.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`CheckedInputs::check_finish`) -/
-theorem PublicSource.trusted_atFrame (source : PublicSource I configuration frame)
-    (encoded : Protocol.RowsEncoded frame.lowestAddress.toBitVec
-      (source.rows.toRows frame.metadata.pcBase frame.logKBytecode))
-    (rv64i : Run.SourceRows frame.lowestAddress.toBitVec
-      (source.rows.toRows frame.metadata.pcBase frame.logKBytecode)) :
-    ProgramAtFrame frame (source.trusted encoded rv64i) :=
-  ⟨rfl, rfl, rfl, source.extentOf.symm, source.imageEnd⟩
-
-end Public
 
 namespace Instance
 
