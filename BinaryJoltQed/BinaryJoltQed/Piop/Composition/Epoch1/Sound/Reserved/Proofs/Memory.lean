@@ -11,6 +11,18 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryBudget
 The address batch checks the Advice selector at the same cycle point as record preparation.
 Its record and port members open separate suffixes of the joint point. The final reduction
 authenticates these reports and the extra column on the original commitment.
+
+## Main definitions
+
+* `integerJointMoves`, `integerMemoryMoves`: the schedules of the suffix after the memory
+  claims and after record preparation.
+* `integerAfterMemory`: the batches of the suffix after the memory claims.
+
+## Main results
+
+* `memory_batches_checked`: the two memory batches pass facts from the read output on.
+* `memory_suffix_split`: the suffix splits at record preparation.
+* `memory_suffix_checked`: the suffix checks the pointer certificate and the parity equation.
 -/
 
 noncomputable section
@@ -103,7 +115,6 @@ private theorem bytecode_data (r : HostedClaim B) (d : B.Data)
         (bytecodeOccupancy p.frame) (s.checked.bytecode y claims) tr.1) d body
   · exact congrArg (fun result => result.2.1.1.points) run
 
-set_option maxHeartbeats 1000000 in
 /-- Discharge preparation at the actual host return. The fixed part of the result keeps
 the address and crossing equations needed at the preceding memory and cycle batches. -/
 theorem bytecode_preparation_checked {c : PointerCertificateView v}
@@ -190,11 +201,26 @@ open private BadCycle.carry from BinaryJoltQed.Piop.Composition.Proofs.Reduction
 open Ledger
 open PathBudget (atNode)
 
-set_option maxHeartbeats 1200000 in
-/-- The two memory batches preserve the data used in the pointer and parity identities.
-Each batch consumes its own window before the address check. -/
-theorem memory_batches_carry {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
-    [u : Choreo.HasUniformChallenges wire] (d : B.Data) (pending : Prop)
+/-- The value batch returns the data it receives. -/
+private theorem value_data {cfg : Memory.Value.ValueConfig} {R : Type}
+    (view : Memory.Value.UpstreamView cfg R) (record : R) (d : cfg.Oracle.Data)
+    (t : OracleTranscript (Memory.Value.valueEvaluationProtocolSpec cfg.logT cfg.portCount)) :
+    ((Memory.Value.recordProtocol cfg view record).eval d t).2.2 = d :=
+  (Memory.Value.record_evaluation_keeps_record cfg R view record d t).2.2.1
+
+/-- **The two memory batches pass facts on to the rest of the suffix.** The RAM read batch
+turns `before` into `after r` at its output `r`. The fact `after r` and the data
+hold through the value batch. The two batches have separate windows of draws.
+
+Read `next` as the batches after the memory claims, and `runs` and `h` as their schedules.
+The premise `first` is the check of the read batch at error `err`. The premise `price` says
+that `err` is the price of the ledger rows `rs` of the read batch. The premise `later` is
+the check of `next` from the facts at the read output.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
+theorem memory_batches_checked {q wire : OracleProtocolSpec}
+    [uq : Choreo.HasUniformChallenges q] [u : Choreo.HasUniformChallenges wire] (d : B.Data)
+    {before : Prop} {after : Memory.Read.ConfiguredOutput (readConfig v.bytecode)
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan → Prop}
     (next : MemoryClaims (geometry := portGeometry p.frame) v.bytecode
       (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records) → Batches B)
     (runs : ∀ cl, (next cl).Follows q)
@@ -204,10 +230,22 @@ theorem memory_batches_carry {q wire : OracleProtocolSpec} [uq : Choreo.HasUnifo
       (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT) rs)
     (vdraws : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
       (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs)
-    (later : ∀ cl, Checked ((next cl).run q (runs cl)) d pending
+    {err : Router.Slots.Errors (Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)}
+    (price : BinaryDraws.price (s := Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT) rs =
+      err)
+    (first : Checked (Memory.Read.Epoch1.readProtocol (readConfig v.bytecode) B s.checked.trace
+      (Epoch1.readPlan (portGeometry p.frame))
+      (readHooks (geometry := portGeometry p.frame) v.bytecode
+        ((Crossings.fromRouter y.after).sources s.checked.records))
+      ((y.reads v.bytecode).toInput, slotTarget (portGeometry p.frame) y.fields))
+      d before (fun r _ => after r) err)
+    (later : ∀ cl, Checked ((next cl).run q (runs cl)) d (after cl.read)
       (fun _ _ => True) (atNode uq.uniform ns)) :
-    Checked ((s.checked.withMemory y (fun cl _ => next cl)).run wire h) d pending
+    Checked ((s.checked.withMemory y (fun cl _ => next cl)).run wire h) d before
       (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) := by
+  subst price
   let g := portGeometry p.frame
   let plan := (Epoch1.readPlan g).toPortPlan
   let sources := (Crossings.fromRouter y.after).sources s.checked.records
@@ -232,20 +270,40 @@ theorem memory_batches_carry {q wire : OracleProtocolSpec} [uq : Choreo.HasUnifo
     ⟨q, rfl, fun z => runs (claim r z)⟩
   let um : Choreo.HasUniformChallenges mid := inferInstance
   refine checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3) rest follows h d
-    _ (vs.map Prod.snd ++ ns) (fun w => (rdraws.prepend um.uniform w _).2)
-    (BadCycle.carry read d pending (BinaryDraws.price rs)) ?_
+    _ (vs.map Prod.snd ++ ns) (fun w => (rdraws.prepend um.uniform w _).2) first ?_
   intro tr rd _
   have kept : rd.2.2 = d := BadCycle.read_data (readConfig v.bytecode) B s.checked.trace
     (Epoch1.readPlan g) hooks (reads.toInput, target) d tr
   refine checked_split_at_batch (b := q) (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
     (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
     (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
-    (BadCycle.carry (value rd.2.1) rd.2.2 pending (BinaryDraws.price vs)) ?_
-  intro t vals _
-  have same : vals.2.2 = d := (Memory.Value.record_evaluation_keeps_record _ _ view
-    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).2.2.1.trans kept
-  rw [same]
+    (BadCycle.carry (value rd.2.1) rd.2.2 (after rd.2.1) (BinaryDraws.price vs)) ?_
+  intro t
+  dsimp only
+  intro _
+  rw [(value_data view (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).trans kept]
   exact later _
+
+/-- **The two memory batches keep a fixed fact.** This is `memory_batches_checked` with the
+same fact `pending` before and after the read batch.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
+theorem memory_batches_carry {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
+    [u : Choreo.HasUniformChallenges wire] (d : B.Data) (pending : Prop)
+    (next : MemoryClaims (geometry := portGeometry p.frame) v.bytecode
+      (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records) → Batches B)
+    (runs : ∀ cl, (next cl).Follows q)
+    (h : (s.checked.withMemory y (fun cl _ => next cl)).Follows wire)
+    (rs vs : List PublicRows.Row) (ns : List Ledger.Epoch1.Node)
+    (rdraws : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT) rs)
+    (vdraws : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
+      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs)
+    (later : ∀ cl, Checked ((next cl).run q (runs cl)) d pending
+      (fun _ _ => True) (atNode uq.uniform ns)) :
+    Checked ((s.checked.withMemory y (fun cl _ => next cl)).run wire h) d pending
+      (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) :=
+  memory_batches_checked m s y d (after := fun _ => pending) next runs h rs vs ns rdraws vdraws
+    rfl (BadCycle.carry _ d pending _) later
 
 /-- The shared vector is nonempty even if there are no column reads. Its single
 row precedes the two memory batches on every path. -/
@@ -264,7 +322,114 @@ theorem preparation_price_split (c : PointerCertificateView v) (n : ℕ)
   exact (PathBudget.atNode_prepend_binary u w draws ns).trans
     (congrArg (fun e => Memory.Bytecode.HostComposition.errors e (atNode u ns)) cost)
 
-set_option maxHeartbeats 1600000 in
+section Continuation
+
+variable (c : PointerCertificateView v) (front : IntegerLayout p) (access : FrontAccess front)
+
+/-- **The address and opening moves.** The address batch draws its coefficients and runs
+the bytecode ports with the M record member. The reduction and the
+final opening follow.
+
+The record windows count the pointer reads and the advice endpoints of the integer front.
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
+abbrev integerJointMoves : Moves :=
+  (Moves.batch (OracleProtocolSpec.challenge s.checked.AddressCoefficients
+    (FreeM.append (portProtocolSpec (Geometry.ofPlaced p.frame) (addressShape v.admitted)
+      [recordShape v c]) fun _ => OracleProtocolSpec.done))).followedBy
+    (IntegerHost.finishMoves (tableWindows v.bytecode (committedTable v) (portGeometry p.frame))
+      p.frame (registeredWindows v (Integer.Bridge.readPlan v) front.front.endpoints)
+      access.opening.hasAuxiliary)
+
+/-- **The moves from the RAM read batch to the final opening.** The RAM read batch and the
+value batch come first. The moves of `integerJointMoves` follow.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
+abbrev integerMemoryMoves : Moves :=
+  (Moves.batch (Memory.Read.configuredProtocolSpec
+    (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam
+      v.admitted.logT)).followedBy
+    ((Moves.batch (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
+      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))).followedBy
+      (integerJointMoves m s c front access))
+
+/-- **The batches after the memory claims.** Bytecode checks the M record `prep` against
+the memory claims `cl`. The reduction then folds the integer column, the pointer tensors
+and the advice claims, and the final opening checks them.
+
+This is the continuation of `withInteger` after the memory batches.
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
+abbrev integerAfterMemory (prep : RecordPreparation v c (Integer.Bridge.readPlan v).length)
+    (cl : MemoryClaims (geometry := portGeometry p.frame) v.bytecode (committedTable v)
+      ((Crossings.fromRouter y.after).sources s.checked.records)) : Batches B :=
+  s.checked.withBytecode y cl [integerRecord m y.after prep] fun out =>
+    let pointer := integerTensors m y.after prep
+      (shapes := crossingShapes (Geometry.ofPlaced p.frame)) out.hosted
+    let advice := front.front.endpoints.advice.map (front.physical.adviceClaim (committedTable v))
+    s.checked.finish y cl out.address
+      (fun _ => ⟨integerColumn m y.after prep, pointer ++ advice⟩)
+      out.ports.draws out.ports.point out.ports.fields access.opening
+
+/-- **The batches after the memory claims follow `integerJointMoves`.** The schedule does not
+depend on the M record or the memory claims.
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
+theorem integerAfterMemory_follows (prep : RecordPreparation v c (Integer.Bridge.readPlan v).length)
+    (cl : MemoryClaims (geometry := portGeometry p.frame) v.bytecode (committedTable v)
+      ((Crossings.fromRouter y.after).sources s.checked.records)) :
+    (integerAfterMemory m s y c front access prep cl).Follows
+      (integerJointMoves m s c front access).spec :=
+  ⟨(IntegerHost.finishMoves (tableWindows v.bytecode (committedTable v) (portGeometry p.frame))
+      p.frame (registeredWindows v (Integer.Bridge.readPlan v) front.front.endpoints)
+      access.opening.hasAuxiliary).spec, rfl,
+    IntegerHost.integer_finish m s c front access y prep cl⟩
+
+/-- **The memory batches and their continuation follow `integerMemoryMoves`.** The schedule
+does not depend on the M record.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
+theorem integer_memory_follows (prep : RecordPreparation v c (Integer.Bridge.readPlan v).length) :
+    (s.checked.withMemory y fun cl _ => integerAfterMemory m s y c front access prep cl).Follows
+      (integerMemoryMoves m s c front access).spec :=
+  Batches.follows_step rfl fun _ => Batches.follows_step rfl fun _ =>
+    integerAfterMemory_follows m s y c front access prep _
+
+end Continuation
+
+/-- **The suffix after the cycle batch passes facts from record preparation to memory.**
+Record preparation turns `before` into `mid` at its output. The memory batches, bytecode and
+the final opening then run from `mid`.
+
+Read `later` as the ledger nodes after the shared row of record preparation. The premise
+`first` is the check of record preparation. The premise `memory` is the check of the rest of
+the suffix, for every prepared M record.
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
+theorem memory_suffix_split (c : PointerCertificateView v) (front : IntegerLayout p)
+    (access : FrontAccess front) (d : B.Data) {wire : OracleProtocolSpec}
+    [u : Choreo.HasUniformChallenges wire] (runs : (withInteger m s c front access y).Follows wire)
+    [um : Choreo.HasUniformChallenges (integerMemoryMoves m s c front access).spec]
+    (later : List Ledger.Epoch1.Node) {before : Prop}
+    {mid : RecordPreparationInput v.sourceCount (Integer.Bridge.readPlan v).length ×
+      RecordPreparation v c (Integer.Bridge.readPlan v).length → B.Data → Prop}
+    (first : Checked (prepareSharedRecords v c (m.toJoinHost.cyclePoint y.after.output)
+      (Integer.Bridge.readPlan v).length (m.mInput y.after.output y.after.outcome)) d before mid
+      (sharedRecordRbrError v c (Integer.Bridge.readPlan v).length))
+    (memory : ∀ prep : RecordPreparation v c (Integer.Bridge.readPlan v).length,
+      Checked ((s.checked.withMemory y fun cl _ =>
+        integerAfterMemory m s y c front access prep cl).run
+          (integerMemoryMoves m s c front access).spec
+          (integer_memory_follows m s y c front access prep)) d
+        (mid (m.mInput y.after.output y.after.outcome, prep) d) (fun _ _ => True)
+      (atNode um.uniform later)) :
+    Checked ((withInteger m s c front access y).run wire runs) d before (fun _ _ => True)
+      (atNode u.uniform
+        (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ :: later)) := by
+  let reads := Integer.Bridge.readPlan v
+  refine checked_split_at_batch (b := (integerMemoryMoves m s c front access).spec)
+    (prepareSharedRecords v c (m.toJoinHost.cyclePoint y.after.output) reads.length
+      (m.mInput y.after.output y.after.outcome)) (recordPhaseId v c reads.length)
+    (fun z => s.checked.withMemory y fun cl _ => integerAfterMemory m s y c front access z.2 cl)
+    (fun z => integer_memory_follows m s y c front access z.2) runs d _ later
+    (fun w => preparation_price_split c reads.length um.uniform w later) first ?_
+  rintro ⟨contribution, draws, ⟨⟩⟩ result _
+  exact memory result.2.1.2
+
 /-- At the returned cycle point, the suffix checks the pointer certificate and the
 multilinear parity equation together. The schedule of the suffix can be transported
 independently of the actual cycle messages. -/
@@ -290,48 +455,23 @@ theorem memory_suffix_checked (c : PointerCertificateView v)
       (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
         (rs.map Prod.snd ++ (vs.map Prod.snd ++ (rows.map Prod.snd ++ last))))) := by
   intro g view width rows ns last
-  let reads := Integer.Bridge.readPlan v
-  let x := m.toJoinHost.cyclePoint y.after.output
-  let input := m.mInput y.after.output y.after.outcome
-  let plan := (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
-  let finish := IntegerHost.finishMoves (tableWindows v.bytecode view (portGeometry p.frame))
-    p.frame (registeredWindows v reads front.front.endpoints) access.opening.hasAuxiliary
-  let joint := (Moves.batch (OracleProtocolSpec.challenge s.checked.AddressCoefficients
-    (FreeM.append (portProtocolSpec g (addressShape v.admitted) [recordShape v c])
-      fun _ => OracleProtocolSpec.done))).followedBy finish
-  let mem := (Moves.batch (Memory.Read.configuredProtocolSpec plan v.admitted.logKRam
-    v.admitted.logT)).followedBy ((Moves.batch (Memory.Value.valueEvaluationProtocolSpec
-      v.admitted.logT (Memory.Read.writerCount plan))).followedBy joint)
-  let _ : Choreo.HasUniformChallenges joint.spec := ⟨joint.uniform⟩
-  let _ : Choreo.HasUniformChallenges mem.spec := ⟨mem.uniform⟩
-  let next := fun (prep : RecordPreparation v c reads.length)
-      (cl : MemoryClaims (geometry := portGeometry p.frame) v.bytecode view
-        ((Crossings.fromRouter y.after).sources s.checked.records)) =>
-    s.checked.withBytecode y cl [integerRecord m y.after prep] fun out =>
-      let pointer := integerTensors m y.after prep (shapes := crossingShapes g) out.hosted
-      let advice := front.front.endpoints.advice.map (front.physical.adviceClaim view)
-      s.checked.finish y cl out.address (fun _ => ⟨integerColumn m y.after prep, pointer ++ advice⟩)
-        out.ports.draws out.ports.point out.ports.fields access.opening
-  have follows : ∀ prep cl, (next prep cl).Follows joint.spec := fun prep cl =>
-    ⟨finish.spec, rfl, IntegerHost.integer_finish m s c front access y prep cl⟩
-  let rest := fun z : RecordPreparationInput v.sourceCount reads.length ×
-      RecordPreparation v c reads.length =>
-    s.checked.withMemory y (fun cl _ => next z.2 cl)
-  have runsMem : ∀ z, (rest z).Follows mem.spec := by
-    intro z
-    exact Batches.follows_step rfl fun _ => Batches.follows_step rfl fun _ => follows z.2 _
-  let later := rs.map Prod.snd ++ (vs.map Prod.snd ++ (rows.map Prod.snd ++ last))
-  refine checked_split_at_batch (b := mem.spec) (prepareSharedRecords v c x reads.length input)
-    (recordPhaseId v c reads.length) rest runsMem runs d _ later
-    (fun w => preparation_price_split c reads.length mem.uniform w later)
+  let _ : Choreo.HasUniformChallenges (integerJointMoves m s c front access).spec :=
+    ⟨(integerJointMoves m s c front access).uniform⟩
+  let _ : Choreo.HasUniformChallenges (integerMemoryMoves m s c front access).spec :=
+    ⟨(integerMemoryMoves m s c front access).uniform⟩
+  refine memory_suffix_split m s y c front access d runs _
     (CrossingRegistration.carry_checked (sampled_identities_checked m s c y.after d)
       (AdviceOpening front access d)) ?_
-  rintro ⟨contribution, draws, ⟨⟩⟩ result _
-  let prep := result.2.1.2
-  refine memory_batches_carry m s y (q := joint.spec) d _ (next prep) (follows prep)
-    (runsMem result.2.1) rs vs (rows.map Prod.snd ++ last) rdraws vdraws ?_
+  intro prep
+  refine memory_batches_carry m s y (q := (integerJointMoves m s c front access).spec) d _
+    (integerAfterMemory m s y c front access prep)
+    (integerAfterMemory_follows m s y c front access prep)
+    (integer_memory_follows m s y c front access prep) rs vs (rows.map Prod.snd ++ last)
+    rdraws vdraws ?_
   intro cl
-  exact (bytecode_preparation_checked m s y cl prep front access d (wire := joint.spec)
-    (follows prep cl)).weaken (fun h => ⟨⟨h.1.1, h.1.2.1⟩, h.2⟩) (fun _ _ h => h)
+  exact (bytecode_preparation_checked m s y cl prep front access d
+    (wire := (integerJointMoves m s c front access).spec)
+    (integerAfterMemory_follows m s y c front access prep cl)).weaken
+    (fun h => ⟨⟨h.1.1, h.1.2.1⟩, h.2⟩) (fun _ _ h => h)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction

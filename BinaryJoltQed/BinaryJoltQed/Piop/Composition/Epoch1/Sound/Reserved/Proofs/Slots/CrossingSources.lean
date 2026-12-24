@@ -34,7 +34,8 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p)
 
 /-- A selected crossing obtains its source from the trace on which the
-router opening was evaluated, including for a reserved but idle family. -/
+router opening was evaluated, including for a reserved but idle family. The crossing sources
+agree even when the RAM read field of the opening is replaced by any field element `ram`. -/
 theorem crossing_sources (p : Placement (committedTable b))
     (route : Straddle.Family → ℕ → ℕ) (xs : Selections p.frame) (input : Input b.admitted)
     (point : Fin b.logT → F128) (d : B.Data) (ram : F128) :

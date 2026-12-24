@@ -230,7 +230,6 @@ private theorem integer_finish
   exact last_follows integer.checked cycle (integer_present m integer) claims output
     extra access.opening
 
-set_option maxHeartbeats 1000000 in
 private theorem follows (data : bundle.Data) :
     (withInteger m integer certificate front access cycle).Follows
       (integerMoves bridge.admitted placed.frame front.reservation front.front.stage.plan.layout
@@ -250,7 +249,6 @@ private theorem follows (data : bundle.Data) :
 
 end Continuation
 
-set_option maxHeartbeats 1000000 in
 /-- The same continuation fits every result of the reserved cycle host, including
 a result with failed checks. The first batch checks the reported M contribution
 against the other counts and Advice from that result, before the shared draw.

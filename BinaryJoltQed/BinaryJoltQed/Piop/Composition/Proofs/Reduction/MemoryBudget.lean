@@ -50,20 +50,31 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
 
 /-- The same geometry and reader as the two moves in the public continuation. -/
 abbrev plan := (readPlan (portGeometry i.frame)).toPortPlan
+/-- The base-two logarithm of the RAM size that the public reader admits. -/
 abbrev ram := (reader i).admitted.logKRam
+/-- The base-two logarithm of the trace length that the public reader admits. -/
 abbrev time := (reader i).admitted.logT
+/-- The message and challenge shape of the configured memory read check. -/
 abbrev readSpec := Read.configuredProtocolSpec (plan i) (ram i) (time i)
+/-- The message and challenge shape of the memory value evaluation. -/
 abbrev valueSpec := Value.valueEvaluationProtocolSpec (time i) (Read.writerCount (plan i))
 
+/-- The ledger row of the protection draw. With crossings it is the RAM protection product. That
+product carries an address of `k` coordinates only for a writer. Without crossings it is a single
+read protection draw. -/
 def protectRow (active writer : Bool) (k : ℕ) : Row :=
   if active then
     ((if writer then k else 0) + 2, ⟨.draw .ramProtect 0, .binary (if writer then k + 2 else 1)⟩)
   else (1, ⟨.draw .readProtection 0, .binary 1⟩)
 
+/-- The ledger rows of the read check. They are the output draw, the protection row, the batching
+draw and the cubic rounds over `k + t` variables. -/
 def readRows (k t : ℕ) (protection : Row) : List Row :=
   (k + 3, ⟨.draw .output 0, .binary k⟩) :: protection ::
     (3, ⟨.draw (.batching .read) 0, .binary 1⟩) :: roundRows .read (k + t) 3
 
+/-- The ledger rows of the value check. They are the challenge draw, the batching draw and the
+quartic rounds over `t` variables. -/
 def valueRows (t : ℕ) : List Row :=
   (2, ⟨.draw (.challenges .value) 0, .binary 1⟩) ::
     (2, ⟨.draw (.batching .value) 0, .binary 1⟩) :: roundRows .value t 4
@@ -109,6 +120,8 @@ private theorem protection_rows (r : ReplayShape) :
       squeeze_rows .ramProtect (.phase 1) _ rfl size (by omega), loss, protectRow]
     rfl
 
+/-- The protection row of the replay. It is active when the replay has crossings. It has a writer
+when the replay has a store. -/
 abbrev protection :=
   protectRow (!(replay i a).crossings.isEmpty) (replay i a).store.isSome (ram i)
 
@@ -133,6 +146,7 @@ theorem read_rows :
     hk, ht, List.append_nil]
   rfl
 
+/-- The public image contributes no events to the replay. -/
 theorem image_empty : (replay i a).imageEvents = [] := rfl
 
 /-- Both coefficient pairs precede the quartic rounds. The writer endpoint
@@ -146,6 +160,8 @@ theorem value_rows : rows (replay i a).valueEvents = valueRows (time i) := by
     rounds, PublicRows.exit_rows, List.append_nil, ht]
   rfl
 
+/-- The read rows number three plus the RAM and time exponents. The value rows number two plus the
+time exponent. -/
 theorem row_counts :
     (rows (replay i a).readEvents).length = 3 + (ram i + time i) ∧
     (rows (replay i a).valueEvents).length = 2 + time i := by
@@ -183,6 +199,8 @@ inductive Sample : Type → ℕ → Prop where
   | output (k : ℕ) : Sample ((Fin k → F128) × (Fin 3 → F128)) (k + 3)
   | protect (b : ℕ) : Sample ((Fin b → F128) × F128 × (Fin 1 → F128)) (b + 2)
 
+/-- Every sample type of a memory row has at least two values. Each such draw therefore carries a
+charge. -/
 theorem Sample.charged {X : Type} {n : ℕ} (h : Sample X n) : ¬ Subsingleton X := by
   cases h with
   | binary b => exact b.charged
@@ -283,6 +301,7 @@ private theorem read_tail (p : Read.PortPlan) (n : ℕ) :
   rw [List.append_nil] at body
   exact .vector (by decide : 0 < 3) body
 
+/-- The read check draws its challenges with the samples and widths of the read rows. -/
 theorem read_draws : Draws (readSpec i) (rows (replay i a).readEvents) := by
   rw [read_rows]
   have empty : Read.portComparisons (plan i) = [] :=
@@ -293,6 +312,7 @@ theorem read_draws : Draws (readSpec i) (rows (replay i a).readEvents) := by
   refine Draws.cons (row := protection i a) (protection_price i a).1 ?_
   exact .binary (read_tail (plan i) (ram i + time i))
 
+/-- The value check draws its challenges with the samples and widths of the value rows. -/
 theorem value_draws : BinaryDraws (valueSpec i) (rows (replay i a).valueEvents) := by
   rw [value_rows]
   have values : BinaryDraws (Value.valuesProtocolSpec (Read.writerCount (plan i))) [] := by
@@ -390,6 +410,8 @@ private theorem value_price_aux (t writers : ℕ) (later : List Row) :
   simp only [valueRows, cost, Nat.one_add, List.cons_append, List.getElem?_cons_succ]
   exact (round_cost .value t 4 _ lt later).trans eq.symm
 
+/-- The full price of the value check is its round-by-round error. This holds for any rows that
+follow the value rows. -/
 theorem value_price (later : List Row) :
     price (s := valueSpec i) (rows (replay i a).valueEvents ++ later) =
       Value.valueEvaluationRoundError (time i) (Read.writerCount (plan i)) := by
@@ -422,7 +444,7 @@ end Prices
 section Paths
 
 open private width from BinaryJoltQed.Piop.Composition.Proofs.Position.Path
-open private PathBudget.Cut PathBudget.binary_cut PathBudget.cut_receiver from
+open private PathBudget.binary_cut PathBudget.cut_receiver from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
 
 variable {p q : OracleProtocolSpec} {xs : List Row}
@@ -447,6 +469,8 @@ theorem Draws.sample_at (draws : Draws p xs) (c : ChallengeNode oracleRoles p) :
       simp only [Nat.one_add, List.getElem?_cons_succ]
       exact entry
 
+/-- Each challenge of a schedule with memory samples has a row at its position. That row gives
+both the sample type and the price of the challenge. -/
 theorem Draws.price_at (draws : Draws p xs) (c : ChallengeNode oracleRoles p) :
     ∃ row, xs[before c]? = some row ∧
       Sample ((challengeSpec oracleRoles p).Range c) row.1 ∧
@@ -457,7 +481,7 @@ theorem Draws.price_at (draws : Draws p xs) (c : ChallengeNode oracleRoles p) :
     found, Option.map_some, Option.getD_some]
 
 private theorem Draws.cut (draws : Draws p xs) (q : OracleProtocolSpec) :
-    PathBudget.Cut p q xs.length := by
+    PathBudget.ChallengeSplit p q xs.length := by
   induction draws with
   | binary h => exact PathBudget.binary_cut h q
   | cons sample _ ih => exact PathBudget.cut_receiver sample.charged ih

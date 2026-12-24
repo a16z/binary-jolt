@@ -7,6 +7,13 @@ import BinaryJoltQed.Piop.Integer.Statements
 The modular prefix is the only stage with a completeness error. The auxiliary send
 and exponent checks preserve its success probability. For soundness the intermediate
 language allows arbitrary auxiliary data.
+
+## Main results
+
+* `plannedFront_complete`: the suffix keeps the completeness bound of the modular prefix.
+* `bitzFront_sound_of_large_prime`: the front is round-by-round sound when a fixed prime is large.
+* `plannedFront_round_by_round_sound` and `plannedFront_knowledge_sound`: the scheduled front is
+  round-by-round sound and knowledge sound.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -214,7 +221,11 @@ theorem plannedFront_complete (hFits : PrimeScheduleModulusFits) : PrimeSchedule
   have suffixSuccess := (partials_complete stage).bind (exponentChecks_complete stage)
   exact complete_bind_perfect prefixSuccess suffixSuccess
 
-private theorem front_sound_of_large (stage : IntegerStage) (source : PrimeSource)
+/-- The scheduled integer front is round-by-round sound when a fixed prime is large. The front
+chains the modular prefix, the partial sends and the exponent checks. Its error is the configured
+price of that chain. The premise `large` asks that a fixed prime is at least two to the row bound.
+Without it a row sum could wrap modulo the prime. A sampled prime needs no premise. -/
+theorem bitzFront_sound_of_large_prime (stage : IntegerStage) (source : PrimeSource)
     (large : ∀ prime hPrime hLarge hFits, source = .fixed prime hPrime hLarge hFits →
       2 ^ stage.plan.system.logBound ≤ prime) :
     (Choreo.oracleVerifier (stage.bitzFront source)).rbrSoundness
@@ -237,7 +248,7 @@ theorem plannedFront_round_by_round_sound (hLift : PrimeScheduleFixedLifts) :
     intro prime hPrime hLarge hFits fixed
     rw [← sameSystem]
     exact (hLift schedule hProth hCount prime hPrime hLarge hFits fixed).le
-  exact front_sound_of_large stage source large
+  exact bitzFront_sound_of_large_prime stage source large
 
 /-- The oracles already contain the witness, leaving a unit auxiliary witness. -/
 theorem plannedFront_knowledge_sound (hLift : PrimeScheduleFixedLifts) :

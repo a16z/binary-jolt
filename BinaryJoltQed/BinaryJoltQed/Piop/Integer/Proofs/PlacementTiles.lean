@@ -24,7 +24,7 @@ import Mathlib.Data.Nat.Size
 
 namespace BinaryJoltQed.Piop.Integer
 
-open Records
+open BinaryJoltQed.Piop.Integer.Records
 
 -- CHECK: crates/binary-jolt-arith/src/family/dyadic_tiles.rs::DyadicTiledTable::rv64m
 -- checks the count bound in `TilesAdmitted` before splitting the class into tiles.

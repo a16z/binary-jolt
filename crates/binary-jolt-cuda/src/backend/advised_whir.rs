@@ -1,6 +1,6 @@
 //! Run commitments on CUDA and leave instruction-dependent proof stages on the host.
 
-use binary_jolt_prover::prover::CpuBackend;
+use binary_jolt_prover::prover::{ClearSends, CpuBackend};
 use binary_jolt_verifier::admission::descriptor::rows::RV64IM_ZICCLSM_XKECCAK;
 use jolt_field::F128;
 
@@ -34,6 +34,7 @@ impl<'a> AdvisedWhirSession<'a> {
 }
 
 impl ProvingBackend for AdvisedWhirSession<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
 
@@ -90,9 +91,10 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         self.session
-            .reduce_advice_stream(state, request, transcript, wire)
+            .reduce_advice_stream(state, request, transcript, wire, sends)
     }
 
     fn reduce_advice_stream_for_generation<T: PreparedTranscript>(
@@ -102,6 +104,7 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         self.session.reduce_advice_stream_for_generation(
             state,
@@ -109,6 +112,7 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
             request,
             transcript,
             wire,
+            sends,
         )
     }
 
@@ -138,9 +142,10 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.session
-            .open_advice_stream(state, opening, transcript, wire)
+            .open_advice_stream(state, opening, transcript, wire, sends)
     }
 
     fn open_advice_stream_for_generation<T: PreparedTranscript>(
@@ -150,6 +155,7 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.session.open_advice_stream_for_generation(
             state,
@@ -157,6 +163,7 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
             opening,
             transcript,
             wire,
+            sends,
         )
     }
 
@@ -230,11 +237,12 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         self.session
             .for_proof(checked)?
             .bind_scope(kernels.session().proof_scope())?;
-        CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire)
+        CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)
     }
 
     fn open_trace_stream<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -244,11 +252,12 @@ impl ProvingBackend for AdvisedWhirSession<'_> {
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         if matches!(oracle, CudaOracle::Host { .. }) {
             return Err(scheme(CapabilityMiss::Stage { stage: "whir.open" }));
         }
         self.session
-            .open_trace_stream(setup, oracle, request, transcript, wire)
+            .open_trace_stream(setup, oracle, request, transcript, wire, sends)
     }
 }

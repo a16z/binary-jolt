@@ -337,10 +337,7 @@ private theorem lanes (committed : Committed i d) :
 open Interactive Interaction Verifier
 open CrossingRegistration.IntegerHost
 open Commitment (LiveReads)
-open private PublicVerifier.reindex from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.VerifierAttachment
 
-set_option maxHeartbeats 1600000 in
 /-- An extension may change the bundle, but matching committed cells determine
 the class ranks, scan history and cycle values used by both replies. -/
 private theorem transfer_reads {B C : OracleBundle} {a a' : Admitted}
@@ -414,7 +411,7 @@ private theorem joint_at
     PublicVerifier.JointAt k x d.2 := by
   have back : FrontPacking.originalSheets (u := k.u) (v := k.v) (a := k.a) i k.frame
       (SparseReport.selected k.u k.v k.a).queries x = d.2 :=
-    PublicVerifier.reindex
+    PublicVerifier.sheets_cast_eq
       (k.u.sheets.trans (congrArg (fun f : Spec.Epoch1.PlacedHeader => f.placement.logSheets) k.frame))
       (k.u.time.trans (congrArg Spec.Epoch1.PlacedHeader.logT k.frame))
       ((SparseReport.selected k.u k.v k.a).queries.original.f x) d.2

@@ -15,7 +15,7 @@ use binary_jolt_prover::{
     continuation::{
         capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
     },
-    prover::{CpuBackend, ProverPreprocessing, ProvingBackend},
+    prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
 #[cfg(feature = "test-utils")]
 use binary_jolt_tracer::segment::{Checkpoint, ScoutFootprint};
@@ -193,7 +193,7 @@ impl<'a> BlockChunksRequest<'a> {
     pub fn prove_with_backend_wire(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.program()
@@ -209,7 +209,7 @@ impl<'a> BlockChunksRequest<'a> {
     pub fn prove_with_backend_markers(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
         workload: &str,
         route: &str,
@@ -490,7 +490,7 @@ impl ScoutedBlock<'_> {
     pub fn prove_with_backend_markers(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
         workload: &str,
         route: &str,
@@ -997,7 +997,7 @@ impl ProgramRequest<'_> {
     pub fn prove_with_backend(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
     ) -> PipelineResult<()> {
         self.prove_with_backend_observed(admission, proving, |_| Ok(()))
     }
@@ -1007,7 +1007,7 @@ impl ProgramRequest<'_> {
     pub fn prove_with_backend_observed(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         mut observe: impl FnMut(BlockChunkTiming) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.prove_with_backend_wire(admission, proving, |timing, _| observe(timing))
@@ -1018,7 +1018,7 @@ impl ProgramRequest<'_> {
     pub fn prove_with_backend_wire(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.run_with_backend(
@@ -1050,7 +1050,7 @@ impl ProgramRequest<'_> {
     pub fn prove_with_backend_markers(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
         workload: &str,
         route: &str,
@@ -1079,7 +1079,7 @@ impl ProgramRequest<'_> {
         self,
         admitted: AdmittedBlockProgram,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
         workload: &str,
         route: &str,
@@ -1106,7 +1106,7 @@ impl ProgramRequest<'_> {
         self,
         prepared: Option<PreparedBlock<'_>>,
         admission: &Admission,
-        proving: (&impl ProvingBackend, &impl CutPlanner),
+        proving: (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
         run: &str,
         workload: &str,
         route: &str,
@@ -1163,7 +1163,7 @@ impl ProgramRequest<'_> {
         self,
         prepared: PreparedBlock<'_>,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         purpose: StreamPurpose<'_>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
@@ -1188,7 +1188,7 @@ impl ProgramRequest<'_> {
     fn run_with_backend(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         purpose: StreamPurpose<'_>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
@@ -1208,7 +1208,7 @@ impl ProgramRequest<'_> {
     fn prove(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         purpose: StreamPurpose<'_>,
         start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
@@ -1231,7 +1231,7 @@ impl ProgramRequest<'_> {
     pub(crate) fn prove_with_fault(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
         mut emit_marker: impl FnMut(Value) -> PipelineResult<()>,
         fault: TestFault,

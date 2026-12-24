@@ -72,8 +72,8 @@ variable (frame : p.frame = i.frame) (same : HEq (p.witness d) w)
     (hc : v.bytecode.configuration = i.frame.registration.configuration)
 
 include frame same ht hu hp hc in
-/-- **The placed crossing facts are those of the sheets.** The placed table of each family, its
-old word pairs and the lane cycle at each trace index are those of the sheets. -/
+/-- **The placed crossing facts are those of the sheets.** This covers the placed table of each
+family and its old word pairs. It also covers the lane cycle at each trace index. -/
 theorem placed_reads (f : Family) :
     let t := i.frame.decodeTable w
     let rows := (t .load).live ++ (t .store).live
@@ -113,8 +113,10 @@ theorem placed_reads (f : Family) :
     exact atCycle j
 
 include frame same ht hu hp hc in
-/-- **A placed value identity gives the value reads of the sheets.** Each live record points
-inside the trace, where the placed cycle is the cycle of the sheets. -/
+/-- **A placed value identity gives the value reads of the sheets.** The conclusion supplies a
+value view and a witness `u` with two properties. `ValueReads` says the witness reads the
+sheets at the record cycles. `ValueHolds` says it satisfies the value identity of the family.
+Each record in use points inside the trace, where the placed cycle is the cycle of the sheets. -/
 theorem sheet_value (f : Family) (truth : AdaptiveClosing.Truth p v.bytecode d f) :
     let t := i.frame.decodeTable w
     let rows := (t .load).live ++ (t .store).live
@@ -144,7 +146,7 @@ theorem sheet_value (f : Family) (truth : AdaptiveClosing.Truth p v.bytecode d f
 
 include frame same ht hu hp hc in
 /-- **The placed key links give the key links of the sheets.** The placed tables are the tables
-of the sheets, and the placed cycles are their cycles inside the trace. -/
+of the sheets. The placed cycles are their cycles inside the trace. -/
 theorem sheet_keys (b : Fin 6 → F128)
     (links : ∀ f α u, TableKeyLinkAt p.frame.logT (Placed.table p d f)
       (fun n => (Placed.cycle p v.bytecode d n).key) α b u) :

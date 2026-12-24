@@ -43,7 +43,6 @@ open private RoutedProver.run_congr from
 
 variable {s : Shape} (off : s.placement.integer = none)
 
-set_option maxHeartbeats 800000 in
 /-- **The continuation after the slot return accepts.** On committed sheets, every
 supported tail after a ready slot return ends in acceptance. This holds for any fixed
 route, since the ready slot return already records the pointer agreement.

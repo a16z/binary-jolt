@@ -76,8 +76,7 @@ theorem schedule_geometry (plan : BitzPlan) (schedule : ExponentSchedule plan.lo
     ext
     simp
   refine ⟨?_, ?_, ?_⟩
-  · simp [← levels, planLevels, Function.comp_def, fold_max, maxColumnLog, indices]
-    rfl
+  · simp [← levels, planLevels, Function.comp_def, fold_max, maxColumnLog, indices]; rfl
   · unfold slotLog slotCount
     rw [count]
     exact congrArg Nat.size (by omega)

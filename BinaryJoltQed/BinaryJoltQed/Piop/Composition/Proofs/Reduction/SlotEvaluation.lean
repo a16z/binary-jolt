@@ -26,8 +26,6 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 
 variable {bundle : OracleBundle}
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- At the same incoming claims the two head polynomials give the verifier the same
 checks, scalar and draws. The native tail resumes from the transmitted exit value.
 `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix` -/
@@ -64,8 +62,6 @@ private theorem prefix_eval_gathers (native : Hosted.NativePart bundle slotsShap
   conv_lhs => erw [Choreo.eval.eq_3, Choreo.eval.eq_3]
   conv_rhs => erw [Choreo.eval.eq_3, Choreo.eval.eq_3]
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- Equal gather counts and totals preserve the ordered checks, full slot statement
 and returned oracle data on every transcript, for the same native routing and input.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
@@ -123,8 +119,6 @@ private theorem agreement_of_eval {X Y : Type} {p : OracleProtocolSpec}
     EvalAgreement a b :=
   ⟨transport_eval a b same⟩
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 private theorem configured_agreement (domain : TraceDomain)
     (routing : NativeRouting domain bundle) (exit : ExitShape)
     (gs hs : List (RoutedGather bundle)) (length_eq : gs.length = hs.length)
@@ -151,8 +145,6 @@ private theorem configured_agreement (domain : TraceDomain)
           length_eq value_eq)
       exact prefixed
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- The common branch determines both transports before any input, data or transcript.
 The empty branch retains its initial exit check even for an inadmissible exit. -/
 theorem configured_eval_of_length_jointValue (domain : TraceDomain)

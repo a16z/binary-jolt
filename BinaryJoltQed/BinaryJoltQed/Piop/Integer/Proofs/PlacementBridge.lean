@@ -21,7 +21,7 @@ and assigns a concrete global rank to each local index before it writes any digi
 
 namespace BinaryJoltQed.Piop.Integer
 
-open Interactive _root_.BinaryJoltQed.Piop.Integer.Records
+open Interactive BinaryJoltQed.Piop.Integer.Records
 open Protocol.Layout (usedColumns)
 open private rank_record rank_none record_rank from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge

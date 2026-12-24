@@ -8,10 +8,11 @@ use crate::optimized::mirror::ChunkMirrorPrepare;
 use crate::optimized::tail::{BitsReductionPrepare, BytecodeReadCyclePrepare, RamRaProductPrepare};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::prover::backend::ReduceCyclesInputs;
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::StageProver;
 use crate::state::BinaryProofState;
 use crate::state::Host;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
@@ -190,7 +191,7 @@ where
         inputs,
         families,
         host,
-        ClaimRecorder::derived_inputs(),
+        ClaimRecorder::new(Steps::skip_inputs(STAGE, 4)),
     )?;
     Ok((BatchProof { rounds, values }, output))
 }
@@ -201,6 +202,7 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
@@ -212,6 +214,7 @@ pub fn prove_stream<
         &mut T,
         &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError>,
+    sends: &mut E,
 ) -> Result<(BitsColumns, Output), BinaryJoltProverError>
 where
     ReduceCyclesBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
@@ -225,16 +228,19 @@ where
         inputs.memory_bytecode,
     )?
     .with_bridge(inputs.bridge);
-    let recorder = StreamRecorder::new(wire, "reduce.cycles").derived_inputs();
+    let mut steps = Steps::skip_inputs(STAGE, 4);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, columns, output) = run(kernels, transcript, inputs, families, host, recorder)?;
     Ok((columns, output))
 }
+
+const STAGE: &str = "reduce.cycles";
 
 fn run<
     B: ?Sized,
     D: DigitWord,
     T: FieldTranscript<F128> + ProverTranscript,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
 >(
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     transcript: &mut T,

@@ -208,7 +208,6 @@ private theorem prefix_price {spec : OracleProtocolSpec} (phase : PhaseMap spec)
 
 variable {dimensions : Dims} {scheme : CommitmentScheme}
 
-set_option maxRecDepth 8000 in
 /-- Run the M coverage protocol, both crossing registrations, slots, cycles and
 the integer continuation. A registration failure has no slot suffix. On the
 returned suffix the first failure fixes the charged cycle prefix. The physical

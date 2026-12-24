@@ -17,7 +17,7 @@ open Interactive Interaction OracleComp Hosted Protocol Verifier.Transcript
 open CrossingRegistration CrossingRegistration.IntegerHost
 open Integer Integer.Bridge
 open Integer.Records (SparseOutput SparseChecksHold)
-open private OuterSupport.terms OuterSupport.zero_sum from
+open private OuterSupport.zero_sum from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private sparse_claims outer_endpoints from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
@@ -58,7 +58,6 @@ private theorem report_slots (same : jointWitness p d =
 variable {front : CommittedFront} {queries : FrontOracles B front.stage}
     (setup : FrontSetup front queries)
 
-set_option maxHeartbeats 1600000 in
 /-- Project the members back to the bundle selected by the front. The native
 and sparse outputs refer to the same host point on every supported branch. -/
 private theorem report_output (prologue : Prologue B)
@@ -98,7 +97,7 @@ private theorem report_output (prologue : Prologue B)
   have valid := (sparseInput_of_prologue native shape input sources prologue.draws projected
     d ![0] rep claims zero).1
   have perfect := Reduce.Cycles.perfect_of_complete (host_complete native members
-    ⟨OuterSupport.terms (B := B) (jointWitness setup.placed) tau, terms.1⟩
+    ⟨OuterSupport.routed_terms_agree (B := B) (jointWitness setup.placed) tau, terms.1⟩
     (terms.2.le.trans (Nat.zero_le _)))
   let targets := Fin.append (![0] : Fin 1 → F128) batch.claims
   have output := (perfect (targets, d) () valid result supported).2
@@ -110,7 +109,6 @@ private theorem report_output (prologue : Prologue B)
   rw [kept] at output
   exact output
 
-set_option maxHeartbeats 1600000 in
 /-- The returned endpoints and pending auxiliary claim hold for the actual
 split. Rebinding the registration keeps this entire front result. -/
 private theorem report_facts (earlier : front.stage.Stage) (split : front.stage.Split)

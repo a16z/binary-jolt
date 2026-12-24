@@ -35,8 +35,8 @@ use binary_jolt_prover::{
     error::BinaryJoltProverError,
     prover::{
         clear_request_caches, dispose_panic_payload, latch_warm_teardown, latch_warm_teardown_join,
-        prime_program_tables, record_warm_teardown_fault, ProverPreprocessing, ProvingBackend,
-        WarmFaultScope, WarmRequestFault, WarmTeardownWatchdog,
+        prime_program_tables, record_warm_teardown_fault, ClearSends, ProverPreprocessing,
+        ProvingBackend, WarmFaultScope, WarmRequestFault, WarmTeardownWatchdog,
     },
 };
 #[cfg(all(
@@ -578,7 +578,7 @@ impl CutPlanner for Streaming<'_> {
         plan: WorkingCut,
         preprocessing: &ProverPreprocessing<WhirBits>,
         stream: &mut OverlappedStream,
-        sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend>,
+        sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
         witness: AssembledChunk,
     ) -> StreamResult<Option<StreamChunk>> {
         self.session

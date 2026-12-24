@@ -61,47 +61,13 @@ theorem router_suffix_at_reader (m : MJoin v) (source : IntegerSource m p)
       (RouterFacts m source y d []) (fun _ _ => True)
       (atNode u.uniform (⟨.draw .pointerCertificate 0, .binary (v.logRecords + 3)⟩ ::
         ((rows r.readEvents).map Prod.snd ++ ((rows r.valueEvents).map Prod.snd ++
-          (host.map Prod.snd ++ rest))))) := by
-  intro r view host rest
-  have rd : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
-      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
-      (rows r.readEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.read_draws i a
-  have rp : BinaryDraws.price (s := Memory.Read.configuredProtocolSpec
-      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT)
-      (rows r.readEvents) = Memory.Read.configuredRoundError
-        (Epoch1.readPlan (portGeometry p.frame)).toPortPlan v.admitted.logKRam v.admitted.logT := by
-    rw [frame, admitted]
-    have price := MemoryBudget.read_price i a []
-    rw [List.append_nil] at price
-    exact price
-  have val : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec v.admitted.logT
-      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
-      (rows r.valueEvents) := by
-    rw [frame, admitted]
-    exact MemoryBudget.value_draws i a
-  have width : 17 + Memory.Bytecode.addedDraws v.bytecode (bytecodeOccupancy p.frame) =
-      BytecodeRows.width i := by
-    rw [BytecodeRows.width, Memory.Bytecode.addedDraws, Memory.Bytecode.addedDraws,
-      fit.configuration, frame, (reader i).config]
-    rfl
-  have time : v.admitted.logT = r.logT :=
-    (congrArg Admitted.logT admitted).trans (TailShape.readerDimensions i).1
-  have deg : degree v.admitted = r.reduceDegree :=
-    congrArg Verifier.Stages.Reduce.Cycles.degreeFor
-      ((congrArg Admitted.widths admitted).trans (TailShape.readerDimensions i).2.2.1)
-  have shape : addressShape v.admitted = BytecodeRows.native i :=
-    congrArg addressShape admitted
-  have cert := memory_suffix_router_facts m source y c front access d _ _ rd rp val
-    (wire := wire) h
-  dsimp only at cert
-  rw [width, shape, column_opening_window i frame, time, deg, frame] at cert
-  exact cert
+          (host.map Prod.snd ++ rest))))) :=
+  suffix_rows_at_reader i a front fit frame admitted m source y c access d h _
+    fun rs vs rd rp val => memory_suffix_router_facts m source y c front access d rs vs rd rp val h
 
 /-- **The cycle batch carries a slot polynomial to the router facts.** The batch restricts the
-polynomial from the slot point of the statement to the cycle point. If the router facts make the
-restriction vanish, then the continuation tests the restriction at the slot point.
+polynomial from the slot point to the cycle point. Let the router facts make the
+restriction vanish. Then the continuation tests the restriction at the slot point.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem router_join_step (m : MJoin v) (source : IntegerSource m p)
     (c : PointerCertificateView v) (access : FrontAccess front)
@@ -134,7 +100,6 @@ theorem router_join_step (m : MJoin v) (source : IntegerSource m p)
   exact (last _).weaken (vanish _) (fun _ _ h => h)
 
 include frame admitted in
-set_option maxHeartbeats 1300000 in
 /-- **The slot callback tests a slot polynomial.** Let the router facts on the committed trace
 make the polynomial vanish. Then the callback tests the restriction of the polynomial at the
 slot point of its input. The price is that of `slot_callback_checked`. -/

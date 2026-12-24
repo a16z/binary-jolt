@@ -108,8 +108,12 @@ batch with its own fold, and zero otherwise (`RamReadPorts::read_memory`). -/
 def memoryReads (plan : PortPlan) : ℕ :=
   if plan.any PortFamily.readsVirtually then 1 else 0
 
-/-- The protection folds: one per comparing family, then one for $c_{\rm mem}$
-(`RamReadPorts::draw_folds`). -/
+/-- The protection folds: one per comparing family, then one for $c_{\rm mem}$. Rust's port
+families carry no comparison, so Rust draws only the fold of $c_{\rm mem}$. It draws that fold
+last in the `RamProtect` phase, after $\gamma_p$ and the target check, into the field `fold` of
+`RamMemoryRead`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`,
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamMemoryRead` -/
 def foldCount (plan : PortPlan) : ℕ :=
   (portComparisons plan).length + memoryReads plan
 

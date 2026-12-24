@@ -20,8 +20,6 @@ open Integer.Records (SparseOutput)
 open Spec.Epoch1 (Shape Instance)
 open Commitment (Bundle Committed LiveReads)
 open CrossingRegistration CrossingRegistration.IntegerHost
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 open private LocalCoverage.coverage_input from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Coverage
 open private LocalMachine.joint_at LocalMachine.joint_facts from
@@ -47,7 +45,6 @@ private theorem joint_outer {B : OracleBundle} {bridge : BridgeView B}
 variable {s : Shape} (i : Instance s) (d : (Bundle s).Data)
     {π : ℕ → ℕ} (ρ : UnreservedVerifier.Route) (k : PackedInput.Input i)
 
-set_option maxHeartbeats 1600000 in
 /-- Every supported reader play reaches a registered cycle batch with the
 reported endpoints, the pending opening, and the checked slot output. -/
 private theorem supported (committed : Committed i d) (names : NamesCycles i d.2 π ρ)
@@ -63,7 +60,7 @@ private theorem supported (committed : Committed i d) (names : NamesCycles i d.2
       let r := k.host.setup.rebind split draw output
       let b := r.order.registeredView
       let front := r.layout
-      let fit := CoverageJoin.reboundShape k.host.setup (CoverageJoin.host_configuration k.host)
+      let fit := CoverageJoin.reboundShape k.host.setup k.host.bytecode_configuration
         split draw output
       stage.plan.BridgeHolds (k.read d.2) b x → b.pointer.OneHot b.live x →
       PointersAgree b x π →
@@ -85,7 +82,7 @@ private theorem supported (committed : Committed i d) (names : NamesCycles i d.2
   let stage := (k.u.front k.v k.a).stage
   let reader := SparseReport.selected k.u k.v k.a
   let setup := k.host.setup
-  have cfg := CoverageJoin.host_configuration k.host
+  have cfg := FrontPacking.Host.bytecode_configuration k.host
   obtain ⟨input, checks⟩ := LocalInput.stage_input i d k committed
   refine reader_passes π ρ k.host k.seed _ input ?_
   rintro ⟨earlier, split⟩ x original valid

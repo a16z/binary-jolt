@@ -10,7 +10,7 @@ use binary_jolt_cuda::device::telemetry::{monotonic_ns, thread_clock_id};
 use binary_jolt_cuda::DeviceTelemetry;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::optimized::source::SourcePreparation;
-use binary_jolt_prover::prover::{prove_admitted_in, ProvingBackend};
+use binary_jolt_prover::prover::{prove_admitted_in, ClearSends, ProvingBackend};
 use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
 use binary_jolt_verifier::proof::inspect_checked;
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
@@ -499,7 +499,7 @@ pub(super) fn trace_uses_committed_join(
 pub(super) fn prove_timed(
     recorder: &Recorder,
     fixture: &Fixture,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Result<Run, Failure> {
     let backend = BinaryJoltBackend::optimized();
     let parameters = ParameterSet::default();

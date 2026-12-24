@@ -59,6 +59,7 @@ def BinaryJoltComplete : Prop :=
         {input | Nonempty (Epoch1.HonestProverInput input.1.1 input.2)} Set.univ 0
 
 -- CHECK: crates/binary-jolt-verifier/src/proof.rs::read_trace_exponent
+-- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 /-- **Round-by-round knowledge soundness at one shape.** The extractor recovers a step count
 for a Sail run within the trace bound and the record capacities. The run ends at the
 declared final PC.
@@ -67,7 +68,8 @@ Read the statement as ArkLib's variant of round-by-round knowledge soundness ([B
 Definition 4.2). The error depends on the challenge node and is `binaryJoltNodeError s`. The
 endpoint conditions are one-way, there is no proximity parameter and no bound on the time of
 extraction. The output relation accepts every output.
-`crates/binary-jolt-verifier/src/proof.rs::read_trace_exponent` -/
+Trace limit: `crates/binary-jolt-verifier/src/proof.rs::read_trace_exponent`.
+Verification: `crates/binary-jolt-verifier/src/verifier.rs::verify_body`. -/
 def BinaryJoltRbrKnowledgeSoundAt (s : Shape) : Prop :=
   (Epoch1.binaryJoltReduction s).verifier.rbrKnowledgeSoundness
     (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True)
@@ -87,9 +89,11 @@ errors sum to at most the ledger total of the shape.
 
 Read `path` as one path through the protocol tree, with every prover message chosen
 adaptively. The sum runs
-over the challenge nodes on that path. `binaryJoltError s` is the ledger total from which
-the verifier sets the grinding of the statement.
-`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
+over the challenge nodes on that path. `binaryJoltError s` is the ledger total of the shape.
+The Rust verifier sets the grinding bits of each squeeze phase from its own loss rule, not
+from this total. No theorem in this development relates that rule to this total.
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::price` -/
 def BinaryJoltPathErrorLe : Prop :=
   ∀ s : Shape, s.configuration.mask = 3 →
     ∀ path : Path (binaryJoltProtocolSpec s),

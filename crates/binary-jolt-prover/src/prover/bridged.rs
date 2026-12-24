@@ -32,7 +32,7 @@ pub fn prove_with_integer_transcript<S: BitsCommitmentProver, T: PreparedTranscr
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend<F128>,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     prove_integer_admitted::<S, T>(
         preprocessing,
@@ -147,14 +147,14 @@ pub(in crate::prover) fn prove_integer_checked_in<
         u8::try_from(log_K_ram).map_err(|_| BinaryJoltProverError::RamDimension { log_K_ram })?;
     install_integer_slot(&mut execution, &checked, witness)?;
     execution.run(|execution| {
-        prove_in_execution_with::<S, T, D>(
+        prove_in_execution_with::<S, T, D, _>(
             preprocessing,
             checked,
             log_K_ram,
             trace,
             family,
             backend,
-            proving,
+            (proving, &mut ClearSends),
             parameters,
             execution,
             None,

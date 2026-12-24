@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Host
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Price
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Reports
@@ -17,6 +16,7 @@ the sheets, the joint witness is the indexed outer witness of the sheets.
 
 ## Main results
 
+* `aligned_joint_bind_checked`: a checked joint batch and continuation give a checked run.
 * `joint_report`: the run after the exponent split tests the lane residuals.
 * `outer_checked`: the reserved reader tests `LaneResidualZero`.
 -/
@@ -36,15 +36,6 @@ open PathBudget (atNode)
 open Spec.Epoch1 (Instance Shape)
 open Obligations (ChunksHold LaneResidualZero)
 open OuterPrice (jointRows)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private ReservedExtraction.Prefix.counted_cut ReservedExtraction.Prefix.sparse_count
-  ReservedExtraction.Prefix.outer_count ReservedExtraction.Prefix.drop_price from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private PublicVerifier.reindex from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.VerifierAttachment
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -52,9 +43,14 @@ section Carry
 
 variable {B : OracleBundle}
 
-/-- Run a checked joint batch, aligned to the public windows, before a checked continuation.
-The continuation's state is the assertion that the batch passes on. -/
-private theorem aligned_carry {X : Type} {t : ℕ} {shapes shapes' : List MemberShape}
+/-- **A checked joint batch and a checked continuation give a checked run.** The joint outer
+batch runs on member shapes that equal the public windows. A checked continuation follows it.
+The whole run is then checked at the ledger prices of the batch and the continuation. Read the
+Lean as follows. `same` aligns the member shapes `shapes` with the public windows `shapes'`.
+`prices` says that the nodes `ns` carry the prices of the joint rows. `start` asks for a batch
+certificate at the equality draw price and the host price. `rest` asks for a continuation
+certificate at the nodes `later`, starting from the batch assertion `mid`. -/
+theorem aligned_joint_bind_checked {X : Type} {t : ℕ} {shapes shapes' : List MemberShape}
     (same : shapes = shapes') (first : Script B B X (CoverageJoin.outerMoves t shapes).spec)
     (b : Moves) (next : X → Script B .empty Unit b.spec) (d : B.Data) (state : Prop)
     (mid : X → B.Data → Prop) (ns later : List Node)
@@ -83,16 +79,16 @@ private theorem aligned_carry {X : Type} {t : ℕ} {shapes shapes' : List Member
     omega
   obtain ⟨root, child⟩ := OuterPrice.joint_rate t shapes a.uniform ns later prices
   have begin : Checked first d state mid (atNode a.uniform (ns ++ later)) :=
-    CrossingRegistration.uniform_tree (start _ root child)
+    CrossingRegistration.rbrTree_change_sampler (start _ root child)
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform ((ns ++ later).drop (2 + hostRounds (outerShape t) shapes))) begin
     (fun tr _ => by
       rw [List.drop_left' size]
       exact rest tr)
-  erw [ReservedExtraction.Prefix.drop_price (ReservedExtraction.Prefix.counted_cut
-    (ReservedExtraction.Prefix.outer_count t shapes) b.spec) a.uniform b.uniform
+  erw [ReservedExtraction.Prefix.atNode_append_eq (ReservedExtraction.Prefix.cut_of_count
+    (ReservedExtraction.Prefix.count_outerMoves t shapes) b.spec) a.uniform b.uniform
     (a.followedBy b).uniform (ns ++ later)]
-  exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
+  exact CrossingRegistration.rbrTree_change_sampler (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert
 
@@ -106,15 +102,15 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 2400000 in
 /-- **The run after the exponent split tests the lane residuals.** Take a datum with the
 original cells of one-hot sheets. The sparse draw keeps the datum. The joint batch then tests
 the lane residuals of its witness, and the continuation fixes every output of the batch.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
-theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bundle.Data)
-    (original : (reader).queries.original.f e = k.read w) (result : (stage).Stage × (stage).Split) :
+theorem joint_report (w : s.Sheets) (_chunks : ChunksHold i w) (e : (reader).bundle.Data)
+    (_original : (reader).queries.original.f e = k.read w)
+    (result : (stage).Stage × (stage).Split) :
     let plan := k.u.sparse k.a.levels
     let steps := SparseReport.splitMoves setup plan
     let r := replay i a
@@ -133,7 +129,7 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   refine Prefix.carry_evaluated (Moves.batch (sparseDrawProtocolSpec plan.shape.drawCount))
     (SparseReport.reportMoves setup plan) (CoverageJoin.align same draw)
     (SparseReport.afterDraw setup conf π route k.seed pinned result.2) e _ _
-    (ReservedExtraction.Prefix.counted_cut (ReservedExtraction.Prefix.sparse_count _) _) ?_
+    (ReservedExtraction.Prefix.cut_of_count (ReservedExtraction.Prefix.count_sparseDraw _) _) ?_
   intro tr y
   have kept : y.2.2 = e := by
     have eq := CoverageJoin.align_eval same draw e tr
@@ -146,7 +142,7 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
   let sparse := Prologue.ofSparse (reader).queries result.2 x
   obtain ⟨ns, prices, ledger⟩ := OuterPrice.joint_ledger k a
   erw [ledger]
-  refine aligned_carry (prologue_windows pinned (reader).queries result.2 x)
+  refine aligned_joint_bind_checked (prologue_windows pinned (reader).queries result.2 x)
     (CoverageJoin.joint setup sparse) (ReboundCoverage.moves setup)
     (ReboundCoverage.afterReport setup conf π route k.seed result.2 x) e _
     (fun z f => PostReport.Facts k result.2 x z f) ns _ prices ?_ ?_
@@ -160,11 +156,10 @@ theorem joint_report (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bund
     SparseReport.joint_data setup sparse e _
   simp only []
   rw [held]
-  exact PostReport.afterReport_checked k a π route conf w chunks e original result.2 x _
+  exact PostReport.afterReport_checked k a π route conf e result.2 x _
 
-set_option maxHeartbeats 1200000 in
-/-- **The selected run tests the lane residuals.** Let the lane residuals of the joint witness,
-on a datum with the original cells of the sheets, give the state. Then the selected run tests
+/-- **The selected run tests the lane residuals.** Take a datum with the original cells of the
+sheets. Let the lane residuals of the joint witness give the state. Then the selected run tests
 the state. -/
 theorem outer_carries (w : s.Sheets) (chunks : ChunksHold i w) (state : Prop)
     (lanes : ∀ e : (reader).bundle.Data, (reader).queries.original.f e = k.read w →
@@ -190,7 +185,7 @@ theorem outer_carries (w : s.Sheets) (chunks : ChunksHold i w) (state : Prop)
 
 end Report
 
-/-- Zero lane residuals survive a reindexing of the cycle coordinate. -/
+/-- Zero lane residuals stay zero after a reindexing of the cycle coordinate. -/
 private theorem transfer_lanes {t u : ℕ} {x : Fin 448 → Fin t → F128}
     {y : Fin 448 → Fin u → F128} (time : t = u) (same : HEq x y)
     (valid : ∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta y row cycle = 0) :
@@ -215,7 +210,7 @@ private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none) (
   let k := PublicVerifier.input on i
   have back : FrontPacking.originalSheets (u := k.u) (v := k.v) (a := k.a) i k.frame
       (SparseReport.selected k.u k.v k.a).queries e = d.2 :=
-    PublicVerifier.reindex
+    PublicVerifier.sheets_cast_eq
       (k.u.sheets.trans (congrArg (fun f : Spec.Epoch1.PlacedHeader => f.placement.logSheets)
         k.frame))
       (k.u.time.trans (congrArg Spec.Epoch1.PlacedHeader.logT k.frame))
@@ -228,7 +223,8 @@ private theorem lanes_of_joint {s : Shape} (on : s.placement.integer ≠ none) (
 
 /-- **The reserved reader tests the zero lane residuals.** Take sheets with one-hot chunk
 columns. At the public defaults, the reserved reader rejects sheets whose indexed outer witness
-has a nonzero lane residual.
+has a nonzero lane residual. A bad challenge is the only exception. Each conditional error is
+at most its row of `reservedRate on`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem outer_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)

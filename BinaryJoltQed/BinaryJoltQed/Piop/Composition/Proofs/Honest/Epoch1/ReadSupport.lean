@@ -78,7 +78,6 @@ end Transfer
 
 variable (c : ReadConfig) (O : OracleBundle) (bits : O.Data → ReadBits c)
 
-set_option maxHeartbeats 800000 in
 private theorem port_support (f : PortFamily) (fs : PortPlan)
     (hooks : PortHooks c O (f :: fs)) (r : ReadInput c) (target : Option F128)
     (present : targetPresent (f :: fs) target = true) :
@@ -107,7 +106,6 @@ private theorem port_support (f : PortFamily) (fs : PortPlan)
 variable (rp : ReadPlan) (hooks : PortHooks c O rp.toPortPlan)
   (r : ReadInput c) (target : Option F128)
 
-set_option maxHeartbeats 800000 in
 /-- Project a supported epoch-1 outcome through the true presence check. Both
 scripts use the same honest sends, including all endpoints in the occupied case. -/
 theorem supported_configured (present : targetPresent rp.toPortPlan target = true) :

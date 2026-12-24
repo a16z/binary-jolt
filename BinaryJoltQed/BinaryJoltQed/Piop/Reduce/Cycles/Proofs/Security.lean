@@ -136,7 +136,7 @@ theorem reduceCycles_round_by_round_sound : ReduceCyclesRoundByRoundSound := by
   have hostSound (x : ConfiguredInput view shape × O.Data) :=
     host_round_by_round_sound (nativePart view shape x.1 c) (familyMembers view shape)
       (reduceCycles_host_premises view shape x.1 c).2.2
-  simp only [Choreo.rbrSoundness_iff_uniformDraw, OracleVerifier.rbrSoundnessUsing_iff] at hostSound
+  simp only [OracleVerifier.rbrSoundnessUsing_iff] at hostSound
   refine sound_project hostSound (fun x =>
     (hostClaims view shape x.1 c, x.2, x.1.family, c.2.2.2.2)) _ ?_
   rintro ⟨input, data⟩ tr h

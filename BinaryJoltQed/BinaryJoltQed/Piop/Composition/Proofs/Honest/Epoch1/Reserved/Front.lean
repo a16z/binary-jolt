@@ -59,7 +59,6 @@ private theorem multiple_output (many : stage.levels.nonterminalCount ≠ 0) :
 
 end Prefix
 
-set_option maxHeartbeats 1200000 in
 /-- **The honest BitZ front passes.** Every run of the selected front on sheets in its input
 language accepts. It keeps the sheets and returns true split claims.
 

@@ -11,7 +11,8 @@ A failed key link of the sheets fixes a nonzero polynomial of the slot point bef
 rounds. The reserved wire carries it through coverage and the grouped exchange, as it carries a
 memory polynomial. The slot callback runs the cycle batch, whose key test at every draw gives
 the key links of the placed tables at the slot point. On a datum with the original cells of the
-sheets these are the key links of the sheets, so the restriction of the polynomial vanishes.
+sheets these are the key links of the sheets. The restriction of the polynomial therefore
+vanishes.
 
 ## Main results
 
@@ -38,12 +39,8 @@ open Spec.Epoch1 (Instance Shape)
 open Straddle (Family TableKeyLinkAt)
 open SheetExtraction (rowAt)
 open Obligations (ChunksHold)
-open private Obligations.held from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 open private CrossingObligations.failed_key from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Store
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -64,11 +61,15 @@ variable {s' : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s') (a : Auxiliary)
       restrictSlots poly x = 0)
 
 include frame admitted occupied one value in
-set_option maxHeartbeats 2400000 in
-/-- **The slot callback tests a key polynomial.** Let the polynomial vanish at every slot point
-where the placed key links hold. On a valid datum whose keys can match, the cycle batch tests its
-key members at every draw, and these give the placed key links at the slot point of the input;
-the memory suffix proves the post condition of the batch. The other branches reject the datum.
+/-- **The slot callback tests a key polynomial.** The callback tests that the polynomial,
+restricted to the slot point of its input, is zero. If it is not, the verifier accepts with at
+most the round errors of the listed rounds.
+
+`value` is the key-link implication. The polynomial vanishes at every slot point where the
+placed key links hold. `one` says the trace chunks are one-hot. On a valid datum whose keys can
+match, the cycle batch tests its key members at every draw. These give the placed key links at
+the slot point of the input. The memory suffix proves the post condition of the batch. On the
+other branches the datum is bad. There the verifier accepts with at most the same round errors.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem key_callback (cov : Coverage v) (xs : Selections p.frame)
     (out : CoveredCycles.Result front pointer route cov xs)
@@ -140,11 +141,14 @@ theorem key_callback (cov : Coverage v) (xs : Selections p.frame)
     d xs out agree hot parity live valid digits keys y.2.1
 
 include frame admitted occupied deg one value in
-set_option maxHeartbeats 2400000 in
-/-- **The slot exchange after coverage tests a key polynomial.** The suffix after coverage
-evaluates the same for every pointer and route. On the pointer that the data selects and the
-placed row cycles, every grouped exchange output reaches the key callback, which tests the
-restriction at its slot point.
+/-- **The slot exchange after coverage tests a key polynomial.** The tested assertion is that
+the polynomial is zero. If it is not, the verifier accepts with at most the round errors of the
+listed rounds. The polynomial has degree at most two in each slot variable (`deg`). One-hot
+chunks (`one`) and the key-link implication (`value`) are premises.
+
+The suffix after coverage evaluates the same for every pointer and route. On the pointer that
+the data selects and the placed row cycles, every grouped exchange output reaches the key
+callback. The callback tests the restriction at its slot point.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem keys_after_coverage (cov : Coverage v) (selected : ℕ → ℕ)
     (agree : PointersAgree v d selected) (hot : v.pointer.OneHot v.live d)
@@ -179,9 +183,12 @@ theorem keys_after_coverage (cov : Coverage v) (selected : ℕ → ℕ)
       occupied poly one value cov xs out agree hot parity (fun _ _ _ => rfl))
 
 include frame admitted occupied deg one value in
-set_option maxHeartbeats 1300000 in
-/-- **Coverage and the rest of the wire test a key polynomial.** The coverage draws keep the
-datum, so the selected pointer and the polynomial are the same for every coverage output.
+/-- **Coverage and the rest of the wire test a key polynomial.** The tested assertion is that
+the polynomial is zero. If it is not, the verifier accepts with at most the round errors of the
+listed rounds. The premises are those of `keys_after_coverage`. The polynomial has degree at
+most two in each slot variable. One-hot chunks and the key-link implication are assumed. The
+coverage draws keep the datum. The selected pointer and the polynomial are therefore the same
+for every coverage output.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem keys_through_coverage
     [u : Choreo.HasUniformChallenges (ReboundCoverage.actualSpec front)] (selected : ℕ → ℕ)
@@ -222,12 +229,13 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1600000 in
-/-- **The continuation after the sparse report tests a key polynomial.** Let the polynomial
-vanish at every slot point where the placed key links hold. Then the continuation tests any
-consequence of the polynomial being zero. -/
+/-- **The continuation after the sparse report tests a key polynomial.** The continuation tests
+any `goal` that follows from the polynomial being zero. If `goal` fails, the verifier accepts
+with at most the round errors of the listed rounds. The polynomial has degree at most two in
+each slot variable. The trace chunks are one-hot. The key-link implication holds: the
+polynomial vanishes at every slot point where the placed key links hold. -/
 theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -270,10 +278,14 @@ theorem report_poly (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken (fun h => final h.2) (fun _ _ h => h))
 
-set_option maxHeartbeats 2400000 in
-/-- **The continuation after the sparse report tests the key links of the sheets.** Take a
-datum with the original cells of the sheets. A failed key link of the sheets fixes a nonzero
-polynomial of the slot point, and the placed key links at a slot point are those of the sheets.
+/-- **The continuation after the sparse report tests the key links of the sheets.** The tested
+assertion is an implication. If the original cells of the datum equal those of the sheets, then
+the key links of the sheets hold. If this implication fails, the verifier accepts with at most
+the round errors of the listed rounds.
+
+The transfer assumes one-hot chunks of the sheets (`chunks`). A failed key link of the sheets
+fixes a nonzero polynomial of the slot point. The placed key links at a slot point are those of
+the sheets.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
     (w : s.Sheets) (chunks : ChunksHold i w) (d : (reader).bundle.Data) (split : (stage).Split)

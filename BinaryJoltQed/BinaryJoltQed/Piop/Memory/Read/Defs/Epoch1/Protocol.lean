@@ -16,9 +16,12 @@ the bridge target $c_{\rm mem}$ after the protection draw. Rust draws as follows
 
 The Lean batch draws the `RamProtect` phase as one challenge (`ProtectionDraw`), with $f$ exactly
 when a family reads virtually, and checks presence after it. When the check passes, the draws are
-Rust's. When it fails, Rust rejects inside the phase and Lean rejects at its end, and no later draw
-follows in either. The composition takes the target from the slot fields of the same admitted
-geometry. `Composition.Epoch1.slotTarget_present` proves that this failure cannot arise there.
+Rust's. When it fails, Rust rejects inside the phase, before any fold draw, and draws nothing more.
+The Lean batch does not stop at a failed check, because its message shapes do not depend on the
+check. It still draws β and the later challenges, and its verdict is rejection. The composition
+takes the target from the slot fields of the same admitted geometry.
+`Composition.Epoch1.slotTarget_present` proves that the check passes there. So the composed
+protocol never takes the failing path.
 
 ## Main definitions
 
@@ -35,7 +38,8 @@ open Interactive Interaction PFunctor FreeM Sumcheck Matrix
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 
 /-- **The epoch-1 batch at a nonempty plan**, with the port data of `hooks`: `portProtocol` with
-the presence check of $c_{\rm mem}$ after the protection draw.
+the presence check of $c_{\rm mem}$ after the protection draw. It draws β after the check
+whatever the check's result.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
 def checkedPortProtocol (config : ReadConfig) (oracle : OracleBundle)
     (bitsOf : oracle.Data → ReadBits config) (family : PortFamily) (families : PortPlan)
@@ -125,7 +129,8 @@ input is the four read claims and the bridge target $c_{\rm mem}$, if sent.
    writer-only plan draws no $f$.
 3. The verifier rejects unless $c_{\rm mem}$ is sent exactly when a family reads virtually
    (`targetPresent`), with Rust's `StageClaimSumcheckFailed` at stage `memory.read`. Rust checks
-   inside the `RamProtect` phase, after $\gamma_p$ and before $f$.
+   inside the `RamProtect` phase, after $\gamma_p$ and before $f$. With no occupied family it
+   checks right after $\gamma_p$.
 4. The batching coefficients, the rounds, the values and the final check follow, as in
    `nativeProtocol` for the empty plan and `portProtocol` otherwise. A failed final check is
    Rust's `TerminalMismatch` for `memory.read`.

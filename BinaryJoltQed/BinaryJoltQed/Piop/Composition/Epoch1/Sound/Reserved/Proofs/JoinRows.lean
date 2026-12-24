@@ -11,7 +11,7 @@ import BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Identifiers
 
 The reservation adds a record member to the bytecode batch. Its degrees participate in
 the tail-aligned maximum before any rows are projected. In the later cycle reduction
-all family coefficients share the native draw, so only their separate rows disappear.
+all family coefficients share the native draw. Only their separate rows therefore disappear.
 -/
 
 noncomputable section
@@ -102,8 +102,11 @@ private theorem reduction (r : ReplayShape) (time : 0 < r.logT) :
 
 variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
 
-/-- All sites except those of the reduction retain their order and prices. -/
-private theorem projection :
+/-- The reserved ledger lists the replay events in order. The reserved nodes of a shape
+are the nodes of the replay events, block by block. Every site except the reduction keeps its
+order and prices. The reduction block appears as the native row, the batching row and its
+rounds. The statement holds for every instance `i` and every auxiliary geometry `a`. -/
+theorem reservedNodes_eq_events :
     let r := replay i a
     reservedNodes s = r.frontEvents.flatMap Event.nodes ++ r.outerEvents.flatMap Event.nodes ++
       r.slotEvents.flatMap Event.nodes ++ r.cycleEvents.flatMap Event.nodes ++
@@ -204,7 +207,11 @@ private theorem pointer_draw (b : BridgePlan) (sources : 0 < b.sourceCount)
   simp [draw, fieldDraw, pos, Event.nodes, Squeeze.nodes, Guard.priced, Field.price,
     (pointer_losses sources.ne' mirrors.ne').2]
 
-set_option maxHeartbeats 800000 in
+private theorem bridgeOf_sourceCount (w : RecordWindows) :
+    (bridgeOf w).sourceCount = w.sources := rfl
+
+private theorem bridgeOf_widths (w : RecordWindows) : (bridgeOf w).widths = w.widths := rfl
+
 /-- After the crossing weights there is exactly one more charged vector before
 memory, also for a reservation with no live records. -/
 private theorem cycle_tail (w : RecordWindows)
@@ -222,10 +229,12 @@ private theorem cycle_tail (w : RecordWindows)
   obtain ⟨_, p, b, _, _, _, _, _, _, hr, _, _, _, sources, mirrors⟩ :=
     CrossingRegistration.AdmittedShape.reserved i a pos
   have eq := Option.some.inj (hr.symm.trans occupied)
-  have src : 0 < (bridgeOf w).sourceCount :=
-    (congrArg (fun u : BridgePlan => 0 < u.sourceCount) eq).mp sources
-  have mir : 0 < mirrorDraws (bridgeOf w).widths :=
-    (congrArg (fun u : BridgePlan => 0 < mirrorDraws u.widths) eq).mp mirrors
+  have src : 0 < (bridgeOf w).sourceCount := by
+    rw [← eq, bridgeOf_sourceCount]
+    exact sources
+  have mir : 0 < mirrorDraws (bridgeOf w).widths := by
+    rw [← eq, bridgeOf_widths]
+    exact mirrors
   have products : r.products = [] := rfl
   have res : r.reserved = some (bridgeOf w) := occupied
   simp only [ReplayShape.cycleEvents, products, res, checkedCycleEvents, cycleBatchEvents,
@@ -279,7 +288,7 @@ theorem reserved_rows_after_slots {B : OracleBundle} (v : BridgeView B) (c : Poi
     unfold host
     rw [record_window v c (Integer.Bridge.readPlan v) endpoints]
     exact bytecode i a w occupied
-  rw [projection i a, cycle_tail i a w occupied, MemoryBudget.image_empty,
+  rw [reservedNodes_eq_events i a, cycle_tail i a w occupied, MemoryBudget.image_empty,
     ← rows_nodes (replay i a).bytecodeEvents, address, ← rows_nodes (replay i a).openingEvents,
     opening i a w occupied]
   simp only [r, view, rest, rows_nodes, List.flatMap_append, List.flatMap_nil,

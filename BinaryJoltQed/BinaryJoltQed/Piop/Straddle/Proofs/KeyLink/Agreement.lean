@@ -49,10 +49,10 @@ private theorem key_at_rank {F : Type} [CommRing F] {logT g : ℕ} {T : RecordTa
   have pick (f : ℕ → F) :
       ∑ h ∈ Finset.range T.live, cubeWeight (rankPoint T.logRecords g) h * f h = f g := by
     rw [Finset.sum_eq_single_of_mem g (Finset.mem_range.mpr hg)]
-    · rw [cubeWeight_rankPoint (hg.trans_le fits) (hg.trans_le fits), if_pos rfl, one_mul]
+    · rw [cubeWeight_rankPoint (hg.trans_le fits) (hg.trans_le fits), ite_eq_left rfl, one_mul]
     · intro h hh ne
       rw [cubeWeight_rankPoint (hg.trans_le fits) ((Finset.mem_range.mp hh).trans_le fits),
-        if_neg (Ne.symm ne), zero_mul]
+        ite_eq_right (Ne.symm ne), zero_mul]
   have pushed (j : ℕ) :
       pushWeight T (cubeWeight (rankPoint T.logRecords g)) j =
         if T.pointer g = j then (1 : F) else 0 := by
@@ -109,12 +109,12 @@ theorem tableKey_agrees (logT : ℕ) (table : Table family) (valid : table.Valid
   simp [Table.records, KeyCoefficients.combine, Table.recordCode, pair] at code
   have inside : (table.row g).cycle < 2 ^ logT := by
     by_contra miss
-    rw [if_neg miss] at code
+    rw [ite_eq_right miss] at code
     exact nomatch decode_kind kind none code
   refine ⟨inside, fun p hp => ?_⟩
   have same := Option.some.inj (hp.symm.trans pair)
   subst p
-  refine ⟨(if_pos inside).symm.trans code, ?_⟩
+  refine ⟨(ite_eq_left inside).symm.trans code, ?_⟩
   rw [← address_xor _ _ offset]
   apply lift_injective
   intro b

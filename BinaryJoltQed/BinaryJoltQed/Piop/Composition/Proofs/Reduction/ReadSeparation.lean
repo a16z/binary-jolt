@@ -155,7 +155,7 @@ private theorem native_gate (n : Memory.Bytecode.NativeConfiguration a)
 
 /-- Grouping by cycle does not require distinct pointers. If the gated increment
 is nonzero, every summand misses this cycle, even with arbitrary lane weights. -/
-private theorem share_separated (rs : List Ports.Epoch1.CommittedRecord) (w : RecordWeights)
+theorem share_separated (rs : List Ports.Epoch1.CommittedRecord) (w : RecordWeights)
     (k j : ℕ) (inc : F128) (support : ∀ r ∈ rs, r.cycle = j → inc = 0) :
     readShare rs w k j * inc = 0 := by
   by_cases zero : inc = 0
@@ -166,7 +166,14 @@ private theorem share_separated (rs : List Ports.Epoch1.CommittedRecord) (w : Re
     exact ite_eq_right (fun hit => zero (support rs[i] (List.get_mem rs i) hit))
   rw [miss, zero_mul]
 
-set_option maxHeartbeats 600000 in
+private theorem hooks_virtualRead (native : Memory.Bytecode.NativeConfiguration a)
+    (c : Crossings o.bundle) (records) (accessor) (d : o.bundle.Data) (k) (j) :
+    (readHooks (geometry := portGeometry p.frame) native (c.sources records)).virtualRead
+      accessor d k j =
+    readShare (records (readerFamily (portGeometry p.frame) accessor) d)
+      ((c.sources records).reads (readerFamily (portGeometry p.frame) accessor) d).memoryWeight
+      k.val j.val := rfl
+
 /-- The occupied hooks read only cycles certified by the key identities.
 An accessor for a reserved but idle family has an empty record sum. No
 hypothesis about its padded values or the later read transcript is needed.
@@ -195,7 +202,7 @@ theorem portReadsDisjoint_of_keys (plan : Native o p)
   let g := portGeometry p.frame
   let s := (Crossings.fromRouter y.after).sources plan.source.records
   intro draws accessor k bit j
-  rw [readTable_toPortPlan (readPlan g), mul_assoc]
+  rw [readTable_toPortPlan (readPlan g), mul_assoc, hooks_virtualRead]
   let f := readerFamily g accessor
   let t := (plan.tables d f).table
   have mem : f ∈ occupiedFamilies g := reader_mem g accessor

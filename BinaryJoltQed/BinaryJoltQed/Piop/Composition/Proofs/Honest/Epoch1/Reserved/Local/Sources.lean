@@ -68,7 +68,6 @@ private theorem compare_terms {P : Prop} [Decidable P] (left right : P → F128)
     (if h : P then left h else 0) = (if h : P then right h else 0) := by
   rw [funext equal]
 
-set_option maxHeartbeats 1200000 in
 /-- The provider only inspects the native values through its registered source claims. -/
 private theorem agree_of_claims (weights : Fin b.sourceCount → Fin (2 ^ b.logRecords) →
       Fin (2 ^ wordBits) → F128) (values : Fin b.sourceCount → F128)
@@ -90,8 +89,6 @@ private theorem agree_of_claims (weights : Fin b.sourceCount → Fin (2 ^ b.logR
   exact claims (ops ⟨term.val, ht⟩) _
 
 include front fit in
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- The prepared composition identifies each native claim with an integer source. -/
 private theorem integer_agrees (input : Input b.admitted) (point : Fin b.logT → F128)
     (data : B.Data) :

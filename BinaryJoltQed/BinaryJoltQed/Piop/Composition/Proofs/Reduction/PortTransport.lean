@@ -178,7 +178,6 @@ private def openingsOf (s : CycleSource h p) (before : List (HostedClaim o.bundl
     (out : s.BytecodeResult before) : OpeningsAtHost p s.native before :=
   (out.address, out.ports, out.hosted)
 
-set_option maxRecDepth 16384 in
 private theorem bytecode_read (s : CycleSource h p) (y : CycleResult h s.links p)
     (c : AtMemory p s.native ((Crossings.fromRouter y.after).sources s.records))
     (before : List (HostedClaim o.bundle)) (d : o.bundle.Data)
@@ -288,7 +287,6 @@ private theorem lift_joint {view : TableView a B} (placed : Placement view)
 
 -- Keep the cycle results as variables while the two dependent continuations
 -- are assembled. The caller specializes them to the actual checked outputs.
-set_option maxRecDepth 16384 in
 private theorem after_memory (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
     (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)
     (ρ σ : Straddle.Family → ℕ → ℕ)

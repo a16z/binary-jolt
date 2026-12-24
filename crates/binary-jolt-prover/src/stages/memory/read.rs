@@ -1,6 +1,7 @@
 //! Local prover driver and kernel registry for batch `memory.read`.
 use crate::prover::backend::{CpuKernels, MemoryReadInputs};
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
 
@@ -139,8 +140,8 @@ pub fn prove_with_ports<
         memory,
         router_cycles,
     )?;
-    let (rounds, output, relation) =
-        prepared.run(kernels, transcript, ClaimRecorder::derived_inputs())?;
+    let recorder = ClaimRecorder::new(steps(&prepared.batch));
+    let (rounds, output, relation) = prepared.run(kernels, transcript, recorder)?;
     let ram = &output.claims.ram_read_checking;
     for value in ram.port_ra.iter().chain(&ram.port_wa) {
         transcript.append(value);
@@ -157,11 +158,13 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
     inputs: MemoryReadInputs<'_>,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError> {
     kernels.session().ensure_native("memory.read")?;
     let prepared = {
@@ -177,7 +180,8 @@ pub fn prove_stream<
             inputs.router_cycles,
         )?
     };
-    let recorder = StreamRecorder::new(wire, "memory.read").derived_inputs();
+    let mut steps = steps(&prepared.batch);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, output, _) = prepared.run(kernels, transcript, recorder)?;
     let ram = &output.claims.ram_read_checking;
     for (label, values) in [
@@ -192,8 +196,18 @@ pub fn prove_stream<
     Ok(output)
 }
 
+/// The batch's derived native inputs, one per present member.
+pub fn steps(batch: &MemoryReadBatchSumchecks<F128>) -> Steps {
+    let width = 2 + usize::from(batch.ram_output_check.is_some());
+    Steps::skip_inputs("memory.read", width)
+}
+
 impl PreparedMemoryRead {
-    fn run<D: DigitWord, T: FieldTranscript<F128> + ProverTranscript, R: SumcheckRecorder<F128>>(
+    fn run<
+        D: DigitWord,
+        T: FieldTranscript<F128> + ProverTranscript,
+        R: SumcheckRecorder<F128> + StepRecorder,
+    >(
         self,
         kernels: &mut CpuKernels<'_, D>,
         transcript: &mut T,

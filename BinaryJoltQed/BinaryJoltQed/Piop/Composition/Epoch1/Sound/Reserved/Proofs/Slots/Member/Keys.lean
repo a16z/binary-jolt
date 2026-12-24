@@ -22,10 +22,6 @@ open Router.Slots (Checked)
 open scoped ENNReal
 open Memory.Bytecode.HostComposition (errors)
 open CrossingWeight (Separate Combined after_checked after_facts after_error)
-open private CrossingObligations.corrected_eval from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Corrected
-open private MemberCycle.draw_input from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Cycle
 open private CrossingRegistration.checked_contract from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 open private Integer.Bridge.JoinHost.runWith_sound from
@@ -121,98 +117,146 @@ private def post (y : CycleResult actual (original).links p) (d : B.Data) : Prop
   LiveKeep changed (repack front fit pointer route cov xs z y.result) d ∧
     CrossingWeight.Combined original y.result d y.after.betas
 
-/-- The original cycle configuration with the corrected members and output claims. -/
-private abbrev corrected : NativeConfiguration b.admitted (cycleOracles b) (actual).Statement
-    (actual).phase :=
-  let old := (original).checkedBatch.toNativeConfiguration
-  let next := (changed).checkedBatch.toNativeConfiguration
-  let claims : Set (old.batch.Out × B.Data) :=
-    {q | (repack front fit pointer route cov xs z q.1, q.2) ∈ next.batch.outputClaims}
-  {old with batch := {old.batch with member := next.batch.member, outputClaims := claims}}
+section Members
 
-/-- The corrected members agree with the unchanged terminal. -/
-private theorem corrected_terminal :
-    ((corrected front fit pointer route cov xs z).batch.withHosted b.admitted none).TerminalAgrees :=
-  MemberCorrection.revised_terminal front fit pointer route cov xs z
+/-! The facts below are stated for a variable native batch `routers` and variable replaced
+fields. The kernel then compares the two hosts' batches only as free variables. -/
+
+variable (routers : NativeBatch b.admitted (cycleOracles b) (actual).Statement (actual).phase)
+    (wire : routers.Opening = (actual).native.batch.Opening)
+    (src : CycleSource (MemberCorrection.withBatch actual routers wire) p)
+    (members : LinkedStatement (actual).Statement (actual).phase → Fin routers.count →
+      CycleMember b.admitted B)
+    (openings : LinkedStatement (actual).Statement (actual).phase →
+      (Fin b.admitted.logT → F128) → B.Data → routers.Opening)
+    (outputs : Set (routers.Out × B.Data))
+
+set_option hygiene false in
+local notation "baseHost" => MemberCorrection.withBatch actual routers wire
+set_option hygiene false in
+local notation "memberHost" =>
+  MemberCorrection.withMembers actual routers wire members openings outputs
+set_option hygiene false in
+local notation "memberSrc" =>
+  MemberCorrection.sourceWith actual routers wire src members openings outputs
+
+/-- Repack the same reported fields at the replaced members. -/
+private def repackWith (r : (keyBatch baseHost src.links).batch.Out) :
+    (keyBatch memberHost (memberSrc).links).batch.Out :=
+  let out := (keyBatch baseHost src.links).joinOutput r
+  let native : (memberHost).Output :=
+    ⟨out.linked, out.point, out.nativeOpening, out.portOpening, out.values⟩
+  (native, out.linked, out.point, (keyBatch baseHost src.links).crossing r)
+
+set_option hygiene false in
+local notation "repacked" =>
+  repackWith front fit pointer route cov xs routers wire src members openings outputs
+
+/-- Repacking keeps the slot point and the link data of the output. -/
+private theorem repacked_points (q : (keyBatch baseHost src.links).batch.Out) :
+    (keyBatch memberHost (memberSrc).links).batch.outputSlotPoint (repacked q) =
+        (keyBatch baseHost src.links).batch.outputSlotPoint q ∧
+      (keyBatch memberHost (memberSrc).links).batch.outputLinks (repacked q) =
+        (keyBatch baseHost src.links).batch.outputLinks q :=
+  ⟨rfl, rfl⟩
+
+/-- The checked configuration of `src` with the members and output claims of `memberSrc`. -/
+private abbrev correctedWith : NativeConfiguration b.admitted (cycleOracles b)
+    (baseHost).Statement (baseHost).phase :=
+  let old := src.checkedBatch.toNativeConfiguration
+  let next := (memberSrc).checkedBatch.toNativeConfiguration
+  let kept : Set (old.batch.Out × B.Data) :=
+    {q | (repacked q.1, q.2) ∈ next.batch.outputClaims}
+  {old with batch := {old.batch with member := next.batch.member, outputClaims := kept}}
+
+set_option hygiene false in
+local notation "corrected" =>
+  correctedWith front fit pointer route cov xs routers wire src members openings outputs
 
 /-- The corrected core input still fixes the key test. -/
-private theorem corrected_keys (x : LinkedStatement (actual).Statement (actual).phase) (e : B.Data)
-    (h : (x, e) ∈ configuredCoreInputLanguage (corrected front fit pointer route cov xs z) none) :
-    (original).KeyMatching x.statement e x.links.draws :=
-  ((CycleSource.batch_iff changed x e h.2).mp h.1).2
+private theorem keys_with (x : LinkedStatement (baseHost).Statement (baseHost).phase)
+    (e : B.Data) (h : (x, e) ∈ configuredCoreInputLanguage corrected none) :
+    src.KeyMatching x.statement e x.links.draws :=
+  ((CycleSource.batch_iff (memberSrc) x e h.2).mp h.1).2
 
 /-- The corrected configuration is sound for the key test. -/
-private theorem corrected_link (s : ReplayShape) (dims : CycleDimensions actual s) :
-    let n := corrected front fit pointer route cov xs z
-    (Choreo.oracleVerifier (configuredProtocol b.admitted (actual).phase n none)).rbrSoundness
-      {q | ∀ w, (original).KeyMatching q.1 q.2 w} (configuredOutputLanguage n none)
-      (configuredRoundError b.admitted.logT (nodeError (phaseLoss s.linkGroups)) (actual).phase
-        (n.batch.withHosted b.admitted none).count (n.batch.withHosted b.admitted none).Opening) :=
-  let old := (original).checkedBatch.toNativeConfiguration
-  let next := (changed).checkedBatch.toNativeConfiguration
-  let claims : Set (old.batch.Out × B.Data) :=
-    {q | (repack front fit pointer route cov xs z q.1, q.2) ∈ next.batch.outputClaims}
-  MemberCycle.draw_input (corrected front fit pointer route cov xs z)
-    (nodeError (phaseLoss s.linkGroups)) (corrected_terminal front fit pointer route cov xs z)
-    (contract_of old next.batch.member claims (CrossingRegistration.checked_contract original))
-    (original).KeyMatching (corrected_keys front fit pointer route cov xs z)
-    (fun x e bad => MemberLoad.key_matching_bound original dims x e bad)
+private theorem link_with
+    (terminal : ((memberSrc).checkedBatch.batch.withHosted b.admitted none).TerminalAgrees)
+    (s : ReplayShape) (dims : CycleDimensions baseHost s) :
+    (Choreo.oracleVerifier (configuredProtocol b.admitted (baseHost).phase corrected
+      none)).rbrSoundness
+      {q | ∀ w, src.KeyMatching q.1 q.2 w} (configuredOutputLanguage corrected none)
+      (configuredRoundError b.admitted.logT (nodeError (phaseLoss s.linkGroups))
+        (baseHost).phase ((corrected).batch.withHosted b.admitted none).count
+        ((corrected).batch.withHosted b.admitted none).Opening) :=
+  let old := src.checkedBatch.toNativeConfiguration
+  let next := (memberSrc).checkedBatch.toNativeConfiguration
+  let kept : Set (old.batch.Out × B.Data) :=
+    {q | (repacked q.1, q.2) ∈ next.batch.outputClaims}
+  MemberCycle.draw_input corrected (nodeError (phaseLoss s.linkGroups)) terminal
+    (contract_of old next.batch.member kept (CrossingRegistration.checked_contract src))
+    src.KeyMatching (keys_with front fit pointer route cov xs routers wire src members openings
+      outputs) (fun x e bad => MemberLoad.key_matching_bound src dims x e bad)
 
--- Unifying `post` with the corrected output claims and checking the corrected members
--- against the original batch size unfold both hosts.
-set_option maxHeartbeats 500000 in
+/-- A key discrepancy is tested with the replaced members. The prover sees the same checks
+and returns the same fields in both interpretations. -/
+private theorem checked_with
+    (terminal : ((memberSrc).checkedBatch.batch.withHosted b.admitted none).TerminalAgrees)
+    (s : ReplayShape) (dims : CycleDimensions baseHost s) (stmt : (baseHost).Statement)
+    (d : B.Data) :
+    Checked (src.run stmt) d (∀ w, src.KeyMatching stmt d w)
+      (fun y d => LiveKeep (memberSrc) (repacked y.result) d ∧
+        CrossingWeight.Combined src y.result d y.after.betas)
+      (cycleWeightError src (nodeError (phaseLoss s.linkGroups))) := by
+  let old := src.checkedBatch.toNativeConfiguration
+  let next := (memberSrc).checkedBatch.toNativeConfiguration
+  let kept : Set (old.batch.Out × B.Data) :=
+    {q | (repacked q.1, q.2) ∈ next.batch.outputClaims}
+  have batch := batch_checked baseHost src.checkedBatch next.batch.member kept
+    (nodeError (phaseLoss s.linkGroups)) stmt d
+    (link_with front fit pointer route cov xs routers wire src members openings outputs
+      terminal s dims)
+  refine CrossingWeight.run_combined src stmt d
+    (fun r e => LiveKeep (memberSrc) (repacked r) e) batch ?_
+  intro tr _ result r
+  rintro ⟨⟨base, prior, cells, pending, routed, ranks⟩, separate⟩
+  obtain ⟨_, linked, point, opening, _, built, _⟩ := src.runWith_shape stmt d tr
+  have eq : r = (keyBatch baseHost src.links).batch.output linked point opening := built
+  clear_value result
+  let moved := repacked r
+  have shape : moved = (keyBatch memberHost (memberSrc).links).batch.output linked point
+      opening := by
+    change repacked r = _
+    rw [eq]
+    rfl
+  obtain ⟨weights, suffix⟩ :=
+    (CrossingWeight.live_separate_iff (memberSrc) moved result.2 routed ranks).mp separate
+  have joined := (CrossingWeight.joined_values_iff
+    ((keyBatch memberHost (memberSrc).links).joinOutput moved) result.2).mpr ⟨prior, suffix⟩
+  have lang := ((memberSrc).key_output_iff moved result.2 linked point opening shape).mpr
+    ⟨base, joined, cells, weights, pending⟩
+  refine ⟨lang.1, ?_⟩
+  have pending := lang.2
+  change (memberSrc).pending
+    ((keyBatch memberHost (memberSrc).links).batch.outputSlotPoint (repacked r))
+    ((keyBatch memberHost (memberSrc).links).batch.outputLinks (repacked r)) result.2 at pending
+  obtain ⟨slot, links⟩ :=
+    repacked_points front fit pointer route cov xs routers wire src members openings outputs r
+  rw [slot, links] at pending
+  show src.pending ((keyBatch baseHost src.links).batch.outputSlotPoint r)
+    ((keyBatch baseHost src.links).batch.outputLinks r) result.2
+  exact pending
+
+end Members
+
 /-- A key discrepancy is tested with a corrected memory opening. The prover
 sees the same checks and returns the same fields in both interpretations. -/
 private theorem checked (s : ReplayShape) (dims : CycleDimensions actual s)
     (stmt : (actual).Statement) (d : B.Data) :
     Checked ((original).run stmt) d (∀ w, (original).KeyMatching stmt d w)
       (post front fit pointer route cov xs z)
-      (cycleWeightError original (nodeError (phaseLoss s.linkGroups))) := by
-  -- Name both configurations first. Passing them inline makes Lean compare the
-  -- two batch sizes by unfolding both hosts, which exceeds the memory cap.
-  let old := (original).checkedBatch.toNativeConfiguration
-  let next := (changed).checkedBatch.toNativeConfiguration
-  let claims : Set (old.batch.Out × B.Data) :=
-    {q | (repack front fit pointer route cov xs z q.1, q.2) ∈ next.batch.outputClaims}
-  have batch := batch_checked actual (original).checkedBatch next.batch.member claims
-    (nodeError (phaseLoss s.linkGroups)) stmt d
-    (corrected_link front fit pointer route cov xs z s dims)
-  unfold CycleSource.run
-  refine Router.Slots.Checked.bind_evaluated
-    (q := FreeM.append (actual).afterBatchSpec fun _ => OracleProtocolSpec.done)
-    (cost := errors (q := OracleProtocolSpec.done) (after_error actual) (fun _ => 0)) batch ?_
-  intro tr _
-  let result := (((actual).runWith (original).checkedBatch stmt).eval d tr).2
-  let r := (keyBatch actual (original).links).batch.nativeOut b.admitted none result.1
-  let out := (keyBatch actual (original).links).toBatch.result result.1
-  let keep := LiveKeep changed (repack front fit pointer route cov xs z r) result.2
-  refine Router.Slots.Checked.weaken (state := keep ∧ Separate original r result.2)
-    (post := post front fit pointer route cov xs z) ?_ ?_ (fun _ _ h => h)
-  · refine Router.Slots.Checked.bind_evaluated (q := OracleProtocolSpec.done)
-      (cost := fun _ => 0) (after_checked original r result.2 keep) ?_
-    intro u passed
-    let after := (((actual).afterBatch out).eval result.2 u).2
-    obtain ⟨same, datum, coverage, ram⟩ := after_facts out result.2 u passed
-    refine ⟨.done fun hn accepted => hn ?_⟩
-    have valid : LiveKeep changed (repack front fit pointer route cov xs z r) after.2 ∧
-        Combined original r after.2 after.1.betas := accepted.2
-    have preserved : after.2 = result.2 := datum
-    rw [preserved] at valid
-    exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
-  · rintro ⟨⟨base, prior, cells, pending, routed, ranks⟩, separate⟩
-    obtain ⟨_, linked, point, opening, _, built, _⟩ := (original).runWith_shape stmt d tr
-    let moved := repack front fit pointer route cov xs z r
-    have shape : moved = (keyBatch other (changed).links).batch.output linked point opening := by
-      have eq : r = (keyBatch actual (original).links).batch.output linked point opening := built
-      change repack front fit pointer route cov xs z r = _
-      rw [eq]
-      rfl
-    obtain ⟨weights, suffix⟩ :=
-      (CrossingWeight.live_separate_iff changed moved result.2 routed ranks).mp separate
-    have joined := (CrossingWeight.joined_values_iff
-      ((keyBatch other (changed).links).joinOutput moved) result.2).mpr ⟨prior, suffix⟩
-    have lang := ((changed).key_output_iff moved result.2 linked point opening shape).mpr
-      ⟨base, joined, cells, weights, pending⟩
-    exact ⟨lang.1, lang.2⟩
+      (cycleWeightError original (nodeError (phaseLoss s.linkGroups))) :=
+  checked_with front fit pointer route cov xs (actual).native.batch rfl original _ _ _
+    (MemberCorrection.revised_terminal front fit pointer route cov xs z) s dims stmt d
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberKeys

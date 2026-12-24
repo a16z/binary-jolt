@@ -29,8 +29,6 @@ open NativeObligations (keyLink_of_empty)
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 open private FitCycles.selection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.FitCycles
-open private Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 variable {s : Shape} (off : s.placement.integer = none) (aux : Auxiliary)
     (i : Instance s) (D : (Bundle s).Data)
@@ -47,7 +45,6 @@ open private load_return load_resume fixed_scale corrected_post from
 
 section Sheets
 
-set_option maxHeartbeats 1000000 in
 /-- Transfer the key sums to the admitted time dimension. The two cycle
 functions need agree only on the summation range. -/
 private theorem placed_keys
@@ -66,7 +63,6 @@ private theorem placed_keys
   dsimp only at eq ⊢
   rw [eq]
 
-set_option maxHeartbeats 1600000 in
 /-- With no writer the load history is the whole closing exchange. The
 key link rules out a native store at each virtual read. -/
 private theorem load_values (load : i.frame.ranks .load ≠ 0) (store : i.frame.ranks .store = 0)
@@ -119,8 +115,6 @@ open ResumeCycles (memoryTail)
 open OpeningRows (memoryRows)
 open BinaryDraws (price)
 open ActualGather
-open private corrected_routers corrected_sources corrected_cycle from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Slots.Corrected
 open private CrossingRegistration.bound_projection CrossingRegistration.virtual_type from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
 open private CrossingRegistration.occupied_gathers from
@@ -130,7 +124,6 @@ open private CrossingRegistration.checked_step from
 open private CrossingRegistration.cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
 
-set_option maxHeartbeats 2200000 in
 /-- The load-only cycle return first tests the key links with the corrected
 memory member. Neither read separation nor slot fold truth is assumed. -/
 private theorem load_match (chunks : ChunksHold i D.2)
@@ -179,7 +172,7 @@ private theorem load_match (chunks : ChunksHold i D.2)
     {orig with cells := Configured.LinkProof.adjust orig.cells z}
   have sources := selected_sources_agree (oracles := ResumeCycles.oracles i) (placement i)
     plan.program plan.configuration plan.scope plan.absent route xs
-  have first := corrected_cycle plan members cells terminal
+  have first := corrected_cycle plan plan.cycle_dimensions members cells terminal
     (fun joins l x d => corrected_sources plan (sources joins) l x d
       (scale l.statement d * tableAt (reader i).admitted
         (Memory.Read.protectedResidual (readConfig plan.program) (plan.trace d))
@@ -192,6 +185,7 @@ private theorem load_match (chunks : ChunksHold i D.2)
     prices.2.2.2 first ?_) ?_ (fun _ _ yes => yes)
   · intro body run _
     have kept : run.2.2 = D.2 := CrossingRegistration.cycle_data plan.source stmt D.2 body
+    clear_value run
     have paid : price (s := (memoryTail i).spec) rows = MemoryCarry.cost plan :=
       TailBudget.memory_price i aux off route xs
     rw [kept, paid]
@@ -206,7 +200,6 @@ private theorem load_match (chunks : ChunksHold i D.2)
     rw [← point]
     exact sheet_keys off i D chunks xs stmt matching
 
-set_option maxHeartbeats 1500000 in
 /-- A failed sheet identity at any bit point gives a fixed nonzero
 polynomial. Every successful load callback must make its restriction zero. -/
 private theorem load_keys (load : i.frame.ranks .load ≠ 0) (store : i.frame.ranks .store = 0)

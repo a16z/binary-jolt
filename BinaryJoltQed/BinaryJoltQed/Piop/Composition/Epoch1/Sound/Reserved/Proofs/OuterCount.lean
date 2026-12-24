@@ -27,9 +27,11 @@ open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
 open private PublicRows.point PublicRows.linear PublicRows.exit_rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
 
-/-- Optional auxiliary tables have exactly the variable count of the recovered
-exponent schedule, including the lower bound of nine. -/
-private theorem auxiliary {p : Spec.BitzPlan} {plan : SparsePlan} {caps live}
+/-- The auxiliary tables have the recovered variable counts. The optional auxiliary tables
+of a sparse plan have exactly the variable counts of the recovered exponent schedule. This
+includes the lower bound of nine variables. The premise `uses` says that the sparse plan uses
+the arithmetic plan `p` at the capacities `caps` and the record counts `live`. -/
+theorem auxiliary_variables_eq {p : Spec.BitzPlan} {plan : SparsePlan} {caps live}
     (uses : plan.UsesPlan p caps live) :
     auxiliaryVariables p = plan.shape.auxiliary.map AuxiliaryGeometry.variableCount := by
   unfold auxiliaryVariables
@@ -81,9 +83,10 @@ private theorem sparse_zero (f : FrontShape) :
     simp [h, g, t, coords_append, zero, group_coordinates, GroupKind.len,
       SparseShape.comparisonDraws, SparseShape.signExtensionDraws]
 
-/-- The physical class catalogue is determined by capacity even for a fully
-idle reservation. -/
-private theorem capacities (p : Spec.BitzPlan) (caps : Fin Verifier.mClassCount → ℕ) :
+/-- The layout of a plan keeps the declared capacities. The physical class catalogue of the
+layout gives each class its declared capacity, for primary and shared layouts alike. This holds
+even for a fully idle reservation. -/
+theorem toMLayout_capacities (p : Spec.BitzPlan) (caps : Fin Verifier.mClassCount → ℕ) :
     (p.toMLayout caps).capacities = fun op => caps op.index := by
   unfold Spec.BitzPlan.toMLayout
   cases p.layout with
@@ -93,23 +96,25 @@ private theorem capacities (p : Spec.BitzPlan) (caps : Fin Verifier.mClassCount 
 variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} {π : ℕ → ℕ}
     (k : PackedInput.Input i) (a : Auxiliary)
 
-/-- Changing a live count leaves every sparse degree and the joint draw's
-zero-width test unchanged. -/
-private theorem blocks :
+/-- The front of the shape and the sparse plan of the reader agree. Both have the same
+sparse degrees. The joint draw of the front has no coordinates exactly when the sparse plan
+draws nothing. Hence both facts do not depend on the record counts of the instance. Read `f` as the front
+built from the shape and `plan` as the sparse plan of the recovered levels. -/
+theorem front_matches_sparse_plan :
     let f := frontOf s a k.a.plan
     let plan := k.u.sparse k.a.levels
     f.blocks.flatMap sparseDegrees = plan.layout.classBlocks.flatMap sparseDegrees ∧
       (coordinates f.prologueGroups = 0 ↔ plan.shape.drawCount = 0) := by
   intro f plan
   have reserved : f.layout.capacities = fun op => s.integerCapacity op.index :=
-    capacities k.a.plan _
+    toMLayout_capacities k.a.plan _
   have bound : plan.layout.capacities = fun op => s.integerCapacity op.index := k.capacities
   constructor
   · simp only [FrontShape.blocks, MLayout.classBlocks, reserved, bound, List.flatMap_map,
       sparseDegrees]
   · rw [FrontShape.prologueGroups, coords_append, Nat.add_eq_zero_iff, auxiliary_zero,
       sparse_zero, sparseDraws_zero plan k.sparse, sparseLoss_zero,
-      ← auxiliary k.uses, and_comm]
+      ← auxiliary_variables_eq k.uses, and_comm]
     simp only [FrontShape.blocks, MLayout.classBlocks, reserved, bound, List.forall_mem_map,
       SparseShape.comparisonDraws, SparseShape.signExtensionDraws]
     rfl
@@ -143,13 +148,13 @@ theorem outer_charged_length
   have f2 : r.f2Groups = group (.point (6 + s.logT)) 0 := by
     rw [ReplayShape.f2Groups, products]
     exact List.append_nil _
-  have sizes := blocks k a
+  have sizes := front_matches_sparse_plan k a
   have members : r.outerMembers =
       (sparseWindows plan.shape).map (fun m => List.ofFn m.degrees) := by
     rw [ReplayShape.outerMembers, front, products, List.map_nil, List.append_nil,
       Option.map_some, Option.getD_some, FrontShape.outerMembers, sizes.1,
       show (frontOf s a k.a.plan).plan = k.a.plan from rfl,
-      auxiliary k.uses, Configured.sparse_window_degrees]
+      auxiliary_variables_eq k.uses, Configured.sparse_window_degrees]
     rfl
   have rounds : (hostedDegrees (6 + r.logT) 3 r.outerMembers).length =
       hostRounds (outerShape s.logT) (sparseWindows plan.shape) := by

@@ -82,7 +82,6 @@ theorem withoutInteger_follows :
   rw [withoutInteger_eq s y off]
   exact ⟨(schedule s).spec, rfl, follows s y off⟩
 
-set_option maxHeartbeats 600000 in
 private theorem checked_tail
     (m : MemoryClaims (geometry := portGeometry f) s.native (Original.table f a)
       ((Crossings.fromRouter y.after).sources s.records))
@@ -107,8 +106,6 @@ private theorem checked_tail
     ((Original.placement f a ht hr hw).bit d) y s.records m h.1.2
   exact ⟨h.1, BytecodeFinish.retained_canonical s y m d h.2, point⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The full checked continuation at the evaluated read, with the datum equality,
 seven values, ordered endpoints and final restriction required by the read certificate.
 Only the returned address is tested here. Carrying the restriction back through

@@ -79,7 +79,6 @@ private theorem assigned {domain : Router.Slots.TraceDomain} {exit : VirtualOper
   rw [pre] at split ⊢
   exact Native.prefix_sum reg route slot d truth fitsAll split
 
-set_option maxHeartbeats 1600000 in
 /-- The trace residual assigned to M includes exactly the registered providers. -/
 private theorem joint (out : Result front π ρ cov xs) (d : B.Data)
     (truth : (out, d) ∈ configuredHonestOutputLanguage (routing p)
@@ -158,7 +157,6 @@ private theorem routers
   rw [selector_product b.bytecode]
   simp only [sel, mul_assoc]
 
-set_option maxHeartbeats 1600000 in
 /-- The checked input uses the crossing keys of the reconstructed history and
 the actual slot statement, including the M provider's pending claim. -/
 private theorem cycle_input (out : Result front π ρ cov xs) (d : B.Data)

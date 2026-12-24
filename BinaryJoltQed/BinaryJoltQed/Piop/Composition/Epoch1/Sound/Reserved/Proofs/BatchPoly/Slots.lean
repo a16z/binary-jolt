@@ -63,11 +63,11 @@ theorem configured_slot_checked (frame : Spec.Epoch1.PlacedHeader)
       data (poly = 0) (fun y _ => restrictSlots poly (inputOf a frame gs y).slotPoint = 0)
       (configuredRoundError (families frame).exitShape gs) := by
   obtain ⟨g, rest, rfl⟩ := List.exists_cons_of_ne_nil ne
-  exact CrossingObligations.checked_of_tracks
+  exact Checked.of_tracks
     (configured_slot_tracks frame routing g rest input poly deg data)
 
-/-- **The bare slot price is the configured slot price.** With M present and a nonempty gather
-list, the bare wire carries the price of the configured slot batch. -/
+/-- **The bare slot price is the configured slot price.** Let M be present and the gather list
+nonempty. The bare wire then carries the price of the configured slot batch. -/
 theorem bare_slot_rate (frame : Spec.Epoch1.PlacedHeader)
     (present : frame.placement.integer.isSome = true) (gs : List (RoutedGather B)) (ne : gs ≠ [])
     (eq : configuredProtocolSpec (families frame).exitShape gs = bare frame) :
@@ -87,7 +87,6 @@ variable {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (n : Memory.Bytecode.NativeConfiguration a) (d : B.Data) (cost : Errors q)
     (stop : Script B .empty Unit OracleProtocolSpec.done)
 
-set_option maxHeartbeats 1600000 in
 /-- **The grouped slot exchange restricts a slot polynomial.** Let the callback test the
 restriction of the polynomial at the slot point of its input. Then the exchange tests that the
 polynomial is zero. The price is that of `SlotCarry.fixed_through_exchange`.
@@ -111,7 +110,7 @@ theorem poly_through_exchange (aux : AdmittedShape.Auxiliary) (i : Spec.Epoch1.I
     refine CrossingObligations.closing_reply_checked n d (poly = 0) cost stop c h _ ?_
     intro x msg sent ok
     let u := decodedReply p n c h x msg sent ok
-    have first := CrossingObligations.grouped_slot_tracks aux i u frame d poly deg
+    have first := CrossingObligations.grouped_slot_checked aux i u frame d poly deg
     refine CrossingObligations.retained_reply_checked u d (resume p n c occ k) cost first ?_
     intro z v
     let xs := u.selections (triple z)

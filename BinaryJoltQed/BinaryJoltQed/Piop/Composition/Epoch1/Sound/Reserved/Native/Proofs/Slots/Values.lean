@@ -38,10 +38,6 @@ open SheetExtraction (selectedRows rowAt)
 open SlotTruth (Truths)
 open private ReservedExtraction.SlotInput.selections_nonempty from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.SlotInput
-open private Obligations.held from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -61,10 +57,9 @@ abbrev dataRoute (p : Placement (committedTable v)) (d : B.Data) : Straddle.Fami
   fun f j => ((Placed.table p d f).row j).cycle
 
 include frame admitted occupied in
-set_option maxHeartbeats 2400000 in
 /-- **Every coverage output tests the value identities.** The suffix after coverage evaluates
-the same for every pointer and route. On the pointer that the data selects and the placed row
-cycles, the grouped exchange tests the M residual and the value identity of each reserved
+the same for every pointer and route. Take the pointer that the data selects and the placed row
+cycles. There the grouped exchange tests the M residual and the value identity of each reserved
 family. -/
 theorem truth_after_coverage (cov : Coverage v) (selected : ℕ → ℕ)
     (agree : PointersAgree v d selected) (hot : v.pointer.OneHot v.live d)
@@ -120,11 +115,10 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 2400000 in
 /-- **The continuation after the sparse report tests the value identities.** The fixed pointer
-tests give the selected pointer, and coverage carries the identities of the exchange. -/
+tests give the selected pointer. Coverage carries the identities of the exchange. -/
 theorem truth_after_report (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -162,10 +156,11 @@ theorem truth_after_report (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken (fun h => h.2.2) (fun _ _ ok => ok))
 
-set_option maxHeartbeats 2400000 in
-/-- **The continuation after the sparse report tests the value reads of the sheets.** On a datum
-with the original cells of the sheets, the value identity of each reserved family gives its
-value reads on the sheets. -/
+/-- **The continuation after the sparse report tests the value reads of the sheets.** It tests an
+implication. Assume the original cells of the datum equal those of the sheets. Each family with
+nonzero rank then has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If the
+assertion fails, the verifier accepts with at most the round errors of the listed rounds. The value
+identity of each reserved family gives its value reads on the sheets. -/
 theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
     (w : s.Sheets) (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
@@ -206,7 +201,11 @@ theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
 
 end Report
 
-/-- **The reserved reader tests the value reads of every reserved family.** -/
+/-- **The reserved reader tests the value reads of every reserved family.** Take a family with
+nonzero rank. It has a view and a witness satisfying both `ValueReads` and `ValueHolds`.
+`Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
+challenge. Given the transcript before it, each challenge is bad with probability at most
+`reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
 theorem values_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     let t := i.frame.decodeTable d.2

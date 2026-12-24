@@ -17,6 +17,7 @@ columns, as in the configured proof.
 
 * `native_values`: the slot input fixes the native values of the joint batch.
 * `member_outputs`: coverage, the advice tensors and the last opening fix the member outputs.
+* `pending_opening_holds`: the last opening gives the pending auxiliary partials.
 -/
 
 noncomputable section
@@ -26,8 +27,6 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.OuterReports
 open Interactive Interaction Hosted Integer Integer.Bridge Integer.Records Verifier
   Verifier.Transcript Reduce.Ports
 open CrossingRegistration CrossingRegistration.IntegerHost
-open private Composition.Configured.LivePlan.pending_of_answers from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Front
 
 variable {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
   (setup : FrontSetup front queries) (split : front.stage.Split)
@@ -44,9 +43,9 @@ private theorem joint_outer (d : B.Data) :
   rw [← ReservedExtraction.MemberSources.trace_eq setup.placed d]
   rfl
 
-/-- **The slot input fixes the native values.** If the slot input of an output is in the
-language of the placed routing, its three native values are the factors of the joint witness
-at the host point.
+/-- **The slot input fixes the native values.** Let the slot input of an output lie in the
+language of the placed routing. Its three native values are then the factors of the joint
+witness at the host point.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem native_values (tau : Fin (6 + t) → F128)
     (output : HostOutput (outerShape t) (sparse).batch.shapes) (d : B.Data)
@@ -72,8 +71,13 @@ theorem native_values (tau : Fin (6 + t) → F128)
   · exact congrArg (fun v => v.2.1) input
   · exact congrArg (fun v => v.2.2) input
 
-/-- The last opening of a multilevel front gives the pending auxiliary partials. -/
-private theorem pending_holds (output : HostOutput (outerShape t) (sparse).batch.shapes)
+/-- **The last opening gives the pending auxiliary partials.** Take an output of the joint
+outer batch after the sparse draw. If the front has a pending opening at that output, the
+opening holds on the extended datum. Read the Lean as follows. `opening` is the last opening
+report of the rebound front access. The conclusion is that every pending opening of the stage
+holds on the payload of the extended queries. A front without nonterminal levels has no
+pending opening, and the claim is then vacuous. -/
+theorem pending_opening_holds (output : HostOutput (outerShape t) (sparse).batch.shapes)
     (d : B.Data) (opening : (setup.rebind split x output).access.opening.Holds d) :
     ∀ pending, front.stage.pendingOpening (nativeShape := outerShape t) split
       (sparse).batch output = some pending → pending.Holds ((sparse).queries.extend d).2 := by
@@ -94,7 +98,7 @@ private theorem pending_holds (output : HostOutput (outerShape t) (sparse).batch
   exact Composition.Configured.LivePlan.pending_of_answers opening.2
 
 /-- **Coverage, the advice tensors and the last opening fix the member outputs.** Some members
-have the final claims of the hosted sparse members and agree with every native part. For each
+have the final claims of the hosted sparse members. They agree with every native part. For each
 output, the three reports of the suffix give the outputs of these members at the host point.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem member_outputs (d : B.Data) :
@@ -119,7 +123,7 @@ theorem member_outputs (d : B.Data) :
     (Configured.PhysicalSparse.columns setup.bridge physical d) B
   refine ⟨ms, same, terms, ?_⟩
   intro output reb v covered advice opening
-  refine reported output d ?_ (pending_holds setup split x output d opening)
+  refine reported output d ?_ (pending_opening_holds setup split x output d opening)
   refine Configured.PhysicalSparse.endpoints setup.bridge physical d reb.order covered ?_
     (Configured.PhysicalSparse.unrouted front.stage split (sparse).draws (sparse).batch
       output)

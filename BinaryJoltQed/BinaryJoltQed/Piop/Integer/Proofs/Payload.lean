@@ -579,12 +579,12 @@ theorem configured_routing : ConfiguredRouting := by
     · simp [auxiliary_count]
     · intro i left right
       have live : i < stage.levels.nonterminalCount := by simpa using right
-      simp only [List.getElem_ofFn, IntegerStage.sparseInput, dite_eq_left live] <;> rfl
+      simp only [List.getElem_ofFn, IntegerStage.sparseInput, dite_eq_left live]; rfl
   · apply List.ext_getElem
     · simp [auxiliary_count]
     · intro i left right
       have live : i < stage.levels.nonterminalCount := by simpa using right
-      simp only [List.getElem_ofFn, IntegerStage.sparseInput, dite_eq_left live] <;> rfl
+      simp only [List.getElem_ofFn, IntegerStage.sparseInput, dite_eq_left live]
   · intro claim mem
     simp only [IntegerStage.claims, LeafBinding.claims, splitDecoder, normalizeEndpoints,
       List.mem_append, List.mem_filter, List.mem_ofFn] at mem
@@ -678,7 +678,7 @@ private theorem decoder_iff :
       DecoderPair stage (stage.claims split).decoder[i]
         (input.piece ⟨i, len ▸ hi⟩, input.decoderValues ⟨i, len ▸ hi⟩) := by
     have pair := pairs.get hi (by rw [← pairs.length_eq]; exact hi)
-    simp only [List.get_eq_getElem, List.getElem_finRange, Fin.getElem_fin, Fin.val_cast] at pair
+    simp only [List.get_eq_getElem, List.getElem_finRange] at pair
     exact pair
   constructor
   · intro claims j

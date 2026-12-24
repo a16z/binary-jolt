@@ -43,7 +43,6 @@ variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     {host : JoinHost admitted oracles} {view : TableView admitted oracles.bundle}
     {placement : Placement view} {shape : ReplayShape}
 
-set_option maxHeartbeats 600000 in
 private theorem core_checks {B : OracleBundle} {S : Type} (batch : MemberBatch admitted B S)
     (lead : Fin batch.count) (stmt : S) (data : B.Data)
     (tr : OracleTranscript (configuredCoreSpec admitted.logT batch.count batch.Opening)) :
@@ -178,7 +177,6 @@ private theorem output_checks : host.registered.bigintFits = true ∧ host.membe
       Join.CrossingLinks.phase]
     split <;> rfl
 
-set_option maxHeartbeats 600000 in
 include source in
 private theorem batch_checks (batch : host.Batch) (stmt : host.Statement)
     (data : oracles.bundle.Data) (tr : OracleTranscript (host.runSpec batch)) :
@@ -204,7 +202,6 @@ private theorem batch_checks (batch : host.Batch) (stmt : host.Statement)
     : VerifierCheck) :: ((_ : List VerifierCheck) ++ []) = _
   rw [test, List.append_nil]
 
-set_option maxHeartbeats 800000 in
 private theorem run_checks (stmt : host.Statement) (data : oracles.bundle.Data)
     (tr : OracleTranscript source.checkedSpec) :
     let batch := (Generic.Transcript.split (host.runSpec source.checkedBatch)
@@ -283,7 +280,6 @@ private theorem selected_batch (pending terminal passed : Bool)
 
 namespace CycleSource
 
-set_option maxHeartbeats 1000000 in
 /-- The first false check in the actual evaluation selects the challenge prefix.
 A failed split precedes even the optional link. At the terminal check the link,
 batching coefficients and all rounds have occurred. Only a successful terminal

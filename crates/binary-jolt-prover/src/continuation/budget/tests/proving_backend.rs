@@ -1,7 +1,7 @@
 use super::*;
 #[cfg(feature = "test-utils")]
 use crate::continuation::ChunkSealer;
-use crate::prover::{CpuBackend, ProvingBackend, TraceRows};
+use crate::prover::{ClearSends, CpuBackend, ProvingBackend, TraceRows};
 use crate::{backend::BinaryJoltBackend, commitment::BitsCommitmentProver};
 use crate::{continuation::ProvenChunk, error::BinaryJoltProverError};
 use binary_jolt_verifier::{commitment::BitsCommitmentScheme as Scheme, statement::CheckedInputs};
@@ -53,6 +53,7 @@ type Ingress<'a> = Result<TraceRows<'a>, BinaryJoltProverError>;
 struct CountingBackend(Cell<(usize, usize)>);
 
 impl ProvingBackend for CountingBackend {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = State<S>;
     type Resident = ();
 

@@ -56,7 +56,8 @@ impl CudaSession<'_> {
             let registers = read.prepare_registers(self.context(), checked, &prepared)?;
             let _member = registers.bind(&read.registers, &source)?;
         }
-        let output = CpuBackend.memory_read_stream(checked, kernels, channels, inputs)?;
+        let output =
+            CpuBackend.memory_read_stream(checked, kernels, channels, inputs, &mut ClearSends)?;
         let native = output.claims.native_values();
         let values = wire_values(&candidate.routes, kind, &native)
             .ok_or_else(|| device_error(shape_error()))?;

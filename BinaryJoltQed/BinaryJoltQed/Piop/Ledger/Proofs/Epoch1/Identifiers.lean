@@ -148,7 +148,7 @@ private theorem opening_within (c : Bool)
     cases ha : fr.auxiliary with
     | false => exact ⟨[], by simp, by simp [Within, FrontShape.openingEvents, ha]⟩
     | true =>
-      simp only [Option.map_some, Option.getD_some, FrontShape.openingEvents, ha, if_true, draw]
+      simp only [Option.map_some, Option.getD_some, FrontShape.openingEvents, ha, ite_true, draw]
       cases c with
       | true =>
         refine ⟨[], by simp, ?_⟩
@@ -185,7 +185,7 @@ private theorem tag_finish {c : Bool} {es fs gs : List Event} {n : ℕ} {whir : 
   refine ⟨⟨hn, hx, hb _⟩, hw.map hj, ?_⟩
   intro i h1 h2
   obtain ⟨j, _, rfl⟩ := List.mem_map.mp h2
-  simpa [frontOrder, ha] using h1
+  simp [frontOrder, ha] at h1
 
 private theorem flatMap_one {α : Type} (x : α) (f : α → List Event) :
     [x].flatMap f = f x := by simp
@@ -286,7 +286,7 @@ private theorem reduction_block (c : Bool) :
 private theorem opening_block (c : Bool) :
     Within c shape.openingEvents
       (([Site.challenges .columns] ++ [Site.batching .columns] ++ (@List.nil Site) ++ (@List.nil Site)) ++ ([Site.sheetFold] ++ [Site.rho])) := by
-  simp only [openingEvents, plainLinear, draw, ReplayShape.exit, Epoch1.exit]
+  simp only [openingEvents, plainLinear, draw]
   exact (Within.branch _ ((((Within.draws _ _ _ _ _ _).append (Within.draws _ _ _ _ _
         _)).append (Within.rounds _ _)).append (Within.absorb _ (Within.check _ (Within.empty
         _)))) ((Within.draws _ _ _ _ _ _).append (Within.draws _ _ _ _ _ _)))
@@ -364,8 +364,11 @@ private theorem event_ids_nodup (e : Event) : (e.nodes.map Node.id).Nodup := by
 private theorem draw_tag {e : Event} {s : Site} {i : ℕ}
     (h : NodeId.draw s i ∈ e.nodes.map Node.id) : siteTag true e = some s := by
   cases e with
-  | absorb _ | check _ | phase _ _ | rounds _ =>
-    simp [Event.nodes, Window.nodes, siteTag] at h ⊢ <;> grind
+  | absorb _ | check _ | rounds _ =>
+    simp [Event.nodes, Window.nodes] at h ⊢
+  | phase _ _ =>
+    simp [Event.nodes, siteTag] at h ⊢
+    exact h.1.symm
   | squeeze q =>
     rw [Event.nodes, Squeeze.nodes] at h
     split at h
@@ -377,8 +380,11 @@ private theorem draw_tag {e : Event} {s : Site} {i : ℕ}
 private theorem round_tag {e : Event} {s : Stage} {i : ℕ}
     (h : NodeId.round s i ∈ e.nodes.map Node.id) : ∃ w, e.window? = some w ∧ w.stage = s := by
   cases e with
-  | absorb _ | check _ | phase _ _ | rounds _ =>
-    simp [Event.nodes, Window.nodes, Event.window?] at h ⊢ <;> grind
+  | absorb _ | check _ | phase _ _ =>
+    simp [Event.nodes] at h ⊢
+  | rounds _ =>
+    simp [Event.nodes, Window.nodes, Event.window?] at h ⊢
+    exact h.2
   | squeeze q =>
     rw [Event.nodes, Squeeze.nodes] at h
     split at h <;> simp at h

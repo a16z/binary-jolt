@@ -124,7 +124,6 @@ private theorem configured_membership {native : NativeConfiguration admitted}
   simp [eqFinalOf, hf, eq_bits, hlane]
 
 -- Normalizing the fifteen fetched fields together expands all five fold expressions.
-set_option maxHeartbeats 600000 in
 /-- Pairing each fold with its cycle weights gives the fetched claims and the entry error. -/
 private theorem configured_row_sum (native : NativeConfiguration admitted) (occ : Occupancy)
     (record : ConfiguredInput admitted native occ) (witness : BitTable admitted)
@@ -297,7 +296,6 @@ private theorem ft_geometry (p : Fin 6 → F128) (x : Fin admitted.logKBytecode 
   rfl
 
 -- Each group combines several selector and address interpolations on the same 256 columns.
-set_option maxHeartbeats 600000 in
 /-- Linear readings of the interpolated columns give the extension of each weighted group. -/
 private theorem folds_at (occ : Occupancy) (points : Points admitted)
     (γ : Fin (17 + addedDraws native occ) → F128) (x : Fin admitted.logKBytecode → F128) :

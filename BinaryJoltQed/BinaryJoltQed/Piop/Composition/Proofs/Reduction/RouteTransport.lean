@@ -104,8 +104,6 @@ private theorem project_result {X Y C D : Type} (out : X = Y)
   subst b
   exact ⟨rfl, rfl, rfl, keep a.2.1⟩
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- Common native routing suffices for arbitrary crossing routes. The slot batch
 mixes the same registered total with the native claim and repeats one coefficient
 for the same number of gathers.
@@ -144,8 +142,6 @@ def transportParts (ρ σ : Family → ℕ → ℕ)
     CycleParts oracles p.frame (register e (Placed.fixed p prog σ) xs).gathers :=
   parts.transport (register_observables p prog e xs ρ σ).2.2.2.1
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1200000 in
 /-- The two hosts use one builder and the same placed rows. Their native slot
 routing is identical even though the registered crossing products can differ.
 The slot result itself is the statement passed by `binding` to each cycle host. -/

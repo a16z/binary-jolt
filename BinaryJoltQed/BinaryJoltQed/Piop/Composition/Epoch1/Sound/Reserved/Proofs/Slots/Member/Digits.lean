@@ -67,7 +67,7 @@ private theorem hot_of_zero (bits : BitTable a)
   intro k l hk hk' hl hl' first second
   exact congrArg Fin.val ((key k hk hk' first).trans (key l hl hl' second).symm)
 
-/-- The witness ignores the link vector, so its degree there is zero. -/
+/-- The witness does not depend on the link vector. Its degree there is zero. -/
 private theorem failed (phase : Option LinkPhase) (bits : BitTable a)
     (bad : ¬ ∀ j, ∀ k ∈ Layout.bytecodeChunks a.widths ++ Layout.ramChunks a.widths,
       Tables.OneHot (bits j) k.1 k.2) :
@@ -168,9 +168,12 @@ private theorem final_mirrors (y : CycleResult host src.links p) (d : o.bundle.D
     rw [point]
     exact hz
 
-set_option maxHeartbeats 1200000 in
 /-- A failing address chunk is tested at the cycle coordinates, before
-the address or crossing weights can influence the choice of residual. -/
+the address or crossing weights can influence the choice of residual. If some bytecode or RAM
+chunk is not one-hot, the initial assertion is false. The output test is the router mirror
+check at the slot and cycle points. The run passes it only after a bad challenge. Given the
+transcript before it, each challenge is bad with probability at most its round error at its
+node. -/
 theorem bad_run (shape : ReplayShape)
     (stmt : host.Statement) (d : o.bundle.Data)
     (bad : ¬ ∀ j, ∀ k ∈ Layout.bytecodeChunks a.widths ++ Layout.ramChunks a.widths,
@@ -213,7 +216,6 @@ theorem bad_run (shape : ReplayShape)
 
 open PathBudget (atNode)
 
-set_option maxHeartbeats 1200000 in
 /-- The read rounds restrict the RAM digits of the cycle mirror test. The
 value return keeps the address on which those tests must be supplied. -/
 private theorem memory_mirrors (y : CycleResult host src.links p) (d : o.bundle.Data)
@@ -300,7 +302,6 @@ open private IntegerHost.finishMoves IntegerHost.integer_finish from
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
 
-set_option maxHeartbeats 1600000 in
 /-- The record preparation and the two memory batches pass along the
 address mirrors extracted at the bytecode root. -/
 theorem digit_suffix (c : PointerCertificateView v)

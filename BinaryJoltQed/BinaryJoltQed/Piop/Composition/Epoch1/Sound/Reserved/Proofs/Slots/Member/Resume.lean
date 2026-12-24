@@ -41,8 +41,11 @@ variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1800000 in
-/-- The checked cycle rows precede the pointer certificate and memory rows.
+/-- The checked cycle batch followed by the suffix tests virtual output validity and `prior`.
+The suffix premise covers every accepting cycle transcript with the expected statement, scale
+and split. On each, the suffix must test the retained claims (`LivePost`), the port equality
+and `prior`. The composed run then tests that `(v, d)` lies in the virtual output language,
+together with `prior`. The checked cycle rows precede the pointer certificate and memory rows.
 A rejected split consumes no part of the error bound. -/
 theorem resume (c : PointerCertificateView b) (access : FrontAccess front)
     (seed d : B.Data) (prior : Prop)

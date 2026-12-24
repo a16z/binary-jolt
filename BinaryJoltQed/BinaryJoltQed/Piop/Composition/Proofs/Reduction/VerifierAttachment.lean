@@ -10,6 +10,10 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.UnreservedVerifier
 `Defs/Epoch1/PublicVerifier.lean` defines the verifier. This module identifies its wire
 on each branch and evaluates it. The evaluation equations retain the ordered checks and
 the entire return even when registration stops early.
+
+## Main results
+
+* `PublicVerifier.sheets_cast_eq`: reindexing a bit table along equal exponents recovers it.
 -/
 
 noncomputable section
@@ -110,7 +114,11 @@ section Original
 
 variable {i : Instance s} (k : PackedInput.Input i)
 
-private theorem reindex {l t m n : ℕ} (sheets : l = m) (time : t = n)
+/-- Reindexing a bit table along equal exponents recovers the table it equals. The table `x` has
+`2 ^ l` sheets and `2 ^ t` cycles, and `y` has `2 ^ m` and `2 ^ n`. The premises `sheets` and
+`time` equate the exponents. The premise `same` says the two tables agree up to that change of
+type. -/
+theorem sheets_cast_eq {l t m n : ℕ} (sheets : l = m) (time : t = n)
     (x : Fin (2 ^ l) → Fin (2 ^ t) → Fin 256 → Bool)
     (y : Fin (2 ^ m) → Fin (2 ^ n) → Fin 256 → Bool) (same : HEq x y) :
     (fun a b => x (Fin.cast (congrArg (2 ^ ·) sheets.symm) a)
@@ -129,7 +137,7 @@ theorem first_sheets (w : s.Sheets)
   intro start q
   have back := SparseReport.first_original (input := k.u) (valid := k.v) (arithmetic := k.a)
     (k.read w) t
-  exact reindex
+  exact sheets_cast_eq
     (k.u.sheets.trans (congrArg (fun f : PlacedHeader => f.placement.logSheets) k.frame))
     (k.u.time.trans (congrArg PlacedHeader.logT k.frame))
     (start.queries.original.f q.2.2) w ((heq_of_eq back).trans (k.original w))
@@ -160,11 +168,7 @@ theorem first_joint (w : s.Sheets)
 
 end Original
 
-open private CrossingRegistration.IntegerHost.CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Split the pulled transcript once at the selected arithmetic reader. The
 remaining evaluation uses the returned split and datum. Its report records
 the prepared source order, slot input and the stopped or continued exchange.
@@ -178,7 +182,7 @@ theorem run_reserved_data (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     let tail := SparseReport.splitMoves k.host.setup (k.u.sparse k.a.levels)
     let cut := Generic.Transcript.split start.moves.spec (fun _ => tail.spec) t
     let q := start.first.eval (k.read tr.1) cut.1
-    let fit := CrossingRegistration.IntegerHost.CoverageJoin.host_configuration k.host
+    let fit := FrontPacking.Host.bytecode_configuration k.host
     let pinned := k.u.pinned k.v k.a
     let last := (SparseReport.afterSplit k.host.setup fit π ρ k.seed pinned q.2.1).eval
       q.2.2 cut.2

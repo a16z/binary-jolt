@@ -1,35 +1,35 @@
 use super::fixture::Prepared;
-use super::{admit, prove_typed, zbc_singleton, CpuBackend, SourcePreparation};
+use super::{admit, prove_typed, zbc_singleton, SourcePreparation};
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::transparent::TransparentBits;
 use crate::commitment::BitsCommitmentProver;
-use crate::error::BinaryJoltProverError;
-use crate::plane::{BinaryWitnessView, DigitWord};
-use crate::prover::backend::{
-    CpuKernels, LinkWitness, ProvingBackend, RouterCycleValues, RouterCyclesBatchOutput,
-    RouterSlotsBatchOutput, SpartanOuterBatchOutput,
-};
-use crate::recorder::StreamRecorder;
+use crate::plane::BinaryJoltWitness;
+use crate::prover::backend::SinkBackend;
+use crate::prover::ProverPreprocessing;
+use crate::recorder::{claims, Step, Steps, StreamRecorder};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
-use crate::stages::router::cycles::{cycle_layout, RouterCyclesBatchSumchecks};
+use crate::stages::router::cycles::{cycle_layout, native_actions, RouterCyclesBatchSumchecks};
 use crate::stages::router::{cycles as router_cycles, slots as router_slots};
+use crate::stages::spartan::lane;
 use binary_jolt_arith::Layout;
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
-use binary_jolt_transcript::event::{Action, Checked, Encoding, EventId, Message, Sends};
+use binary_jolt_transcript::event::{
+    Action, Checked, ClearSends, Encoding, EventId, Message, Sends,
+};
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
 use binary_jolt_verifier::claims::router_cycle::ports::{LinkOutput, LinkSource};
-use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, FlagLink, PortLinks};
-use binary_jolt_verifier::statement::CheckedInputs;
-use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, RecordedTranscript};
+use binary_jolt_verifier::statement::Statement;
+use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
     replay_bytes_in, verify, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use jolt_field::{One, Zero, F128};
+use jolt_kernels::KernelContext;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
     grind_round, BatchMember, BatchPrelude, DegreeSchedule, ProveRounds, SumcheckError,
@@ -37,7 +37,6 @@ use jolt_sumcheck::{
 };
 use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, FieldTranscript, Transcript};
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::ops::Range;
 
 const SLOTS: &str = "router.slots";
@@ -77,16 +76,16 @@ fn events(
 }
 
 /// Each event with the pad cursor before it.
-type Logged = (Action, String, usize);
+pub(super) type Logged = (Action, String, usize);
 
 /// Offsets every send of `stage` with the next lanes and logs every event
 /// and every returned vector.
 #[derive(Debug, Default)]
-struct Offsets {
-    stage: &'static str,
-    lanes: usize,
-    log: Vec<Logged>,
-    sent: Vec<Vec<F128>>,
+pub(super) struct Offsets {
+    pub(super) stage: &'static str,
+    pub(super) lanes: usize,
+    pub(super) log: Vec<Logged>,
+    pub(super) sent: Vec<Vec<F128>>,
 }
 
 impl Sends<F128> for Offsets {
@@ -115,70 +114,59 @@ impl Sends<F128> for Offsets {
     }
 }
 
-/// One checked tape across both router stages.
-struct Shared<'a, 't>(&'a RefCell<Checked<'t, Offsets>>);
+/// Checks the events of the listed stages against one list; every other
+/// event is clear.
+pub(super) struct Selected<'t>(pub(super) &'t [&'t str], pub(super) Checked<'t, Offsets>);
 
-impl Sends<F128> for Shared<'_, '_> {
+impl Sends<F128> for Selected<'_> {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {
-        self.0.borrow_mut().send(event, fields)
+        if self.0.contains(&event.stage) {
+            self.1.send(event, fields)
+        } else {
+            Cow::Borrowed(fields)
+        }
     }
 
     fn absorb(&mut self, event: &EventId<'_>) {
-        self.0.borrow_mut().absorb(event);
+        if self.0.contains(&event.stage) {
+            self.1.absorb(event);
+        }
     }
 
     fn skip(&mut self, event: &EventId<'_>) {
-        self.0.borrow_mut().skip(event);
+        if self.0.contains(&event.stage) {
+            self.1.skip(event);
+        }
     }
 }
 
-struct TapeBackend<'t>(RefCell<Checked<'t, Offsets>>);
-
-impl ProvingBackend for TapeBackend<'_> {
-    type Oracle<S: BitsCommitmentProver> = <CpuBackend as ProvingBackend>::Oracle<S>;
-    type Resident = ();
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> Self::Oracle<S> {
-        CpuBackend::from_host_state::<S>(state)
-    }
-    fn host_state<S: BitsCommitmentProver>(
-        oracle: Self::Oracle<S>,
-    ) -> Result<S::DispatchState, Self::Oracle<S>> {
-        CpuBackend::host_state::<S>(oracle)
-    }
-    fn router_slots_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        _: BinaryWitnessView<'_>,
-        transcript: &mut T,
-        outer: &SpartanOuterBatchOutput,
-        wire: &mut Output,
-    ) -> Result<RouterSlotsBatchOutput, BinaryJoltProverError> {
-        let sends = Shared(&self.0);
-        router_slots::prove_stream_with(checked, kernels, transcript, outer, wire, sends)
-    }
-    fn router_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: LinkWitness<'_>,
-        channels: (&mut T, &mut VectorProver, &mut Output),
-        outer: &SpartanOuterBatchOutput,
-        slots: &RouterSlotsBatchOutput,
-    ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
-        let sends = Shared(&self.0);
-        router_cycles::prove_with_ports_stream_with(
-            checked, kernels, channels, outer, slots, witness, sends,
-        )
-    }
+/// Returns the checked sink, panicking with its log on the first mismatch.
+pub(super) fn finish(Selected(_, checked): Selected<'_>) -> Offsets {
+    let log = format!("{checked:#?}");
+    (checked.finish())
+        .map_err(|error| format!("{error:?} in {log}"))
+        .unwrap()
 }
 
-/// Removes the offsets of [`Offsets`] after each draw, as a padded verifier
-/// removes its pads. Logs each event with its cursor and the reads under it.
+/// Removes the offsets of [`Offsets`] from the reads of `stage`, as a padded
+/// verifier removes its pads. Logs each event of `stage` with its cursor and
+/// the reads under it.
 #[derive(Default)]
-struct Unpad {
-    lanes: usize,
-    log: Vec<(String, usize, usize, usize)>,
+pub(super) struct Unpad {
+    pub(super) stage: &'static str,
+    pub(super) active: bool,
+    pub(super) lanes: usize,
+    pub(super) log: Vec<(String, usize, usize, usize)>,
+    /// The kind and size of each fallible domain operation of `stage`.
+    pub(super) ops: Vec<(&'static str, usize)>,
+}
+
+impl Unpad {
+    fn op(&mut self, kind: &'static str, size: usize) {
+        if self.active {
+            self.ops.push((kind, size));
+        }
+    }
 }
 
 impl ClaimDomain<F128> for Unpad {
@@ -194,9 +182,11 @@ impl ClaimDomain<F128> for Unpad {
         *value * scale
     }
     fn define_auxiliary(&mut self, value: F128) -> Result<F128, ClaimMismatch> {
+        self.op("auxiliary", 1);
         Ok(value)
     }
     fn product(&mut self, x: F128, y: F128) -> Result<F128, ClaimMismatch> {
+        self.op("product", 1);
         Ok(x * y)
     }
     fn products_into(
@@ -205,9 +195,11 @@ impl ClaimDomain<F128> for Unpad {
         rest: Vec<(F128, F128)>,
         target: F128,
     ) -> Result<(), ClaimMismatch> {
+        self.op("products", 1 + rest.len());
         ClearDomain.products_into(first, rest, target)
     }
     fn check_zero(&mut self, value: F128) -> Result<(), ClaimMismatch> {
+        self.op("check", 1);
         ClaimDomain::<F128>::check_zero(&mut ClearDomain, value)
     }
 }
@@ -215,6 +207,9 @@ impl ClaimDomain<F128> for Unpad {
 impl StageDomain for Unpad {
     #[expect(clippy::unwrap_used, reason = "every read follows its event")]
     fn private(&mut self, wire: F128) -> Result<F128, BinaryJoltVerifierError> {
+        if !self.active {
+            return Ok(wire);
+        }
         self.log.last_mut().unwrap().3 += 1;
         self.lanes += 1;
         Ok(wire + offset(self.lanes - 1))
@@ -226,33 +221,44 @@ impl StageDomain for Unpad {
         mismatch()
     }
     fn receive(&mut self, event: &EventId<'_>) {
-        (self.log).push((format!("{event:?}"), self.lanes, event.width, 0));
+        self.active = event.stage == self.stage;
+        if self.active {
+            (self.log).push((format!("{event:?}"), self.lanes, event.width, 0));
+        }
     }
 }
 
-fn prove(prepared: &Prepared, backend: &impl ProvingBackend) -> (Vec<u8>, RecordedTranscript) {
-    let (checked, log_K_ram, trace, family) = admit(
-        &prepared.preprocessing,
-        &prepared.statement,
-        &prepared.witness,
-    )
-    .unwrap();
-    prove_typed::<TransparentBits, RecordedTranscript, u64>(
-        &prepared.preprocessing,
+/// Proves `prepared` on the CPU with every sent element passed through `sends`.
+pub(super) fn prove<E: Sends<F128>>(p: &Prepared, sends: &mut E) -> (Vec<u8>, RecordedTranscript) {
+    prove_statement(&p.preprocessing, &p.statement, &p.witness, sends)
+}
+
+pub(super) fn prove_statement<S: BitsCommitmentProver, E: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    sends: &mut E,
+) -> (Vec<u8>, RecordedTranscript)
+where
+    S::TraceParameters: Default,
+{
+    let (checked, log_K_ram, trace, family) = admit(preprocessing, statement, witness).unwrap();
+    prove_typed::<S, RecordedTranscript, u64, E>(
+        preprocessing,
         checked,
         log_K_ram,
         trace,
         family,
         &BinaryJoltBackend::optimized(),
-        backend,
-        &(),
+        (&SinkBackend::default(), sends),
+        &S::TraceParameters::default(),
         SourcePreparation::Cpu,
         |_| {},
     )
     .unwrap()
 }
 
-fn request<'a>(
+pub(super) fn request<'a>(
     prepared: &'a Prepared,
     proof: &'a [u8],
 ) -> VerifyRequest<TransparentBits, Bytes<'a, TransparentBits>, Single> {
@@ -272,7 +278,7 @@ fn request<'a>(
 /// gather, sends its rounds, and skips each aliased native opening in place.
 fn zbc_tape() -> Vec<(Action, EventId<'static>)> {
     // Canonical native order per member: Variant's ten cells and its Zbc
-    // capture; Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare
+    // Advice; Shift reuses Rs2; Memory reuses RdPre and PosRa0; Compare
     // keeps only its key kind; Branch reuses both PCs. The gather follows.
     let cycle_outputs = [
         (Action::Send, 0..11),
@@ -316,33 +322,26 @@ fn zbc_tape() -> Vec<(Action, EventId<'static>)> {
 fn offset_sends_verify_only_with_the_offsets_removed() {
     let prepared = zbc_singleton(2);
     let tape = zbc_tape();
-    let backend = |stage| {
-        TapeBackend(RefCell::new(Checked::new(
-            Offsets {
-                stage,
-                ..Offsets::default()
-            },
-            &tape,
-        )))
+    let routers = |stage| {
+        let offsets = Offsets {
+            stage,
+            ..Offsets::default()
+        };
+        Selected(&[SLOTS, CYCLES], Checked::new(offsets, &tape))
     };
-    let finish = |backend: TapeBackend<'_>| {
-        let checked = backend.0.into_inner();
-        let log = format!("{checked:#?}");
-        checked
-            .finish()
-            .map_err(|error| format!("{error:?} in {log}"))
-            .unwrap()
-    };
-    let (reference, _) = prove(&prepared, &CpuBackend);
-    let clear = backend("");
-    assert_eq!(prove(&prepared, &clear).0, reference);
+    let (reference, _) = prove(&prepared, &mut ClearSends);
+    let mut clear = routers("");
+    assert_eq!(prove(&prepared, &mut clear).0, reference);
     let clear = finish(clear);
     assert_eq!(clear.lanes, 0);
 
-    let padded = backend(SLOTS);
-    let (proof, prover) = prove(&prepared, &padded);
+    let mut padded = routers(SLOTS);
+    let (proof, prover) = prove(&prepared, &mut padded);
     let padded = finish(padded);
-    let mut unpad = Unpad::default();
+    let mut unpad = Unpad {
+        stage: SLOTS,
+        ..Unpad::default()
+    };
     let verifier =
         replay_bytes_in::<RecordedTranscript, _, _>(request(&prepared, &proof), &mut unpad)
             .unwrap();
@@ -479,11 +478,19 @@ fn offset_prefix_exit_is_written_and_bound_once() {
         stage: SLOTS,
         ..Offsets::default()
     };
-    let checked = RefCell::new(Checked::new(offsets, &tape));
+    let mut checked = Checked::new(offsets, &tape);
     let mut wire = Output::default();
-    let recorder = StreamRecorder::with_sends(&mut wire, SLOTS, Shared(&checked));
-    let recorder = recorder.send_inputs(1..2).derived_outputs(0..1);
-    let mut recorder = HostedRecorder::stream(recorder, prefix_members(Ok(f(&[9]))));
+    let mut steps = Steps::new(
+        SLOTS,
+        [
+            (Action::Absorb, claims(SLOTS, Message::Input, 0, 1)),
+            (Action::Send, claims(SLOTS, Message::Input, 1, 1)),
+            (Action::Absorb, claims(SLOTS, Message::Output, 0, 1)),
+        ],
+    )
+    .with_native(2);
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut checked);
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(f(&[9]))));
     let mut transcript = recorded_fixture(b"offset-prefix");
     let (inputs, outputs) = (f(&[4, 5]), f(&[17, 23]));
     recorder.absorb_input_claims(&inputs, &mut transcript);
@@ -492,8 +499,8 @@ fn offset_prefix_exit_is_written_and_bound_once() {
         let polynomial = UnivariatePoly::new(f(&[term, 1]));
         let _: F128 = (recorder.absorb_round(&polynomial, 1, &mut transcript)).unwrap();
     }
-    let (_, outcomes) = (recorder.finish_hosted(&outputs, None, &mut transcript)).unwrap();
-    let offsets = checked.into_inner().finish().unwrap();
+    let (_, outcomes) = (recorder.finish_hosted(&outputs, &mut transcript)).unwrap();
+    let offsets = checked.finish().unwrap();
 
     let [input, head, exit, tail, sent] = offsets.sent.as_slice() else {
         panic!("{:?}", offsets.sent)
@@ -547,8 +554,10 @@ fn offset_prefix_exit_is_written_and_bound_once() {
 #[test]
 fn failed_exit_share_leaves_no_exit() {
     let mut wire = Output::default();
-    let recorder = StreamRecorder::new(&mut wire, SLOTS);
-    let mut recorder = HostedRecorder::stream(recorder, prefix_members(Err(())));
+    let mut steps = Steps::new(SLOTS, []);
+    let mut sends = ClearSends;
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut sends);
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Err(())));
     let mut transcript = recorded_fixture(b"failed-exit");
     recorder.absorb_input_claims(&[], &mut transcript);
     recorder.schedule(&prefix_batch(), &mut transcript).unwrap();
@@ -571,6 +580,117 @@ fn failed_exit_share_leaves_no_exit() {
     assert_eq!(nonces, [u64::from_le_bytes(nonce.try_into().unwrap())]);
 }
 
+/// Runs `run` on a stream recorder over `steps` and returns its error, after
+/// checking that no event, wire field or transcript entry preceded it.
+fn fails_first(
+    steps: &[Step],
+    run: impl FnOnce(
+        StreamRecorder<'_, Checked<'_, Offsets>>,
+        &mut RecordedTranscript,
+    ) -> Result<(), SumcheckError<F128>>,
+) -> SumcheckError<F128> {
+    let mut sink = Checked::new(Offsets::default(), &[]);
+    let mut wire = Output::default();
+    let mut steps = Steps::new(SLOTS, steps.iter().copied());
+    let mut transcript = recorded_fixture(b"fails-first");
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut sink);
+    let error = run(recorder, &mut transcript).unwrap_err();
+    assert!(sink.finish().is_ok());
+    assert_eq!(wire.into_bytes(), b"");
+    assert_eq!(
+        transcript.events(),
+        recorded_fixture(b"fails-first").events()
+    );
+    error
+}
+
+fn mismatch(error: &SumcheckError<F128>) -> bool {
+    format!("{error:?}").contains("do not match the batch steps")
+}
+
+// keep: (a) a stored input mismatch is the next fallible call's error, and
+// later binds have no effect: a round with a competing degree error, outputs
+// with no round, and hosted inputs after native ones
+#[test]
+fn stored_input_mismatch_is_the_next_error() {
+    let short = [(Action::Send, claims(SLOTS, Message::Input, 0, 2))];
+    let round = fails_first(&short, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4]), transcript);
+        let polynomial = UnivariatePoly::new(f(&[13, 1, 1]));
+        recorder.absorb_round(&polynomial, 1, transcript).map(drop)
+    });
+    let outputs = fails_first(&short, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4]), transcript);
+        recorder.finish(&f(&[9]), transcript).map(drop)
+    });
+    let hosted = fails_first(&short, |recorder, transcript| {
+        hosted_inputs(recorder, &f(&[4]), transcript)
+    });
+    assert!([round, outputs, hosted].iter().all(mismatch));
+}
+
+/// Binds `native` and the inputs of two prefix members, then finishes.
+fn hosted_inputs(
+    recorder: StreamRecorder<'_, Checked<'_, Offsets>>,
+    native: &[F128],
+    transcript: &mut RecordedTranscript,
+) -> Result<(), SumcheckError<F128>> {
+    let mut recorder = HostedRecorder::new(recorder, prefix_members(Ok(Vec::new())));
+    recorder.absorb_input_claims(native, transcript);
+    recorder.finish_hosted(&[], transcript).map(drop)
+}
+
+// keep: (b) a final segment cut at a step boundary, an extra input cell, a
+// native input that overruns into a hosted send and a round before a pending
+// input fail before any effect
+#[test]
+fn segment_mismatches_leave_no_effect() {
+    let outputs = [
+        (Action::Send, claims(SLOTS, Message::Output, 0, 1)),
+        (Action::Skip, claims(SLOTS, Message::Output, 1, 1)),
+    ];
+    let cut = fails_first(&outputs, |recorder, transcript| {
+        recorder.finish(&f(&[9]), transcript).map(drop)
+    });
+    let input = [(Action::Skip, claims(SLOTS, Message::Input, 0, 1))];
+    let extra = fails_first(&input, |mut recorder, transcript| {
+        recorder.absorb_input_claims(&f(&[4, 5]), transcript);
+        recorder.finish(&[], transcript).map(drop)
+    });
+    let link = [
+        (Action::Skip, claims(SLOTS, Message::Input, 0, 5)),
+        (Action::Send, claims(SLOTS, Message::Input, 5, 1)),
+    ];
+    let overrun = fails_first(&link, |recorder, transcript| {
+        hosted_inputs(recorder, &f(&[1, 2, 3, 4, 5, 66]), transcript)
+    });
+    let early = fails_first(&input, |mut recorder, transcript| {
+        let polynomial = UnivariatePoly::new(f(&[13, 1]));
+        recorder.absorb_round(&polynomial, 1, transcript).map(drop)
+    });
+    assert!([cut, extra, overrun, early].iter().all(mismatch));
+}
+
+// keep: (b) a structured Zbc proof whose caller queues no gather proves its
+// cycle router with the members it hosts
+#[test]
+fn structured_zbc_cycles_prove_without_a_gather() {
+    let prepared = zbc_singleton(2);
+    let (preprocessing, witness) = (&prepared.preprocessing, &prepared.witness);
+    let (checked, _, trace, _) = admit(preprocessing, &prepared.statement, witness).unwrap();
+    let verifier = preprocessing.verifier();
+    let routes = verifier.route_tensors(witness.layout(), false).unwrap();
+    let state = preprocessing.statics().proof_state(trace, &routes).unwrap();
+    let backend = BinaryJoltBackend::optimized();
+    let mut kernels = KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state);
+    let mut transcript = recorded_fixture(b"structured-zbc");
+    let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
+    let (_, outer) = lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).unwrap();
+    let (_, slots) = router_slots::prove(&checked, &mut kernels, &mut transcript, &outer).unwrap();
+    let channels = (&mut transcript, &mut vectors);
+    let _ = router_cycles::prove(&checked, &mut kernels, channels, &outer, &slots).unwrap();
+}
+
 // keep: (c) offset cycle sends on both sides of a gather, with link and
 // native alias skips in their places, are written and bound once
 #[test]
@@ -583,7 +703,7 @@ fn offset_cycle_links_straddle_a_gather() {
     };
     let batch =
         RouterCyclesBatchSumchecks::for_geometry(3, &Layout::new(8, 10, 0).unwrap()).unwrap();
-    let layout = cycle_layout(&batch, &links, true, 2);
+    let mut steps = Steps::new(CYCLES, cycle_layout(&batch, &links, true, 2).unwrap());
     let slots = (links.flags.iter().flat_map(FlagLink::output_slots))
         .chain(links.classes.iter().flat_map(ClassLink::output_slots));
     let mut owns_inc = batch.memory.sends_inc();
@@ -597,12 +717,10 @@ fn offset_cycle_links_straddle_a_gather() {
             LinkOutput::Source(_) => Action::Skip,
         })
         .collect();
-    let native = batch.output_claim_count();
-    let aliases = [1, 3];
-    let mut outputs = vec![Action::Send; native + aliases.len()];
-    for at in aliases {
-        outputs[at] = Action::Skip;
-    }
+    let mut outputs = native_actions(&batch).unwrap();
+    let sends = outputs.iter().filter(|&&action| action == Action::Send);
+    assert_eq!(sends.count(), batch.output_claim_count());
+    let native = outputs.len();
     outputs.extend(link_actions.iter().chain(&[Action::Send; 3]));
     let inputs = [
         [Action::Skip; 5].as_slice(),
@@ -618,9 +736,9 @@ fn offset_cycle_links_straddle_a_gather() {
         stage: CYCLES,
         ..Offsets::default()
     };
-    let checked = RefCell::new(Checked::new(offsets, &tape));
+    let mut checked = Checked::new(offsets, &tape);
     let mut wire = Output::default();
-    let recorder = StreamRecorder::with_sends(&mut wire, CYCLES, Shared(&checked));
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut checked);
     let counts = [
         links.flags[0].output_slots().len(),
         links.classes[0].output_slots().len(),
@@ -643,13 +761,12 @@ fn offset_cycle_links_straddle_a_gather() {
         member(values[8], 1),
         member(values[9], 1),
     ];
-    let mut recorder = HostedRecorder::stream(recorder.with_layout(layout), members);
+    let mut recorder = HostedRecorder::new(recorder, members);
     let mut transcript = recorded_fixture(b"offset-cycles");
     recorder.absorb_input_claims(&values[..5], &mut transcript);
-    recorder.alias_outputs(aliases.to_vec());
     let native_outputs = f(&(0..native as u128).map(|i| i + 1000).collect::<Vec<_>>());
-    let (_, outcomes) = (recorder.finish_hosted(&native_outputs, None, &mut transcript)).unwrap();
-    let offsets = checked.into_inner().finish().unwrap();
+    let (_, outcomes) = (recorder.finish_hosted(&native_outputs, &mut transcript)).unwrap();
+    let offsets = checked.finish().unwrap();
 
     let mut expected = recorded_fixture(b"offset-cycles");
     let mut bytes = Output::default();
@@ -663,19 +780,12 @@ fn offset_cycle_links_straddle_a_gather() {
     let hosted = outcomes
         .iter()
         .flat_map(|outcome| outcome.output_claims.iter());
-    let mut kept = native_outputs.iter().chain(hosted);
-    let output_values = (0..outputs.len()).map(|at| (!aliases.contains(&at)).then(|| kept.next()));
-    let output_values: Vec<_> = output_values
-        .map(|value| value.flatten().copied())
-        .collect();
-    let sent = |values: &[Option<F128>], actions: &[Action]| {
-        let sent = values
-            .iter()
-            .zip(actions)
-            .filter(|(_, &action)| action == Action::Send);
-        sent.map(|(value, _)| value.unwrap()).collect::<Vec<_>>()
+    let output_values: Vec<_> = native_outputs.iter().chain(hosted).copied().collect();
+    let sent = |values: &[F128], actions: &[Action]| {
+        let sent = values.iter().zip(actions);
+        let sent = sent.filter(|(_, &action)| action == Action::Send);
+        sent.map(|(&value, _)| value).collect::<Vec<_>>()
     };
-    let input_values: Vec<_> = values.iter().copied().map(Some).collect();
-    let clear = [sent(&input_values, &inputs), sent(&output_values, &outputs)].concat();
+    let clear = [sent(&values, &inputs), sent(&output_values, &outputs)].concat();
     assert_eq!(unpad(&offsets.sent), clear);
 }

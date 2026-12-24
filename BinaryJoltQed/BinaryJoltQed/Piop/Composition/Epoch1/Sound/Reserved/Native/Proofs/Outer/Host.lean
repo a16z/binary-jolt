@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Sparse.Eval
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.LaneRecovery
@@ -6,11 +5,12 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.LaneRecovery
 /-!
 # The joint outer batch tests the lane residuals
 
-The joint outer batch draws an equality point and then hosts the native lane check with the
-sparse members. The native claim is zero. If some lane residual is nonzero, the draw makes the
-multilinear extension of the residuals nonzero, except with the price of the draw. The host
-then rejects unless some output is false. The members may be replaced by members with the same
-final claims, so a member output can be tested against physical columns.
+The joint outer batch draws an equality point and then hosts the native lane check with the sparse
+members. The native claim is zero. If some lane residual is nonzero, the draw makes the multilinear
+extension of the residuals nonzero, except with the price of the draw. The host then rejects unless
+some output is false, except on a bad host challenge. The host rounds are bad with probability at
+most their round-by-round error `hostRbrError`. The members may be replaced by members with the same
+final claims. A member output can therefore be tested against physical columns.
 
 ## Main results
 
@@ -26,12 +26,6 @@ open Interactive Interaction Hosted Integer Integer.Bridge Verifier Verifier.Tra
 open CrossingRegistration.IntegerHost
 open Router.Slots (Checked Errors)
 open Ledger (nodeError)
-open private OuterLaneRecovery.laneTable OuterLaneRecovery.lanes_zero
-  OuterLaneRecovery.lane_sum from BinaryJoltQed.Piop.Composition.Proofs.Reduction.LaneRecovery
-open private OuterSupport.terms from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
-open private Composition.Configured.host_last from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
 
 variable {B : OracleBundle} {front : CommittedFront} {queries : FrontOracles B front.stage}
   (setup : FrontSetup front queries) (sparse : Prologue B) (d : B.Data)
@@ -43,15 +37,6 @@ local notation "jointSpec" => OracleProtocolSpec.challenge (Fin (6 + t) → F128
 local notation "hosted" => projectMembers (bundle := B) (extended := sparse.stage.extended)
   sparse.queries.extend sparse.batch.members
 
-/-- Two scripts with the same evaluation have the same certificates. -/
-private theorem checked_of_eval {A : Type} {p : OracleProtocolSpec}
-    [Choreo.HasUniformChallenges p] {s s' : Choreo .oracle (.base B) B Unit Unit A p}
-    (same : ∀ tr, s.eval d tr = s'.eval d tr) {state : Prop} {post : A → B.Data → Prop}
-    {err : Errors p} (cert : Checked s d state post err) : Checked s' d state post err := by
-  unfold Checked at cert ⊢
-  simpa only [same] using cert
-
-set_option maxHeartbeats 800000 in
 /-- **The joint outer batch tests the lane residuals.** The members `ms` have the final claims
 of the hosted sparse members. If the continuation trusts an output, its three native values and
 its member outputs must be correct at the reported point. The price is one draw for the
@@ -72,26 +57,26 @@ theorem joint_checked (ms : HostedMembers B sparse.batch.shapes)
     @Checked B B _ jointSpec inferInstance (CoverageJoin.joint setup sparse) d
       (∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta
         (jointWitness setup.placed d) row cycle = 0) post err := by
-  let table := OuterLaneRecovery.laneTable (jointWitness setup.placed d)
+  let table := OuterLaneRecovery.laneResidualTable (jointWitness setup.placed d)
   refine Checked.draw (fun tau => Protocol.EvalContext.mleAt tau table = 0) ?_ ?_
   · intro bad
     rw [root]
     exact Memory.Read.prob_mle_zero table
-      (fun h => bad (OuterLaneRecovery.lanes_zero (jointWitness setup.placed d) h))
+      (fun h => bad (OuterLaneRecovery.laneResidual_zero_of_table (jointWitness setup.placed d) h))
   intro tau
   rw [child tau]
   have absent : deferredMember sparse.batch.shapes = .none := by
     simp only [deferredMember]
     simpa using fun j => (sparse.represents.1 j).1
   have sound := host_round_by_round_sound (native tau) ms
-    ⟨OuterSupport.terms (B := B) (jointWitness setup.placed) tau, terms tau⟩
+    ⟨OuterSupport.routed_terms_agree (B := B) (jointWitness setup.placed) tau, terms tau⟩
   rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
   let claims := Fin.append ![0] sparse.batch.claims
-  refine checked_of_eval d (fun tr => Composition.Configured.PhysicalSparse.host_eval_eq
+  refine Checked.of_eval (fun tr => Composition.Configured.PhysicalSparse.host_eval_eq
     (native tau) ms hosted same claims d tr) ?_
   refine Checked.of_sound (s := hostProtocol (native tau) ms) (a := claims) (d := d) sound ?_ ?_
   · intro input
-    exact (OuterLaneRecovery.lane_sum (B := B) (jointWitness setup.placed) tau d).symm.trans
+    exact (OuterLaneRecovery.cubeSum_routed_eq_mle (B := B) (jointWitness setup.placed) tau d).symm.trans
       ((input.1 0).symm.trans (Fin.append_left (![0] : Fin 1 → F128) sparse.batch.claims 0))
   intro tr valid
   have data := Reduce.Cycles.host_data (native tau) ms claims d tr
@@ -103,6 +88,6 @@ theorem joint_checked (ms : HostedMembers B sparse.batch.shapes)
   · rw [data]
     exact outputs
   · rw [absent]
-    exact Composition.Configured.host_last (native tau) ms claims d tr absent
+    exact Composition.Configured.hostProtocol_deferred_none (native tau) ms claims d tr absent
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.OuterHost

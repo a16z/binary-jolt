@@ -43,7 +43,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : AdmittedShape
     (frame : p.frame = i.frame) (admitted : v.admitted = (reader i).admitted)
 
 include frame admitted fit in
-set_option maxHeartbeats 1200000 in
 /-- Transfer the read and value prices separately. The other suffix rows
 depend only on the dimensions of the admitted instance. -/
 private theorem priced (m : MJoin v) (source : IntegerSource m p)
@@ -126,9 +125,11 @@ private theorem priced (m : MJoin v) (source : IntegerSource m p)
   exact cert
 
 include frame admitted in
-set_option maxHeartbeats 2400000 in
-/-- The slot callback recovers the complete virtual output and the original store opening.
-On a live load reservation without a store, mismatched keys are tested at a corrected opening. -/
+/-- **The slot callback checks the virtual output and a caller's claim.** Up to round errors,
+an accepting run gives both. The slot output lies in the virtual output language, and `prior`
+holds. The caller derives `prior` from store openings. It needs one for every decoded store
+whose crossings match the joined registration. When the frame reserves loads but no stores,
+the run tests mismatched keys at a corrected opening. -/
 theorem callback_recovers_output (pointer : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ)
     (cov : Coverage v) (c : PointerCertificateView v) (access : FrontAccess front)
     (seed d : B.Data) (xs : Selections p.frame)

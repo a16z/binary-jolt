@@ -160,7 +160,7 @@ fn bigint_record_budget_counts_the_call_moved_by_a_trace_size_cut() {
 const FIXTURE_HEAP_SIZE: u64 = 0x4000;
 
 /// A committed-mode program traced at T=32, under `descriptor` when one is given.
-fn committed_program(
+pub(crate) fn committed_program(
     words: &[u32],
     configuration: Configuration,
     descriptor: Option<&RegistrationDescriptor>,

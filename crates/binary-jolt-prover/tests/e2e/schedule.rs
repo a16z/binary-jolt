@@ -37,6 +37,7 @@ use binary_jolt_verifier::{
 use jolt_field::{CanonicalBytes, F128};
 use jolt_protocol_traits::expr::SymbolicSumcheck;
 use jolt_sumcheck::BatchPrelude;
+use jolt_transcript::ClearDomain;
 use jolt_verifier::stages::relations::ConcreteSumcheck;
 use serde_json::Value;
 use std::slice::Iter;
@@ -328,6 +329,7 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
         channel,
         &router_slots_output,
         &memory_read_output,
+        &mut ClearDomain,
     )
     .unwrap();
     check_batch(

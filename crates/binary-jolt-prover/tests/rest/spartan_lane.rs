@@ -25,7 +25,7 @@ use binary_jolt_arith::{LaneBlock, LaneWitness};
 use binary_jolt_prover::commitment::{transparent::TransparentBits, BitsCommitmentProver};
 use binary_jolt_prover::optimized::lane::SpartanOuterLanePrepare;
 use binary_jolt_prover::plane::{BinaryJoltPlane, BinaryJoltWitness};
-use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps};
 use binary_jolt_prover::stages::spartan::lane::{self as lane_prover, SpartanLaneBatchKernels};
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_verifier::claims::spartan_outer::SpartanOuterInputClaims;
@@ -183,7 +183,7 @@ fn prove_tables(
     };
     let input_points = batch.empty_input_points();
     let challenges = batch.draw_challenges(transcript).unwrap();
-    let mut recorder = ClaimRecorder::derived_inputs();
+    let mut recorder = ClaimRecorder::new(Steps::skip_inputs("spartan.outer", 1));
     let (prelude, _) = batch
         .begin_batch(&inputs, &challenges, &mut recorder, transcript)
         .unwrap();

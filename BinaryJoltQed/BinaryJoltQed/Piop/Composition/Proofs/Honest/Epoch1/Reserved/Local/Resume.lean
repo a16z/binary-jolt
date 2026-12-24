@@ -57,7 +57,6 @@ private theorem memory (m : MJoin b) (i : IntegerSource m p)
 variable (front : IntegerLayout p) (fit : BridgeShape p) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (cov : Coverage b) (xs : Selections p.frame)
 
-set_option maxHeartbeats 1600000 in
 /-- Every supported draw carries the record evidence through the two memory batches. -/
 private theorem resume (cert : PointerCertificateView b) (access : FrontAccess front)
     (out : Result front π ρ cov xs) (d : B.Data)

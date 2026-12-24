@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, CpuKernels, ProvingBackend};
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::bridge::coverage::{membership_phase, RegisteredCoverage};
@@ -103,6 +103,7 @@ impl ProjectionProbe {
 }
 
 impl ProvingBackend for ProjectionProbe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -124,6 +125,7 @@ impl ProvingBackend for ProjectionProbe {
         channels: (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Outer,
         slots: &Slots,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         if checked.families().has_integer_records() {
             self.0
@@ -131,6 +133,6 @@ impl ProvingBackend for ProjectionProbe {
                 .unwrap()
                 .push(Projection::capture(checked, kernels));
         }
-        CpuBackend.router_cycles_stream(checked, kernels, witness, channels, outer, slots)
+        CpuBackend.router_cycles_stream(checked, kernels, witness, channels, outer, slots, sends)
     }
 }

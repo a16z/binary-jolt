@@ -14,7 +14,7 @@ use binary_jolt_prover::plane::BinaryJoltPlane;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::public_tables::bytecode_tables;
-use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps};
 use binary_jolt_prover::stages::memory::bytecode::{
     MemoryBytecodeBatchKernels, MemoryBytecodeBatchSumchecks,
 };
@@ -540,7 +540,7 @@ impl Fixture {
                 &self.inputs,
                 &self.input_points,
                 &challenges,
-                ClaimRecorder::derived_inputs(),
+                ClaimRecorder::new(Steps::skip_inputs("memory.bytecode", 1)),
                 &mut transcript,
             )
             .unwrap();
@@ -568,7 +568,7 @@ impl Fixture {
                 &inputs,
                 &input_points,
                 &challenges,
-                ClaimRecorder::derived_inputs(),
+                ClaimRecorder::new(Steps::skip_inputs("reduce.cycles", 4)),
                 &mut transcript,
             )
             .unwrap();

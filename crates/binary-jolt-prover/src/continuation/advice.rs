@@ -13,6 +13,7 @@ use crate::{
         CpuBackend, ProvingBackend,
     },
 };
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::{
     advice::{check_context, AdviceError, AdviceIdentity, AdviceRegion, CheckedAdvisedExecution},
     error::BinaryJoltVerifierError,
@@ -261,7 +262,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         mut self,
         bytes: &[u8],
         n_max: u32,
-        backend: &'a impl ProvingBackend,
+        backend: &'a impl ProvingBackend<Sink = ClearSends>,
     ) -> Result<Self, ChunkingError> {
         self.check_genesis(n_max)?;
         let assembly = &mut self.assembly;
@@ -308,7 +309,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         resident: ResidentAdviceCommitment,
         initial_advice_words: &[(u64, u64)],
         n_max: u32,
-        backend: &'a impl ProvingBackend,
+        backend: &'a impl ProvingBackend<Sink = ClearSends>,
     ) -> Result<Self, ChunkingError> {
         self.check_genesis(n_max)?;
         let assembly = &mut self.assembly;
@@ -473,12 +474,12 @@ impl<S: BitsCommitmentProver> ChunkSealer<'_, S> {
 }
 
 #[cfg(feature = "test-utils")]
-impl<S: BitsCommitmentProver, B: ProvingBackend> ChunkSealer<'_, S, B> {
+impl<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSealer<'_, S, B> {
     /// Binds the advised context selected by another pipeline's builder, regardless of backend.
     #[must_use]
     pub fn sharing_advice_of_backend(
         mut self,
-        measured: &ChunkSealer<'_, S, impl ProvingBackend>,
+        measured: &ChunkSealer<'_, S, impl ProvingBackend<Sink = ClearSends>>,
     ) -> Self {
         if let (Some(own), Some(theirs)) = (self.advice.as_mut(), measured.advice.as_ref()) {
             own.execution = Arc::clone(&theirs.execution);

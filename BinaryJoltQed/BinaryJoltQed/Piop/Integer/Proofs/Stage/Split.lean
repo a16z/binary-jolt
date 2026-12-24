@@ -50,7 +50,7 @@ private theorem locate {l : MLayout} {rs : List Rectangle} (placement : l.placem
 /-- Every primitive read at an allocated logical column appears in the catalogue.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs::original_sizes` -/
 private theorem covered (plan : ConfiguredLayout) {s c p : ℕ} {op : MOpcode} {j : ℕ}
-    (slot : plan.layout.slotRecord s = some (op, j)) (pos : plan.layout.bitPosition s c = some p)
+    (slot : plan.layout.slotRecord s = some (op, j)) (_pos : plan.layout.bitPosition s c = some p)
     {reads : List Read} (column : (columnReads op)[c]? = some reads)
     {term : Read} (mem : term ∈ reads) : (op, term.1) ∈ sourceOrder plan.layout := by
   unfold sourceOrder

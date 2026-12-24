@@ -12,7 +12,6 @@ of the stage's decoded record.
 namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalCoverage
 
 open Interactive Integer Integer.Records Integer.Bridge Hosted Verifier.Transcript
-open private MachineProofs.source_eq from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Machine
 open private MachineProofs.nativeRecord MachineProofs.native_record MachineProofs.native_record_eq
   from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 
@@ -60,7 +59,8 @@ private theorem live_record (split : stage.Split)
     change record.cycle < 2 ^ plan.logT at bound
     simp only [ConfiguredLayout.recordsOf, decoded, dite_eq_left bound]
     rfl
-  rw [MachineProofs.source_eq witness hot positions lookup source allowed bit, recordEq]
+  rw [MachineProofs.recordBit_eq_sourceBit witness hot positions lookup source allowed bit,
+    recordEq]
 
 /-- The actual reported values are accepted by the rebound coverage registration. -/
 private theorem coverage_input (split : stage.Split)

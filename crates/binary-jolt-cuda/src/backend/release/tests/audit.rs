@@ -19,6 +19,7 @@ struct CaptureReduce {
 }
 
 impl ProvingBackend for CaptureReduce {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -44,6 +45,7 @@ impl ProvingBackend for CaptureReduce {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
         CpuBackend.reduce_cycles_stream(
             checked,
@@ -69,6 +71,7 @@ impl ProvingBackend for CaptureReduce {
                     .unwrap();
                 Ok(())
             },
+            sends,
         )
     }
 }
@@ -358,6 +361,7 @@ struct Audit<'a> {
 }
 
 impl ProvingBackend for Audit<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = ();
 
@@ -385,9 +389,10 @@ impl ProvingBackend for Audit<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         self.session
-            .reduce_advice_stream(state, request, transcript, wire)
+            .reduce_advice_stream(state, request, transcript, wire, sends)
     }
 
     fn open_advice_stream<T: PreparedTranscript>(
@@ -396,9 +401,10 @@ impl ProvingBackend for Audit<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.session
-            .open_advice_stream(state, opening, transcript, wire)
+            .open_advice_stream(state, opening, transcript, wire, sends)
     }
 
     fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -449,6 +455,7 @@ impl ProvingBackend for Audit<'_> {
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         let TraceOpeningRequest::Committed { trace, .. } = &request else {
             return Err(PcsDispatchError::DeviceOracle);
@@ -488,6 +495,7 @@ impl ProvingBackend for Audit<'_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let (batch, challenges) =
             spartan_outer::draw_stream(checked, kernels, transcript, vectors, wire)?;
@@ -503,7 +511,7 @@ impl ProvingBackend for Audit<'_> {
             .unwrap()
             .holds(&batch, &challenges, witness.cycle_count())
             .unwrap());
-        spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire)
+        spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire, sends)
     }
 
     fn router_slots_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -514,6 +522,7 @@ impl ProvingBackend for Audit<'_> {
         transcript: &mut T,
         outer: &Output,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<RouterSlotsBatchOutput, BinaryJoltProverError> {
         let members = kernels.apply_state(TakeHosted(Host::Slots)).unwrap();
         let mut shares = 0;
@@ -545,7 +554,7 @@ impl ProvingBackend for Audit<'_> {
                 members,
             })
             .unwrap();
-        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, wire)
+        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, wire, sends)
     }
 
     fn router_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -556,6 +565,7 @@ impl ProvingBackend for Audit<'_> {
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Output,
         slots: &RouterSlotsBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
         let families = checked.families();
         let layouts = self.session.shape.router_layouts_for(families);
@@ -621,7 +631,7 @@ impl ProvingBackend for Audit<'_> {
                 members,
             })
             .unwrap();
-        prepared.prove_host_stream(checked, kernels, transcript, wire)
+        prepared.prove_host_stream(checked, kernels, transcript, wire, sends)
     }
 
     fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
@@ -630,6 +640,7 @@ impl ProvingBackend for Audit<'_> {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
+        _sends: &mut Self::Sink,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
         if let Some(held) = &self.fail_read {
             let scope = kernels.session().proof_scope();
@@ -654,6 +665,7 @@ impl ProvingBackend for Audit<'_> {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut WireOutput),
         inputs: MemoryValueInputs<'_>,
+        _sends: &mut Self::Sink,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
         self.session
             .check_value_admission(checked, kernels, channels, inputs)
@@ -683,14 +695,29 @@ impl ProvingBackend for Audit<'_> {
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
         let layouts = self.session.shape.memory_layouts_for(checked.families());
         let upstream = MemoryBytecodeInputs { ..inputs };
-        CpuBackend.memory_bytecode_stream(checked, kernels, channels, inputs, |t, k, out| {
-            let before = memory::replay_verifier(t.integer_prover_transcript());
-            host(t, k, out)?;
-            layouts.check_record_batch(checked, k, &upstream, &before, self.session, self.resident)
-        })
+        CpuBackend.memory_bytecode_stream(
+            checked,
+            kernels,
+            channels,
+            inputs,
+            |t, k, out| {
+                let before = memory::replay_verifier(t.integer_prover_transcript());
+                host(t, k, out)?;
+                layouts.check_record_batch(
+                    checked,
+                    k,
+                    &upstream,
+                    &before,
+                    self.session,
+                    self.resident,
+                )
+            },
+            sends,
+        )
     }
 
     fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -705,8 +732,9 @@ impl ProvingBackend for Audit<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
         self.session
-            .prove_reduce_cycles(checked, kernels, channels, inputs, families, host)
+            .prove_reduce_cycles(checked, kernels, channels, inputs, families, host, sends)
     }
 }

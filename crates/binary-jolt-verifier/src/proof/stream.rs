@@ -362,6 +362,19 @@ impl<'a, S: Source<'a>> Stream<'a, S> {
         Ok(values)
     }
 
+    /// Appends `len` fields to caller-owned storage.
+    pub(crate) fn fields_into(&mut self, len: usize, values: &mut Vec<F128>) -> Read<()> {
+        let span = self.width(len)?;
+        record!(self, span, Kind::Vector);
+        let at = self.at;
+        let fields = Fields::read(self.span(span, false)?.bytes(), at)?;
+        values
+            .try_reserve(len)
+            .map_err(|_| wire(at, ProofDecodeError::Length))?;
+        values.extend(fields.lanes().map(F128::from_raw));
+        Ok(())
+    }
+
     pub fn values<const N: usize>(&mut self) -> Read<[F128; N]> {
         let mut values = [F128::default(); N];
         self.values_into(&mut values)?;

@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Reading
@@ -12,10 +11,15 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Sparse.Price
 # The reserved sparse block
 
 The reserved reader draws the sparse coefficients after the exponent split. The draw tests the
-sparse relations of the packed records: if they fail, the sparse claims fail except with the
+sparse relations of the packed records. If they fail, the sparse claims fail except with the
 prologue loss. The joint outer batch then tests the member sums. The continuation after the
-outer report fixes the member outputs and the sign-extension claims. So an accepted run has
-true sparse claims. The packed record checks then give the sparse relations of every reading.
+outer report fixes the member outputs and the sign-extension claims. So the reader rejects
+false sparse claims, unless a bad challenge occurs. Each conditional error is at most its
+reserved row.
+
+The packed record checks give the sparse relations of every reading that reads the packed
+bits. One-hot chunks, one-hot pointer digits and class membership make its record bits equal
+the packed bits.
 
 ## Main results
 
@@ -39,14 +43,6 @@ open Router.Slots (Checked Errors)
 open PathBudget (atNode)
 open Spec.Epoch1 (Instance)
 open Obligations (ChunksHold)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private ReservedExtraction.Prefix.counted_cut ReservedExtraction.Prefix.sparse_count from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
-open private ReservedNative.OuterBlock.aligned_carry from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Native.Proofs.Outer.Block
-open private Configured.SparseSound.member_sums from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer.SparseSound
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 
@@ -57,9 +53,8 @@ variable {s : Spec.Epoch1.Shape} {i : Instance s} (k : PackedInput.Input i)
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1600000 in
 /-- **The joint batch tests the sparse claims and the remaining claims of the front.** Its host
 tests the member sums. If a sign-extension claim or a front claim fails, the reports after the
 batch cannot hold.
@@ -106,22 +101,21 @@ private theorem joint_sums {w : s.Sheets} {e : (reader).bundle.Data}
       (fun tau z facts => ⟨ReservedNative.OuterReports.native_values setup result.2 x tau z
         e facts.1,
         SparseEndpoints.hosted_outputs result.2 x z bits original facts⟩) err root child).weaken
-      (fun held => ⟨extra.1, Configured.SparseSound.member_sums sparse.represents
+      (fun held => ⟨extra.1, Configured.SparseSound.member_claims_hold sparse.represents
         ((reader).queries.extend e) held.2, extra.2⟩) (fun _ _ h => h)
   · refine Checked.impossible fun t facts => extra ?_
     erw [SparseReport.joint_data setup sparse e t] at facts
     exact ⟨SparseEndpoints.remaining_holds result.2 x _ bits original facts result.1,
       SparseEndpoints.signs_zero result.2 x _ bits original facts⟩
 
-set_option maxHeartbeats 2400000 in
 /-- **The run after the exponent split tests the claims of the front and the sparse relations.**
-Take one-hot sheets and a datum with their original cells, where the live record bits are the
-bits of the packed records. The sparse draw tests the relations at the datum. The joint batch
+Take one-hot sheets. Take a datum with their original cells. The record bits in use are the bits
+of the packed records. The sparse draw tests the relations at the datum. The joint batch
 tests the member sums. The continuation fixes the member outputs, the sign-extension claims and
 the remaining claims of the front.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVerifier.Route)
-    (w : s.Sheets) (chunks : ChunksHold i w) (e : (reader).bundle.Data)
+    (w : s.Sheets) (_chunks : ChunksHold i w) (e : (reader).bundle.Data)
     (bits : SparseEndpoints.RecordBitsAgree k w e)
     (original : (reader).queries.original.f e = k.read w)
     (result : (stage).Stage × (stage).Split) :
@@ -149,7 +143,7 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
     (SparseReport.afterDraw setup conf π route k.seed pinned result.2) e _
     (fun y _ => held ∧ ((stage).sparseShape result.2).SparseClaimsHold input sources
       (drawsOf ((stage).sparseShape result.2).drawCount y)) _
-    (ReservedExtraction.Prefix.counted_cut (ReservedExtraction.Prefix.sparse_count _) _) ?_ ?_
+    (ReservedExtraction.Prefix.cut_of_count (ReservedExtraction.Prefix.count_sparseDraw _) _) ?_ ?_
   · refine SparseDraw.draw_checked (congrArg SparseShape.drawCount shape) same result.1 _
       (((DrawProof.Test.fixed held).and (DrawProof.relations _ input sources
         (configured_routing (stage) result.2).1.valid)).congr
@@ -172,7 +166,7 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
   let sparse := Prologue.ofSparse (reader).queries result.2 x
   obtain ⟨ns, prices, ledger⟩ := ReservedNative.OuterPrice.joint_ledger k a
   erw [ledger]
-  refine ReservedNative.OuterBlock.aligned_carry
+  refine ReservedNative.OuterBlock.aligned_joint_bind_checked
     (prologue_windows pinned (reader).queries result.2 x) (CoverageJoin.joint setup sparse)
     (ReboundCoverage.moves setup)
     (ReboundCoverage.afterReport setup conf π route k.seed result.2 x)
@@ -184,10 +178,9 @@ theorem sparse_report {π : ℕ → ℕ} (a : Auxiliary) (route : UnreservedVeri
     SparseReport.joint_data setup sparse e _
   simp only []
   rw [held]
-  exact PostReport.afterReport_checked k a π route conf w chunks e original result.2
+  exact PostReport.afterReport_checked k a π route conf e result.2
     x _
 
-set_option maxHeartbeats 1200000 in
 /-- **The selected run tests the packed record checks.** The sparse draw tests them for the
 shape of the run. Any claim that follows from these checks, for any shape with the class blocks
 of the layout, is then tested too. -/

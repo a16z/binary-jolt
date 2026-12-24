@@ -6,7 +6,7 @@ use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, CpuKernels, ProvingBackend};
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{
     replay_filtered, EndState, Failure, FieldSource, Output as WireOutput,
@@ -99,6 +99,7 @@ pub(super) fn prove_bytecode<S, T, D>(
         &mut CpuKernels<'_, D>,
         &mut WireOutput,
     ) -> Result<(), BinaryJoltProverError>,
+    sends: &mut ClearSends,
 ) -> Result<(Output, bool), BinaryJoltProverError>
 where
     S: BitsCommitmentScheme,
@@ -144,7 +145,7 @@ where
             tracing::warn!("CPU bytecode selected for a shape without hosted projections");
         }
         return CpuBackend
-            .memory_bytecode_stream(checked, kernels, (transcript, out), inputs, host)
+            .memory_bytecode_stream(checked, kernels, (transcript, out), inputs, host, sends)
             .map(|proof| (proof, false));
     };
     let (admitted, challenges) = {

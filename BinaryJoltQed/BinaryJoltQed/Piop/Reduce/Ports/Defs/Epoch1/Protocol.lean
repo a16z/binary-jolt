@@ -164,7 +164,7 @@ private theorem point_roundtrip {n m : ℕ} (p : Fin n → F128) :
   suffices Hosted.pointOfChallenges n (List.ofFn p) = p by rw [this]
   funext i
   unfold Hosted.pointOfChallenges
-  rw [List.getD_eq_getElem _ _ (by simpa using i.isLt), List.getElem_ofFn]
+  rw [List.getD_eq_getElem _ _ (by simp), List.getElem_ofFn]
 
 /-- The packet uses the exact point at which the host asks LinkWeights for the fields. -/
 theorem portOutput_point (geometry : Geometry) (draws : Draws geometry)

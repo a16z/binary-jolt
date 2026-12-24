@@ -20,9 +20,10 @@ use binary_jolt_prover::prover::backend::{
     ProvingBackend,
 };
 use binary_jolt_prover::prover::{CpuBackend, ProverPreprocessing};
-use binary_jolt_prover::recorder::StreamRecorder;
+use binary_jolt_prover::recorder::{Steps, StreamRecorder};
 use binary_jolt_prover::stages::{memory, spartan};
 use binary_jolt_prover::state::{BinaryProofState, WithState};
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::advice::CheckedAdvisedExecution;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
@@ -222,10 +223,26 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
         KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(&backend, Box::new(view), state);
     let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
     let outer = CpuBackend
-        .outer_stream(checked, &mut kernels, view, transcript, &mut vectors, wire)
+        .outer_stream(
+            checked,
+            &mut kernels,
+            view,
+            transcript,
+            &mut vectors,
+            wire,
+            &mut ClearSends,
+        )
         .unwrap();
     let slots = CpuBackend
-        .router_slots_stream(checked, &mut kernels, view, transcript, &outer, wire)
+        .router_slots_stream(
+            checked,
+            &mut kernels,
+            view,
+            transcript,
+            &outer,
+            wire,
+            &mut ClearSends,
+        )
         .unwrap();
     let empty = Default::default();
     let (_rc_vals, cycles) = CpuBackend
@@ -242,6 +259,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
             (transcript, &mut vectors, wire),
             &outer,
             &slots,
+            &mut ClearSends,
         )
         .unwrap();
     let read = CpuBackend
@@ -256,6 +274,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                 router_cycles: &cycles,
                 memory: None,
             },
+            &mut ClearSends,
         )
         .unwrap();
     let image = match checked.program_shape() {
@@ -268,6 +287,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                     (transcript, wire),
                     &slots,
                     &read,
+                    &mut ClearSends,
                 )
                 .unwrap(),
         ),
@@ -285,7 +305,8 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
             .unwrap();
         let cols = snapshot_columns(id, view.initial_ram(), address);
         wire.fields("snapshot.in", cols.as_ref());
-        Ok(cols)
+        let sent = cols.to_vec();
+        Ok((cols, sent))
     })
     .unwrap();
     let value = CpuBackend
@@ -301,6 +322,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                 snapshots: &requests.evaluations,
                 advice: AdvisedRam::default(),
             },
+            &mut ClearSends,
         )
         .unwrap();
     emit_forged_memory_bytecode(
@@ -443,7 +465,9 @@ fn outer_with_loads<S: BitsCommitmentProver, D: DigitWord>(
     let inputs = SpartanLaneBatchInputClaims {
         spartan_outer: Default::default(),
     };
-    let mut recorder = StreamRecorder::new(wire, "spartan.outer").derived_inputs();
+    let mut steps = Steps::skip_inputs("spartan.outer", 1);
+    let mut sends = ClearSends;
+    let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
         .begin_batch(&inputs, &challenges, &mut recorder, transcript)
         .unwrap();
@@ -494,7 +518,9 @@ pub(super) fn emit_forged_memory_read<
         )?
     };
     let batch = prepared.batch;
-    let mut recorder = StreamRecorder::new(wire, "memory.read").derived_inputs();
+    let mut steps = memory::read::steps(&batch);
+    let mut sends = ClearSends;
+    let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
         .begin_batch(
             &prepared.claims,

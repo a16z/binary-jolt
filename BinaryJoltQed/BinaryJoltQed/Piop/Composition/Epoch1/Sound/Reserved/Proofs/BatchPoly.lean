@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.BatchPoly.Cycle
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.BatchPoly.Slots
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.ReaderJoin
@@ -37,14 +36,12 @@ open Commitment (reader)
 open PathBudget (atNode coverageUniform)
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
 open Obligations (ChunksHold BytecodeHolds)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows
 
 /-- **The chunk and bytecode facts on the trace of a bridge datum.** The chunks of the trace
-are one-hot, the first cycle starts at the entry PC and the final public row halts.
+are one-hot. The first cycle starts at the entry PC, and the final public row halts.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 abbrev BatchFacts {O : OracleBundle} (b : BridgeView O) (d : O.Data) : Prop :=
   Protocol.ChunksOneHot b.admitted.widths (fieldTable (b.trace d)) ∧
@@ -69,7 +66,6 @@ variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
       eval (Sum.elim x t) poly = 0)
 
 include frame admitted occupied deg vanish in
-set_option maxHeartbeats 1300000 in
 /-- **The slot exchange after coverage tests the polynomial.** Every coverage output runs the
 grouped exchange. The exchange restricts the polynomial at the slot point of the callback input.
 The callback makes that restriction vanish. The price is that of the fixed pointer tests.
@@ -98,9 +94,8 @@ theorem poly_after_coverage (cov : Coverage v) :
       seed d xs out occupied poly deg vanish)
 
 include frame admitted occupied deg vanish in
-set_option maxHeartbeats 1300000 in
 /-- **Coverage and the rest of the wire test the polynomial.** The coverage draws keep the
-datum, so the polynomial is the same for every coverage output. The price is that of
+datum. The polynomial is therefore the same for every coverage output. The price is that of
 `coverage_preserves_fixed_tests`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 theorem poly_through_coverage
@@ -139,9 +134,8 @@ variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} {π : ℕ → ℕ}
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
-set_option maxHeartbeats 1200000 in
 /-- **The continuation after the sparse report tests the batch facts.** Rebinding changes the
 endpoint values but not the trace sheet. By `chunk_entry_polynomial`, a zero polynomial on that
 sheet gives the facts. The sampled conditions give a zero evaluation of the polynomial. -/

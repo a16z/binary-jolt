@@ -74,8 +74,6 @@ variable {s : Shape} (off : s.placement.integer = none) (i : Instance s)
 
 -- After splitting on the two reservations, both statements reduce to the same
 -- native or prefix type. The tables in Native.keys read the placed rows directly.
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 private theorem native_components :
     Components (plan off i ρ xs).host (plan off i σ xs).host := by
   rcases xs with ⟨⟨load, hl⟩, ⟨store, hs⟩⟩
@@ -91,8 +89,6 @@ private abbrev installed (route : Family → ℕ → ℕ) (xs : Selections i.fra
 private abbrev moveParts (parts : Parts off i ρ xs) :=
   transportParts (oracles := oracles i) (placement i) (reader i).program (first off i) xs ρ σ parts
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem moved_host (parts : Parts off i ρ xs)
     (realizes : installed off i ρ xs parts = (plan off i ρ xs).host) :
     installed off i σ xs (moveParts off i ρ σ xs parts) = (plan off i σ xs).host := by
@@ -143,8 +139,6 @@ private abbrev built (route : Family → ℕ → ℕ) (xs : Selections i.frame)
     (reader i).program (reader i).config (Original.access i.frame (reader i).admitted)
     (sources i route) xs parts
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem built_eq (parts : Parts off i ρ xs)
     (realizes : installed off i ρ xs parts = (plan off i ρ xs).host) :
     built off i ρ xs parts = selected off i ρ xs := by
@@ -177,8 +171,6 @@ private theorem reindex_pair {B : OracleBundle} {I : Type} {spec t u : OraclePro
 
 /- The first route fixes the builder. Both paired scripts then use the reader's
 own native plan, original column access and selection-indexed resumption. -/
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 private theorem paired :
     PairedRuns (FreeM.append (configuredProtocolSpec (families i.frame).exitShape
       (gathers off i ρ xs)) fun _ => (localTail i).spec)
@@ -282,8 +274,6 @@ def Agreement : Prop :=
           (ResumeCycles.run off i ρ xs x.2.1).eval x.2.2 tr =
             (ResumeCycles.run off i σ xs y.2.1).eval y.2.2 tr
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem extend_slots
     (transport : SlotTransport (reader i).admitted i.frame
       (register (first off i) (sources i ρ) xs) (register (first off i) (sources i σ) xs)
@@ -325,8 +315,6 @@ open Commitment (closingReply closingSpec bothReplies)
 
 variable (input : RunSlots.Input i) (d : i.frame.Sheets)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem bound_pair {w : OracleProtocolSpec}
     (l : w = FreeM.append (slotSpec off i ρ xs) (fun _ => (localTail i).spec))
     (r : w = FreeM.append (slotSpec off i σ xs) (fun _ => (localTail i).spec))
@@ -363,8 +351,6 @@ private abbrev next (route : Family → ℕ → ℕ) (input : RunSlots.Input i)
   GroupedSlots.resume (placement i) (reader i).program (RunSlots.closing off i route input)
     occ (ResumeCycles.run off i route)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem prefix_pair (occ : i.frame.ranks .load ≠ 0 ∨ i.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (FreeM.append (batchProtocolSpec (families i.frame).exitShape)
       fun _ => (localTail i).spec)) :
@@ -384,8 +370,6 @@ private theorem prefix_pair (occ : i.frame.ranks .load ≠ 0 ∨ i.frame.ranks .
   obtain ⟨r, right⟩ := form σ
   exact (left tr).trans ((bound_pair off i ρ σ xs input d l r tr).trans (right tr).symm)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 1600000 in
 private theorem closing_pair {f : Family} (history : FinalGather.History i.frame f)
     (occ : i.frame.ranks .load ≠ 0 ∨ i.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (closingSpec i.frame f (localTail i).spec)) :
@@ -417,8 +401,6 @@ private theorem closing_pair {f : Family} (history : FinalGather.History i.frame
     exact (decoded ρ).trans ((prefix_pair off i ρ σ chosen input d occ
       ⟨ActualGather.lanes z, tail⟩).trans (decoded σ).symm)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 private theorem both_pair (l : i.frame.ranks .load ≠ 0) (r : i.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (oneSpec i.frame .load
       (closingSpec i.frame .store (localTail i).spec))) :
@@ -444,8 +426,6 @@ private theorem both_pair (l : i.frame.ranks .load ≠ 0) (r : i.frame.ranks .st
     exact (acceptLoad ρ).trans ((closing_pair off i ρ σ input d
       (.both l r ⟨x, m, sent, good, coeff⟩) (.inl l) rest).trans (acceptLoad σ).symm)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- The same grouped transcript selects the same history on both routes, or
 stops at the same bad vector. This includes a store after a decoded load.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
@@ -497,8 +477,6 @@ theorem exchange_at (input : RunSlots.Input i) (d : i.frame.Sheets)
   ⟨exchange_eq off i ρ (RunSlots.routeAt i d) input d tr,
     fun selected => RunSlots.routeAt_agrees off i selected d⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 800000 in
 /-- The outer checks are the same prefix on both sides. The child sees the
 forwarded input and projection of the returned commitment on this transcript. -/
 theorem run_eq (d : (Commitment.Bundle s).Data) (tr : OracleTranscript (RunSlots.localWire i)) :

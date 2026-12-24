@@ -82,7 +82,6 @@ variable (c c' : Closing p)
 
 include stop decoded
 
-set_option maxHeartbeats 600000 in
 private theorem last_congr {f : Family} (h : History p.frame f)
     (occ : p.frame.ranks .load ≠ 0 ∨ p.frame.ranks .store ≠ 0)
     (tr : OracleTranscript (closingSpec p.frame f q)) :
@@ -116,7 +115,6 @@ private theorem pair_congr (l : p.frame.ranks .load ≠ 0) (s : p.frame.ranks .s
     exact last_congr p n c c' left right L R stop decoded
       (.both l s ⟨x, m, sent, good, coeff⟩) (.inl l) rest
 
-set_option maxHeartbeats 600000 in
 private theorem cut_congr (active : ∀ u ∈ c.first.provider, u.gathers ≠ [])
     (active' : ∀ u ∈ c'.first.provider, u.gathers ≠ [])
     (tr : OracleTranscript (GroupedSlots.wire p.frame q)) :
@@ -188,8 +186,6 @@ variable {b : BridgeView B} {p : Placement (committedTable b)}
     (route : Family → ℕ → ℕ) (cert : PointerCertificateView b) (access : FrontAccess front)
     (seed : B.Data) (cov : Coverage b)
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 private theorem slot_play (xs : Selections p.frame)
     (h : (withM front pointer fit cert access (Placed.fixed p b.bytecode route) cov xs
       (parts front pointer route cov xs)).Follows (enclosingMoves front 5).spec)
@@ -218,8 +214,6 @@ private theorem slot_play (xs : Selections p.frame)
     (CoveredCycles.follows front fit pointer route cov cert access seed xs) h d t rest
   exact (continue_path p b.bytecode c k d ⟨xs, pull same.symm t, rest⟩).trans step.symm
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1200000 in
 /-- With the same M coverage, compare both actual grouped readers. A failed
 identity ends before its coefficients. Successful paths include the pending
 split, the cycle and integer checks and the final opening in order.
@@ -250,8 +244,6 @@ theorem afterCoverage_routes (ρ σ : Family → ℕ → ℕ) (d : B.Data)
     (Virtual.batchProtocolSpec (ActualGather.exitOf p))
     (fun _ => (CoveredCycles.localTail front).spec) t rest)).trans right.symm)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
 /-- Both readers continue from the coverage response and data obtained at
 this split of the supplied transcript. -/
 theorem bindCoverage_routes (ρ σ : Family → ℕ → ℕ) (d : B.Data)
@@ -268,8 +260,6 @@ theorem bindCoverage_routes (ρ σ : Family → ℕ → ℕ) (d : B.Data)
 
 end Layout
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- At one sparse output and joint report, arbitrary crossing routes give
 the same ordered checks and full return on every continuation transcript.
 The provider pointer stays fixed, including for an idle M reservation.

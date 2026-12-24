@@ -101,7 +101,7 @@ def programDomain (configuration : Configuration) : String :=
   else if configuration.xgf128 then "binary-jolt-program-v1-pair"
   else "binary-jolt-program-v1-configured"
 
-/-- The epoch-1 inner hash input. Only the domain differs from the epoch-5 input.
+/-- The epoch-1 inner hash input. It has the same bytes as `ProgramDigest.programPreimage`.
 `crates/binary-jolt-verifier/src/program.rs::program_digest` -/
 def programPreimage (configuration : Configuration) (lowestAddress : UInt64)
     (rows : List ByteArray) (image : Array (UInt64 × UInt64)) : ByteArray :=

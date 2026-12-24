@@ -5,13 +5,14 @@ import BinaryJoltQed.Piop.Straddle.Defs.Columns
 # The bytecode read-address batch for a native configuration
 
 Under mask 3, batch `memory.bytecode` reads the configured public rows and has more native claims
-and coefficients than on RV64I (`docs/executable-layer/mask3-events.md`). The variant lanes
-follow `Configuration::variants`: mask 3 has `ADVICE` at selector 44 and `SUCCESS` at 45, and
-`Configured.variantCount` is $45 + \mathrm{adv}$. The `Advice` consumer is present whenever M is
-configured (`Configuration::adv`), and a straddle coefficient follows when some straddle family is
-occupied. Each adds a term to the input claim and a term to the router fold, which the router cycle
-weight $\mathrm{eq}(r_3, j)$ multiplies. The `Advice` coefficient is drawn even when the `Advice`
-family is empty; its claim is then absent and counts as zero.
+and coefficients than on RV64I (`docs/arklib-model/epoch1-events.md`, section "Public bytecode and
+hosted records"). The variant lanes follow `Configuration::variants`: mask 3 has `ADVICE` at
+selector 44 and `SUCCESS` at 45, and `Configured.variantCount` is $45 + \mathrm{adv}$. The `Advice`
+consumer is present whenever M is configured (`Configuration::adv`), and a straddle coefficient
+follows when some straddle family is occupied. Each adds a term to the input claim and a term to the
+router fold, which the router cycle weight $\mathrm{eq}(r_3, j)$ multiplies. The `Advice`
+coefficient is drawn even when the `Advice` family is empty; its claim is then absent and counts as
+zero.
 
 `configuredProtocol` is the batch for a native configuration `native` (the configuration and its
 encoded public rows) and a family occupancy `occupancy`. The input statement holds each added claim

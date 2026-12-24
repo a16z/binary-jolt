@@ -40,11 +40,11 @@ private theorem mem_draw (i j : Site) (f : Field) (g k : Guard) (ps qs : List (L
     (shared sub : List (Subdraw × ℕ)) :
     Event.squeeze ⟨i, f, g, ps, shared⟩ ∈ draw j k qs sub ↔
       i = j ∧ f = .binary ∧ g = k ∧ ps = qs ∧ shared = sub ∧ coordinates qs.flatten ≠ 0 := by
-  simp [draw, fieldDraw, in_branch] <;> tauto
+  simp [draw, fieldDraw]; tauto
 
 private theorem not_in_sumcheck (s : Squeeze) (w : Window) :
     Event.squeeze s ∉ sumcheck w := by
-  simp [sumcheck, in_branch]
+  simp [sumcheck]
 
 private def frontSite : Site → Bool
   | .primeSampler | .fqJoint | .fqLambda | .auxiliarySamples | .exponentColumn | .exponentSlot
@@ -68,7 +68,7 @@ private theorem not_in_front {site : Site} (h : frontSite site = false)
     cases hq : fr.plan.prime <;>
       simp [frontEvents, front, hm, FrontShape.events, FrontShape.primeEvents, hq,
         FrontShape.arithmeticEvents, FrontShape.auxiliaryCommitEvents, FrontShape.exponentEvents,
-        FrontShape.sparseEvents, FrontShape.openingEvents, fieldDraw, in_branch,
+        FrontShape.sparseEvents, FrontShape.openingEvents, fieldDraw,
         not_in_sumcheck, mem_draw, List.mem_flatMap,
         ne .primeSampler rfl, ne .fqJoint rfl, ne .fqLambda rfl, ne .auxiliarySamples rfl,
         ne .exponentColumn rfl, ne .exponentSlot rfl, hp, ne .combination rfl,
@@ -85,7 +85,7 @@ private theorem mem_main {site : Site} (h : frontSite site = false)
       Event.squeeze ⟨site, f, g, ps, shared⟩ ∈ shape.reductionEvents ∨ Event.squeeze ⟨site, f, g, ps, shared⟩ ∈ shape.openingEvents := by
   obtain ⟨ha, hb, hc⟩ := shape.not_in_front h f g ps shared
   simp [schedule, ha, hb, hc, outerEvents, slotEvents, not_in_sumcheck, ReplayShape.exit,
-    Epoch1.exit, or_assoc]
+    Epoch1.exit]
 
 /-- A unique nonempty draw at a site determines the lookup. -/
 theorem squeezeAt_of_draw {site : Site} (guard : Guard) (parts : List (List ChallengeGroup))
@@ -131,8 +131,8 @@ theorem f2_price : ∃ squeeze, shape.squeezeAt .f2 = some squeeze ∧
       ReplayShape.exit, Epoch1.exit, mem_draw, not_in_sumcheck, in_branch, List.mem_flatMap]
   · cases hg : shape.gf <;> cases hc : shape.cl <;>
       simp [f2Groups, products, hg, hc, group, GroupKind.len] <;>
-      (try split_ifs) <;> simp_all [phaseLoss, coordinates, relationBit, GroupKind.loss, GroupKind.len,
-        List.dedup_cons] <;>
+      (try split_ifs) <;> simp_all [phaseLoss, coordinates, relationBit, GroupKind.loss,
+        GroupKind.len] <;>
       omega
 
 /-- A product's gather draws its point and five coefficients, loss $m_P + 1$. The closing
@@ -154,7 +154,7 @@ theorem binaryGather_price {product : Product} {dims : ProductShape}
       ReplayShape.exit, Epoch1.exit, mem_draw, not_in_sumcheck, in_branch, List.mem_flatMap, products]
   · by_cases h : shape.finalProduct = some product <;> by_cases hz : dims.recordBits = 0 <;>
       simp [gatherParts, h, group, GroupKind.len, hz, phaseLoss, coordinates, relationBit,
-        GroupKind.loss] <;> omega
+        GroupKind.loss]
 
 /-- A crossing family's value point has $m + 6$ coordinates for loads and $m + 7$ for stores. -/
 theorem straddleValue_price {family : Spec.StraddleFamily} {records : ℕ}
@@ -172,7 +172,7 @@ theorem straddleValue_price {family : Spec.StraddleFamily} {records : ℕ}
       ReplayShape.exit, Epoch1.exit, mem_draw, not_in_sumcheck, in_branch, List.mem_flatMap, crossings]
   · cases family <;>
       simp [straddleValueWidth, group, GroupKind.len, phaseLoss, coordinates, relationBit,
-        GroupKind.loss] <;> omega
+        GroupKind.loss]
 
 /-- A crossing family's gather draws three coefficients, loss 1. The closing gather adds the
 slot lanes and the two slot multipliers, loss 2. -/
@@ -211,7 +211,8 @@ theorem link_price (hcross : shape.crossings ≠ []) :
     simp [crossings, hl, hs] at hcross
   all_goals
     simp [linkGroups, crossings, hl, hs, group, GroupKind.len, phaseLoss, coordinates,
-      relationBit, GroupKind.loss] <;> omega
+      relationBit, GroupKind.loss]
+  all_goals omega
 
 /-- Without an occupied crossing family there is no link phase. -/
 theorem link_absent (hcross : shape.crossings = []) : shape.squeezeAt .link = none := by

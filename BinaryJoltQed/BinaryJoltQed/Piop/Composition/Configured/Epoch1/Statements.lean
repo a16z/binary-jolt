@@ -75,8 +75,11 @@ def BinaryJoltRbrKnowledgeSound : Prop :=
 the challenge errors sum to at most the ledger total of the shape.
 
 Read `path` as one path through the protocol tree, with every prover message chosen
-adaptively. The ledger reads the configuration from the shape.
-`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
+adaptively. The ledger reads the configuration from the shape. The Rust verifier sets the
+grinding bits of each squeeze phase from its own loss rule, not from the ledger. No theorem in
+this development relates that rule to the ledger.
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::price` -/
 def BinaryJoltPathErrorLe : Prop :=
   ∀ s : Shape, s.configuration.InScope = true →
     ∀ path : Path (binaryJoltProtocolSpec s),

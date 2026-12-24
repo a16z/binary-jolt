@@ -10,7 +10,7 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
 
 The front determines the auxiliary oracle and the sparse report determines the
 endpoint values. The one-hot and parity tests depend only on the original sheet
-cells. Hence every agreeing reading inherits both assertions from that report.
+cells. Hence both assertions hold for every agreeing reading, as they do for that report.
 -/
 
 noncomputable section
@@ -25,9 +25,6 @@ open Ledger Ledger.Epoch1
 open Router.Slots (Checked)
 open Spec.Epoch1 (Shape Instance)
 open PathBudget (atNode)
-open private CoverageJoin.host_configuration from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
-open private PathBudget.Cut from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
 open private membership_iff from BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Join
 
 variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i)
@@ -36,7 +33,7 @@ variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input 
 local notation "reader" => SparseReport.selected k.u k.v k.a
 local notation "setup" => FrontPacking.Host.setup k.host
 local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
-local notation "conf" => CoverageJoin.host_configuration k.host
+local notation "conf" => FrontPacking.Host.bytecode_configuration k.host
 
 /-- **The ledger after the sparse report.** The first position after the outer terminal
 message is the membership point. At zero dimension it is the vector of gather
@@ -57,12 +54,12 @@ theorem report_nodes_cut :
 /-- **The arithmetic front has a fixed ledger cut.** Every arithmetic branch uses the same
 number of charged positions. -/
 theorem front_nodes_cut (q : OracleProtocolSpec) :
-    PathBudget.Cut (reader).moves.spec q ((CrossingRegistration.AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).length := by
+    PathBudget.ChallengeSplit (reader).moves.spec q
+      ((CrossingRegistration.AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).length := by
   obtain ⟨_, names⟩ := FrontCount.selected_identifiers k
   rw [FrontCount.front_charged_length k a]
   exact Prefix.cut_at_spelled_phase names q
 
-set_option maxHeartbeats 1200000 in
 /-- Registration uses the layout of the public plan even when every reported
 endpoint is false. Binding these values changes neither of the two tests. -/
 private theorem reported (d : (reader).bundle.Data) (split : (stage).Split)
@@ -96,7 +93,6 @@ private theorem reported (d : (reader).bundle.Data) (split : (stage).Split)
     (fun tr => congrArg Prod.fst (CoverageJoin.align_eval same script d tr))
     (cert.weaken (fun h => h.1) (fun _ _ ok => ok))
 
-set_option maxHeartbeats 1200000 in
 /-- **A test after the sparse report passes through the selected prefix.** Let every
 continuation after the report test a property of its datum. Let the property on a datum with the
 original cells of the sheets give the state. Then the selected run tests the state. The
@@ -133,7 +129,8 @@ theorem selected_carries (w : s.Sheets) (state : Prop) (fact : (reader).bundle.D
   let _ : Choreo.HasUniformChallenges (ReboundCoverage.moves setup).spec := ⟨tail.uniform⟩
   exact (after result.2.2 result.2.1.2 x output).weaken (read _ original) (fun _ _ h => h)
 
-/-- Registering the endpoints keeps the record placement, so class membership is unchanged. -/
+/-- Registering the endpoints keeps the record placement. Class membership is therefore
+unchanged. -/
 private theorem membership_of_registered {B : OracleBundle} {view : BridgeView B}
     {plan : CyclePlan view} {claims : MEndpoints} (order : EndpointOrder plan claims)
     (d : B.Data) (member : MembershipHolds order.registeredView d) : MembershipHolds view d := by
@@ -142,10 +139,9 @@ private theorem membership_of_registered {B : OracleBundle} {view : BridgeView B
     BridgeView.pointerIndicator, BridgeView.nativeSource, Registration.recordCode] at member ⊢
   exact member
 
-set_option maxHeartbeats 1200000 in
 /-- Transport class membership through the selected prefix. The suffix after the report
 proves it on the reported data, together with the pointer and parity tests. -/
-private theorem membership_selected (w : s.Sheets) (chunks : Obligations.ChunksHold i w)
+private theorem membership_selected (w : s.Sheets) (_chunks : Obligations.ChunksHold i w)
     (state : Prop)
     (read : ∀ d, (reader).queries.original.f d = k.read w →
       k.host.bridge.pointer.OneHot k.host.bridge.live d → ParityCoverage k.host.bridge d →
@@ -169,8 +165,8 @@ private theorem membership_selected (w : s.Sheets) (chunks : Obligations.ChunksH
   intro x output tail sparse joint
   erw [report_nodes_cut k aux]
   let _ : Choreo.HasUniformChallenges (ReboundCoverage.moves setup).spec := ⟨tail.uniform⟩
-  have facts := PostReport.afterReport_checked k aux π route conf w chunks result.2.2 original
-    result.2.1.2 x output
+  have facts := PostReport.afterReport_checked k aux π route conf result.2.2 result.2.1.2 x
+    output
   refine (checked_and (reported k aux route result.2.2 result.2.1.2 x output)
     fun _ => facts).weaken (fun held => read _ original held.1.1 held.1.2
       (membership_of_registered _ result.2.2 held.2.2.1.2)) (fun _ _ h => h)
@@ -191,8 +187,13 @@ theorem pointer_parity_checked (on : s.placement.integer ≠ none) (π : ℕ →
   have tests := reading_inherits_tests r e original pair.1 pair.2
   exact ⟨tests.1, tests.2.1⟩
 
-/-- Class membership on the public defaults. With one-hot chunks, every reading inherits
-membership from the reported data, which the suffix after the report tests. -/
+/-- Class membership for every reading. The pointer `π` and the crossing route `ρ` are
+arbitrary. Only the block wrapper chooses the public defaults. The tested assertion is that,
+with one-hot chunks, every reading of the reserved reader satisfies class membership. Each
+reading takes membership from the reported data, which the suffix after the report tests.
+`Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
+challenge. Given the transcript before it, each challenge is bad with probability at most
+`reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
 theorem membership_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     Checked (PublicVerifier.reservedRemaining on π ρ i) d

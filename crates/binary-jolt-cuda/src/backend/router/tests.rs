@@ -18,8 +18,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::{BinaryJoltWitness, BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::{
-    prove_admitted_in, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend, TraceCommit,
-    TraceRows,
+    prove_admitted_in, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    TraceCommit, TraceRows,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::{prepare_router_cycles, LinkWitness};
@@ -197,7 +197,10 @@ impl Fixture {
         }
     }
 
-    fn try_proof(&self, backend: &impl ProvingBackend) -> Result<Vec<u8>, BinaryJoltProverError> {
+    fn try_proof(
+        &self,
+        backend: &impl ProvingBackend<Sink = ClearSends>,
+    ) -> Result<Vec<u8>, BinaryJoltProverError> {
         prove_admitted_in(
             &self.preprocessing,
             &self.statement,
@@ -211,7 +214,7 @@ impl Fixture {
         )
     }
 
-    fn proof(&self, backend: &impl ProvingBackend) -> Vec<u8> {
+    fn proof(&self, backend: &impl ProvingBackend<Sink = ClearSends>) -> Vec<u8> {
         let proof = self.try_proof(backend).unwrap();
         verify(VerifyRequest::bytes(
             self.preprocessing.verifier(),
@@ -248,6 +251,7 @@ struct Probe {
 }
 
 impl ProvingBackend for Probe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -284,6 +288,7 @@ impl ProvingBackend for Probe {
         transcript: &mut T,
         outer: &Outer,
         out: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Slots, BinaryJoltProverError> {
         let batch = Host::Slots;
         let members = kernels.apply_state(TakeHosted(batch)).unwrap();
@@ -298,7 +303,7 @@ impl ProvingBackend for Probe {
         kernels
             .apply_state(&mut RestoreHosted { batch, members })
             .unwrap();
-        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, out)
+        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, out, sends)
     }
 
     fn router_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -309,6 +314,7 @@ impl ProvingBackend for Probe {
         transcript: (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Outer,
         slots: &Slots,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, Cycles), BinaryJoltProverError> {
         let view = witness.witness;
         let (transcript, vectors, out) = transcript;
@@ -353,7 +359,7 @@ impl ProvingBackend for Probe {
         kernels
             .apply_state(&mut RestoreHosted { batch, members })
             .unwrap();
-        let result = prepared.prove_host_stream(checked, kernels, transcript, out)?;
+        let result = prepared.prove_host_stream(checked, kernels, transcript, out, sends)?;
         self.has_zbc
             .set(checked.families().binary().iter().any(|family| {
                 FamilyKind::from_code(family.kind) == Some(FamilyKind::CarrylessMultiply)

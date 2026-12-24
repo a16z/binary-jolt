@@ -269,7 +269,7 @@ impl<S: BitsCommitmentScheme, A, O: FnOnce()> Encoded<'_, S, A, O> {
         policy: AdvicePolicy,
         common: Option<&CheckedAdvisedExecution>,
         route: impl FnOnce(A) -> StreamAdmission,
-        slots: &mut D,
+        domain: &mut D,
     ) -> Result<(T, VerifiedChunk, Option<u64>), BinaryJoltVerifierError> {
         let (header, checked) = admit_request(
             self.bytes,
@@ -285,7 +285,7 @@ impl<S: BitsCommitmentScheme, A, O: FnOnce()> Encoded<'_, S, A, O> {
             &header,
             common,
             &mut MerkleScratch::default(),
-            slots,
+            domain,
         )?;
         let length = header
             .advice()
@@ -318,35 +318,41 @@ pub fn replay_bytes<T: SessionTranscript, S: BitsCommitmentScheme>(
 }
 
 #[cfg(any(test, feature = "test-utils"))]
-/// [`replay_bytes`] with `slots` reading the sent elements of `router.slots`.
+/// [`replay_bytes`] with `domain` reading the sent elements of the stages that take one.
 pub fn replay_bytes_in<
     T: SessionTranscript,
     S: BitsCommitmentScheme,
     D: StageDomain<Value = F128>,
 >(
     request: VerifyRequest<S, Bytes<'_, S>, Single>,
-    slots: &mut D,
+    domain: &mut D,
 ) -> Result<T, BinaryJoltVerifierError> {
     let (transcript, _, _) = request.source.run_stream_in::<T, D>(
         request.role.0,
         None,
         StreamAdmission::Single,
-        slots,
+        domain,
     )?;
     Ok(transcript)
 }
 
 #[cfg(any(test, feature = "test-utils"))]
-/// Replays chunk verification with the same registration and shared advice checks.
-pub fn replay_chunk_bytes<T: SessionTranscript, S: BitsCommitmentScheme>(
+/// Replays chunk verification with the same registration and shared advice
+/// checks, with `domain` reading the sent elements of the stages that take one.
+pub fn replay_chunk_bytes<
+    T: SessionTranscript,
+    S: BitsCommitmentScheme,
+    D: StageDomain<Value = F128>,
+>(
     request: VerifyRequest<S, Bytes<'_, S>, Chunk<'_>>,
+    domain: &mut D,
 ) -> Result<T, BinaryJoltVerifierError> {
-    let (transcript, _, _) =
-        request
-            .source
-            .run_stream::<T>(request.role.policy(), request.role.0, |_| {
-                StreamAdmission::Chunk(None)
-            })?;
+    let (transcript, _, _) = request.source.run_stream_in::<T, D>(
+        request.role.policy(),
+        request.role.0,
+        |_| StreamAdmission::Chunk(None),
+        domain,
+    )?;
     Ok(transcript)
 }
 

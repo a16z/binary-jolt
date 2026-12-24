@@ -30,14 +30,8 @@ open Router.Slots (Checked Errors Tracks restrictSlots)
 open Straddle (Family ValueFields)
 open Memory.Bytecode.HostComposition (errors)
 open Obligations
-open private NativeSlotReturn.checked_align from
+open private NativeSlotReturn.checked_align NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private AdaptiveClosing.stop_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
-open private NativeObligations.resume_check from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Batches
-open private Obligations.held Obligations.keep from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Proofs.Obligations
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -159,23 +153,12 @@ open Integer.Bridge (wordBits)
 open private Router.Slots.track_scheduled Router.Slots.track_message
   Router.Slots.Tracks.start Router.Slots.head_degree Router.Slots.prefix_full from
   BinaryJoltQed.Piop.Router.Slots.Proofs.Carry
-open private CrossingRegistration.ActualGather.NoM.bind_draw from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherApplication
 
 private theorem track_check {A : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     {script : Script B B A q} {data : B.Data} {state : Prop}
     {post : A → B.Data → Prop} {err : Errors q} {name : String} {flag : Bool}
     (cert : Tracks script data state post err) :
     Tracks (Choreo.check name flag script) data state post err := cert
-
-/-- **A tracking certificate is a checked certificate.** The tracked output assertion becomes
-the accepting assertion. -/
-theorem checked_of_tracks {A : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
-    {script : Script B B A q} {data : B.Data} {state : Prop}
-    {post : A → B.Data → Prop} {err : Errors q}
-    (cert : Tracks script data state post err) :
-    Checked script data state post err :=
-  ⟨(Classical.choice cert).weaken id fun _ h => h.2⟩
 
 /-- **The slot prefix restricts a polynomial at its slot point.** Take a polynomial of degree at
 most two in each slot variable. The six word-bit rounds and the native rounds of the prefix
@@ -221,16 +204,16 @@ theorem slot_prefix_tracks {m : ℕ} (native : Hosted.NativePart B slotsShape)
 
 include aux in
 /-- **A grouped slot batch restricts a polynomial at its slot point.** The batch of a decoded
-reply draws the lane pair, then runs the slot prefix.
+reply draws the lane pair. It then runs the slot prefix.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
-theorem grouped_slot_tracks {m : ℕ} (u : Decoded p f) (same : p.frame = i.frame)
+theorem grouped_slot_checked {m : ℕ} (u : Decoded p f) (same : p.frame = i.frame)
     (data : B.Data) (poly : MvPolynomial (Fin 17 ⊕ Fin m) F128)
     (deg : ∀ j, poly.degreeOf (.inl j) ≤ 2) :
     Checked u.grouped data (poly = 0)
       (fun y _ => restrictSlots poly y.2.claims.slotPoint = 0)
       (FinalGather.charges f (exitOf p)) := by
   obtain ⟨_, _, _, prices, _⟩ := FinalGather.prices i aux same u.history
-  apply checked_of_tracks
+  apply Checked.of_tracks
   unfold Decoded.grouped
   apply Router.Slots.track_challenge
   intro z
@@ -240,8 +223,9 @@ theorem grouped_slot_tracks {m : ℕ} (u : Decoded p f) (same : p.frame = i.fram
     (exitOf p) poly deg (prefixClaims u.input (lanes z) gs) data) ?_
   exact fun _ _ => ⟨.done fun h => h⟩
 
-/-- **The retained reply continues from its slot batch.** A certificate of the grouped batch and
-one of the continuation at each output give a certificate of the retained reply. -/
+/-- **The retained reply continues from its slot batch.** Take a certificate of the grouped batch
+and one of the continuation at each output. Together they give a certificate of the retained reply.
+-/
 theorem retained_reply_checked {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
     (u : Decoded p f) (d : B.Data) (next : Selections p.frame → Result p → Script B .empty Unit q)
     (later : Errors q) {state : Prop} {mid : Five × Result p → B.Data → Prop}
@@ -260,8 +244,8 @@ theorem retained_reply_checked {q : OracleProtocolSpec} [Choreo.HasUniformChalle
         v.count = (u.gathers (u.sample (triple z))).length)
       (fun _ _ => True) (u.slot_eval d) first (fun _ _ _ _ => trivial) (fun z v _ => step z v)
 
-/-- **The packed slot result keeps the virtual slot point.** With a nonempty gather list, the
-slot input of a cast virtual output has that output's slot point. -/
+/-- **The packed slot result keeps the virtual slot point.** Let the gather list be nonempty. The
+slot input of a cast virtual output then has that output's slot point. -/
 theorem packed_slot_point (frame : PlacedHeader) (gs : List (RoutedGather B)) (ne : gs ≠ [])
     (pack : VirtualOutput ⟨a.logT⟩ (families frame).exitShape = SlotResult a frame gs)
     (out : VirtualOutput ⟨a.logT⟩ (families frame).exitShape) :
@@ -294,7 +278,7 @@ private theorem exchange_poly (cap : HasCrossingCapacity i)
   let _ : Choreo.HasUniformChallenges (localTail i).spec := ⟨(localTail i).uniform⟩
   intro c next k h x m sent ok
   let u := decodedReply (placement i) (reader i).program c h x m sent ok
-  have first := grouped_slot_tracks aux i u rfl D.2 q (fun j => deg (.inl j))
+  have first := grouped_slot_checked aux i u rfl D.2 q (fun j => deg (.inl j))
   refine retained_reply_checked u D.2 next (CompressedBudget.cycleRate i aux) first ?_
   intro z v
   let xs := u.selections (triple z)
@@ -364,7 +348,6 @@ private theorem advice_memory {f : PlacedHeader}
     (Protocol.Tables.fetch a.widths (fieldTable ((Original.oracles f a ht).trace d))
       (Bytecode.adviceRowTable p.program)) = 0
   unfold MemoryCarry.Protects
-  intro rest h
   let s := p.source
   let off := p.absent
   let _ : Choreo.HasUniformChallenges (MemoryCarry.moves p).spec :=
@@ -396,7 +379,10 @@ private theorem advice_memory {f : PlacedHeader}
   let readCost := Read.configuredRoundError plan a.logKRam a.logT
   let valueCost := Value.valueEvaluationRoundError a.logT (Read.writerCount plan)
   let lastCost := BytecodeFinish.combinedErrors s
-
+  have step : withoutInteger p.source p.absent (Original.access f a) z =
+      Batches.step read (PhaseMap.hosted .memoryRead 3) after := rfl
+  rw [step]
+  intro rest h
   refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun _ _ => S) (err := readCost)
@@ -413,7 +399,9 @@ private theorem advice_memory {f : PlacedHeader}
     (err := valueCost) lastCost (errors valueCost lastCost) (fun _ => rfl) Obligations.held ?_
   intro trValue vals _valueOk
   have stable := (RecordValueChecked.kept _ view r rd.2.2 trValue).2
-  have same : vals.2.2 = d := stable.trans kept
+  have same : vals.2.2 = d := by
+    show @Eq (Original.bundle f).Data vals.2.2 d
+    with_reducible exact stable.trans kept
   rw [same]
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)
@@ -490,15 +478,12 @@ open Reduce.Ports (PortGeometry occupiedFamilies)
 open Memory.Read (readFieldTable)
 open Protocol.Tables (ofBool)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
-open private key_space from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
 open private Straddle.pair_fields from BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Agreement
 open private Straddle.decode_kind from BinaryJoltQed.Piop.Straddle.Proofs.Link
 open private Memory.Bytecode.selected_variant from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
 open private CrossingRegistration.reader_mem from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
-open private CrossingRegistration.share_separated from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 open private MatchingLoss.trace_live MatchingLoss.atCycle from
@@ -629,8 +614,25 @@ private theorem live_gate (stmt : plan.Statement) (d : o.bundle.Data)
   have linked := kind_at_load plan stmt d occ matchKey l live j (cycle.trans time)
   exact no_store plan.program (plan.trace d) hot j mem (linked.trans code)
 
--- The `change` unfolds the read hooks of the router sources to their record shares.
-set_option maxHeartbeats 1000000 in
+/-- Record read hooks see no native increment when no record of a reader lies at a cycle with
+a native store increment. -/
+private theorem records_disjoint {config : Memory.Read.ReadConfig} {oracle : OracleBundle}
+    (plan : Memory.Read.Epoch1.ReadPlan)
+    (reads : Fin (Memory.Read.accessorCount plan.toPortPlan) → oracle.Data →
+      Memory.Read.Epoch1.FamilyReads)
+    (writes : Fin (Memory.Read.writerCount plan.toPortPlan) → oracle.Data →
+      List Ports.Epoch1.CommittedRecord)
+    (bits : Memory.Read.ReadBits config) (data : oracle.Data)
+    (miss : ∀ accessor (j : Fin (2 ^ config.logT)) bit, ∀ r ∈ (reads accessor data).records,
+      r.cycle = j.val → Protocol.Tables.store config.widths (readFieldTable bits) config.pub j *
+        Protocol.Tables.incTable (readFieldTable bits) bit j = 0) :
+    Memory.Read.PortReadsDisjoint config (Memory.Read.Epoch1.recordHooks plan reads writes)
+      bits data := by
+  intro draws accessor k bit j
+  rw [Memory.Read.Epoch1.readTable_toPortPlan plan, mul_assoc]
+  exact mul_eq_zero_of_right _ (CrossingRegistration.share_separated (reads accessor data).records
+    (reads accessor data).memoryWeight k.val j.val _ (miss accessor j bit))
+
 private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
     (h : History place.frame .load)
     (hot : Protocol.ChunksOneHot a.widths (readFieldTable (plan.trace d)))
@@ -640,9 +642,8 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
       (readHooks (geometry := portGeometry place.frame) plan.program
         ((Crossings.fromRouter y.after).sources plan.source.records)) (plan.trace d) d := by
   let g := portGeometry place.frame
-  let src := (Crossings.fromRouter y.after).sources plan.source.records
-  intro draws accessor k bit j
-  rw [Memory.Read.Epoch1.readTable_toPortPlan (readPlan g), mul_assoc]
+  refine records_disjoint (config := readConfig plan.program) (readPlan g) _ _ (plan.trace d) d
+    fun accessor j bit r hr time => ?_
   let f := readerFamily g accessor
   have occ : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
   have load : f = .load := by
@@ -651,16 +652,8 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
     | store =>
       rw [e] at occ
       exact (bne_iff_ne.mp (List.mem_filter.mp occ).2 (h.closes.2 rfl)).elim
-  change Memory.Read.Epoch1.memoryFold (readPlan g) draws.2 *
-    (Memory.Read.Epoch1.readShare (src.reads f d).records (src.reads f d).memoryWeight k.val j.val *
-    (Protocol.Tables.store a.widths (readFieldTable (plan.trace d)) plan.program.pub j *
-      Protocol.Tables.incTable (readFieldTable (plan.trace d)) bit j)) = 0
-  refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated (src.reads f d).records
-    (src.reads f d).memoryWeight k.val j.val _ ?_)
-  intro r hr time
-  have records : (src.reads f d).records = plan.source.records f d := rfl
-  rw [records] at hr
-  exact mul_eq_zero_of_left (live_gate plan stmt d hot matchKey f load occ j r hr time) _
+  have records : r ∈ plan.source.records f d := hr
+  exact mul_eq_zero_of_left (live_gate plan stmt d hot matchKey f load occ j r records time) _
 
 end LoadKeys
 
@@ -676,17 +669,38 @@ private theorem hot_trace (hot : Protocol.ChunksOneHot (reader i).admitted.width
   exact hot
 
 open CrossingRegistration.ActualGather
-open private ResumedStore.pack_twice from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.ResumedStore
-open private CrossingRegistration.ActualGather.NoM.live_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
-open private MemoryCarry.live_bridge MemoryCarry.read_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private NativeSlotReturn.finish from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
--- The live-memory steps compare the evaluated cycle run with the selected plan's run.
-set_option maxHeartbeats 1200000 in
+/-- The live-memory step at an accepted cycle run of a selected plan `p`. With every base
+point, the read and value checks protect the retained claims and the port fields. Without
+one, the base check rejects. -/
+private theorem live_memory {f : PlacedHeader} {a : Admitted} {ht : f.logT = a.logT}
+    {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
+    (base p : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
+    (route : Family → ℕ → ℕ) (xs : Selections f) (same : NoM.selected base route xs = p)
+    (occ : Reduce.Ports.occupiedFamilies (portGeometry f) ≠ [])
+    (v : Result (Original.placement f a ht hr hw)) (d : f.Sheets) (routed : Route p.source d)
+    (valid : BadCycle.Valid (Original.placement f a ht hr hw) d)
+    (hot : Protocol.ChunksOneHot a.widths (Memory.Read.readFieldTable (p.trace d)))
+    (tr : OracleTranscript p.source.checkedSpec)
+    (passed : ∀ chk ∈ ((p.source.run (NoM.statement p occ v)).eval d tr).1, chk.holds = true)
+    (separate : (∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address) →
+      MemoryCarry.Separated p ((p.source.run (NoM.statement p occ v)).eval d tr).2.1 d) :
+    let y := ((p.source.run (NoM.statement p occ v)).eval d tr).2.1
+    MemoryCarry.Protects p y d (True ∧ LivePost p.source y d ∧
+      v.port = Router.Slots.Virtual.honestPortFields a.logT p.host.registered.gathers
+        (exitOf (Original.placement f a ht hr hw)) v.alpha v.prefixPoint d) := by
+  subst same
+  intro y
+  let _ : Choreo.HasUniformChallenges (MemoryCarry.moves (NoM.selected base route xs)).spec :=
+    ⟨(MemoryCarry.moves (NoM.selected base route xs)).uniform⟩
+  intro follows
+  by_cases good : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address
+  · exact MemoryCarry.read_step _ y d occ (separate good) valid good (NativeSlotReturn.finish _ y d)
+      (MemoryCarry.live_bridge _ y d True _ routed valid good fun input =>
+        (ActiveExit.ram_and_ports base occ route xs v d valid good hot tr passed input).2) follows
+  · exact Checked.weaken (GuardBases.checked_bases _ y (NoM.selected base route xs).absent d)
+      (fun all => (good all).elim) (fun _ _ yes => yes)
+
 private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame)
     (v : Result (placement i)) :
     let d := D.2
@@ -709,18 +723,13 @@ private theorem load_memory (h : History i.frame .load) (xs : Selections i.frame
   intro valid hot separate
   unfold NoM.AtLiveMemory
   intro stmt ports body r y passed _kept _linked _split _coverage _alpha _ram
-  by_cases good : ∀ address, BasePoint i.frame ((placement i).bit d) address
-  · have recover : MemoryCarry.ReadTruth p y d → ports := fun input =>
-      (ActiveExit.ram_and_ports p occ route xs v d valid good hot body passed input).2
-    have bridge := MemoryCarry.live_bridge p y d True ports
-      (RunSlots.routeAt_agrees off i xs d) valid good recover
-    exact MemoryCarry.read_step p y d occ (separate good body passed) valid good
-      (NativeSlotReturn.finish p y d) bridge (MemoryCarry.follows p y)
-  · exact Checked.weaken (GuardBases.checked_bases p.source y p.absent d)
-      (fun all => (good all).elim) (fun _ _ yes => yes)
+  have sep := fun good => separate good body passed
+  have st := live_memory p p route xs rfl occ v d (RunSlots.routeAt_agrees off i xs d) valid hot
+    body passed fun good => by with_reducible exact sep good
+  unfold MemoryCarry.Protects at st
+  show @Checked (Original.bundle i.frame) _ _ _ _ _ _ _ _ _
+  with_reducible exact st _
 
--- `load_memory` is applied at the resumed plan, which unfolds its statement.
-set_option maxHeartbeats 800000 in
 private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.frame .load)
     (xs : Selections i.frame) (v : Result (placement i)) :
     let route := RunSlots.routeAt i D.2
@@ -751,7 +760,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
         (localTail i).spec (prices.2.1 stmt) := by
     let eq := GroupedSlots.result_eq (placement i) (reader i).program c (occupied i cap) xs
     have same : ResumeCycles.statement off i route xs (cast eq v) = stmt :=
-      congrArg p.binding.statement (ResumedStore.pack_twice eq (ResumeCycles.result_eq off i route xs) v)
+      congrArg p.binding.statement (cast_cast eq (ResumeCycles.result_eq off i route xs) v)
     exact congrArg (fun st : p.host.Statement =>
       (p.source.staged st (withoutInteger p.source p.absent access)).run
         (localTail i).spec (prices.2.1 st)) same
@@ -768,6 +777,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     (reader i).program p.configuration p.scope p.absent route xs
   have links := p.key_link_sound (FitCycles.dimensions i aux p)
     (p.key_matching_bound (shape := AdmittedShape.replay i aux))
+  have memory := load_memory off i D h xs v valid hot (by with_reducible exact separate valid)
   have tree := CrossingRegistration.ActualGather.NoM.live_step p occ v D.2 True
     (withoutInteger p.source p.absent access)
     (q := (MemoryCarry.moves p).spec) (schedule := (localTail i).spec)
@@ -775,7 +785,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     (Ledger.nodeError (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups))
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) keys.1 links
-    (load_memory off i D h xs v valid hot (separate valid))
+    (by with_reducible exact memory)
   refine Checked.weaken tree ?_ (fun _ _ yes => yes)
   intro root
   have out := root.1
@@ -783,13 +793,8 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     ResumeCycles.gathers_eq off i route xs] at out
   exact out
 
-open private adjusted_cycle adjusted_memory fixed_correction from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Exchange.Corrected
 open private CrossingRegistration.cycle_wire from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private CrossingRegistration.occupied_gathers from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
 private theorem reject_bad_key (cap : HasCrossingCapacity i)
@@ -817,14 +822,11 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
         (localTail i).spec (prices.2.1 stmt) := by
     let eq := GroupedSlots.result_eq (placement i) (reader i).program c (occupied i cap) xs
     have same : ResumeCycles.statement off i route xs (cast eq v) = stmt :=
-      congrArg p.binding.statement (ResumedStore.pack_twice eq (ResumeCycles.result_eq off i route xs) v)
+      congrArg p.binding.statement (cast_cast eq (ResumeCycles.result_eq off i route xs) v)
     exact congrArg (fun st : p.host.Statement =>
       (p.source.staged st (withoutInteger p.source p.absent access)).run
         (localTail i).spec (prices.2.1 st)) same
   rw [script]
-  have joins : p.host.registered.joins = true :=
-    (Native.crossing_shape (reader i).admitted.logT p.load p.store p.loadKind p.storeKind).1.mpr
-      (CrossingRegistration.occupied_gathers p occ)
   have sources : ∀ g ∈ p.registered.crossings, ∀ d,
       g.source d = (Placed.fixed (placement i) p.program route).trace d g.family.valueSource := by
     intro g member data
@@ -837,7 +839,7 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
     obtain ⟨f, sample, rfl⟩ := selected
     rfl
   obtain ⟨coeff, fixed⟩ := fixed_correction p stmt D.2
-  have cycle := adjusted_cycle p coeff (FitCycles.dimensions i aux p) route sources joins stmt D.2 bad
+  have cycle := adjusted_cycle p coeff (FitCycles.dimensions i aux p) route sources stmt D.2 bad
   refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec)
     (schedule := (localTail i).spec) (p.source.run stmt) p.source.checkedPhases
     (withoutInteger p.source p.absent access) (MemoryCarry.follows p) (prices.2.1 stmt) D.2

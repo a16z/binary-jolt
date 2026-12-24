@@ -7,19 +7,22 @@ import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.ReaderJoin
 /-!
 # The integer certificates of the reserved reader
 
-Each theorem here states one obligation of `Sound/Reserved/Obligations.lean` for the public
-verifier. The proofs are not yet written. Each theorem is listed in `owed-proofs.txt`.
+Each theorem here proves one obligation of `Sound/Reserved/Obligations.lean` for the public
+verifier. Each is a round-by-round certificate. The reader rejects a false claim unless a bad
+challenge occurs. The conditional error of each challenge is at most its row of `reservedRate`.
 
 The certificates hold at the public defaults: the zero record pointer and the zero crossing
-route of `PublicVerifier.defaultRun`. Each docstring names the earlier soundness theorems that
-its proof should reuse. Every certificate prices its challenges at `reservedRate`. The fit
-`PathBound.reserved_fits` gives each charged challenge its row.
+route of `PublicVerifier.defaultRun`. Each proof first passes from the public wire to the run of
+the selected reader on the packed sheets, by `public_reserved_checked`. The tests then concern
+the packed records. They pass to every reading that reads the same bits.
 
 ## Main results
 
 * `reading_nonempty` gives a reading that agrees with the reader. It needs no challenge.
-* `arithmetic_block`, `sparse_block`, `pointer_block`, `parity_block` and `membership_block`
-  give the five integer certificates.
+* `arithmetic_block` and `sparse_block` test the integer equations and the sparse relations.
+  They assume one-hot chunks, one-hot pointer digits and class membership.
+* `pointer_block` and `parity_block` test one-hot pointer digits and the parity of the records.
+* `membership_block` tests class membership, assuming one-hot chunks.
 -/
 
 namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction
@@ -43,23 +46,20 @@ theorem reading_nonempty (π : ℕ → ℕ) (i : Instance s) (sheets : s.Sheets)
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream
 -- runs the BitZ front before the sparse prologue, with a fixed or sampled prime.
-/-- **The BitZ front tests the integer equations.** The reader rejects unless the integer
-equations hold on every reading that agrees with it. The premises are one-hot chunks, one-hot
-pointer digits and class membership.
+/-- **The BitZ front tests the integer equations.** Assume one-hot chunks, and one-hot pointer
+digits and class membership on every reading that agrees with the reader. Then the reader
+rejects unless every such reading satisfies the integer equations, or a bad challenge occurs.
 
-The front tests the packed records of the sheets. The reading reads its records through the
-pointers. One-hot pointer digits select one cycle per record. One-hot chunks select one
-position and one bytecode row per cycle. Class membership fixes the class of the fetched row.
-`ReservedNative.reductionBlock`, `pointer_block` and `membership_block` supply the premises.
+The proof is `FrontBlock.arithmetic_checked`. If a premise fails, the pointer or membership
+certificate already covers the claim. Otherwise `FrontChecked.front_checked` applies. The
+selected front rejects false packed integer equations unless its output claims fail. Its errors
+are the ideal prices of the front phases. The reserved ledger charges each phase at least that
+price. After the exponent split, `SparseBlock.sparse_report` rejects false output claims of the
+front.
 
-The proof should start from one front theorem: `Integer.single_front_round_by_round_sound`,
-`Integer.ideal_single_front_round_by_round_sound`, `Integer.idealStage_round_by_round_sound`
-or the fixed multilevel front of `Configured.PrimePrice.multiple_fixed`. The later batches
-carry the false claims of the front to a rejecting check.
-
-The premise `primeCount` bounds the probability of a bad prime. These theorems price the front
-at the epoch-5 ledger rows. The proof needs new pricing lemmas against `reservedRate`.
-The fit `PathBound.reserved_fits` gives each challenge its row.
+The three premises make the record bits of every reading equal the packed bits, by
+`SparseEndpoints.record_bits_of`. Then `arithmetic_of_packed` gives the integer equations of
+every reading. The premise `primeCount` bounds the probability of a bad sampled prime.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_block (primeCount : Integer.PublishedPrimeCountBound) :
     ArithmeticBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
@@ -68,18 +68,21 @@ theorem arithmetic_block (primeCount : Integer.PublishedPrimeCountBound) :
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw
 -- draws the decoder and auxiliary coefficients after the front fixes its split.
-/-- **The sparse prologue tests the sparse relations.** The reader rejects unless the sparse
-relations hold on every reading that agrees with it. The premises are one-hot chunks, one-hot
-pointer digits and class membership.
+/-- **The sparse prologue tests the sparse relations.** Assume one-hot chunks, and one-hot
+pointer digits and class membership on every reading that agrees with the reader. Then the
+reader rejects unless every such reading satisfies the sparse relations, or a bad challenge
+occurs.
 
-The prologue tests the packed records of the sheets. The reading reads its sources through the
-pointers. One-hot pointer digits select one cycle per record. One-hot chunks select one
-position and one bytecode row per cycle. Class membership fixes the class of the fetched row.
-`ReservedNative.reductionBlock`, `pointer_block` and `membership_block` supply the premises.
+The proof is `SparseBlock.sparse_checked`. If a premise fails, the pointer or membership
+certificate already covers the claim. Otherwise the sparse draw tests the sparse relations of
+the packed records. It is a Schwartz–Zippel test, by `DrawProof.relations` and `DrawProof.sound`.
+Its error is the prologue loss over `2 ^ 128`, which `SparsePrice.sparse_price` fits under the
+reserved rows. The joint outer batch then tests the member sums, by `SparseHost.sums_checked`.
+The suffix after the outer report fixes the member outputs and the sign-extension claims, by
+`PostReport.afterReport_checked`.
 
-The proof should reuse `Integer.Records.sparsePrologue_roundByRoundSound` for the prologue
-draws. It should reuse `Integer.integerHost_round_by_round_sound` for the hosted sumcheck of
-the members. The final openings reject a false member value.
+The three premises transfer the packed record checks to every reading, by
+`SparseEndpoints.record_bits_of` and `sparse_of_packed`.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw` -/
 theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
@@ -87,10 +90,17 @@ theorem sparse_block : SparseBlock on (fun _ => 0) UnreservedVerifier.zeroRoute 
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare
 -- checks the pointer certificate together with the record claim in one shared draw.
-/-- **Record preparation tests the pointer digits.** The proof should reuse
-`Ledger.shared_records_round_by_round_sound` for the shared draw of record preparation. Its
-premise `AffineMirrorResidual` must hold for the reader's certificate. A certified pointer then
-has one-hot digits. -/
+/-- **Record preparation tests the pointer digits.** The reader rejects unless every agreeing
+reading has one-hot pointer digits. A bad challenge is the only exception.
+
+The proof is `pointer_parity_checked`, which tests one-hot pointer digits and parity together.
+If either fails, a fixed nonzero polynomial identity in the cycle variables fails. The key batch
+draws its link coefficients and cycle point after that polynomial is fixed. Its cycle rounds
+leave two residuals at the cycle point, by `batch_identities` and `cycle_residuals_checked`.
+Shared record preparation then checks these residuals, by
+`Ledger.shared_records_round_by_round_sound`. Both tests read only the original cells. So every
+agreeing reading passes them, by `reading_inherits_tests`.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare` -/
 theorem pointer_block : PointerBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
   exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
@@ -98,10 +108,14 @@ theorem pointer_block : PointerBlock on (fun _ => 0) UnreservedVerifier.zeroRout
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles
 -- checks the M count against the other counts and the Advice flag at the cycle point.
-/-- **The advice coverage check tests the parity of the records.** An accepted run passes the
-coverage identity at the cycle point, by `IntegerHost.reserved_path`. The record claim of
-`Ledger.shared_records_round_by_round_sound` relates the M count to the pointer digits. A false
-parity then gives a nonzero difference of degree one in the cycle point. -/
+/-- **The advice coverage check tests the parity of the records.** The reader rejects unless
+every agreeing reading has advice coverage. A bad challenge is the only exception.
+
+The proof is the certificate `pointer_parity_checked` of `pointer_block`. With one-hot pointer
+digits, false parity makes the sum of the two count tables differ from the Advice table.
+This difference is multilinear: it has degree at most one in each cycle variable. The cycle rounds
+and shared record preparation then reject it as in `pointer_block`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem parity_block : ParityBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d
   exact (pointer_parity_checked on (fun _ => 0) UnreservedVerifier.zeroRoute i d).weaken
@@ -110,14 +124,17 @@ theorem parity_block : ParityBlock on (fun _ => 0) UnreservedVerifier.zeroRoute 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register
 -- registers the coverage endpoints and draws the membership point and gather coefficients.
 /-- **Coverage registration tests class membership.** Given one-hot chunks, the reader rejects
-unless class membership holds on every reading that agrees with it.
+unless every agreeing reading has class membership. A bad challenge is the only exception.
 
 Class membership asks that the virtual Advice bit is one and the virtual immediate is the class
-code. The later batches read the trace correctly only when the chunks are one-hot.
-`ReservedNative.reductionBlock` supplies that premise. The proof should reuse
-`Integer.Bridge.coverageSum_round_by_round_sound` for registration. It reduces membership to
-the summed gather residual. A false gather value then reaches the cycle reduction of
-`Integer.sharedCycle_round_by_round_sound` and the final openings.
+code. The proof is `membership_checked`. Registration draws the membership point and the gather
+coefficients. A false membership then makes the summed residual of the M gathers nonzero, at
+the reported gather values. This step is `coverage_checked`, by
+`Integer.Bridge.coverageSum_round_by_round_sound`. Every branch of the grouped slot exchange
+tests that summed residual. `PostReport.afterReport_checked` collects this test with the other
+facts after the outer report. It needs one-hot chunks so that the later batches read the trace
+correctly. The same suffix tests one-hot pointer digits, which select the pointer for the
+residual. Every agreeing reading then has membership, by `reading_inherits_tests`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
 theorem membership_block : MembershipBlock on (fun _ => 0) UnreservedVerifier.zeroRoute := by
   intro i d

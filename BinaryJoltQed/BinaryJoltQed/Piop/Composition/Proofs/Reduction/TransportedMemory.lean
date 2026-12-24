@@ -319,8 +319,6 @@ private theorem address_input_eq (s : CycleSource h p) (y : CycleResult h s.link
 
 -- The statement projected from the linked message suffices. No assumption
 -- about the origin of this particular pair of cycle outputs is needed.
-set_option maxHeartbeats 1200000 in
-set_option maxRecDepth 16384 in
 private theorem memory_inputs_of_report (p : Placement v)
     (prog : Memory.Bytecode.NativeConfiguration a)
     (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)
@@ -377,8 +375,20 @@ private theorem memory_inputs_of_report (p : Placement v)
   exact ⟨(port_inputs_eq s y c).trans (paired.1.trans (port_inputs_eq t z c').symm),
     (address_input_eq s y c).trans (paired.2.trans (address_input_eq t z c').symm)⟩
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
+/-- The run agreement in the projections that the memory batches read. -/
+private theorem run_parts {v : TableView a o.bundle} {p : Placement v} {h g : JoinHost a o}
+    (s : CycleSource h p) (t : CycleSource g p) (x : h.Statement) (y : g.Statement)
+    (d e : o.bundle.Data) (run : RunAgreement s t x y d e) :
+    ∃ ec : s.checkedSpec = t.checkedSpec, ∀ tc : OracleTranscript s.checkedSpec,
+      let u := (s.run x).eval d tc
+      let w := (t.run y).eval e (cast (congrArg (fun j => OracleTranscript j) ec) tc)
+      u.1 = w.1 ∧ u.2.2 = w.2.2 ∧ continuationReport s u.2.1 = continuationReport t w.2.1 ∧
+        ∀ prog, u.2.1.reads prog = w.2.1.reads prog := by
+  obtain ⟨ec, eq⟩ := run
+  refine ⟨ec, fun tc => ?_⟩
+  obtain ⟨checked, returned, report, _, reads⟩ := eq tc
+  exact ⟨checked, returned, report, reads⟩
+
 /-- Transport the actual slot and checked cycle evaluations through the memory
 read and value batches. The caller may use any one continuation indexed by
 the memory sources, claims and port input. The bytecode input and unscaled
@@ -433,16 +443,18 @@ theorem transported_memory (p : Placement v) (prog : Memory.Bytecode.NativeConfi
   obtain ⟨es, _, slots⟩ := transported_cycle (o := o) p prog e xs ρ σ parts configuration
   refine ⟨es, ?_⟩
   intro i d ts q q'
-  obtain ⟨checks, _, data, _, ec, cycles⟩ := slots i d ts
-  refine ⟨ec, ?_⟩
-  intro tc u w y z A A'
-  obtain ⟨checked, returned, report, _, reads⟩ := cycles tc
+  obtain ⟨checks, _, data, _, run⟩ := slots i d ts
+  have checks : q.1 = q'.1 := checks
+  have data : q.2.2 = q'.2.2 := data
+  have run : RunAgreement s t q.2.1 q'.2.1 q.2.2 q'.2.2 := run
+  obtain ⟨ec, cycles⟩ := run_parts s t q.2.1 q'.2.1 q.2.2 q'.2.2 run
+  refine ⟨ec, fun tc => ?_⟩
+  dsimp only
+  obtain ⟨checked, returned, report, reads⟩ := cycles tc
   obtain ⟨fields, delta, hz, inputs⟩ :=
-    memory_inputs_of_report (o := o) p prog e xs ρ σ parts configuration y z report
+    memory_inputs_of_report (o := o) p prog e xs ρ σ parts configuration _ _ report
   refine ⟨checks, data, checked, returned, report, fields, reads prog, delta, ⟨hz, inputs⟩, ?_⟩
   intro K
-  exact memory_congr p prog hz s.trace (y.reads prog) (z.reads prog) y.fields z.fields
-    (reads prog) fields (y.ports s.records (native := prog)) (z.ports t.records (native := prog))
-    (fun c => (inputs c).1) K
+  exact memory_congr p prog hz s.trace _ _ _ _ (reads prog) fields _ _ (fun c => (inputs c).1) K
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

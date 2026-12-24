@@ -56,7 +56,7 @@ private theorem named_records (named : NamesCycles i w π ρ) :
     ∀ j : Fin (i.frame.decodeInteger w).length,
       π j.val = ((i.frame.decodeInteger w).get j).cycle := by
   intro j
-  rw [named.records j.val j.isLt, mPointerAt, List.getElem?_eq_getElem j.isLt]
+  rw [named.records j.val j.isLt, honestPointer, List.getElem?_eq_getElem j.isLt]
   rfl
 
 /-- Both providers see the original commitment through the selected placement. -/
@@ -115,7 +115,6 @@ private theorem residuals (cov : Coverage b) (xs : Selections p.frame)
 
 variable (cert : PointerCertificateView b) (access : FrontAccess front) (seed : B.Data)
 
-set_option maxHeartbeats 1600000 in
 /-- On every branch the checked slot return supplies the fields and count of this
 registration to the continuation. The cycle and integer batches run on the same datum. -/
 private theorem coverage_slots {rs : List Rv64i.StraddleRecord}

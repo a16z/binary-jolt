@@ -230,7 +230,8 @@ private theorem grouped (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxili
 
 variable (stop : Script B D Y OracleProtocolSpec.done)
 
-private theorem stop_checked (state : Prop) :
+/-- A failed alignment check rejects every transcript, so it keeps any assertion at no cost. -/
+theorem stop_checked (state : Prop) :
     Checked (Choreo.check "misaligned value identity" false stop) d state post (fun _ => 0) := by
   refine ⟨Router.Slots.Checked.rejected fun tr accepted => ?_⟩
   exact Bool.false_ne_true (accepted.1 _ List.mem_cons_self)

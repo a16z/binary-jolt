@@ -29,8 +29,6 @@ open Classical
 open Integer.Bridge Ledger CrossingRegistration CrossingRegistration.IntegerHost
 open Spec.Epoch1 (Shape Instance)
 open Router.Slots (Checked Errors)
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 variable {B : OracleBundle} {v : BridgeView B}
 
@@ -172,7 +170,7 @@ theorem checked_of_wire_eq {A C : OracleBundle} {p q : OracleProtocolSpec}
   rw [(PathBudget.uniform_independent u.uniform w.uniform nodes).2]
   have moved : @Checked C .empty Unit p u source e state (fun _ _ => True)
       (PathBudget.atNode w.uniform nodes) :=
-    CrossingRegistration.uniform_tree (u := w) (v := u) cert
+    CrossingRegistration.rbrTree_change_sampler (u := w) (v := u) cert
   obtain ⟨tree⟩ := moved
   refine ⟨tree.weaken (fun h => h) ?_⟩
   intro tr h
@@ -214,7 +212,6 @@ private theorem key_point (m : MJoin v) (s : CycleSource m.toJoinHost p) :
   unfold keyBatch
   split <;> exact fun _ => rfl
 
-set_option maxHeartbeats 1000000 in
 /-- Apply the nonzero identity test to the reader's key batch. The polynomial is fixed
 before the link coefficients and all cycle coordinates are drawn. -/
 private theorem batch_identities (m : MJoin v) (s : CycleSource m.toJoinHost p)
@@ -242,7 +239,6 @@ private theorem batch_identities (m : MJoin v) (s : CycleSource m.toJoinHost p)
   rw [← same]
   exact ha.2
 
-set_option maxHeartbeats 1000000 in
 /-- The crossing draw retains the residuals at the same point and on the same data.
 The continuation can therefore discharge them using shared record preparation. -/
 theorem cycle_residuals_checked (m : MJoin v) (s : CycleSource m.toJoinHost p)
@@ -394,7 +390,7 @@ theorem checked_split_at_batch {C : OracleBundle} {X : Type} {a b wire : OracleP
       run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
         (fun _ => runs) (fun _ => h) () tr
     rw [bind, prices]
-    exact CrossingRegistration.uniform_tree (u := @Choreo.HasUniformChallenges.append a
+    exact CrossingRegistration.rbrTree_change_sampler (u := @Choreo.HasUniformChallenges.append a
       (fun _ => b) ua (fun _ => ub)) (v := uw) bound
   · exact ⟨Router.Slots.Checked.rejected fun tr _ => available ⟨tr⟩⟩
 
@@ -479,7 +475,7 @@ private theorem discard_at {C : OracleBundle} {q : OracleProtocolSpec}
       (Choreo.HasUniformChallenges.uniform (p := OracleProtocolSpec.done)) w draws []
   · exact fun _ _ => ⟨.done fun hn _ => hn trivial⟩
 
-/-- The same list of column nodes pays for either final opening. The certificate also
+/-- The same list of column nodes prices either final opening. The certificate also
 keeps the opening facts, including the pending auxiliary partials. -/
 private theorem closing (sh : BatchShape a) (opening : LastOpening view)
     (agree : match opening with
@@ -523,7 +519,6 @@ private theorem closing (sh : BatchShape a) (opening : LastOpening view)
       (a := (claim, out)) (d := d) (post := fun _ _ => True)
       sound (fun h => ⟨h.1, agree, h.2⟩) (fun _ _ => Set.mem_univ _)
 
-set_option maxHeartbeats 800000 in
 /-- The joint reduction authenticates all native claims, both added columns and every
 family tensor on the supplied commitment. The opening budget starts after the cycle rounds. -/
 private theorem reduction_checked (i : ConfiguredInput view sh) (d : B.Data)
@@ -577,7 +572,8 @@ open private Configured.bridge_columns_sound from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Bytecode
 
 /-- The advice tensor claims and the final column opening both hold on the data.
-The final reduction proves them together with the pointer and parity facts. -/
+The final reduction keeps these advice and opening claims. Later composition derives the
+one-hot pointers and the parity coverage from them. -/
 def AdviceOpening (front : IntegerLayout p) (access : FrontAccess front) (d : B.Data) : Prop :=
   Reduce.Ports.PortClaimsHold (committedTable v) d
       (front.front.endpoints.advice.map (front.physical.adviceClaim (committedTable v))) ∧
@@ -591,7 +587,6 @@ variable (m : MJoin v) (s : IntegerSource m p)
       (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records))
 
 open Memory in
-set_option maxHeartbeats 800000 in
 /-- Recover the configured address from the five folds and the bytecode subset of
 the canonical mirror checks on the same sheets as the M record. -/
 private theorem address_checked (address : Bytecode.ConfiguredOutput v.admitted v.bytecode
@@ -635,7 +630,6 @@ private theorem address_checked (address : Bytecode.ConfiguredOutput v.admitted 
     rw [points]
     exact residual
 
-set_option maxHeartbeats 1000000 in
 /-- On the reserved wire at least the padding read is present. The family opening is
 thus deferred exactly when the committed table grows. Project the integer claims and
 the port packet separately, retaining the canonical claims for the earlier batches. -/

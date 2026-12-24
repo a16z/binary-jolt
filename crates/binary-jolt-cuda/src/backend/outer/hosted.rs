@@ -1,5 +1,6 @@
-use binary_jolt_prover::recorder::StreamRecorder;
+use binary_jolt_prover::recorder::{Steps, StreamRecorder};
 use binary_jolt_prover::stages::hosted::{HostedOutcome, HostedProver, HostedRecorder};
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::proof::BatchProof;
@@ -63,10 +64,10 @@ impl Layout {
             spartan_outer: Default::default(),
         };
         let points = batch.empty_input_points();
-        let mut recorder = HostedRecorder::stream(
-            StreamRecorder::new(out, "spartan.outer").derived_inputs(),
-            members,
-        );
+        let mut steps = Steps::skip_inputs("spartan.outer", 1);
+        let mut sends = ClearSends;
+        let recorder = StreamRecorder::new(out, &mut steps, &mut sends);
+        let mut recorder = HostedRecorder::new(recorder, members);
         let (head, coefficients) = batch
             .begin_batch(&inputs, challenges, &mut recorder, transcript)
             .map_err(SumcheckError::backend)?;
@@ -99,7 +100,7 @@ impl Layout {
         if expected != proved.final_claim {
             return Err(OuterError::Relation);
         }
-        let (recorded, outcomes) = recorder.finish_hosted(&wire, None, transcript)?;
+        let (recorded, outcomes) = recorder.finish_hosted(&wire, transcript)?;
         Ok(DeviceOuterProof {
             proof: (
                 BatchProof {

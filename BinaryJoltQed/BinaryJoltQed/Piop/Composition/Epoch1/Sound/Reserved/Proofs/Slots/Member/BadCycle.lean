@@ -8,8 +8,8 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.VectorPrice
 
 A failing family fixes a nonzero polynomial before the key draws. It
 uses the same cycle coordinates as the reserved native opening. Only the
-late member equations are needed after this cut, so the memory reports
-can be arbitrary on this branch.
+late member equations are needed after this cut. The memory reports can therefore
+be arbitrary on this branch.
 -/
 
 noncomputable section
@@ -42,7 +42,9 @@ variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
     {p : Placement v} {host : JoinHost a o} (src : CycleSource host p) {shape : ReplayShape}
 
 include src in
-/-- The key pair pays for the extra coefficient even with one reserved rank. -/
+/-- The link loss covers the extra coefficient of the key pair, even with one reserved rank.
+For every occupied family, the record dimension plus one is at most `phaseLoss
+shape.linkGroups`. -/
 theorem key_degree_le_loss (dims : CycleDimensions host shape)
     (family : StraddleFamily) (mem : family ∈ occupiedFamilies (portGeometry p.frame)) :
     (portGeometry p.frame).recordBits family + 1 ≤ phaseLoss shape.linkGroups := by
@@ -118,8 +120,11 @@ private theorem checked_cycle_failure
   rintro result _ ⟨y, rfl, claims, allLate⟩
   exact van y claims allLate
 
-set_option maxHeartbeats 1000000 in
-/-- The remaining crossing vector preserves the late equations on the same datum. -/
+/-- Invalid cycle pointers give a false initial assertion. The cycle batch and the crossing
+weights accept with late equations that hold (`LateFor`) only after a bad challenge. Given the
+transcript before it, each challenge is bad with probability at most its round error at its
+node. The remaining
+crossing vector preserves the late equations on the same datum. -/
 theorem bad_cycle_run (dims : CycleDimensions host shape) (stmt : host.Statement)
     (d : o.bundle.Data) (bad : ¬ BadCycle.Valid p d) :
     Checked (src.run stmt) d False (LateFor src)
@@ -160,7 +165,6 @@ open private IntegerHost.finishMoves IntegerHost.integer_finish from
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
 
-set_option maxHeartbeats 1600000 in
 /-- The record preparation and the two memory batches pass along the
 late equations extracted at the bytecode root. -/
 theorem late_suffix (c : PointerCertificateView v)

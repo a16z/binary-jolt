@@ -2,6 +2,10 @@ use super::*;
 use crate::device::ExpandedTrace;
 
 impl CudaSession<'_> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the CPU fallback takes the session's sink"
+    )]
     pub(crate) fn prove_router_cycles<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -14,6 +18,7 @@ impl CudaSession<'_> {
         transcript: (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Outer,
         slots: &Slots,
+        sends: &mut ClearSends,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         let _span = tracing::info_span!("rv64i.router.cycles").entered();
         let layouts = self.shape.router_layouts_for(checked.families());
@@ -63,7 +68,7 @@ impl CudaSession<'_> {
             }
             self.allow_host(BATCH)?;
             return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots);
+                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
         };
         if !self.admits_router_trace(proof, &layout.origin)? {
             drop(admission);
@@ -72,7 +77,7 @@ impl CudaSession<'_> {
             }
             self.allow_host(BATCH)?;
             return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots);
+                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
         }
         let upstream = verify::from_upstream(checked, outer, slots)?;
         // Partial router sessions without product reservations retain their host gather.
@@ -86,7 +91,7 @@ impl CudaSession<'_> {
             }
             self.allow_host(BATCH)?;
             return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots);
+                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
         }
         let straddle_records = checked.families().straddle_records();
         let has_crossings = straddle_records.iter().any(Option::is_some);
@@ -106,8 +111,9 @@ impl CudaSession<'_> {
                     return Err(error);
                 }
                 self.allow_host(BATCH)?;
-                return CpuBackend
-                    .router_cycles_stream(checked, kernels, witness, transcript, outer, slots);
+                return CpuBackend.router_cycles_stream(
+                    checked, kernels, witness, transcript, outer, slots, sends,
+                );
             }
         } else {
             None
@@ -241,7 +247,7 @@ impl CudaSession<'_> {
                     }));
                 }
                 self.allow_host(BATCH)?;
-                return prepared.prove_host_stream(checked, kernels, transcript, out);
+                return prepared.prove_host_stream(checked, kernels, transcript, out, sends);
             }
         };
         crate::device::telemetry::phase(Phase::Preparation);
@@ -287,7 +293,12 @@ impl CudaSession<'_> {
             let schedule = layout.job.schedule();
             let mut values = values(schedule, &claims).map_err(device)?;
             let native_count = layout.terminals.openings().len();
-            let mut binding = prepared.layout(checked);
+            let steps = prepared.steps(checked)?;
+            // The device computes no aliased native opening.
+            let aliases = native_actions(&prepared.batch)?;
+            let outputs = cells(&steps, Message::Output).into_iter().enumerate();
+            let outputs = outputs.filter(|&(at, _)| aliases.get(at) != Some(&Action::Skip));
+            let mut outputs: Vec<_> = outputs.map(|(_, action)| action).collect();
             let mut base = native_count;
             let mut limits = Vec::with_capacity(hosted.len());
             for (i, producer) in hosted.iter().enumerate() {
@@ -295,7 +306,8 @@ impl CudaSession<'_> {
                 base += producer.wire_fields();
                 // Check the GPU's extra Inc against native memory below.
                 if producer.is_straddle_load() {
-                    binding = binding.skip_outputs(base - 1..base);
+                    outputs.resize(outputs.len().max(base), Action::Send);
+                    outputs[base - 1] = Action::Skip;
                 }
                 limits.push(HostedCycleMember {
                     index: ROUTERS.len() + i,
@@ -303,7 +315,8 @@ impl CudaSession<'_> {
                     producer,
                 });
             }
-            let claim_slots = cycle_slots(schedule, &binding, &mut values).map_err(device)?;
+            let claim_slots =
+                cycle_slots(schedule, &steps, &outputs, &mut values).map_err(device)?;
             let transcript = transcript.integer_prover_transcript();
             let start = EndState::capture(transcript)
                 .map_err(|kind| device(ScheduleError::Op { op_index: 0, kind }))?;
@@ -386,7 +399,7 @@ impl CudaSession<'_> {
             let _replay = tracing::info_span!("cuda.router_cycles.host_replay").entered();
             let reduced =
                 finish_and_replay(schedule, transcript, &mut values, &run, out, |_, slot| {
-                    claim_slots[slot as usize] == ClaimBinding::Send
+                    claim_slots[slot as usize] == Action::Send
                 })
                 .map_err(device)?;
             let native = run

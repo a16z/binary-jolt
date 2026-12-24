@@ -22,7 +22,8 @@ open private mProducts from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.
 open private slot_cases optional_checks bind_projection from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.GatherObservables
 open private project_result from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RouteTransport
-open private projectEval checkedRead common_checked cast_input run_read compare_reads memoryReads from
+open private projectEval checkedRead common_checked cast_input run_read compare_runs
+  report_cyclePoint report_reads from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedCycle
 open private input_of_report CrossingRegistration.prepared_claims from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PreparedReads
@@ -73,7 +74,6 @@ private theorem alphas (b : BridgeView B) (cov : Coverage b) (π : ℕ → ℕ) 
   intro i a
   rfl
 
-set_option maxHeartbeats 600000 in
 /-- The same terminal on every reported vector, including short vectors.
 The read offset is the number of sources, regardless of the number of live rows.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
@@ -115,7 +115,6 @@ section Registration
 variable (front : IntegerLayout p) (cov : Coverage b) (xs : Selections p.frame)
     (src : Sources B) (π π' : ℕ → ℕ)
 
-set_option maxHeartbeats 600000 in
 /-- The M block is followed by the very same crossing pairs. Project the
 crossing weights after both the pushed weights and the complete M read plan. -/
 theorem registration :
@@ -156,7 +155,6 @@ theorem registration :
   · unfold jointValue
     rw [shares]
 
-set_option maxHeartbeats 600000 in
 /-- Compare the option itself after projection. Missing M, extra product
 parts and inconsistent scalar occupancy all remain failures. -/
 theorem pending (pending : PendingClaim F128) (ports : PortExit F128) :
@@ -196,8 +194,6 @@ theorem pending (pending : PendingClaim F128) (ports : PortExit F128) :
         size, term]
     · simp [len]
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- Also available at the carried statement of the linked cycle output. -/
 theorem slot_views :
     let l := register (fromM front π cov) src xs
@@ -228,8 +224,6 @@ theorem slot_views :
   obtain ⟨split, parts, claim, count, terminal⟩ := projected
   exact ⟨slot, congrArg (Join.cycleInput b.admitted) slot, pre, split, parts, claim, count, terminal⟩
 
-set_option maxRecDepth 16384 in
-set_option maxHeartbeats 1000000 in
 /-- The cast between slot statements preserves both the pending decision and
 the joined claim, width and terminal on the results of the slot evaluations. -/
 theorem slots (routing : Router.Slots.NativeRouting ⟨b.logT⟩ B) :
@@ -249,7 +243,6 @@ end Registration
 
 -- After the checked batch only presence and the crossing slice are needed
 -- from the M provider. Equality of the registered providers would be stronger.
-set_option maxHeartbeats 1200000 in
 private theorem run_agreement {a : Admitted} {o : ConfiguredOracles a}
     {v : Reduce.Cycles.TableView a o.bundle} {placed : Placement v} {h g : JoinHost a o}
     (s : CycleSource h placed) (t : CycleSource g placed)
@@ -263,13 +256,13 @@ private theorem run_agreement {a : Admitted} {o : ConfiguredOracles a}
   have run : projectEval (s.run x) (continuationReport s) =
       projectEval (t.run y) (continuationReport t) := by
     rw [run_read s x prod big, run_read t y prod' big', checked, count, present, weights]
-  obtain ⟨spec, eq⟩ := compare_reads _ _ run d e data
+  obtain ⟨spec, eq⟩ := compare_runs _ _ _ _ run d e data
   refine ⟨spec, ?_⟩
   intro tr l r
   obtain ⟨checks, returned, report⟩ := eq tr
-  exact ⟨checks, returned, report,
-    congrArg (fun z : ContinuationReport a => z.batch.cyclePoint) report,
-    fun prog => congrArg (memoryReads prog) report⟩
+  refine ⟨checks, returned, report, ?_, fun prog => ?_⟩
+  · rw [← report_cyclePoint, ← report_cyclePoint, report]
+  · rw [← report_reads, ← report_reads, report]
 
 section Runtime
 
@@ -282,8 +275,6 @@ section
 -- does not determine the trace projection needed by the slot binding.
 local notation "binding" => CrossingRegistration.binding (oracles := cycleOracles b)
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- Run each concrete builder on its own gathers. The same sampled crossing
 entries follow both M blocks. A failed pending check stays in the check list.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
@@ -322,8 +313,126 @@ theorem cycles :
 
 end
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
+-- The slot and cycle facts of `cycles`, stated with the let names of `prepared`. Both
+-- statements unfold to the same terms, so that theorem uses the facts without evaluating a
+-- script.
+private theorem slot_cycles :
+    let src := Placed.fixed p b.bytecode ρ
+    let l := fromM front π cov
+    let r := fromM front π' cov
+    let a := parts front π ρ cov xs
+    let a' := parts front π' ρ cov xs
+    let left := cycleHost (oracles := cycleOracles b) l src xs a
+    let right := cycleHost (oracles := cycleOracles b) r src xs a'
+    let m : MJoin b := ⟨left, cov, π, rfl, ⟨fit.load, fit.store⟩⟩
+    let n : MJoin b := ⟨right, cov, π', rfl, ⟨fit.load, fit.store⟩⟩
+    let i : IntegerSource m p := ⟨a.contract, fit.configuration, rfl, layout l src xs⟩
+    let j : IntegerSource n p := ⟨a'.contract, fit.configuration, rfl, layout r src xs⟩
+    let s := i.checked
+    let t := j.checked
+    let spec := fun h : JoinHost b.admitted (cycleOracles b) =>
+      Router.Slots.Virtual.configuredProtocolSpec h.exit h.registered.gathers
+    ∃ es : spec left = spec right, ∀ (d : B.Data) (ts : OracleTranscript (spec left)),
+      let q := (Router.Slots.Virtual.configuredProtocol ⟨b.logT⟩ s.routing left.exit
+        left.registered.gathers front.front.slots).eval d ts
+      let q' := (Router.Slots.Virtual.configuredProtocol ⟨b.logT⟩ t.routing right.exit
+        right.registered.gathers front.front.slots).eval d
+          (cast (congrArg (fun w => OracleTranscript w) es) ts)
+      ∃ ec : s.checkedSpec = t.checkedSpec, ∀ tc : OracleTranscript s.checkedSpec,
+        let u := (s.run q.2.1).eval q.2.2 tc
+        let w := (t.run q'.2.1).eval q'.2.2 (cast (congrArg (fun v => OracleTranscript v) ec) tc)
+        let y := u.2.1
+        let z := w.2.1
+        q.1 = q'.1 ∧ q.2.2 = q'.2.2 ∧ u.1 = w.1 ∧ u.2.2 = w.2.2 ∧
+        continuationReport s y = continuationReport t z := by
+  obtain ⟨es, _, run⟩ := cycles front fit cov xs ρ π π'
+  refine ⟨es, fun d ts => ?_⟩
+  obtain ⟨slots, _, data, _, ec, compare⟩ := run front.front.slots d ts
+  refine ⟨ec, fun tc => ?_⟩
+  obtain ⟨checks, returned, report, _⟩ := compare tc
+  exact ⟨slots, data, checks, returned, report⟩
+
+-- The record step after the cycle batch, over the two hosts, the cycle results, the data after
+-- the cycle batch and the preceding checks.
+private theorem prepared_after_cycles (left right : JoinHost b.admitted (cycleOracles b))
+    (hl : left.registered.integer = some (mProvider b
+      (gatherWeight b.registration b.live cov.membershipPoint cov.coefficients)
+      cov.gatherValues π))
+    (hr : right.registered.integer = some (mProvider b
+      (gatherWeight b.registration b.live cov.membershipPoint cov.coefficients)
+      cov.gatherValues π'))
+    (sl : b.straddleLoad = left.families.load.isSome ∧
+      b.straddleStore = left.families.store.isSome)
+    (sr : b.straddleLoad = right.families.load.isSome ∧
+      b.straddleStore = right.families.store.isSome) :
+    let m : MJoin b := ⟨left, cov, π, hl, sl⟩
+    let n : MJoin b := ⟨right, cov, π', hr, sr⟩
+    ∀ (i : IntegerSource m p) (j : IntegerSource n p),
+      let s := i.checked
+      let t := j.checked
+      let reads := Integer.Bridge.readPlan b
+      ∀ (y : CycleResult m.toJoinHost s.links p) (z : CycleResult n.toJoinHost t.links p)
+        (du dw : B.Data) (pre pre' : List Choreo.VerifierCheck),
+        let input := m.mInput y.after.output y.after.outcome
+        let input' := n.mInput z.after.output z.after.outcome
+        pre = pre' → du = dw → continuationReport s y = continuationReport t z →
+        left.bitPoint y.after.output = right.bitPoint z.after.output ∧
+        left.cyclePoint y.after.output = right.cyclePoint z.after.output ∧
+        input = input' ∧
+        (∀ k, input.pushed k = (List.ofFn y.after.output.values).getD k 0) ∧
+        (∀ k, input.reads k = (List.ofFn y.after.output.values).getD (b.sourceCount + k) 0) ∧
+        ∀ certificate : PointerCertificateView b,
+          let prepare := Ledger.prepareSharedRecords b certificate
+            (left.cyclePoint y.after.output) reads.length input
+          let prepare' := Ledger.prepareSharedRecords b certificate
+            (right.cyclePoint z.after.output) reads.length input'
+          prepare = prepare' ∧
+          ∀ (contribution : F128)
+              (draws : Fin (pointerDrawCount b certificate + reads.length) → F128),
+            let tr : OracleTranscript
+                (Ledger.sharedRecordProtocolSpec b certificate reads.length) :=
+              ⟨contribution, draws, ⟨⟩⟩
+            let x := prepare.eval du tr
+            let x' := prepare'.eval dw tr
+            let v := x.2.1.2
+            let v' := x'.2.1.2
+            x = x' ∧ pre ++ x.1 = pre' ++ x'.1 ∧
+            x.1 =
+              [⟨"advice coverage",
+                decide (contribution + input.otherCounts = input.advice)⟩] ∧
+            x.2.2 = du ∧ x'.2.2 = dw ∧ v = v' ∧ v.contribution = contribution ∧
+            v.pointerDraws = (fun k => draws (Fin.castAdd reads.length k)) ∧
+            v.readCoefficients =
+              (fun k => draws (Fin.natAdd (pointerDrawCount b certificate) k)) ∧
+            integerRecord m y.after v = integerRecord n z.after v' ∧
+            claimShapes [integerRecord m y.after v] = [recordShape b certificate] ∧
+            integerColumn m y.after v = integerColumn n z.after v' ∧
+            (integerColumn m y.after v = none ↔ reads.length = 0) ∧
+            ∀ (shapes : List MemberShape)
+                (out : HostOutput (addressShape b.admitted)
+                  (recordShape b certificate :: shapes)),
+              integerTensors m y.after v (shapes := shapes) out =
+                integerTensors n z.after v' (shapes := shapes) out := by
+  intro m n i j s t reads y z du dw pre pre' input input' checks returned report
+  have weights : m.weights = n.weights := rfl
+  obtain ⟨bit, point, same⟩ := input_of_report m n i j y z report
+  refine ⟨bit, point, same, fun _ => rfl, fun _ => rfl, ?_⟩
+  intro certificate prepare prepare'
+  have scripts : prepare = prepare' :=
+    congrArg₂ (fun (pt : Fin b.logT → F128)
+        (arg : RecordPreparationInput b.sourceCount reads.length) =>
+      Ledger.prepareSharedRecords b certificate pt reads.length arg) point same
+  refine ⟨scripts, ?_⟩
+  intro contribution draws tr x x' v v'
+  have evaluated : x = x' := by
+    unfold x x'
+    rw [scripts, returned]
+  have values : v = v' := congrArg Prod.snd (congrArg Prod.fst (congrArg Prod.snd evaluated))
+  exact ⟨evaluated, congrArg₂ List.append checks (congrArg Prod.fst evaluated), rfl, rfl, rfl,
+    values, rfl, rfl, rfl,
+    CrossingRegistration.prepared_claims m n y.after z.after certificate v v'
+      weights bit point same values⟩
+
 /-- Compare the records prepared from the actual slot and checked cycle results.
 The sent contribution is checked before the shared draw, also at zero read width.
 Tensor equality here takes a common hosted output as argument.
@@ -394,32 +503,14 @@ theorem prepared :
                 (out : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes)),
               integerTensors m y.after v (shapes := shapes) out =
                 integerTensors n z.after v' (shapes := shapes) out := by
-  intro src l r a a' left right m n i j s t spec reads
-  obtain ⟨es, _, run⟩ := cycles front fit cov xs ρ π π'
-  have weights : m.weights = n.weights := rfl
-  refine ⟨weights, es, ?_⟩
-  intro d ts q q'
-  obtain ⟨slotsEq, _, data, _, ec, compare⟩ := run front.front.slots d ts
-  refine ⟨ec, ?_⟩
-  intro tc u w y z input input'
-  obtain ⟨checks, returned, report, _⟩ := compare tc
-  obtain ⟨bit, point, same⟩ := input_of_report m n i j y z report
-  refine ⟨slotsEq, data, checks, returned, report, bit, point, same, fun _ => rfl, fun _ => rfl, ?_⟩
-  intro certificate prepare prepare'
-  have scripts : prepare = prepare' :=
-    congrArg₂ (fun (pt : Fin b.logT → F128) (arg : RecordPreparationInput b.sourceCount reads.length) =>
-      Ledger.prepareSharedRecords b certificate pt reads.length arg) point same
-  refine ⟨scripts, ?_⟩
-  intro contribution draws tr x x' v v'
-  have evaluated : x = x' := by
-    have data_eq : u.2.2 = w.2.2 := returned
-    unfold x x'
-    rw [scripts, data_eq]
-  have values : v = v' := congrArg Prod.snd (congrArg Prod.fst (congrArg Prod.snd evaluated))
-  exact ⟨evaluated, congrArg₂ List.append (congrArg₂ List.append slotsEq checks)
-    (congrArg Prod.fst evaluated), rfl, rfl, rfl, values, rfl, rfl, rfl,
-    CrossingRegistration.prepared_claims m n y.after z.after certificate v v'
-      weights bit point same values⟩
+  obtain ⟨es, slots⟩ := slot_cycles front fit cov xs ρ π π'
+  refine ⟨rfl, es, fun d ts => ?_⟩
+  obtain ⟨ec, cycles⟩ := slots d ts
+  refine ⟨ec, fun tc => ?_⟩
+  obtain ⟨slotsEq, data, checks, returned, report⟩ := cycles tc
+  exact ⟨slotsEq, data, checks, returned, report,
+    prepared_after_cycles cov π π' _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (congrArg₂ (· ++ ·) slotsEq checks) returned report⟩
 
 end Runtime
 

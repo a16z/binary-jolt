@@ -24,7 +24,7 @@ use binary_jolt_prover::prover::backend::{
     MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs,
 };
 use binary_jolt_prover::prover::bigint::ports::class_flavour;
-use binary_jolt_prover::prover::{CpuKernels, ProverPreprocessing};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProverPreprocessing};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::VectorProver;
@@ -612,6 +612,7 @@ impl CudaSession<'_> {
         kernels: &mut CpuKernels<'_, D>,
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut ClearSends,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
         let _span = tracing::info_span!("cuda.memory.read").entered();
         self.measure_memory(READ, || {
@@ -626,10 +627,15 @@ impl CudaSession<'_> {
                 kernels,
                 (transcript, vectors, wire),
                 inputs,
+                sends,
             )
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the CPU fallback takes the session's sink"
+    )]
     pub(super) fn prove_memory_image<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -642,6 +648,7 @@ impl CudaSession<'_> {
         channels: (&mut T, &mut WireOutput),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
+        sends: &mut ClearSends,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         let _span = tracing::info_span!("cuda.memory.image").entered();
         let (layout, staged) = tracing::info_span!("cuda.memory.image.staging").in_scope(|| {
@@ -664,6 +671,7 @@ impl CudaSession<'_> {
                 channels,
                 slots,
                 read,
+                sends,
                 || self.allow_host("memory.image"),
                 |layout, staged, offset| OnDevice::open(&self.context, layout, staged, offset),
             )
@@ -682,6 +690,7 @@ impl CudaSession<'_> {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut WireOutput),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut ClearSends,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
         let _span = tracing::info_span!("cuda.memory.value").entered();
         self.measure_memory(VALUE, || {
@@ -704,6 +713,7 @@ impl CudaSession<'_> {
                 kernels,
                 channels,
                 inputs,
+                sends,
             )
         })
     }
@@ -723,6 +733,7 @@ impl CudaSession<'_> {
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut ClearSends,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
         let _span = tracing::info_span!("cuda.memory.bytecode").entered();
         let layouts = self.shape.memory_layouts_for(checked.families());
@@ -737,6 +748,7 @@ impl CudaSession<'_> {
                 channels,
                 inputs,
                 host,
+                sends,
             )
         })
     }

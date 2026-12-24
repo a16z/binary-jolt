@@ -459,11 +459,12 @@ impl<'a> KeccakChain<'a> {
         Ok(())
     }
 
-    pub fn prove_native_stream<T: PreparedTranscript>(
+    pub fn prove_native_stream<T: PreparedTranscript, B: ProvingBackend>(
         &mut self,
         channels: (&mut T, &mut VectorProver),
-        proving: &impl ProvingBackend,
+        proving: &B,
         wire: &mut Output,
+        sends: &mut B::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         if self.native.is_none() {
             let partitions = self
@@ -476,6 +477,7 @@ impl<'a> KeccakChain<'a> {
                 self.events,
                 channels,
                 wire,
+                sends,
             )?);
         }
         Ok(())

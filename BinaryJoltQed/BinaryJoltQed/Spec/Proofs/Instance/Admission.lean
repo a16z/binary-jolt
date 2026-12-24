@@ -85,7 +85,7 @@ theorem sourceListing_spec {base : BaseAdmitted cfg} {src : Program}
 private theorem samePreimage (p : ConfiguredProgram cfg) {xs ys : Listing}
     (same : ProgramCheck.source xs = ProgramCheck.source ys) :
     epochOnePublic p xs = epochOnePublic p ys := by
-  simp only [epochOnePublic, ProgramCheck.epochOneInner, same]
+  simp only [epochOnePublic, same]
 
 /-- A valid public descriptor classifies this execution as single without advice. -/
 theorem PublicDomain.route {statement : ConfiguredStatement s.configuration}

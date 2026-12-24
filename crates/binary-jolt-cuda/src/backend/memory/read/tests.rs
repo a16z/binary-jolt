@@ -129,6 +129,7 @@ impl Probe<'_> {
 }
 
 impl ProvingBackend for Probe<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -158,6 +159,7 @@ impl ProvingBackend for Probe<'_> {
         kernels: &mut CpuKernels<'_, D>,
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let witness = inputs.witness;
         let call = !self.witness.port_calls().is_empty();
@@ -259,7 +261,13 @@ impl ProvingBackend for Probe<'_> {
                     missing == Missing::Expansion
                 );
             }
-            session.memory_read_stream(checked, kernels, (transcript, vectors, wire), inputs)?
+            session.memory_read_stream(
+                checked,
+                kernels,
+                (transcript, vectors, wire),
+                inputs,
+                sends,
+            )?
         } else {
             let log_t = witness.cycle_count().ilog2();
             let sheets = 1 << checked.families().placement().log_committed_sheets();
@@ -336,7 +344,13 @@ impl ProvingBackend for Probe<'_> {
                 deltas: call.then(|| table(25)),
             };
             let _ = self.shape.replace(Some((shape, tables)));
-            CpuBackend.memory_read_stream(checked, kernels, (transcript, vectors, wire), inputs)?
+            CpuBackend.memory_read_stream(
+                checked,
+                kernels,
+                (transcript, vectors, wire),
+                inputs,
+                sends,
+            )?
         };
         if call {
             return Ok(output);
@@ -434,10 +448,11 @@ impl ProvingBackend for Probe<'_> {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut WireOutput),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<ValueOutput, BinaryJoltProverError> {
         let read = inputs.memory_read;
         let result = if let Some((session, _)) = self.device {
-            let result = session.memory_value_stream(checked, kernels, channels, inputs)?;
+            let result = session.memory_value_stream(checked, kernels, channels, inputs, sends)?;
             if self.missing.is_none() {
                 let projection = self
                     .binding
@@ -479,7 +494,7 @@ impl ProvingBackend for Probe<'_> {
             }
             result
         } else {
-            CpuBackend.memory_value_stream(checked, kernels, channels, inputs)?
+            CpuBackend.memory_value_stream(checked, kernels, channels, inputs, sends)?
         };
         if self.witness.port_calls().is_empty() {
             self.check_writes(
@@ -970,6 +985,7 @@ struct TwoCorePrecomputeProbe {
 
 #[cfg(not(feature = "cuda"))]
 impl ProvingBackend for TwoCorePrecomputeProbe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -998,6 +1014,7 @@ impl ProvingBackend for TwoCorePrecomputeProbe {
         kernels: &mut CpuKernels<'_, D>,
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let witness = inputs.witness;
         let log_t = witness.cycle_count().ilog2();
@@ -1044,7 +1061,7 @@ impl ProvingBackend for TwoCorePrecomputeProbe {
             .is_err());
         assert!(bound.take_read_events(scope, witness, &plan).is_none());
         self.checked_precompute.store(true, Ordering::Relaxed);
-        CpuBackend.memory_read_stream(checked, kernels, (transcript, vectors, wire), inputs)
+        CpuBackend.memory_read_stream(checked, kernels, (transcript, vectors, wire), inputs, sends)
     }
 }
 

@@ -10,7 +10,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 After the front and the sparse draw, the reserved ledger lists the equality draw of the
 joint outer batch, its batching draw and its rounds. The equality draw costs its point
 width. The rest of the batch costs exactly the host error of the outer shape and the sparse
-windows. The ledger names the rounds after the outer stage, so only the prices are compared.
+windows. The ledger names the rounds after the outer stage. Only the prices are compared.
 
 ## Main results
 
@@ -28,12 +28,6 @@ open CrossingRegistration.AdmittedShape (Auxiliary frontOf)
 open Router.Slots (Errors)
 open PathBudget (atNode)
 open BytecodeRows (hostRows)
-open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
-open private ReservedExtraction.JoinRows.projection from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
-open private ReservedExtraction.OuterCount.blocks ReservedExtraction.OuterCount.auxiliary from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.OuterCount
-open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
 open private PublicRows.point PublicRows.linear PublicRows.exit_rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
 
@@ -57,8 +51,8 @@ private theorem lookup_prices {ns ms : List Node}
   simp only [List.getElem?_map] at at_j
   simp only [PathBudget.lookup, at_j]
 
-/-- **The joint batch is charged its host errors.** On any list that begins with the prices of
-the joint rows, the point draw costs its width and the host costs its round-by-round error.
+/-- **The joint batch is charged its host errors.** Take any list that begins with the prices of
+the joint rows. The point draw costs its width, and the host costs its round-by-round error.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem joint_rate (t : ℕ) (shapes : List MemberShape)
     (u : Choreo.UniformChallenges (CoverageJoin.outerMoves t shapes).spec)
@@ -77,16 +71,17 @@ theorem joint_rate (t : ℕ) (shapes : List MemberShape)
     same.trans (PathBudget.binary_price_append u (joint_draws t shapes) later)
   rw [priced]
   constructor
-  · change BinaryDraws.charge rows rows.length 0 = _
-    rw [BinaryDraws.charge, List.take_length]
+  · change (((rows.take rows.length)[0]?).map fun row => row.2.price.error).getD 0 = _
+    rw [List.take_length]
     rfl
   intro tau
   funext c
   rw [← BytecodeRows.host_price]
-  change BinaryDraws.charge rows rows.length (1 + PhaseMap.localIndex c) =
-    BinaryDraws.charge (hostRows (outerShape t) shapes) (hostRows (outerShape t) shapes).length
-      (PhaseMap.localIndex c)
-  simp only [BinaryDraws.charge, List.take_length, rows, jointRows, Nat.one_add,
+  change (((rows.take rows.length)[1 + PhaseMap.localIndex c]?).map
+      fun row => row.2.price.error).getD 0 =
+    ((((hostRows (outerShape t) shapes).take (hostRows (outerShape t) shapes).length)[
+      PhaseMap.localIndex c]?).map fun row => row.2.price.error).getD 0
+  simp only [List.take_length, rows, jointRows, Nat.one_add,
     List.getElem?_cons_succ]
 
 /-- The rounds of a window cost the errors of their degrees. -/
@@ -122,8 +117,8 @@ private theorem row_prices (t : ℕ) (shapes : List MemberShape) :
 variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.Input i)
     (a : Auxiliary)
 
-/-- **The reserved ledger prices the joint batch after the sparse draw.** The nodes after the
-front and the sparse draw begin with nodes priced like the joint rows. The rest of the ledger
+/-- **The reserved ledger prices the joint batch after the sparse draw.** Take the nodes after the
+front and the sparse draw. They begin with nodes priced like the joint rows. The rest of the ledger
 follows the outer report.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 theorem joint_ledger :
@@ -145,16 +140,15 @@ theorem joint_ledger :
   have f2 : r.f2Groups = group (.point (6 + s.logT)) 0 := by
     rw [ReplayShape.f2Groups, show r.products = [] from rfl]
     exact List.append_nil _
-  have sizes := ReservedExtraction.OuterCount.blocks k a
+  have sizes := ReservedExtraction.OuterCount.front_matches_sparse_plan k a
   have members : r.outerMembers =
       (sparseWindows plan.shape).map (fun m => List.ofFn m.degrees) := by
     rw [ReplayShape.outerMembers, front, show r.products = [] from rfl, List.map_nil,
       List.append_nil, Option.map_some, Option.getD_some, FrontShape.outerMembers, sizes.1,
-      show f.plan = k.a.plan from rfl, ReservedExtraction.OuterCount.auxiliary k.uses,
+      show f.plan = k.a.plan from rfl, ReservedExtraction.OuterCount.auxiliary_variables_eq k.uses,
       Configured.sparse_window_degrees]
     rfl
-  have degrees := hosted_degrees_eq (outerShape s.logT) (sparseWindows plan.shape) 3
-    (fun _ => rfl)
+  have degrees := Configured.outer_degree_schedule_eq s.logT (sparseWindows plan.shape)
   have head : (f.sparseEvents.flatMap Event.nodes).length = sparse := by
     rw [PublicLedger.sparse_nodes]
     by_cases h : plan.shape.drawCount = 0
@@ -181,7 +175,7 @@ theorem joint_ledger :
     rfl
   obtain ⟨tail, whole⟩ : ∃ tail, reservedNodes s =
       r.frontEvents.flatMap Event.nodes ++ (r.outerEvents.flatMap Event.nodes ++ tail) :=
-    ⟨_, (ReservedExtraction.JoinRows.projection i a).trans (by simp only [List.append_assoc]; rfl)⟩
+    ⟨_, (ReservedExtraction.JoinRows.reservedNodes_eq_events i a).trans (by simp only [List.append_assoc]; rfl)⟩
   have outer : r.outerEvents.flatMap Event.nodes = f.sparseEvents.flatMap Event.nodes ++
       (⟨.draw .f2 0, .binary (6 + s.logT)⟩ :: ⟨.draw (.batching .outer) 0, .binary 1⟩ ::
         rounds) := by

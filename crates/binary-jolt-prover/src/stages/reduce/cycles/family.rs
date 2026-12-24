@@ -6,12 +6,13 @@
 
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, Steps, StreamRecorder};
 use crate::stages::hosted::device::{FamilyBankRecipe, FamilyBankSpec, HostedDeviceSpec};
 use crate::stages::hosted::HostedProver;
 use binary_jolt_arith::{BitsRow, SHEET_COLUMNS};
 use binary_jolt_kernels::column_pass::ColumnPassPlan;
 use binary_jolt_kernels::BinaryJoltKernelError;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::points::{eq_index, equality_table, PointsError};
 use binary_jolt_verifier::stages::reduce::cycles::columns::{
@@ -689,7 +690,9 @@ pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript>(
     (transcript, wire): (&mut T, &mut Wire),
 ) -> Result<ColumnsClaim, BinaryJoltProverError> {
     check_column_inputs(member, point, columns)?;
-    let recorder = StreamRecorder::new(wire, "open.columns");
+    let mut steps = Steps::new("open.columns", []);
+    let mut sends = ClearSends;
+    let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (_, claim) = columns::prove_column_values(
         member,
         point,

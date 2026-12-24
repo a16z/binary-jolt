@@ -1,8 +1,13 @@
 # Challenge errors
 
+This page describes the earlier error table of the epoch-5 protocol. For the epoch-1
+theorems, read [the errors](../reader-path.md#7-the-errors) in the reader path.
+
 Start with [`binaryJoltError`](../../BinaryJoltQed/Piop/Ledger/Defs.lean).
 A phase groups challenges that share one error bound. The ledger lists the phases
-in verifier order. `pathError` sums their bounds. The [path theorem](../../BinaryJoltQed/Piop/Composition/Proofs/Statements.lean)
+in verifier order. `pathError` sums their bounds. The epoch-5 path theorem was removed
+with the epoch-5 composition theorems. The epoch-1
+[path theorem](../../BinaryJoltQed/Piop/Composition/Epoch1/Proofs/Statements.lean)
 uses each charged position at most once, even if the prover chooses later messages
 after seeing earlier draws.
 
@@ -39,7 +44,7 @@ Use `ScheduleInputs.ofShape` and `ledger` for mask 3. Follow `arithmeticPhases`,
 rounds. `hostedDegrees` aligns their final rounds and takes the largest active
 degree in each round. With one reserved M rank, the record check has zero
 rounds of its own. Its final value still enters `memory.bytecode` with the
-[idle factor](../reader-path.md#one-reserved-m-rank-and-no-live-records).
+idle factor.
 
 [`phaseAt`](../../BinaryJoltQed/Piop/Composition/Defs/Error.lean) gives a deterministic
 challenge zero error. Other draws use the corresponding `Price.error`.

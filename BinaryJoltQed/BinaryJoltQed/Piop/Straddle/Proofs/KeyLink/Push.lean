@@ -32,7 +32,7 @@ theorem sum_pushWeight_mul (logT : ℕ) (T : RecordTable) (w f : ℕ → F)
   simp only [pushWeight, RecordTable.push, Finset.sum_mul, ite_mul, zero_mul]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun g hg => ?_
-  rw [Finset.sum_ite_eq, if_pos (Finset.mem_range.mpr (inside g (Finset.mem_range.mp hg)))]
+  rw [Finset.sum_ite_eq, ite_eq_left (Finset.mem_range.mpr (inside g (Finset.mem_range.mp hg)))]
 
 /-- The trace side of the key link is the record weight times the trace key at each live
 record's cycle. -/

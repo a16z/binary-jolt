@@ -4,11 +4,12 @@ import BinaryJoltQed.Piop.Straddle.Defs.Records
 /-!
 # The Zicclsm port protocols
 
-This file writes the port protocols in ArkLib's `protocol` notation. Each is a standalone member:
-the mask-3 composition later attaches the link draw and the link to the cycle router, the
-comparisons, the address draw, the read folds and the read check to `memory.read`, and the value
-check to `memory.value` (`docs/executable-layer/mask3-events.md`). Each challenge phase binds its targets
-before the next phase draws.
+This file writes the port protocols in ArkLib's `protocol` notation. Each is a standalone member.
+The epoch-1 composition later attaches the link draw and the link to the cycle router. It
+attaches the address draw, the read folds and the read check to `memory.read`, and the value
+check to `memory.value`. In the epoch-1 read plan no family compares
+(`docs/arklib-model/epoch1-events.md`, sections "Router cycles" and "RAM"). Each challenge phase
+binds its targets before the next phase draws.
 
 ## Main definitions
 

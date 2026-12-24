@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 import BinaryJoltQed.Piop.Integer.Records.Proofs.DrawTests
@@ -27,11 +26,6 @@ open Interactive Interaction OracleComp PFunctor FreeM Verifier Verifier.Transcr
 open Integer.Records CrossingRegistration CrossingRegistration.IntegerHost
 open Router.Slots (Checked Errors)
 open PathBudget (atNode)
-open private PathBudget.Cut from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
-open private ReservedExtraction.Prefix.drop_price from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Prefix
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 /-- A tree remains valid at larger errors. -/
 private theorem raise_tree {p : OracleProtocolSpec} {state : Prop}
@@ -66,9 +60,9 @@ private theorem draws_update {Stage : Type} (earlier : Stage) (n : ℕ)
   | zero => exact Subsingleton.elim _ _
   | succ => rfl
 
-/-- **The sparse draw tests the statement of a Schwartz–Zippel test.** If the statement is
-false, an accepted draw is a zero of a nonzero polynomial of degree at most `loss`. Each
-challenge that costs at least `loss / 2^128` pays for this.
+/-- **The sparse draw tests the statement of a Schwartz–Zippel test.** Let the statement be
+false. An accepted draw is then a zero of a nonzero polynomial of degree at most `loss`. Each
+challenge that costs at least `loss / 2^128` covers this probability.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem draw_checked {Stage : Type} {n m : ℕ} (count : n = m)
     (same : sparseDrawProtocolSpec n = sparseDrawProtocolSpec m) (earlier : Stage)
@@ -98,7 +92,7 @@ The continuation is charged the nodes after the script's count. -/
 theorem bind_checked {X : Type} (a b : Moves) (first : Script B C X a.spec)
     (next : X → Script C .empty Unit b.spec) (d : B.Data) (state : Prop)
     (mid : X → C.Data → Prop) (ns : List Ledger.Epoch1.Node) {n : ℕ}
-    (cut : PathBudget.Cut a.spec b.spec n)
+    (cut : PathBudget.ChallengeSplit a.spec b.spec n)
     (start : @Checked B C X a.spec ⟨a.uniform⟩ first d state mid (atNode a.uniform ns))
     (later : ∀ tr, let r := first.eval d tr
       @Checked C .empty Unit b.spec ⟨b.uniform⟩ (next r.2.1) r.2.2 (mid r.2.1 r.2.2)
@@ -109,8 +103,8 @@ theorem bind_checked {X : Type} (a b : Moves) (first : Script B C X a.spec)
   let ub : Choreo.HasUniformChallenges b.spec := ⟨b.uniform⟩
   have cert := Checked.bind_evaluated (s := first) (k := next) (post := fun _ _ => True)
     (cost := atNode b.uniform (ns.drop n)) start (fun tr _ => later tr)
-  erw [ReservedExtraction.Prefix.drop_price cut a.uniform b.uniform (a.followedBy b).uniform ns]
-  exact CrossingRegistration.uniform_tree (p := a.spec.append fun _ => b.spec)
+  erw [ReservedExtraction.Prefix.atNode_append_eq cut a.uniform b.uniform (a.followedBy b).uniform ns]
+  exact CrossingRegistration.rbrTree_change_sampler (p := a.spec.append fun _ => b.spec)
     (u := @Choreo.HasUniformChallenges.append a.spec (fun _ => b.spec) ua (fun _ => ub))
     (v := ⟨(a.followedBy b).uniform⟩) cert
 

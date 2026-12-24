@@ -7,6 +7,7 @@ use binary_jolt_prover::key::StaticBytecode;
 use binary_jolt_prover::plane::BinaryJoltPlane;
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::stages::memory::read;
 use binary_jolt_prover::stages::{Proved, StageProver};
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_prover::{
@@ -202,7 +203,7 @@ impl Fixture {
             &self.inputs(witness),
             &Self::input_points(&batch),
             &challenges,
-            ClaimRecorder::derived_inputs(),
+            ClaimRecorder::new(read::steps(&batch)),
             &mut transcript,
         )?;
         Ok((proof, transcript))

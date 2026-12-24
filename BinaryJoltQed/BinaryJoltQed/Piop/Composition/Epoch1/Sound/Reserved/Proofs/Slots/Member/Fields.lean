@@ -101,8 +101,9 @@ variable (y : CycleResult host src.links p) (d : o.bundle.Data)
     (m : MemoryClaims (geometry := portGeometry p.frame) src.native view
       ((Crossings.fromRouter y.after).sources src.records))
 
-set_option maxHeartbeats 1500000 in
-/-- Read and bytecode claims determine the base fields, including the old RAM word. -/
+/-- Read, bytecode and canonical claims determine the base fields, including the old RAM word.
+The reconstruction uses the canonical claims (`canonical`) in addition to the read and bytecode
+claims. -/
 theorem base_opening
     (read : ProjectedRead.Reads (readConfig src.native) o.bundle src.trace
       (readHooks (geometry := portGeometry p.frame) src.native
@@ -156,7 +157,6 @@ theorem base_opening
   · exact congrArg (fun c => c.keyKind) bc.1
   · exact congrArg (fun c => c.branch) bc.1
 
-set_option maxHeartbeats 800000 in
 /-- The two added columns authenticate the load increment and shared address. -/
 private theorem shared_columns
     (bc : Memory.Bytecode.ConfiguredClaimsHold a src.native (bytecodeOccupancy p.frame)
@@ -242,8 +242,10 @@ private theorem project_shared (inc code address : F128)
   exact CrossingRegistration.cast_shared fit.load fit.store (host.cells out) (k.crossing y.result)
     inc code address h.1 h.2.1 h.2.2
 
-set_option maxHeartbeats 800000 in
-/-- The reconstructed increment and key pair belong to the same cycle output. -/
+/-- The reconstructed increment and key pair belong to the same cycle output. Both cells equal
+their actual table evaluations. The increment cell is the increment table at the slot and cycle
+point. The crossing key cells are the link opening at the output. The proof uses the bytecode
+claims and the added column claims (`added`) at the cycle point. -/
 theorem shared_opening
     (bc : Memory.Bytecode.ConfiguredClaimsHold a src.native (bytecodeOccupancy p.frame)
       (src.bytecode y m) (src.trace d))

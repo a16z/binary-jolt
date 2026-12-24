@@ -133,7 +133,6 @@ private theorem slot_draws (exit : ExitShape) (first mix : Ledger.Epoch1.Node)
   rw [List.append_nil] at bound
   exact .vector (by decide) bound
 
-set_option maxHeartbeats 800000 in
 private theorem prefix_rate (exit : ExitShape)
     (c : ChallengeNode oracleRoles (prefixProtocolSpec exit)) :
     prefixRoundError exit c =
@@ -274,7 +273,6 @@ private theorem total_rate :
   simp only [div_eq_mul_inv]
   ring
 
-set_option maxHeartbeats 1600000 in
 /-- At the last occupied crossing, ledger lookup supplies both error premises of
 `grouped_mix_checked` for every exit shape. The two parts of the closing squeeze
 have widths five and two. The six joint and eleven native rounds each cost two

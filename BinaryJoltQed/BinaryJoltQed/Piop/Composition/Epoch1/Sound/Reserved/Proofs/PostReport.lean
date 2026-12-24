@@ -36,10 +36,11 @@ local notation "stage" => CommittedFront.stage (FrontPacking.front k.u k.v k.a)
 
 /-- The four facts that the suffix after the joint outer report establishes.
 
-The slot input is in the slot language of the placed routing. That routing reads the
-placed crossing rows, as the grouped slot exchange does. The registered endpoint values pass
-coverage. The advice tensor claims hold on the committed table. The last opening,
-with its pending auxiliary partials, holds. -/
+The slot input is in the slot language of the placed routing. That routing reads the placed crossing
+rows, as the grouped slot exchange does. The registered endpoint values pass coverage. Each equals
+its weighted claim on the virtual source it names. Class membership holds on every record in use.
+The advice tensor claims hold on the committed table. The last opening, with its pending auxiliary
+partials, holds. -/
 def Facts (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -57,12 +58,13 @@ def Facts (split : (stage).Split)
 
 /-- One certificate on the suffix after the joint outer report proves `Facts`.
 
-It needs one-hot chunk columns on the sheets that the arithmetic reader retains.
-The price is the reserved budget from the first position after the outer report. -/
+The certificate holds at every datum. If `Facts` fails, the verifier accepts with at most the
+reserved budget from the first position after the outer report. The only premise is `conf`.
+It says the bridge bytecode and the placed frame use the same registration configuration. The
+statement needs no agreement of the original cells and no one-hot chunks. -/
 theorem afterReport_checked (a : Auxiliary) (π : ℕ → ℕ) (route : UnreservedVerifier.Route)
     (conf : (setup).bridge.bytecode.configuration = (setup).placed.frame.registration.configuration)
-    (w : s.Sheets) (chunks : Obligations.ChunksHold i w) (d : (reader).bundle.Data)
-    (original : (reader).queries.original.f d = k.read w) (split : (stage).Split)
+    (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
       (Prologue.ofSparse (reader).queries split x).batch.shapes) :

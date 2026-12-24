@@ -50,11 +50,11 @@ theorem ofCrossing_project (family : Straddle.Family) (record : StraddleRecord)
       fun lane => if h : lane < 2 then record.increment ⟨lane, h⟩ else 0 := by
     funext lane
     by_cases store : record.pair.kind.isStore = true
-    · rw [if_pos store, hfamily.mpr store]
+    · rw [ite_eq_left store, hfamily.mpr store]
       split
       · exact deltaLane_project_store record ⟨lane, by assumption⟩
       · simp [deltaLane, Straddle.project, show lane ≠ 0 by omega, show lane ≠ 1 by omega]
-    · rw [if_neg store]
+    · rw [ite_eq_right store]
       change ¬record.kind.isStore = true at store
       simp [StraddleRecord.increment, store]
   unfold ofCrossing

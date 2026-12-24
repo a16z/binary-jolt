@@ -8,7 +8,7 @@ use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::key::StaticBytecode;
 use binary_jolt_prover::plane::{BinaryJoltPlane, BinaryJoltWitness};
 use binary_jolt_prover::prover::ProverPreprocessing;
-use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps};
 use binary_jolt_prover::stages::memory::value::{
     evaluate_words, MemoryValueBatchKernels, MemoryValueBatchSumchecks,
 };
@@ -366,7 +366,7 @@ impl Fixture {
                 &self.inputs(),
                 &batch.input_points(),
                 &challenges,
-                ClaimRecorder::derived_inputs(),
+                ClaimRecorder::new(Steps::skip_inputs("memory.value", 2)),
                 &mut transcript,
             )
             .unwrap();

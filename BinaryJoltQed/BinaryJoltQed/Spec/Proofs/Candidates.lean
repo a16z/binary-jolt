@@ -61,7 +61,22 @@ structure Trial (h : Header cfg t) (b : ℕ) (c : Candidate) : Prop where
   correct : Correct t (Layout.fixedColumns + c.nativeKey.2.2.1) (c.placement.segments h)
     (c.placement.logSheets, c.placement.rects)
 
-set_option maxHeartbeats 1600000 in
+/-- The retry choice keeps a property of the first packing when every kept retry result also
+has it. -/
+private theorem retry_spec (P : ℕ × List Rect → Prop) {largest : ℕ × List Rect}
+    {retry : Option (ℕ × List Rect)} {keep : ℕ × List Rect → Bool} (base : P largest)
+    (step : ∀ r, retry = some r → keep r = true → P r) :
+    P (match (generalizing := false) retry with
+      | some result => if keep result then result else largest
+      | none => largest) := by
+  cases retry with
+  | none => exact base
+  | some r =>
+    dsimp only
+    split
+    · exact step r rfl ‹_›
+    · exact base
+
 /-- Retry may replace the initial packing only with another successful, no larger one. -/
 private theorem trialExists (lim : Limits h) {choice : AddressChoice}
     (mem : choice ∈ chunkCandidates b h.logKRam.toNat) (integer : Option IntegerPlacement)
@@ -75,18 +90,16 @@ private theorem trialExists (lim : Limits h) {choice : AddressChoice}
   unfold placeCandidate
   dsimp only [columns, p] at placed
   simp only [Option.bind_eq_bind, placed, Option.bind_some, Option.pure_def]
-  refine ⟨_, rfl, ⟨mem, small, ?_, ?_⟩, rfl⟩
-  all_goals
-    dsimp only
-    split <;> try assumption
-    rename_i result retry
-    split at retry <;> try contradiction
-    have other := correct retry
-    split
-    · rename_i allowed
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at allowed
-      first | exact other | exact allowed.1.trans sheets
-    · assumption
+  refine ⟨_, rfl, ⟨mem, small, ?_, ?_⟩, rfl⟩ <;> dsimp only
+  · refine retry_spec (fun r => r.1 ≤ 4) sheets fun _ _ allowed => ?_
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at allowed
+    exact allowed.1.trans sheets
+  · refine retry_spec (fun r => Correct t (Layout.fixedColumns + key.2.2.1) (p.segments h) r)
+      first ?_
+    intro r retry _
+    split at retry
+    · exact correct retry
+    · contradiction
 
 /-- A nonempty filtered search returns some successful input, regardless of the sort key. -/
 private theorem pick {xs : List AddressChoice} {f : AddressChoice → Option Candidate}

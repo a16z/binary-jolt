@@ -1,5 +1,6 @@
 import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Blocks
+import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Exchange
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Batches
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Native.Proofs.Tables
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
@@ -35,123 +36,20 @@ variable {s : Shape} {a : Admitted}
 
 section Slots
 
-open Router.Slots (Tracks slotsShape vanished vanished_nil slotCount)
-open Router.Slots.Virtual (RoutedGather prefixProtocol prefixRoundError jointShape Weights)
-open Integer.Bridge (wordBits)
-open VirtualOperands (ExitShape)
-open ActualGather (Decoded Five Triple exitOf)
+open Router.Slots.Virtual (RoutedGather)
+open ActualGather (Triple exitOf)
 open FinalGather (History)
 open BudgetSlots (closingRate closingPrice earlierRate earlierPrice)
 open Commitment (closingUniform closingReply decodedReply afterClosing)
-open private Router.Slots.track_scheduled Router.Slots.head_degree Router.Slots.Tracks.start
-  Router.Slots.track_message Router.Slots.prefix_full from BinaryJoltQed.Piop.Router.Slots.Proofs.Carry
-open private AdaptiveClosing.stop_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.AdaptiveClosing
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 
-variable {B : OracleBundle} {w : OracleProtocolSpec} {m : ℕ}
-
-/-- A verifier guard leaves the recorded challenges unchanged. -/
-private theorem guard_tracks {X : Type} [Choreo.HasUniformChallenges w]
-    (name : String) (flag : Bool) {call : Script B B X w} {d : B.Data} {state : Prop}
-    {post : X → B.Data → Prop} {cost : Errors w} (h : Tracks call d state post cost) :
-    Tracks (Choreo.check name flag call) d state post cost := by
-  obtain ⟨tree⟩ := h
-  refine ⟨tree.weaken id ?_⟩
-  intro t ht
-  rw [Choreo.eval_check] at ht
-  exact ht
-
-set_option maxHeartbeats 1200000 in
-/-- The two exit messages separate the six shared rounds from the eleven native rounds. -/
-private theorem prefix_tracks (native : Hosted.NativePart B slotsShape) (gs : List (RoutedGather B))
-    (exit : ExitShape) (claims : Weights) (d : B.Data)
-    (q : MvPolynomial (Fin 17 ⊕ Fin m) F128) (deg : ∀ j, q.degreeOf j ≤ 2) :
-    Tracks (prefixProtocol native m gs exit claims) d (q = 0)
-      (fun out _ => restrictSlots q out.1 = 0) (prefixRoundError exit) := by
-  unfold prefixProtocol prefixRoundError
-  apply Tracks.bind (mid := fun _ _ => q = 0)
-  · refine ⟨.oracleChallenge (fun _ => q = 0) ?_ (fun _ => .done fun h => h)⟩
-    intro bad
-    simp [bad]
-  rintro ⟨target, weights, _⟩ data
-  apply guard_tracks
-  apply Tracks.bind (mid := fun out _ => out.2.2.length + 0 ≠ wordBits ∨
-    vanished q ([] ++ out.2.2))
-  · refine Router.Slots.Tracks.start (Router.Slots.track_scheduled (O := B) (fun _ => q)
-      (fun _ j => deg (.inl j)) [] _ wordBits _ (Router.Slots.head_degree [jointShape])
-      (by decide) _ data) ?_
-    simp [vanished_nil]
-  rintro ⟨claim, _, xs⟩ data'
-  by_cases hx : xs.length = wordBits
-  case neg => exact Tracks.of_true (Or.inl hx)
-  apply Router.Slots.track_message
-  intro exitValue
-  apply Router.Slots.track_message
-  intro fields
-  apply Tracks.bind (mid := fun out _ => out.2.2.length + 0 ≠ slotsShape.rounds - wordBits ∨
-    vanished q (xs ++ out.2.2))
-  · have le : 2 ≤ Hosted.nativeMaxDegree slotsShape :=
-      Finset.le_sup (f := slotsShape.degrees) (Finset.mem_univ (0 : Fin slotCount))
-    refine Router.Slots.Tracks.start (Router.Slots.track_scheduled (O := B) (fun _ => q)
-      (fun _ j => deg (.inl j)) xs _ _ (Hosted.prefixTailDegreeSchedule slotsShape wordBits)
-      (fun _ => le) (by rw [hx]; decide) _ data') ?_
-    simp [hx]
-  rintro ⟨finalClaim, _, ys⟩ data''
-  refine ⟨.messageKeep fun _ => .done fun hn hz => hn (Or.inr ?_)⟩
-  exact Router.Slots.prefix_full q xs ys hx (of_not_not fun h => hn (Or.inl h)) hz
+variable {B : OracleBundle} {w : OracleProtocolSpec}
 
 variable {view : Reduce.Cycles.TableView a B} (p : Placement view)
     (n : Memory.Bytecode.NativeConfiguration a) (d : B.Data) {f : Family}
     (q : MvPolynomial (Fin 17 ⊕ Fin a.logT) F128) (deg : ∀ j, q.degreeOf j ≤ 2)
     (i : Instance s) (aux : Auxiliary) (same : p.frame = i.frame)
-
-/-- A tracked output remains valid when the leaf also checks the transcript. -/
-private theorem checked_of_tracks {X : Type} [Choreo.HasUniformChallenges w]
-    {call : Script B B X w} {state : Prop} {post : X → B.Data → Prop} {cost : Errors w}
-    (h : Tracks call d state post cost) : Checked call d state post cost := by
-  obtain ⟨tree⟩ := h
-  exact ⟨tree.weaken id (fun _ ok => ok.2)⟩
-
-/-- A draw followed by a tracked script can return any projection that retains
-the tracked postcondition. The projection consumes no additional challenge. -/
-private theorem draw_return {X Y : Type} [Choreo.HasUniformChallenges w]
-    (call : Five → Script B B X w) (project : Five → X → Y)
-    (state : Prop) (mid : X → B.Data → Prop) (post : Y → B.Data → Prop)
-    (rate : Errors w) (cost : Errors (OracleProtocolSpec.challenge Five
-      (FreeM.append w fun _ => OracleProtocolSpec.done)))
-    (paid : ∀ z, errChild oracleRoles cost z = errors (q := OracleProtocolSpec.done) rate (fun _ => 0))
-    (first : ∀ z, Tracks (call z) d state mid rate)
-    (back : ∀ z x data, post (project z x) data → mid x data) :
-    Checked (Choreo.challenge Five fun z =>
-      (call z).bind fun x => Choreo.done (project z x) (OracleMap.id B)) d state post cost := by
-  refine Checked.draw (fun _ => state) (fun bad => by simp [bad]) ?_
-  intro z
-  rw [paid z]
-  refine Checked.bind (q := OracleProtocolSpec.done) (cost := fun _ => 0)
-    (checked_of_tracks d (first z)) ?_
-  exact fun x data => ⟨.done fun bad ok => bad (back z x data ok.2)⟩
-
-set_option maxHeartbeats 2000000 in
-include deg aux same in
-/-- The grouped draw changes the gathers but preserves the chosen polynomial. -/
-private theorem grouped (u : Decoded p f) :
-    Checked u.grouped d (q = 0) (fun out _ => restrictSlots q out.2.claims.slotPoint = 0)
-      (FinalGather.charges f (exitOf p)) := by
-  let gs := fun z => u.gathers (u.sample (ActualGather.triple z))
-  let lanes := ActualGather.lanes
-  let call := fun z => prefixProtocol (Router.Slots.slotsNative u.routing u.input (lanes z))
-    a.logT (gs z) (exitOf p) (Router.Slots.Virtual.prefixClaims u.input (lanes z) (gs z))
-  let project := fun z (x : Router.Slots.Virtual.PrefixOutput (exitOf p)) =>
-    (z, Router.Slots.Virtual.virtualOutput (exit := exitOf p) u.input (lanes z) (gs z) x)
-  exact draw_return d call project (q = 0) (fun x _ => restrictSlots q x.1 = 0)
-    (fun out _ => restrictSlots q out.2.claims.slotPoint = 0)
-    (prefixRoundError (exitOf p)) (FinalGather.charges f (exitOf p))
-    (FinalGather.prices i aux same u.history).2.2.2.1
-    (fun z => prefix_tracks (Router.Slots.slotsNative u.routing u.input (lanes z)) (gs z)
-      (exitOf p) (Router.Slots.Virtual.prefixClaims u.input (lanes z) (gs z)) d q deg)
-    (fun _ _ _ h => h)
 
 variable [Choreo.HasUniformChallenges w] (cost : Errors w)
     (stop : Script B .empty Unit OracleProtocolSpec.done)
@@ -159,7 +57,6 @@ variable [Choreo.HasUniformChallenges w] (cost : Errors w)
     (later : ∀ xs v, Checked (next xs v) d (restrictSlots q v.claims.slotPoint = 0)
       (fun _ _ => True) cost)
 
-set_option maxHeartbeats 1200000 in
 include deg aux same later in
 /-- A decoded closing response binds the slot result to its own selected cycle host. -/
 private theorem closing (c : Commitment.Closing p) (h : History p.frame f) :
@@ -176,7 +73,7 @@ private theorem closing (c : Commitment.Closing p) (h : History p.frame f) :
       let u := decodedReply p n c h x msg sent ok
       refine Checked.bind_evaluated (s := u.grouped) (q := w)
         (k := fun y => next (u.selections (ActualGather.triple y.1)) y.2) (cost := cost)
-        (grouped p d q deg i aux same u) ?_
+        (grouped_slot_checked aux i u same d q fun j => deg (.inl j)) ?_
       rintro ⟨z, t⟩ _
       have eq := u.slot_eval d z t
       rw [eq.1, eq.2.1]
@@ -218,7 +115,6 @@ private theorem slot_cast (gs : List (RoutedGather B)) (active : gs ≠ [])
   | nil => exact (active rfl).elim
   | cons => rfl
 
-set_option maxHeartbeats 1600000 in
 include deg aux same in
 /-- Route the restriction through whichever family closes the exchange. -/
 private theorem exchange (c : Commitment.Closing p)
@@ -473,8 +369,6 @@ private theorem initial {B : OracleBundle} {ports : Read.PortPlan}
 
 end History
 
-open private MemoryCarry.read_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
 open private NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
 open private CrossingRegistration.read_input from
@@ -513,7 +407,6 @@ private theorem record_writes {B : OracleBundle} (n : Bytecode.NativeConfigurati
       (readHooks (geometry := g) n (⟨src.records, fun _ => (0, 0)⟩ : MemorySources B)).writeTable := by
   simp only [readHooks, Read.Epoch1.recordHooks, Read.Epoch1.hooks]
 
-set_option maxHeartbeats 1800000 in
 /-- The carried residuals read only the write table of the hooks. The endpoint
 weights may therefore be fixed before any family supplies a response. -/
 private theorem at_point
@@ -573,7 +466,6 @@ variable (seed : Selections i.frame)
       ∀ x z, AtPoint (reader i).program hooks ((ResumeCycles.oracles i).trace d.2) d.2
         (x ∘ bitSlot) z → eval (Sum.elim x z) q = 0)
 
-set_option maxHeartbeats 1800000 in
 include capacity chunks lanes slots deg value in
 /-- A bad cycle pointer or a failed base test gives a rejection on the same
 schedule. Otherwise the read carries the evaluation at the two router points. -/
@@ -625,7 +517,6 @@ private theorem resume (xs : Selections i.frame)
   have checked := at_point p y d.2 occ (support.2 y) valid bases (MemoryCarry.follows p y)
   exact Checked.weaken checked (value bases _ _) (fun _ _ ok => ok)
 
-set_option maxHeartbeats 1400000 in
 include capacity chunks lanes slots deg value in
 /-- The chosen polynomial is fixed on the original sheets throughout the exchange. -/
 private theorem polynomial : LocalChecked off aux i d (q = 0) := by
@@ -648,7 +539,6 @@ private theorem polynomial : LocalChecked off aux i d (q = 0) := by
 
 end Polynomial
 
-set_option maxHeartbeats 1600000 in
 include capacity in
 /-- All reserved shapes use the same support argument. The base bound comes
 from the masked carry equation before the protection residual is separated. -/

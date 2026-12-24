@@ -24,8 +24,6 @@ open scoped ENNReal
 open Ledger Ledger.Epoch1
 open CrossingRegistration CrossingRegistration.IntegerHost
 open CrossingRegistration.AdmittedShape (Auxiliary frontOf)
-open private ReservedExtraction.JoinRows.projection from
-  BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.JoinRows
 
 section Lists
 
@@ -91,11 +89,13 @@ private theorem round_nodes (stage : Stage) (field : Ledger.Epoch1.Field) (n d :
     List.append_nil, Event.nodes, Window.nodes, degrees]
   rw [zipIdx_values _ _ field.price (fun _ _ => rfl), List.map_replicate]
 
-/-- A point on one relation loses its dimension. -/
+/-- A point of dimension `n` on one relation has loss factor `n`, which gives error $n/q$ over a
+field of size $q$. -/
 private theorem point_loss {n : ℕ} (pos : n ≠ 0) : phaseLoss (group (.point n) 0) = n := by
   simp [group, GroupKind.len, pos, phaseLoss, relationBit, GroupKind.loss]
 
-/-- Linear coefficients on one relation lose one bit. -/
+/-- A nonempty linear group on one relation has loss factor one, which gives error $1/q$ over a
+field of size $q$. -/
 private theorem linear_loss {n : ℕ} (pos : n ≠ 0) : phaseLoss (group (.linear n) 0) = 1 := by
   simp [group, GroupKind.len, pos, phaseLoss, relationBit, GroupKind.loss]
 
@@ -133,8 +133,8 @@ private theorem combination_nodes (n : ℕ) :
     linear_loss (by omega)]
   rfl
 
-/-- The exponent forest prices its column and slot points at their dimensions, its rounds at
-degree four, each child point at two and the combination at one. -/
+/-- The exponent forest prices its column and slot points at their dimensions. It prices its
+rounds at degree four, each child point at two and the combination at one. -/
 private theorem exponent_prices (f : FrontShape) :
     Matches f.exponentEvents (exponentPhases f.plan) := by
   unfold FrontShape.exponentEvents exponentPhases
@@ -204,7 +204,7 @@ variable {s : Spec.Epoch1.Shape} {i : Spec.Epoch1.Instance s} (k : PackedInput.I
     (a : Auxiliary)
 
 /-- **The front nodes have the prices of the front phases.** The reserved ledger lists the
-arithmetic phases and then the exponent phases of the selected plan, at their prices.
+arithmetic phases of the selected plan. Then it lists the exponent phases, at their prices.
 `crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::arithmetic_rows` -/
 theorem front_prices :
     (((AdmittedShape.replay i a).frontEvents.flatMap Event.nodes).map Node.price) =
@@ -224,7 +224,7 @@ theorem front_cover (j : ℕ)
   let a : Auxiliary := ⟨⟨0, 0⟩, 0, []⟩
   let front := (AdmittedShape.replay i a).frontEvents.flatMap Event.nodes
   obtain ⟨tail, whole⟩ : ∃ tail, reservedNodes s = front ++ tail :=
-    ⟨_, (ReservedExtraction.JoinRows.projection i a).trans (by simp only [List.append_assoc]; rfl)⟩
+    ⟨_, (ReservedExtraction.JoinRows.reservedNodes_eq_events i a).trans (by simp only [List.append_assoc]; rfl)⟩
   have prices := front_prices k a
   have lengths := congrArg List.length prices
   rw [List.length_map, List.length_map] at lengths

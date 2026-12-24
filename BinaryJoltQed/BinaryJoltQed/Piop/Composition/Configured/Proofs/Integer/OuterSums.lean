@@ -12,7 +12,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Interaction Hosted Protocol Verifier.Transcript Router.Slots
 open Integer.Bridge Memory.Bytecode.HostComposition Ledger
-open private Tau Configured.factors host_last from
+open private Tau Configured.factors from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Outer
 
 variable {dom : TraceDomain} {o : MachineOracles dom} (tables : MachineTables o)
@@ -32,7 +32,6 @@ variable {dom : TraceDomain} {o : MachineOracles dom} (tables : MachineTables o)
 
 include same terms off time deg tail
 
-set_option maxHeartbeats 600000 in
 /-- At the configured round prices, the slot and member reports establish the lanes,
 each interpreted member's Boolean cube sum and the suffix predicate. The native zero
 claim precedes the hosted targets in the batching vector.
@@ -83,7 +82,7 @@ theorem proves_outer_sums :
       simp [deferredMember]
       exact off
     rw [absent]
-    exact host_last _ _ _ _ _ absent
+    exact hostProtocol_deferred_none _ _ _ _ _ absent
 
 /-- Dropping the indexed sums gives the original `Configured.proves_outer` conclusion. -/
 theorem OuterSums.proves_outer :

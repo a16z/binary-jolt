@@ -83,7 +83,6 @@ private theorem padding_of_ranks (base : IntegerPlacement) (padded : Bool) :
       change base.ranks = 2 ^ Nat.clog 2 base.ranks at equal
       rw [← equal]
 
-set_option maxHeartbeats 500000 in
 -- CHECK: crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_live_counts
 /-- The packed M suffix lies outside the trace and fits all live ranks.
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_live_counts` -/
@@ -115,7 +114,8 @@ theorem LivePlan.placement_admitted (live : LivePlan inst) :
     · rw [count]
       change live.integer.inWord = (adviceLayout shape.placement.integerCapacity interleave chunks).inWord
       rw [integer]
-      cases padded <;> rfl
+      -- `rfl` would compare the two layouts first and unfold the sum of the capacities.
+      cases padded <;> simp only [reservedLayout, Bool.false_eq_true, ↓reduceIte]
     · rw [placed]; rfl
   have checked := inst.admitted.bitzPlanValid
   rw [header, acceptedPlan inst, live.selected] at checked

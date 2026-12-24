@@ -33,7 +33,7 @@ theorem coverage_parity (two : ∀ x : F, x + x = 0) {logT : ℕ} {straddling : 
     {tables : List RecordTable} (covers : CoverageHolds F logT straddling tables) :
     ∀ j < 2 ^ logT, (tables.map fun T => coverCount T j).sum % 2 = (straddling j).toNat := by
   intro j hj
-  haveI : CharP F 2 := (CharP.charP_iff_prime_eq_zero Nat.prime_two).mpr (by
+  have : CharP F 2 := (CharP.charP_iff_prime_eq_zero Nat.prime_two).mpr (by
     rw [Nat.cast_ofNat, ← one_add_one_eq_two, two])
   have counts : (tables.map fun T => countTable T j).sum = (boolF (straddling j) : F) :=
     add_left_cancel ((covers j hj).trans (two _).symm)

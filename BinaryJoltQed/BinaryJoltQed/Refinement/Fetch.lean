@@ -173,8 +173,6 @@ private theorem parcel_cases {w : Window K} {σ : State K} {s t : SailState}
       ramRegion, WholeRun.not_mmio_ram s a lower hs.htif, read_kind_of_flags, bad,
       bind, EStateM.bind, pure, EStateM.pure]⟩
 
--- Unfolding Sail's `fetch` in the four cases of the two low PC bits exceeds the default limit.
-set_option maxHeartbeats 1200000 in
 /-- Two Sail states that agree with the same machine state and have the same memory fetch the
 same word. Read `fetch_same hs ht mem fetches` as: if `s` fetches `bits` at `σ.pc`, so does `t`.
 `t` typically differs from `s` only in auxiliary registers, such as the retirement flag that

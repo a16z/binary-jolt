@@ -124,8 +124,12 @@ private theorem joint_count :
   have pos := k.u.layout.layout.equationCount_pos
   omega
 
-/-- Identifiers for the fixed-prime modular argument. -/
-private theorem fixed (prime : k.a.plan.prime = .fixed) :
+/-- A fixed prime spells the arithmetic phases. With a fixed prime, the modular argument
+of the front draws its challenges under the identifiers of the arithmetic phases of the plan.
+Read the Lean as follows. `Spells names ids` says that every branch of the schedule spells the
+identifiers `ids` through `names`, omitting singleton draws. The premise `prime` selects the
+fixed-prime branch, whose phase map is `PhaseMap.fixed`. -/
+theorem fixed_prime_spells (prime : k.a.plan.prime = .fixed) :
     Spells (PhaseMap.fixed (st).plan.system k.a.plan.rank)
       ((arithmeticPhases s.integerCapacity k.a.plan).map Phase.id) := by
   have initial : Spells (spec := primeProtocolSpec (fixedSource k.a.plan.rank))
@@ -140,8 +144,11 @@ private theorem fixed (prime : k.a.plan.prime = .fixed) :
   by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
     simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
 
-/-- The ideal sampler contributes one nontrivial challenge before the modular argument. -/
-private theorem sampled {choice : Fin 5} (prime : k.a.plan.prime = .sampled choice) :
+/-- A sampled prime spells the arithmetic phases. With a sampled prime, the ideal sampler
+draws one nontrivial challenge before the modular argument. The draws of the front then spell
+the identifiers of the arithmetic phases of the plan. The premise `prime` selects the sampled
+branch with the interval `choice`, whose phase map is `PhaseMap.sampled`. -/
+theorem sampled_prime_spells {choice : Fin 5} (prime : k.a.plan.prime = .sampled choice) :
     Spells (PhaseMap.sampled (st).plan.system (idealInterval k.a.plan.rank choice))
       ((arithmeticPhases s.integerCapacity k.a.plan).map Phase.id) := by
   have := ideal_nontrivial k.a.plan.rank choice
@@ -158,14 +165,15 @@ private theorem sampled {choice : Fin 5} (prime : k.a.plan.prime = .sampled choi
   by_cases empty : (st).plan.system.jointDrawCount = 0 <;>
     simp only [empty, ↓reduceIte] at names ⊢ <;> exact names
 
-/-- The exponent schedule comes from the very arithmetic plan used for the front. -/
-private theorem exponent :
+/-- The exponent checks spell the exponent phases. The exponent checks of the front draw
+their challenges under the identifiers of the exponent phases of the arithmetic plan. This
+needs no premise, because the front uses the very plan that the reader recovered. -/
+theorem exponent_phase_spells :
     Spells (PhaseMap.exponent (st).levels (st).sources)
       ((exponentPhases k.a.plan).map Phase.id) := by
   rw [exponent_ledger _ _ _ _ k.a.recovered]
   exact exponent_spells _ _
 
-set_option maxHeartbeats 1200000 in
 /-- The selected script spells the same identifiers on every transcript.
 A payload message precedes the exponent argument only on the multilevel branch. -/
 theorem selected_identifiers :
@@ -174,7 +182,7 @@ theorem selected_identifiers :
         exponentPhases k.a.plan).map Phase.id) := by
   have payload : Spells (spec := auxiliaryProtocolSpec (st).levels.Payload (st).levels.payloadInterface)
       (fun _ => none) [] := .oracle (.done _)
-  have exp := exponent k
+  have exp := exponent_phase_spells k
   rw [List.map_append]
   let spellsFront := fun r : SparseReport.Reader st =>
     ∃ names : PhaseMap r.moves.spec,
@@ -184,10 +192,10 @@ theorem selected_identifiers :
   simp only [SparseReport.selected]
   split
   · cases h : k.a.plan.prime with
-    | fixed => exact ⟨_, (fixed k h).append exp⟩
-    | sampled _ => exact ⟨_, (sampled k h).append exp⟩
+    | fixed => exact ⟨_, (fixed_prime_spells k h).append exp⟩
+    | sampled _ => exact ⟨_, (sampled_prime_spells k h).append exp⟩
   · cases h : k.a.plan.prime with
-    | fixed => exact ⟨_, (fixed k h).append (payload.append exp)⟩
-    | sampled _ => exact ⟨_, (sampled k h).append (payload.append exp)⟩
+    | fixed => exact ⟨_, (fixed_prime_spells k h).append (payload.append exp)⟩
+    | sampled _ => exact ⟨_, (sampled_prime_spells k h).append (payload.append exp)⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontCount

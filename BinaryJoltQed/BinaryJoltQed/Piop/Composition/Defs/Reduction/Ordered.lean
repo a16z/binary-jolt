@@ -121,7 +121,7 @@ theorem ordered_length : packet.ordered.length = crossingClaimCount geometry := 
   have h := packet.present
   unfold ordered crossingClaimCount crossingClaims
   rw [← h]
-  simp only [List.length_append, List.length_map, List.length_flatMap, Function.comp_def,
+  simp only [List.length_append, List.length_map, List.length_flatMap,
     List.length_ofFn]
   cases packet.delta <;> simp
 

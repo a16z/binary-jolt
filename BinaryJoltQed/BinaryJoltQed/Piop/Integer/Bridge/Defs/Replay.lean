@@ -485,7 +485,6 @@ def replayLinkedCycles {Statement : Type} (phase : Cycles.LinkPhase)
   let result ← (replayCycles batch openingValues linked message).mapError ReplayFailure.check
   pure (links, result)
 
-set_option maxHeartbeats 800000 in
 -- keep: (b) With capacities 2 and 4, nonce 512 fails on the wire before any link draw.
 example {Statement : Type} (statement : Statement) (draws : List F128) :
     let geometry : Reduce.Ports.PortGeometry :=

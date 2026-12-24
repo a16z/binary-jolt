@@ -11,8 +11,11 @@ pub(crate) struct TraceSource<'a, D: DigitWord> {
     pub replay: Option<ResidentRowHandle>,
 }
 
-pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
-    type Backend: ProvingBackend;
+/// `E` is the sink of every sent element.
+pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: Sends<F128> = ClearSends>:
+    Copy
+{
+    type Backend: ProvingBackend<Sink = E>;
     type Oracle;
 
     fn backend(&self) -> &Self::Backend;
@@ -33,6 +36,7 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
         request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut E,
     ) -> Result<(), PcsDispatchError>;
 
     fn read<D: DigitWord, T: PreparedTranscript>(
@@ -41,8 +45,9 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut VectorProver, &mut Output),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut E,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        memory_read::prove_stream(checked, kernels, channels, inputs)
+        memory_read::prove_stream(checked, kernels, channels, inputs, sends)
     }
 
     fn value<D: DigitWord, T: PreparedTranscript>(
@@ -51,8 +56,9 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver>: Copy {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut Output),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut E,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        memory_value::prove_stream(checked, kernels, channels, inputs)
+        memory_value::prove_stream(checked, kernels, channels, inputs, sends)
     }
 }
 
@@ -88,12 +94,13 @@ impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
         request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
+        _sends: &mut ClearSends,
     ) -> Result<(), PcsDispatchError> {
         S::open_linear_trace(setup, oracle, request, transcript, wire)
     }
 }
 
-impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
+impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &B {
     type Backend = B;
     type Oracle = B::Oracle<S>;
 
@@ -135,8 +142,9 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
         request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut B::Sink,
     ) -> Result<(), PcsDispatchError> {
-        self.open_linear_trace_stream(setup, oracle, request, transcript, wire)
+        self.open_linear_trace_stream(setup, oracle, request, transcript, wire, sends)
     }
 
     fn read<D: DigitWord, T: PreparedTranscript>(
@@ -145,8 +153,9 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut VectorProver, &mut Output),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut B::Sink,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        self.memory_read_stream(checked, kernels, channels, inputs)
+        self.memory_read_stream(checked, kernels, channels, inputs, sends)
     }
 
     fn value<D: DigitWord, T: PreparedTranscript>(
@@ -155,7 +164,8 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S> for &B {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut Output),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut B::Sink,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        self.memory_value_stream(checked, kernels, channels, inputs)
+        self.memory_value_stream(checked, kernels, channels, inputs, sends)
     }
 }

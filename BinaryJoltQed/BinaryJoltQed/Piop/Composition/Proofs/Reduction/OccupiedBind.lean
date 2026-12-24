@@ -114,7 +114,6 @@ private theorem no_integer_step {host : JoinHost a o} (source : CycleSource host
   intro tr r y passed kept coverage
   exact next tr passed kept (coverage absent)
 
-set_option maxHeartbeats 800000 in
 /-- The occupied branch of the evaluated slot bind. The base supplies the
 program and placement for all selections. Only passing checked cycles require
 a certificate for the remaining memory, bytecode, port and opening batches.
@@ -171,13 +170,14 @@ theorem occupied_bind (base : Native o placed) (rows : List (ℕ × Ledger.Epoch
     exact (Native.crossing_shape a.logT p.load p.store p.loadKind p.storeKind).2.2.2
   have keys := selected_keys (oracles := o) placed base.program base.configuration
     base.scope base.absent route samples
-  refine no_integer_step p.source rfl p.binding same (occupied_gathers p occupied)
+  have step := no_integer_step p.source rfl p.binding same (occupied_gathers p occupied)
     fits pack v data rest
     (q := suffix.spec) (tail := tail.spec) prices.1 (prices.2.1 stmt)
     (nodeError (phaseLoss base.cycleProjection.linkGroups)) (price rows)
     (price (cycleRows (checkedCycleEvents base.cycleProjection) ++ rows))
-    prices.2.2.2 keys.1 keys.2 ?_ next
-  intro linked eq _ slot native
-  exact linked_folds p v data stmt linked eq slot native
+    prices.2.2.2 keys.1 keys.2
+    (fun linked eq _ slot native => linked_folds p v data stmt linked eq slot native)
+  dsimp only [src, first, p, same, pack, stmt, rest, suffix, tail, prices, ports] at step next ⊢
+  exact step next
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

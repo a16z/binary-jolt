@@ -1,6 +1,7 @@
 //! The local batch `memory.value` driver wraps the verifier-owned batch and member order.
 use crate::prover::backend::{CpuKernels, MemoryValueInputs};
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 
 use crate::backend::{delegate_kernels, BinaryJoltBackend};
@@ -177,7 +178,7 @@ where
         memory_image,
         snapshots,
         advice,
-        |_| ClaimRecorder::derived_inputs(),
+        ClaimRecorder::new(Steps::skip_inputs(STAGE, 2)),
     )?;
     binary_jolt_verifier::stages::append_output_values(
         transcript,
@@ -192,13 +193,16 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     (transcript, wire): (&mut T, &mut Wire),
     inputs: MemoryValueInputs<'_>,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError> {
-    let recorder = StreamRecorder::new(wire, "memory.value").derived_inputs();
+    let mut steps = Steps::skip_inputs(STAGE, 2);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, output) = run(
         checked,
         kernels,
@@ -208,11 +212,7 @@ pub fn prove_stream<
         inputs.memory_image,
         inputs.snapshots,
         inputs.advice,
-        |batch| {
-            let after_ram_ra =
-                4 + 2 * usize::from(batch.registers_val_evaluation.has_pair_writes());
-            recorder.derived_outputs(after_ram_ra..after_ram_ra + 2)
-        },
+        recorder,
     )?;
     for value in &output.claims.ram_val_evaluation.port_wa {
         wire.append("memory.value.wa", "output", &value.to_raw().to_le_bytes());
@@ -221,13 +221,15 @@ pub fn prove_stream<
     Ok(output)
 }
 
+const STAGE: &str = "memory.value";
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per upstream claim source"
 )]
 fn run<
     B: ?Sized,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
@@ -240,7 +242,7 @@ fn run<
     memory_image: Option<&MemoryImageBatchOutput>,
     snapshots: &SnapshotEvaluations,
     advice: AdvisedRam,
-    recorder: impl FnOnce(&MemoryValueBatchSumchecks<F128>) -> R,
+    recorder: R,
 ) -> Result<(R::Proof, Output), BinaryJoltProverError>
 where
     MemoryValueBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
@@ -273,7 +275,7 @@ where
         &inputs.claims,
         &inputs.points,
         &challenges,
-        recorder(&batch),
+        recorder,
         transcript,
         self_checks,
     )?;

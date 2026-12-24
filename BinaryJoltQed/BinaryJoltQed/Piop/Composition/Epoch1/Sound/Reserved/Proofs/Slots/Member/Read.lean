@@ -100,9 +100,10 @@ private theorem separated (c : Read.ReadConfig) (B : OracleBundle) (bits : B.Dat
   dsimp only
   rw [mul_assoc _ (Protocol.Tables.store _ _ _ j), idle, mul_zero, mul_zero]
 
-set_option maxHeartbeats 1200000 in
-/-- Only a live read-only reservation needs an independent separation proof.
-A writer tests the overlap and idle accessors have empty record sums. -/
+/-- The read evidence gives the full read claims `ProjectedRead.Reads`, with no correction
+term left. The caller must prove separation (`PortReadsDisjoint`) only for a read-only
+reservation with rows in use: zero store rank and a nonzero live load. A writer tests the
+overlap, and idle accessors have empty record sums. -/
 theorem recover (evidence : Evidence src y d) :
     let g := portGeometry p.frame
     let sources := (Crossings.fromRouter y.after).sources src.records
@@ -142,10 +143,8 @@ theorem input_of_occupied (evidence : Evidence src y d)
   · exact (occupied empty).elim
   · exact input
 
-set_option maxHeartbeats 1800000 in
-/-- Transport an obligation from the evaluated memory returns. The implication
-out of the read input is fixed before both memory batches. -/
-private theorem checked {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
+/-- `checked` when every address has a base point. -/
+private theorem checked_based {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
     [u : Choreo.HasUniformChallenges wire] (pending : Prop)
     (valid : BadCycle.Valid p d) (binary : ∀ i j, v.cells d i j = 0 ∨ v.cells d i j = 1)
     (next : MemoryClaims (geometry := portGeometry p.frame) src.native
@@ -159,7 +158,8 @@ private theorem checked {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformCha
       (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs)
     (readPrice : BinaryDraws.price (s := Read.configuredProtocolSpec
       (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rs =
-      Read.configuredRoundError (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT)
+      Read.configuredRoundError (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+        a.logKRam a.logT)
     (valuePrice : BinaryDraws.price (s := Value.valueEvaluationProtocolSpec a.logT
       (Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs =
       Value.valueEvaluationRoundError a.logT
@@ -170,7 +170,8 @@ private theorem checked {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformCha
           (∃ out, PacketClaims.Canonical v (src.nativeInput y cl out) d) ∧
           ((Read.ConfiguredOutput.native (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
             cl.read).p = (y.reads src.native).toInput.p → Evidence src y d → pending)))
-      (fun _ _ => True) (atNode uq.uniform ns)) :
+      (fun _ _ => True) (atNode uq.uniform ns))
+    (bases : ∀ address, BasePoint p.frame (p.bit d) address) :
     Checked ((src.withMemory y (fun cl _ => next cl)).run wire h) d pending
       (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) := by
   let g := portGeometry p.frame
@@ -198,90 +199,179 @@ private theorem checked {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformCha
   let um : Choreo.HasUniformChallenges mid := inferInstance
   let c := readConfig src.native
   let rp := Epoch1.readPlan g
-  by_cases bases : ∀ address, BasePoint p.frame (p.bit d) address
-  · let K := Evidence src y d → pending
-    have first := first_read c o.bundle src.trace rp hooks reads.toInput target d
-    refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
-      rest follows h d _ (vs.map Prod.snd ++ ns)
-      (fun w => by
-        have cost := (rdraws.prepend um.uniform w (vs.map Prod.snd ++ ns)).2
-        rw [readPrice] at cost
-        exact cost)
-      (CrossingRegistration.carry_checked first K) ?_)
-      (fun h => h.2 h.1) (fun _ _ ok => ok)
-    intro tr rd _
-    have kept : rd.2.2 = d := BadCycle.read_data c o.bundle src.trace rp hooks
-      (reads.toInput, target) d tr
-    let r := Read.ConfiguredOutput.native plan rd.2.1
-    let report := Composition.MemoryClaims.portReport (config := c) plan rd.2.1
-    let endpoints := report.endpoints = Read.portEndpoints c hooks d r.p report.draws r.aRam r.r₄
-    have point : r.p = reads.toInput.p :=
-      readProtocol_point c o.bundle src.trace rp hooks (reads.toInput, target) d tr
-    have cells : ∀ i j, v.cells rd.2.2 i j = 0 ∨ v.cells rd.2.2 i j = 1 := by
-      rw [kept]
-      exact binary
-    have returned := RecordValueChecked.checked_return src y d tr (endpoints ∧ K) cells
-    refine Checked.weaken (checked_split_at_batch (b := q) (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
-      (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
-      (follows rd.2.1) rd.2.2 _ ns
-      (fun w => by
-        have cost := PathBudget.atNode_prepend_binary
-          (p := Value.valueEvaluationProtocolSpec a.logT
-            (Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
-          uq.uniform w vdraws ns
-        rw [valuePrice] at cost
-        exact cost)
-      returned ?_) ?_ (fun _ _ ok => ok)
-    · intro t vals _
-      have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 t).2.trans kept
-      rw [same]
-      let cl := claim rd.2.1 vals.2.1
-      refine Checked.weaken (later cl) ?_ (fun _ _ ok => ok)
-      rintro ⟨before, recover⟩
-      obtain ⟨⟨out, canonical⟩, fixed⟩ := recover (MaskedStores.ranksDecode src d valid bases)
-      have parts := (CheckedPorts.before_iff src y cl d).mp before
-      have vector := MaskedEndpoints.endpoints_of_members src y d cl valid bases parts.2
-      have rows : (fun j => sheetZero (v.traceRow d j)) = fieldTable (src.trace d) :=
-        RecordValueChecked.same_trace src y d binary
-      have canon := canonical.1
-      rw [rows] at canon
-      have auth : RecordValueChecked.Reports src y rd.2.2 cl := by
-        rw [kept]
-        exact ⟨parts.1.2.1.1, ⟨out, canon⟩, vector.1⟩
-      exact ⟨auth, vector.2.1, fixed point⟩
-    · rintro ⟨values, vector, fixed⟩
-      unfold endpoints at vector
-      change r.values = Read.portTrueValues c hooks (src.trace rd.2.2) rd.2.2
-        r.p r.γp r.aRam r.r₄ at values
-      rw [kept, point] at values
-      rw [point] at vector
-      exact ⟨⟨point, kept, values, vector, trivial⟩, fixed⟩
-  · have first := EpochReadChecked.checked_restriction c o.bundle src.trace rp hooks
-      reads.toInput target d (BaseRestriction.carries p.frame (p.bit d))
-    refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
-      rest follows h d _ (vs.map Prod.snd ++ ns)
-      (fun w => by
-        have cost := (rdraws.prepend um.uniform w (vs.map Prod.snd ++ ns)).2
-        rw [readPrice] at cost
-        exact cost) first ?_)
-      (fun initial => (bases (BaseRestriction.initial.mp initial)).elim) (fun _ _ ok => ok)
-    intro tr rd _
-    have kept : rd.2.2 = d := BadCycle.read_data c o.bundle src.trace rp hooks
-      (reads.toInput, target) d tr
-    let r := Read.ConfiguredOutput.native plan rd.2.1
-    let test := BaseRestriction p.frame (p.bit d) (List.ofFn (Fin.append r.aRam r.r₄))
-    refine checked_split_at_batch (b := q) (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
-      (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
-      (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
-      (BadCycle.carry (value rd.2.1) rd.2.2 test (BinaryDraws.price vs)) ?_
-    intro t vals _
+  let K := Evidence src y d → pending
+  have first := first_read c o.bundle src.trace rp hooks reads.toInput target d
+  refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
+    rest follows h d _ (vs.map Prod.snd ++ ns)
+    (fun w => by
+      have cost := (rdraws.prepend um.uniform w (vs.map Prod.snd ++ ns)).2
+      rw [readPrice] at cost
+      exact cost)
+    (CrossingRegistration.carry_checked first K) ?_)
+    (fun h => h.2 h.1) (fun _ _ ok => ok)
+  intro tr rd _
+  have kept : rd.2.2 = d := BadCycle.read_data c o.bundle src.trace rp hooks
+    (reads.toInput, target) d tr
+  let r := Read.ConfiguredOutput.native plan rd.2.1
+  let report := Composition.MemoryClaims.portReport (config := c) plan rd.2.1
+  let endpoints := report.endpoints = Read.portEndpoints c hooks d r.p report.draws r.aRam r.r₄
+  have point : r.p = reads.toInput.p :=
+    readProtocol_point c o.bundle src.trace rp hooks (reads.toInput, target) d tr
+  have cells : ∀ i j, v.cells rd.2.2 i j = 0 ∨ v.cells rd.2.2 i j = 1 := by
+    rw [kept]
+    exact binary
+  have returned := RecordValueChecked.checked_return src y d tr (endpoints ∧ K) cells
+  refine Checked.weaken (checked_split_at_batch (b := q) (value rd.2.1)
+      (PhaseMap.hosted .memoryValue 2)
+    (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
+    (follows rd.2.1) rd.2.2 _ ns
+    (fun w => by
+      have cost := PathBudget.atNode_prepend_binary
+        (p := Value.valueEvaluationProtocolSpec a.logT
+          (Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
+        uq.uniform w vdraws ns
+      rw [valuePrice] at cost
+      exact cost)
+    returned ?_) ?_ (fun _ _ ok => ok)
+  · intro t vals _
     have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 t).2.trans kept
     rw [same]
     let cl := claim rd.2.1 vals.2.1
     refine Checked.weaken (later cl) ?_ (fun _ _ ok => ok)
-    intro claims
-    exact BaseRestriction.of_late (data := p.bit d) (native := src.native)
-      y src.records cl ((CheckedPorts.before_iff src y cl d).mp claims.1).2
+    rintro ⟨before, recover⟩
+    obtain ⟨⟨out, canonical⟩, fixed⟩ := recover (MaskedStores.ranksDecode src d valid bases)
+    have parts := (CheckedPorts.before_iff src y cl d).mp before
+    have vector := MaskedEndpoints.endpoints_of_members src y d cl valid bases parts.2
+    have rows : (fun j => sheetZero (v.traceRow d j)) = fieldTable (src.trace d) :=
+      RecordValueChecked.same_trace src y d binary
+    have canon := canonical.1
+    rw [rows] at canon
+    have auth : RecordValueChecked.Reports src y rd.2.2 cl := by
+      rw [kept]
+      exact ⟨parts.1.2.1.1, ⟨out, canon⟩, vector.1⟩
+    exact ⟨auth, vector.2.1, fixed point⟩
+  · rintro ⟨values, vector, fixed⟩
+    unfold endpoints at vector
+    change r.values = Read.portTrueValues c hooks (src.trace rd.2.2) rd.2.2
+      r.p r.γp r.aRam r.r₄ at values
+    rw [kept, point] at values
+    rw [point] at vector
+    exact ⟨⟨point, kept, values, vector, trivial⟩, fixed⟩
+
+/-- `checked` when some address has no base point. -/
+private theorem checked_unbased {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
+    [u : Choreo.HasUniformChallenges wire] (pending : Prop)
+    (next : MemoryClaims (geometry := portGeometry p.frame) src.native
+      v ((Crossings.fromRouter y.after).sources src.records) → Batches o.bundle)
+    (runs : ∀ cl, (next cl).Follows q)
+    (h : (src.withMemory y (fun cl _ => next cl)).Follows wire)
+    (rs vs : List PublicRows.Row) (ns : List Ledger.Epoch1.Node)
+    (rdraws : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rs)
+    (vdraws : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec a.logT
+      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs)
+    (readPrice : BinaryDraws.price (s := Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rs =
+      Read.configuredRoundError (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+        a.logKRam a.logT)
+    (later : ∀ cl, Checked ((next cl).run q (runs cl)) d
+      (CheckedPorts.BeforeCoefficients src y cl d ∧
+        (LiveRanks src d →
+          (∃ out, PacketClaims.Canonical v (src.nativeInput y cl out) d) ∧
+          ((Read.ConfiguredOutput.native (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+            cl.read).p = (y.reads src.native).toInput.p → Evidence src y d → pending)))
+      (fun _ _ => True) (atNode uq.uniform ns))
+    (bases : ¬∀ address, BasePoint p.frame (p.bit d) address) :
+    Checked ((src.withMemory y (fun cl _ => next cl)).run wire h) d pending
+      (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) := by
+  let g := portGeometry p.frame
+  let plan := (Epoch1.readPlan g).toPortPlan
+  let sources := (Crossings.fromRouter y.after).sources src.records
+  let reads := y.reads src.native
+  let target := slotTarget g y.fields
+  let hooks := readHooks (geometry := g) src.native sources
+  let read := Memory.Read.Epoch1.readProtocol (readConfig src.native) o.bundle src.trace
+    (Epoch1.readPlan g) hooks (reads.toInput, target)
+  let view := valueView (geometry := g) src.native v sources reads
+  let value := fun r : Memory.Read.ConfiguredOutput (readConfig src.native) plan =>
+    Memory.Value.recordProtocol _ view (Memory.Read.ConfiguredOutput.native plan r)
+  let claim := fun (r : Memory.Read.ConfiguredOutput (readConfig src.native) plan)
+      (z : Memory.Read.ReadOutput (readConfig src.native) ×
+        Memory.Value.ValueClaims (valueTables (geometry := g) src.native v sources)) =>
+    (⟨reads, target, slotTarget_present g y.fields, r, z.2⟩ :
+      MemoryClaims (geometry := g) src.native v sources)
+  let rest := fun r => Batches.step (value r) (PhaseMap.hosted .memoryValue 2)
+    (fun z => next (claim r z))
+  let mid := FreeM.append (Memory.Value.valueEvaluationProtocolSpec a.logT
+    (Memory.Read.writerCount plan)) fun _ => q
+  have follows : ∀ r, (rest r).Follows mid := fun r =>
+    ⟨q, rfl, fun z => runs (claim r z)⟩
+  let um : Choreo.HasUniformChallenges mid := inferInstance
+  let c := readConfig src.native
+  let rp := Epoch1.readPlan g
+  have first := EpochReadChecked.checked_restriction c o.bundle src.trace rp hooks
+    reads.toInput target d (BaseRestriction.carries p.frame (p.bit d))
+  refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
+    rest follows h d _ (vs.map Prod.snd ++ ns)
+    (fun w => by
+      have cost := (rdraws.prepend um.uniform w (vs.map Prod.snd ++ ns)).2
+      rw [readPrice] at cost
+      exact cost) first ?_)
+    (fun initial => (bases (BaseRestriction.initial.mp initial)).elim) (fun _ _ ok => ok)
+  intro tr rd _
+  have kept : rd.2.2 = d := BadCycle.read_data c o.bundle src.trace rp hooks
+    (reads.toInput, target) d tr
+  let r := Read.ConfiguredOutput.native plan rd.2.1
+  let test := BaseRestriction p.frame (p.bit d) (List.ofFn (Fin.append r.aRam r.r₄))
+  refine checked_split_at_batch (b := q) (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
+    (fun z => next (claim rd.2.1 z)) (fun z => runs (claim rd.2.1 z))
+    (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
+    (BadCycle.carry (value rd.2.1) rd.2.2 test (BinaryDraws.price vs)) ?_
+  intro t vals _
+  have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 t).2.trans kept
+  rw [same]
+  let cl := claim rd.2.1 vals.2.1
+  refine Checked.weaken (later cl) ?_ (fun _ _ ok => ok)
+  intro claims
+  exact BaseRestriction.of_late (data := p.bit d) (native := src.native)
+    y src.records cl ((CheckedPorts.before_iff src y cl d).mp claims.1).2
+
+/-- Transport an obligation from the evaluated memory returns. The implication
+out of the read input is fixed before both memory batches. -/
+private theorem checked {q wire : OracleProtocolSpec} [uq : Choreo.HasUniformChallenges q]
+    [u : Choreo.HasUniformChallenges wire] (pending : Prop)
+    (valid : BadCycle.Valid p d) (binary : ∀ i j, v.cells d i j = 0 ∨ v.cells d i j = 1)
+    (next : MemoryClaims (geometry := portGeometry p.frame) src.native
+      v ((Crossings.fromRouter y.after).sources src.records) → Batches o.bundle)
+    (runs : ∀ cl, (next cl).Follows q)
+    (h : (src.withMemory y (fun cl _ => next cl)).Follows wire)
+    (rs vs : List PublicRows.Row) (ns : List Ledger.Epoch1.Node)
+    (rdraws : MemoryBudget.Draws (Memory.Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rs)
+    (vdraws : BinaryDraws (Memory.Value.valueEvaluationProtocolSpec a.logT
+      (Memory.Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs)
+    (readPrice : BinaryDraws.price (s := Read.configuredProtocolSpec
+      (Epoch1.readPlan (portGeometry p.frame)).toPortPlan a.logKRam a.logT) rs =
+      Read.configuredRoundError (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+        a.logKRam a.logT)
+    (valuePrice : BinaryDraws.price (s := Value.valueEvaluationProtocolSpec a.logT
+      (Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan)) vs =
+      Value.valueEvaluationRoundError a.logT
+        (Read.writerCount (Epoch1.readPlan (portGeometry p.frame)).toPortPlan))
+    (later : ∀ cl, Checked ((next cl).run q (runs cl)) d
+      (CheckedPorts.BeforeCoefficients src y cl d ∧
+        (LiveRanks src d →
+          (∃ out, PacketClaims.Canonical v (src.nativeInput y cl out) d) ∧
+          ((Read.ConfiguredOutput.native (Epoch1.readPlan (portGeometry p.frame)).toPortPlan
+            cl.read).p = (y.reads src.native).toInput.p → Evidence src y d → pending)))
+      (fun _ _ => True) (atNode uq.uniform ns)) :
+    Checked ((src.withMemory y (fun cl _ => next cl)).run wire h) d pending
+      (fun _ _ => True) (atNode u.uniform (rs.map Prod.snd ++ (vs.map Prod.snd ++ ns))) := by
+  by_cases bases : ∀ address, BasePoint p.frame (p.bit d) address
+  · exact checked_based src y d pending valid binary next runs h rs vs ns rdraws vdraws
+      readPrice valuePrice later bases
+  · exact checked_unbased src y d pending next runs h rs vs ns rdraws vdraws readPrice later
+      bases
 
 end BatchesOnTable
 
@@ -296,9 +386,12 @@ open private IntegerHost.finishMoves IntegerHost.integer_finish from
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
 
-set_option maxHeartbeats 1800000 in
 /-- The actual record preparation and read input close the obligation at
-the matching bytecode and canonical openings on this transcript. -/
+the matching bytecode and canonical openings on this transcript. The suffix tests `pending`.
+`conclude` derives `pending` from the facts the caller may use. These are the ranks, the read
+point equation and the input claims before the coefficients. They also include the added,
+canonical and delta packet claims, the advice equation and the read evidence. Record
+preparation must also hold. -/
 theorem checked_suffix (c : PointerCertificateView v)
     (front : IntegerLayout p) (access : FrontAccess front) (d : B.Data)
     (rs vs : List PublicRows.Row)

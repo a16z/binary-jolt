@@ -23,7 +23,6 @@ open UnreservedVerifier (Route zeroRoute)
 
 variable {s : Shape} (off : s.placement.integer = none)
 
-set_option maxHeartbeats 800000 in
 /-- The selected store reply and the configured read come from this play.
 The batch proof runs at the schedule of the supported continuation.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream` -/

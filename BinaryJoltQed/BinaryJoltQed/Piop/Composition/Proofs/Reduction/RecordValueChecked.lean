@@ -51,6 +51,29 @@ private theorem output_of_kept (C : Prop) (u : (R × Value.ValueClaims cfg) × c
   obtain ⟨rfl, rfl⟩ := same
   exact ok
 
+/-- One value batch followed by a continuation that runs only after passing checks. -/
+theorem value_step (C : Prop) {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
+    (rest : Value.ValueClaims cfg → Batches cfg.Oracle) (runs : ∀ u, (rest u).Follows q)
+    (later : Errors q) (mid : Value.ValueClaims cfg → Prop)
+    (first : Checked (Value.recordProtocol cfg v r) d C (fun u _ => mid u.2)
+      (Value.valueEvaluationRoundError cfg.logT cfg.portCount))
+    (next : ∀ tr : OracleTranscript (Value.valueEvaluationProtocolSpec cfg.logT cfg.portCount),
+      let result := (Value.recordProtocol cfg v r).eval d tr
+      (∀ check ∈ result.1, check.holds = true) →
+      Checked ((rest result.2.1.2).run q (runs result.2.1.2)) result.2.2 (mid result.2.1.2)
+        (fun _ _ => True) later) :
+    let batch := Batches.applyBatch (Value.recordProtocol cfg v) r
+      (PhaseMap.hosted .memoryValue 2) (fun u => rest u.2)
+    let schedule := FreeM.append (Value.valueEvaluationProtocolSpec cfg.logT cfg.portCount)
+      fun _ => q
+    ∀ h : batch.Follows schedule, Checked (batch.run schedule h) d C (fun _ _ => True)
+      (errors (Value.valueEvaluationRoundError cfg.logT cfg.portCount) later) := by
+  intro batch schedule h
+  exact CrossingRegistration.checked_step (Value.recordProtocol cfg v r)
+    (PhaseMap.hosted .memoryValue 2) (fun u => rest u.2) (fun u => runs u.2) h d
+    (mid := fun u _ => mid u.2) (err := Value.valueEvaluationRoundError cfg.logT cfg.portCount)
+    later _ (fun _ => rfl) first next
+
 /-- The postcondition uses the fixed record. Only the appended claims are sent on.
 The carried proposition can be false, even on a passing prefix. -/
 theorem checked_record (C : Prop) :
@@ -185,7 +208,6 @@ theorem checked_carry (C : Prop) :
       (Value.valueEvaluationRoundError a.logT (Read.writerCount (readPlan g).toPortPlan)) :=
   ⟨Integer.Bridge.HostProofs.staticTree fun _ accepted => accepted.2⟩
 
-set_option maxHeartbeats 600000 in
 /-- Compose the actual value step with its continuation. Only passing evaluations
 need a continuation tree. The returned datum is the one used by that tree. -/
 theorem checked_bind (point : r.p = reads.toInput.p) (C : Prop)
@@ -208,13 +230,11 @@ theorem checked_bind (point : r.p = reads.toInput.p) (C : Prop)
     ∀ h : batch.Follows schedule, Checked (batch.run schedule h) d
       ((Value.projectInput v r, d) ∈ Value.inputLanguage cfg ∧ C)
       (fun _ _ => True) (errors (Value.valueEvaluationRoundError cfg.logT cfg.portCount) later) := by
-  intro cfg v batch schedule h
-  exact CrossingRegistration.checked_step (Value.recordProtocol cfg v r)
-    (PhaseMap.hosted .memoryValue 2) (fun u => rest u.2) (fun u => runs u.2) h d
-    (mid := fun u _ => Openings g native view src r d u.2 ∧ C)
-    (err := Value.valueEvaluationRoundError cfg.logT cfg.portCount)
-    later (errors (Value.valueEvaluationRoundError cfg.logT cfg.portCount) later)
-    (fun _ => rfl) (checked_value g native view src reads r d point C) next
+  dsimp only
+  exact value_step (valueTables (geometry := g) native view src)
+    (valueView (geometry := g) native view src reads) r d _ rest runs later
+    (fun u => Openings g native view src r d u ∧ C)
+    (checked_value g native view src reads r d point C) next
 
 private theorem register_point (addr : Fin (readConfig native).logKRam → F128) :
     Value.registerPoint (valueTables (geometry := g) native view src) addr =
@@ -330,7 +350,6 @@ private theorem unpack {n : ℕ} (x : Fin n → F128) : pointOf (Vector.ofFn x) 
   funext i
   simp [pointOf]
 
-set_option maxHeartbeats 600000 in
 /-- Bytecode supplies the destination write address and store flag. The canonical
 cycle reduction supplies the increment at the six slot bits and the RAM address. -/
 theorem native_of_reductions
@@ -376,7 +395,6 @@ theorem native_of_reductions
     exact ram.trans (sum_table r.aRam claims.value.r₅
       (Tables.ramRa a.widths (fieldTable (source.trace d)))).symm
 
-set_option maxHeartbeats 600000 in
 /-- The same reductions supply the four address entries of the read report at
 the earlier cycle point. -/
 theorem addresses_of_reductions
@@ -518,7 +536,6 @@ theorem checked_return (C : Prop) :
     obtain ⟨openings, addresses⟩ := reports_project source y rd.2.2 claims binary point reports
     exact ⟨openings, addresses, fixed⟩
 
-set_option maxHeartbeats 800000 in
 /-- The second bind of `memory` on the actual value schedule, for any proof
 that the batches follow it. Only a passing value transcript calls the suffix.
 The suffix receives precisely the claims installed by the epoch-1 builder.
@@ -558,19 +575,17 @@ theorem checked_return_bind (C : Prop)
       (fun _ _ => True)
       (errors (Value.valueEvaluationRoundError a.logT (Read.writerCount plan)) later) := by
   intro g plan src reads target rd r v attach batch spec schedule binary next h
-  let err := Value.valueEvaluationRoundError a.logT (Read.writerCount plan)
-  refine CrossingRegistration.checked_step (Value.recordProtocol _ v r) (PhaseMap.hosted .memoryValue 2)
-    (fun u => rest (attach u.2)) (fun u => runs (attach u.2)) h rd.2.2
-    (mid := fun u _ => Reports source y rd.2.2 (attach u.2) ∧ C) (err := err)
-    later (errors err later) (fun _ => rfl)
-    (checked_return source y data trRead C binary) ?_
-  intro tr result passed
-  obtain ⟨record, same⟩ := kept _ v r rd.2.2 tr
-  exact next tr passed record same
+  refine value_step _ v r rd.2.2 _ (fun u => rest (attach u)) (fun u => runs (attach u)) later
+    (fun u => Reports source y rd.2.2 (attach u) ∧ C) ?_ ?_ h
+  · exact checked_return source y data trRead C binary
+  · intro tr
+    dsimp only
+    intro passed
+    obtain ⟨record, same⟩ := kept _ v r rd.2.2 tr
+    exact next tr passed record same
 
 end Returned
 
-set_option maxHeartbeats 600000 in
 /-- At the original commitment the binary cell proof is available on every
 returned datum. No hypothesis on the read messages or their validity is needed. -/
 theorem checked_original {a : Admitted} {frame : Spec.Epoch1.PlacedHeader}

@@ -77,7 +77,7 @@ pub fn read_router<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript>(
     )
 }
 
-/// `slot_domain` reads the sent elements of `router.slots`.
+/// `domain` reads the sent elements of the stages that take one.
 pub(in crate::verifier) fn read_body<
     'a,
     'wire,
@@ -89,7 +89,7 @@ pub(in crate::verifier) fn read_body<
     body: ExecutionStream<'_, 'wire>,
     common: Option<&CheckedAdvisedExecution>,
     geometry: &'a [LinkGeometry],
-    slot_domain: &mut D,
+    domain: &mut D,
 ) -> Read<RouterSession<'a, 'wire, T, S::VerifierState>> {
     let log_rows = commitment_geometry(checked)?;
     let set = body.parameter_set;
@@ -241,18 +241,12 @@ pub(in crate::verifier) fn read_body<
             .bigint_placement()
             .map_or(0, |p| p.ported().count());
     record!(stage("router.slots"));
-    let (slots, prefix) = slots::verify_stream_with(
-        checked,
-        &mut channel,
-        &outer,
-        &gathers,
-        providers,
-        slot_domain,
-    )
-    .map_err(|error| {
-        record!(sync(&channel.transcript));
-        in_batch(error, "router.slots")
-    })?;
+    let (slots, prefix) =
+        slots::verify_stream_with(checked, &mut channel, &outer, &gathers, providers, domain)
+            .map_err(|error| {
+                record!(sync(&channel.transcript));
+                in_batch(error, "router.slots")
+            })?;
     Ok(RouterSession {
         channel,
         phases,

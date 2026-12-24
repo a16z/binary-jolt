@@ -4,7 +4,7 @@ use binary_jolt_kernels::outer::lane_rows::OuterLaneRowsCore;
 use binary_jolt_prover::{
     bitz::sparse::{fixture_members, prologue},
     prover::backend::CpuBackend,
-    recorder::ClaimRecorder,
+    recorder::{ClaimRecorder, Steps},
     stages::hosted::{prove_standalone, HostedRecorder, OuterProduct},
     state::ProofScope,
 };
@@ -368,7 +368,10 @@ fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
         let challenges = batch.draw_challenges(&mut cpu)?;
         let device_challenges = batch.draw_challenges(&mut device)?;
         assert_eq!(EndState::capture(&cpu), EndState::capture(&device));
-        let mut recorder = HostedRecorder::new(ClaimRecorder::derived_inputs(), members);
+        let mut recorder = HostedRecorder::new(
+            ClaimRecorder::new(Steps::skip_inputs("spartan.outer", 1)),
+            members,
+        );
         let inputs = SpartanLaneBatchInputClaims {
             spartan_outer: Default::default(),
         };
@@ -387,7 +390,7 @@ fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
             &mut cpu,
         )?;
         let expected = core.final_values()?;
-        let (recorded, mut outcomes) = recorder.finish_hosted(&expected, None, &mut cpu)?;
+        let (recorded, mut outcomes) = recorder.finish_hosted(&expected, &mut cpu)?;
         let [tau_id, eq_id, scratch_id, word_id, flag_id, patch_id, row_eq_id] = lane.inputs;
         let (eq, windows) = lane.plan.cycle_equality(&tau).ok_or(BitzError::Shape)?;
         let (row_eq, window) = lane.plan.row_equality(&tau).ok_or(BitzError::Shape)?;

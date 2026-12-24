@@ -40,7 +40,7 @@ private theorem mergeStep_append {row : CoverageRow}
   cases acc with
   | nil => cases hr : row.coordinates <;> simp [mergeStep, hr, h]
   | cons last earlier =>
-    cases hl : last.coordinates <;> simp [mergeStep, hl] <;> split <;> rfl
+    cases hl : last.coordinates <;> simp [mergeStep, hl]; split <;> rfl
 
 private theorem mergeFold_append {row : CoverageRow}
     (h : ∀ level, row.site ≠ .auxiliaryQueries level)

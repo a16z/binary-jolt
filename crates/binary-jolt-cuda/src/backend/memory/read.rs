@@ -18,6 +18,7 @@ use binary_jolt_prover::recorder::{ClaimRecorder, StreamRecorder};
 use binary_jolt_prover::stages::memory::read::{prepare_memory_read, PreparedMemoryRead};
 use binary_jolt_prover::stages::StageProver;
 use binary_jolt_prover::state::ProofScope;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{EndState, Schedule, Values};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -838,6 +839,7 @@ pub(super) fn prove_read<S, T, D>(
     kernels: &mut CpuKernels<'_, D>,
     (transcript, vectors, out): (&mut T, &mut VectorProver, &mut WireOutput),
     inputs: MemoryReadInputs<'_>,
+    sends: &mut ClearSends,
 ) -> Result<(Output, bool), BinaryJoltProverError>
 where
     S: BitsCommitmentProver,
@@ -886,7 +888,7 @@ where
         session.allow_host(BATCH)?;
         let _cpu = tracing::info_span!("cuda.memory.read.cpu").entered();
         return CpuBackend
-            .memory_read_stream(checked, kernels, (transcript, vectors, out), inputs)
+            .memory_read_stream(checked, kernels, (transcript, vectors, out), inputs, sends)
             .map(|proved| (proved, false));
     };
     let built = ports
@@ -962,13 +964,14 @@ where
     }
     session.allow_host(BATCH)?;
     let _cpu = tracing::info_span!("cuda.memory.read.cpu").entered();
+    let mut steps = binary_jolt_prover::stages::memory::read::steps(&prepared.batch);
     let proved = prepared.batch.prove(
         kernels,
         &mut SequentialRounds,
         &prepared.claims,
         &prepared.points,
         &prepared.challenges,
-        StreamRecorder::new(out, BATCH).derived_inputs(),
+        StreamRecorder::new(out, &mut steps, sends),
         transcript,
     )?;
     let ram = &proved.output_claims.ram_read_checking;

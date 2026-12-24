@@ -41,8 +41,8 @@ attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulField
 variable {a : Admitted} {o : ConfiguredOracles a}
 
 /-- The link event depends on the sampled vector. A pending target can
-be supplied after the draw, so it is excluded from the event. -/
-private theorem draw_input {S : Type} {phase : Option LinkPhase}
+be supplied after the draw. It is therefore excluded from the event. -/
+theorem draw_input {S : Type} {phase : Option LinkPhase}
     (n : NativeConfiguration a o S phase) (loss : ℝ≥0∞)
     (terminal : (n.batch.withHosted a none).TerminalAgrees) (contract : n.OutputContract)
     (test : S → o.bundle.Data → (Fin (linkDrawCount phase) → F128) → Prop)
@@ -125,7 +125,6 @@ private theorem project_core (source : CycleSource host p)
     exact ⟨dropPorts ((host.portBatch_inputLanguage_iff linked data).mp
       (dropKeys host.portBatch members)), fun present => (absent present).elim⟩
 
-set_option maxHeartbeats 1000000 in
 /-- The physical weight equations imply the output claims of the core
 before the betas are drawn. Only their combination is carried onward. -/
 private theorem tested (source : CycleSource host p) (stmt : host.Statement)
@@ -168,7 +167,15 @@ private theorem tested (source : CycleSource host p) (stmt : host.Statement)
   rw [preserved] at valid
   exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
 
-/-- The native and join equations are fixed before the links are sampled. -/
+/-- **The cycle batch tests a consequence of the native and join equations.** The input claim
+is `state stmt d`. The output condition is `LivePost source`, at the error
+`cycleWeightError source linkError`.
+
+The premise `terminal` is the terminal agreement of the cycle batch. With it, the batch tests
+any consequence `state` of the native and applicable join equations. The premise `project`
+derives `state` from a member input whose join equation holds when joins are registered.
+The continuation must establish `LivePost`: the retained claims and the crossing equations at
+the sampled weights. The native and join equations are fixed before the links are sampled. -/
 theorem joined_checked (source : CycleSource host p) (stmt : host.Statement)
     (d : o.bundle.Data) (linkError : ℝ≥0∞)
     (terminal : (source.checkedBatch.batch.withHosted a none).TerminalAgrees)
@@ -187,7 +194,11 @@ theorem joined_checked (source : CycleSource host p) (stmt : host.Statement)
       exact (prEvent_eq_zero_of_forall_not _ _ fun _ => ne).trans_le bot_le)
   exact Checked.weaken fixed (fun all => all 0) (fun _ _ h => h)
 
-/-- Read the key members alone, retaining the pending record targets. -/
+/-- Read the key members alone, retaining the pending record targets. The batch tests key
+matching at every draw `w`. `bound` bounds accidental matches. If some draw fails matching, a
+fresh uniform draw matches with probability at most `linkError`. The continuation must
+establish `LivePost`: the retained claims and the crossing equations at the sampled weights.
+The error is `cycleWeightError source linkError`. -/
 theorem keys_checked (source : CycleSource host p) (stmt : host.Statement)
     (d : o.bundle.Data) (linkError : ℝ≥0∞)
     (terminal : (source.checkedBatch.batch.withHosted a none).TerminalAgrees)

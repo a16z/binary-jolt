@@ -178,7 +178,6 @@ private theorem staged_eval {a : Admitted} {o : ConfiguredOracles a}
   exact ResumeCycles.step_eval (spec := source.checkedSpec) (tail := tail)
     (source.run stmt) source.checkedPhases rest runs same h d tr
 
-set_option maxHeartbeats 1000000 in
 /-- The reported contribution and shared pointer draws belong to the integer
 continuation on the returned cycle data. Earlier failed checks are retained.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
@@ -202,7 +201,6 @@ theorem run_eval (xs : Selections p.frame) (out : Result front pointer route cov
     (follows front fit pointer route cov certificate access seed xs out)
     (run front fit pointer route cov certificate access seed xs out) rfl d tr
 
-set_option maxHeartbeats 1000000 in
 /-- Even a malformed pending vector reaches this check on the unchanged return.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split` -/
 theorem pending_split (xs : Selections p.frame) (out : Result front pointer route cov xs)
@@ -281,8 +279,6 @@ variable {committed : CommittedFront} {queries : FrontOracles B committed.stage}
     (output : HostOutput (outerShape setup.bridge.logT)
       (Prologue.ofSparse queries split sparse).batch.shapes)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- Specialize the child to the actual coverage return of the rebound report.
 The same datum, including any auxiliary commitment, witnesses the schedule
 and enters the exchange. The coverage reader itself stays outside the child.

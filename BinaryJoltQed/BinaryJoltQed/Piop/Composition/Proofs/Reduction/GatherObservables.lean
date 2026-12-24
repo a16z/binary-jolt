@@ -203,7 +203,6 @@ private theorem output_checks (e : Earlier frame bundle logT) (xs : Selections f
     exact optional_checks (l.ofOutput slot) (r.ofOutput slot)
       (split_projection e xs s t counts slot.pending slot.portExit)
 
-set_option maxHeartbeats 600000 in
 private theorem provider_fields (e : Earlier frame bundle logT) (xs : Selections frame)
     (s t : Sources bundle) :
     let l := register e s xs
@@ -227,7 +226,6 @@ private theorem provider_fields (e : Earlier frame bundle logT) (xs : Selections
   all_goals
     rintro (_ | ⟨a, _ | ⟨b, rest⟩⟩) <;> rfl
 
-set_option maxHeartbeats 600000 in
 /-- For fixed earlier claims and checked samples the verifier sees the same
 registration at any two crossing routes. The identification of slot statements
 is by the empty/nonempty branch alone. It preserves failed splits as well as

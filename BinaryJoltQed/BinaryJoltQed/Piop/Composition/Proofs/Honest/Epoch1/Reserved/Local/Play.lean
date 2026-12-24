@@ -54,7 +54,6 @@ private theorem halt (committed : Committed i d) {a : Admitted}
 
 variable {π : ℕ → ℕ} (ρ : UnreservedVerifier.Route) (k : PackedInput.Input i)
 
-set_option maxHeartbeats 1600000 in
 /-- Rebinding the native endpoint order leaves the advice addresses unchanged. -/
 private theorem advice (x : (SparseReport.selected k.u k.v k.a).bundle.Data)
     (original : (SparseReport.selected k.u k.v k.a).queries.original.f x = k.read d.2) :
@@ -82,7 +81,6 @@ private theorem advice (x : (SparseReport.selected k.u k.v k.a).bundle.Data)
     k.host.commitment.traceLength sheets k.selected.flat k.a x split
     (stage.sparseShape split) batch.draws batch.batch (nativeShape := outerShape b.logT) output holds
 
-set_option maxHeartbeats 2400000 in
 /-- Every supported play on the selected reader accepts when both sets of pointers agree. -/
 private theorem play (committed : Committed i d) (names : NamesCycles i d.2 π ρ) :
     ∀ obs ∈ support ((SparseReport.run k.host π ρ k.seed).jointRunAux () (k.read d.2) true),

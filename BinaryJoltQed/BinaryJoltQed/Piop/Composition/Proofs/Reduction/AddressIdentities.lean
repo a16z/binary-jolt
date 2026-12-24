@@ -345,7 +345,6 @@ private theorem halt_at_widths {a : Admitted} (reader : Memory.Bytecode.NativeCo
   obtain rfl := eq_of_heq pub
   exact Memory.Bytecode.configured_halt checked
 
-set_option maxHeartbeats 1200000 in
 /-- Admission selects a reader before the registration samples and the sheets.
 The address checks discharge the enabled, unreserved Advice obligation. The
 halt check and the remaining lane and crossing checks give indexed replay.

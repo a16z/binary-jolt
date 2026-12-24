@@ -51,6 +51,7 @@ use binary_jolt_arith::linear::{LinearEquations, Unsupported};
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_kernels::memory::RamPortEvents;
+pub use binary_jolt_transcript::event::{ClearSends, Sends};
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceError, AdviceRegion};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
@@ -107,6 +108,7 @@ use jolt_kernels::KernelContext;
 use std::any::Any;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::io::{Error as IoError, ErrorKind};
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 pub(crate) mod driver;
@@ -150,6 +152,10 @@ pub trait ProvingBackend {
     /// ties them to the backend that staged them.
     type Resident;
 
+    /// Receives every element a stream method sends, in order, before it is
+    /// written and bound. A clear proof uses [`ClearSends`].
+    type Sink: Sends<F128>;
+
     /// The oracle of a trace that the scheme committed on the CPU.
     fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> Self::Oracle<S>;
 
@@ -185,8 +191,10 @@ pub trait ProvingBackend {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
-        Ok(advice::reduce_stream(state, request, transcript, wire)?)
+        let sink = (transcript, wire, sends);
+        Ok(advice::reduce_stream(state, request, sink)?)
     }
 
     fn reduce_advice_stream_for_generation<T: PreparedTranscript>(
@@ -196,11 +204,12 @@ pub trait ProvingBackend {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         if expected_generation.is_some() {
             return Err(AdviceError::Identity.into());
         }
-        self.reduce_advice_stream(state, request, transcript, wire)
+        self.reduce_advice_stream(state, request, transcript, wire, sends)
     }
 
     /// Reduces genesis advice while enforcing the wrapper's expected resident
@@ -232,6 +241,7 @@ pub trait ProvingBackend {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut Output,
+        _sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         Ok(advice::open_committed_stream(
             state, opening, transcript, wire,
@@ -245,11 +255,12 @@ pub trait ProvingBackend {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         if expected_generation.is_some() {
             return Err(AdviceError::Identity.into());
         }
-        self.open_advice_stream(state, opening, transcript, wire)
+        self.open_advice_stream(state, opening, transcript, wire, sends)
     }
 
     /// Opens the advice oracle while enforcing the wrapper's expected resident
@@ -391,6 +402,7 @@ pub trait ProvingBackend {
         input: BitzInput<'_>,
         transcript: &mut T,
         wire: &mut Output,
+        _sends: &mut Self::Sink,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match input {
             BitzInput::Prepared(slot) => IntegerRun::prove_with_backend_stream(
@@ -568,6 +580,7 @@ pub trait ProvingBackend {
         _claim: &ColumnsClaim,
         _transcript: &mut T,
         _wire: &mut Output,
+        _sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         Err(BinaryJoltProverError::Device(Box::new(IoError::new(
             ErrorKind::Unsupported,
@@ -670,6 +683,7 @@ pub trait ProvingBackend {
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
+        _sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         let state = Self::host_state::<S>(oracle).map_err(|_| PcsDispatchError::DeviceOracle)?;
         S::open_trace(setup, state, request, transcript, wire)
@@ -685,9 +699,10 @@ pub trait ProvingBackend {
         request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         if request.equations.is_empty() {
-            return self.open_trace_stream(setup, oracle, request.request, transcript, wire);
+            return self.open_trace_stream(setup, oracle, request.request, transcript, wire, sends);
         }
         let state = Self::host_state::<S>(oracle).map_err(|_| unsupported(Unsupported::Device))?;
         S::open_linear_trace(setup, state, request, transcript, wire)
@@ -708,6 +723,10 @@ pub trait ProvingBackend {
     }
 
     /// Send F2, the outer rounds and the native and hosted endpoints in order.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn outer_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -716,8 +735,9 @@ pub trait ProvingBackend {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<SpartanOuterBatchOutput, BinaryJoltProverError> {
-        spartan_outer::prove_stream(checked, kernels, transcript, vectors, wire)
+        spartan_outer::prove_stream(checked, kernels, transcript, vectors, wire, sends)
     }
 
     /// Proves the slot fold from the outer lane claims. Prefix members for
@@ -734,6 +754,10 @@ pub trait ProvingBackend {
     }
 
     /// Send slot rounds, including any shared prefix exit, and the five folds.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn router_slots_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -742,8 +766,9 @@ pub trait ProvingBackend {
         transcript: &mut T,
         outer: &SpartanOuterBatchOutput,
         wire: &mut Output,
+        sends: &mut Self::Sink,
     ) -> Result<RouterSlotsBatchOutput, BinaryJoltProverError> {
-        router_slots::prove_stream(checked, kernels, transcript, outer, wire)
+        router_slots::prove_stream(checked, kernels, transcript, outer, wire, sends)
     }
 
     /// Proves the cycle fold. Use `prepare_router_cycles` to register the
@@ -762,6 +787,10 @@ pub trait ProvingBackend {
     }
 
     /// Stream the cycle links and keep their values for coverage and bytecode.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn router_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -770,8 +799,11 @@ pub trait ProvingBackend {
         channels: (&mut T, &mut VectorProver, &mut Output),
         outer: &SpartanOuterBatchOutput,
         slots: &RouterSlotsBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
-        router_cycles::prove_with_ports_stream(checked, kernels, channels, outer, slots, witness)
+        router_cycles::prove_with_ports_stream(
+            checked, kernels, channels, outer, slots, witness, sends,
+        )
     }
 
     /// Proves the read checks.
@@ -803,24 +835,16 @@ pub trait ProvingBackend {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut VectorProver, &mut Output),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        memory_read::prove_stream(checked, kernels, channels, inputs)
-    }
-
-    /// Proves the initial RAM image evaluation for a committed program.
-    fn memory_image<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        _witness: BinaryWitnessView<'_>,
-        transcript: &mut T,
-        slots: &RouterSlotsBatchOutput,
-        read: &MemoryReadBatchOutput,
-    ) -> Result<(ImageBatchProof, MemoryImageBatchOutput), BinaryJoltProverError> {
-        memory_image::prove(checked, kernels, transcript, slots, read)
+        memory_read::prove_stream(checked, kernels, channels, inputs, sends)
     }
 
     /// Send a committed program's initial image reduction.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn memory_image_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -829,8 +853,9 @@ pub trait ProvingBackend {
         (transcript, wire): (&mut T, &mut Output),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
-        memory_image::prove_stream(checked, kernels, transcript, slots, read, wire)
+        memory_image::prove_stream(checked, kernels, transcript, slots, read, wire, sends)
     }
 
     /// Proves the value checks.
@@ -861,8 +886,9 @@ pub trait ProvingBackend {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut Output),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        memory_value::prove_stream(checked, kernels, channels, inputs)
+        memory_value::prove_stream(checked, kernels, channels, inputs, sends)
     }
 
     /// Proves the bytecode address checks. Run `host` after drawing the native
@@ -901,8 +927,9 @@ pub trait ProvingBackend {
             &mut CpuKernels<'_, D>,
             &mut Output,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
-        memory_bytecode::prove_stream(checked, kernels, channels, inputs, host)
+        memory_bytecode::prove_stream(checked, kernels, channels, inputs, host, sends)
     }
 
     /// Proves the Keccak GKR at the early, fresh instance point. An override must return the proof and claims of
@@ -925,6 +952,7 @@ pub trait ProvingBackend {
         events: &RamPortEvents,
         channels: (&mut T, &mut VectorProver),
         wire: &mut Output,
+        _sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
         prove_link_shards_stream(partitions, events, channels, wire)
     }
@@ -974,6 +1002,10 @@ pub trait ProvingBackend {
     }
 
     /// Send the trace columns before the column continuation or sheet fold.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -986,8 +1018,9 @@ pub trait ProvingBackend {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
-        reduce_cycles::prove_stream(checked, kernels, channels, inputs, families, host)
+        reduce_cycles::prove_stream(checked, kernels, channels, inputs, families, host, sends)
     }
 }
 
@@ -998,6 +1031,40 @@ pub struct CpuBackend;
 impl ProvingBackend for CpuBackend {
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
+    type Sink = ClearSends;
+
+    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
+        state
+    }
+
+    fn host_state<S: BitsCommitmentProver>(
+        state: S::DispatchState,
+    ) -> Result<S::DispatchState, S::DispatchState> {
+        Ok(state)
+    }
+}
+
+/// The CPU proof session with every sent element passed through a sink `E`.
+pub struct SinkBackend<E>(PhantomData<fn() -> E>);
+
+impl<E> Default for SinkBackend<E> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<E> Clone for SinkBackend<E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<E> Copy for SinkBackend<E> {}
+
+impl<E: Sends<F128>> ProvingBackend for SinkBackend<E> {
+    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
+    type Resident = ();
+    type Sink = E;
 
     fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
         state

@@ -6,6 +6,7 @@ use super::{
 use crate::{
     advice::AdvisedExecutionBinding,
     commitment::BitsCommitmentScheme,
+    domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     stages::{
         hosted::{HostInput, HostedMember},
@@ -16,15 +17,21 @@ use crate::{
     transcript::SessionTranscript,
     verifier::{reduce::in_batch, CycleSession, RouterSession},
 };
+use jolt_field::F128;
 use jolt_transcript::ClearDomain;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
-pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>(
+pub(in crate::verifier) fn verify<
+    S: BitsCommitmentScheme,
+    T: SessionTranscript,
+    D: StageDomain<Value = F128>,
+>(
     checked: &CheckedInputs<'_, S>,
     binding: Option<AdvisedExecutionBinding<'_>>,
     router: &mut RouterSession<'_, '_, T, S::VerifierState>,
     cycles: &CycleSession,
+    domain: &mut D,
 ) -> Read<(Memory, Option<Vec<TensorClaim>>)> {
     let channel = &mut router.channel;
     let r_bit = router
@@ -45,7 +52,9 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>
     )
     .map_err(|error| in_batch(error, "memory.read"))?;
     let image = (checked.static_geometry().is_some() && !checked.role().has_input())
-        .then(|| memory_image::verify::verify_stream(checked, channel, &router.slots, &read))
+        .then(|| {
+            memory_image::verify::verify_stream(checked, channel, &router.slots, &read, domain)
+        })
         .transpose()
         .map_err(|error| in_batch(error, "memory.image"))?;
     let address = read.a_ram().map_err(|_| ProofDecodeError::ProofShape)?;
@@ -53,17 +62,19 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript>
     let advice_eval = binding
         .filter(|_| router.genesis.is_some())
         .map(|advice| {
-            advice::reduction::verify_stream(&advice.identity.region(), address, r_bit, channel)
+            let region = advice.identity.region();
+            advice::reduction::verify_stream(&region, address, r_bit, channel, domain)
         })
         .transpose()?;
     let requests =
-        continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |_| {
-            channel
-                .stream
-                .vector(256)?
-                .into_boxed_slice()
+        continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |input| {
+            let sent = channel.stream.vector(256)?;
+            domain.receive(&continuation::snapshot_event(input).1);
+            let columns = domain.coefficients(&sent)?.into_owned().into_boxed_slice();
+            let columns = columns
                 .try_into()
-                .map_err(|_| ProofDecodeError::ProofShape.into())
+                .map_err(|_| ProofDecodeError::ProofShape)?;
+            Ok((columns, sent))
         })?;
     record!(stage("memory.value"));
     let value = memory_value::verify::verify_stream(

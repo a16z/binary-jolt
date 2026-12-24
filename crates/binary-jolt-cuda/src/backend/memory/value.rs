@@ -4,9 +4,10 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::MemoryValueInputs;
 use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_prover::recorder::{ClaimRecorder, StreamRecorder};
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps, StreamRecorder};
 use binary_jolt_prover::stages::memory::value::evaluate_words;
 use binary_jolt_prover::stages::StageProver;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{EndState, Schedule, Values};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -697,7 +698,8 @@ impl CudaSession<'_> {
             let registers = layout.prepare_registers(self.context(), &admitted, &challenges)?;
             let _member = registers.bind(&layout.registers, &source)?;
         }
-        let output = CpuBackend.memory_value_stream(checked, kernels, channels, inputs)?;
+        let output =
+            CpuBackend.memory_value_stream(checked, kernels, channels, inputs, &mut ClearSends)?;
         let native = output.claims.native_values();
         let values = layout
             .wire_values(&native)
@@ -715,6 +717,7 @@ pub(super) fn prove_value<S, T, D>(
     kernels: &mut CpuKernels<'_, D>,
     (transcript, out): (&mut T, &mut WireOutput),
     inputs: MemoryValueInputs<'_>,
+    sends: &mut ClearSends,
 ) -> Result<(Output, bool), BinaryJoltProverError>
 where
     S: BitsCommitmentProver,
@@ -749,7 +752,7 @@ where
         session.allow_host(BATCH)?;
         let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
         return CpuBackend
-            .memory_value_stream(checked, kernels, (transcript, out), inputs)
+            .memory_value_stream(checked, kernels, (transcript, out), inputs, sends)
             .map(|proof| (proof, false));
     };
     let admitted = verify::from_upstream(
@@ -819,16 +822,14 @@ where
     }
     session.allow_host(BATCH)?;
     let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
-    let after_ra = 4 + 2 * usize::from(admitted.batch.registers_val_evaluation.has_pair_writes());
+    let mut steps = Steps::skip_inputs(BATCH, 2);
     let proved = admitted.batch.prove(
         kernels,
         &mut SequentialRounds,
         &admitted.claims,
         &admitted.points,
         &challenges,
-        StreamRecorder::new(out, BATCH)
-            .derived_inputs()
-            .derived_outputs(after_ra..after_ra + 2),
+        StreamRecorder::new(out, &mut steps, sends),
         transcript,
     )?;
     out.fields(

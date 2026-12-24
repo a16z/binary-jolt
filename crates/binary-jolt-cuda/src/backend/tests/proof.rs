@@ -6,7 +6,7 @@ use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
-use binary_jolt_prover::prover::{prove_owned, ProverPreprocessing, ProvingBackend};
+use binary_jolt_prover::prover::{prove_owned, ClearSends, ProverPreprocessing, ProvingBackend};
 use binary_jolt_prover::test_programs::{asm, program_fixture, Program};
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
@@ -16,7 +16,9 @@ use common::jolt_device::MemoryConfig;
 use std::error::Error;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-pub(super) fn proof_bytes(proving: &impl ProvingBackend) -> Result<Vec<u8>, Box<dyn Error>> {
+pub(super) fn proof_bytes(
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+) -> Result<Vec<u8>, Box<dyn Error>> {
     let (statement, preprocessing, witness) = program_fixture(Program::CountingLoop, 6);
     let backend = BinaryJoltBackend::optimized();
     let proof = prove_owned(

@@ -24,7 +24,6 @@ open private paired from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Registe
 open private tailMoves native_follows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
 
-set_option maxHeartbeats 800000 in
 /-- The checked base supplies the configured arrays and the selected frame supplies
 the partition, reservation flags and oracle dimensions. The same builder handles
 every successful selection on one schedule. On a rejected value message the check

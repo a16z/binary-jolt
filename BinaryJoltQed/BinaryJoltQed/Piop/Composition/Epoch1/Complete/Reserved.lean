@@ -17,16 +17,14 @@ The public verifier `PublicVerifier.defaultRun` fixes the M record pointer to ze
 crossing route to `UnreservedVerifier.zeroRoute`. Its checks do not read either choice. The
 honest prover, however, computes the slot and cycle messages from the cycle of each active M
 record and each active crossing record. A prover built from the default verifier would use the
-wrong cycles. The honest prover here therefore reads the cycles from the sheets it sends,
-as Rust does. `RoutedProver.reduction` does the same for crossings on the branch without M.
+wrong cycles. The honest prover `binaryJoltProver` therefore reads the cycles from the sheets
+it sends, as Rust does. `RoutedProver.reduction` does the same for crossings on the branch
+without M.
 
 ## Main definitions
 
-* `mPointerAt` reads the cycle of each decoded M record from the sheets.
 * `NamesCycles` says that a pointer and a route agree with the cycles of every active M
   record and every active crossing record.
-* `routedProver` and `routedReduction`: the honest prover at the cycles read from the sheets,
-  with the public verifier.
 
 ## Main results
 
@@ -43,7 +41,7 @@ The branch as a whole:
   agree with the active cycles.
 * `ReservedDecisionTransport`: the public decision does not depend on `π` or `ρ`.
 * `ReservedPolicyComplete` and `ReservedComplete`: zero completeness error of
-  `routedReduction` for every capacity policy and for the ladder.
+  `binaryJoltReduction` for every capacity policy and for the ladder.
 
 `Proofs/Honest/Epoch1/Reserved/` states these as theorems.
 -/
@@ -63,16 +61,6 @@ variable {s : Shape}
 
 /-! ### The cycles named by the sheets -/
 
-/-- **The M record pointer of the honest prover.** At rank `rank` it returns the cycle stored
-in the `rank`-th decoded M record. Past the active records it returns zero.
-
-Read `i.frame.decodeInteger sheets` as the list of active M records in rank order. The
-verifier's decoder reads them from the pointer columns. No check reads a value past the end.
-Any constant would therefore do there.
-`crates/binary-jolt-arith/src/integer/rv64m.rs::Record` -/
-def mPointerAt (i : Instance s) (sheets : s.Sheets) (rank : ℕ) : ℕ :=
-  (((i.frame.decodeInteger sheets)[rank]?).map (·.cycle)).getD 0
-
 /-- **A pointer and a route agree with the active cycles.** The pointer `π` returns the cycle
 of every active M record. The route `ρ` returns the cycle of every active crossing record.
 
@@ -82,31 +70,10 @@ Padding ranks are left free because no pushed weight reads them.
 `crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles` -/
 structure NamesCycles (i : Instance s) (sheets : s.Sheets) (π : ℕ → ℕ) (ρ : Route) : Prop where
   /-- At every active M rank the pointer is the stored cycle. -/
-  records : ∀ rank < (i.frame.decodeInteger sheets).length, π rank = mPointerAt i sheets rank
+  records : ∀ rank < (i.frame.decodeInteger sheets).length, π rank = honestPointer i sheets rank
   /-- At every active crossing rank the route is the stored cycle. -/
   crossings : ∀ f ∈ Reduce.Ports.occupiedFamilies (portGeometry i.frame),
     ∀ g < (i.frame.census f).live, ρ f g = RunSlots.routeAt i sheets f g
-
-/-- **The honest prover reads its cycles from the sheets it sends.** It runs the prover of
-`PublicVerifier.run` at the M pointer `mPointerAt i w`. Its crossing route is
-`RunSlots.routeAt i w`. It fixes both before the first message.
-
-Only the prover depends on the sheets `w`. On the branch without M the M pointer is unused,
-and this is the prover of `RoutedProver.reduction`.
-`crates/binary-jolt-prover/src/bitz/bridge/straddle.rs::Run::cycles` -/
-def routedProver :
-    OracleProver (PublicVerifier.spec s) (Instance s) .empty s.Sheets Unit .empty Unit :=
-  fun i d w => Choreo.oracleProver
-    (PublicVerifier.run (mPointerAt i w) (RunSlots.routeAt i w)) i d w
-
-/-- **The honest prover with the public verifier.** The verifier is that of
-`binaryJoltReduction`, built from `PublicVerifier.defaultRun`. It has no access to the
-prover's cycles.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
-def routedReduction :
-    OracleReduction (PublicVerifier.spec s) (Instance s) .empty s.Sheets Unit .empty Unit where
-  prover := routedProver
-  verifier := Choreo.oracleVerifier PublicVerifier.defaultRun
 
 /-! ### The honest pieces -/
 
@@ -233,19 +200,19 @@ def ReservedPolicyComplete : Prop :=
   ∀ s : Shape, s.placement.integer ≠ none →
     ∀ (policy : CapacityPolicy)
       (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s))),
-      (routedReduction (s := s)).completeness oracle
+      (binaryJoltReduction s).completeness oracle
         {x | Policy.Input policy x.1.1 x.2} Set.univ 0
 
 /-- **Completeness with an M reservation.** The honest prover succeeds with probability one
 on every honest input with the ladder header.
 
-Read the input relation as that of `BinaryJoltComplete`. The verifier is that of
-`binaryJoltReduction`. The prover differs from the bundled one only in the cycles it reads.
+Read the input relation as that of `BinaryJoltComplete`. The reduction is
+`binaryJoltReduction`, whose prover reads its cycles from the sheets.
 `crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 def ReservedComplete : Prop :=
   ∀ s : Shape, s.placement.integer ≠ none →
     ∀ oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s)),
-      (routedReduction (s := s)).completeness oracle
+      (binaryJoltReduction s).completeness oracle
         {x | Nonempty (HonestProverInput x.1.1 x.2)} Set.univ 0
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness

@@ -38,7 +38,7 @@ None.
 
 ## References
 
-* `docs/executable-layer/mask3-events.md`.
+* `docs/arklib-model/epoch1-events.md`, section "Cycle reduction".
 -/
 
 noncomputable section

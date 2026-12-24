@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.CycleJoin
 import BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.SlotCarry
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReboundCoverage
@@ -23,8 +22,6 @@ open Router.Slots (Checked)
 open Memory.Bytecode.HostComposition (errors)
 open Commitment (reader)
 open PathBudget (atNode coverageNodes coverageUniform)
-open private CrossingRegistration.uniform_tree from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows
@@ -119,7 +116,6 @@ theorem coverage_nodes_cut :
   rw [cut, List.drop_left, List.append_assoc before, List.drop_left, split, List.append_assoc]
 
 include frame admitted occupied in
-set_option maxHeartbeats 1300000 in
 /-- For every coverage output, the slot exchange carries the same two assertions
 to the cycle test on the original committed sheets. -/
 private theorem after_coverage_checked (cov : Coverage v) :
@@ -146,9 +142,8 @@ private theorem after_coverage_checked (cov : Coverage v) :
       seed d xs out occupied)
 
 include frame admitted occupied in
-set_option maxHeartbeats 1300000 in
-/-- On the report's actual wire the coverage protocol preserves the datum, so
-the fixed pointer and parity assertions pass through both draws. -/
+/-- On the report's actual wire the coverage protocol preserves the datum. The fixed pointer and
+parity assertions therefore pass through both draws. -/
 theorem coverage_preserves_fixed_tests [u : Choreo.HasUniformChallenges (ReboundCoverage.actualSpec front)] :
     let r := replay i a
     let before := (r.frontEvents ++ r.outerEvents).flatMap Event.nodes
@@ -163,7 +158,7 @@ theorem coverage_preserves_fixed_tests [u : Choreo.HasUniformChallenges (Rebound
     ⟨coverageUniform v.logRecords v.registration.endpointCount⟩
   rw [coverage_nodes_cut i a front c occupied,
     coverage_price_split v.logRecords v.registration.endpointCount tail.uniform u.uniform]
-  refine CrossingRegistration.uniform_tree (u := @Choreo.HasUniformChallenges.append
+  refine CrossingRegistration.rbrTree_change_sampler (u := @Choreo.HasUniformChallenges.append
     (coverageProtocolSpec v.logRecords v.registration.endpointCount) (fun _ => tail.spec)
     ua (fun _ => ub)) (v := u) ?_
   refine SlotCarry.fixed_through_bind d _ _ (coverageProtocol v v.registration.endpointValues)

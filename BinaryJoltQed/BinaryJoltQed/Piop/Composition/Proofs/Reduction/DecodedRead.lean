@@ -32,8 +32,6 @@ variable {a : Admitted} {frame : PlacedHeader} {time : frame.logT = a.logT}
     (y : CycleResult plan.host plan.source.links (Original.placement frame a time ram widths))
     (d : frame.Sheets)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The evaluated child already protects datum preservation. The read bind
 supplies that equality itself and needs the remaining three conjuncts. -/
 private theorem at_value (dec : CrossingRegistration.Decode plan.source d) :
@@ -49,8 +47,6 @@ private theorem at_value (dec : CrossingRegistration.Decode plan.source d) :
   exact Checked.weaken (p := (ValueContinuation.schedule plan.source).spec) child
     (fun facts => facts.2) (fun _ _ ok => ok)
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1000000 in
 /-- The actual no-integer suffix protects the configured read input and all
 base tests on the same original sheets. Decoding, including inactive store
 increments, must be established independently of this certificate.

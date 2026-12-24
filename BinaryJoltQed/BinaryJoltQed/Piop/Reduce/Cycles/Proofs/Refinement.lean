@@ -47,7 +47,7 @@ theorem reduceCycles_decision_agreement : ReduceCyclesDecisionAgreement := by
   dsimp only
   simp only [List.all_eq_true, hchecks]
   unfold run sumcheck
-  simp only [FS.runReplay_bind, hcoeff, absorb_replay, hbatch, hrounds, pure, FS.runReplay]
+  simp only [FS.runReplay_bind, hcoeff, hbatch, hrounds, pure, FS.runReplay]
   split
   · rw [FS.runReplay_bind, absorb_replay]
     rfl

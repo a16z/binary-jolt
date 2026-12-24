@@ -62,7 +62,7 @@ use jolt_field::{CanonicalBytes, Field, One, Zero, F128};
 use jolt_poly::CompressedPoly;
 use jolt_protocol_traits::claims::SumcheckChallenges;
 use jolt_sumcheck::CompressedSumcheckProof;
-use jolt_transcript::{FieldTranscript, Transcript};
+use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
 use std::{
     cell::{Cell, RefCell},
     sync::Arc,
@@ -322,7 +322,9 @@ fn terminal_batch<S: BitsCommitmentProver>(
         memory_read::verify::verify_stream(&checked, channel, &mut session.phases, &slots, &cycles)
             .unwrap()
             .output;
-    let image = memory_image::verify::verify_stream(&checked, channel, &slots, &read).unwrap();
+    let image =
+        memory_image::verify::verify_stream(&checked, channel, &slots, &read, &mut ClearDomain)
+            .unwrap();
     let value = memory_value::verify::verify_stream(
         &checked,
         channel,

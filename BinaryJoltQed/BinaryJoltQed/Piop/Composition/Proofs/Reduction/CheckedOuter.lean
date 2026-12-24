@@ -53,7 +53,6 @@ private theorem outer_data {B : OracleBundle} {n : ℕ}
   obtain ⟨tau, body⟩ := tr
   exact Reduce.Cycles.host_data (part tau) (ss := []) noMembers ![0] data body
 
-set_option maxHeartbeats 600000 in
 private theorem checked_data {S : Type} {phase : Option LinkPhase}
     (native : NativeConfiguration admitted oracles S phase) (fits members : Bool)
     (x : S) (data : oracles.bundle.Data)
@@ -78,7 +77,6 @@ private theorem checked_data {S : Type} {phase : Option LinkPhase}
     exact Configured.LinkProof.core_keeps (native.batch.withHosted admitted none)
       (native.batch.firstRouter admitted none) (LinkedInput.mk x draws targets) data body
 
-set_option maxHeartbeats 600000 in
 private theorem batch_data (batch : host.Batch) (x : host.Statement) (data : oracles.bundle.Data)
     (tr : OracleTranscript (host.runSpec batch)) :
     ((host.runWith batch x).eval data tr).2.2 = data := by
@@ -107,7 +105,6 @@ private theorem after_data (out : host.Output) (data : oracles.bundle.Data)
   intros
   rfl
 
-set_option maxHeartbeats 800000 in
 private theorem cycle_data (s : CycleSource host placed) (x : host.Statement)
     (data : oracles.bundle.Data) (tr : OracleTranscript s.checkedSpec) :
     ((s.run x).eval data tr).2.2 = data := by
@@ -139,7 +136,6 @@ private theorem same_tail_eval {B : OracleBundle} (start : Batches B)
   subst t
   exact ⟨rfl, rfl⟩
 
-set_option maxHeartbeats 2000000 in
 /-- Apply to the reader, indices and schedule proof returned by `selected_native`.
 Every check is evaluated on the supplied sheets and transcript. Only a successful
 registration has a slot transcript. Only the passing prefix determines which
@@ -265,6 +261,8 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
     exact ⟨layout, rejected admitted.logT o.1 full layout⟩
   · intro samples rest h p later
     rw [h] at layout
+    replace layout : full = o.1 ++ (((initial samples input).run tail (follows samples input)).eval
+        o.2.2 rest).1 := layout
     have same : initial samples input = p.source.withSlots p.binding input
         (p.source.noIntegerScript p.absent access) :=
       (fixed.choose_spec.1 samples).2 access input
@@ -273,13 +271,35 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
     refine ⟨(fixed.choose_spec.1 samples).1, same,
       same_tail_eval (initial samples input) (follows samples input)
         (schedule.choose_spec access samples input) o.2.2 rest, eq, ?_⟩
+    dsimp only at lists
     intro a b q y suffix start ok reached batch batchCount total stop sh paid
-    have combined : full = o.1 ++ (q.1 ++ (y.1 ++ suffix)) :=
-      layout.trans (congrArg (fun checks => o.1 ++ checks) lists)
-    obtain ⟨kept, splitOK, pos, site, taken, price, bound⟩ :=
-      p.cycle_charges input o.2.2 a.1 b.1
-    have unchanged : y.2.2 = q.2.2 :=
-      cycle_data p.source (p.binding.statement q.2.1) q.2.2 b.1
+    have combined : full = o.1 ++ (q.1 ++ (y.1 ++ suffix)) := by
+      dsimp only [a, b, q, y, suffix, later]
+      with_reducible exact layout.trans (congrArg (fun checks => o.1 ++ checks) lists)
+    have charges := p.cycle_charges input o.2.2 a.1 b.1
+    dsimp only [Choreo.evalClaim] at charges
+    obtain ⟨kept, splitOK, pos, site, taken, price, bound⟩ := charges
+    replace kept : q.2.2 = o.2.2 := by
+      dsimp only [q]
+      with_reducible exact kept
+    replace splitOK : p.registered.splits (domain := ⟨admitted.logT⟩) (exit := p.host.exit)
+        q.2.1 = true := by
+      dsimp only [q]
+      with_reducible exact splitOK
+    replace pos : passed y.1 = if ok then admitted.logT + 5 else admitted.logT + 3 := by
+      dsimp only [y, q, ok]
+      with_reducible exact pos
+    replace site : y.1[admitted.logT + 3]? = some ⟨"router cycles", ok⟩ := by
+      dsimp only [y, q, ok]
+      with_reducible exact site
+    have raw : accounted p b.1
+        (if passed y.1 = 0 then 0 else if passed y.1 = admitted.logT + 3 then batchCount
+          else total) paid := by
+      dsimp only [accounted, y, q, ok, batchCount, batch, total, paid, sh]
+      with_reducible exact ⟨taken, price, bound⟩
+    have unchanged : y.2.2 = q.2.2 := by
+      dsimp only [y]
+      with_reducible exact cycle_data p.source (p.binding.statement q.2.1) q.2.2 b.1
     have original : y.2.2 = data := unchanged.trans (kept.trans origin)
     have trace := (congrArg p.source.trace original).trans
       (Original.trace_eq f admitted ht hr hw p.source data)
@@ -293,6 +313,6 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
       congrArg p.source.routed original, splitOK, verdict, first,
       at_cycle o.1 q.1 y.1 suffix full combined pending, terminal, cut, ?_⟩
     exact restrict_charges p b.1 (passed y.1) batchCount total stop ok reached paid
-      pos cut ⟨taken, price, bound⟩
+      pos cut raw
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

@@ -158,10 +158,13 @@ private theorem round_ids (batch : Batch) (layer : ℕ) (name : String) (prices 
     List.map_map]
   rfl
 
-/-- Distinct low words give distinct wide draws. -/
-local instance wide_nontrivial : Nontrivial WideDraw :=
-  ⟨⟨⟨0, Nat.two_pow_pos _⟩, ⟨1, Nat.one_lt_two_pow (by decide)⟩,
+/-- Distinct low words give distinct draws below a positive power of two. -/
+private theorem fin_two_pow_nontrivial {n : ℕ} (h : n ≠ 0) : Nontrivial (Fin (2 ^ n)) :=
+  ⟨⟨⟨0, Nat.two_pow_pos n⟩, ⟨1, Nat.one_lt_two_pow h⟩,
     fun eq => Nat.zero_ne_one (congrArg Fin.val eq)⟩⟩
+
+/-- Distinct low words give distinct wide draws. -/
+local instance wide_nontrivial : Nontrivial WideDraw := fin_two_pow_nontrivial (by decide)
 
 /-- Each wide-field round sends two words and draws a single challenge. -/
 private theorem modular_loop (layer n : ℕ)
