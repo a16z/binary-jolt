@@ -94,22 +94,23 @@ def PlainRoute.honest {c : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance c) (w : 
     PlainRoute :=
   (honestPointer i w, Epoch1.honestRoute i w)
 
-/-- **Today's verifier as host batches that read the route.** At the route `r` and the epoch-1
-instance `i` it is `todayBatches` at the pointers `r.1` and the crossing route `r.2`
-(`routedTodayBatches_comap`). Every host stage is the empty step. -/
-def routedTodayBatches (s : Shape) :
+/-- **Today's verifier as host batches that read the route.** At the lane cursor `cursor` of the
+prime phase, the route `r` and the epoch-1 instance `i` it is `todayBatches` at `cursor`, the
+pointers `r.1` and the crossing route `r.2` (`routedTodayBatches_comap`). Every host stage is the
+empty step. -/
+def routedTodayBatches (s : Shape) (cursor : Integer.LaneCursor) :
     HostBatches (PlainRoute × Spec.Epoch1.Instance s.core) (committedBundle s) Unit where
   start _ := ()
   bytecode := .plain Step.pass
   step _ := Step.pass
   closeWire := PublicVerifier.rest s.core
   closeUniform := PublicVerifier.restUniform s.core
-  close x _ := (PublicVerifier.remaining x.1.1 x.1.2 x.2).mapBundle
+  close x _ := (PublicVerifier.remaining cursor x.1.1 x.1.2 x.2).mapBundle
     (c' := .base (committedBundle s)) (sheetMap s)
 
 /-- At a fixed route the routed batches are today's batches at that route's values. -/
-theorem routedTodayBatches_comap (s : Shape) (r : PlainRoute) :
-    (routedTodayBatches s).comap (fun i => (r, i)) = todayBatches s r.1 r.2 :=
+theorem routedTodayBatches_comap (s : Shape) (cursor : Integer.LaneCursor) (r : PlainRoute) :
+    (routedTodayBatches s cursor).comap (fun i => (r, i)) = todayBatches s cursor r.1 r.2 :=
   rfl
 
 /-- **The verifier at a shape with no statement map**: every stage is the empty step and the
@@ -133,10 +134,10 @@ instance, or `none`. A total map cannot exist: outside today's scope the epoch-1
   verifier runs at the public defaults (`π = 0` and the zero crossing route). Where the map is
   `some f`, the honest prover reads both from its sheets at `f x`, as `binaryJoltProver` does.
   There is no carried value: `Carried` is `Unit`.
-* Where the map is `some f`, the host batches at the route `r` are `todayBatches` at `r` read
-  along `f` (`routedTodayBatches`): every host stage is empty and the closing script is the
-  epoch-1 verifier after the sheet message at `f x`. Where it is `none`, the batches are
-  `silentBatches`.
+* Where the map is `some f`, the host batches at the route `r` are `todayBatches` at the lane
+  cursor `cursor` of the prime phase and at `r`, read along `f` (`routedTodayBatches`): every
+  host stage is empty and the closing script is the epoch-1 verifier after the sheet message at
+  `f x`. Where it is `none`, the batches are `silentBatches`.
 * Every extension stage is the empty step. At a plain shape none runs.
 * The span map gives the joint draw of the cycle reduction its native row and one row per family
   group with a claim, and every other priced draw one row (`jointSpanFrom`).
@@ -147,8 +148,8 @@ At a shape that is not plain the instance says nothing: the add-ons' stages are 
 the ledger parts are not Rust's there.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def plainParts
-    (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core)) :
-    FullProtocolParts where
+    (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
+    (cursor : Integer.LaneCursor) : FullProtocolParts where
   Route _ := PlainRoute
   defaultRoute _ := PlainRoute.default
   honestRoute s x w := match toEpoch1 s with
@@ -156,7 +157,7 @@ def plainParts
     | none => PlainRoute.default
   Carried _ := Unit
   batches s := match toEpoch1 s with
-    | some f => (routedTodayBatches s).comap fun x => (x.1, f x.2)
+    | some f => (routedTodayBatches s cursor).comap fun x => (x.1, f x.2)
     | none => silentBatches s
   extensions _ _ := Step.pass
   wireSpan s := jointSpanFrom 0
@@ -170,26 +171,27 @@ def plainParts
   ledgerParts _ := plainLedgerParts
 
 variable (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
-  {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
+  (cursor : Integer.LaneCursor) {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
 
 /-- Where the map is `some f`, the parts' host batches are the routed batches read along `f`. -/
 theorem plainParts_batches (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).batches s = (routedTodayBatches s).comap fun x => (x.1, f x.2) := by
+    (plainParts toEpoch1 cursor).batches s =
+      (routedTodayBatches s cursor).comap fun x => (x.1, f x.2) := by
   simp only [plainParts, hs]
 
 /-- **At every route the parts' host batches are today's read along `f`**, at that route's
 pointers and crossing route, where the map is `some f`. -/
 theorem plainParts_pull (hs : toEpoch1 s = some f) (r : PlainRoute) :
-    ((plainParts toEpoch1).batches s).comap (fun x => (r, x)) =
-      (todayBatches s r.1 r.2).comap f := by
-  rw [plainParts_batches toEpoch1 hs]
+    ((plainParts toEpoch1 cursor).batches s).comap (fun x => (r, x)) =
+      (todayBatches s cursor r.1 r.2).comap f := by
+  rw [plainParts_batches toEpoch1 cursor hs]
   rfl
 
 /-- Where the map is `some f`, the honest route reads the pointers and the crossing route from the
 honest sheets at `f x`. -/
 theorem plainParts_honestRoute (hs : toEpoch1 s = some f)
     (x : PublicStatement s × (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s) :
-    (plainParts toEpoch1).honestRoute s x w =
+    (plainParts toEpoch1 cursor).honestRoute s x w =
       PlainRoute.honest (f x.1) (encodeSheets (f x.1) w.1) := by
   simp only [plainParts, hs]
 
@@ -200,23 +202,23 @@ the epoch-1 verifier after the sheet message at `f x` and reads the sheets of th
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem plainParts_remainingAt (plain : PlainShape s) (hs : toEpoch1 s = some f)
     (r : PlainRoute) :
-    HEq ((plainParts toEpoch1).remainingAt s r) (plainRemaining f r.1 r.2) :=
-  remainingAt_eq_plainRemaining f _ _ plain (plainParts toEpoch1) rfl r
-    (heq_of_eq (plainParts_pull toEpoch1 hs r))
+    HEq ((plainParts toEpoch1 cursor).remainingAt s r) (plainRemaining f cursor r.1 r.2) :=
+  remainingAt_eq_plainRemaining f _ _ _ plain (plainParts toEpoch1 cursor) rfl r
+    (heq_of_eq (plainParts_pull toEpoch1 cursor hs r))
 
 /-- **At a plain shape the parts' wire is the epoch-1 wire after the sheet message, with the
 epoch-1 draws**, where the map is `some f`. -/
 theorem plainParts_wire_uniform (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core ∧
-      HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1).batches s)
-        ((plainParts toEpoch1).extensions s)) (PublicVerifier.restUniform s.core) :=
-  fullWire_today_comap f _ _ plain s.derivedFacts rfl _ _ (fun x => (PlainRoute.default, x))
-    (heq_of_eq (plainParts_pull toEpoch1 hs PlainRoute.default))
+    (plainParts toEpoch1 cursor).wire s = PublicVerifier.rest s.core ∧
+      HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1 cursor).batches s)
+        ((plainParts toEpoch1 cursor).extensions s)) (PublicVerifier.restUniform s.core) :=
+  fullWire_today_comap f _ _ _ plain s.derivedFacts rfl _ _ (fun x => (PlainRoute.default, x))
+    (heq_of_eq (plainParts_pull toEpoch1 cursor hs PlainRoute.default))
 
 /-- **At a plain shape the parts' wire is the epoch-1 wire after the sheet message**, where the
 map is `some f`. -/
 theorem plainParts_wire (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).wire s = PublicVerifier.rest s.core :=
-  (plainParts_wire_uniform toEpoch1 plain hs).1
+    (plainParts toEpoch1 cursor).wire s = PublicVerifier.rest s.core :=
+  (plainParts_wire_uniform toEpoch1 cursor plain hs).1
 
 end BinaryJoltQed.Piop.Composition.Full

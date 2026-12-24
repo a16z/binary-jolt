@@ -36,7 +36,7 @@ open Schedule
 open BinaryJoltQed.Piop.Composition.Epoch1
 
 variable (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
-  {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
+  (cursor : Integer.LaneCursor) {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
 
 /-- **The parts' error at a challenge of the epoch-1 wire after the sheet message.** It is the
 error of the challenge's run of full ledger rows at the joint span map: one row per priced draw,
@@ -44,17 +44,17 @@ and the native row with the family rows at the joint draw of the cycle reduction
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 def plainPrice (s : Shape) :
     ChallengeNode oracleRoles (PublicVerifier.rest s.core) → ℝ≥0∞ :=
-  spanLedgerError ((plainParts toEpoch1).ledger s).schedule (PublicVerifier.rest s.core)
+  spanLedgerError ((plainParts toEpoch1 cursor).ledger s).schedule (PublicVerifier.rest s.core)
     (jointSpanFrom 0
-      (ledgerNodes (PlainLedger.fullBeforeReduction ((plainParts toEpoch1).ledger s))).length
-      (ledgerNodes (reductionLeadEvents ((plainParts toEpoch1).ledger s))).length _)
+      (ledgerNodes (PlainLedger.fullBeforeReduction ((plainParts toEpoch1 cursor).ledger s))).length
+      (ledgerNodes (reductionLeadEvents ((plainParts toEpoch1 cursor).ledger s))).length _)
 
 /-- The parts' node errors on a wire equal to the epoch-1 wire. -/
 private theorem nodeError_of_wire {W : OracleProtocolSpec} (hW : W = PublicVerifier.rest s.core)
     (J k : ℕ) :
-    HEq (withMessageError s (spanLedgerError ((plainParts toEpoch1).ledger s).schedule W
+    HEq (withMessageError s (spanLedgerError ((plainParts toEpoch1 cursor).ledger s).schedule W
         (jointSpanFrom 0 J k W)))
-      (withMessageError s (spanLedgerError ((plainParts toEpoch1).ledger s).schedule
+      (withMessageError s (spanLedgerError ((plainParts toEpoch1 cursor).ledger s).schedule
         (PublicVerifier.rest s.core) (jointSpanFrom 0 J k _))) := by
   subst hW
   rfl
@@ -62,8 +62,9 @@ private theorem nodeError_of_wire {W : OracleProtocolSpec} (hW : W = PublicVerif
 /-- **At a plain shape the parts' node errors are `plainPrice` behind the witness message**,
 where the map is `some f`. The wires are equal as a theorem, so the agreement is an `HEq`. -/
 theorem plainParts_nodeError (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    HEq ((plainParts toEpoch1).nodeError s) (withMessageError s (plainPrice toEpoch1 s)) :=
-  nodeError_of_wire toEpoch1 (plainParts_wire toEpoch1 plain hs) _ _
+    HEq ((plainParts toEpoch1 cursor).nodeError s)
+      (withMessageError s (plainPrice toEpoch1 cursor s)) :=
+  nodeError_of_wire toEpoch1 cursor (plainParts_wire toEpoch1 cursor plain hs) _ _
 
 /-- **At a plain shape each epoch-1 error is at most the parts' error.** At every challenge of
 the epoch-1 wire after the sheet message, the epoch-1 error `PathBudget.atNode` of the compressed
@@ -74,7 +75,7 @@ where `plainPrice` adds one family row per family group with a claim.
 theorem plainParts_atNode_le (plain : PlainShape s)
     (c : ChallengeNode oracleRoles (PublicVerifier.rest s.core)) :
     PathBudget.atNode (PublicVerifier.restUniform s.core).uniform (compressedNodes s.core) c ≤
-      plainPrice toEpoch1 s c := by
+      plainPrice toEpoch1 cursor s c := by
   by_cases h : Nonempty (Spec.Epoch1.Instance s.core)
   · obtain ⟨i⟩ := h
     obtain ⟨pre, family, post, before, lead, nodes, compressed, -⟩ :=
@@ -88,10 +89,10 @@ theorem plainParts_atNode_le (plain : PlainShape s)
 map is `some f`. The body of the parts' verifier is the empty step, so the draws are those of the
 closing script, the epoch-1 verifier after the sheet message. -/
 theorem plainParts_uniform (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1).batches s)
-        ((plainParts toEpoch1).extensions s))
+    HEq (fullWireUniform s.derivedFacts s ((plainParts toEpoch1 cursor).batches s)
+        ((plainParts toEpoch1 cursor).extensions s))
       (PublicVerifier.restUniform s.core) :=
-  (plainParts_wire_uniform toEpoch1 plain hs).2
+  (plainParts_wire_uniform toEpoch1 cursor plain hs).2
 
 /-- Knowledge soundness of the parts' verifier on a wire equal to the epoch-1 wire. -/
 private theorem knowledgeSound_of_wire (plain : PlainShape s)
@@ -101,9 +102,9 @@ private theorem knowledgeSound_of_wire (plain : PlainShape s)
     {W : OracleProtocolSpec} [uW : Choreo.HasUniformChallenges W]
     (hW : W = PublicVerifier.rest s.core) (hu : HEq uW (PublicVerifier.restUniform s.core))
     (r : AfterMessage (PublicStatement s) (programBundle s) s W)
-    (hr : HEq r (plainRemaining f (fun _ => 0) UnreservedVerifier.zeroRoute))
+    (hr : HEq r (plainRemaining f cursor (fun _ => 0) UnreservedVerifier.zeroRoute))
     {e : ChallengeNode oracleRoles (withMessageSpec s W) → ℝ≥0∞}
-    (he : HEq e (withMessageError s (plainPrice toEpoch1 s))) :
+    (he : HEq e (withMessageError s (plainPrice toEpoch1 cursor s))) :
     (Choreo.oracleVerifier (withMessage r)).rbrKnowledgeSoundness (FullRelation fullTyping s)
       (fun _ _ _ (_ : Unit) => True) e := by
   subst hW
@@ -114,8 +115,8 @@ private theorem knowledgeSound_of_wire (plain : PlainShape s)
     change Spec.Full.Epoch1.AdviceBytes s.advice
     rw [plain.noAdvice]
     exact ()
-  have h := plain_knowledgeSound_of_epoch1 f advice epoch1
-    (plainParts_atNode_le toEpoch1 plain)
+  have h := plain_knowledgeSound_of_epoch1 f cursor advice epoch1
+    (plainParts_atNode_le toEpoch1 cursor plain)
   rw [Choreo.rbrKnowledgeSoundness_iff_uniformDraw] at h ⊢
   exact Transport.knowledgeSound_of_rel h rel fun _ _ _ _ valid => valid
 
@@ -136,12 +137,12 @@ theorem plainParts_rbrKnowledgeSoundAt (plain : PlainShape s) (hs : toEpoch1 s =
     (epoch1 : Composition.Epoch1.BinaryJoltRbrKnowledgeSoundAt s.core)
     (rel : ∀ x (w : Spec.Full.Epoch1.Witness s), HaltingSailRun (f x.1) w.1 →
       FullRelation fullTyping s x w) :
-    (plainParts toEpoch1).RbrKnowledgeSoundAt s :=
-  knowledgeSound_of_wire toEpoch1 plain epoch1 rel (plainParts_wire toEpoch1 plain hs)
-    (plainParts_uniform toEpoch1 plain hs)
-    ((plainParts toEpoch1).remainingAt s PlainRoute.default)
-    (plainParts_remainingAt toEpoch1 plain hs PlainRoute.default)
-    (plainParts_nodeError toEpoch1 plain hs)
+    (plainParts toEpoch1 cursor).RbrKnowledgeSoundAt s :=
+  knowledgeSound_of_wire toEpoch1 cursor plain epoch1 rel (plainParts_wire toEpoch1 cursor plain hs)
+    (plainParts_uniform toEpoch1 cursor plain hs)
+    ((plainParts toEpoch1 cursor).remainingAt s PlainRoute.default)
+    (plainParts_remainingAt toEpoch1 cursor plain hs PlainRoute.default)
+    (plainParts_nodeError toEpoch1 cursor plain hs)
 
 /-- **Knowledge soundness of the plain parts at the plain flags.** A supported shape at the plain
 flags that passes the plan checks is plain (`plainShape_of_planLayoutAdmitted`). Under the
@@ -157,10 +158,11 @@ theorem plainParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Ep
       s.PlanLayoutAdmitted mirrors slotSpanLogBits →
       ∃ f, toEpoch1 s = some f ∧ ∀ x (w : Spec.Full.Epoch1.Witness s),
         HaltingSailRun (f x.1) w.1 → FullRelation fullTyping s x w) :
-    FullRbrKnowledgeSound (plainParts toEpoch1) mirrors SupportFlags.plain :=
+    FullRbrKnowledgeSound (plainParts toEpoch1 cursor) mirrors SupportFlags.plain :=
   fun s supported checked =>
     have ⟨_, hs, relAt⟩ := rel s supported checked
-    plainParts_rbrKnowledgeSoundAt toEpoch1 (plainShape_of_planLayoutAdmitted supported checked)
-      hs (Soundness.rbrKnowledgeSound primeCount s.core) relAt
+    plainParts_rbrKnowledgeSoundAt toEpoch1 cursor
+      (plainShape_of_planLayoutAdmitted supported checked) hs
+      (Soundness.rbrKnowledgeSound primeCount s.core) relAt
 
 end BinaryJoltQed.Piop.Composition.Full

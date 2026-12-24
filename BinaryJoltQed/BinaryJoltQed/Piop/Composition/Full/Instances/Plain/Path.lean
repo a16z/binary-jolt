@@ -264,7 +264,7 @@ end Rows
 /-! ### The parts -/
 
 variable (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
-  {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
+  (cursor : Integer.LaneCursor) {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core}
 
 /-- A protocol with no move has no challenge. -/
 theorem ChallengeNode.elim_done {p : OracleProtocolSpec} (h : p = OracleProtocolSpec.done)
@@ -291,12 +291,12 @@ theorem fullStep_silent (facts : DerivedFacts)
 
 /-- **Where the statement map is `none`, the parts' wire has no move**, at every shape. -/
 theorem plainParts_wire_none (hs : toEpoch1 s = none) :
-    (plainParts toEpoch1).wire s = .done := by
-  have hb : (plainParts toEpoch1).batches s = silentBatches s := by
+    (plainParts toEpoch1 cursor).wire s = .done := by
+  have hb : (plainParts toEpoch1 cursor).batches s = silentBatches s := by
     simp only [plainParts, hs]
-  change fullWire s.derivedFacts s ((plainParts toEpoch1).batches s)
-    ((plainParts toEpoch1).extensions s) = _
-  generalize (plainParts toEpoch1).batches s = B at hb ⊢
+  change fullWire s.derivedFacts s ((plainParts toEpoch1 cursor).batches s)
+    ((plainParts toEpoch1 cursor).extensions s) = _
+  generalize (plainParts toEpoch1 cursor).batches s = B at hb ⊢
   subst hb
   exact congrArg (fun X : Step _ _ _ => X.wire OracleProtocolSpec.done)
     (fullStep_silent s.derivedFacts _ fun _ => rfl)
@@ -304,10 +304,11 @@ theorem plainParts_wire_none (hs : toEpoch1 s = none) :
 /-- **Where the statement map is `none`, the full ledger prices the parts' wire**: the wire has
 no challenge. -/
 theorem plainParts_spanPricedBy_none (hs : toEpoch1 s = none) :
-    SpanPricedBy ((plainParts toEpoch1).ledger s).schedule ((plainParts toEpoch1).wire s)
-      ((plainParts toEpoch1).wireSpan s) :=
+    SpanPricedBy ((plainParts toEpoch1 cursor).ledger s).schedule
+      ((plainParts toEpoch1 cursor).wire s)
+      ((plainParts toEpoch1 cursor).wireSpan s) :=
   ⟨validSpan_jointSpanFrom _ _ _ (by rw [length_ledgerNodes_reductionLeadEvents]; omega),
-    fun c _ => (ChallengeNode.elim_done (plainParts_wire_none toEpoch1 hs) c).elim⟩
+    fun c _ => (ChallengeNode.elim_done (plainParts_wire_none toEpoch1 cursor hs) c).elim⟩
 
 /-- **At a plain shape the full ledger prices the parts' wire at their span map**, where the
 statement map is `some f`. Every priced
@@ -315,21 +316,22 @@ draw's run of rows lies inside the full ledger: its index lies inside the compre
 the epoch-1 wire fits (`compressedNodes_fits`), and the full ledger has the family rows besides.
 A shape with no admitted epoch-1 instance has no challenge after the message. -/
 theorem plainParts_spanPricedBy (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    SpanPricedBy ((plainParts toEpoch1).ledger s).schedule ((plainParts toEpoch1).wire s)
-      ((plainParts toEpoch1).wireSpan s) := by
+    SpanPricedBy ((plainParts toEpoch1 cursor).ledger s).schedule
+      ((plainParts toEpoch1 cursor).wire s)
+      ((plainParts toEpoch1 cursor).wireSpan s) := by
   refine ⟨validSpan_jointSpanFrom _ _ _ (by rw [length_ledgerNodes_reductionLeadEvents]; omega),
     fun c priced => ?_⟩
   by_cases h : Nonempty (Spec.Epoch1.Instance s.core)
   · obtain ⟨i⟩ := h
     obtain ⟨pre, family, post, before, lead, nodes, compressed, -⟩ :=
       PlainLedger.jointRows plain i (s.ledgerInputs plainLedgerParts)
-    have lt := challengeIndex_lt_of_fits (plainParts_wire toEpoch1 plain hs) _
+    have lt := challengeIndex_lt_of_fits (plainParts_wire toEpoch1 cursor plain hs) _
       (compressedNodes_fits s.core) c priced
     rw [compressed] at lt
     exact jointSpanFrom_fits (by rw [before, List.length_map])
       (by rw [lead, List.length_map, List.length_cons]) nodes c priced lt
   · exact (ChallengeNode.elim_done
-      ((plainParts_wire toEpoch1 plain hs).trans (PublicVerifier.rest_empty h)) c).elim
+      ((plainParts_wire toEpoch1 cursor plain hs).trans (PublicVerifier.rest_empty h)) c).elim
 
 /-- **The path bound of the plain parts at a plain shape**, where the statement map is
 `some f`. On every path through the protocol,
@@ -338,8 +340,8 @@ epoch-1 total `Epoch1.binaryJoltError s.core` when the core has an admitted inst
 (`FullProtocolParts.total_of_plain`). It needs no admission of the shape.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem plainParts_pathErrorLeAt (plain : PlainShape s) (hs : toEpoch1 s = some f) :
-    (plainParts toEpoch1).PathErrorLeAt s :=
-  FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy toEpoch1 plain hs)
+    (plainParts toEpoch1 cursor).PathErrorLeAt s :=
+  FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy toEpoch1 cursor plain hs)
 
 /-- **The full path bound of the plain parts at the plain flags**, for every statement map. A
 supported shape at the plain flags that passes the plan checks is plain
@@ -351,12 +353,13 @@ At flags that support a shape that is not plain the statement would need the add
 the ledger parts that Rust computes; the plain parts leave them empty there.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
 theorem plainParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
-    FullPathErrorLe (plainParts toEpoch1) mirrors SupportFlags.plain :=
+    FullPathErrorLe (plainParts toEpoch1 cursor) mirrors SupportFlags.plain :=
   fun s supported checked =>
     match hs : toEpoch1 s with
     | some _ =>
-      plainParts_pathErrorLeAt toEpoch1 (plainShape_of_planLayoutAdmitted supported checked) hs
+      plainParts_pathErrorLeAt toEpoch1 cursor
+        (plainShape_of_planLayoutAdmitted supported checked) hs
     | none =>
-      FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy_none toEpoch1 hs)
+      FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy_none toEpoch1 cursor hs)
 
 end BinaryJoltQed.Piop.Composition.Full
