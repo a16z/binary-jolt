@@ -116,10 +116,12 @@ cursor.
 Read `Integer.AllowanceCovers plan` as the condition that the plan's reservation leaves 34,674 units
 of the work budget, so that the meter has 34,612 weight units after the projection grind at every
 cursor. No Rust check enforces it. Lean's compiled evaluation of the planner gives a plan that
-violates it for capacities that admission rejects (`Integer.WideCountsSelected`), and
-`Integer.AdmittedSelectedPlanAllowanceCovers` states it, unproved, for admitted capacities. The
-theorem also assumes the published lower bound on the number of primes in each sampling interval
-(`Integer.PublishedPrimeCountBound`). A fixed plan draws no prime and needs neither premise.
+violates it for capacities that admission rejects (`Integer.WideCountsSelected`). For admitted
+capacities `Integer.admittedSelectedPlanAllowanceCovers` proves it for every plan the planner
+selects, from one unproved bound on the number of prime-field products that the P1 layout prices
+(`Integer.PrimaryProductsWithin`). The theorem also assumes the published lower bound on the
+number of primes in each sampling interval (`Integer.PublishedPrimeCountBound`). A fixed plan
+draws no prime and needs neither premise.
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new`,
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def BinaryJoltAbortErrorLe : Prop :=

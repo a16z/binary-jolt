@@ -32,9 +32,10 @@ explains the statements. File links are relative to this page.
   completeness has an error: the probability that one attempt aborts
   (`binaryJoltAbortError`). `binaryJolt_abortError_le` bounds it by 0.2555, under
   `PublishedPrimeCountBound` and the premise that the plan's work reservation leaves
-  room for one attempt (`Integer.AllowanceCovers`). No Rust check enforces that premise,
-  and Lean does not prove it for admitted capacities
-  (`Integer.AdmittedSelectedPlanAllowanceCovers` states it, unproved). When the
+  room for one attempt (`Integer.AllowanceCovers`). No Rust check enforces that premise.
+  For admitted capacities Lean proves it for every plan the planner selects
+  (`Integer.admittedSelectedPlanAllowanceCovers`), from one unproved bound on the number
+  of prime-field products that the P1 layout prices (`Integer.PrimaryProductsWithin`). When the
   projection grind has bits, the Rust prover retries an aborted attempt at another
   nonce. These retries are outside the interactive model.
 * **Narrow scope.** The theorems cover configuration masks 0 to 3 and one execution
@@ -68,7 +69,7 @@ obligation outside Lean that applies when the result is used for the Rust system
 | Ideal oracles for the sheets and the BitZ bit tables | Model | All | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Uniform challenges | Model | Completeness, soundness | The model | [Public inputs](#public-inputs-and-explicit-assumptions) |
 | Rust's prime sampler, modelled in Lean, on uniformly random raw draws | Model | Completeness, soundness | The model | [Prime counts](#checking-the-prime-counts) |
-| `Integer.AllowanceCovers` for the shape's plan | Premise | The 0.2555 bound on the completeness error | Unproved (`AdmittedSelectedPlanAllowanceCovers`) | [Prime counts](#checking-the-prime-counts) |
+| `Integer.AllowanceCovers` for the shape's plan | Premise | The 0.2555 bound on the completeness error | Proved for the plans selected for admitted capacities, from the unproved bound `Integer.PrimaryProductsWithin` | [Prime counts](#checking-the-prime-counts) |
 | The Lean protocol and error table model Rust's | Deployment | All, when applied to Rust | Reviewers, by reading | [Rust correspondence](#rust-correspondence-and-its-limits) |
 | A binding commitment and a sound Fiat–Shamir transform | Deployment | Soundness, when applied to Rust | Cryptographic analysis | [Non-interactive audit](noninteractive-audit.md) |
 
