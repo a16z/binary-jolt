@@ -39,9 +39,9 @@ The native exchange is an input of the spine, the field `KeccakParts.native`
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then `register_ram`
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR segment is
 `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
-`gkrOnHost_finish_checked` certifies it with the finish. The chain around it (the routing and
-statement draws, the RAM openings that `Routing::finish` derives from the GKR claims and the
-split values, and the RAM draw) is not yet one script, so the field stays.
+`gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the
+whole chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The
+field stays because the exchange also returns the host's transcript after the chain.
 -/
 
 noncomputable section
