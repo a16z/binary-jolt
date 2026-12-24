@@ -323,7 +323,8 @@ raw draws (`drawPrime_composite_le` in
 allowance of at least 34,612 units (`PrimeScheduleAbortLe`). The interactive theorems run
 this model of the sampler, and `binaryJolt_abortError_le` applies the abort bound to the
 completeness error. `binaryJolt_abortError_le_of_primeCount` does the same without the allowance
-premise, which Lean proves for every shape. No theorem relates the model's uniform raw draws to Rust's transcript.
+premise. Lean proves that premise for every shape that has an admitted instance, and the
+completeness error of a shape with no instance is zero. No theorem relates the model's uniform raw draws to Rust's transcript.
 
 ## Kernel and axiom audit
 

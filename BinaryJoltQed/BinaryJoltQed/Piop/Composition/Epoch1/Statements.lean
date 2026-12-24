@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Composition.Defs.Epoch1.Honest
 
 These statements concern the epoch-1 protocol `binaryJoltReduction s cursor` for shapes whose
 configuration is RV64IM_Zicclsm (mask 3). The verifier uses ideal commitment oracles. The
-prover commits the sheets in the first message. When the shape reserves M records, the verifier
-draws the prime with Rust's sampler, whose work meter reads the lane cursor `cursor` at which
+prover commits the sheets in the first message. When the shape's plan samples its prime, the
+verifier draws it with Rust's sampler, whose work meter reads the lane cursor `cursor` at which
 the prime phase starts. `Configured/Epoch1/Statements.lean` states the same guarantees for every
 configuration in scope. These statements are its specialization to mask 3.
 
@@ -54,9 +54,10 @@ Read the statement as ArkLib completeness under the uniform challenge oracle. Th
 holds when some step count gives an `HonestProverInput`. This is a halting Sail run with its honest
 header under the ladder policy, encoded in the sheets. `Set.univ` imposes no condition on the
 output. The honest prover `binaryJoltProver` reads the cycles of the records from its sheets. The
-error is zero without an M reservation. With one, the verifier draws the prime with Rust's sampler,
-and the error is the largest probability over the instances of the shape that one run of the sampler
-aborts. The bound needs no premise on the cursor or on the sampler's work allowance;
+error is zero without an M reservation, and when the selected plan fixes its prime. When the plan
+samples its prime, the verifier draws it with Rust's sampler, and the error is the largest
+probability over the instances of the shape that one run of the sampler aborts.
+The bound needs no premise on the cursor or on the sampler's work allowance;
 `Configured.Epoch1.BinaryJoltPrimeCountAbortErrorLe` bounds the error by $0.2555$ under
 `PublishedPrimeCountBound`. Without that premise Lean proves no bound below 1 on this error for a
 shape with a sampled prime. When the projection grind has bits,

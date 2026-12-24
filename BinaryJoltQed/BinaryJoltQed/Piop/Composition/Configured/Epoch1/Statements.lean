@@ -22,7 +22,8 @@ completeness, and `Spec.Epoch1.HaltingSailRun` specifies soundness.
 * `BinaryJoltAbortErrorLe` bounds the completeness error by $0.2555$ under
   `PublishedPrimeCountBound`, when the sampler's work allowance covers one attempt.
 * `BinaryJoltPrimeCountAbortErrorLe` gives the same bound under `PublishedPrimeCountBound` alone:
-  the allowance premise holds for every shape.
+  the allowance premise holds for every shape that has an instance, and the error of a shape with
+  no instance is zero.
 
 `Configured/Epoch1/Proofs/Statements.lean` states these as theorems.
 -/
@@ -45,9 +46,10 @@ Read the statement as ArkLib completeness under the uniform challenge oracle. Th
 holds when some step count gives an `HonestProverInput`. This is a halting Sail run with its honest
 header under the ladder policy, encoded in the sheets. `Set.univ` imposes no condition on the
 output. The honest prover `binaryJoltProver` reads the cycles of the records from its sheets. The
-error is zero without an M reservation. With one, the verifier draws the prime with Rust's sampler,
-and the error is the largest probability over the instances of the shape that one run of the sampler
-aborts. The bound needs no premise on the cursor or on the sampler's work allowance;
+error is zero without an M reservation, and when the selected plan fixes its prime. When the plan
+samples its prime, the verifier draws it with Rust's sampler, and the error is the largest
+probability over the instances of the shape that one run of the sampler aborts.
+The bound needs no premise on the cursor or on the sampler's work allowance;
 `BinaryJoltPrimeCountAbortErrorLe` bounds the error by $0.2555$ under `PublishedPrimeCountBound`
 alone. Without that premise Lean proves no bound below 1 on this error for a shape with a sampled
 prime. When the projection grind has bits, the Rust prover retries an aborted
@@ -139,11 +141,13 @@ every shape in scope and every lane cursor, the completeness error
 `binaryJoltAbortError s cursor` is at most $0.2555$, assuming only the published lower bound on
 the number of primes in each sampling interval (`Integer.PublishedPrimeCountBound`).
 
-The allowance premise of `BinaryJoltAbortErrorLe` holds for every shape. The error is a maximum
-over the instances of the shape, and admission of each instance bounds the sum of the thirteen M
-capacities by $2^{27}$ (`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`,
-reached from `RegistrationDescriptor::check_capacities`). The shape's plan is the planner's
-selection for those capacities. For such capacities the P1 layout prices at most
+The allowance premise of `BinaryJoltAbortErrorLe` holds for every shape that has an instance. The
+error is the supremum over the instances of the shape, and it is zero when there are none: a shape
+whose capacities admission rejects has no instance, and its plan may violate the allowance.
+Admission of each instance bounds the sum of the thirteen M capacities by $2^{27}$
+(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`, reached from
+`RegistrationDescriptor::check_capacities`). The shape's plan is the planner's selection for
+those capacities. For such capacities the P1 layout prices at most
 `Spec.frontierProductLimit` prime-field products (`Integer.primaryProductsWithin`), and every
 selected plan that samples its prime then leaves room for one sampler attempt
 (`Integer.admittedSelectedPlanAllowanceCovers`).

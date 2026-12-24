@@ -4,8 +4,8 @@ import BinaryJoltQed.Piop.Composition.Defs.FrontPhases
 # The phases of the front with Rust's prime sampler
 
 Rust's verifier samples the prime from raw 128-bit draws and rejects when the sampler aborts.
-The model draws all the raw values the sampler may read as one challenge, then checks that the
-sampler returned a prime. That challenge takes the place of the ideal sampler's uniform prime and
+The model draws all the raw values the sampler may read as one challenge, then rejects if the
+sampler aborted. That challenge takes the place of the ideal sampler's uniform prime and
 carries the same phase label, so the ledger still prices it as the prime projection.
 
 ## Main definitions

@@ -31,7 +31,8 @@ public program without advice.
 
 - **`binaryJolt_complete`** states completeness up to the prime sampler. Under uniformly random
   challenges, the verifier accepts on every honest input except with the probability that one run
-  of the prime sampler aborts; that probability is zero when the shape reserves no M records. Such
+  of the prime sampler aborts; that probability is zero when the shape reserves no M records or
+  its plan fixes the prime. Such
   an input is the honest encoding of a halting Sail run, for an instance whose header is the one
   that the default capacity rule (the ladder) gives for that run. A companion theorem,
   `binaryJolt_policyComplete`, proves the same for every capacity rule, the ladder or a pinned

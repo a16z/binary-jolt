@@ -149,7 +149,7 @@ def BinaryJoltComplete : Prop :=
 * `.ofStateless ⟨Choreo.uniformDraw (binaryJoltProtocolSpec s)⟩` answers each
   challenge of the protocol with a fresh uniform value from its set. Completeness
   holds for these uniformly random challenges, not for every choice of challenges:
-  when the shape reserves M records, the verifier draws raw values for Rust's prime
+  when the shape's plan samples its prime, the verifier draws raw values for Rust's prime
   sampler as one challenge, and some raw values make the sampler abort.
 * An input here is a pair of the public part and the prover's sheets. `input.1.1` is
   the instance and `input.2` is the sheets.
@@ -164,7 +164,8 @@ def BinaryJoltComplete : Prop :=
 * `Set.univ` is the trivial output relation, and `binaryJoltAbortError s cursor` is the
   completeness error
   ([`Piop/Composition/Defs/Epoch1/Error.lean`](../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Error.lean)).
-  It is zero when the shape reserves no M records. Otherwise it is the largest
+  It is zero when the shape reserves no M records or its plan fixes the prime. Otherwise
+  it is the largest
   probability, over the instances of the shape, that one run of the sampler aborts.
   `BinaryJoltPrimeCountAbortErrorLe` bounds it by 0.2555 under
   `PublishedPrimeCountBound` alone. Lean proves that a selected plan that samples its

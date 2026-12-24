@@ -83,7 +83,9 @@ def primeAbortAt {s : Shape} (on : s.placement.integer ≠ none) (i : Instance s
 open Classical in
 /-- **The completeness error of the protocol.** Without an M reservation no prime is sampled
 and the error is zero. With one, it is the largest abort probability of Rust's prime sampler,
-`primeAbortAt`, over the instances of the shape at the lane cursor `cursor` of the prime phase.
+`primeAbortAt`, over the instances of the shape at the lane cursor `cursor` of the prime phase;
+that probability is zero when the plan fixes its prime, and the error is zero when the shape has
+no instance.
 The plan, and with it the sampled interval, is fixed by the shape; the meter reads the plan,
 the defect bound of the instance's integer system and the cursor. The value is a single
 attempt's abort probability: no bound on the work allowance is assumed, and the Rust prover's

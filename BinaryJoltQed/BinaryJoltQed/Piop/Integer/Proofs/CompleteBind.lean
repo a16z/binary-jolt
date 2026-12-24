@@ -80,9 +80,9 @@ noncomputable def honestSuccess {c : OracleScope} {P : Type} {p : OracleProtocol
     QueryImpl (challengeSpec oracleRoles p) ProbComp)) (s.jointRunAux w d ok)}[
       o.2.2 = some o.2.1.1 ∧ o.2.1 ∈ rel]
 
-/-- The induction statement for the oracle-mode constructors of a head script: a tail that
-succeeds with probability at least `1 - ε` on every claim in `mid` scales the head's success
-probability by at most `1 - ε`. -/
+/-- The induction statement for the oracle-mode constructors of a head script: when the tail
+succeeds with probability at least `1 - ε` on every claim in `mid`, the composition succeeds with
+probability at least `1 - ε` times the head's success probability. -/
 private def KeepsSuccess (ε : ℝ≥0∞) :
     {mode : Mode} → {c : OracleScope} → {Mid : OracleBundle} → {P Q B : Type} →
     {p : mode.Tree} → Choreo mode c Mid P Q B p → Prop

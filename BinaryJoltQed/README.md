@@ -67,7 +67,7 @@ for every shape `s` in scope.
 
 | Theorem | Claim |
 | --- | --- |
-| `binaryJolt_complete` | Take a halting Sail run, an admitted instance whose header is the one the ladder gives for that run, and sheets that encode the run. With uniformly random challenges, the verifier rejects with probability at most `binaryJoltAbortError s cursor`, the probability that one run of Rust's prime sampler aborts at the lane cursor `cursor` (zero when the shape reserves no M records). |
+| `binaryJolt_complete` | Take a halting Sail run, an admitted instance whose header is the one the ladder gives for that run, and sheets that encode the run. With uniformly random challenges, the verifier rejects with probability at most `binaryJoltAbortError s cursor`, the probability that one run of Rust's prime sampler aborts at the lane cursor `cursor` (zero when the shape reserves no M records or its plan fixes the prime). |
 | `binaryJolt_rbrKnowledgeSound` | Assume `PublishedPrimeCountBound`. The verifier is round-by-round knowledge sound with error `binaryJoltNodeError s` at each challenge. The witness is a step count `n`. |
 | `binaryJolt_pathError_le` | On every path through the protocol, the per-challenge errors sum to at most `binaryJoltError s`, the total of a public error table. |
 
