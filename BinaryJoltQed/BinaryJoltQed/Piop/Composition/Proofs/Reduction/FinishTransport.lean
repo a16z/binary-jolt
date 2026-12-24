@@ -307,9 +307,6 @@ private theorem tail_of_ports :
   unfold resumeMemory
   exact run tail k fits
 
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
 /-- With no integer reservation, both transported hosts follow the same
 memory-to-opening schedule on every cycle result. At the checked results
 their full tails agree on every remaining transcript, starting with the
@@ -368,11 +365,23 @@ theorem transported_withoutInteger :
   let fr : ∀ z, (withoutInteger t off access z).Follows tail := memory_follows_all t off access
   obtain ⟨es, slots⟩ := transported_ports (o := o) p prog e xs ρ σ parts configuration
   refine ⟨fl, fr, es, ?_⟩
-  intro i d ts q q'
-  obtain ⟨ec, cycles⟩ := slots i d ts
+  intro i d ts
+  have slot := slots i d ts
+  revert slot
+  generalize (Router.Slots.Virtual.configuredProtocol ⟨a.logT⟩ s.routing left.exit
+    left.registered.gathers i).eval d ts = q
+  generalize (Router.Slots.Virtual.configuredProtocol ⟨a.logT⟩ t.routing right.exit
+    right.registered.gathers i).eval d (cast (congrArg (fun w => OracleTranscript w) es) ts) = q'
+  intro slot
+  obtain ⟨ec, cycles⟩ := slot
   refine ⟨ec, ?_⟩
-  intro tc u w y z
-  obtain ⟨checks, data, checked, returned, report, delta, hz, paths⟩ := cycles tc
+  intro tc
+  have cycle := cycles tc
+  revert cycle
+  generalize (s.run q.2.1).eval q.2.2 tc = u
+  generalize (t.run q'.2.1).eval q'.2.2 (cast (congrArg (fun j => OracleTranscript j) ec) tc) = w
+  intro cycle u w y z
+  obtain ⟨checks, data, checked, returned, report, delta, hz, paths⟩ := cycle
   have prior := carried_eq (o := o) p prog off xs ρ σ parts configuration y z report delta
   refine ⟨checks, data, checked, returned, ?_, hz, ?_⟩
   · have both : Together tail (withoutInteger s off access y) (withoutInteger t off access z) := by

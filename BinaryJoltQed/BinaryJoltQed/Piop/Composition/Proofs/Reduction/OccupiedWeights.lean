@@ -434,8 +434,6 @@ theorem weight_post_of_returns (plan : Native o p)
 
 variable {placed : Placement view}
 
--- TODO(budget): read, before and canonical mention the intro'd lets; unfolding them did not help
-set_option maxHeartbeats 1200000 in
 /-- For the occupied continuation of `occupied_bind`, recover both protected
 claims on the same history. The cycle checks supply the split, the full read
 input supplies the universal folded claim, and the final reduction supplies
@@ -512,10 +510,18 @@ theorem occupied_slot_weights (base : Native o placed)
     CrossingWeight.route_of_registration source data first route samples rfl agree
   have read := read_input (readConfig source.native) o.bundle source.trace reads.toInput target
     rp hooks data input
-  refine ⟨weight_post_of_returns p y data trRead trValue out.ports.draws binary routeOK dec
-    read.toConfiguredReadsHold before ⟨out.address, canonical⟩
-    ⟨fun i => (integer i).bridge, added⟩, ?_⟩
+  have post := weight_post_of_returns p y data trRead trValue out.ports.draws binary routeOK dec
+  have readsHold := read.toConfiguredReadsHold
+  dsimp only at post
+  dsimp only [source, g, rp, sources, reads, target, hooks, rd, values, claims, out, integer]
+    at readsHold before canonical added
+  refine ⟨by
+    dsimp only [source]
+    with_reducible exact post readsHold before ⟨_, canonical⟩ ⟨_, added⟩, ?_⟩
   obtain ⟨wire, pass⟩ := cycle_wire source stmt data tr passed
+  replace wire : y.after.output.linked.statement = stmt := by
+    dsimp only [y, r]
+    with_reducible exact wire
   have present := occupied_gathers p occupied
   obtain ⟨_, split, parts⟩ := bound_projection p.binding same present pack v
   have existsSplit : (p.host.registered.ofOutput v).isSome := split.symm.trans pass
@@ -524,7 +530,20 @@ theorem occupied_slot_weights (base : Native o placed)
   have actual : p.registered.split v.pending v.portExit = some (p.host.joined stmt) := by
     rw [hj]
     exact hx
-  exact slot_ports_of_folded (o := o) placed base.program base.configuration base.scope
-    base.absent route samples y _ same present pack v data wire actual dec hot read.portReads
+  have folded : Memory.Read.FoldedReadsHold (readConfig base.program)
+      (readHooks (geometry := g) base.program sources) (p.trace data) data
+      (y.reads base.program).toInput.p (fun _ => (slotTarget g y.fields).getD 0) :=
+    read.portReads
+  have gathers : p.registered.gathers ≠ [] := present
+  have pack' : VirtualOutput ⟨a.logT⟩ (families placed.frame).exitShape = p.Statement := pack
+  have wire' : y.after.output.linked.statement = p.binding.statement (cast pack' v) := wire
+  have actual' : p.registered.split v.pending v.portExit =
+      some (p.host.joined (p.binding.statement (cast pack' v))) := actual
+  have dec' : Decode p.source data := dec
+  have h := by
+    with_reducible
+      exact slot_ports_of_folded (o := o) placed base.program base.configuration base.scope
+        base.absent route samples y _ same gathers pack' v data wire' actual' dec' hot folded
+  exact h
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
