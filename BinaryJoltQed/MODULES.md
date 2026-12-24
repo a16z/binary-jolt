@@ -712,6 +712,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
+| [`Piop/Composition/Full/Interface/Host/SlotGatherPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/SlotGatherPricing.lean) | Exact pricing of the slot section with a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/SlotPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/SlotPricing.lean) | Exact pricing of the slot batch | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamBatches.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamBatches.lean) | Exact pricing of the memory stream's image, advice and value batches | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamPricing.lean) | Exact pricing of the memory stream | hand-written |
