@@ -18,9 +18,8 @@ coefficients and one challenge per Sum-check round. `ReductionHostRowsPriced` sa
 these draws errs at most as its ledger row. This file states it at the view and batch shape of
 `hostedLayout` and the ledger of the layout's parts.
 
-One premise remains: the admitted round degree is at most the ledger's. It holds when the
-admitted chunk widths are the ledger's (`admitted_degree_le_ledger`, under the placement's
-native layout).
+The admitted round degree is the ledger's: both are the degree of the shape's chunk widths,
+which the admitted context has (`ReductionInputs.widths_eq`). So this needs no premise.
 
 ## Main results
 
@@ -35,7 +34,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full
 
 open Interactive Interaction PFunctor
-open Spec.Full.Epoch1 (Shape LedgerInputParts)
+open Spec.Full.Epoch1 (Shape LedgerInputParts LedgerInputs)
 open Ledger.Full (FullShape)
 open Reduce.Cycles (TableView)
 open Schedule (Stage)
@@ -100,16 +99,24 @@ theorem bigintFrontSegment_exactlyPricedBy (on : full.xbigint = true)
 
 end Segments
 
-/-- **The cycle reduction's host batch is priced by the ledger at the host layout**, when the
-admitted round degree is at most the ledger's (`degree`). The batching coefficients cost the
-error of their row. Each round costs the admitted degree over the field size, at most its row's.
+/-- **The admitted round degree is the ledger's.** Both are the degree of the shape's chunk
+widths: the admitted context has them (`ReductionInputs.widths_eq`), and so does the ledger's
+base shape.
+`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+theorem ReductionInputs.degree_eq (red : ReductionInputs) (s : Shape) (inputs : LedgerInputs) :
+    Verifier.Stages.Reduce.Cycles.degree (red.admitted s) =
+      (s.ledgerShape inputs).base.reduceDegree :=
+  congrArg Verifier.Stages.Reduce.Cycles.degreeFor (red.widths_eq s)
+
+/-- **The cycle reduction's host batch is priced by the ledger at the host layout.** The batching
+coefficients cost the error of their row. Each round costs the admitted degree over the field
+size, which is its row's, since the admitted degree is the ledger's
+(`ReductionInputs.degree_eq`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
 theorem hostedLayout_reductionHostRowsPriced (parts : Shape → LedgerInputParts)
-    (red : ReductionInputs) (wires : ∀ s, StageWires s) (s : Shape)
-    (degree : Verifier.Stages.Reduce.Cycles.degree (red.admitted s) ≤
-      (s.ledgerShape (s.ledgerInputs (parts s))).base.reduceDegree) :
+    (red : ReductionInputs) (wires : ∀ s, StageWires s) (s : Shape) :
     ReductionHostRowsPriced ((hostedLayout parts red wires).view s)
       ((hostedLayout parts red wires).shape s) (s.ledgerShape (s.ledgerInputs (parts s))) :=
-  reductionHostRowsPriced _ _ _ degree
+  reductionHostRowsPriced _ _ _ (red.degree_eq s _).le
 
 end BinaryJoltQed.Piop.Composition.Full

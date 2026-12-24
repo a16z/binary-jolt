@@ -662,11 +662,13 @@ import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.Hosted
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlySegments
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LateSegments
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Layout
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LedgerParts
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Oracles
