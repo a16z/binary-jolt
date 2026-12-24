@@ -213,8 +213,9 @@ private theorem census_within {counts : Fin Verifier.mClassCount → ℕ}
 
 /-- **The P1 layout of admitted capacities prices few enough prime-field products.** Unproved.
 For capacities summing to at most $2^{27}$ whose P1 layout has at most $2^{36}$ bits, the layout
-prices at most `Spec.frontierProductLimit` products at its bit count: 14,500 up to $2^{20}$ bits,
-41,000 from $2^{29}$ to $2^{32}$ and 27,300 above, with 60,000 elsewhere. The capacities with
+prices at most `Spec.frontierProductLimit` products at its bit count: 14,500 from $2^{14}$ to
+$2^{20}$ bits, 41,000 from $2^{29}$ to $2^{32}$, then 28,100, 27,900, 27,600 and 27,300 at
+$2^{33}$ to $2^{36}$, and 60,000 elsewhere. The capacities with
 three classes at $2^{24} - 1$ and ten at $2^{23} - 1$ give 22,475 products at $2^{35}$ bits, and
 capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled evaluation). A proof
 needs a bound on the rank spans of each class from the capacities and on the bit pieces of each

@@ -113,7 +113,8 @@ while every frontier chain within the row cap still leaves room for one sampler 
 shared layout prices at most 4,000 (`PriceBounds`); a P1 layout prices more. -/
 def frontierProductLimit (n : ℕ) : ℕ :=
   if n ≤ 13 then 60000 else if n ≤ 20 then 14500 else if n ≤ 28 then 60000
-  else if n ≤ 32 then 41000 else 27300
+  else if n ≤ 32 then 41000 else if n = 33 then 28100 else if n = 34 then 27900
+  else if n = 35 then 27600 else 27300
 
 /-- The reservation units that `frontierProductLimit n` products add above the 4,000 products
 `reservationBound` prices. -/
