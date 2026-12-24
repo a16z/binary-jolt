@@ -690,10 +690,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
+| [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
+| [`Piop/Composition/Full/Instances/Host/LateSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LateSegments.lean) | The wires of the router stages and of the memory stream's draws | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Layout.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Layout.lean) | The host's stage layout at every shape | hand-written |
 | [`Piop/Composition/Full/Instances/Host/LedgerParts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LedgerParts.lean) | The ledger parts that Rust computes from the header | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The cycle reduction's host batch is priced at the host layout | hand-written |
+| [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The host layout's segments are priced by their rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Complete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Complete.lean) | Completeness inputs of today's protocol at the projected statement | hand-written |

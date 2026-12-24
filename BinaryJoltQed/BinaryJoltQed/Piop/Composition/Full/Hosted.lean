@@ -80,6 +80,13 @@ each with its ledger rows, and the rows `tail s` price the closing script.
 structure HostLayout where
   /-- The admitted descriptor that the cycle reduction reads at each shape. -/
   admitted : Shape → Verifier.Admitted
+  /-- The descriptor has the shape's trace exponent, as the context that the verifier admits
+  from an instance's header does.
+  `crates/binary-jolt-verifier/src/statement.rs:603` (`check_header_geometry`) -/
+  logT_eq : ∀ s, (admitted s).logT = s.logT
+  /-- The descriptor has the chunk widths of the shape's placement, as the admitted context
+  does. `crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+  widths_eq : ∀ s, (admitted s).widths = s.core.widths
   /-- The committed oracles that the cycle reduction reads. -/
   O : Shape → OracleBundle
   /-- The table view of the cycle reduction. -/

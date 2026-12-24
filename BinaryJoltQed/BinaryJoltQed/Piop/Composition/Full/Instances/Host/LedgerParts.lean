@@ -19,9 +19,9 @@ Xbigint class. Both kinds of family write RAM and read it through a virtual view
 
 ## What stays a parameter
 
-Five dimensions have no closed form here (`LedgerPartsParams`):
+Four dimensions have no closed form here (`LedgerPartsParams`):
 
-* the bounds and link-address member degrees of each family;
+* the link-address member degrees of each family;
 * the claims of the Keccak port families;
 * the number of native Xbigint endpoints;
 * the claims of the Xbigint family group.
@@ -29,6 +29,7 @@ Five dimensions have no closed form here (`LedgerPartsParams`):
 ## Main definitions
 
 * `LedgerPartsParams`: the parameters.
+* `boundsDegree`: the round degree of a family's bounds member.
 * `rustLedgerParts`: the parts at every shape.
 
 ## Main results
@@ -45,17 +46,13 @@ open Ext.Bigint (Call)
 open Ledger (GroupKind)
 open Ledger.Full (PortFamily)
 open Reduce.Ports.Ported (keccakPortCount keccakWords keccakKeyCalls keccakLaneBits
-  keccakCycleWidths bigintPortCount)
+  keccakCycleWidths bigintPortCount bigintWords boundGenerators)
 open Spec.Full.Epoch1 (Shape LedgerInputParts)
 open Schedule (Stage)
 
 /-- **The dimensions of the ledger parts with no closed form here.** A port family is
 `.inl sponge` for a Keccak partition and `.inr call` for an Xbigint class. -/
 structure LedgerPartsParams where
-  /-- The per-round degrees of each family's bounds member. They follow from the bound
-  generators of every port's word count, which no Lean layer computes as degrees yet.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236-272` (`plan_bounds`) -/
-  bounds : Shape → Bool ⊕ Call → List ℕ
   /-- The per-round degrees of each family's link-address member. They depend on the lowest RAM
   address of the program key, which the shape does not carry.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189-240`
@@ -113,6 +110,40 @@ def keccakAccessDegrees (sponge : Bool) : List ℕ :=
   (List.range L).map lane ++ List.replicate (s.keccakLocalLog sponge)
     (2 + (keccakCycleWidths s.logT).length + (hostRamWidths s).length)
 
+/-- **The round degree of a bounds member** over port bases with the digit widths `widths`, for
+ports with the word counts `words`. Each port whose bound has a generating digit $g$ (a nonzero
+digit of $n - 1$) adds one term per generator: the equality column, the flavour's selector, the
+generate read of $g$ and the propagate read of each later digit. The term has $2 + k - g$
+factors over $k$ digits. Without lane slots Rust bounds every record round by the largest factor
+count, and by 1 without a term. The first generator gives the most factors.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236-272` (`plan_bounds`),
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:207-219` (`carry_factors`),
+`crates/binary-jolt-verifier/src/stages/link/record.rs:488-499` (`scoped_degrees`) -/
+def boundsDegree (widths words : List ℕ) : ℕ :=
+  words.foldr (fun n degree => match boundGenerators widths n with
+    | [] => degree
+    | g :: _ => max degree (2 + widths.length - g)) 1
+
+/-- **A Keccak partition's bounds member**: one round per record bit, each of `boundsDegree` over
+the RAM address digits and the words of every port of both flavours. A flavour that is not called
+has no words and adds no term.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713-755` (`Builder::finish`, no
+lane slots) -/
+def keccakBoundsDegrees (sponge : Bool) : List ℕ :=
+  List.replicate (s.keccakLocalLog sponge) (boundsDegree (hostRamWidths s)
+    ((List.finRange 2).flatMap fun f => (List.finRange (keccakPortCount sponge)).map fun π =>
+      keccakWords sponge keccakKeyCalls f π))
+
+/-- **An Xbigint class's bounds member**: one round per record bit, each of `boundsDegree` over
+the RAM address digits and the class's four-word ports.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713-755` (`Builder::finish`, no
+lane slots) -/
+def bigintBoundsDegrees (call : Call) : List ℕ :=
+  let flavour := Piop.Ports.bigintFlavour call
+  List.replicate (_root_.BinaryJoltQed.Full.clog2 (s.bigintCounts call))
+    (boundsDegree (hostRamWidths s)
+      ((List.finRange (bigintPortCount flavour)).map (bigintWords flavour 0)))
+
 end Dimensions
 
 /-- **Each Keccak partition's early members**: five members of `m_K` rounds each, the link
@@ -141,7 +172,7 @@ def keccakPortFamily (p : LedgerPartsParams) (s : Shape) (sponge : Bool) : PortF
       List.replicate (keccakLaneBits sponge keccakKeyCalls) 2 ++
         List.replicate (s.keccakLocalLog sponge)
           (2 + (keccakCycleWidths s.logT).length + (hostRamWidths s).length),
-      p.bounds s (.inl sponge), List.replicate (s.keccakLocalLog sponge) 3,
+      keccakBoundsDegrees s sponge, List.replicate (s.keccakLocalLog sponge) 3,
       p.linkAddress s (.inl sponge)]
   writes := true
   readsVirtually := true
@@ -161,7 +192,7 @@ def bigintPortFamily (p : LedgerPartsParams) (s : Shape) (call : Call) : PortFam
   { linkCoefficients := ports + 1
     recordBits := m
     parameters := portParameterGroups s ports m
-    members := [[2, 2] ++ record, [2, 2] ++ record, p.bounds s (.inr call),
+    members := [[2, 2] ++ record, [2, 2] ++ record, bigintBoundsDegrees s call,
       List.replicate m 3, p.linkAddress s (.inr call), List.replicate m (2 + d)]
     writes := true
     readsVirtually := true }
