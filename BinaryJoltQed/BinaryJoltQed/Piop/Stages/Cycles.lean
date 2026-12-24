@@ -108,36 +108,36 @@ theorem cycleDegree_eq (admitted : Admitted) :
   rfl
 
 /-- **The bytecode address sum** of the committed data `d`, the value that the bytecode address
-claim states, over the bytecode addresses `k` and the cycles `j`:
-`∑_k eq(a_bc, k) ∑_j (h₀ eq(r₃, j) + h₁ eq(r₄, j) + h₂ eq(r₅, j) + h₃ eq(0, j) + h₄ next(r₃, j))
-BcRa(k, j)`, that is `∑_k eq(a_bc, k) ∑_ℓ h_ℓ ∑_j E_ℓ(j) BcRa(k, j)`.
+claim states, over the bytecode addresses `q` and the cycles `j`:
+`∑_q eq(a_bc, q) ∑_j (h₀ eq(r₃, j) + h₁ eq(r₄, j) + h₂ eq(r₅, j) + h₃ eq(0, j) + h₄ next(r₃, j))
+BcRa(q, j)`, that is `∑_q eq(a_bc, q) ∑_ℓ h_ℓ ∑_j E_ℓ(j) BcRa(q, j)`.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadCycleInputClaims` -/
 def bytecodeAddressSum (x : ConfiguredInput view shape) (d : O.Data) : F128 :=
-  ∑ k, Protocol.eq (pointOf x.base.aBc) (Protocol.bits k) * ∑ j,
+  ∑ q, Protocol.eq (pointOf x.base.aBc) (Protocol.bits q) * ∑ j,
     (x.base.folds[0] * Protocol.eq (pointOf x.base.r₃) (Protocol.bits j) +
       x.base.folds[1] * Protocol.eq (pointOf x.base.r₄) (Protocol.bits j) +
       x.base.folds[2] * Protocol.eq (pointOf x.base.r₅) (Protocol.bits j) +
       x.base.folds[3] * Protocol.eq (fun _ => (0 : F128)) (Protocol.bits j) +
       x.base.folds[4] * Protocol.next (pointOf x.base.r₃) (Protocol.bits j)) *
-    Tables.bcRa admitted.widths (tableBits view d) k j
+    Tables.bcRa admitted.widths (tableBits view d) q j
 
 /-- **The bytecode address sum in the form of `Reduce.Cycles`**: the extension at `a_bc` of the
-weighted table `∑_ℓ h_ℓ R_ℓ[k]`, `R_ℓ[k] = ∑_j E_ℓ(j) BcRa(k, j)`
+weighted table `∑_ℓ h_ℓ R_ℓ[q]`, `R_ℓ[q] = ∑_j E_ℓ(j) BcRa(q, j)`
 (`Tables.bytecodeAddressClaim`). -/
 theorem bytecodeAddressSum_eq (x : ConfiguredInput view shape) (d : O.Data) :
     bytecodeAddressSum view shape x d =
-      ∑ k, Protocol.eq (pointOf x.base.aBc) (Protocol.bits k) *
+      ∑ q, Protocol.eq (pointOf x.base.aBc) (Protocol.bits q) *
         Tables.bytecodeAddressClaim admitted.widths (tableBits view d) (foldOf x.base)
           (Tables.bytecodeCycleWeight (pointOf x.base.r₃) (pointOf x.base.r₄)
-            (pointOf x.base.r₅)) k := by
+            (pointOf x.base.r₅)) q := by
   have groups (g : Tables.BytecodeGroup → F128) :
       ∑ ℓ, g ℓ = g .router + g .read + g .value + g .entry + g .next := by
     change ∑ ℓ ∈ {.router, .read, .value, .entry, .next}, g ℓ = _
     simp only [Finset.mem_insert, Finset.mem_singleton, reduceCtorEq, or_self,
       not_false_eq_true, Finset.sum_insert, Finset.sum_singleton, add_assoc]
   unfold bytecodeAddressSum
-  refine Finset.sum_congr rfl fun k _ =>
-    congrArg (Protocol.eq (pointOf x.base.aBc) (Protocol.bits k) * ·) ?_
+  refine Finset.sum_congr rfl fun q _ =>
+    congrArg (Protocol.eq (pointOf x.base.aBc) (Protocol.bits q) * ·) ?_
   rw [Tables.bytecodeAddressClaim, groups]
   simp only [Tables.bytecodeWeighted, Finset.mul_sum, ← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun j _ => ?_
@@ -146,7 +146,7 @@ theorem bytecodeAddressSum_eq (x : ConfiguredInput view shape) (d : O.Data) :
 
 /-- **The mirror sum** of the `k`-th chunk `c` of the mirror set, at its digit point `u = u_c`:
 `∑_j eq(r₃, j) Chunk_c(u, j) Flip_c(u, j)`. The mirror claim of `c` states that it is
-`∏_h u_h (1 + u_h)`, the value that a one-hot digit vector gives at every cycle.
+`∏_p u_p (1 + u_p)`, the value that a one-hot digit vector gives at every cycle.
 `crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` -/
 def mirrorSum (x : ConfiguredInput view shape) (d : O.Data) (k : Fin shape.mirror.chunks.card) :
     F128 :=
@@ -158,12 +158,12 @@ def mirrorSum (x : ConfiguredInput view shape) (d : O.Data) (k : Fin shape.mirro
 
 /-- **The mirror claim in the form of `Reduce.Cycles`**: the `k`-th mirror claim holds exactly
 when the batched mirror residual of its chunk `c`,
-`∑_j eq(X, j) (Chunk_c(Y, j) Chunk_c(1 + Y, j) - ∏_h Y_h (1 + Y_h))`, vanishes at
+`∑_j eq(X, j) (Chunk_c(Y, j) Chunk_c(1 + Y, j) - ∏_p Y_p (1 + Y_p))`, vanishes at
 `(X, Y) = (r₃, u_c)` (`Reduce.Cycles.mirrorClaim_iff_residualEval`). -/
 theorem mirrorSum_eq_iff (x : ConfiguredInput view shape) (d : O.Data)
     (k : Fin shape.mirror.chunks.card) :
-    (mirrorSum view shape x d k = ∏ h, digitPoint x.base (mirrorIndex shape.mirror k) h *
-        (1 + digitPoint x.base (mirrorIndex shape.mirror k) h)) ↔
+    (mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+        (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
       MvPolynomial.eval
         (Sum.elim (pointOf x.base.r₃) (digitPoint x.base (mirrorIndex shape.mirror k)))
         (OneHotMirror.batchedResidual (Protocol.mirrorFamily admitted.widths (tableBits view d)
@@ -191,13 +191,13 @@ read `Trace`, and the tensor claims `Cells`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim of the bytecode read stage,
-  `z_bc = ∑_k eq(a_bc, k) ∑_ℓ h_ℓ ∑_j E_ℓ(j) BcRa(k, j)` (`bytecodeAddressSum`). -/
+  `z_bc = ∑_q eq(a_bc, q) ∑_ℓ h_ℓ ∑_j E_ℓ(j) BcRa(q, j)` (`bytecodeAddressSum`). -/
   address : x.base.claims.addressClaim = bytecodeAddressSum view shape x d
-  /-- The RAM read-address claim of the RAM read stage: `ramRa(a_ram, r₄)`. -/
+  /-- The RAM read-address claim of the RAM read stage: `RamRa(a_ram, r₄)`. -/
   ramRaRead : x.base.claims.ramRaRead =
     tableAt (pointOf x.base.aRam) (pointOf x.base.r₄) (Tables.ramRa admitted.widths
       (tableBits view d))
-  /-- The RAM value-address claim of the RAM value stage: `ramRa(a_ram, r₅)`. -/
+  /-- The RAM value-address claim of the RAM value stage: `RamRa(a_ram, r₅)`. -/
   ramRaVal : x.base.claims.ramRaVal =
     tableAt (pointOf x.base.aRam) (pointOf x.base.r₅) (Tables.ramRa admitted.widths
       (tableBits view d))
@@ -206,9 +206,9 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
     tableAt (EvalContext.slice (pointOf x.base.x) 0 10) (pointOf x.base.r₃)
       (Tables.variantBits admitted.widths (tableBits view d))
   /-- The first position claim of the router: `Pos₀(x_{s,6:9}, r₃)`, the extension of the position
-  table `Pos₀[v, j]` at the slot coordinates `6, 7, 8` and at `r₃`. The table reads each digit
-  `v ≥ 1` from a column of `Bits`, and restores digit zero as `Pos₀[0, j] = 1 + ∑_{v ≥ 1}
-  Pos₀[v, j]`, so that the digits of a one-hot chunk sum to one. -/
+  table `Pos₀[q, j]` at the slot coordinates `6, 7, 8` and at `r₃`. The table reads each digit
+  `q ≥ 1` from a column of `Bits₀`, and restores digit zero as `Pos₀[0, j] = 1 + ∑_{q ≥ 1}
+  Pos₀[q, j]`, so that the digits of a one-hot chunk sum to one. -/
   pos₀ : x.base.claims.posRa0 =
     tableAt (EvalContext.slice (pointOf x.base.x) 6 3) (pointOf x.base.r₃)
       (Tables.posTable (tableBits view d) 0)
@@ -232,13 +232,13 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
   all committed columns `z`, growth sheets included. -/
   family : ∀ i, (x.family i).value = ∑ j, ∑ z, (x.family i).weight j z * view.cells d j z
   /-- The mirror identity of the `k`-th chunk `c` of the mirror set, at its digit point `u_c`:
-  `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_h u_{c,h} (1 + u_{c,h})` (`mirrorSum`).
+  `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})` (`mirrorSum`).
   Equivalently, the batched mirror residual of `c` vanishes at `(r₃, u_c)` (`mirrorSum_eq_iff`).
   The earlier stages read the one-hot chunks as if they were well formed; this claim tests it.
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs:147-151` -/
   mirror : ∀ k, mirrorSum view shape x d k =
-    ∏ h, digitPoint x.base (mirrorIndex shape.mirror k) h *
-      (1 + digitPoint x.base (mirrorIndex shape.mirror k) h)
+    ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)
 
 /-- **The output claims of the final cycle reduction** about the committed data `d`, for the
 output `out`: the final cycle point `r₆`, the column values `C` and the family endpoint.
@@ -253,8 +253,8 @@ structure CycleOutputClaims (out : CyclesOutput view shape) (d : O.Data) : Prop 
   member's value at `r₆`: `β_F · ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z)` over all committed
   columns `z`, growth sheets included, where `ω̂_i(r₆, z) = ∑_j eq(r₆, j) ω_i(j, z)` is the weight
   of tensor claim `t_i` extended in the cycle. The opening stage proves it. -/
-  endpoint : ∀ e ∈ out.endpoint,
-    e.residual = e.weight * familyGrowthValue view e.claims e.gammas out.point d
+  endpoint : ∀ ep ∈ out.endpoint,
+    ep.residual = ep.weight * familyGrowthValue view ep.claims ep.gammas out.point d
 
 /-- The stage's input record read as an upstream record, through the identity map. -/
 private def selfUpstream : Upstream (ConfiguredInput view shape) view shape where

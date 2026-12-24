@@ -28,19 +28,21 @@ members. The stage itself is `cycleReduction` (`Stages/Cycles.lean`).
 * `Cells(j, z)`: the committed columns `z` at cycle `j`, the trace columns and then the growth
   sheets. The table *grows* when it has growth sheets, committed columns beyond the trace columns.
 * `Bits₀(j, y)`: the 256 columns of sheet 0 at cycle `j` (`tableBits`).
-* The tables read from `Bits₀`: the one-hot bytecode address table `BcRa(k, j)`, the one-hot RAM
-  address table `RamRa(k, j)`, the router's tables `VariantBits(s, j)`, `Pos₀(v, j)`, `Pos₁(v, j)`
-  and `ShouldBranch(j)`, the register increment table `Inc(s, j)`, and for each one-hot chunk `c`
-  its digit vector `Chunk_c(v, j)`, whose digit zero is restored as one plus the sum of the others.
+* The tables read from `Bits₀`: the one-hot bytecode address table `BcRa(q, j)`, the one-hot RAM
+  address table `RamRa(q, j)`, the router's tables `VariantBits(q, j)`, `Pos₀(q, j)`, `Pos₁(q, j)`
+  and `ShouldBranch(j)`, the register increment table `Inc(q, j)`, and for each one-hot chunk `c`
+  its digit vector `Chunk_c(q, j)`, whose digit zero is restored as one plus the sum of the others.
+  The first index `q` is an address, an index read at a slice of the slot point, or a digit.
 
-Here `eq(u, v) = ∏_h (1 + u_h + v_h)`, which over a field of characteristic two is one exactly
-when the Boolean vectors `u` and `v` agree, and `next(r, j)` is the successor weight, `[j = r + 1]`
-on Boolean `r`. For a table `T`, `T(u, r) = ∑_v ∑_j eq(u, v) eq(r, j) T(v, j)` is its extension
+Here `eq(u, q) = ∏_p (1 + u_p + q_p)`, which over a field of characteristic two is one exactly
+when the Boolean vectors `u` and `q` agree, and `next(r, j)` is the successor weight, `[j = r + 1]`
+on Boolean `r`. For a table `T`, `T(u, r) = ∑_q ∑_j eq(u, q) eq(r, j) T(q, j)` is its extension
 (`tableAt`) and `T(r, y) = ∑_j eq(r, j) T(j, y)` its extension in the cycle. `Chunk_c(u, j)` is
 the extension of the digit vector of chunk `c` at the digit point `u`, and `Flip_c(u, j)` that of
 its complement, `Chunk_c(1 + u, j)`. `Chunk_c(u, C)` and `Flip_c(u, C)` read them from sheet 0 of a
 row `C` of column values instead of a cycle (`chunkValueAt`, `flippedChunkValueAt`). `pointOf`
-reads a vector as a point, coordinate 0 first.
+reads a vector as a point, coordinate 0 first, and `x_{s,l:l+w}` is the slice of the `w`
+coordinates of the slot point `x_s` from coordinate `l` on (`EvalContext.slice`).
 
 **The input record.** The input `x` of the stage holds
 * the points at which the earlier stages left their claims: the slot point `x_s`, the cycle points
@@ -73,7 +75,7 @@ coefficients (`CycleBatchMember`):
 * bits reduction: input `δ₀ VariantBits + δ₁ Pos₀ + δ₂ Pos₁ + δ₃ ShouldBranch + δ₄ Inc`, plus two
   digit-zero corrections, plus `∑_i κ_i v_i` over the added column claims; term
   `∑_y (A_y eq(r₃, r₆) + B_y eq(r₅, r₆)) C_y + ∑_i κ_i ∑_y w_{i,y} eq(r₃, r₆) C_y`;
-* chunk mirror: input `∑_k μ_k ∏_h u_{c_k,h} (1 + u_{c_k,h})` over the chunks `c_k` of the mirror
+* chunk mirror: input `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})` over the chunks `c_k` of the mirror
   set, term `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`;
 * family: input `∑_i γ_{F,i} t_i`, term `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y`.
 
@@ -218,7 +220,7 @@ variable {view shape}
 * bits reduction: `δ₀ VariantBits + δ₁ Pos₀ + δ₂ Pos₁ + δ₃ ShouldBranch + δ₄ Inc`, plus the
   digit-zero corrections `δ₁ eq(x_{s,6:9}, 0) + δ₂ eq(x_{s,9:12}, 0)` of the two position
   chunks, plus `∑_i κ_i v_i` over the added column claims;
-* chunk mirror: `∑_k μ_k ∏_h u_{c_k,h} (1 + u_{c_k,h})` over the chunks `c_k` of the mirror set;
+* chunk mirror: `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})` over the chunks `c_k` of the mirror set;
 * family: `∑_i γ_{F,i} t_i` over the tensor claims, zero when no family record is live.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::ReduceCyclesBatchSumchecks` -/
 def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
@@ -233,8 +235,8 @@ def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
       θ.δ 2 * Protocol.eq (EvalContext.slice (pointOf x.base.x) 9 3) (fun _ => 0) +
       ∑ i, θ.κ i * (x.added i).value
   | chunkMirror => ∑ k, θ.μ k *
-      ∏ h, digitPoint x.base (mirrorIndex shape.mirror k) h *
-        (1 + digitPoint x.base (mirrorIndex shape.mirror k) h)
+      ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+        (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)
   | family => ∑ i, θ.γF i * (x.family i).value
 
 /-- **The terminal term of each member** at the final cycle point `r₆` from the column values

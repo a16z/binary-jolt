@@ -19,9 +19,9 @@ the final cycle reduction (`Stages/Cycles.lean`, whose notation this file uses).
 ```
 protocol
   input c
-  run e ← fun _ => (sumcheck f b).script c.sum
+  run ev ← fun _ => (sumcheck f b).script c.sum
   run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
-  output ⟨e, out⟩, oracles o
+  output ⟨ev, out⟩, oracles o
 ```
 
 The input `c` stays in scope while the Sum-check runs, and the cycle reduction reads its claims
@@ -124,15 +124,15 @@ def sumcheckThenCycles : Choreo.OracleScript (SumAndCycleClaims view shape) O
     (EvalAndColumnClaims n view shape) O (sumcheckThenCyclesSpec f b view shape) Unit Unit :=
   protocol
     input c
-    run e ← fun _ => (sumcheck f b).script c.sum
+    run ev ← fun _ => (sumcheck f b).script c.sum
     run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
-    output ⟨e, out⟩, oracles o
+    output ⟨ev, out⟩, oracles o
 
 /-- **The block is the Sum-check bound to the cycle reduction**, by definition. -/
 theorem sumcheckThenCycles_eq_bind :
     sumcheckThenCycles f b view shape = fun c =>
-      ((sumcheck f b).script c.sum).bind fun e =>
-        ((cycleReduction view shape).script c.cycles).bind fun out => outputLine ⟨e, out⟩ :=
+      ((sumcheck f b).script c.sum).bind fun ev =>
+        ((cycleReduction view shape).script c.cycles).bind fun out => outputLine ⟨ev, out⟩ :=
   rfl
 
 /-- **The verifier's checks**, in transcript order. On the Sum-check's transcript `tr₁`, then the
