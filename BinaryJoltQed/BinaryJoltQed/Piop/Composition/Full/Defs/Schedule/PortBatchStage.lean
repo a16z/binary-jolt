@@ -16,9 +16,10 @@ schedule's host two ways to fill that stage.
 ## Why today's hosts do not use the port batch with no ports
 
 The port batch with no port families (`ids = []`) is not the empty step. It still runs the
-native bytecode claim and the add-ons' claims. Its add-on claims (`AddonClaims`) also need an
-enabled binary product add-on to hold the record member. A plain configuration has none.
-Today's hosts also have no binary view of their committed oracles. So they keep a plain step.
+native bytecode claim and the add-ons' claims. A configuration with no binary product records
+gives add-on claims with no record member (`AddonClaims.record = none`). Today's hosts have no
+binary view of their committed oracles, which names the batch's statement. So they keep a plain
+step.
 
 ## The column point of a committed program
 
@@ -180,7 +181,7 @@ The fields are those of `portBatchScript`, then two maps.
 * `merge v out` is the value passed on after the batch output `out`, which carries the column
   point for a committed program.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
 `prepare_ports_stream` call),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
 (`prepare_ports_stream`) -/
@@ -225,7 +226,7 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 /-- **The port batch as a step of the schedule.** At the instance `i` and the earlier value `v`
 the step runs `portBatchScript` at the statement `stmtOf i v`, then, for a committed program, the
 column draw. It merges the output with `merge`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
 `prepare_ports_stream` call),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
 def PortBatchStage.toStep (d : PortBatchStage I B σ) : Step I B σ :=

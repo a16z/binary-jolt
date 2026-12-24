@@ -61,7 +61,7 @@ Why each premise is there:
 * `ignores`: the batch's statement depends on the instance and the earlier values only. The
   route steers only the honest prover.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`) -/
 theorem runsPortBatch_routeFree (committed : Bool) {R J σ : Type}
     (hb : HostBatches (R × J) O σ) (stmtOf : R × J → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ)

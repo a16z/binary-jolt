@@ -55,7 +55,7 @@ column draw when the program is committed (`committed`), with its output merged 
 How to read it: this is `RunsPortBatch` with its two maps hidden. They are the host's choice:
 how the earlier stages' value gives the batch its statement, and how the batch's output joins
 that value.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the `prepare_ports_stream` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the `prepare_ports_stream` call) -/
 def HostBatches.RunsPortBatchAt (committed : Bool) (hb : HostBatches I O σ) : Prop :=
   ∃ (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ),
@@ -91,7 +91,7 @@ theorem HostBatches.RunsPortBatchAt.stageStep_eq {committed : Bool} {hb : HostBa
 /-- **A host built with the port batch runs it at `memory.bytecode`.** If the host's `bytecode`
 field is `BytecodeStage.ports d`, its stage there is the port batch of `d`, at the statement map
 and merge of `d`. This holds by construction.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
 `prepare_ports_stream` call) -/
 theorem HostBatches.runsPortBatch_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
     (h : hb.bytecode = .ports d) :

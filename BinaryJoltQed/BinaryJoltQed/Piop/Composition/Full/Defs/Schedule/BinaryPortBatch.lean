@@ -56,7 +56,7 @@ values. The outer batch, the join and every point they report are those of `host
 How to read it: `host` supplies the statement type `BytecodeStatement host` of the batch. The
 batch's claims `A`, `contracts`, `ids`, `native` and `nativeTargets` are read at that type.
 The new host's bytecode wire is `portBatchSpec` and its output is `PortBatchOutput`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`, which hosts the bytecode batch) -/
 def portBatchHost :
     BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec
@@ -103,7 +103,7 @@ abbrev PortBatchStage.binaryHost (d : PortBatchStage I B σ) :
 the earlier value `v`, the step runs `BinaryHost.bytecode` of `d.binaryHost` at the values of
 the statement `d.stmtOf i v`, then the column draw of a committed program. It merges the output
 with `d.merge`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
 theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
@@ -121,7 +121,7 @@ program and merged by `d.merge`. This holds for any extensions `ext`.
 
 Why the premise is there: a host with a plain step at `memory.bytecode` runs no binary batch.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`) -/
 theorem HostBatches.stageStep_eq_binaryBytecode {hb : HostBatches I B σ}
     {d : PortBatchStage I B σ} (h : hb.bytecode = .ports d) (ext : Extensions I B σ) :

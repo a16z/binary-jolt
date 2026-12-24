@@ -118,28 +118,20 @@ theorem BytecodeStatement.recordClaim_shape
     (st : BytecodeStatement host) : st.recordClaim.shape = recordShape view digits writes :=
   records_shape _ _ _ _ _ _
 
-/-- **The add-ons' claims other than the binary record member**, and where that member goes.
+/-- **Where the binary record member sits**: the add-on whose claims hold it, and that add-on's
+claims before and after it.
 
-How to read it: `claims st a` are the claims of an add-on `a` other than `product`, at the
-statement `st`. The add-on `product` hosts `before st`, then the record member, then
-`after st`.
+How to read it: the add-on `product` hosts `before st`, then the record member, then `after st`.
+`binary` and `product_on` say the member belongs to an enabled binary product add-on. The shapes
+of `before` and `after` are fixed, so the transcript's shape is fixed before any draw.
 
-Why each field is there.
-* `shapes`, `beforeShapes`, `afterShapes` and their laws: the shapes depend on the add-on only,
-  as in Rust. So the transcript's shape is fixed before any draw.
-* `off`: a disabled add-on hosts no claim (`ExtensionSlots.disabled_empty`).
-* `binary`, `product_on`: the record member belongs to an enabled binary product add-on.
-
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
-structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
-  /-- The shapes of each add-on's claims. -/
-  shapes : Addon → List MemberShape
-  /-- The claims of each add-on at each statement. -/
-  claims : S → Addon → List (HostedClaim O)
-  /-- Each add-on's claims have its fixed shapes. -/
-  claims_shapes : ∀ st a, claimShapes (claims st a) = shapes a
-  /-- A disabled add-on hosts no claim. -/
-  off : ∀ st a, a.enabled cfg = false → claims st a = []
+Rust hosts one product member per binary product family whose declared record capacity is
+positive, the GF product (Xgf128) before the CL product (Zbc). The slot names the product whose
+member checks the binary segment's record reduction. With both add-ons on, the other product's
+member is among its add-on's claims.
+`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+structure RecordSlot (cfg : Bytecode.Configuration) (S : Type) where
   /-- The add-on whose claims hold the record member. -/
   product : Addon
   /-- The record member's add-on is a binary product add-on. -/
@@ -159,39 +151,85 @@ structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
   /-- The claims after the record member have their fixed shapes. -/
   after_shapes : ∀ st, claimShapes (after st) = afterShapes
 
+/-- **The add-ons' claims other than the binary record member**, and where that member goes.
+
+How to read it: `claims st a` are the claims of an add-on `a` at the statement `st`, other than
+the record member. `record` places the record member among the claims of its add-on
+(`RecordSlot`), or is `none` when the batch hosts no record member.
+
+Why each field is there.
+* `shapes` and its law: the shapes depend on the add-on only, as in Rust. So the transcript's
+  shape is fixed before any draw.
+* `off`: a disabled add-on hosts no claim (`ExtensionSlots.disabled_empty`).
+* `record`: Rust hosts a product member only for an enabled binary product family with a
+  positive record capacity. With no such family, for example in plain RV64IM or with only
+  Xkeccak or Xbigint on, the batch hosts the add-on claims in order with no record member.
+
+`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
+  /-- The shapes of each add-on's claims. -/
+  shapes : Addon → List MemberShape
+  /-- The claims of each add-on at each statement. -/
+  claims : S → Addon → List (HostedClaim O)
+  /-- Each add-on's claims have its fixed shapes. -/
+  claims_shapes : ∀ st a, claimShapes (claims st a) = shapes a
+  /-- A disabled add-on hosts no claim. -/
+  off : ∀ st a, a.enabled cfg = false → claims st a = []
+  /-- Where the record member sits, if the batch hosts one. -/
+  record : Option (RecordSlot (O := O) cfg S)
+
 namespace AddonClaims
 
 variable {cfg : Bytecode.Configuration}
   {host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec}
   (A : AddonClaims (O := O) cfg (BytecodeStatement host))
 
-/-- **The claims of each add-on**: for `product`, the record member between `before` and
-`after`. -/
+/-- **The claims of each add-on**: for the record slot's add-on, the record member between
+`before` and `after`. -/
 def memberOf (st : BytecodeStatement host) (a : Addon) : List (HostedClaim O) :=
-  if a = A.product then A.before st ++ st.recordClaim :: A.after st else A.claims st a
+  match A.record with
+  | some r => if a = r.product then r.before st ++ st.recordClaim :: r.after st else A.claims st a
+  | none => A.claims st a
 
-/-- **The shapes of each add-on's claims**: for `product`, the record shape between the shapes
-before and after it. -/
+/-- **The shapes of each add-on's claims**: for the record slot's add-on, the record shape
+between the shapes before and after it. -/
 def addonShapes (a : Addon) : List MemberShape :=
-  if a = A.product then A.beforeShapes ++ recordShape view digits writes :: A.afterShapes
-  else A.shapes a
+  match A.record with
+  | some r =>
+    if a = r.product then r.beforeShapes ++ recordShape view digits writes :: r.afterShapes
+    else A.shapes a
+  | none => A.shapes a
 
 /-- **Each add-on's claims have its fixed shapes.** The record member's shape does not depend on
 the gather draw. -/
 theorem memberOf_shapes (st : BytecodeStatement host) (a : Addon) :
     claimShapes (A.memberOf st a) = A.addonShapes a := by
   unfold memberOf addonShapes
-  by_cases h : a = A.product
-  · rw [ite_eq_left h, ite_eq_left h]
-    have hb := A.before_shapes st
-    have ha := A.after_shapes st
-    unfold claimShapes at hb ha ⊢
-    rw [List.map_append, List.map_cons, hb, ha, BytecodeStatement.recordClaim_shape]
-  · rw [ite_eq_right h, ite_eq_right h]
-    exact A.claims_shapes st a
+  cases A.record with
+  | none => exact A.claims_shapes st a
+  | some r =>
+    dsimp only
+    by_cases h : a = r.product
+    · rw [ite_eq_left h, ite_eq_left h]
+      have hb := r.before_shapes st
+      have ha := r.after_shapes st
+      unfold claimShapes at hb ha ⊢
+      rw [List.map_append, List.map_cons, hb, ha, BytecodeStatement.recordClaim_shape]
+    · rw [ite_eq_right h, ite_eq_right h]
+      exact A.claims_shapes st a
+
+/-- With no record member, each add-on hosts its own claims. -/
+theorem memberOf_of_none (h : A.record = none) (st : BytecodeStatement host) (a : Addon) :
+    A.memberOf st a = A.claims st a := by
+  rw [memberOf, h]
+
+/-- With no record member, each add-on's shapes are its own. -/
+theorem addonShapes_of_none (h : A.record = none) (a : Addon) : A.addonShapes a = A.shapes a := by
+  rw [addonShapes, h]
 
 /-- **The earlier claims of the port reduction**: every add-on's claims in Rust's order.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
 def preceding (st : BytecodeStatement host) : List (HostedClaim O) :=
   bytecodeAddons.flatMap (A.memberOf st)
 
@@ -205,6 +243,18 @@ theorem preceding_shapes (st : BytecodeStatement host) :
   unfold preceding precedingShapes claimShapes
   rw [List.map_flatMap]
   exact congrArg (fun f => bytecodeAddons.flatMap f) (funext fun a => A.memberOf_shapes st a)
+
+/-- **With no record member, the earlier claims are every add-on's claims in Rust's order.** -/
+theorem preceding_of_none (h : A.record = none) (st : BytecodeStatement host) :
+    A.preceding st = bytecodeAddons.flatMap (A.claims st) := by
+  unfold preceding
+  exact congrArg (fun f => bytecodeAddons.flatMap f) (funext (A.memberOf_of_none h st))
+
+/-- **With no record member, the earlier shapes are every add-on's shapes in Rust's order.** -/
+theorem precedingShapes_of_none (h : A.record = none) :
+    A.precedingShapes = bytecodeAddons.flatMap A.shapes := by
+  unfold precedingShapes
+  exact congrArg (fun f => bytecodeAddons.flatMap f) (funext (A.addonShapes_of_none h))
 
 end AddonClaims
 
@@ -253,7 +303,7 @@ claims. It outputs its statement, the port output and the host output.
 
 How to read it: `A.preceding_shapes st` says the earlier claims have the fixed shapes. The
 script casts the port reduction along it. The cast changes no move or check.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
 `prepare_ports_stream`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
 (`prepare_ports_stream`) -/

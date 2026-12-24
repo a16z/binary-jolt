@@ -129,13 +129,14 @@ here: the native bytecode claim's targets are part of the batch's statement.
 How to read it: a true input makes every hosted claim true at every port draw
 (`portBatchInput`), the port families' claims among them. `hFamilies` turns those into the
 increment claims. -/
-theorem portBytecodeBatch_hostsPorts
+theorem portBytecodeBatch_hostsPorts {r : RecordSlot (O := O) cfg (BytecodeStatement host)}
+    (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err)
     {link : (portHost A contracts ids native nativeTargets).CycleJoin stage}
     (ports : link.PortExit) (hFamilies : PortFamiliesCheckIncrements A contracts ids native
       nativeTargets ports) :
-    (portBytecodeBatch A contracts ids native nativeTargets laws).HostsPorts ports
+    (portBytecodeBatch A contracts ids native nativeTargets hr laws).HostsPorts ports
       fun _ _ => True :=
   fun y sigma lambdas z draws data h =>
     ⟨hFamilies ⟨y, sigma, lambdas, z, draws⟩ data fun d c hc =>

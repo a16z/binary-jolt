@@ -93,6 +93,7 @@ section Batch
 variable {cfg : Bytecode.Configuration}
   {host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec}
   (A : AddonClaims (O := O) cfg (BytecodeStatement host))
+  {r : RecordSlot (O := O) cfg (BytecodeStatement host)}
   (contracts : PortId → PortFamilyContract O (BytecodeStatement host)) (ids : List PortId)
   {shape : NativeShape} (native : BytecodeStatement host → NativePart O shape)
   (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
@@ -132,34 +133,39 @@ structure PortBatchLaws
       (portBatchInput A contracts ids native nativeTargets) (portBatchOutput A contracts ids native)
       err
 
-/-- The claims of `product`: the record member between `before` and `after`. -/
-theorem memberOf_product (st : BytecodeStatement host) :
-    A.memberOf st A.product = A.before st ++ st.recordClaim :: A.after st := by
-  rw [AddonClaims.memberOf, ite_eq_left rfl]
+/-- The claims of the record slot's add-on: the record member between `before` and `after`. -/
+theorem memberOf_product (hr : A.record = some r) (st : BytecodeStatement host) :
+    A.memberOf st r.product = r.before st ++ st.recordClaim :: r.after st := by
+  rw [AddonClaims.memberOf, hr]
+  exact ite_eq_left rfl
 
 /-- **The record member is among the earlier claims.** -/
-theorem recordClaim_mem_preceding (st : BytecodeStatement host) :
+theorem recordClaim_mem_preceding (hr : A.record = some r) (st : BytecodeStatement host) :
     st.recordClaim ∈ A.preceding st := by
-  refine List.mem_flatMap.mpr ⟨A.product, ?_, ?_⟩
-  · rcases A.binary with h | h <;> rw [h] <;> decide
-  · rw [memberOf_product]
+  refine List.mem_flatMap.mpr ⟨r.product, ?_, ?_⟩
+  · rcases r.binary with h | h <;> rw [h] <;> decide
+  · rw [memberOf_product A hr]
     exact List.mem_append_right _ List.mem_cons_self
 
 /-- **A true input makes the record member's claim true.** The record member is one of the
 hosted claims, and a true input makes every hosted claim's target its sum over the cube. -/
-theorem recordClaim_of_input (st : BytecodeStatement host) (data : O.Data)
+theorem recordClaim_of_input (hr : A.record = some r) (st : BytecodeStatement host)
+    (data : O.Data)
     (h : (st, data) ∈ portBatchInput A contracts ids native nativeTargets) :
     st.records.inputClaim st.draws (host.recordInput st.joined) =
       Hosted.cubeSum (st.records.summand (host.bitPoint st.joined) (host.cyclePoint st.joined)
         (host.writePoint st.joined) st.draws data) := by
   have holds := h.2 (fun _ => 0) st.recordClaim
-    (List.mem_append_left _ (recordClaim_mem_preceding A st))
+    (List.mem_append_left _ (recordClaim_mem_preceding A hr st))
   exact holds.trans
     (congrArg Hosted.cubeSum (BinaryJoltQed.Piop.Binary.RecordReduction.member_summand ..))
 
 /-- **The scheduled port batch as a bytecode batch.** Its statement is the values the segment
-hands it. Its output reports the outer output and the join's output of that statement. -/
-def portBytecodeBatch
+hands it. Its output reports the outer output and the join's output of that statement.
+
+Why the premise `hr` is there: a bytecode batch of the binary host checks the record
+reduction's input claim, so the batch must host the record member. -/
+def portBytecodeBatch (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :
     (portHost A contracts ids native nativeTargets).BytecodeBatch digits writes where
@@ -177,18 +183,20 @@ def portBytecodeBatch
   err := err
   sound := laws.sound
   claim_of_input y sigma lambdas z draws data h :=
-    recordClaim_of_input A contracts ids native nativeTargets ⟨y, sigma, lambdas, z, draws⟩ data h
+    recordClaim_of_input A contracts ids native nativeTargets hr ⟨y, sigma, lambdas, z, draws⟩
+      data h
 
-/-- The record shape at its position among the shapes of `product`. -/
-theorem addonShapes_product :
-    A.addonShapes A.product =
-      A.beforeShapes ++ recordShape view digits writes :: A.afterShapes := by
-  rw [AddonClaims.addonShapes, ite_eq_left rfl]
+/-- The record shape at its position among the shapes of the record slot's add-on. -/
+theorem addonShapes_product (hr : A.record = some r) :
+    A.addonShapes r.product =
+      r.beforeShapes ++ recordShape view digits writes :: r.afterShapes := by
+  rw [AddonClaims.addonShapes, hr]
+  exact ite_eq_left rfl
 
 /-- The claims before the record member are as many as their shapes. -/
 theorem before_length (st : BytecodeStatement host) :
-    A.beforeShapes.length = (A.before st).length := by
-  rw [← A.before_shapes st, claimShapes, List.length_map]
+    r.beforeShapes.length = (r.before st).length := by
+  rw [← r.before_shapes st, claimShapes, List.length_map]
 
 /-- **The scheduled output of the port batch.** The batch hosts the native claims, every
 add-on's claims in Rust's order, then the port claims. The record member is claim
@@ -197,10 +205,10 @@ that the output reports.
 
 `crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:225` (the members in field order) -/
-def portBatchScheduled
+def portBatchScheduled (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :
-    ScheduledBytecodeOutput cfg (portBytecodeBatch A contracts ids native nativeTargets laws)
+    ScheduledBytecodeOutput cfg (portBytecodeBatch A contracts ids native nativeTargets hr laws)
       (fun w => w.1.sigma) (fun w => w.1.lambdas) (fun w => w.1.draws) where
   shape := shape
   native w := native w.1
@@ -210,35 +218,34 @@ def portBatchScheduled
   ports w := portFamilyClaims A contracts ids w.1 w.2.1.draws
   off w a h := by
     show A.memberOf w.1 a = []
-    unfold AddonClaims.memberOf
-    by_cases ha : a = A.product
+    rw [AddonClaims.memberOf, hr]
+    by_cases ha : a = r.product
     · subst ha
-      rw [A.product_on] at h
+      rw [r.product_on] at h
       exact absurd h (by decide)
-    · rw [ite_eq_right ha]
-      exact A.off w.1 a h
+    · exact (ite_eq_right ha).trans (A.off w.1 a h)
   memberOf_shapes w := A.memberOf_shapes w.1
   ports_shapes w := portFamilyClaims_shapes A contracts ids w.1 w.2.1.draws
   hosted w := w.2.2
   language_eq _ _ := Iff.rfl
-  product := A.product
-  binary := A.binary
-  before := addonsBefore A.product
-  after := addonsAfter A.product
-  split := addonsBefore_split A.binary
-  slot := A.beforeShapes.length
+  product := r.product
+  binary := r.binary
+  before := addonsBefore r.product
+  after := addonsAfter r.product
+  split := addonsBefore_split r.binary
+  slot := r.beforeShapes.length
   slot_lt := by
-    rw [addonShapes_product, List.length_append, List.length_cons]
+    rw [addonShapes_product A hr, List.length_append, List.length_cons]
     omega
   window_eq := by
-    rw [getElem_middle (addonShapes_product A) rfl]
+    rw [getElem_middle (addonShapes_product A hr) rfl]
     rfl
   record_claim w := by
-    have lt : A.beforeShapes.length < (A.memberOf w.1 A.product).length := by
-      rw [memberOf_product, List.length_append, List.length_cons, ← before_length A w.1]
+    have lt : r.beforeShapes.length < (A.memberOf w.1 r.product).length := by
+      rw [memberOf_product A hr, List.length_append, List.length_cons, ← before_length w.1]
       omega
     exact ⟨lt, w.1.recordClaim.target,
-      getElem_middle (memberOf_product A w.1) (before_length A w.1) lt⟩
+      getElem_middle (memberOf_product A hr w.1) (before_length w.1) lt⟩
 
 end Batch
 

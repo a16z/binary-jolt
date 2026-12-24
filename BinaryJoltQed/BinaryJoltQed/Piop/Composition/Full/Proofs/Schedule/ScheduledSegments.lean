@@ -155,6 +155,7 @@ theorem checked_placedZbcSegment_of_ports (s : StreamConfig) (base : BinaryView 
         (streamAfterSpec s config inventory.plan.toPortPlan hasImage hasAdvice pair)) spec}
     {cfg : Bytecode.Configuration}
     (A : AddonClaims (O := s.value.Oracle) cfg (BytecodeStatement host))
+    {r : RecordSlot (O := s.value.Oracle) cfg (BytecodeStatement host)} (hr : A.record = some r)
     (contracts : PortId → PortFamilyContract s.value.Oracle (BytecodeStatement host))
     (ids : List PortId)
     {shape : NativeShape} (native : BytecodeStatement host → NativePart s.value.Oracle shape)
@@ -182,15 +183,16 @@ theorem checked_placedZbcSegment_of_ports (s : StreamConfig) (base : BinaryView 
         (portHost A contracts ids native nativeTargets) x) data
       ((∀ record < base.live, (records record).ProductHolds (rows record)) ∧ start)
       (fun w out =>
-        ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.Rest
+        ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.Rest
             w out ∧
           (((base.onPlacement pointer hLive).decodedBy pointer.toDigitPointer).records
             pointer.toDigitPointer (base.onPlacement pointer hLive).kind.writes
             (host.endpoint w.1.outer) w.1.sigma w.1.lambdas).StoredClaimsHold pointer
             out (host.bitPoint w.1.joined) (host.cyclePoint w.1.joined)
             (host.writePoint w.1.joined) w.1.draws
-            ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.point w)
-            ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.values
+            ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.point
+              w)
+            ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.values
               w)) ∧
           link.CheckedClaims (after.Handed advice imageWords) w.1.outer w.1.joined out)
       (segmentErrors (_root_.BinaryJoltQed.Full.clog2 pointer.family.capacity)
@@ -199,12 +201,13 @@ theorem checked_placedZbcSegment_of_ports (s : StreamConfig) (base : BinaryView 
         outerErr (stage.joinErrors linkError preErr
           (streamAfterErrors s config inventory.plan.toPortPlan hasImage hasAdvice pair)) err) :=
   checked_placedZbcSegment_of_scheduled base pointer hLive hPlaced records rows _ link ports
-    linkError agree contract linkSound (portBytecodeBatch A contracts ids native nativeTargets laws)
+    linkError agree contract linkSound
+    (portBytecodeBatch A contracts ids native nativeTargets hr laws)
     x data start hColumns preErr _ hOuter hPre (fun _ _ => True) (after.Handed advice imageWords)
     (fun u out d => (after.readChecksMemory advice imageWords u out d).weaken id
       fun _ _ h => h.2)
-    (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets laws ports hFamilies)
-    (portBatchScheduled A contracts ids native nativeTargets laws)
+    (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets hr laws ports hFamilies)
+    (portBatchScheduled A contracts ids native nativeTargets hr laws)
 
 /-- **Soundness of the Xgf128 segment of a placed family with its class tiles, with the scheduled
 bytecode batch.** It is `checked_tiledGfSegment_of_hosted` at the scheduled batch's hosted output
@@ -296,6 +299,7 @@ theorem checked_tiledGfSegment_of_ports (s : StreamConfig)
         (streamAfterSpec s config inventory.plan.toPortPlan hasImage hasAdvice pair)) spec}
     {cfg : Bytecode.Configuration}
     (A : AddonClaims (O := s.value.Oracle) cfg (BytecodeStatement host))
+    {r : RecordSlot (O := s.value.Oracle) cfg (BytecodeStatement host)} (hr : A.record = some r)
     (contracts : PortId → PortFamilyContract s.value.Oracle (BytecodeStatement host))
     (ids : List PortId)
     {shape : NativeShape} (native : BytecodeStatement host → NativePart s.value.Oracle shape)
@@ -325,15 +329,16 @@ theorem checked_tiledGfSegment_of_ports (s : StreamConfig)
       ((∀ record < family.census.live, GfProductHolds (sources record) (records record)) ∧
         start)
       (fun w out =>
-        ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.Rest
+        ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.Rest
             w out ∧
           (((base.onPlacedFamily family).decodedBy family.pointer.toDigitPointer).records
             family.pointer.toDigitPointer (base.onPlacedFamily family).kind.writes
             (host.endpoint w.1.outer) w.1.sigma w.1.lambdas).StoredClaimsHold
             family.pointer out (host.bitPoint w.1.joined) (host.cyclePoint w.1.joined)
             (host.writePoint w.1.joined) w.1.draws
-            ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.point w)
-            ((portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput.values
+            ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.point
+              w)
+            ((portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput.values
               w)) ∧
           link.CheckedClaims (after.Handed advice imageWords) w.1.outer w.1.joined out)
       (segmentErrors (_root_.BinaryJoltQed.Full.clog2 family.pointer.family.capacity)
@@ -342,11 +347,11 @@ theorem checked_tiledGfSegment_of_ports (s : StreamConfig)
         outerErr (stage.joinErrors linkError preErr
           (streamAfterErrors s config inventory.plan.toPortPlan hasImage hasAdvice pair)) err) :=
   checked_tiledGfSegment_of_scheduled base family records sources _ link ports linkError agree
-    contract linkSound (portBytecodeBatch A contracts ids native nativeTargets laws) x data start
+    contract linkSound (portBytecodeBatch A contracts ids native nativeTargets hr laws) x data start
     hColumns preErr _ hOuter hPre (fun _ _ => True) (after.Handed advice imageWords)
     (fun u out d => (after.readChecksMemory advice imageWords u out d).weaken id
       fun _ _ h => h.2)
-    (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets laws ports hFamilies)
-    (portBatchScheduled A contracts ids native nativeTargets laws)
+    (portBytecodeBatch_hostsPorts A contracts ids native nativeTargets hr laws ports hFamilies)
+    (portBatchScheduled A contracts ids native nativeTargets hr laws)
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

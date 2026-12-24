@@ -38,6 +38,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
   {cfg : Bytecode.Configuration}
   {host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec}
   (A : AddonClaims (O := O) cfg (BytecodeStatement host))
+  {r : RecordSlot (O := O) cfg (BytecodeStatement host)}
   (contracts : PortId → PortFamilyContract O (BytecodeStatement host)) (ids : List PortId)
   {shape : NativeShape} (native : BytecodeStatement host → NativePart O shape)
   (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
@@ -49,7 +50,7 @@ the column point of a committed program, into the value with `merge`.
 
 How to read it: `hb` is the host's choice of steps for the full schedule. `Step.ofScript` makes
 a script that keeps the oracles into a stage.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
 `prepare_ports_stream` call),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
 (`prepare_ports_stream`),
@@ -68,10 +69,10 @@ hosted output language of the scheduled members, with the record member's reads 
 
 `portBatchHostedOutput` (`Schedule/HostedPortBatch.lean`) proves it from the premise
 `PortBatchLaws`, as `ScheduledBytecodeOutput.toHostedOutput (portBatchScheduled ...)`. -/
-def PortBatchHostedOutput
+def PortBatchHostedOutput (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=
-  Nonempty ((portBytecodeBatch A contracts ids native nativeTargets laws).HostedOutput
+  Nonempty ((portBytecodeBatch A contracts ids native nativeTargets hr laws).HostedOutput
     (fun w => w.1.sigma) (fun w => w.1.lambdas) (fun w => w.1.draws))
 
 /-- **A schedule that runs the port batch has its hosted output.** If the schedule's
@@ -79,13 +80,13 @@ def PortBatchHostedOutput
 
 The premise is not used by `PortBatchHostedOutput`, which is a fact about the batch alone. A
 host built with `BytecodeStage.ports` meets the premise by construction. -/
-def RunsPortBatchHosted
+def RunsPortBatchHosted (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) : Prop :=
   ∀ {I σ : Type} (committed : Bool) (hb : HostBatches I O σ)
     (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ),
     RunsPortBatch A contracts ids native nativeTargets committed hb stmtOf merge →
-      PortBatchHostedOutput A contracts ids native nativeTargets laws
+      PortBatchHostedOutput A contracts ids native nativeTargets hr laws
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

@@ -34,6 +34,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
   {cfg : Bytecode.Configuration}
   {host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec}
   (A : AddonClaims (O := O) cfg (BytecodeStatement host))
+  {r : RecordSlot (O := O) cfg (BytecodeStatement host)}
   (contracts : PortId → PortFamilyContract O (BytecodeStatement host)) (ids : List PortId)
   {shape : NativeShape} (native : BytecodeStatement host → NativePart O shape)
   (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
@@ -44,22 +45,22 @@ language of the scheduled members. The record member's outputs are its reads.
 Why the premise `laws` is there: it makes the port batch a bytecode batch
 (`portBytecodeBatch`). The hosted output is that of its scheduled output `portBatchScheduled`.
 `crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
-theorem portBatchHostedOutput
+theorem portBatchHostedOutput (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :
-    PortBatchHostedOutput A contracts ids native nativeTargets laws :=
-  ⟨(portBatchScheduled A contracts ids native nativeTargets laws).toHostedOutput⟩
+    PortBatchHostedOutput A contracts ids native nativeTargets hr laws :=
+  ⟨(portBatchScheduled A contracts ids native nativeTargets hr laws).toHostedOutput⟩
 
 /-- **A schedule that runs the port batch has its hosted output.** If the schedule's
 `memory.bytecode` step is the port batch, the batch has the hosted output language.
 
 Why the premise `laws` is there: `portBatchHostedOutput` needs it. The premise `RunsPortBatch`
 inside the statement is not used: the hosted output is a fact about the batch alone.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (`prepare_ports_stream`) -/
-theorem runsPortBatchHosted
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`) -/
+theorem runsPortBatchHosted (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :
-    RunsPortBatchHosted A contracts ids native nativeTargets laws :=
-  fun _ _ _ _ _ => portBatchHostedOutput A contracts ids native nativeTargets laws
+    RunsPortBatchHosted A contracts ids native nativeTargets hr laws :=
+  fun _ _ _ _ _ => portBatchHostedOutput A contracts ids native nativeTargets hr laws
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

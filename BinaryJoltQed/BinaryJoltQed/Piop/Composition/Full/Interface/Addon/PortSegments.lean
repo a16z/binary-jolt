@@ -40,6 +40,8 @@ ends with that draw (`Schedule.scheduledPortBatchSpec`), as Rust draws it after 
 * `FullShape.schedule_eq_portBatchSegments`: the `ledger_eq` shape with the moved rows.
 * `scheduledPortBatch_exactlyPricedBy`, `portBatchSegment_exactlyPricedBy`: exact pricing of the
   scheduled port batch and of the segment, for both kinds of program.
+* `scheduledPortBatch_exactlyPricedBy_of_none`, `portBatchSegment_of_none`: with no record
+  member the batch hosts the add-on claims in order, and its wire is exactly priced.
 -/
 
 noncomputable section
@@ -202,6 +204,44 @@ theorem portBatchSegment_exactlyPricedBy (h : PortBatchHasShape full d) :
   rw [portBatchSegment, List.mem_singleton] at mem
   rw [mem]
   exact scheduledPortBatch_exactlyPricedBy full d h
+
+/-- **The wire of the scheduled port batch with no record member**: the port reduction whose
+earlier members are every add-on's claims in Rust's order, then the column draw of a committed
+program. Rust hosts no product member when no binary product family has records, for example in
+plain RV64IM or with only Xkeccak or Xbigint on.
+`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+abbrev noRecordPortBatchSpec : OracleProtocolSpec :=
+  Schedule.withColumnDrawSpec
+    (FreeM.append (Reduce.Ports.General.portProtocolSpec d.contracts d.ids d.shape
+      (Schedule.bytecodeAddons.flatMap d.addons.shapes)) fun _ => OracleProtocolSpec.done)
+    d.committed
+
+/-- **With no record member, the scheduled port batch hosts the add-on claims in order.** Its
+wire is `noRecordPortBatchSpec`. -/
+theorem scheduledPortBatchSpec_of_none (none : d.addons.record = none) :
+    Schedule.scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape) =
+      noRecordPortBatchSpec d := by
+  unfold Schedule.scheduledPortBatchSpec Schedule.portBatchSpec
+  rw [d.addons.precedingShapes_of_none none]
+
+/-- **With no record member, the rows price the scheduled port batch exactly, for both kinds of
+program.** It is `scheduledPortBatch_exactlyPricedBy` with the wire written over the add-ons'
+own shapes. -/
+theorem scheduledPortBatch_exactlyPricedBy_of_none (h : PortBatchHasShape full d)
+    (none : d.addons.record = none) :
+    ExactlyPricedBy (FullShape.stageRows full .portParameters ++
+      FullShape.stageRows full .memoryBytecode) (noRecordPortBatchSpec d) :=
+  scheduledPortBatchSpec_of_none d none ▸ scheduledPortBatch_exactlyPricedBy full d h
+
+/-- **With no record member, the segment of the port batch** carries the rows of the port
+parameters and the batch with `noRecordPortBatchSpec`. `portBatchSegment_exactlyPricedBy` prices
+it exactly. -/
+theorem portBatchSegment_of_none (none : d.addons.record = none) :
+    portBatchSegment full d =
+      [(FullShape.stageRows full .portParameters ++ FullShape.stageRows full .memoryBytecode,
+        noRecordPortBatchSpec d)] := by
+  rw [portBatchSegment, scheduledPortBatchSpec_of_none d none]
 
 end PortBatch
 

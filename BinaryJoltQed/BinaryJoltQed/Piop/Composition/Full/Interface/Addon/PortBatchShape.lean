@@ -47,6 +47,9 @@ yet: a host that builds the batch from concrete contracts proves them.
 * `FullPortBatch.portBatchHasShape`: the port batch of a full shape has the ledger's shape.
 * `FullPortBatch.scheduledPortBatch_exactlyPricedBy`: its scheduled port batch is exactly priced
   by the rows of the port parameters and the batch, for both kinds of program.
+* `FullPortBatch.addonMembers_of_none`,
+  `FullPortBatch.scheduledPortBatch_exactlyPricedBy_of_none`: with no record member the members
+  before the ports are the add-ons' own claims, and the batch is exactly priced.
 -/
 
 noncomputable section
@@ -139,6 +142,14 @@ def PortFamiliesOf (full : FullShape)
     Prop :=
   ids.map (fun id => ((contracts id).drawCount, memberDegrees (contracts id).shapes)) =
     (portFamilyRows full).map fun row => (groupDrawCount row.1, row.2)
+
+/-- **With no record member, the add-on claims host the shape's members before the ports
+exactly when every add-on's own claims, in Rust's order, have them.** -/
+theorem addonMembersOf_iff_of_none (full : FullShape)
+    (A : AddonClaims (O := O) cfg (BytecodeStatement host)) (none : A.record = none) :
+    AddonMembersOf full A ↔
+      memberDegrees (Schedule.bytecodeAddons.flatMap A.shapes) = addonMembers full := by
+  rw [AddonMembersOf, A.precedingShapes_of_none none]
 
 end Laws
 
@@ -294,6 +305,22 @@ theorem scheduledPortBatch_exactlyPricedBy :
       (Schedule.scheduledPortBatchSpec d.addons d.contracts d.ids full.base.committed
         (shape := bytecodeNativeShape full d.bytecode)) :=
   Full.scheduledPortBatch_exactlyPricedBy full d.toStage d.portBatchHasShape
+
+/-- **With no record member, the shape's members before the ports are the add-ons' own claims**,
+in Rust's order: the batch hosts no product member.
+`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+theorem addonMembers_of_none (none : d.addons.record = none) :
+    memberDegrees (Schedule.bytecodeAddons.flatMap d.addons.shapes) = addonMembers full :=
+  (addonMembersOf_iff_of_none full d.addons none).1 d.addon_members
+
+/-- **With no record member, the scheduled port batch of a full shape is exactly priced** by the
+rows of the port parameters and the batch, with the wire written over the add-ons' own shapes,
+for both kinds of program. -/
+theorem scheduledPortBatch_exactlyPricedBy_of_none (none : d.addons.record = none) :
+    ExactlyPricedBy (FullShape.stageRows full .portParameters ++
+        FullShape.stageRows full .memoryBytecode)
+      (noRecordPortBatchSpec d.toStage) :=
+  Full.scheduledPortBatch_exactlyPricedBy_of_none full d.toStage d.portBatchHasShape none
 
 end FullPortBatch
 
