@@ -195,7 +195,8 @@ theorem profileHeader_of_honestRun (x : PublicStatement (shapeOf c placement pla
   rw [← back] at honest
   exact profileHeader_of_honestRunsTo (x.toEpoch1 h) (fullTyping_baseTyped c.configuration) n
     ((congrArg (fun j : BitTableInstance (shapeOf c placement plan) =>
-      HonestRun (Program.committedSupplement fullTyping) j ((n, ()) : ℕ × Unit)) (semanticInstance_publicStatementOf
+      HonestRun (Program.committedSupplement fullTyping) j ((n, ()) : ℕ × Unit))
+      (semanticInstance_publicStatementOf
         (Spec.Full.Epoch1.Instance.ofEpoch1 (core := (shapeOf c placement plan).core)
           (placement := placement) (plan := plan)
           (Program.committedOracle (fullSet c.configuration)) (x.toEpoch1 h) x.admitted))).mp
