@@ -1993,6 +1993,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ProviderPadding
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ReadsAgree
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Residual
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.RunInventory
+import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedDescriptors
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.ScopedLaws
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.SentReads
 import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Terminals

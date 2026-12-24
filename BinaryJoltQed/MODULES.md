@@ -2019,6 +2019,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ReadsAgree.lean) | The terminals of a ported family agree, from honest reads | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Residual.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Residual.lean) | The port reduction checks the increment residual of a ported family | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/RunInventory.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/RunInventory.lean) | The port inventory of a run, from the committed record tables | hand-written |
+| [`Piop/Reduce/Ports/Proofs/Ported/ScopedDescriptors.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedDescriptors.lean) | The scoped degrees of a family built from its pointer layouts | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/ScopedLaws.lean) | The degree laws of a descriptor with scopes, and what the ledger charges | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/SentReads.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/SentReads.lean) | The terminals of a ported family need only the reads Rust sends | hand-written |
 | [`Piop/Reduce/Ports/Proofs/Ported/Terminals.lean`](BinaryJoltQed/Piop/Reduce/Ports/Proofs/Ported/Terminals.lean) | The terminals of a ported family's members agree with their summands | hand-written |

@@ -217,6 +217,8 @@ How to read it. The plan is `ofReadPlan` with flag selectors, and the `LinkAddr`
 the router's parts with the read plan's address plans.
 
 Why each premise is there:
+* `laws`: the degree laws. At the scoped degrees (`keccakScopedDegrees`) they hold with no
+  premise (`keccakDescriptor_scopedDegreeLaws`).
 * `aliases`: keys in one group share their linear part, and a skipped key has none.
 * `unstraddled`: a Keccak partition reads its byte addresses, so it is not a straddle family.
 * `flags`: a flag selector of the link names a flag that the endpoint sends.
@@ -347,6 +349,8 @@ How to read it. The plan is `ofReadPlan` with the live tile as its selector, and
 member keeps the router's parts with the read plan's address plans.
 
 Why each premise is there:
+* `laws`: the degree laws. At the scoped degrees (`bigintScopedDegrees`) they hold with no
+  premise (`bigintDescriptor_scopedDegreeLaws`).
 * `aliases`: keys in one group share their linear part, and a skipped key has none.
 * `unstraddled`: an Xbigint class is not a straddle family.
 * `hlinked`: the batch has a class link. Rust sets the flag when the router's class links are
