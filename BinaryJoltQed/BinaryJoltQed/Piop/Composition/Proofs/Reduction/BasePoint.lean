@@ -183,7 +183,6 @@ section Bounds
 open private Native.digit Native.digit_bound Native.digits_bound from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.Native
 open private indicator_at from BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
-open private indicator_length from BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization
 
 private theorem indicator_name {n : ℕ} (i : Fin (pointerChunks n))
     (j : Fin (2 ^ digitWidth n i - 1)) :
