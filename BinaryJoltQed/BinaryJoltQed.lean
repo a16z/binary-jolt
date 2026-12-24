@@ -345,6 +345,7 @@ import BinaryJoltQed.Piop.Chains.Proofs.TickOrder
 import BinaryJoltQed.Piop.Chains.Proofs.Widen
 import BinaryJoltQed.Piop.Chains.Proofs
 import BinaryJoltQed.Piop.ClaimGraph.Claim
+import BinaryJoltQed.Piop.ClaimGraph.Cycles
 import BinaryJoltQed.Piop.ClaimGraph.Graph
 import BinaryJoltQed.Piop.ClaimGraph.Node
 import BinaryJoltQed.Piop.ClaimGraph.SumToEval

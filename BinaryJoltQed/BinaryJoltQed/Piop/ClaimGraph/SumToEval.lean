@@ -166,26 +166,19 @@ theorem drawNode_cert : (drawNode n O).Cert (table n f) (table n f) where
   sound _ _ _ _ := Checked.of_holds fun _ hk => absurd hk (Finset.notMem_empty _)
   bound _ := by simp only [drawNode, Finset.sum_const_zero, le_refl]
 
-/-- A table holds on one key exactly when that key's claim holds. -/
-theorem holdsOn_singleton {B : OracleBundle} (T : Table F128 B (Value n)) (pool : Pool (Value n))
-    (data : B.Data) (k : Key) : T.HoldsOn pool data {k} ↔ (T k).Holds (pool k) data :=
-  ⟨fun h => h k (Finset.mem_singleton_self k), fun h j hj => by
-    rw [Finset.mem_singleton.mp hj]
-    exact h⟩
-
 /-- The evaluation claim after the sum-check is the claim that the reported value is `f` at the
 recorded point. -/
 theorem holds_eval (pool : Pool (Value n)) (y : (sumNode n f b).Out) (data : O.Data) :
     (table n f).HoldsOn ((sumNode n f b).next pool y) data {Key.eval} ↔
       y.1 = MvPolynomial.eval (Hosted.pointOfChallenges n y.2.2) (f data) := by
   have mem : Key.eval ∈ (sumNode n f b).produces := Finset.mem_singleton_self _
-  rw [holdsOn_singleton, Node.next, Pool.write_of_mem _ _ mem]
+  rw [Table.holdsOn_singleton, Node.next, Pool.write_of_mem _ _ mem]
   exact eq_comm
 
 /-- The sum claim is the cube sum of `f`. -/
 theorem holds_sum (pool : Pool (Value n)) (data : O.Data) :
     (table n f).HoldsOn pool data {Key.sum} ↔ pool Key.sum = Hosted.cubeSum (f data) := by
-  rw [holdsOn_singleton]
+  rw [Table.holdsOn_singleton]
   exact eq_comm
 
 /-- A round of degree `b` at most charges `b / |F|`. -/

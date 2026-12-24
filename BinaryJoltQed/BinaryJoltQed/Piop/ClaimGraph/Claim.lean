@@ -151,6 +151,13 @@ theorem HoldsOn.mono {T : Table F B V} {pool : Pool V} {d : B.Data} {S S' : Fins
     (h : T.HoldsOn pool d S) (sub : S' ⊆ S) : T.HoldsOn pool d S' :=
   fun k hk => h k (sub hk)
 
+/-- The claims of a one-name set hold exactly when the claim of that name holds. -/
+theorem holdsOn_singleton [DecidableEq K] {T : Table F B V} {pool : Pool V} {d : B.Data}
+    {k : K} : T.HoldsOn pool d {k} ↔ (T k).Holds (pool k) d :=
+  ⟨fun h => h k (Finset.mem_singleton_self k), fun h j hj => by
+    rw [Finset.mem_singleton.mp hj]
+    exact h⟩
+
 /-- **Two tables that agree on the names outside `S`, read through `m`.** A stage that may change
 the oracles from `B` to `B'` keeps the meaning of every claim it does not produce: at the data
 `d'` of `B'` the claim of `k ∉ S` holds exactly when the earlier claim holds of `m.f d'`. -/

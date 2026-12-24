@@ -377,6 +377,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Chains/Proofs/TickOrder.lean`](BinaryJoltQed/Piop/Chains/Proofs/TickOrder.lean) | The chain with merged ticks, tick by tick | hand-written |
 | [`Piop/Chains/Proofs/Widen.lean`](BinaryJoltQed/Piop/Chains/Proofs/Widen.lean) | The layers of a layer stream on a larger oracle bundle | hand-written |
 | [`Piop/ClaimGraph/Claim.lean`](BinaryJoltQed/Piop/ClaimGraph/Claim.lean) | Claims over committed oracles, and the pool of claims the verifier holds | hand-written |
+| [`Piop/ClaimGraph/Cycles.lean`](BinaryJoltQed/Piop/ClaimGraph/Cycles.lean) | The final cycle reduction as a node of claims | hand-written |
 | [`Piop/ClaimGraph/Graph.lean`](BinaryJoltQed/Piop/ClaimGraph/Graph.lean) | A chain of nodes, and its completeness and soundness from the nodes' certificates | hand-written |
 | [`Piop/ClaimGraph/Node.lean`](BinaryJoltQed/Piop/ClaimGraph/Node.lean) | One stage as a node of claims, and its certificate | hand-written |
 | [`Piop/ClaimGraph/SumToEval.lean`](BinaryJoltQed/Piop/ClaimGraph/SumToEval.lean) | A chain of two nodes: a draw, then a sum-check from a sum claim to an evaluation claim | hand-written |
