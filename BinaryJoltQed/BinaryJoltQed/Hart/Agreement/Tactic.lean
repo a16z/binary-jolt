@@ -155,8 +155,8 @@ private def matchDecodedFields (w : Expr) : TacticM Unit := withMainContext do
 
 open Lean Meta Elab Tactic in
 /-- Prove `∃ ast, ext_decode w s = .ok ast s ∧ Step.Matches i ast` for one instruction `i`.
-The decoding is that of `decode32_case`: the kernel checks the chain of equalities that
-`reduceDecoder` builds, one step per guard of Sail's decoder. `matchDecodedFields` then proves
+The kernel checks the chain of equalities that `reduceDecoder` builds, one step per guard of
+Sail's decoder. `matchDecodedFields` then proves
 `Step.Matches i ast` for the decoded `ast`.
 Cost: `prepareDecoderFields`, which makes O(n^2) comparisons for n hypotheses;
 `decoderRunProofs`; one scan of the hypotheses with one `whnf` each; `decode32_start`; at most
