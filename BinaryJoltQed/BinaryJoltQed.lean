@@ -720,6 +720,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Batch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.ClosingFields
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.GatherPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixHandoff
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixRounds
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration

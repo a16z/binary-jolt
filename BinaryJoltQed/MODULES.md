@@ -753,6 +753,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/ClosingFields.lean) | The closing gather's own facts, for a crossing gather and for a product gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean) | Exact pricing of the slot section with a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Handoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Handoff.lean) | The slot step after a closing gather | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/PrefixHandoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/PrefixHandoff.lean) | The slot handoff whose rounds are the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/PrefixRounds.lean) | The slot batch after its lane pair, from the epoch-1 prefix | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Pricing.lean) | Exact pricing of the slot batch | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Registration.lean) | The closing gather's certificate ends where the slot rounds start | hand-written |

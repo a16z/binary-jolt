@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixHandoff
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
@@ -67,6 +68,11 @@ The join's step uses that the configured join hands the committed data on unchan
   (`checked_of_errors_le`).
 * `Schedule.JoinSlots.slotStep_checkedAt`: the step at `router.slots` is certified at its rows
   with or without a closing gather (`Schedule.JoinSlots.SlotsSound`).
+* `Schedule.JoinSlots.slotsSound_prefixHandoff`,
+  `Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt_prefix`: with a closing gather and
+  the epoch-1 slot handoff (`SlotHandoff.PrefixHandoff`), the batch's soundness needs only that
+  the gathers' registered sum gives the join's gathered part and that a true join input gives a
+  true batch output (`PrefixHandoff.GathersCarry`, `PrefixHandoff.JoinInputReadsBatch`).
 * `Schedule.HostBatches.stageStep_withJoinSteps_streamRest`: the image, the advice reduction
   and `memory.value` run the empty step.
 * `Schedule.HostBatches.withJoinSteps_checkedAt`: the host's three stages, certified at the
@@ -594,6 +600,132 @@ theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullSh
   refine ⟨preRows, rowsEq, fun preChecked => ?_⟩
   rw [regForm, HostBatches.stageStep_withJoinSteps_routerSlots]
   exact block preChecked
+
+/-! ### The step at `router.slots` with the epoch-1 prefix -/
+
+section Prefix
+
+variable {d : Schedule.CycleJoinStage I (committedBundle s) σ}
+  (p : Schedule.SlotHandoff.PrefixHandoff d)
+  (sent : d.link.Pre → PortedClaims
+    (committedInventory admitted hlogs mirrors config sameT).providerCount)
+  (reported : d.host.Joined → PortedClaims
+    (committedInventory admitted hlogs mirrors config sameT).providerCount)
+  (reported_after : ∀ u out (data : (committedBundle s).Data) tr,
+    reported ((d.link.after u out).eval data tr).2.1 = sent u)
+  (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
+
+/-- **The gathers' registered sum gives the join's gathered part.** At the outer output and the
+gather draw, if the joint value of the handoff's gathers is their registered sum, then the prior
+term plus the gather residual vanishes when the digits encode the pointers. Unproved here: it
+ties the handoff's gathers to the binary host's prior term and residual, which the full
+configuration leaves abstract.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-62` (`draw_mix`, the gathers' values in
+the claimed sum) -/
+def Schedule.SlotHandoff.PrefixHandoff.GathersCarry : Prop :=
+  ∀ y sigma lambdas,
+    p.Gathered data y sigma lambdas → d.JoinGathered digits data y sigma lambdas
+
+/-- **A true join input and true port exit claims give a true slot batch output.** At every stored
+output `u`, if the join's input claims and the port exit claims hold, every batch output stored
+as `u` is in the batch's output language. Unproved here: it ties the join's statement to the
+stored batch output, which the full configuration leaves abstract (`BinaryHost.CycleJoin`).
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+def Schedule.SlotHandoff.PrefixHandoff.JoinInputReadsBatch : Prop :=
+  ∀ u data', d.stage.InputHolds (d.link.statement u) data' ∧
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
+        sent reported reported_after).Holds (sent u) data' →
+    p.BatchOutputHolds u data'
+
+/-- **The slot batch of the handoff is sound toward the join, with a closing gather**: from the
+join's gathered part and the native slot claims to a true join input and true port exit claims,
+with the rounds at the errors of the rows of `router.slots`. This is the premise `sound` of
+`SlotsSound.closing` and of `withJoinSteps_closingBlock_checkedAt`.
+
+Why each premise is there:
+* `closing`: a gather closes the slot inputs, so the rows are the 17 rounds.
+* `carry`: the gathers' registered sum gives the join's gathered part (`GathersCarry`).
+* `reads`: a true join input gives a true batch output (`JoinInputReadsBatch`).
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+def Schedule.SlotHandoff.PrefixHandoff.joinSound (full : FullShape)
+    (closing : full.base.gathered = true)
+    (carry : p.GathersCarry digits data)
+    (reads : p.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported
+      reported_after) :
+    p.handoff.BatchSound data (d.JoinGathered digits data)
+      (fun y _ _ => p.handoff.NativeClaimsHold data y)
+      (fun u out => d.stage.InputHolds (d.link.statement u) out ∧
+        (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
+          sent reported reported_after).Holds (sent u) out)
+      (ledgerError (FullShape.routerSlotsRows full) (slotRoundsSpec p.exit)) :=
+  Schedule.SlotHandoff.BatchSound.ofPrefixRoundsAt (h := p.handoff) (gathersOf := p.gathersOf)
+    (toPre := p.toPre) (routerSlotsRows_errors_of_closing full closing) rfl p.sums p.terminal
+    carry fun y sigma lambdas out data' held => reads _ data' held y sigma lambdas out rfl
+
+/-- **`SlotsSound` at the epoch-1 handoff, with a closing gather.** The step at `router.slots` is
+the prefix rounds on the carried lane pair and mix, certified from the batch's state after them.
+The premises left are `carry` and `reads` (`joinSound`).
+`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+theorem Schedule.JoinSlots.slotsSound_prefixHandoff (full : FullShape)
+    (closing : full.base.gathered = true) {outerOk : d.host.Outer → Prop} (i : I)
+    (carry : p.GathersCarry digits data)
+    (reads : p.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported
+      reported_after) :
+    Schedule.JoinSlots.SlotsSound admitted hlogs mirrors config sameT full d sent reported
+      reported_after digits data outerOk i (some p.handoff) fun v =>
+        (p.joinSound admitted hlogs mirrors config sameT sent reported reported_after digits data
+          full closing carry reads).afterMix (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)
+          (p.lanesOf i v) (p.mixOf i v) :=
+  .closing p.handoff closing _
+
+/-- **With a closing gather, the registration stages and the step at `router.slots` of the
+epoch-1 handoff are certified as one block at the slot section's rows.** This is
+`withJoinSteps_closingBlock_checkedAt` at `p.handoff`, with its premise `sound` from `joinSound`.
+The premises left are `carry`, `reads` and those of the closing gather (`phase`, `g`, `regForm`).
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+registrations, and line 245, the slot batch) -/
+theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt_prefix (full : FullShape)
+    (hb : HostBatches I (committedBundle s) σ) (r : JoinSlots d)
+    (ext : Schedule.Extensions I (committedBundle s) σ) (i : I)
+    (closing : full.base.gathered = true)
+    (carry : p.GathersCarry digits data)
+    (reads : p.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported
+      reported_after)
+    {site : Ledger.Epoch1.Site} {guard : Ledger.Epoch1.Guard} {head : List Ledger.ChallengeGroup}
+    {claims : ℕ} (phase : FullShape.closingPhase full = some (site, guard, head, claims))
+    {gatherStart : σ → Prop}
+    (g : Schedule.SlotHandoff.ClosingGather p.handoff i
+      (Ledger.Epoch1.coordinates head + claims)
+      (d.JoinGathered digits data) (fun y _ _ => p.handoff.NativeClaimsHold data y) gatherStart
+      (Ledger.phaseLoss (head ++ Ledger.group (.linear (claims + 2)) 0)))
+    (pre : Step I (committedBundle s) σ)
+    (regForm : (stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+          .mRegistration).andThen
+        ((stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+            .productRegistration).andThen
+          (stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+            .crossingValues)) =
+      pre.andThen (Schedule.SlotHandoff.closingStep g)) :
+    ∃ preRows, FullShape.slotRegistrationRows full = preRows ++
+        lift (Ledger.Epoch1.draw site guard (Ledger.Epoch1.gatherParts head claims true)) ∧
+      ∀ {regStart : σ → Prop}, pre.CheckedAt preRows i data regStart gatherStart →
+        (((stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+              .mRegistration).andThen
+            ((stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+                .productRegistration).andThen
+              (stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+                .crossingValues))).andThen
+          (stageStep (hb.withJoinSteps d r (some p.handoff)) ext.withJoinSteps
+            .routerSlots)).CheckedAt
+          full.slotEvents i data regStart
+          (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
+            PortExitHolds admitted hlogs mirrors config sameT (sent (r.preOf v)) data) :=
+  Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt admitted hlogs mirrors config sameT
+    full hb d r p.handoff ext sent reported reported_after digits data i
+    (p.joinSound admitted hlogs mirrors config sameT sent reported reported_after digits data full
+      closing carry reads) closing phase g pre regForm
+
+end Prefix
 
 end Host
 
