@@ -6,8 +6,7 @@
 
 pub mod sha2;
 pub mod shake;
-
-use shake::{PK, SIGNATURE, SIGNATURE_WORDS};
+mod verify;
 
 use crate::keccak::{Input, keccak256_prefix};
 
@@ -39,20 +38,21 @@ fn batch(
     Some(keccak256_prefix(claims, claims_end))
 }
 
-/// SLH-DSA-SHAKE-128s with [`shake::verify`]. Every claim and signature is a whole number of words.
-pub fn verify_batch_shake_128s(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
-    batch(claims, advice, PK, SIGNATURE, |claims, vk, msg, advice, sig| {
-        advice
-            .array::<SIGNATURE_WORDS>(sig / 8)
-            .is_some_and(|sig| shake::verify(claims, vk, msg, MESSAGE_LEN, sig))
-    })
+macro_rules! batch_fns {
+    ($($name:ident $set:path),* $(,)?) => {$(
+        #[doc = concat!("[`", stringify!($set), "`] with [`verify::verify_batch`].")]
+        pub fn $name(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
+            verify::verify_batch::<$set>(claims, advice)
+        }
+    )*};
 }
 
-/// SLH-DSA-SHA2-128s with [`sha2::verify`]. Every claim and signature is a whole number of words.
-pub fn verify_batch_sha2_128s(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
-    batch(claims, advice, PK, SIGNATURE, |claims, vk, msg, advice, sig| {
-        advice
-            .array::<SIGNATURE_WORDS>(sig / 8)
-            .is_some_and(|sig| sha2::verify(claims, vk, msg, sig))
-    })
-}
+batch_fns!(
+    verify_batch_shake_128s shake::Shake128s,
+    verify_batch_sha2_128s sha2::Sha2_128s,
+    verify_batch_sha2_128f sha2::Sha2_128f,
+    verify_batch_sha2_192s sha2::Sha2_192s,
+    verify_batch_sha2_192f sha2::Sha2_192f,
+    verify_batch_sha2_256s sha2::Sha2_256s,
+    verify_batch_sha2_256f sha2::Sha2_256f,
+);

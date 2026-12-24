@@ -4,8 +4,9 @@
 /// `z + 1` is `hash(words, left, right)`, the sibling on the left where bit `z` of `x` is set.
 ///
 /// `words` is the address's last two words, big endian, as one lane: the level, then `x >> (z + 1)`. Both schemes'
-/// node addresses take this form, a FORS tree's index base above bit `height` of `x`. The byte-swapped index shifts
-/// right a bit per level without unswapping: each byte shifts right, and takes the next byte's low bit.
+/// node addresses take this form, a FORS tree's index base above bit `height` of `x`. The index stays byte-swapped
+/// in the high half of the lane: a right shift leaves each byte's low bit 16 bits below where it belongs, at the top
+/// of the next byte.
 #[inline(always)]
 pub fn fold<V>(
     mut node: V,
@@ -14,20 +15,21 @@ pub fn fold<V>(
     mut sibling: impl FnMut(usize) -> V,
     mut hash: impl FnMut(u64, &V, &V) -> V,
 ) -> V {
-    let mut swapped = u64::from(x.swap_bytes());
-    let mut rem = x;
+    const CARRY: u64 = 0x0080_8080_8000_0000;
+    let mut index = u64::from(x.swap_bytes()) << 32;
     let mut level = 1u64 << 24;
     for z in 0..height {
-        swapped = (swapped >> 1) & 0x7F7F_7F7F | (swapped << 15) & 0x8080_8000;
-        let words = level | swapped << 32;
+        let right = index >> 56 & 1 == 1;
+        let shifted = index >> 1;
+        let carry = shifted & CARRY;
+        index = shifted ^ carry | carry << 16;
+        let words = level | index;
         level += 1u64 << 24;
         let other = sibling(z);
-        let bit = rem & 1;
-        rem >>= 1;
-        node = if bit == 0 {
-            hash(words, &node, &other)
-        } else {
+        node = if right {
             hash(words, &other, &node)
+        } else {
+            hash(words, &node, &other)
         };
     }
     node

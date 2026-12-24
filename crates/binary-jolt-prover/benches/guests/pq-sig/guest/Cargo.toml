@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The guests on the proposed epoch 2 calls, which the trampolines in `calls.rs` stand in for until they exist as instructions.
+projected-calls = []
+
 [dependencies]
 lean_xmss.workspace = true
 lean_sphincs.workspace = true
@@ -17,6 +21,10 @@ lean_xmss = { workspace = true, features = ["std"] }
 lean_sphincs = { workspace = true, features = ["std"] }
 slh-dsa = { workspace = true, features = ["default"] }
 rand = "0.9"
+sha2 = "0.11"
+sha3 = "0.11"
+blake2 = "0.11"
+keccak = "0.2"
 
 [[bin]]
 name = "lean-agg"
@@ -33,3 +41,38 @@ path = "src/bin/slh-dsa-shake-128s.rs"
 [[bin]]
 name = "slh-dsa-sha2-128s"
 path = "src/bin/slh-dsa-sha2-128s.rs"
+
+[[bin]]
+name = "slh-dsa-sha2-128f"
+path = "src/bin/slh-dsa-sha2-128f.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "slh-dsa-sha2-192s"
+path = "src/bin/slh-dsa-sha2-192s.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "slh-dsa-sha2-192f"
+path = "src/bin/slh-dsa-sha2-192f.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "slh-dsa-sha2-256s"
+path = "src/bin/slh-dsa-sha2-256s.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "slh-dsa-sha2-256f"
+path = "src/bin/slh-dsa-sha2-256f.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "shrincs"
+path = "src/bin/shrincs.rs"
+required-features = ["projected-calls"]
+
+[[bin]]
+name = "bonsai"
+path = "src/bin/bonsai.rs"
+required-features = ["projected-calls"]
