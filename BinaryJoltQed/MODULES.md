@@ -2286,6 +2286,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Relation.lean`](BinaryJoltQed/Piop/SpartanOuter/Relation.lean) | From the zero-check of Spartan's outer Sum-check to the machine constraints | hand-written |
 | [`Piop/SpartanOuter/Soundness.lean`](BinaryJoltQed/Piop/SpartanOuter/Soundness.lean) | Soundness of Spartan's outer Sum-check | hand-written |
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
+| [`Piop/Stages/CycleBatch.lean`](BinaryJoltQed/Piop/Stages/CycleBatch.lean) | The members of the final cycle reduction's batch | hand-written |
 | [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
 | [`Piop/Stages/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/DrawThenSumcheck.lean) | A draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |

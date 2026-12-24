@@ -2254,6 +2254,7 @@ import BinaryJoltQed.Piop.SpartanOuter.Refinement
 import BinaryJoltQed.Piop.SpartanOuter.Relation
 import BinaryJoltQed.Piop.SpartanOuter.Soundness
 import BinaryJoltQed.Piop.SpartanOuter.Summand
+import BinaryJoltQed.Piop.Stages.CycleBatch
 import BinaryJoltQed.Piop.Stages.Cycles
 import BinaryJoltQed.Piop.Stages.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Stage
