@@ -26,8 +26,6 @@ them. The advice stage's error does not include them.
 
 * `eventsError_adviceReduction`: the ledger's charge for the batch is `adviceBatchTotalError`.
 * `advice_path_error_le_reductionEvents`: the stage's error is at most that charge.
-* `eventsError_le_ledgerError_of_infix`: a block of the full schedule is charged at most the
-  full ledger's error.
 * `eventsError_adviceEvents_le_ledgerError`: that charge is part of the full ledger.
 * `advice_path_error_le_ledgerError`: the stage's error is at most the full ledger's error.
 -/
@@ -40,7 +38,8 @@ open scoped ENNReal
 open Interactive Interaction OracleComp PFunctor FreeM
 open BinaryJoltQed.Piop.Ledger (fieldSize group phaseLoss)
 open BinaryJoltQed.Piop.Ledger.Full (AdviceShape FullShape Event Site Stage draw sumcheck
-  eventsError eventsError_append eventsError_sumcheck fieldSize_eq_natCast)
+  eventsError eventsError_append eventsError_sumcheck eventsError_le_ledgerError_of_infix
+  fieldSize_eq_natCast)
 open BinaryJoltQed.Piop.Memory.Advice (CheckedConfig adviceProtocolSpec adviceRoundError)
 
 /-- The absorbed evaluation, the terminal check and the absorbed columns cost nothing. -/
@@ -89,15 +88,6 @@ theorem advice_path_error_le_reductionEvents (checked : CheckedConfig) (advice :
     checked.shape.toRegion_logWords.trans words.symm
   rw [eventsError_adviceReduction, ← same]
   exact advice_path_error_le_total _ path
-
-/-- **A block of the full schedule is charged at most the full ledger's error.** The full
-ledger's error is the charge of the whole schedule, and charges add over concatenation. -/
-theorem eventsError_le_ledgerError_of_infix (full : FullShape) {events : List Event}
-    (isInfix : events <:+: full.schedule) : eventsError events ≤ full.ledgerError := by
-  obtain ⟨before, after, split⟩ := isInfix
-  change eventsError events ≤ eventsError full.schedule
-  rw [← split, eventsError_append, eventsError_append]
-  exact le_add_right le_add_self
 
 /-- **The advice batch's charge is part of the full ledger.** The full schedule lists the advice
 events between the image and value batches. So their charge is at most the ledger's error.

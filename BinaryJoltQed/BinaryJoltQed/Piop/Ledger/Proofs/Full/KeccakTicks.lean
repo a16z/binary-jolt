@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.TickPrice
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
+import BinaryJoltQed.Piop.Ledger.Defs.Full.Schedule
 
 /-!
 # The Keccak chain's price against the ledger's tick events
@@ -54,6 +55,15 @@ theorem eventsError_flatMap_range (f : ℕ → List Event) :
     rw [List.range_succ, List.flatMap_append, eventsError_append,
       eventsError_flatMap_range f n, Finset.sum_range_succ]
     simp
+
+/-- **A block of the full schedule is charged at most the full ledger's error.** The full
+ledger's error is the charge of the whole schedule, and charges add over concatenation. -/
+theorem eventsError_le_ledgerError_of_infix (full : FullShape) {events : List Event}
+    (isInfix : events <:+: full.schedule) : eventsError events ≤ full.ledgerError := by
+  obtain ⟨before, after, split⟩ := isInfix
+  change eventsError events ≤ eventsError full.schedule
+  rw [← split, eventsError_append, eventsError_append]
+  exact le_add_right le_add_self
 
 /-- The field size is $2^{128}$. -/
 theorem fieldSize_eq_natCast : fieldSize = ((2 ^ 128 : ℕ) : ℝ≥0∞) := by

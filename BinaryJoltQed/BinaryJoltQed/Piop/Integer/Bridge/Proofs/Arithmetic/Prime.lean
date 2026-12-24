@@ -20,8 +20,7 @@ reservation from a single candidate on the published schedule frontier.
 namespace BinaryJoltQed.Piop.Integer.Bridge
 
 open Records Spec
-open private Candidate Candidate.plan priceSchedule bestSchedule Spec.choosePrime
-  from BinaryJoltQed.Spec.Defs.Plan
+open Spec.BitzPlanner (Candidate Candidate.plan priceSchedule bestSchedule)
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_planned uses the
 -- selected rank, prime and reservation. `selected_prime` recovers all three fields.
@@ -55,7 +54,7 @@ private theorem retained (fixed : Prop) [Decidable fixed] {interval : Fin 5}
 
 /-- The admissibility check never changes the selected prime. -/
 private theorem prime_test {layout : MLayout} {rank : Fin 12} {prime : Spec.BitzPrime}
-    (checked : Spec.choosePrime layout rank = some prime) :
+    (checked : Spec.BitzPlanner.choosePrime layout rank = some prime) :
     prime = .fixed ↔ layout.logBound < Nat.log 2 (fixedPrimeAt rank) := by
   -- Reduce the table lookup before taking the logarithm of the fixed prime.
   fin_cases rank

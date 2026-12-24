@@ -12,9 +12,7 @@ namespace BinaryJoltQed.Spec
 
 open Piop.Integer hiding choosePrime
 open Piop.Integer.Records (MLayout Block)
-open private frontier checkedSchedule levelChains scaledWork levelWork auxiliaryCost
-  primeCost scheduleCost ScheduleCost.reservation samplerCharge choosePrime projectionBits primeSites
-  frontProducts sparseCost Candidate Candidate.plan priceSchedule bestSchedule from BinaryJoltQed.Spec.Defs.Plan
+open BitzPlanner
 
 /-- Upper bound on the reservation using the shared layout's census limits.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,

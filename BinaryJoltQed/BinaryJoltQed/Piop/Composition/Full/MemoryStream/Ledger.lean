@@ -39,9 +39,9 @@ namespace BinaryJoltQed.Piop.Composition.Full.MemoryStream
 
 open scoped ENNReal
 open BinaryJoltQed.Piop.Ledger.Full (AdviceShape FullShape Event eventsError eventsError_append
-  lift)
+  eventsError_le_ledgerError_of_infix lift)
 open BinaryJoltQed.Piop.Composition.Full.AdviceStage (adviceBatchTotalError
-  eventsError_adviceReduction eventsError_le_ledgerError_of_infix)
+  eventsError_adviceReduction)
 
 /-- **The memory stream's events**, in schedule order: the image batch, the advice batch, then
 the value batch.

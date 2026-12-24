@@ -11,10 +11,9 @@ a separate block for each class.
 namespace BinaryJoltQed.Spec
 
 open Verifier
-open Piop.Integer.Records (MOpcode MLayout Block liveBlocks defectBits dyadicExponents
+open Piop.Integer.Records (MOpcode MLayout Block liveBlocks defectBits
   SlotSpan BitPiece slotSpansWith dyadicRanges isPowerOfTwo widenBit p1Layout optimalWidenMask)
-open private frontProducts sparseCost weightProducts constantForms bestSchedule layoutClasses tileCharge
-  from BinaryJoltQed.Spec.Defs.Plan
+open BitzPlanner
 
 /-- A uniform bound on each summand bounds the total by the list length times that bound. -/
 theorem sumLimit {α : Type} (xs : List α) (f : α → ℕ) {k : ℕ}
@@ -73,20 +72,20 @@ private theorem tileLimit (counts : Fin mClassCount → ℕ) (total : ∑ i, cou
 /-- A 32-bit capacity incurs a charge of at most 32 tiles for any live count.
 `crates/binary-jolt-arith/src/family/capacity.rs::tile_charge` -/
 private theorem tileChargeLimit (layout : MLayout) (wire : ∀ op, layout.counts op < 2 ^ 32) :
-    ((layoutClasses layout).map fun op => tileCharge (layout.counts op)).sum ≤ 416 := by
+    ((layoutClasses layout).map fun op => Piop.Integer.Planner.tileCharge (layout.counts op)).sum ≤ 416 := by
   have len : (layoutClasses layout).length ≤ 13 :=
     (List.length_filter_le ..).trans (by decide)
   refine le_trans (sumLimit _ _ (k := 32) ?_) (by omega)
   intro op _
-  have log : Nat.log 2 (layout.counts op) < 32 := by
+  have log : Nat.log2 (layout.counts op) < 32 := by
     by_cases zero : layout.counts op = 0
     · simp [zero]
-    exact Nat.log_lt_of_lt_pow zero (wire op)
-  refine max_le ?_ (by omega)
-  rw [dyadicExponents, List.length_reverse]
+    exact Nat.log2_eq_log_two ▸ Nat.log_lt_of_lt_pow zero (wire op)
+  refine max_le ?_ (by split <;> omega)
+  rw [Full.popcount, Full.bitWidth]
   refine (List.length_filter_le ..).trans ?_
-  rw [List.length_range, Nat.log2_eq_log_two]
-  omega
+  rw [List.length_range]
+  split <;> omega
 
 /-- The verifier converts the capacities to 32-bit words and prices both walks from the
 sum of their tile charges.
