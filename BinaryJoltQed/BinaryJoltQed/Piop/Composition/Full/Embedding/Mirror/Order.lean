@@ -61,10 +61,10 @@ theorem keyLess_total : ∀ {a b : List ℕ}, keyLess a b = false → keyLess b 
 theorem keyLess_or {a b c : List ℕ} (h : keyLess a c = true) :
     keyLess a b = true ∨ keyLess b c = true := by
   cases ab : keyLess a b
-  · cases ba : keyLess b a
-    · rw [← keyLess_total ab ba]
+  · cases hba : keyLess b a
+    · rw [← keyLess_total ab hba]
       exact Or.inr h
-    · exact Or.inr (keyLess_trans ba h)
+    · exact Or.inr (keyLess_trans hba h)
   · exact Or.inl rfl
 
 variable {α : Type}
