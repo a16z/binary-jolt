@@ -1,10 +1,13 @@
 import BinaryJoltQed.Piop.Stages.Sumcheck
 
 /-!
-# A draw, then a Sum-check
+# Example: a draw, then a Sum-check
 
-The smallest protocol of two stages over the committed data. Let `f` be a polynomial in `n`
-variables of degree at most `b` in each, computed from the committed data.
+This file is an example of the form of a protocol over the stage layer, not a part of Binary
+Jolt's verifier. It is the smallest protocol of two stages over the committed data, a draw that
+no claim depends on and then a Sum-check, and it shows how a `protocol` block runs stages on
+claims named in its scope and how its certificate follows from theirs. Let `f` be a polynomial in
+`n` variables of degree at most `b` in each, computed from the committed data.
 
 1. `drawChallenge`: the verifier draws a challenge `ρ`. It reads no claim and checks nothing.
 2. `sumcheck`: the Sum-check reduces the sum claim `∑_{x ∈ {0,1}ⁿ} f(x) = v` to the evaluation
@@ -41,13 +44,14 @@ claims by name.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`).
+* `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`), the transcript draw that
+  the first stage models.
 * `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (the Sum-check rounds).
 -/
 
 noncomputable section
 
-namespace BinaryJoltQed.Piop.Stages
+namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp PFunctor FreeM
 open Sumcheck (sumcheckChallenges sumcheckTarget)

@@ -2,11 +2,15 @@ import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.Cycles
 
 /-!
-# A Sum-check, then the final cycle reduction
+# Example: a Sum-check, then the final cycle reduction
 
-Two stages over one committed trace table, written as one protocol. The input holds two groups
-of claims: a sum claim `∑_{x ∈ {0,1}ⁿ} f(x) = v` about a polynomial `f` of the committed data,
-and the input claims of the final cycle reduction.
+This file is an example of the form of a protocol over the stage layer, not a slice of Binary
+Jolt's verifier: no stage of the verifier runs a Sum-check over an arbitrary polynomial `f` right
+before the final cycle reduction. It shows a block whose second stage reads claims that the first
+stage does not touch, so that the block keeps them in scope while the first stage runs. The two
+stages run over one committed trace table. The input holds two groups of claims: a sum claim
+`∑_{x ∈ {0,1}ⁿ} f(x) = v` about a polynomial `f` of the committed data, and the input claims of
+the final cycle reduction (`Stages/Cycles.lean`, whose notation this file uses).
 
 1. `sumcheck`: the Sum-check reduces the sum claim to the evaluation claim `f(r) = v'`.
 2. `cycleReduction`: the final cycle reduction reduces its input claims to the column values
@@ -16,8 +20,8 @@ and the input claims of the final cycle reduction.
 protocol
   input c
   run e ← fun _ => (sumcheck f b).script c.sum
-  run y, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
-  output ⟨e, y⟩, oracles o
+  run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
+  output ⟨e, out⟩, oracles o
 ```
 
 The input `c` stays in scope while the Sum-check runs, and the cycle reduction reads its claims
@@ -52,7 +56,6 @@ its own.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the order of the stages).
 * `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (the Sum-check rounds).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` (the final
   cycle reduction).
@@ -60,7 +63,7 @@ its own.
 
 noncomputable section
 
-namespace BinaryJoltQed.Piop.Stages
+namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp
 open Reduce.Cycles Hosted
@@ -122,14 +125,14 @@ def sumcheckThenCycles : Choreo.OracleScript (SumAndCycleClaims view shape) O
   protocol
     input c
     run e ← fun _ => (sumcheck f b).script c.sum
-    run y, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
-    output ⟨e, y⟩, oracles o
+    run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
+    output ⟨e, out⟩, oracles o
 
 /-- **The block is the Sum-check bound to the cycle reduction**, by definition. -/
 theorem sumcheckThenCycles_eq_bind :
     sumcheckThenCycles f b view shape = fun c =>
       ((sumcheck f b).script c.sum).bind fun e =>
-        ((cycleReduction view shape).script c.cycles).bind fun y => outputLine ⟨e, y⟩ :=
+        ((cycleReduction view shape).script c.cycles).bind fun out => outputLine ⟨e, out⟩ :=
   rfl
 
 /-- **The verifier's checks**, in transcript order. On the Sum-check's transcript `tr₁`, then the
@@ -185,7 +188,7 @@ theorem sumcheckThenCycles_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i
   · intro c d ⟨sumPre, cyclesPre⟩
     refine CompleteAt.bind (sum.completeAt sumPre) fun e d' reduced => ?_
     obtain ⟨rfl, evalPost⟩ := reduced
-    refine CompleteAt.bind (cycles.completeAt cyclesPre) fun y d'' reduced => ?_
+    refine CompleteAt.bind (cycles.completeAt cyclesPre) fun out d'' reduced => ?_
     obtain ⟨rfl, columnPost⟩ := reduced
     exact completeAt_output ⟨rfl, evalPost, columnPost⟩
   · intro c d
@@ -198,4 +201,4 @@ theorem sumcheckThenCycles_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i
       fun _ _ => soundAt_output fun h => ⟨h.2, h.1⟩
   · exact sum.sum_errThen_le cycles.sum_errThenOutput_le
 
-end BinaryJoltQed.Piop.Stages
+end BinaryJoltQed.Piop.Stages.Examples

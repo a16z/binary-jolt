@@ -2288,10 +2288,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
 | [`Piop/Stages/CycleBatch.lean`](BinaryJoltQed/Piop/Stages/CycleBatch.lean) | The members of the final cycle reduction's batch | hand-written |
 | [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
-| [`Piop/Stages/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/DrawThenSumcheck.lean) | A draw, then a Sum-check | hand-written |
+| [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
+| [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | A Sum-check, then the final cycle reduction | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
 | [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
-| [`Piop/Stages/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/SumcheckThenCycles.lean) | A Sum-check, then the final cycle reduction | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
