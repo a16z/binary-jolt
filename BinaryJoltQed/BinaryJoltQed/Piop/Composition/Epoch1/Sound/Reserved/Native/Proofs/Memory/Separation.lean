@@ -63,7 +63,7 @@ the program (`listed`). The bytecode chunks of every cycle are one-hot (`hot`), 
 relations hold (`lanes`). `route` says `keys` is the link key of each cycle's lane row.
 `origin` gives the key links on each occupied table with a positive `census.live`. Then a native
 store at a record's cycle leaves the old word unchanged.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors` -/
 theorem reads_disjoint_of_keys (src : CycleSource host p)
     (scope : src.native.configuration.InScope = true)

@@ -182,7 +182,7 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::stages::router::cycles::RouterCyclesBatchSumchecks<jolt_algebra::binary::f128::F128>>::new",
+      "function": "<binary_jolt_verifier::stages::router::cycles::RouterCyclesBatchSumchecks<jolt_algebra::binary::f128::F128>>::with_load",
       "word": "0xc0001073",
       "count": 1
     },

@@ -6,7 +6,7 @@ use super::ResidentBigintRun;
 use crate::bitz::bridge::bigint::{collect_prefix_outcomes, Finished, Run};
 use crate::bitz::bridge::bigint_record::PointerRows;
 use crate::bitz::bridge::committed::G2Run;
-use crate::bitz::bridge::cycles::CycleRegistration;
+use crate::bitz::bridge::cycles::{queue_gather, CycleRegistration};
 use crate::bitz::front::{shape, IntegerRun};
 use crate::error::BinaryJoltProverError;
 use crate::family::BigintRecordSource;
@@ -31,6 +31,7 @@ use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
 use binary_jolt_verifier::stages::reduce::cycles::{
     bits_reduction::BitsColumnClaim, family::TensorClaim,
 };
+use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
@@ -319,7 +320,12 @@ impl<'a> Schedule<'a> {
                         exit_fields,
                         pending.residual,
                     )?;
-                    let member = run.cycle_member(self.families)?;
+                    let fields = BigintCycleValues::field_count(self.families)
+                        .map_err(BinaryJoltVerifierError::from)?;
+                    let member = (
+                        GatherReads::bigint(fields),
+                        run.cycle_member(self.families)?,
+                    );
                     let native = if let Some(integer) = integer {
                         integer.finish_prefix(kernels, r_bit)?;
                         integer.host_cycle_registration()?
@@ -333,12 +339,7 @@ impl<'a> Schedule<'a> {
                         (None, Some(scalar)) => {
                             scalar.queue_after_resident(member, kernels)?;
                         }
-                        (None, None) => {
-                            kernels.apply_state(HostMembers {
-                                group: MemberGroup::Gather,
-                                members: vec![member],
-                            });
-                        }
+                        (None, None) => queue_gather(kernels, member.0, member.1)?,
                     }
                 }
             }
@@ -385,16 +386,11 @@ impl<'a> Schedule<'a> {
         integer: Option<&mut G2Run>,
         (transcript, vectors, wire): (&mut impl PreparedTranscript, &mut VectorProver, &mut Wire),
     ) -> Result<Output, BinaryJoltProverError> {
+        if let Some(integer) = integer {
+            integer.finish_cycles(kernels, cycle_point)?;
+        }
         let finished = if let Some(run) = self.run {
-            let outcome = Run::cycle_values(kernels, cycle_point)?;
-            let fields = match integer {
-                Some(integer) if integer.has_gathers() => integer.finish_mixed_cycle_outcome(
-                    &outcome.point,
-                    outcome.output_claims,
-                    cycle_point,
-                )?,
-                _ => outcome.output_claims,
-            };
+            let fields = Run::cycle_values(kernels, cycle_point)?;
             let cycle = BigintCycleValues::from_fields(&fields, self.families)
                 .map_err(BinaryJoltVerifierError::from)?;
             let finished = match run {
@@ -426,9 +422,6 @@ impl<'a> Schedule<'a> {
             };
             Some(finished)
         } else {
-            if let Some(integer) = integer {
-                integer.finish_cycles(kernels, cycle_point)?;
-            }
             None
         };
         Ok(Output { finished })

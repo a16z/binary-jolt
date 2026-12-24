@@ -123,7 +123,7 @@ source parts and the table state before `j`. The reconstructed old words and sto
 scan and the trace, so the obligations that bind them are the ones the checks still owe: the
 link of the class and the address, the bounds, parity coverage and the load result.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def StraddleRecordsHold (cfg : Configuration) (widths : ChunkWidths) (bits : Fin T → Fin 256 → R)
     (rows : List CrossingRow) (pub : PublicRows (logKRam widths) (logKBytecode widths)) :
     Prop :=

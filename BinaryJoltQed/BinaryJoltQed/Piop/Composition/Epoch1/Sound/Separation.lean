@@ -92,7 +92,7 @@ by a separate batch. No statement here covers that branch.
 
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups`
-* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members`
+* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`
 * `crates/binary-jolt-arith/src/decode.rs::store_form_for`
 -/
 

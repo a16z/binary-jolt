@@ -376,7 +376,7 @@ fn prove_from_outer<
         coverage.as_ref().map_or(&[][..], G2Run::products),
         &router_cycles,
         &mut router_cycles_output,
-        (&mut transcript, &mut wire),
+        (&mut transcript, &mut wire, sends),
     )?;
     #[cfg(not(target_os = "zkvm"))]
     let keccak_port_link = checked
@@ -395,6 +395,7 @@ fn prove_from_outer<
             (residual.as_ref().unwrap_or(&router_cycles), classes),
             router_cycles_output.r_3(),
             (&mut transcript, &mut vectors, &mut wire),
+            sends,
         )?;
     }
     #[cfg(not(target_os = "zkvm"))]

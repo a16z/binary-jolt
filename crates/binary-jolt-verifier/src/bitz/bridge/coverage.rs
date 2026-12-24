@@ -8,6 +8,7 @@ use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
 use super::weights::{prefix_mass, Omega, SourceBudgets};
 use crate::bitz::leaves::PrimitiveEndpoint;
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GrindingError, GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::proof::stream::{Channel, Source};
@@ -18,6 +19,7 @@ use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClasses};
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
@@ -117,12 +119,17 @@ impl RegisteredCoverage {
         &self,
         channel: &mut Channel<'a, S, T>,
         values: (&RouterCycleValues, PortClasses<'_>),
+        domain: &mut impl StageDomain<Value = F128>,
     ) -> Result<BoundCoverage, BinaryJoltVerifierError> {
         let count = usize::from(self.placement.pointer().is_some());
-        let contributions = channel.stream.vector(count)?;
+        let wire = channel.stream.vector(count)?;
+        if count > 0 {
+            domain.receive(&integer_coverage_event());
+        }
+        let contributions = domain.coefficients(&wire)?;
         Ok(check_coverage(
             &self.placement,
-            &contributions,
+            (&contributions, &wire),
             values,
             &mut channel.transcript,
         )?)
@@ -131,14 +138,13 @@ impl RegisteredCoverage {
     #[cfg(feature = "prover")]
     pub fn write_coverage<T: FieldTranscript<F128>>(
         &self,
-        emit: impl FnOnce(&[F128]),
+        send: impl FnOnce(&[F128]) -> Vec<F128>,
         contributions: &[F128],
         values: (&RouterCycleValues, PortClasses<'_>),
         transcript: &mut T,
     ) -> Result<BoundCoverage, VerifierError> {
-        let bound = check_coverage(&self.placement, contributions, values, transcript)?;
-        emit(contributions);
-        Ok(bound)
+        let sent = send(contributions);
+        check_coverage(&self.placement, (contributions, &sent), values, transcript)
     }
 
     pub fn prepare<T: FieldTranscript<F128>>(
@@ -197,11 +203,32 @@ impl RegisteredCoverage {
     }
 }
 
-/// Absorbs the M table's coverage contribution after checking the advice
-/// coverage equation with it and the port-mode classes' counts.
+/// The identity of product `index`'s coverage count, bound after `router.cycles`.
+pub fn binary_coverage_event(index: usize) -> EventId<'static> {
+    coverage_event("cycles.binary_coverage", index)
+}
+
+/// The identity of the M table's coverage contribution, sent only when a pointer is placed.
+pub fn integer_coverage_event() -> EventId<'static> {
+    coverage_event("cycles.integer_coverage", 0)
+}
+
+fn coverage_event(stage: &'static str, occurrence: usize) -> EventId<'static> {
+    EventId {
+        stage,
+        message: Message::Output,
+        member: 0,
+        occurrence,
+        encoding: Encoding::Vector,
+        width: 1,
+    }
+}
+
+/// Absorbs the `sent` M table's coverage contribution after checking the
+/// advice coverage equation with the clear one and the port-mode classes' counts.
 pub fn check_coverage<T: FieldTranscript<F128>>(
     placement: &RecordPlacement,
-    contributions: &[F128],
+    (contributions, sent): (&[F128], &[F128]),
     (values, classes): (&RouterCycleValues, PortClasses<'_>),
     transcript: &mut T,
 ) -> Result<BoundCoverage, VerifierError> {
@@ -212,8 +239,7 @@ pub fn check_coverage<T: FieldTranscript<F128>>(
     check_port_advice_coverage(values, count_m, classes)?;
     if !contributions.is_empty() {
         transcript.append(
-            &Fields128::new(contributions, contributions.len())
-                .map_err(|e| failure(e.to_string()))?,
+            &Fields128::new(sent, contributions.len()).map_err(|e| failure(e.to_string()))?,
         );
     }
     Ok(BoundCoverage(count_m))

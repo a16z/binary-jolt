@@ -64,7 +64,7 @@ end Parts
 /-- The projections used by the cycle batch on this pair of statements.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 structure SlotProjections (admitted : Admitted) (frame : PlacedHeader)
     (l r : Join.Registered bundle admitted.logT (families frame))
     (x : ConfiguredOutput ⟨admitted.logT⟩ (families frame).exitShape l.gathers)

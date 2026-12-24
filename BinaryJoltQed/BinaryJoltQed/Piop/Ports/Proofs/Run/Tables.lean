@@ -240,7 +240,7 @@ theorem routedWitnessIdentity_iff {R : Type*} [CommRing R] [CharP R 2] {T : ℕ}
 /-- **The crossing entry gives the epoch-5 entry of the reconstructed records**: the Boolean table
 of `Epoch1.StraddleRecordsHold` embeds in `bits`, its committed increments are the reconstructed
 ones, and the reconstructed records satisfy `Run.StraddleRecordsHold`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 theorem straddleRecordsHold_records {R : Type*} [CommRing R] [CharP R 2] {T : ℕ}
     (cfg : Configuration) (widths : ChunkWidths) (bits : Fin T → Fin 256 → R)
     (rows : List CrossingRow) (pub : PublicRows (logKRam widths) (logKBytecode widths))

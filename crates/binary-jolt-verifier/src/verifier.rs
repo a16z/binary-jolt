@@ -8,6 +8,8 @@ mod entry;
 #[cfg(not(target_os = "zkvm"))]
 pub use entry::{check_packed_child, check_packed_child_with_header};
 mod lanes;
+#[cfg(any(test, feature = "test-utils"))]
+pub use lanes::verify_cycles;
 pub use lanes::{CycleSession, PrefixContinuation};
 mod memory;
 mod openings;
@@ -89,7 +91,7 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
     let advice = body.advice;
     let mut router = commitments::stream::read_body(checked, body, common, &geometry, domain)?;
     record!(stage("router.cycles"));
-    let cycles = router.read_cycles(checked);
+    let cycles = router.read_cycles(checked, domain);
     record!(sync(&router.channel.transcript));
     let cycles = cycles?;
     record!(stage("memory.read"));

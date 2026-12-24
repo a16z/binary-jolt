@@ -238,7 +238,7 @@ fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierEr
         .collect::<Vec<F128>>();
     let bound = check_coverage(
         &placement,
-        &contributions,
+        (&contributions, &contributions),
         (&advice_values(native.advice(&r_3)), None),
         &mut transcript,
     )?;

@@ -50,7 +50,7 @@ def CycleResidualRootsLe : Prop :=
 
 /-- **The gather covers the residuals' degree in every cycle round.** Equal window
 lengths ensure the gather is active from the first draw.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::new` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::reads` -/
 def SharedCycleDegrees : Prop :=
   ∀ {bundle : OracleBundle} {view : BridgeView bundle} (plan : CyclePlan view)
     (shape : NativeShape), shape.rounds = view.logT →

@@ -26,7 +26,7 @@ use binary_jolt_verifier::{
         },
         reduce::cycles as reduce_cycles,
         reduce::cycles::ReduceCyclesBatchSumchecks,
-        router::cycles::RouterCyclesBatchSumchecks,
+        router::cycles::{ports::PortLinks, CyclesShape, RouterCyclesBatchSumchecks},
         router::{cycles as router_cycles, slots as router_slots},
         spartan::lane as spartan_outer,
         spartan::lane::SpartanLaneBatchSumchecks,
@@ -203,7 +203,9 @@ fn generated_schedule_matches_both_reference_layouts() {
             RouterShortLaneSymbolic::new(())
                 .expected_output_openings::<F128>()
                 .len(),
-            cycles.output_claim_count(),
+            CyclesShape::with_presence(&cycles, &PortLinks::default(), Default::default(), None)
+                .unwrap()
+                .native_sent(),
             read.output_claim_count(),
             ImageInitEvalSymbolic::new(m)
                 .expected_output_openings::<F128>()
@@ -261,7 +263,10 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
     };
     let header = inspect(&proof, preprocessing.verifier(), &statement).unwrap();
     let mut router = read_router::<_, RecordedTranscript>(&checked, &header, None, &[]).unwrap();
-    let router_cycles_output = router.read_cycles(&checked).unwrap().output;
+    let router_cycles_output = router
+        .read_cycles(&checked, &mut ClearDomain)
+        .unwrap()
+        .output;
     let spartan_outer_output = router.outer;
     let router_slots_output = router.slots;
     let channel = &mut router.channel;

@@ -5,7 +5,6 @@ use super::bigint_record::BigintRecordCheck;
 use super::bigint_record::BigintRecordReduction;
 use super::claims::{PendingCycleClaim, SourceGather, SourceId};
 use super::classes::{membership_weights, MEMBERSHIP_SOURCES};
-use super::gather::CYCLE_DEGREE;
 use super::ports::prefix::{field_count, PortExit};
 use super::ports::{OffsetGather, OffsetWeight, PortGeometry, PortPrefix, PortProvider};
 use super::reads::ReadPlan;
@@ -15,12 +14,12 @@ use crate::bitz::bigint::{BigintClassPlacement, BigintPlacement};
 use crate::bitz::leaves::BigintNativeEndpoint;
 use crate::bitz::plan::IntegerClass;
 use crate::bitz::proof::wire::WireBound;
+use crate::domain::{Pairs, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{
     ChallengeGroup, GroupKind, PhaseGroups, PhaseSite, RelationSet, VectorChallenges,
 };
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::HostedMember;
 use crate::stages::memory::bytecode::verify::BigintLaneClaims;
 use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 
@@ -90,26 +89,27 @@ impl BigintCycleValues {
         }
     }
 
-    fn fields(&self) -> Vec<F128> {
-        self.pushed
-            .iter()
-            .copied()
-            .chain(self.inc)
-            .chain(self.coverage.iter().copied())
-            .collect()
+    /// The pushed weights, the increment and the coverage values of `fields`.
+    pub(crate) fn split<'v, V>(
+        fields: &'v [V],
+        families: &FamilyDescriptor,
+    ) -> Result<(&'v [V], &'v V, &'v [V]), ProofDecodeError> {
+        let placement = placement(families)?;
+        let (pushed, tail) = fields
+            .split_at_checked(pushed_count(placement)?)
+            .ok_or(ProofDecodeError::ProofShape)?;
+        let (inc, coverage) = tail.split_first().ok_or(ProofDecodeError::ProofShape)?;
+        if coverage.len() != placement.classes().len() {
+            return Err(ProofDecodeError::ProofShape);
+        }
+        Ok((pushed, inc, coverage))
     }
 
     pub fn from_fields(
         fields: &[F128],
         families: &FamilyDescriptor,
     ) -> Result<Self, ProofDecodeError> {
-        let (pushed, tail) = fields
-            .split_at_checked(pushed_count(placement(families)?)?)
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let (&inc, coverage) = tail.split_first().ok_or(ProofDecodeError::ProofShape)?;
-        if coverage.len() != placement(families)?.classes().len() {
-            return Err(ProofDecodeError::ProofShape);
-        }
+        let (pushed, &inc, coverage) = Self::split(fields, families)?;
         Ok(Self {
             pushed: pushed.to_vec(),
             inc: Some(inc),
@@ -428,42 +428,46 @@ impl RegisteredBigint {
             .collect()
     }
 
-    pub(crate) fn cycle_member(
+    /// One `(Σ pushed weights, α · source)` pair per gather.
+    pub(crate) fn cycle_pairs<D: StageDomain>(
         &self,
-        families: &FamilyDescriptor,
+        domain: &D,
         pending: &PendingCycleClaim,
-        cycle: &BigintCycleValues,
-        native: &RouterCycleValues,
-    ) -> Result<BigintCycles, VerifierError> {
+        (pushed, inc): (&[D::Value], Option<&D::Value>),
+        native: &RouterCycleValues<D::Value>,
+    ) -> Result<Pairs<D::Value>, VerifierError> {
         if pending.alphas.len() != self.gathers.len() {
             return Err(failure("one host coefficient per bigint gather"));
         }
-        let inc = cycle
-            .inc
-            .or_else(|| native.inc_link())
+        let inc = inc
+            .or(native.inc.as_ref())
+            .or(native.ports.inc_link.as_ref())
             .ok_or_else(|| failure("missing bigint increment"))?;
-        let mut weights = cycle.pushed.as_slice();
-        let mut terminal = F128::default();
+        let mut weights = pushed;
+        let mut pairs = Vec::with_capacity(self.gathers.len());
         for (gather, &alpha) in self.gathers.iter().zip(&pending.alphas) {
             let (group, rest) = weights
                 .split_at_checked(gather.weights.len())
                 .ok_or_else(|| failure("missing bigint pushed weight"))?;
             weights = rest;
-            let source = gather
-                .source
-                .native_claim(native, &[inc], &pending.r_bit)?
-                .value;
-            terminal += alpha * group.iter().copied().sum::<F128>() * source;
+            let source = gather.source.native_value(
+                domain,
+                native,
+                std::slice::from_ref(inc),
+                &pending.r_bit,
+                None,
+            )?;
+            let weight = group
+                .iter()
+                .fold(domain.constant(F128::default()), |sum, w| {
+                    domain.add(&sum, w)
+                });
+            pairs.push((weight, domain.scale(&source, alpha)));
         }
         if !weights.is_empty() {
             return Err(failure("extra bigint pushed weights"));
         }
-        Ok(BigintCycles {
-            degrees: vec![CYCLE_DEGREE; families.log_T()],
-            input: pending.residual,
-            outputs: cycle.fields(),
-            terminal,
-        })
+        Ok(pairs)
     }
 
     pub fn prepare<T: FieldTranscript<F128>>(
@@ -544,33 +548,4 @@ pub fn increment_claim<T: FieldTranscript<F128>>(
             transcript,
         )
     })
-}
-
-pub(crate) struct BigintCycles {
-    degrees: Vec<usize>,
-    input: F128,
-    outputs: Vec<F128>,
-    terminal: F128,
-}
-
-impl HostedMember for BigintCycles {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
-    fn degrees(&self) -> &[usize] {
-        &self.degrees
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.input
-    }
-
-    fn output_claims(&self) -> &[F128] {
-        &self.outputs
-    }
-
-    fn expected_final_claim(&self, _: &[F128]) -> Result<F128, VerifierError> {
-        Ok(self.terminal)
-    }
 }

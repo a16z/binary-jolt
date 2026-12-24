@@ -14,21 +14,24 @@ use crate::bitz::bridge::claims::{PendingCycleClaim, SourceId};
 use crate::bitz::bridge::gather::CYCLE_DEGREE;
 use crate::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
 use crate::bitz::leaves::BigintNativeEndpoint;
+use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseTable, VectorProver};
 use crate::points::eq_index;
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::{verify_standalone, HostSchedule, HostedMember};
+use crate::stages::hosted::{HostSchedule, HostedMember};
+use crate::stages::router::cycles::verify_alone;
 use crate::statement::FamilyDescriptor;
 use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::{family::segments::Placement, Layout};
+use binary_jolt_transcript::event::Action;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
     prove_batch, BatchMember, BatchPrelude, ClearSumcheckRecorder, CompressedSumcheckProof,
     ProveRounds, SequentialRounds, SumcheckError, SumcheckRecorder,
 };
-use jolt_transcript::{Encoding, FieldTranscript, Transcript, TranscriptEvent};
+use jolt_transcript::{ClearDomain, Encoding, FieldTranscript, Transcript, TranscriptEvent};
 use jolt_verifier::VerifierError;
 
 const LOG_T: usize = 4;
@@ -192,7 +195,6 @@ impl Trace {
             branch: zero,
             should_branch: zero,
             exit: None,
-            common_inc_link: None,
             ports: Default::default(),
         };
         (rounds, cycle, native)
@@ -279,6 +281,53 @@ impl ProveRounds<F128> for DenseCycleProducts {
     }
 }
 
+struct Cycles {
+    degrees: Vec<usize>,
+    input: F128,
+    outputs: Vec<F128>,
+    terminal: F128,
+}
+
+impl HostedMember for Cycles {
+    fn degrees(&self) -> &[usize] {
+        &self.degrees
+    }
+    fn input_claim(&self) -> F128 {
+        self.input
+    }
+    fn output_claims(&self) -> &[F128] {
+        &self.outputs
+    }
+    fn expected_final_claim(&self, _: &[F128]) -> Result<F128, VerifierError> {
+        Ok(self.terminal)
+    }
+}
+
+fn cycle_member(
+    bridge: &RegisteredBigint,
+    families: &FamilyDescriptor,
+    pending: &PendingCycleClaim,
+    cycle: &BigintCycleValues,
+    native: &RouterCycleValues,
+) -> Cycles {
+    let pairs = bridge
+        .cycle_pairs(
+            &ClearDomain,
+            pending,
+            (&cycle.pushed, cycle.inc.as_ref()),
+            native,
+        )
+        .unwrap();
+    Cycles {
+        degrees: vec![CYCLE_DEGREE; families.log_T()],
+        input: pending.residual,
+        outputs: (cycle.pushed.iter().chain(&cycle.inc).chain(&cycle.coverage))
+            .copied()
+            .collect(),
+        terminal: pairs.iter().map(|(weight, source)| *weight * *source).sum(),
+    }
+}
+
 fn ram_pre(offsets: &[usize], value: F128) -> BigintNativeEndpoint {
     let word = OmegaTensor::word_window(0, Vec::new(), &[F128::zero(); WORD_BITS]).unwrap();
     let omega = Omega::tensors(vec![word]).unwrap();
@@ -308,20 +357,8 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
 
     let mut verifier = recorded_fixture(LABEL);
     let (bridge, pending) = register(&placement, &leaf_endpoints, &mut verifier);
-    let member = bridge
-        .cycle_member(&families, &pending, &cycle, &native)
-        .unwrap();
-    let schedule = HostSchedule::standalone(&[member.degrees()])
-        .unwrap()
-        .into_schedule();
-    let endpoints = verify_standalone(
-        "router.cycles",
-        &[&member],
-        &schedule,
-        &rounds,
-        &mut verifier,
-    )
-    .unwrap();
+    let member = cycle_member(&bridge, &families, &pending, &cycle, &native);
+    let endpoints = verify_alone(&[(&member, all_sent(&member))], &rounds, &mut verifier).unwrap();
     assert_eq!(
         verifier.events().last(),
         Some(&TranscriptEvent::Absorb(
@@ -390,12 +427,12 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
     let mut early = recorded_fixture(LABEL);
     early.append(&cycle.coverage[0]);
     let (bridge, pending) = register(&placement, &leaf_endpoints, &mut early);
-    let member = bridge
-        .cycle_member(&families, &pending, &cycle, &native)
-        .unwrap();
-    assert!(
-        verify_standalone("router.cycles", &[&member], &schedule, &rounds, &mut early).is_err()
-    );
+    let member = cycle_member(&bridge, &families, &pending, &cycle, &native);
+    assert!(matches!(
+        verify_alone(&[(&member, all_sent(&member))], &rounds, &mut early),
+        Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { reason, .. }))
+            if reason == "round 0: proof of work rejected"
+    ));
 }
 
 // keep: (e) Cycle verification rejects altered parent endpoints
@@ -421,23 +458,12 @@ fn cycle_rejects_parent_values_with_one_or_two_endpoints_per_triple() {
 
             let mut verifier = recorded_fixture(LABEL);
             let (bridge, pending) = register(&placement, &endpoints, &mut verifier);
-            let member = bridge
-                .cycle_member(&families, &pending, &cycle, &native)
-                .unwrap();
-            let schedule = HostSchedule::standalone(&[member.degrees()])
-                .unwrap()
-                .into_schedule();
-            let result = verify_standalone(
-                "router.cycles",
-                &[&member],
-                &schedule,
-                &rounds,
-                &mut verifier,
-            );
+            let member = cycle_member(&bridge, &families, &pending, &cycle, &native);
+            let result = verify_alone(&[(&member, all_sent(&member))], &rounds, &mut verifier);
             if tampered {
                 assert!(matches!(
                     result,
-                    Err(VerifierError::StageClaimSumcheckFailed { stage, reason })
+                    Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason }))
                         if stage == "router.cycles"
                             && reason == "the reduced claim disagrees with the native and hosted outputs"
                 ));
@@ -490,4 +516,9 @@ fn ram_registration_checks_the_declared_offsets_before_merging() {
         tail.add_scaled(F128::one(), &list);
     }
     assert!(run(&[pre]).0.is_err());
+}
+
+/// Every output of a member that sends all of them.
+fn all_sent(member: &dyn HostedMember) -> Vec<Action> {
+    vec![Action::Send; member.output_claims().len()]
 }

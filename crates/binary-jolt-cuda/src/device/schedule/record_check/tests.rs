@@ -45,7 +45,6 @@ fn advice_values(advice: F128) -> RouterCycleValues {
         branch: ZERO,
         should_branch: ZERO,
         exit: None,
-        common_inc_link: None,
         ports: Default::default(),
         straddle: None,
     }
@@ -111,7 +110,7 @@ fn fixture_counts(
         .collect::<Vec<_>>();
     let bound = check_coverage(
         &placement,
-        &[coverage],
+        (&[coverage], &[coverage]),
         (&advice_values(coverage), None),
         &mut tape,
     )

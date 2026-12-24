@@ -18,6 +18,7 @@ use binary_jolt_verifier::advice::reduction::{
     advice_columns_event, advice_evaluation_event, advice_round_event, verify_stream, DEGREE, STAGE,
 };
 use binary_jolt_verifier::advice::AdviceRegion;
+use binary_jolt_verifier::bitz::bridge::coverage::binary_coverage_event;
 use binary_jolt_verifier::continuation::snapshot_event;
 use binary_jolt_verifier::ids::{CommittedPolynomial, OpeningId, RelationId, VirtualPolynomial};
 use binary_jolt_verifier::program::ProgramMode;
@@ -39,13 +40,13 @@ use binary_jolt_verifier::stages::memory::value::MemoryValueBatchSumchecks;
 use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
 use binary_jolt_verifier::statement::{Statement, TraceExponent};
 use binary_jolt_verifier::test_utils::dump::{verify_dump, Value};
-use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
+use binary_jolt_verifier::transcript::{recorded_fixture, Fields128, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
     outer_groups, outer_plan, replay_bytes_in, replay_chunk_bytes, verify, Chunk, OuterMember,
     VerifyRequest,
 };
 use jolt_field::{Zero, F128};
-use jolt_transcript::{ClearDomain, ProverState};
+use jolt_transcript::{ClearDomain, ProverState, Transcript};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 fn batch_events<B: Batch<ClearDomain>>(batch: &B) -> Vec<(Action, EventId<'static>)> {
@@ -431,6 +432,33 @@ fn planned_batches_send_what_their_plans_read() {
         let tape = plan_events(proving, stages[0], outputs);
         same(prepared, program(9), stages, tape);
     }
+}
+
+// keep: (b) a binary product's coverage count binds the message the sink
+// sent, as the verifier binds what it reads, not the clear count
+#[test]
+fn coverage_count_binds_the_sent_message() {
+    let (prepared, event) = (zbc_singleton(2), binary_coverage_event(0));
+    let expected = [(Action::Send, event)];
+    let offsets = Offsets {
+        stage: event.stage,
+        ..Offsets::default()
+    };
+    let mut sends = Selected(&[event.stage], Checked::new(offsets, &expected));
+    let (proof, prover) = prove(&prepared, &mut sends);
+    let [sent] = &finish(sends).sent[..] else {
+        panic!("one coverage send")
+    };
+    let mut message = recorded_fixture(b"coverage");
+    message.append(&Fields128::new(sent, 1).unwrap());
+    assert!(prover.events().contains(message.events().last().unwrap()));
+    let mut unpad = Unpad {
+        stage: event.stage,
+        ..Unpad::default()
+    };
+    let request = request(&prepared, &proof);
+    let verifier = replay_bytes_in::<RecordedTranscript, _, _>(request, &mut unpad).unwrap();
+    assert_eq!(verifier.events(), prover.events());
 }
 
 // keep: (c) under an offset sink, the outer batch with a hosted GF(2) product

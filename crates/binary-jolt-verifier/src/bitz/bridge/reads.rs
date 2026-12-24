@@ -35,7 +35,7 @@ pub enum Read {
 
 impl SourceId {
     /// The column reads the source's native claim needs, in the order
-    /// [`SourceId::native_claim`] takes them; empty for a source the router
+    /// [`SourceId::native_value`] takes them; empty for a source the router
     /// outputs. `JalrLowBit` and `KeysDiffer` have no `r_3` endpoint of their
     /// own (they enter only the router's variant folds), so each takes one
     /// column read; `Position(u)` reads its digit's stored indicators.
@@ -123,7 +123,7 @@ impl ReadPlan {
     }
 
     /// Source `index`'s slice of the read `values`.
-    pub fn of<'v>(&self, index: usize, values: &'v [F128]) -> Result<&'v [F128], VerifierError> {
+    pub fn of<'v, V>(&self, index: usize, values: &'v [V]) -> Result<&'v [V], VerifierError> {
         self.ranges
             .get(index)
             .and_then(|range| values.get(range.clone()))

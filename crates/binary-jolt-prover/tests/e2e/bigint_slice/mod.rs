@@ -34,6 +34,7 @@ use common::{
     jolt_device::{MemoryConfig, MemoryLayout},
 };
 use fixture::{Call, MBlock};
+use jolt_transcript::ClearDomain;
 use sha2::{Digest, Sha256};
 use std::ops::Range;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
@@ -79,7 +80,7 @@ fn cycles(prepared: &Prepared, proof: &[u8]) -> CycleSession {
     let geometry = checked.keccak_link_geometry().unwrap();
     let mut router =
         read_router::<_, RecordedTranscript>(&checked, &header, None, &geometry).unwrap();
-    router.read_cycles(&checked).unwrap()
+    router.read_cycles(&checked, &mut ClearDomain).unwrap()
 }
 
 fn reject_host_change(port: bool) {

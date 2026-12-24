@@ -272,7 +272,7 @@ impl Key {
         )
         .unwrap();
         let mut router = read_router::<_, RecordedTranscript>(&plain, &header, None, &[]).unwrap();
-        let router_cycles_output = router.read_cycles(&plain).unwrap().output;
+        let router_cycles_output = router.read_cycles(&plain, &mut ClearDomain).unwrap().output;
         let router_slots_output = router.slots;
         let channel = &mut router.channel;
         let memory_read = read::verify::verify_stream(

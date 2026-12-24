@@ -44,7 +44,7 @@ which finds no binary link, and the five routers draw no challenge. Then
    `TerminalMismatch { batch: "router.cycles" }`, here `outputMismatch 3`;
 5. absorb the 18 values, one message each, in wire order, which is also their absorb order
    (`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`, over
-   `stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks::opening_values`).
+   `stages/router/cycles/shape.rs::CyclesShape::sent`).
 
 The routers draw no challenge and the stage absorbs no tag.
 

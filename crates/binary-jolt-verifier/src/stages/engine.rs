@@ -527,8 +527,8 @@ pub trait Batch<D: StageDomain>: Sized {
     /// The opening points at the native point, before any output is read.
     fn points(&self, native_point: &[F128]) -> Read<Self::Points>;
 
-    /// Reads, validates and decodes the whole output message. Validation of
-    /// the native outputs happens here, before the first hosted read.
+    /// Reads, validates and decodes the whole output message, after the
+    /// rounds and before any terminal.
     fn outputs<E: Evidence<D>>(
         &self,
         wire: &mut Wire<'_, D, E>,

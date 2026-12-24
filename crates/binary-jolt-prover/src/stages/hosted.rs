@@ -237,6 +237,8 @@ pub struct HostedRecorder<R> {
     /// The prefix-exit round, fixed by [`Self::schedule`].
     exit: Option<usize>,
     exit_claim: Option<F128>,
+    /// Each member's output width, when the batch's shape fixes them.
+    widths: Option<Vec<usize>>,
     /// The [`exit_fields`] sent after `c_native`.
     #[cfg(not(target_os = "zkvm"))]
     exit_fields: Vec<F128>,
@@ -270,9 +272,16 @@ impl<R> HostedRecorder<R> {
             mode: None,
             exit: None,
             exit_claim: None,
+            widths: None,
             #[cfg(not(target_os = "zkvm"))]
             exit_fields: Vec::new(),
         }
+    }
+
+    /// Refuses outcomes whose output widths are not `widths`, in member order.
+    pub fn with_widths(self, widths: Vec<usize>) -> Self {
+        let widths = Some(widths);
+        Self { widths, ..self }
     }
 
     /// Hosts exactly the gathers of `mode`, which the batch's shape gives.
@@ -390,6 +399,14 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> HostedRecorder<R> {
             return Ok((self.inner.finish(outputs, transcript)?, Vec::new()));
         }
         let outcomes = self.outcomes()?;
+        let widths = outcomes.iter().map(|outcome| outcome.output_claims.len());
+        if self
+            .widths
+            .as_ref()
+            .is_some_and(|w| !widths.eq(w.iter().copied()))
+        {
+            return Err(missing_completion("hosted output widths"));
+        }
         let hosted = outcomes.iter().flat_map(|outcome| &outcome.output_claims);
         let all = outputs.iter().chain(hosted).copied().collect::<Vec<_>>();
         Ok((self.inner.finish(&all, transcript)?, outcomes))
@@ -542,7 +559,7 @@ impl<R: SumcheckRecorder<F128> + StepRecorder> SumcheckRecorder<F128> for Hosted
 
     fn absorb_input_claims<T: Transcript>(&mut self, claims: &[F128], transcript: &mut T) {
         // Prefix members use the previously bound source endpoints. The steps
-        // of `router::cycles::cycle_layout` override these actions: they send
+        // of `CyclesShape::plan` override these actions: they send
         // only inputs that a member absorbs and skip only those it does not.
         let prefix = matches!(self.mode, Some(Mode::Prefix { .. }));
         let (values, actions): (Vec<_>, Vec<_>) = (self.hosted.iter())

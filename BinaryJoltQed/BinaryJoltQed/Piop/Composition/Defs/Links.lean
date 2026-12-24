@@ -85,7 +85,7 @@ variable (native : Memory.Bytecode.NativeConfiguration admitted)
 
 /-- The two links share the bytecode tag and address. The native router supplies the
 old destination and, for loads, the increment.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def links : StraddleLinks admitted bundle (LinkedStatement Unit (linkPhase geometry))
     (geometry.occupied .load) (geometry.occupied .store) where
   claim linked index := (linkTargets linked.links).getD index.val 0

@@ -19,7 +19,7 @@ use binary_jolt_prover::prover::{
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
-use binary_jolt_prover::state::{Host, RestoreHosted, TakeHosted};
+use binary_jolt_prover::state::{Host, HostCycles, RestoreHosted, TakeCycles, TakeHosted};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
@@ -223,7 +223,9 @@ impl<'a> Probe<'a> {
         kernels: &mut CpuKernels<'_, D>,
         bytecode: &Bytecode,
     ) -> Result<(), BinaryJoltProverError> {
-        let capacities = inspect_hosted(kernels, Host::Cycles, |members, kernels| {
+        let queued = kernels.apply_state(TakeCycles);
+        let capacities = (|| {
+            let members = queued.members();
             if self.capability.get() != Some(Ok(())) {
                 return Ok(Vec::new());
             }
@@ -242,7 +244,11 @@ impl<'a> Probe<'a> {
                         .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))
                 })
                 .collect()
-        })?;
+        })();
+        kernels
+            .apply_state(HostCycles(queued))
+            .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
+        let capacities = capacities?;
         *self.cycles.borrow_mut() = Some((checked.families().clone(), capacities));
         Ok(())
     }

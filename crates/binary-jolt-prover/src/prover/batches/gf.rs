@@ -6,8 +6,9 @@ use crate::bitz::bridge::committed::ProductRun;
 use crate::bitz::front::shape;
 use crate::family::FamilyWitness;
 use crate::stages::link::binary::gf::member;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_verifier::bitz::bridge::{
-    coverage::{ProductClaims, RegisteredProduct},
+    coverage::{binary_coverage_event, ProductClaims, RegisteredProduct},
     reads::ReadPlan,
 };
 use binary_jolt_verifier::proof::RouterCycleValues;
@@ -46,19 +47,25 @@ pub(crate) fn coverage(
     runs: &[ProductRun],
     values: &RouterCycleValues,
     output: &mut RouterOutput,
-    (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+    (transcript, wire, sends): (
+        &mut impl PreparedTranscript,
+        &mut Wire,
+        &mut impl Sends<F128>,
+    ),
 ) -> Result<Coverage, BinaryJoltProverError> {
     let mut residual = None;
     let mut columns = None;
-    for run in runs {
+    for (index, run) in runs.iter().enumerate() {
         if let Some(high) = run.high {
             output.reflected = Some(high);
         }
-        wire.fields("binary.coverage", &[run.coverage]);
+        let count = [run.coverage];
+        let sent = sends.send(&binary_coverage_event(index), &count);
+        wire.fields("binary.coverage", &sent);
         residual = Some(
             RegisteredProduct::residual(
                 residual.as_ref().unwrap_or(values),
-                run.coverage,
+                (run.coverage, &sent),
                 transcript,
             )
             .map_err(BinaryJoltVerifierError::from)?,

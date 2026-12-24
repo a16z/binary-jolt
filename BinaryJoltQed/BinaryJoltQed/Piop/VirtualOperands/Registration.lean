@@ -91,7 +91,7 @@ def Gather.residual (T : RecordTable) (logT : ℕ) (S : SourceId → Weight F) (
   pair logT (T.push g.weight) (S g.source) - g.value
 
 /-- The residual that the gather member reduces to zero, over the concatenated gathers of all
-tables. `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather`,
+tables. `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`,
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def residual (logT : ℕ) (S : SourceId → Weight F) (gs : List (RecordTable × Gather F)) : F :=
   (gs.map fun p => p.2.residual p.1 logT S).sum

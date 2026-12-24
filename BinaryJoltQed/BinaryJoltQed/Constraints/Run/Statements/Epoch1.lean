@@ -87,7 +87,7 @@ order. The premise is the honest RAM history; nothing else about the records is 
 verifier binds the old RAM words and the store operand at the crossing value point, and the
 cycle and address through the router members.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def HonestRowsReconstruct : Prop :=
   ∀ {T : ℕ} (boolBits : Fin T → Fin 256 → Bool) (widths : ChunkWidths)
     (pub : PublicRows (logKRam widths) (logKBytecode widths)) (straddle : List StraddleRecord),

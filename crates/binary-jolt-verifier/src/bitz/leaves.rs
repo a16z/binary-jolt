@@ -363,7 +363,7 @@ pub struct SparseEndpoints {
 
 /// A sparse digit-point endpoint. Its one-hot view is expanded through
 /// seven stored indicators and the affine zero term by the primitive source's
-/// `native_claim`, at the bridge's existing word-bit point.
+/// `native_value`, at the bridge's existing word-bit point.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionDigitEndpoint {
     pub opcode: MOpcode,

@@ -50,7 +50,7 @@ and base word, the old words that the scan `Epoch1.scanWord rows` gives before t
 base word and the next word, and for a store the cycle's `RdPreValue` as source. A load gets
 source zero, as its committed part has (`StraddleRecord.committed`). Nothing about the row is
 assumed.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def reconstruct (row : CrossingRow) : Option StraddleRecord :=
   if h : straddles row.1.kind.width row.1.offset = true then
     let scan := scanWord boolBits widths rows pub row.2.cycle
@@ -59,7 +59,7 @@ def reconstruct (row : CrossingRow) : Option StraddleRecord :=
   else none
 
 /-- The semantic records of the rows whose class straddles, in row order.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def records : List StraddleRecord :=
   rows.filterMap (reconstruct boolBits widths pub rows)
 
