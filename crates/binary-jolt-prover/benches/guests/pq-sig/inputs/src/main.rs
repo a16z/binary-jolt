@@ -7,6 +7,11 @@
 //! `k % 2^PRUNING`; leanSPHINCS signer `k` has its own key and message. The claims are sorted as leanVM's
 //! `aggregate` sorts them.
 
+#![expect(
+    clippy::duplicate_mod,
+    reason = "each parameter set compiles its own copy against module-level constants"
+)]
+
 #[path = "../../guest/src/faest/calls.rs"]
 mod calls;
 #[path = "../../guest/src/faest/p128.rs"]

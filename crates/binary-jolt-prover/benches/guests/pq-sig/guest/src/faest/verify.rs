@@ -261,16 +261,19 @@ pub fn verify_batch(input: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
             zk_buf1: [F([0; N]); ZK1_LEN],
             zk_buf2: [F([0; N]); ZK2_LEN],
         };
+        let work = &raw mut WORK;
         // SAFETY: the bare-metal entry runs once, single threaded, without interrupts.
-        unsafe { &mut *(&raw mut WORK) }
+        unsafe { &mut *work }
     };
     // SAFETY: `Input::bytes()` is backed by aligned `u64` words of length at least `advice.len() / 8`.
     let advice_words = unsafe {
         core::slice::from_raw_parts(advice.bytes().as_ptr().cast::<u64>(), advice.len() / 8)
     };
     for (sig_idx, (claim, sig)) in input.bytes()[8..end]
-        .chunks_exact(PK + MSG)
-        .zip(advice.bytes()[..signatures].chunks_exact(SIGNATURE))
+        .as_chunks::<{ PK + MSG }>()
+        .0
+        .iter()
+        .zip(advice.bytes()[..signatures].as_chunks::<SIGNATURE>().0)
         .enumerate()
     {
         verify_one(claim, sig, advice_words, sig_idx * SIGNATURE, scratch)?;
@@ -321,7 +324,7 @@ fn vole_hash(s: &mut Scratch, seed: &[u8], ut: &[u8], delta: F) -> [u8; 4 * B] {
     let factors: [F; 5] = core::array::from_fn(|i| F::read(&seed[(4 + i) * B..]));
     let y = field::horner_5(&mut s.powers, &s.rows[..ELL + 6], &factors);
     let mut out = [0; 4 * B];
-    for (i, dst) in out.chunks_exact_mut(B).enumerate() {
+    for (i, dst) in out.as_chunks_mut::<B>().0.iter_mut().enumerate() {
         let v = F::read(&seed[i * B..]).mul(y[0])
             ^ y[i + 1]
             ^ s.rows[ELL + 6 + i]

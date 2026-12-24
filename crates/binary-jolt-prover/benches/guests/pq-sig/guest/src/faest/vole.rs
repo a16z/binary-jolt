@@ -17,8 +17,13 @@ static TREE: [F; LIVE] = table(LIVE * B);
 static GATE: [F; GATES] = table(2 * LIVE * B);
 static G: [F; GATES] = table((2 * LIVE + GATES) * B);
 
+#[inline(always)]
+const fn lt(a: usize, b: usize) -> bool {
+    a < b
+}
+
 fn depth(i: usize) -> usize {
-    SHORT + usize::from(i < LONG_TREES)
+    SHORT + usize::from(lt(i, LONG_TREES))
 }
 fn position(i: usize, j: usize) -> usize {
     let half = 1 << SHORT;
@@ -137,11 +142,10 @@ fn tree(
     );
     let mut leaves_sorted = MaybeUninit::<[u32; TAU]>::uninit();
     let ls = leaves_sorted.as_mut_ptr().cast::<u32>();
-    let mut len = 0usize;
     for (i, &j) in indices.iter().enumerate() {
         let pos = position(i, j) as u32;
-        let mut k = len;
-        // SAFETY: `0 <= k <= len < TAU`, and elements `[0..len)` are initialized.
+        let mut k = i;
+        // SAFETY: `0 <= k <= i < TAU`, and elements `[0..i)` are initialized.
         unsafe {
             while k > 0 && ls.add(k - 1).read() > pos {
                 ls.add(k).write(ls.add(k - 1).read());
@@ -149,7 +153,6 @@ fn tree(
             }
             ls.add(k).write(pos);
         }
-        len += 1;
     }
     // All leaf positions are >= L - 1 and all parent positions are < L - 1, so walking sorted
     // leaves descending then parents FIFO visits every hidden node in strictly decreasing order
@@ -818,11 +821,11 @@ fn columns(
         let c_off = sig_off + (i - 1) * (ELL / 8);
         // SAFETY: `c_off` lies within the advice stream and `uv_ptr` has `STREAM >= WITNESS_WORDS` words.
         unsafe {
-            if ELL % 64 == 0 && (c_off & 7) == 0 {
+            if ELL.is_multiple_of(64) && (c_off & 7) == 0 {
                 call2!(col_corr_xor, advice_words.as_ptr().add(c_off >> 3), uv_ptr);
             } else {
                 extract_words(advice_words, c_off, &mut s.corr_buf);
-                if ELL % 64 != 0 {
+                if !ELL.is_multiple_of(64) {
                     s.corr_buf[WITNESS_WORDS - 1] &= (1u64 << (ELL % 64)) - 1;
                 }
                 call2!(col_corr_xor, s.corr_buf.as_ptr(), uv_ptr);
@@ -881,7 +884,7 @@ const fn build_tree_red() -> [[F; MAX_TREE_BITS]; TAU] {
     let mut start = 0;
     let mut i = 0;
     while i < TAU {
-        let width = SHORT + if i < LONG_TREES { 1 } else { 0 };
+        let width = SHORT + if lt(i, LONG_TREES) { 1 } else { 0 };
         let poly = moduli[i];
         let mut k = 0;
         while k < 2 * width - 1 {
@@ -967,7 +970,7 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
     let cols = s.columns.cols();
     let q_ptr = s.rows[ELL..].as_mut_ptr().cast::<u64>();
     let mut col_p = cols.as_ptr();
-    for i in 0..TAU {
+    for (i, tree_red) in TREE_RED.iter().enumerate() {
         let width = depth(i);
         let w_mask = (1u64 << width) - 1;
         let red_mask = (1u64 << (2 * width - 1)) - 1;
@@ -981,17 +984,17 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
             unsafe {
                 for b in 0..width {
                     let col = &*col_p.add(b);
-                    let (w0, w1) = if ELL % 64 == 0 {
+                    let (w0, w1) = if const { ELL.is_multiple_of(64) } {
                         (col[ELL / 64], col[ELL / 64 + 1])
                     } else {
                         let sh = (ELL % 64) as u32;
                         let rsh = 64 - sh;
                         let base = ELL / 64;
                         (
-                            (col[base] >> sh) | (col[base + 1] << rsh),
+                            (col[base] >> sh) | col[base + 1].wrapping_shl(rsh),
                             (col[base + 1] >> sh)
                                 | if base + 2 < STREAM {
-                                    col[base + 2] << rsh
+                                    col[base + 2].wrapping_shl(rsh)
                                 } else {
                                     0
                                 },
@@ -1028,17 +1031,17 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
             unsafe {
                 for b in 0..width {
                     let col = &*col_p.add(b);
-                    let (w0, w1) = if ELL % 64 == 0 {
+                    let (w0, w1) = if const { ELL.is_multiple_of(64) } {
                         (col[ELL / 64], col[ELL / 64 + 1])
                     } else {
                         let sh = (ELL % 64) as u32;
                         let rsh = 64 - sh;
                         let base = ELL / 64;
                         (
-                            (col[base] >> sh) | (col[base + 1] << rsh),
+                            (col[base] >> sh) | col[base + 1].wrapping_shl(rsh),
                             (col[base + 1] >> sh)
                                 | if base + 2 < STREAM {
-                                    col[base + 2] << rsh
+                                    col[base + 2].wrapping_shl(rsh)
                                 } else {
                                     0
                                 },
@@ -1068,7 +1071,7 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
                 acc9,
             ]
         };
-        let tr = TREE_RED[i].as_ptr().cast::<u64>();
+        let tr = tree_red.as_ptr().cast::<u64>();
         // SAFETY: `accs` has 10 words, `TREE_RED[i]` has `>= 2*width-1` elements, `q_ptr` has 10 `F`.
         unsafe {
             if i == 0 {
@@ -1105,15 +1108,17 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
         }
         if W_MAX == 256 {
             call3!(mask_gamma_ow_lo, &chunks[0], gt, gp);
-            for k in 1..GAMMA_FULL {
+            let mut k = 1;
+            while lt(k, GAMMA_FULL) {
                 call3!(
                     mask_gamma_xor_lo,
                     &chunks[k],
                     gt.add(k * GAMMA_K * GATES_W),
                     gp
                 );
+                k += 1;
             }
-            if LIVE % GAMMA_K != 0 {
+            if !LIVE.is_multiple_of(GAMMA_K) {
                 call3!(
                     mask_gamma_tail_lo,
                     &chunks[GAMMA_FULL],
@@ -1123,15 +1128,17 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
             }
         } else {
             call3!(mask_gamma_ow_hi, &chunks[0], gt, gp);
-            for k in 1..GAMMA_FULL {
+            let mut k = 1;
+            while lt(k, GAMMA_FULL) {
                 call3!(
                     mask_gamma_xor_hi,
                     &chunks[k],
                     gt.add(k * GAMMA_K * GATES_W),
                     gp
                 );
+                k += 1;
             }
-            if LIVE % GAMMA_K != 0 {
+            if !LIVE.is_multiple_of(GAMMA_K) {
                 call3!(
                     mask_gamma_tail_hi,
                     &chunks[GAMMA_FULL],
@@ -1162,7 +1169,7 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
                     hd_p.add(k * HEAD_K * N)
                 );
             }
-            if LIVE % HEAD_K != 0 {
+            if !LIVE.is_multiple_of(HEAD_K) {
                 call2!(
                     head_g_tail_lo,
                     col_p.add(HEAD_FULL * HEAD_K * STREAM),
@@ -1177,7 +1184,7 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
                     hd_p.add(k * HEAD_K * N)
                 );
             }
-            if LIVE % HEAD_K != 0 {
+            if !LIVE.is_multiple_of(HEAD_K) {
                 call2!(
                     head_g_tail_hi,
                     col_p.add(HEAD_FULL * HEAD_K * STREAM),
@@ -1200,7 +1207,7 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
                 );
             }
         }
-        if GATES % 128 != 0 {
+        if !GATES.is_multiple_of(128) {
             let off = LBL_FULL * 128;
             call3!(lbl_lo_tail, glo.add(off * 2), hd_p, lbl_p.add(off * N));
             if LIVE > 128 {
@@ -1248,11 +1255,11 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
             call2!(crate::calls::trans_128_10, gb_p.add(off), cp);
             let g0 = gamma[w_off];
             let g1 = gamma[w_off + 1];
-            for m in 0..MASKS {
+            for (m, cg) in c_gates.iter().enumerate() {
                 let p0 = cp.add(2 * m);
                 let p1 = cp.add(2 * m + 1);
-                p0.write(p0.read() ^ (c_gates[m][w_off] & g0));
-                p1.write(p1.read() ^ (c_gates[m][w_off + 1] & g1));
+                p0.write(p0.read() ^ (cg[w_off] & g0));
+                p1.write(p1.read() ^ (cg[w_off + 1] & g1));
             }
             call3!(mask_gate_128_xor, cp, gate_p.add(off * N), q_ptr);
         }
@@ -1262,18 +1269,18 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
             call2!(mask_gate_tail_trans, gb_p.add(off), cp);
             if TAIL <= 64 {
                 let g0 = gamma[w_off];
-                for m in 0..MASKS {
+                for (m, cg) in c_gates.iter().enumerate() {
                     let p0 = cp.add(m);
-                    p0.write(p0.read() ^ (c_gates[m][w_off] & g0));
+                    p0.write(p0.read() ^ (cg[w_off] & g0));
                 }
             } else {
                 let g0 = gamma[w_off];
                 let g1 = gamma[w_off + 1];
-                for m in 0..MASKS {
+                for (m, cg) in c_gates.iter().enumerate() {
                     let p0 = cp.add(2 * m);
                     let p1 = cp.add(2 * m + 1);
-                    p0.write(p0.read() ^ (c_gates[m][w_off] & g0));
-                    p1.write(p1.read() ^ (c_gates[m][w_off + 1] & g1));
+                    p0.write(p0.read() ^ (cg[w_off] & g0));
+                    p1.write(p1.read() ^ (cg[w_off + 1] & g1));
                 }
             }
             call3!(mask_gate_tail_xor, cp, gate_p.add(off * N), q_ptr);
@@ -1334,7 +1341,8 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
         }
 
         // 8-word blocks (512 witness rows each).
-        for blk in 0..W8 {
+        let mut blk = 0;
+        while lt(blk, W8) {
             let w_off = blk * 8;
             let r_off = blk * 512;
             for cc in 0..C_FULL {
@@ -1367,12 +1375,14 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             }
             if C_REM != 0 {
                 let c_base = C_FULL * 64;
-                for g in 0..LIFT_G8_REM_FULL {
+                let mut g = 0;
+                while lt(g, LIFT_G8_REM_FULL) {
                     call2!(
                         lift_g8_full,
                         cols_p.add((c_base + g * LIFT_G8_K) * STREAM + w_off),
                         ta.add(g * LIFT_G8_K * 8)
                     );
+                    g += 1;
                 }
                 if C_REM > LIFT_G8_REM_FULL * LIFT_G8_K {
                     let g_off = LIFT_G8_REM_FULL * LIFT_G8_K;
@@ -1392,10 +1402,12 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                     );
                 }
             }
+            blk += 1;
         }
 
         // 4-word blocks (256 witness rows each).
-        for blk in 0..W4 {
+        let mut blk = 0;
+        while lt(blk, W4) {
             let w_off = W8 * 8 + blk * 4;
             let r_off = W8 * 512 + blk * 256;
             for cc in 0..C_FULL {
@@ -1436,7 +1448,8 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             }
             if C_REM != 0 {
                 let c_base = C_FULL * 64;
-                for g in 0..G4_RF {
+                let mut g = 0;
+                while lt(g, G4_RF) {
                     if W_MAX == 256 {
                         call2!(
                             lift_g4_full_lo,
@@ -1450,6 +1463,7 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                             ta.add(g * G4_K * 4)
                         );
                     }
+                    g += 1;
                 }
                 if C_REM > G4_RF * G4_K {
                     let g_off = G4_RF * G4_K;
@@ -1477,6 +1491,7 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                     );
                 }
             }
+            blk += 1;
         }
 
         // Trailing witness words (`WT < 4`, `rem_rows = ELL - r_off`).
@@ -1504,7 +1519,8 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                     }
                 }
                 call2!(lift_tt_full, ta, tb);
-                for c in 0..TAIL_FULL {
+                let mut c = 0;
+                while lt(c, TAIL_FULL) {
                     if cc == 0 {
                         call3!(
                             lift_m128_64_ow,
@@ -1520,6 +1536,7 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                             rows_p.add((R_OFF + c * 128) * N)
                         );
                     }
+                    c += 1;
                 }
                 if TAIL_REM != 0 {
                     if cc == 0 {
@@ -1541,7 +1558,8 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
             }
             if C_REM != 0 {
                 let c_base = C_FULL * 64;
-                for g in 0..GT_RF {
+                let mut g = 0;
+                while lt(g, GT_RF) {
                     if W_MAX == 256 {
                         call2!(
                             lift_gt_full_lo,
@@ -1555,6 +1573,7 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                             ta.add(g * GT_K * WT)
                         );
                     }
+                    g += 1;
                 }
                 if C_REM > GT_RF * GT_K {
                     let g_off = GT_RF * GT_K;
@@ -1573,13 +1592,15 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
                     }
                 }
                 call2!(lift_tt_rem, ta, tb);
-                for c in 0..TAIL_FULL {
+                let mut c = 0;
+                while lt(c, TAIL_FULL) {
                     call3!(
                         lift_m128_rem_xor,
                         tb.add(c * 128),
                         crt_p.add(c_base * N),
                         rows_p.add((R_OFF + c * 128) * N)
                     );
+                    c += 1;
                 }
                 if TAIL_REM != 0 {
                     call3!(

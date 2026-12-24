@@ -53,12 +53,20 @@
 //! - `absorb168`: Port A reads and overwrites a 25-word Keccak-f[1600] state; Port B reads a
 //!   21-word SHAKE128 rate block; Port D is unused. Computes `A <- Keccak-f[1600](A ^ (B || 0^4))`.
 
+#![cfg_attr(
+    all(target_arch = "riscv64", target_os = "none"),
+    expect(
+        dead_code,
+        reason = "calls.rs declares software calls shared across all twelve parameter sets"
+    )
+)]
+
 use core::mem::MaybeUninit;
 
 /// Maximum port span in 64-bit words (`256` or `512`), selected at build time via `FAEST_W_MAX`.
 pub const W_MAX: usize = match option_env!("FAEST_W_MAX") {
     Some(s)
-        if s.as_bytes().len() == 3
+        if s.len() == 3
             && s.as_bytes()[0] == b'2'
             && s.as_bytes()[1] == b'5'
             && s.as_bytes()[2] == b'6' =>
@@ -169,7 +177,7 @@ fn encrypt(mut x: [u32; 4], keys: &[u32]) -> [u64; 2] {
     for i in 0..4 {
         x[i] ^= keys[i];
     }
-    for k in keys[4..keys.len() - 4].chunks_exact(4) {
+    for k in keys[4..keys.len() - 4].as_chunks::<4>().0 {
         x = core::array::from_fn(|i| {
             k[i] ^ T[0][x[i] as u8 as usize]
                 ^ T[1][(x[(i + 1) % 4] >> 8) as u8 as usize]
@@ -561,7 +569,7 @@ macro_rules! field_scale {
                 (N == 2 || N == 3 || N == 4)
                     && L >= 1
                     && L <= 128
-                    && N + 1 <= MAX_PORT_WORDS
+                    && N < MAX_PORT_WORDS
                     && B_W <= MAX_PORT_WORDS
             );
             with_snaps!(N + 1, B_W, B_W, |s_a, s_b, s_d| {

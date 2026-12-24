@@ -516,8 +516,8 @@ unsafe fn combine_bit_planes(j: usize, planes: *const F, dst: *mut F) {
         }
         #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
         {
-            for b in 0..7 {
-                scale_state_bytes_xor(&BASIS_FP[j][b], planes.add((b + 1) * STATE_BYTES), dst);
+            for (b, fp) in BASIS_FP[j].iter().enumerate() {
+                scale_state_bytes_xor(fp, planes.add((b + 1) * STATE_BYTES), dst);
             }
         }
     }
@@ -1301,7 +1301,6 @@ fn encryption(
     mut at: usize,
     zk2_off: usize,
     delta: F,
-    d6: F,
     d6_p: &Fp,
 ) {
     let mut state = MaybeUninit::<[F; STATE_BITS]>::uninit();
@@ -1341,7 +1340,7 @@ fn encryption(
         }
     }
 
-    let constant_term = ZETA[8].mul(d6.mul(delta));
+    let constant_term = ZETA[8].mul(d6_p.as_f().mul(delta));
     let mut out_off = zk2_off;
     for r in (1..ROUNDS).step_by(2) {
         let last = r + 1 == ROUNDS;
@@ -1352,10 +1351,11 @@ fn encryption(
             deinterleave_state_bits(work_p, planes_p);
             combine_bit_planes(0, planes_p, prod_p);
             broadcast_state_bytes(&ZETA[0], sum_p, false);
-            for j in 1..8 {
+            for (idx, zeta) in ZETA_P[1..8].iter().enumerate() {
+                let j = idx + 1;
                 combine_bit_planes(j, planes_p, a_p);
                 fmul_state_bytes_in_place(a_p.cast(), sum_p);
-                scale_state_bytes_xor(&ZETA_P[j], prod_p, sum_p);
+                scale_state_bytes_xor(zeta, prod_p, sum_p);
                 if j < 7 {
                     fmul_state_bytes_in_place(a_p.cast(), prod_p);
                 }
@@ -1722,7 +1722,6 @@ pub(super) fn evaluate(
             at + b * STATE_BITS * (ROUNDS / 2 - 1),
             b * block_zk2,
             delta,
-            powers[5],
             &d6_p,
         );
     }

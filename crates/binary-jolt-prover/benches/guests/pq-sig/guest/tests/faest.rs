@@ -1,3 +1,8 @@
+#![expect(
+    clippy::duplicate_mod,
+    reason = "each parameter set compiles its own copy against module-level constants"
+)]
+
 #[path = "../src/faest/calls.rs"]
 mod calls;
 #[path = "../src/faest/p128.rs"]
@@ -381,8 +386,10 @@ fn faest_call_aes_grid() {
     for &(op, nw, fips_hex) in fips_cases {
         let key_bytes: Vec<u8> = (0..nw * 8).map(|i| i as u8).collect();
         let key_w: Vec<u64> = key_bytes
-            .chunks_exact(8)
-            .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&c| u64::from_le_bytes(c))
             .collect();
         let fips_w = words::<2>(fips_hex);
         let ref_out = ref_aes_block(&key_bytes, pt);
