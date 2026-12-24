@@ -1,10 +1,3 @@
-use super::{
-    add_evals,
-    leaves::WordBank,
-    pattern::PatternRows,
-    sparse::{constant_evals, ColumnWeights, SparseColumns},
-    Endpoint, MaterializedLayer, ProductTreeError, RoundSums, ONE, ZERO,
-};
 #[cfg(all(
     target_arch = "aarch64",
     target_feature = "aes",
@@ -17,6 +10,13 @@ use super::aarch64::Scalar;
     not(feature = "binary-mul-count")
 )))]
 use super::fold_row;
+use super::{
+    add_evals,
+    leaves::WordBank,
+    pattern::PatternRows,
+    sparse::{constant_evals, ColumnWeights, SparseColumns},
+    Endpoint, MaterializedLayer, ProductTreeError, RoundSums, ONE, ZERO,
+};
 use crate::fold::DenseFoldPlan;
 use crate::round::bind_pair;
 use crate::round::eq::{bind_eq, eq_table, split_eq};

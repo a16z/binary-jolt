@@ -142,7 +142,12 @@ fn quadratic_from_evals(p00: V, p11: V, p2: V, endpoint: Endpoint) -> [F128; 4] 
         Endpoint::One => p11,
     };
     let two = xor3(p00, double_v(p1), mul_x2_v(p2));
-    [unpack(at), unpack(p2), unpack(two), unpack(xor2(two, delta))]
+    [
+        unpack(at),
+        unpack(p2),
+        unpack(two),
+        unpack(xor2(two, delta)),
+    ]
 }
 
 #[inline(always)]
@@ -197,7 +202,12 @@ fn evals_from_lut_basis(p00: V, p11: V, middle: V, endpoint: Endpoint) -> [F128;
         Endpoint::One => p11,
     };
     let two = xor3(p00, double_v(middle), mul_x2_v(p2));
-    [unpack(at), unpack(p2), unpack(two), unpack(xor2(two, delta))]
+    [
+        unpack(at),
+        unpack(p2),
+        unpack(two),
+        unpack(xor2(two, delta)),
+    ]
 }
 
 #[inline(always)]
@@ -355,11 +365,7 @@ fn nibble_sums(s: &[F128; 16]) -> (V, V, V, V, V) {
     let t5 = xor2(s5, s13);
     let t6 = xor2(s6, s14);
     let t7 = xor2(s7, s15);
-    let m3 = xor3(
-        xor3(s8, s9, s10),
-        xor3(s11, s12, s13),
-        xor2(s14, s15),
-    );
+    let m3 = xor3(xor3(s8, s9, s10), xor3(s11, s12, s13), xor2(s14, s15));
 
     let u0 = xor2(t0, t4);
     let u1 = xor2(t1, t5);
@@ -563,8 +569,7 @@ mod tests {
             let weight = next();
             let low: [F128; 4] = std::array::from_fn(|_| next());
             let high: [F128; 4] = std::array::from_fn(|_| next());
-            let expected_bind: [F128; 4] =
-                std::array::from_fn(|i| low[i] + r * (low[i] + high[i]));
+            let expected_bind: [F128; 4] = std::array::from_fn(|i| low[i] + r * (low[i] + high[i]));
             assert_eq!(scalar.bind_row(low, high), expected_bind);
 
             let [a, b, c] = [low[0], low[1], low[2]];
@@ -592,7 +597,11 @@ mod tests {
             lut_r[i] = next();
         }
         for ep in [Endpoint::Zero, Endpoint::One] {
-            for [a, b, c, d] in [[0, 0, 0, 0], [0x3a, 0xf1, 0x84, 0x0c], [0xff, 0xaa, 0x55, 0x77]] {
+            for [a, b, c, d] in [
+                [0, 0, 0, 0],
+                [0x3a, 0xf1, 0x84, 0x0c],
+                [0xff, 0xaa, 0x55, 0x77],
+            ] {
                 let weight = next();
                 let ref_pair = |lut: &[F128; 256], x: usize, y: usize| {
                     let lo = (x & 15) << 4;
