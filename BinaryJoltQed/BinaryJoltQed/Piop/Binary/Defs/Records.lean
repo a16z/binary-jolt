@@ -364,7 +364,7 @@ honest output of its producer for those cycles.
 
 This is what a caller needs: the records the reduction speaks about are the committed ones, at
 cycles inside the trace.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`RegisteredProduct::prepare`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`RegisteredProduct::prepare`),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`inc_hi`) -/
 def traceLanguage (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (cycle : O.Data → ℕ → ℕ) : Set (RecordInput R.sources.length × O.Data) :=

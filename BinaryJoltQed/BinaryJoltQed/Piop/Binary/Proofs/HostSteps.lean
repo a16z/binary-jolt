@@ -355,7 +355,7 @@ Why each field is there.
 * `claim_of_input`: a true input of the batch makes the record member's claim true. For a
   batch with one member, the input language is that member's sum, so this holds.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
 structure BinaryHost.BytecodeBatch (digits : DigitPointer O view.logT) (writes : Bool)
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec) :
     Type 1 where

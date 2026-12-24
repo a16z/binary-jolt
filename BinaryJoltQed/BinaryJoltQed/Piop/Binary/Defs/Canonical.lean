@@ -88,7 +88,7 @@ the advice count $C$ and the high increment $I$.
 Who supplies each input. The cycle join reports `pushed` and `count` at $(r_{\mathrm{bit}}, r_3)$.
 For Xgf128, the register value evaluation of `memory.value` reports `highIncrement` at
 $(r_{\mathrm{bit}}, r_5)$. For Zbc no stage reports it, and the claim is zero.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:135` (`verify`, `inc_hi`),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`verify_stream`) -/
 def recordClaims (pushed : Fin view.kind.sources.length → F128) (count highIncrement : F128) :
     RecordInput view.kind.sources.length where
@@ -103,7 +103,7 @@ def recordClaims (pushed : Fin view.kind.sources.length → F128) (count highInc
 * The cycle join reports $C = \sum_{i < \mathit{live}} \mathrm{eq}(r_3, p_i)$.
 * For Xgf128, `memory.value` reports $I = \sum_i \mathrm{eq}(r_5, p_i) W(i)$, with $W$ the
   committed word read at $r_{\mathrm{bit}}$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`verify_stream`) -/
 def honestClaims (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin view.logT → F128)

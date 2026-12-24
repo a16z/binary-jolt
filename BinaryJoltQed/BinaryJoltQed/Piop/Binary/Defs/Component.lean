@@ -163,7 +163,7 @@ How to read the fields:
 The protocol specs are parameters, so the segment's spec is fixed before any draw.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, the `prepare` call),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:36` (`Output::r_5`) -/
 structure BinaryHost (view : BinaryView O) (drawCount : ℕ)
     (outerSpec joinSpec bytecodeSpec : OracleProtocolSpec) : Type 1 where

@@ -545,7 +545,7 @@ The reduced claims of the join need no premise: the record draw checks them
 (`checked_recordPhase`). The data never changes: the host's steps keep it.
 The proof runs the phases backwards: `checked_recordPhase`, `checked_join`, then
 `checked_gatherPhase`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:127` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
 theorem checked_segment {preSpec afterSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]
     {stage : CycleStage O}
