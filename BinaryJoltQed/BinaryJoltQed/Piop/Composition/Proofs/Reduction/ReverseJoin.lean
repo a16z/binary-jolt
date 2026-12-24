@@ -11,7 +11,7 @@ The implication uses the common multiplier as sampled, including zero.
 
 noncomputable section
 
-namespace BinaryJoltQed.Piop.Composition.Epoch1.Native
+namespace BinaryJoltQed.Piop.Composition.Epoch1
 
 open Interactive Interaction Protocol Verifier Verifier.Transcript Router.Cycles Integer.Bridge
 open Reduce.Cycles (TableView)
@@ -30,6 +30,103 @@ open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
+namespace Placement
+
+variable {admitted : Admitted} {bundle : OracleBundle} {v : TableView admitted bundle}
+  (p : Placement v) (native : Memory.Bytecode.NativeConfiguration admitted)
+
+/-- **The five cycle products of a placement and a native configuration.** Router `index` in
+catalogue order multiplies, at each cycle $j$, the equality factor $\mathrm{eq}(r_1, j)$ at the
+outer cycle point $r_1$, the router's configured source at the source coordinates of the slot
+point $x$ (read from sheet zero of the placed witness and the placed crossing rows), and its
+three selector factors at $x$.
+`crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::term` -/
+def factors (input : Input admitted) (index : Fin 5) (data : bundle.Data) :
+    Fin 5 → Fin (2 ^ admitted.logT) → F128 :=
+  let router := memberCatalogueRouter index
+  let z := native.configuration.zicclsm
+  let source := Constraints.Run.Epoch1.source admitted.widths (fieldTable (p.sheetTrace data))
+    (p.rows data) native.pub z ((portGeometry p.frame).occupied .load) router.toLane
+  let point := fun i => input.slotPoint (Router.Slots.sourceSlot z router i)
+  let selected := selectors native input.slotPoint (p.sheetTrace data) router.toLane
+  ![equalityTable admitted input.outerCyclePoint, cycleFactor admitted source point,
+    selected 0, selected 1, selected 2]
+
+/-- **The fold of a placement's routing is the cycle sum of the source and selector
+products.** For the routing of a placement and a native configuration, the fold of `router` at
+the cycle point $r$ and slot point $x$ is
+$\sum_j \mathrm{eq}(r, j)\,\widetilde{\mathrm{src}}(x_{\mathrm{src}}, j)\,
+\widetilde{\mathrm{sel}}(x_{\mathrm{sel}}, j)$ over the $2^T$ cycles, with the source and
+selector tables interpolated in their slot coordinates.
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream` -/
+theorem fold (cyclePoint : Fin admitted.logT → F128) (slotPoint : Fin 17 → F128)
+    (data : bundle.Data) (router : Protocol.Router) :
+    (p.routing native).foldValue data cyclePoint slotPoint router =
+      let z := native.configuration.zicclsm
+      let bits := fieldTable (p.sheetTrace data)
+      let src := Constraints.Run.Epoch1.source admitted.widths bits (p.rows data)
+        native.pub z ((portGeometry p.frame).occupied .load) router.toLane
+      ∑ j, Router.Slots.cycleWeight cyclePoint j *
+        mleAt (fun i => slotPoint (Router.Slots.sourceSlot z router i)) (fun i => src i j) *
+        mleAt (fun i => slotPoint (Router.Slots.selectSlot router i))
+          (fun i => Tables.select admitted.widths bits native.pub router.toLane i j) := by
+  unfold Router.Slots.NativeRouting.foldValue
+  rw [Router.Slots.eval_two_blocks]
+  exact Router.Slots.fold_product _ _ (Router.Slots.cycleWeight cyclePoint)
+    (Constraints.Run.Epoch1.source admitted.widths (fieldTable (p.sheetTrace data))
+      (p.rows data) native.pub native.configuration.zicclsm
+      ((portGeometry p.frame).occupied .load) router.toLane)
+    (Tables.select admitted.widths (fieldTable (p.sheetTrace data)) native.pub router.toLane)
+
+open CPoly in
+/-- **The cycle sum of a product is its fold.** Summed over the Boolean cycle cube, router
+`index`'s product of `factors` at the router input of a slot output (`Join.cycleInput`) is the
+fold of the placement's routing for that router, at the output's cycle and slot points. So a
+true cycle claim for the router is a true slot fold.
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` -/
+theorem cycle_fold (slots : Router.Slots.Output ⟨admitted.logT⟩) (index : Fin 5)
+    (data : bundle.Data) :
+    (∑ w : Fin admitted.logT → Fin 2,
+      (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial admitted)
+        (p.factors native (Join.cycleInput admitted slots) index data)).eval (![0, 1] ∘ w)) =
+      (p.routing native).foldValue data slots.input.cyclePoint slots.claims.slotPoint
+        (memberCatalogueRouter index) := by
+  let router := memberCatalogueRouter index
+  let col := p.factors native (Join.cycleInput admitted slots) index data
+  rw [cycle_sum, p.fold native]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [Fin.prod_univ_five]
+  let sel := selectors native slots.claims.slotPoint (p.sheetTrace data) router.toLane
+  change col 0 j * col 1 j * sel 0 j * sel 1 j * sel 2 j =
+    col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
+      (fun a => Tables.select admitted.widths (fieldTable (p.sheetTrace data))
+        native.pub router.toLane a j)
+  rw [selector_product native]
+  simp only [sel, mul_assoc]
+
+open CPoly in
+/-- **True cycle claims of the five routers give true slot folds.** If, for each of the five
+routers in catalogue order, the slot output's fold is the cycle-cube sum of the router's
+product (`factors`), then the slot output is in the output language of the placement's routing.
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` -/
+theorem folds_of_sums (slots : Router.Slots.Output ⟨admitted.logT⟩) (data : bundle.Data)
+    (sums : ∀ index : Fin 5, (∑ w : Fin admitted.logT → Fin 2,
+      (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial admitted)
+        (p.factors native (Join.cycleInput admitted slots) index data)).eval (![0, 1] ∘ w)) =
+      slots.claims.folds (memberCatalogueRouter index)) :
+    (slots, data) ∈ Router.Slots.outputLanguage (p.routing native) := by
+  intro router
+  have order : memberCatalogueRouter (Router.Slots.routerIndex router) = router := by
+    cases router <;> rfl
+  have h := (sums (Router.Slots.routerIndex router)).symm.trans
+    (p.cycle_fold native slots (Router.Slots.routerIndex router) data)
+  rw [order] at h
+  exact h
+
+end Placement
+
+namespace Native
+
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     {view : TableView admitted oracles.bundle} {placement : Placement view}
     (plan : Native oracles placement)
@@ -44,21 +141,12 @@ private theorem reported_fold (linked : LinkedStatement plan.host.Statement plan
     slots.claims.folds router =
       plan.source.routing.foldValue data slots.input.cyclePoint slots.claims.slotPoint router := by
   intro slots router
-  let col := plan.factors (plan.input linked.statement) index data
   have claim := sums index
   change (∑ v : Fin admitted.logT → Fin 2,
-    (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial admitted) col).eval
+    (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial admitted)
+      (placement.factors plan.program (Join.cycleInput admitted slots) index data)).eval
       (![0, 1] ∘ v)) = slots.claims.folds router at claim
-  rw [← claim, cycle_sum, plan.fold]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [Fin.prod_univ_five]
-  let sel := selectors plan.program slots.claims.slotPoint (plan.trace data) router.toLane
-  change col 0 j * col 1 j * sel 0 j * sel 1 j * sel 2 j =
-    col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
-      (fun a => Tables.select admitted.widths (fieldTable (plan.trace data))
-        plan.program.pub router.toLane a j)
-  rw [selector_product plan.program]
-  simp only [sel, mul_assoc]
+  exact claim.symm.trans (placement.cycle_fold plan.program slots index data)
 
 private theorem reported_folds (linked : LinkedStatement plan.host.Statement plan.host.phase)
     (data : oracles.bundle.Data)
@@ -68,12 +156,7 @@ private theorem reported_folds (linked : LinkedStatement plan.host.Statement pla
   intro router
   have order : memberCatalogueRouter (Router.Slots.routerIndex router) = router := by
     cases router <;> rfl
-  let slots := Join.slotOutput (domain := ⟨admitted.logT⟩) (exit := plan.host.exit)
-    plan.registered.gathers linked.statement
-  have h : slots.claims.folds (memberCatalogueRouter (Router.Slots.routerIndex router)) =
-      plan.source.routing.foldValue data slots.input.cyclePoint slots.claims.slotPoint
-        (memberCatalogueRouter (Router.Slots.routerIndex router)) :=
-    plan.reported_fold linked data sums (Router.Slots.routerIndex router)
+  have h := plan.reported_fold linked data sums (Router.Slots.routerIndex router)
   rw [order] at h
   exact h
 
@@ -258,4 +341,6 @@ theorem checked_slot_of_cycle_and_ports {exit : ExitShape} (shape : plan.host.ex
   rw [same]
   exact split
 
-end BinaryJoltQed.Piop.Composition.Epoch1.Native
+end Native
+
+end BinaryJoltQed.Piop.Composition.Epoch1

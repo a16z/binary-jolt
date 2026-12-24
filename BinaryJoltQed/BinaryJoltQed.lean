@@ -679,6 +679,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LedgerParts
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
+import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Host
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Oracles
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Output
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Ports

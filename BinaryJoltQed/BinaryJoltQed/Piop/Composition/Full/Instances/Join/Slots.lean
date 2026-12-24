@@ -34,10 +34,10 @@ the committed pointers of the data it is checked on, so the split holds by const
 * `Schedule.SlotHandoff.PrefixHandoff.gathersSplit_ofRegistered`: the gathers split as
   `GathersSplit` says.
 * `Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered`: `JoinInputReadsBatch`
-  at the handoff, from a registration with its gathers and the three facts of
-  `joinInputReadsBatch_of_registered` (`JoinReadsFolds`, `JoinReadsJoined`, `PortedExitHonest`).
+  at the handoff, from a registration with its gathers and the premises of
+  `joinInputReadsBatch_of_registered` (`PlacedHostJoin`, `JoinReadsJoined`, `PortedExitHonest`).
 * `Schedule.JoinSlots.slotsSound_registered`, `slotsSound_registered_open`: `SlotsSound` at the
-  handoff, with and without a closing gather, with those three facts the join premises left.
+  handoff, with and without a closing gather, with those three the join premises left.
 -/
 
 noncomputable section
@@ -141,15 +141,15 @@ variable (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (providers : ∀ y sigma lambdas, ∀ g ∈ ((regOf y sigma lambdas).integer.toList ++
     (regOf y sigma lambdas).bigint.toList).flatMap Router.Cycles.Join.Provider.gathers ++
       (regOf y sigma lambdas).hash, g.Fits families.exitShape)
-  (folds : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
-    lanesOf mixOf inputOf toPre (d.view.pointer data)).JoinReadsFolds)
+  (placed : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
+    lanesOf mixOf inputOf toPre (d.view.pointer data)).PlacedHostJoin)
   (joined : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
     lanesOf mixOf inputOf toPre (d.view.pointer data)).JoinReadsJoined regOf)
   (ports : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
     lanesOf mixOf inputOf toPre (d.view.pointer data)).PortedExitHonest admitted hlogs mirrors
     config sameT sent reported reported_after)
 
-include gathers sameExit products providers folds joined ports
+include gathers sameExit products providers placed joined ports
 
 /-- **A true join input gives a true slot batch output at the registered handoff.** The
 registration `regOf` has the handoff's gathers in Rust's order (`registered_gathers_eq`): M's,
@@ -158,7 +158,7 @@ crossings'. Its binary products register the binary gathers (`products`), which 
 (`binaryGathers_fit`), and the crossings' gathers always fit (`registered_fits_of_products`).
 Its exit shape is the handoff's, and the gathers of M, Xbigint and Keccak fit it (`providers`):
 `Join.Registered` does not fix their routes. The other premises are the three facts of
-`joinInputReadsBatch_of_registered`: `folds`, `joined` and `ports`.
+`joinInputReadsBatch_of_registered`: `placed`, `joined` and `ports`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-245` (`read_body`) -/
 theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
     (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit lanesOf mixOf
@@ -176,13 +176,13 @@ theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
         ((congrArg (g ∈ ·) (gathers y sigma lambdas)).mpr hg)
       rw [products y sigma lambdas] at hg'
       exact binaryGathers_fit _ _ _ _ _ _ _ g' hg')
-    folds joined ports
+    placed joined ports
 
 /-- **`SlotsSound` at the registered handoff, with a closing gather.** The step at
 `router.slots` is the prefix rounds on the carried lane pair and mix, certified from the batch's
 state after them. The gathers' part is proved (`gathersSplit_ofRegistered`), and the join input
 reads the batch at the registration `regOf` (`joinInputReadsBatch_ofRegistered`); the premises
-left are `folds`, `joined` and `ports`.
+left are `placed`, `joined` and `ports`.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
 theorem Schedule.JoinSlots.slotsSound_registered (full : FullShape)
     (closing : full.base.gathered = true)
@@ -200,20 +200,20 @@ theorem Schedule.JoinSlots.slotsSound_registered (full : FullShape)
               logT exit lanesOf mixOf inputOf toPre digits data))
           (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before
             after logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-            reported reported_after data regOf gathers sameExit products providers folds joined
+            reported reported_after data regOf gathers sameExit products providers placed joined
             ports)).afterMix
           (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) (lanesOf i v) (mixOf i v) :=
   Schedule.JoinSlots.slotsSound_prefixHandoff (d := d.withRegisteredPrior before after) admitted
     hlogs mirrors config sameT _ sent reported reported_after digits data full closing i _
     (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before after
       logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-      reported reported_after data regOf gathers sameExit products providers folds joined ports)
+      reported reported_after data regOf gathers sameExit products providers placed joined ports)
 
 /-- **`SlotsSound` at the registered handoff, without a closing gather.** The step at
 `router.slots` is the epoch-1 slot batch, certified from `JoinStart` with the native slot claims
 as the outer facts. The gathers' part is proved (`gathersSplit_ofRegistered`); the premises
 left are `shape` (the step before the join is the epoch-1 batch,
-`PrefixHandoff.OpenShape`), the gather `gather` that the batch reads, and `folds`, `joined`
+`PrefixHandoff.OpenShape`), the gather `gather` that the batch reads, and `placed`, `joined`
 and `ports` (`joinInputReadsBatch_ofRegistered`).
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
 theorem Schedule.JoinSlots.slotsSound_registered_open (full : FullShape)
@@ -239,7 +239,7 @@ theorem Schedule.JoinSlots.slotsSound_registered_open (full : FullShape)
         lanesOf mixOf inputOf toPre digits data))
     (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before after
       logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-      reported reported_after data regOf gathers sameExit products providers folds joined ports)
+      reported reported_after data regOf gathers sameExit products providers placed joined ports)
 
 end Registered
 
