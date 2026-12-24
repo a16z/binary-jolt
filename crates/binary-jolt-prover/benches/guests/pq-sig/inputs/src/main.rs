@@ -51,15 +51,23 @@ mod faest {
     pub(super) mod calls;
     mod p128;
     mod p128f;
+    #[cfg(not(faest_w256))]
     mod p192;
+    #[cfg(not(faest_w256))]
     mod p192f;
+    #[cfg(not(faest_w256))]
     mod p256;
+    #[cfg(not(faest_w256))]
     mod p256f;
     mod pem128f;
     mod pem128s;
+    #[cfg(not(faest_w256))]
     mod pem192f;
+    #[cfg(not(faest_w256))]
     mod pem192s;
+    #[cfg(not(faest_w256))]
     mod pem256f;
+    #[cfg(not(faest_w256))]
     mod pem256s;
 
     use crate::{view, write};
@@ -88,13 +96,21 @@ mod faest {
             "faest-em128s" => faest_case!(pem128s, "em128s"),
             "faest-128f" => faest_case!(p128f, "128f"),
             "faest-em128f" => faest_case!(pem128f, "em128f"),
+            #[cfg(not(faest_w256))]
             "faest-192s" => faest_case!(p192, "192s"),
+            #[cfg(not(faest_w256))]
             "faest-em192s" => faest_case!(pem192s, "em192s"),
+            #[cfg(not(faest_w256))]
             "faest-192f" => faest_case!(p192f, "192f"),
+            #[cfg(not(faest_w256))]
             "faest-em192f" => faest_case!(pem192f, "em192f"),
+            #[cfg(not(faest_w256))]
             "faest-256s" => faest_case!(p256, "256s"),
+            #[cfg(not(faest_w256))]
             "faest-em256s" => faest_case!(pem256s, "em256s"),
+            #[cfg(not(faest_w256))]
             "faest-256f" => faest_case!(p256f, "256f"),
+            #[cfg(not(faest_w256))]
             "faest-em256f" => faest_case!(pem256f, "em256f"),
             _ => return None,
         };
@@ -180,8 +196,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         ),
         [xmss, sphincs, out] => lean_agg(xmss.parse()?, sphincs.parse()?, out.into()),
         _ => {
-            #[cfg(feature = "faest")]
+            #[cfg(all(feature = "faest", not(faest_w256)))]
             let usage = "usage: pq-sig-inputs (XMSS SPHINCS | faest-{,em}{128,192,256}{s,f} COUNT | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
+            #[cfg(all(feature = "faest", faest_w256))]
+            let usage = "usage: pq-sig-inputs (XMSS SPHINCS | faest-{,em}128{s,f} COUNT | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
             #[cfg(not(feature = "faest"))]
             let usage = "usage: pq-sig-inputs (XMSS SPHINCS | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
             Err(usage.into())

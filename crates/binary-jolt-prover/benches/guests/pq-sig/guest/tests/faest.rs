@@ -9,38 +9,54 @@ mod calls;
 mod p128;
 #[path = "../src/faest/p128f.rs"]
 mod p128f;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/p192.rs"]
 mod p192;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/p192f.rs"]
 mod p192f;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/p256.rs"]
 mod p256;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/p256f.rs"]
 mod p256f;
 #[path = "../src/faest/pem128f.rs"]
 mod pem128f;
 #[path = "../src/faest/pem128s.rs"]
 mod pem128s;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/pem192f.rs"]
 mod pem192f;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/pem192s.rs"]
 mod pem192s;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/pem256f.rs"]
 mod pem256f;
+#[cfg(not(faest_w256))]
 #[path = "../src/faest/pem256s.rs"]
 mod pem256s;
 
 use p128::{PK as PK_128S, SIGNATURE as SIGNATURE_128S};
 use p128f::{PK as PK_128F, SIGNATURE as SIGNATURE_128F};
+#[cfg(not(faest_w256))]
 use p192::{PK as PK_192S, SIGNATURE as SIGNATURE_192S};
+#[cfg(not(faest_w256))]
 use p192f::{PK as PK_192F, SIGNATURE as SIGNATURE_192F};
+#[cfg(not(faest_w256))]
 use p256::{PK as PK_256S, SIGNATURE as SIGNATURE_256S};
+#[cfg(not(faest_w256))]
 use p256f::{PK as PK_256F, SIGNATURE as SIGNATURE_256F};
 use pem128f::{PK as PK_EM128F, SIGNATURE as SIGNATURE_EM128F};
 use pem128s::{PK as PK_EM128S, SIGNATURE as SIGNATURE_EM128S};
+#[cfg(not(faest_w256))]
 use pem192f::{PK as PK_EM192F, SIGNATURE as SIGNATURE_EM192F};
+#[cfg(not(faest_w256))]
 use pem192s::{PK as PK_EM192S, SIGNATURE as SIGNATURE_EM192S};
+#[cfg(not(faest_w256))]
 use pem256f::{PK as PK_EM256F, SIGNATURE as SIGNATURE_EM256F};
+#[cfg(not(faest_w256))]
 use pem256s::{PK as PK_EM256S, SIGNATURE as SIGNATURE_EM256S};
 use pq_sig_guest::{
     END,
@@ -150,6 +166,7 @@ fn faest_em128f() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_192s() {
     known_answer(
@@ -162,6 +179,7 @@ fn faest_192s() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_em192s() {
     known_answer(
@@ -174,6 +192,7 @@ fn faest_em192s() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_192f() {
     known_answer(
@@ -186,6 +205,7 @@ fn faest_192f() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_em192f() {
     known_answer(
@@ -198,6 +218,7 @@ fn faest_em192f() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_256s() {
     known_answer(
@@ -210,6 +231,7 @@ fn faest_256s() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_em256s() {
     known_answer(
@@ -222,6 +244,7 @@ fn faest_em256s() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_256f() {
     known_answer(
@@ -234,6 +257,7 @@ fn faest_256f() {
 }
 
 // keep: (d) faest-ref v3.1.1 and v3.0.0 compatibility fixtures with local corruption checks.
+#[cfg(not(faest_w256))]
 #[test]
 fn faest_em256f() {
     known_answer(
@@ -248,7 +272,7 @@ fn faest_em256f() {
 // keep: (e) rejection checks for unused opening seed padding, grinding boundary, and stream framing.
 #[test]
 fn faest_rejections() {
-    // 1. Grinding predicate boundary across all twelve sets (independent of final challenge check).
+    // 1. Grinding predicate boundary across all active sets (independent of final challenge check).
     macro_rules! grind_case {
         ($m:ident) => {{
             use $m::{CHALLENGE_BYTES, GRIND_BITS, check_grinding};
@@ -265,13 +289,21 @@ fn faest_rejections() {
         grind_case!(p128f),
         grind_case!(pem128s),
         grind_case!(pem128f),
+        #[cfg(not(faest_w256))]
         grind_case!(p192),
+        #[cfg(not(faest_w256))]
         grind_case!(p192f),
+        #[cfg(not(faest_w256))]
         grind_case!(pem192s),
+        #[cfg(not(faest_w256))]
         grind_case!(pem192f),
+        #[cfg(not(faest_w256))]
         grind_case!(p256),
+        #[cfg(not(faest_w256))]
         grind_case!(p256f),
+        #[cfg(not(faest_w256))]
         grind_case!(pem256s),
+        #[cfg(not(faest_w256))]
         grind_case!(pem256f),
     ];
     for &(check, chal_bytes, grind) in grind_sets {
@@ -531,34 +563,44 @@ fn faest_call_transpose() {
     for &(op, m, k, is_xor) in cases {
         let wa = k.div_ceil(64);
         let wd = m.div_ceil(64);
-        // Set high padding bits in the shared initial buffer so overwrite must clear them and XOR
-        // must preserve them; reusing the same prefix for both disjoint and A == D avoids a second oracle.
-        let buf_init: Vec<u64> = (0..(m * wa).max(k * wd))
-            .map(|_| prng(&mut s) | !0u64.wrapping_shr(1))
-            .collect();
-        let mut expected = if is_xor {
-            buf_init[..k * wd].to_vec()
-        } else {
-            vec![0u64; k * wd]
-        };
-        for i in 0..m {
-            for j in 0..k {
-                if ((buf_init[i * wa + j / 64] >> (j % 64)) & 1) != 0 {
-                    expected[j * wd + i / 64] ^= 1u64 << (i % 64);
+        let transpose_ref = |a: &[u64], d_init: &[u64]| {
+            let mut out = if is_xor {
+                d_init.to_vec()
+            } else {
+                vec![0u64; k * wd]
+            };
+            for i in 0..m {
+                for j in 0..k {
+                    if ((a[i * wa + j / 64] >> (j % 64)) & 1) != 0 {
+                        out[j * wd + i / 64] ^= 1u64 << (i % 64);
+                    }
                 }
             }
-        }
+            out
+        };
+        let src: Vec<u64> = (0..(m * wa).max(k * wd)).map(|_| prng(&mut s)).collect();
         let mut dst = vec![0x7e7e_7e7e_7e7e_7e7eu64; k * wd + 2];
-        dst[..k * wd].copy_from_slice(&buf_init[..k * wd]);
+        for w in &mut dst[..k * wd] {
+            *w = prng(&mut s);
+        }
+        // Set destination padding bits (>= m) so overwrite must clear them and XOR preserves them.
+        if !m.is_multiple_of(64) {
+            let pad = u64::MAX << (m % 64);
+            for j in 0..k {
+                dst[j * wd + wd - 1] |= pad;
+            }
+        }
+        let expected = transpose_ref(&src, &dst[..k * wd]);
         // SAFETY: buffers match the declared transpose shape.
-        unsafe { op(buf_init.as_ptr(), core::ptr::null(), dst.as_mut_ptr()) };
+        unsafe { op(src.as_ptr(), core::ptr::null(), dst.as_mut_ptr()) };
         assert_eq!(&dst[..k * wd], expected.as_slice());
         assert_eq!(&dst[k * wd..], &[0x7e7e_7e7e_7e7e_7e7e; 2]);
 
-        let mut ov = buf_init;
+        let mut ov = src;
+        let expected_ov = transpose_ref(&ov, &ov[..k * wd]);
         // SAFETY: D == A overlap; reads precede writes.
         unsafe { op(ov.as_ptr(), core::ptr::null(), ov.as_mut_ptr()) };
-        assert_eq!(&ov[..k * wd], expected.as_slice());
+        assert_eq!(&ov[..k * wd], expected_ov.as_slice());
     }
 }
 
