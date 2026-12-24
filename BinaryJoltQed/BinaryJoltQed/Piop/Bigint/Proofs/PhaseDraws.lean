@@ -11,8 +11,8 @@ Rust's `RegisteredBigint::register` makes two draws for the membership gathers.
   Rust makes one scalar call per coordinate (`PhaseDraws::point_scalars`,
   `crates/binary-jolt-verifier/src/grinding/vector.rs:209`) and prices the phase
   once. Here the phase is one vector draw of all the coordinates. The values agree by
-  `Verifier.Transcript.FS.runReplay_scalarDraws_bind` on the replay, and by the unproved
-  `Verifier.Transcript.ScalarDrawsMatchVector` on the duplex. Each point enters its own
+  `Verifier.Transcript.FS.runReplay_scalarDraws_bind` on the replay, and by
+  `Verifier.Transcript.scalarDrawsMatchVector` on the duplex. Each point enters its own
   relation.
 * Then Rust draws one plain coefficient per native endpoint, and then $\gamma_A$, $\gamma_I$ per
   class, in class order. These draws are back to back. The ledger and the spec read them as one

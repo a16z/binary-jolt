@@ -2609,6 +2609,7 @@ import BinaryJoltQed.Verifier.Transcript.Duplex
 import BinaryJoltQed.Verifier.Transcript.Encode
 import BinaryJoltQed.Verifier.Transcript.Program
 import BinaryJoltQed.Verifier.Transcript.ScalarDraws
+import BinaryJoltQed.Verifier.Transcript.ScalarDrawsSplit
 import BinaryJoltQed.Verifier.Transcript.Session
 import BinaryJoltQed.Verifier.Types
 

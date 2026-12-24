@@ -16,8 +16,9 @@ Two facts are needed, one on prices and one on values.
   pricing already matches. It counts the same groups whatever the number of calls.
 * **Values.** The `n` scalar calls must give the values of one draw of `n` elements. On the
   replay of recorded challenges this holds (`runReplay_scalarDraws_bind`). On the Keccak duplex
-  it is `ScalarDrawsMatchVector`, stated here and not proved. It needs that a squeeze of
-  `16 (m + n)` bytes is a squeeze of `16 m` bytes, then one of `16 n` bytes.
+  it is `ScalarDrawsMatchVector`, stated here and proved in `ScalarDrawsSplit.lean`
+  (`scalarDrawsMatchVector`): a squeeze of `16 (m + n)` bytes is a squeeze of `16 m` bytes, then
+  one of `16 n` bytes.
 
 ## Main definitions
 
@@ -90,11 +91,12 @@ end FS
 earlier draws, running `n` scalar draws and then `k` gives the result, the final state and the
 recorded draws of one draw of `n` elements, read as a list, then `k`.
 
-This is what Rust's scalar calls need to match the Lean vector draws on the real transcript. It
-is not proved here: it needs that the duplex squeeze of `16 (m + n)` bytes splits into a squeeze
-of `16 m` bytes, then one of `16 n` bytes, and that the byte decoding splits with it.
-`crates/binary-jolt-verifier/src/grinding/vector.rs:292` (`PhaseDraws::squeeze_scalar`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:282` (`PhaseDraws::squeeze`) -/
+This is what Rust's scalar calls need to match the Lean vector draws on the real transcript.
+`scalarDrawsMatchVector` (`ScalarDrawsSplit.lean`) proves it: the duplex squeeze of
+`16 (m + n)` bytes splits into a squeeze of `16 m` bytes, then one of `16 n` bytes, and the byte
+decoding splits with it.
+`crates/binary-jolt-verifier/src/grinding/vector.rs:293` (`PhaseDraws::squeeze_scalar`),
+`crates/binary-jolt-verifier/src/grinding/vector.rs:283` (`PhaseDraws::squeeze`) -/
 def ScalarDrawsMatchVector : Prop :=
   ∀ {ε β : Type} (n : ℕ), drawFits n →
     ∀ (k : List F128 → FS ε β) (d : Duplex) (acc : Array F128),
