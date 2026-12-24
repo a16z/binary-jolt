@@ -10,9 +10,10 @@ The full relation counts the records of a run by a `RecordTyping`. It gives the 
 each retired instruction needs. This module gives that typing for every member set and for the
 instruction set of every configuration.
 
-Each add-on step needs exactly one record, whose type is its class:
+Each add-on step needs exactly one record, whose type is its class, except a Zbc step with
+destination `x0`, which needs none:
 
-* a Zbc step has the carryless multiply class of its operation;
+* a Zbc step with a nonzero destination has the carryless multiply class of its operation;
 * an Xgf128 step has the field multiply class of its operation;
 * an Xkeccak step has the short or the sponge partition of its call;
 * an Xbigint step has the class of its flavour.
@@ -54,14 +55,22 @@ def gfClass : Ext.Gf128.Op → Fin 3
   | .macc => 1
   | .horner => 2
 
-/-- **The record typing of Zbc.** Every Zbc step needs one carryless multiply record of its
-operation's class. The destination register plays no part.
+/-- **The record typing of Zbc.** A Zbc step with a nonzero destination needs one carryless
+multiply record of its operation's class. A step with destination `x0` needs none: the bytecode
+lowers it to a `NOOP` row with no mode, so no cycle counts it, and the tracer pushes no record.
+`crates/binary-jolt-arith/src/bytecode/lower.rs:328` (`Bytecode::family_row`),
+`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:539` (`execute_binary_mini`),
 `crates/binary-jolt-prover/src/plane/precompile.rs:44` (`PrecompileCycles::record`) -/
 def zbcTyping : RecordTyping zbcSet where
-  recordType instruction _ := some (.carrylessMultiply (carrylessClass instruction.op))
+  recordType instruction _ :=
+    if instruction.rd = 0 then none
+    else some (.carrylessMultiply (carrylessClass instruction.op))
 
 /-- **The record typing of Xgf128.** Every Xgf128 step needs one field multiply record of its
-operation's class.
+operation's class. Its destination is a register pair, never `x0`: the bytecode and the tracer
+reject every other register.
+`crates/binary-jolt-arith/src/bytecode/lower.rs:317` (`Bytecode::family_row`),
+`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:552` (`execute_binary_mini`),
 `crates/binary-jolt-prover/src/plane/precompile.rs:44` (`PrecompileCycles::record`) -/
 def gf128Typing : RecordTyping gf128Set where
   recordType instruction _ := some (.gfMultiply (gfClass instruction.op))

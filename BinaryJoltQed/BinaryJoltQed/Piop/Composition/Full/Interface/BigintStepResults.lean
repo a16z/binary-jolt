@@ -112,7 +112,9 @@ theorem fullTyping_eq_bigint {i : (fullSet cfg).Instr} {state : SailState} {call
   obtain ⟨⟨member, present⟩, j⟩ := i
   cases member with
   | base => exact (rv64imTyping_ne_bigint j state _ typed).elim
-  | zbc => cases typed
+  | zbc =>
+    change (if j.rd = 0 then none else some _) = _ at typed
+    split at typed <;> cases typed
   | gf128 => cases typed
   | keccak => cases typed
   | bigint =>
