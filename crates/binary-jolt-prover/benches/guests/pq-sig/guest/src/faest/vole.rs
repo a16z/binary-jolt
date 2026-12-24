@@ -232,7 +232,8 @@ fn tree(
                 if sib >= limit {
                     break;
                 }
-                base.add(sib as usize).write(seeds_p.add(sidx as usize).read());
+                base.add(sib as usize)
+                    .write(seeds_p.add(sidx as usize).read());
                 p_rem -= 1;
             }
         }
@@ -241,27 +242,57 @@ fn tree(
     // SAFETY: level `d` reads `[lo..hi)` and writes `[2*lo+1..2*hi+1)` within `2 * L`.
     unsafe {
         ctr.0[3] = iv_hi;
-        call3!(tree_g1, base.cast(), ctr.0.as_ptr().cast(), base.add(1).cast());
+        call3!(
+            tree_g1,
+            base.cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(1).cast()
+        );
         patch_up_to(3);
 
         ctr.0[3] = iv_hi.wrapping_add(1);
-        call3!(tree_g2, base.add(1).cast(), ctr.0.as_ptr().cast(), base.add(3).cast());
+        call3!(
+            tree_g2,
+            base.add(1).cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(3).cast()
+        );
         patch_up_to(7);
 
         ctr.0[3] = iv_hi.wrapping_add(3);
-        call3!(tree_g4, base.add(3).cast(), ctr.0.as_ptr().cast(), base.add(7).cast());
+        call3!(
+            tree_g4,
+            base.add(3).cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(7).cast()
+        );
         patch_up_to(15);
 
         ctr.0[3] = iv_hi.wrapping_add(7);
-        call3!(tree_g8, base.add(7).cast(), ctr.0.as_ptr().cast(), base.add(15).cast());
+        call3!(
+            tree_g8,
+            base.add(7).cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(15).cast()
+        );
         patch_up_to(31);
 
         ctr.0[3] = iv_hi.wrapping_add(15);
-        call3!(tree_g16, base.add(15).cast(), ctr.0.as_ptr().cast(), base.add(31).cast());
+        call3!(
+            tree_g16,
+            base.add(15).cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(31).cast()
+        );
         patch_up_to(63);
 
         ctr.0[3] = iv_hi.wrapping_add(31);
-        call3!(tree_g32, base.add(31).cast(), ctr.0.as_ptr().cast(), base.add(63).cast());
+        call3!(
+            tree_g32,
+            base.add(31).cast(),
+            ctr.0.as_ptr().cast(),
+            base.add(63).cast()
+        );
         patch_up_to(127);
 
         let mut lo = 63usize;
@@ -285,7 +316,11 @@ fn gather_keys(s: &mut Scratch, i: usize, size: usize) {
     // SAFETY: all gathered source positions lie in `s.nodes` (`2 * L`) and write `s.leaf_keys[..size]`.
     #[cfg(all(target_arch = "riscv64", target_os = "none"))]
     unsafe {
-        const LO_K: usize = if W_MAX == 256 { GKEY_LO_K_LO } else { GKEY_LO_K_HI };
+        const LO_K: usize = if W_MAX == 256 {
+            GKEY_LO_K_LO
+        } else {
+            GKEY_LO_K_HI
+        };
         const LO_SRC_STEP: usize = LO_K * TAU * N * 8;
         const LO_DST_STEP: usize = LO_K * N * 8;
         let src0 = nodes.add(L - 1 + i).cast::<u64>();
@@ -323,7 +358,11 @@ fn gather_keys(s: &mut Scratch, i: usize, size: usize) {
             );
         }
         if size > half {
-            const HI_K: usize = if W_MAX == 256 { GKEY_HI_K_LO } else { GKEY_HI_K_HI };
+            const HI_K: usize = if W_MAX == 256 {
+                GKEY_HI_K_LO
+            } else {
+                GKEY_HI_K_HI
+            };
             const HI_SRC_STEP: usize = HI_K * LONG_TREES * N * 8;
             const HI_DST_STEP: usize = HI_K * N * 8;
             let src1 = nodes.add(L - 1 + i + TAU * half).cast::<u64>();
@@ -364,7 +403,11 @@ fn gather_keys(s: &mut Scratch, i: usize, size: usize) {
     }
     #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
     unsafe {
-        const LO_K: usize = if W_MAX == 256 { GKEY_LO_K_LO } else { GKEY_LO_K_HI };
+        const LO_K: usize = if W_MAX == 256 {
+            GKEY_LO_K_LO
+        } else {
+            GKEY_LO_K_HI
+        };
         let mut j = 0usize;
         while j < half {
             let src = nodes.add(L - 1 + i + TAU * j).cast::<u64>();
@@ -377,10 +420,16 @@ fn gather_keys(s: &mut Scratch, i: usize, size: usize) {
             j += LO_K;
         }
         if size > half {
-            const HI_K: usize = if W_MAX == 256 { GKEY_HI_K_LO } else { GKEY_HI_K_HI };
+            const HI_K: usize = if W_MAX == 256 {
+                GKEY_HI_K_LO
+            } else {
+                GKEY_HI_K_HI
+            };
             let mut k = 0usize;
             while k < size - half {
-                let src = nodes.add(L - 1 + i + TAU * half + LONG_TREES * k).cast::<u64>();
+                let src = nodes
+                    .add(L - 1 + i + TAU * half + LONG_TREES * k)
+                    .cast::<u64>();
                 let out = dst.add(half + k).cast::<u64>();
                 if W_MAX == 256 {
                     gkey_hi_lo(src, null(), out);
@@ -1094,7 +1143,11 @@ fn masks(s: &mut Scratch, challenge: F, advice_words: &[u64], sig_off: usize, iv
         gamma.assume_init()
     };
 
-    const HEAD_K: usize = if W_MAX == 256 { HEAD_G_K_LO } else { HEAD_G_K_HI };
+    const HEAD_K: usize = if W_MAX == 256 {
+        HEAD_G_K_LO
+    } else {
+        HEAD_G_K_HI
+    };
     const HEAD_FULL: usize = LIVE / HEAD_K;
     // SAFETY: `cols` has `LIVE` columns of `STREAM` words, `s.col_heads` has `LIVE` `F`, `s.labels` has `GATES` `F`.
     unsafe {
@@ -1235,10 +1288,26 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
     const WT: usize = WITNESS_WORDS - 8 * W8 - 4 * W4;
     const C_FULL: usize = LIVE / 64;
     const C_REM: usize = LIVE % 64;
-    const G4_K: usize = if W_MAX == 256 { LIFT_G4_K_LO } else { LIFT_G4_K_HI };
-    const G4_RF: usize = if W_MAX == 256 { LIFT_G4_REM_FULL_LO } else { LIFT_G4_REM_FULL_HI };
-    const GT_K: usize = if W_MAX == 256 { LIFT_GT_K_LO } else { LIFT_GT_K_HI };
-    const GT_RF: usize = if W_MAX == 256 { LIFT_GT_REM_FULL_LO } else { LIFT_GT_REM_FULL_HI };
+    const G4_K: usize = if W_MAX == 256 {
+        LIFT_G4_K_LO
+    } else {
+        LIFT_G4_K_HI
+    };
+    const G4_RF: usize = if W_MAX == 256 {
+        LIFT_G4_REM_FULL_LO
+    } else {
+        LIFT_G4_REM_FULL_HI
+    };
+    const GT_K: usize = if W_MAX == 256 {
+        LIFT_GT_K_LO
+    } else {
+        LIFT_GT_K_HI
+    };
+    const GT_RF: usize = if W_MAX == 256 {
+        LIFT_GT_REM_FULL_LO
+    } else {
+        LIFT_GT_REM_FULL_HI
+    };
 
     let mut delta = F::default();
     let crt_p = CRT.as_ptr().cast::<u64>();
@@ -1249,7 +1318,12 @@ fn lift(s: &mut Scratch, challenge: F) -> F {
     // SAFETY: every gather/transpose/matmul stays within `s.columns.cols()` (`LIVE * STREAM`),
     // `s.leaf_tmp`/`s.tmp_b` (512 words), `CRT` (`LIVE * N`), and `s.rows` (`ELL * N`).
     unsafe {
-        call3!(lift_delta_lo, challenge.0.as_ptr(), crt_p, delta.0.as_mut_ptr());
+        call3!(
+            lift_delta_lo,
+            challenge.0.as_ptr(),
+            crt_p,
+            delta.0.as_mut_ptr()
+        );
         if LIVE > 128 {
             call3!(
                 lift_delta_hi_xor,

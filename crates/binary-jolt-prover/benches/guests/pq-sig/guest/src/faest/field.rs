@@ -266,12 +266,7 @@ impl PowersTable {
                 );
                 zp = Fp::from_f(zp.as_f().mul(zp.as_f()));
                 if HORNER_C == 128 {
-                    call3!(
-                        crate::calls::scale_2_64,
-                        zp.0.as_ptr(),
-                        p.add(64 * N),
-                        p
-                    );
+                    call3!(crate::calls::scale_2_64, zp.0.as_ptr(), p.add(64 * N), p);
                     zp = Fp::from_f(zp.as_f().mul(zp.as_f()));
                 }
             } else if N == 3 {

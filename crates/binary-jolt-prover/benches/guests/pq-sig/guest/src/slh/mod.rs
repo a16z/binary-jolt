@@ -41,18 +41,30 @@ fn batch(
 
 /// SLH-DSA-SHAKE-128s with [`shake::verify`]. Every claim and signature is a whole number of words.
 pub fn verify_batch_shake_128s(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
-    batch(claims, advice, PK, SIGNATURE, |claims, vk, msg, advice, sig| {
-        advice
-            .array::<SIGNATURE_WORDS>(sig / 8)
-            .is_some_and(|sig| shake::verify(claims, vk, msg, MESSAGE_LEN, sig))
-    })
+    batch(
+        claims,
+        advice,
+        PK,
+        SIGNATURE,
+        |claims, vk, msg, advice, sig| {
+            advice
+                .array::<SIGNATURE_WORDS>(sig / 8)
+                .is_some_and(|sig| shake::verify(claims, vk, msg, MESSAGE_LEN, sig))
+        },
+    )
 }
 
 /// SLH-DSA-SHA2-128s with [`sha2::verify`]. Every claim and signature is a whole number of words.
 pub fn verify_batch_sha2_128s(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
-    batch(claims, advice, PK, SIGNATURE, |claims, vk, msg, advice, sig| {
-        advice
-            .array::<SIGNATURE_WORDS>(sig / 8)
-            .is_some_and(|sig| sha2::verify(claims, vk, msg, sig))
-    })
+    batch(
+        claims,
+        advice,
+        PK,
+        SIGNATURE,
+        |claims, vk, msg, advice, sig| {
+            advice
+                .array::<SIGNATURE_WORDS>(sig / 8)
+                .is_some_and(|sig| sha2::verify(claims, vk, msg, sig))
+        },
+    )
 }

@@ -142,7 +142,10 @@ fn substitute(x: u32) -> u32 {
 }
 
 #[inline(always)]
-fn expand_key<const NK: usize, const RK: usize>(key: *const u32, keys: &mut [MaybeUninit<u32>; RK]) {
+fn expand_key<const NK: usize, const RK: usize>(
+    key: *const u32,
+    keys: &mut [MaybeUninit<u32>; RK],
+) {
     for (i, k) in keys[..NK].iter_mut().enumerate() {
         // SAFETY: caller guarantees `key` holds `NK` 32-bit words.
         k.write(unsafe { key.add(i).read() });
@@ -238,7 +241,8 @@ unsafe fn poly_mul_reduce<const N: usize, const M: usize>(
             if w != 0 && p != 0 {
                 let (lo, hi) = clmul64(w, p);
                 pr.add(hi_idx - N).write(pr.add(hi_idx - N).read() ^ lo);
-                pr.add(hi_idx - N + 1).write(pr.add(hi_idx - N + 1).read() ^ hi);
+                pr.add(hi_idx - N + 1)
+                    .write(pr.add(hi_idx - N + 1).read() ^ hi);
             }
         }
         let mut k = 0;
@@ -375,7 +379,11 @@ macro_rules! gather {
             const L: usize = $l;
             const SLICE_W: usize = C * W;
             const OUT_W: usize = L * SLICE_W;
-            const A_SPAN: usize = if L == 0 { 0 } else { ((L - 1) * STRIDE + C) * W };
+            const A_SPAN: usize = if L == 0 {
+                0
+            } else {
+                ((L - 1) * STRIDE + C) * W
+            };
             const _: () = assert!(
                 L >= 1
                     && C >= 1
@@ -397,7 +405,8 @@ macro_rules! gather {
                         copy_volatile(d, s_d, OUT_W);
                         let mut k = 0;
                         while k < OUT_W {
-                            d.add(k).write_volatile(s_d.add(k).read() ^ s_a.add(k).read());
+                            d.add(k)
+                                .write_volatile(s_d.add(k).read() ^ s_a.add(k).read());
                             k += 1;
                         }
                     } else {
@@ -418,7 +427,8 @@ macro_rules! transpose {
             const WD: usize = M.div_ceil(64);
             const A_W: usize = M * WA;
             const D_W: usize = K * WD;
-            const _: () = assert!(M >= 1 && K >= 1 && A_W <= MAX_PORT_WORDS && D_W <= MAX_PORT_WORDS);
+            const _: () =
+                assert!(M >= 1 && K >= 1 && A_W <= MAX_PORT_WORDS && D_W <= MAX_PORT_WORDS);
             with_snaps!(A_W, D_W, D_W, |s_a, s_d, s_out| {
                 unsafe {
                     copy_volatile(a, s_a, A_W);
@@ -452,7 +462,8 @@ macro_rules! transpose {
                     if $xor {
                         let mut t = 0;
                         while t < D_W {
-                            d.add(t).write_volatile(s_d.add(t).read() ^ s_out.add(t).read());
+                            d.add(t)
+                                .write_volatile(s_d.add(t).read() ^ s_out.add(t).read());
                             t += 1;
                         }
                     } else {
@@ -732,7 +743,8 @@ macro_rules! field_dot {
                         if w != 0 && p != 0 {
                             let (lo, hi) = clmul64(w, p);
                             pr.add(hi_idx - N).write(pr.add(hi_idx - N).read() ^ lo);
-                            pr.add(hi_idx - N + 1).write(pr.add(hi_idx - N + 1).read() ^ hi);
+                            pr.add(hi_idx - N + 1)
+                                .write(pr.add(hi_idx - N + 1).read() ^ hi);
                         }
                     }
                     let mut k = 0;
@@ -760,7 +772,8 @@ call_fn!(absorb168, |a: *mut u64, b, _d| {
             let sp = state.as_mut_ptr().cast::<u64>();
             let mut k = 0;
             while k < 21 {
-                sp.add(k).write_volatile(s_st.add(k).read() ^ s_blk.add(k).read());
+                sp.add(k)
+                    .write_volatile(s_st.add(k).read() ^ s_blk.add(k).read());
                 k += 1;
             }
             while k < 25 {

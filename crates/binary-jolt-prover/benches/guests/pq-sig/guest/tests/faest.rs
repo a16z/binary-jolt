@@ -2,28 +2,28 @@
 mod calls;
 #[path = "../src/faest/p128.rs"]
 mod p128;
-#[path = "../src/faest/pem128s.rs"]
-mod pem128s;
 #[path = "../src/faest/p128f.rs"]
 mod p128f;
-#[path = "../src/faest/pem128f.rs"]
-mod pem128f;
 #[path = "../src/faest/p192.rs"]
 mod p192;
-#[path = "../src/faest/pem192s.rs"]
-mod pem192s;
 #[path = "../src/faest/p192f.rs"]
 mod p192f;
-#[path = "../src/faest/pem192f.rs"]
-mod pem192f;
 #[path = "../src/faest/p256.rs"]
 mod p256;
-#[path = "../src/faest/pem256s.rs"]
-mod pem256s;
 #[path = "../src/faest/p256f.rs"]
 mod p256f;
+#[path = "../src/faest/pem128f.rs"]
+mod pem128f;
+#[path = "../src/faest/pem128s.rs"]
+mod pem128s;
+#[path = "../src/faest/pem192f.rs"]
+mod pem192f;
+#[path = "../src/faest/pem192s.rs"]
+mod pem192s;
 #[path = "../src/faest/pem256f.rs"]
 mod pem256f;
+#[path = "../src/faest/pem256s.rs"]
+mod pem256s;
 
 use p128::{PK as PK_128S, SIGNATURE as SIGNATURE_128S};
 use p128f::{PK as PK_128F, SIGNATURE as SIGNATURE_128F};
@@ -374,21 +374,9 @@ fn faest_call_aes_grid() {
     ];
     let pt_w = words::<2>("00112233445566778899aabbccddeeff");
     let fips_cases: &[(Port, usize, &str)] = &[
-        (
-            calls::aes128_g1_2_1,
-            2,
-            "69c4e0d86a7b0430d8cdb78070b4c55a",
-        ),
-        (
-            calls::aes192_g1_3_1,
-            3,
-            "dda97ca4864cdfe06eaf70a0ec0d7191",
-        ),
-        (
-            calls::aes256_g1_4_1,
-            4,
-            "8ea2b7ca516745bfeafc49904b496089",
-        ),
+        (calls::aes128_g1_2_1, 2, "69c4e0d86a7b0430d8cdb78070b4c55a"),
+        (calls::aes192_g1_3_1, 3, "dda97ca4864cdfe06eaf70a0ec0d7191"),
+        (calls::aes256_g1_4_1, 4, "8ea2b7ca516745bfeafc49904b496089"),
     ];
     for &(op, nw, fips_hex) in fips_cases {
         let key_bytes: Vec<u8> = (0..nw * 8).map(|i| i as u8).collect();
@@ -439,7 +427,8 @@ fn faest_call_aes_grid() {
                 }
                 let blk_out = ref_aes_block(&key_bytes, blk_in);
                 expected[2 * (i * j + t)] = u64::from_le_bytes(blk_out[..8].try_into().unwrap());
-                expected[2 * (i * j + t) + 1] = u64::from_le_bytes(blk_out[8..].try_into().unwrap());
+                expected[2 * (i * j + t) + 1] =
+                    u64::from_le_bytes(blk_out[8..].try_into().unwrap());
                 c_i[0] = c_i[0].wrapping_add(1);
             }
         }
@@ -526,8 +515,14 @@ fn faest_call_transpose() {
         let wd = m.div_ceil(64);
         let a: Vec<u64> = (0..m * wa).map(|_| prng(&mut s)).collect();
         // Set all padding bits in initial D to verify overwrite zeroes them and XOR preserves them.
-        let init: Vec<u64> = (0..k * wd).map(|_| prng(&mut s) | !0u64.wrapping_shr(1)).collect();
-        let mut expected = if is_xor { init.clone() } else { vec![0u64; k * wd] };
+        let init: Vec<u64> = (0..k * wd)
+            .map(|_| prng(&mut s) | !0u64.wrapping_shr(1))
+            .collect();
+        let mut expected = if is_xor {
+            init.clone()
+        } else {
+            vec![0u64; k * wd]
+        };
         for i in 0..m {
             for j in 0..k {
                 let bit = (a[i * wa + j / 64] >> (j % 64)) & 1;
@@ -546,7 +541,11 @@ fn faest_call_transpose() {
         // In-place A == D overlap.
         let mut buf: Vec<u64> = (0..(m * wa).max(k * wd)).map(|_| prng(&mut s)).collect();
         let snap = buf.clone();
-        let mut exp_ip = if is_xor { snap[..k * wd].to_vec() } else { vec![0u64; k * wd] };
+        let mut exp_ip = if is_xor {
+            snap[..k * wd].to_vec()
+        } else {
+            vec![0u64; k * wd]
+        };
         for i in 0..m {
             for j in 0..k {
                 let bit = (snap[i * wa + j / 64] >> (j % 64)) & 1;
@@ -595,7 +594,11 @@ fn faest_call_matmul() {
             }
         }
         let init: Vec<u64> = (0..m * wb).map(|_| prng(&mut s)).collect();
-        let mut expected = if is_xor { init.clone() } else { vec![0u64; m * wb] };
+        let mut expected = if is_xor {
+            init.clone()
+        } else {
+            vec![0u64; m * wb]
+        };
         for i in 0..m {
             for c in 0..p {
                 let mut bit = 0u64;
@@ -617,7 +620,11 @@ fn faest_call_matmul() {
         // Overlapping D == A.
         let mut buf = vec![0u64; (m * wa).max(m * wb)];
         buf[..m * wa].copy_from_slice(&a);
-        let mut exp_ov = if is_xor { buf[..m * wb].to_vec() } else { vec![0u64; m * wb] };
+        let mut exp_ov = if is_xor {
+            buf[..m * wb].to_vec()
+        } else {
+            vec![0u64; m * wb]
+        };
         for i in 0..m {
             for c in 0..p {
                 let mut bit = 0u64;
@@ -687,7 +694,11 @@ fn faest_call_field() {
         for i in 0..l {
             let r = ref_clmul(&a[..3 * n], &b[i * n..(i + 1) * n], poly);
             for k in 0..3 * n {
-                expected.push(if is_xor { init[i * 3 * n + k] ^ r[k] } else { r[k] });
+                expected.push(if is_xor {
+                    init[i * 3 * n + k] ^ r[k]
+                } else {
+                    r[k]
+                });
             }
         }
         let mut dst = init.clone();

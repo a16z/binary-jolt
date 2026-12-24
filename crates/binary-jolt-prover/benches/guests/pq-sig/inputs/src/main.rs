@@ -11,28 +11,28 @@
 mod calls;
 #[path = "../../guest/src/faest/p128.rs"]
 mod p128;
-#[path = "../../guest/src/faest/pem128s.rs"]
-mod pem128s;
 #[path = "../../guest/src/faest/p128f.rs"]
 mod p128f;
-#[path = "../../guest/src/faest/pem128f.rs"]
-mod pem128f;
 #[path = "../../guest/src/faest/p192.rs"]
 mod p192;
-#[path = "../../guest/src/faest/pem192s.rs"]
-mod pem192s;
 #[path = "../../guest/src/faest/p192f.rs"]
 mod p192f;
-#[path = "../../guest/src/faest/pem192f.rs"]
-mod pem192f;
 #[path = "../../guest/src/faest/p256.rs"]
 mod p256;
-#[path = "../../guest/src/faest/pem256s.rs"]
-mod pem256s;
 #[path = "../../guest/src/faest/p256f.rs"]
 mod p256f;
+#[path = "../../guest/src/faest/pem128f.rs"]
+mod pem128f;
+#[path = "../../guest/src/faest/pem128s.rs"]
+mod pem128s;
+#[path = "../../guest/src/faest/pem192f.rs"]
+mod pem192f;
+#[path = "../../guest/src/faest/pem192s.rs"]
+mod pem192s;
 #[path = "../../guest/src/faest/pem256f.rs"]
 mod pem256f;
+#[path = "../../guest/src/faest/pem256s.rs"]
+mod pem256s;
 
 use claims::AggregateClaims;
 use lean_sphincs::{

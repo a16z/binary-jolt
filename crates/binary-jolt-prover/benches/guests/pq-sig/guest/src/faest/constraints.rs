@@ -1105,14 +1105,38 @@ fn schedule(s: &mut Scratch, delta: F, delta_p: &Fp) -> usize {
                 if rotate {
                     // Rotate left by 1 byte (8 elements): bytes [1, 2, 3] then byte [0].
                     if N == 2 {
-                        call2!(crate::calls::gather_1_1_1_48, prev.add(8).cast(), xw_p.cast());
-                        call2!(crate::calls::gather_1_1_1_16, prev.cast(), xw_p.add(24).cast());
+                        call2!(
+                            crate::calls::gather_1_1_1_48,
+                            prev.add(8).cast(),
+                            xw_p.cast()
+                        );
+                        call2!(
+                            crate::calls::gather_1_1_1_16,
+                            prev.cast(),
+                            xw_p.add(24).cast()
+                        );
                     } else if N == 3 {
-                        call2!(crate::calls::gather_1_1_1_72, prev.add(8).cast(), xw_p.cast());
-                        call2!(crate::calls::gather_1_1_1_24, prev.cast(), xw_p.add(24).cast());
+                        call2!(
+                            crate::calls::gather_1_1_1_72,
+                            prev.add(8).cast(),
+                            xw_p.cast()
+                        );
+                        call2!(
+                            crate::calls::gather_1_1_1_24,
+                            prev.cast(),
+                            xw_p.add(24).cast()
+                        );
                     } else {
-                        call2!(crate::calls::gather_1_1_1_96, prev.add(8).cast(), xw_p.cast());
-                        call2!(crate::calls::gather_1_1_1_32, prev.cast(), xw_p.add(24).cast());
+                        call2!(
+                            crate::calls::gather_1_1_1_96,
+                            prev.add(8).cast(),
+                            xw_p.cast()
+                        );
+                        call2!(
+                            crate::calls::gather_1_1_1_32,
+                            prev.cast(),
+                            xw_p.add(24).cast()
+                        );
                     }
                 } else {
                     copy_elems_32(prev, xw_p);
@@ -1130,34 +1154,124 @@ fn schedule(s: &mut Scratch, delta: F, delta_p: &Fp) -> usize {
                 }
                 // Apply `inverse_affine` to all 4 bytes at once.
                 if N == 2 {
-                    call3!(crate::calls::matmul_32_32_128, INV_AFF_4.as_ptr(), ry_p.cast(), yw_p.cast());
-                    call3!(crate::calls::matmul_32_1_128_xor, INV_AFF_CONST_4.as_ptr(), delta.0.as_ptr(), yw_p.cast());
+                    call3!(
+                        crate::calls::matmul_32_32_128,
+                        INV_AFF_4.as_ptr(),
+                        ry_p.cast(),
+                        yw_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_32_1_128_xor,
+                        INV_AFF_CONST_4.as_ptr(),
+                        delta.0.as_ptr(),
+                        yw_p.cast()
+                    );
                 } else if N == 3 {
-                    call3!(crate::calls::matmul_32_32_192, INV_AFF_4.as_ptr(), ry_p.cast(), yw_p.cast());
-                    call3!(crate::calls::matmul_32_1_192_xor, INV_AFF_CONST_4.as_ptr(), delta.0.as_ptr(), yw_p.cast());
+                    call3!(
+                        crate::calls::matmul_32_32_192,
+                        INV_AFF_4.as_ptr(),
+                        ry_p.cast(),
+                        yw_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_32_1_192_xor,
+                        INV_AFF_CONST_4.as_ptr(),
+                        delta.0.as_ptr(),
+                        yw_p.cast()
+                    );
                 } else {
-                    call3!(crate::calls::matmul_32_32_256, INV_AFF_4.as_ptr(), ry_p.cast(), yw_p.cast());
-                    call3!(crate::calls::matmul_32_1_256_xor, INV_AFF_CONST_4.as_ptr(), delta.0.as_ptr(), yw_p.cast());
+                    call3!(
+                        crate::calls::matmul_32_32_256,
+                        INV_AFF_4.as_ptr(),
+                        ry_p.cast(),
+                        yw_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_32_1_256_xor,
+                        INV_AFF_CONST_4.as_ptr(),
+                        delta.0.as_ptr(),
+                        yw_p.cast()
+                    );
                 }
                 fdot8_batch_4(&BASIS_P[0], xw_p, a0_p);
                 fdot8_batch_4(&BASIS_P[1], xw_p, a1_p);
                 fdot8_batch_4(&BASIS_P[0], yw_p, b0_p);
                 fdot8_batch_4(&BASIS_P[1], yw_p, b1_p);
                 if N == 2 {
-                    call3!(crate::calls::fmul_2_4, a1_p.cast(), b0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::scale_2_4_xor, delta_p.0.as_ptr(), a0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::fmul_2_4, b1_p.cast(), a0_p.cast(), co_p.cast());
-                    call3!(crate::calls::scale_2_4_xor, delta_p.0.as_ptr(), b0_p.cast(), co_p.cast());
+                    call3!(
+                        crate::calls::fmul_2_4,
+                        a1_p.cast(),
+                        b0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_2_4_xor,
+                        delta_p.0.as_ptr(),
+                        a0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::fmul_2_4,
+                        b1_p.cast(),
+                        a0_p.cast(),
+                        co_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_2_4_xor,
+                        delta_p.0.as_ptr(),
+                        b0_p.cast(),
+                        co_p.cast()
+                    );
                 } else if N == 3 {
-                    call3!(crate::calls::fmul_3_4, a1_p.cast(), b0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::scale_3_4_xor, delta_p.0.as_ptr(), a0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::fmul_3_4, b1_p.cast(), a0_p.cast(), co_p.cast());
-                    call3!(crate::calls::scale_3_4_xor, delta_p.0.as_ptr(), b0_p.cast(), co_p.cast());
+                    call3!(
+                        crate::calls::fmul_3_4,
+                        a1_p.cast(),
+                        b0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_3_4_xor,
+                        delta_p.0.as_ptr(),
+                        a0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::fmul_3_4,
+                        b1_p.cast(),
+                        a0_p.cast(),
+                        co_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_3_4_xor,
+                        delta_p.0.as_ptr(),
+                        b0_p.cast(),
+                        co_p.cast()
+                    );
                 } else {
-                    call3!(crate::calls::fmul_4_4, a1_p.cast(), b0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::scale_4_4_xor, delta_p.0.as_ptr(), a0_p.cast(), ce_p.cast());
-                    call3!(crate::calls::fmul_4_4, b1_p.cast(), a0_p.cast(), co_p.cast());
-                    call3!(crate::calls::scale_4_4_xor, delta_p.0.as_ptr(), b0_p.cast(), co_p.cast());
+                    call3!(
+                        crate::calls::fmul_4_4,
+                        a1_p.cast(),
+                        b0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_4_4_xor,
+                        delta_p.0.as_ptr(),
+                        a0_p.cast(),
+                        ce_p.cast()
+                    );
+                    call3!(
+                        crate::calls::fmul_4_4,
+                        b1_p.cast(),
+                        a0_p.cast(),
+                        co_p.cast()
+                    );
+                    call3!(
+                        crate::calls::scale_4_4_xor,
+                        delta_p.0.as_ptr(),
+                        b0_p.cast(),
+                        co_p.cast()
+                    );
                 }
                 for r in 0..4 {
                     s.zk_buf1[zk_pos] = ce_p.add(r).read();
@@ -1250,21 +1364,71 @@ fn encryption(
 
             if NST == 4 {
                 if N == 2 {
-                    call3!(crate::calls::matmul_16_16_128, MC_MATS.0.as_ptr(), sum_p.cast(), mix_p.cast());
-                    call3!(crate::calls::matmul_16_16_128, MC_MATS.1.as_ptr(), sum_p.cast(), df_p.cast());
+                    call3!(
+                        crate::calls::matmul_16_16_128,
+                        MC_MATS.0.as_ptr(),
+                        sum_p.cast(),
+                        mix_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_16_16_128,
+                        MC_MATS.1.as_ptr(),
+                        sum_p.cast(),
+                        df_p.cast()
+                    );
                 } else if N == 3 {
-                    call3!(crate::calls::matmul_16_16_192, MC_MATS.0.as_ptr(), sum_p.cast(), mix_p.cast());
-                    call3!(crate::calls::matmul_16_16_192, MC_MATS.1.as_ptr(), sum_p.cast(), df_p.cast());
+                    call3!(
+                        crate::calls::matmul_16_16_192,
+                        MC_MATS.0.as_ptr(),
+                        sum_p.cast(),
+                        mix_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_16_16_192,
+                        MC_MATS.1.as_ptr(),
+                        sum_p.cast(),
+                        df_p.cast()
+                    );
                 } else {
-                    call3!(crate::calls::matmul_16_16_256, MC_MATS.0.as_ptr(), sum_p.cast(), mix_p.cast());
-                    call3!(crate::calls::matmul_16_16_256, MC_MATS.1.as_ptr(), sum_p.cast(), df_p.cast());
+                    call3!(
+                        crate::calls::matmul_16_16_256,
+                        MC_MATS.0.as_ptr(),
+                        sum_p.cast(),
+                        mix_p.cast()
+                    );
+                    call3!(
+                        crate::calls::matmul_16_16_256,
+                        MC_MATS.1.as_ptr(),
+                        sum_p.cast(),
+                        df_p.cast()
+                    );
                 }
             } else if NST == 6 {
-                call3!(crate::calls::matmul_24_24_192, MC_MATS.0.as_ptr(), sum_p.cast(), mix_p.cast());
-                call3!(crate::calls::matmul_24_24_192, MC_MATS.1.as_ptr(), sum_p.cast(), df_p.cast());
+                call3!(
+                    crate::calls::matmul_24_24_192,
+                    MC_MATS.0.as_ptr(),
+                    sum_p.cast(),
+                    mix_p.cast()
+                );
+                call3!(
+                    crate::calls::matmul_24_24_192,
+                    MC_MATS.1.as_ptr(),
+                    sum_p.cast(),
+                    df_p.cast()
+                );
             } else {
-                call3!(crate::calls::matmul_32_32_256, MC_MATS.0.as_ptr(), sum_p.cast(), mix_p.cast());
-                call3!(crate::calls::matmul_32_32_256, MC_MATS.1.as_ptr(), sum_p.cast(), df_p.cast());
+                call3!(
+                    crate::calls::matmul_32_32_256,
+                    MC_MATS.0.as_ptr(),
+                    sum_p.cast(),
+                    mix_p.cast()
+                );
+                call3!(
+                    crate::calls::matmul_32_32_256,
+                    MC_MATS.1.as_ptr(),
+                    sum_p.cast(),
+                    df_p.cast()
+                );
             }
             scale_state_bytes_xor(&ALPHA0_P, df_p, mix_p);
             deinterleave_state_bits(s.keys.as_ptr().add(STATE_BITS * r), planes_p);
@@ -1368,69 +1532,177 @@ pub(super) fn evaluate(
                 for c in 0..FULL_64 {
                     let off = c * 64;
                     call2!(crate::calls::trans_1_64, s.corr_buf.as_ptr().add(c), db_p);
-                    call3!(crate::calls::matmul_64_1_128_xor, db_p, delta.0.as_ptr(), rows_p.add(off).cast());
+                    call3!(
+                        crate::calls::matmul_64_1_128_xor,
+                        db_p,
+                        delta.0.as_ptr(),
+                        rows_p.add(off).cast()
+                    );
                     call2!(crate::calls::gather_2_1_0_64, delta.0.as_ptr(), tmp);
-                    call2!(crate::calls::gather_1_1_1_128_xor, rows_p.add(off).cast(), tmp);
+                    call2!(
+                        crate::calls::gather_1_1_1_128_xor,
+                        rows_p.add(off).cast(),
+                        tmp
+                    );
                     tmp.add(128).write(POLY);
-                    call3!(crate::calls::fmul_2_64, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                    call3!(
+                        crate::calls::fmul_2_64,
+                        tmp,
+                        rows_p.add(off).cast(),
+                        zk1_p.add(off).cast()
+                    );
                 }
             } else {
                 for c in 0..FULL_128 {
                     let off = c * 128;
-                    call2!(crate::calls::trans_1_128, s.corr_buf.as_ptr().add(c * 2), db_p);
+                    call2!(
+                        crate::calls::trans_1_128,
+                        s.corr_buf.as_ptr().add(c * 2),
+                        db_p
+                    );
                     matmul_128_1_xor(db_p, &delta, rows_p.add(off));
                     call2!(crate::calls::gather_2_1_0_128, delta.0.as_ptr(), tmp);
-                    call2!(crate::calls::gather_1_1_1_256_xor, rows_p.add(off).cast(), tmp);
+                    call2!(
+                        crate::calls::gather_1_1_1_256_xor,
+                        rows_p.add(off).cast(),
+                        tmp
+                    );
                     tmp.add(256).write(POLY);
-                    call3!(crate::calls::fmul_2_128, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                    call3!(
+                        crate::calls::fmul_2_128,
+                        tmp,
+                        rows_p.add(off).cast(),
+                        zk1_p.add(off).cast()
+                    );
                 }
                 if REM_128 == 64 {
                     let off = FULL_128 * 128;
-                    call2!(crate::calls::trans_1_64, s.corr_buf.as_ptr().add(FULL_128 * 2), db_p);
-                    call3!(crate::calls::matmul_64_1_128_xor, db_p, delta.0.as_ptr(), rows_p.add(off).cast());
+                    call2!(
+                        crate::calls::trans_1_64,
+                        s.corr_buf.as_ptr().add(FULL_128 * 2),
+                        db_p
+                    );
+                    call3!(
+                        crate::calls::matmul_64_1_128_xor,
+                        db_p,
+                        delta.0.as_ptr(),
+                        rows_p.add(off).cast()
+                    );
                     call2!(crate::calls::gather_2_1_0_64, delta.0.as_ptr(), tmp);
-                    call2!(crate::calls::gather_1_1_1_128_xor, rows_p.add(off).cast(), tmp);
+                    call2!(
+                        crate::calls::gather_1_1_1_128_xor,
+                        rows_p.add(off).cast(),
+                        tmp
+                    );
                     tmp.add(128).write(POLY);
-                    call3!(crate::calls::fmul_2_64, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                    call3!(
+                        crate::calls::fmul_2_64,
+                        tmp,
+                        rows_p.add(off).cast(),
+                        zk1_p.add(off).cast()
+                    );
                 }
             }
         } else if N == 3 {
             for c in 0..FULL_128 {
                 let off = c * 128;
-                call2!(crate::calls::trans_1_128, s.corr_buf.as_ptr().add(c * 2), db_p);
+                call2!(
+                    crate::calls::trans_1_128,
+                    s.corr_buf.as_ptr().add(c * 2),
+                    db_p
+                );
                 matmul_128_1_xor(db_p, &delta, rows_p.add(off));
                 call2!(crate::calls::gather_3_1_0_128, delta.0.as_ptr(), tmp);
-                call2!(crate::calls::gather_1_1_1_384_xor, rows_p.add(off).cast(), tmp);
+                call2!(
+                    crate::calls::gather_1_1_1_384_xor,
+                    rows_p.add(off).cast(),
+                    tmp
+                );
                 tmp.add(384).write(POLY);
-                call3!(crate::calls::fmul_3_128, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                call3!(
+                    crate::calls::fmul_3_128,
+                    tmp,
+                    rows_p.add(off).cast(),
+                    zk1_p.add(off).cast()
+                );
             }
             if REM_128 == 64 {
                 let off = FULL_128 * 128;
-                call2!(crate::calls::trans_1_64, s.corr_buf.as_ptr().add(FULL_128 * 2), db_p);
-                call3!(crate::calls::matmul_64_1_192_xor, db_p, delta.0.as_ptr(), rows_p.add(off).cast());
+                call2!(
+                    crate::calls::trans_1_64,
+                    s.corr_buf.as_ptr().add(FULL_128 * 2),
+                    db_p
+                );
+                call3!(
+                    crate::calls::matmul_64_1_192_xor,
+                    db_p,
+                    delta.0.as_ptr(),
+                    rows_p.add(off).cast()
+                );
                 call2!(crate::calls::gather_3_1_0_64, delta.0.as_ptr(), tmp);
-                call2!(crate::calls::gather_1_1_1_192_xor, rows_p.add(off).cast(), tmp);
+                call2!(
+                    crate::calls::gather_1_1_1_192_xor,
+                    rows_p.add(off).cast(),
+                    tmp
+                );
                 tmp.add(192).write(POLY);
-                call3!(crate::calls::fmul_3_64, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                call3!(
+                    crate::calls::fmul_3_64,
+                    tmp,
+                    rows_p.add(off).cast(),
+                    zk1_p.add(off).cast()
+                );
             }
         } else {
             for c in 0..FULL_64 {
                 let off = c * 64;
                 call2!(crate::calls::trans_1_64, s.corr_buf.as_ptr().add(c), db_p);
-                call3!(crate::calls::matmul_64_1_256_xor, db_p, delta.0.as_ptr(), rows_p.add(off).cast());
+                call3!(
+                    crate::calls::matmul_64_1_256_xor,
+                    db_p,
+                    delta.0.as_ptr(),
+                    rows_p.add(off).cast()
+                );
                 call2!(crate::calls::gather_4_1_0_64, delta.0.as_ptr(), tmp);
-                call2!(crate::calls::gather_1_1_1_256_xor, rows_p.add(off).cast(), tmp);
+                call2!(
+                    crate::calls::gather_1_1_1_256_xor,
+                    rows_p.add(off).cast(),
+                    tmp
+                );
                 tmp.add(256).write(POLY);
-                call3!(crate::calls::fmul_4_64, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                call3!(
+                    crate::calls::fmul_4_64,
+                    tmp,
+                    rows_p.add(off).cast(),
+                    zk1_p.add(off).cast()
+                );
             }
             if REM_64 == 32 {
                 let off = FULL_64 * 64;
-                call2!(crate::calls::trans_1_32, s.corr_buf.as_ptr().add(FULL_64), db_p);
-                call3!(crate::calls::matmul_32_1_256_xor, db_p, delta.0.as_ptr(), rows_p.add(off).cast());
+                call2!(
+                    crate::calls::trans_1_32,
+                    s.corr_buf.as_ptr().add(FULL_64),
+                    db_p
+                );
+                call3!(
+                    crate::calls::matmul_32_1_256_xor,
+                    db_p,
+                    delta.0.as_ptr(),
+                    rows_p.add(off).cast()
+                );
                 call2!(crate::calls::gather_4_1_0_32, delta.0.as_ptr(), tmp);
-                call2!(crate::calls::gather_1_1_1_128_xor, rows_p.add(off).cast(), tmp);
+                call2!(
+                    crate::calls::gather_1_1_1_128_xor,
+                    rows_p.add(off).cast(),
+                    tmp
+                );
                 tmp.add(128).write(POLY);
-                call3!(crate::calls::fmul_4_32, tmp, rows_p.add(off).cast(), zk1_p.add(off).cast());
+                call3!(
+                    crate::calls::fmul_4_32,
+                    tmp,
+                    rows_p.add(off).cast(),
+                    zk1_p.add(off).cast()
+                );
             }
         }
     }
@@ -1462,10 +1734,7 @@ pub(super) fn evaluate(
     let mut acc1 = s.powers.eval(F::default(), false, &s.zk_buf1).mul(d5);
     acc1 = s.powers.eval(acc1, true, &s.zk_buf2);
 
-    let mut a = acc0
-        .mul(F::read(seed))
-        .fmacc(acc1, F::read(&seed[B..]))
-        ^ s.rows[ELL];
+    let mut a = acc0.mul(F::read(seed)).fmacc(acc1, F::read(&seed[B..])) ^ s.rows[ELL];
     for i in 0..6 {
         let mut v = F::read(&proof[B * i..]);
         if i < 5 {

@@ -71,11 +71,7 @@ pub fn aggregate(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
 
 /// Public input (`claims || END`) and untrusted advice (`signatures || END`) for `aggregate`.
 #[cfg(not(target_os = "none"))]
-pub fn aggregate_inputs(
-    claims: &[u8],
-    xmss: &[&[u8]],
-    sphincs: &[&[u8]],
-) -> (Vec<u8>, Vec<u8>) {
+pub fn aggregate_inputs(claims: &[u8], xmss: &[&[u8]], sphincs: &[&[u8]]) -> (Vec<u8>, Vec<u8>) {
     let mut public_input = Vec::with_capacity(claims.len() + 8);
     public_input.extend_from_slice(claims);
     public_input.extend_from_slice(&END.to_le_bytes());
