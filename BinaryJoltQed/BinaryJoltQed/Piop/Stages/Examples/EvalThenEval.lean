@@ -32,6 +32,8 @@ protocol
 * `assemble`: the input claims of the second batch from the output claims of the first.
 * `evalThenEval`: the protocol, one `protocol` block; `evalThenEvalStage`: the protocol as a
   stage.
+* `wholeAndLow`: a batch with a member idle in its last round and a record of points, beside the
+  protocol; `wholeAndLow_cert` certifies it.
 
 ## Main statements
 
@@ -47,7 +49,7 @@ protocol
 ## Implementation notes
 
 The certificate of the protocol is assembled from the certificates of the two batches: each
-batch gives its facts as a `Batch.MemberFacts`, the seam between them is `assemble_holds` (forward,
+batch gives its members' facts as a `Batch.MemberFacts`, the seam between them is `assemble_holds` (forward,
 for completeness) and `holds_of_assemble` (backward, for soundness), and `Stage.Cert.bindScope`
 and `Stage.Cert.bindComplete` carry the claims across the first batch.
 
@@ -191,7 +193,8 @@ def eqSumsToEvals : Batch O (EqSumClaims ι n) (EvalClaims ι n) where
 variable {f}
 
 /-- The facts of the first batch's members. -/
-theorem sumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) : (sumsToEvals f).MemberFacts where
+theorem sumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
+    (sumsToEvals f).MemberFacts where
   degree_le _ d m k := deg m d k
   claim_of_pre _ _ pre m := (pre m).symm
   pre_of_claim _ _ h m := (h m).symm
@@ -297,5 +300,84 @@ theorem evalThenEval_cert (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
     exact (Checked.bind_of_accepts (second.soundAt (assemble e) d) fun _ _ =>
       soundAt_output id).weaken (fun h => ⟨holds_of_assemble deg h, trivial⟩) fun _ _ h => h
   · exact first.sum_errThen_le second.sum_errThenOutput_le
+
+/-! ## A batch with a short member -/
+
+/-- The two members of `wholeAndLow`. -/
+inductive WholeOrLow
+  /-- The member on all `n + 1` rounds. -/
+  | whole
+  /-- The member on the first `n` rounds, idle in the last. -/
+  | low
+  deriving DecidableEq
+
+instance : Fintype WholeOrLow :=
+  ⟨{.whole, .low}, fun m => by cases m <;> simp⟩
+
+variable (n) in
+/-- The window of the first `n` of `n + 1` rounds. -/
+abbrev lowWindow : MemberWindow (n + 1) :=
+  MemberWindow.range 0 n (Nat.le_succ_of_le (Nat.zero_add n).le)
+
+/-- The short member is idle only in the last round, so its idle factor is `1 − r_n`. -/
+theorem lowWindow_idleScale (r : Fin (n + 1) → F128) :
+    (lowWindow n).idleScale r = 1 - r (Fin.last n) := by
+  have idle : (lowWindow n).idle = {Fin.last n} := by
+    ext j
+    simp only [MemberWindow.mem_idle, Finset.mem_singleton, MemberWindow.range, ne_eq,
+      Fin.ext_iff, Fin.val_last, zero_add]
+    exact ⟨fun h => by_contra fun hj => h ⟨j, by omega⟩ rfl, fun hj k => by omega⟩
+  rw [MemberWindow.idleScale, idle, Finset.prod_singleton]
+
+variable (n) in
+/-- **The points of `wholeAndLow`**: the batch point and the short member's point. -/
+structure WholeAndLowPoints where
+  /-- The batch point `r = (r₀, …, r_n)`. -/
+  whole : Fin (n + 1) → F128
+  /-- The short member's point `(r₀, …, r_{n−1})`. -/
+  low : Fin n → F128
+
+variable (g : O.Data → MvPolynomial (Fin (n + 1)) F128) (h : O.Data → MvPolynomial (Fin n) F128)
+
+/-- **A batch with a short member**, over `n + 1` rounds of degree one, from the sums
+`∑_y g(y) = v` and `∑_y h(y) = w`: `g` is bound on all rounds and `h` on the first `n`, idle in
+round `n` (`lowWindow_idleScale`). The prover sends `A = g(r)` and `B = h(r₀, …, r_{n−1})`, the
+terminal check is `v' = β_whole A + β_low (1 − r_n) B`, and the output claims are `g(r) = A` and
+`h(r₀, …, r_{n−1}) = B`, at the two points of `WholeAndLowPoints`. -/
+def wholeAndLow : Batch O (F128 × F128) (WholeAndLowPoints n × (F128 × F128)) where
+  Member := WholeOrLow
+  rounds := n + 1
+  window | .whole => MemberWindow.full | .low => lowWindow n
+  degree _ := 1
+  degree_pos _ := le_rfl
+  deferred := none
+  Points := WholeAndLowPoints n
+  SentOut := F128 × F128
+  points _ r := ⟨r, (lowWindow n).point r⟩
+  claim c | .whole => c.1 | .low => c.2
+  term _ _ sent | .whole => sent.1 | .low => sent.2
+  makeOutput _ p _ sent _ := (p, sent)
+  summand _ d | .whole => g d | .low => h d
+  honestSent _ p d := (MvPolynomial.eval p.whole (g d), MvPolynomial.eval p.low (h d))
+  Pre c d := Hosted.cubeSum (g d) = c.1 ∧ Hosted.cubeSum (h d) = c.2
+  Post y d := MvPolynomial.eval y.1.whole (g d) = y.2.1 ∧ MvPolynomial.eval y.1.low (h d) = y.2.2
+
+variable {g h}
+
+/-- The facts of the members of the batch with a short member. -/
+theorem wholeAndLow_memberFacts (degG : ∀ d k, (g d).degreeOf k ≤ 1)
+    (degH : ∀ d k, (h d).degreeOf k ≤ 1) : (wholeAndLow g h).MemberFacts where
+  degree_le _ d m k := by cases m; exacts [degG d k, degH d k]
+  claim_of_pre _ _ pre m := by cases m; exacts [pre.1.symm, pre.2.symm]
+  pre_of_claim _ _ hc := ⟨(hc .whole).symm, (hc .low).symm⟩
+  honest_term _ _ _ m _ _ := by cases m <;> rfl
+  honest_post _ _ _ _ _ := ⟨rfl, rfl⟩
+  term_of_post _ _ _ _ _ _ post m _ := by cases m; exacts [post.1.symm, post.2.symm]
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
+
+/-- **The batch with a short member is certified**, for multilinear `g` and `h`. -/
+theorem wholeAndLow_cert (degG : ∀ d k, (g d).degreeOf k ≤ 1)
+    (degH : ∀ d k, (h d).degreeOf k ≤ 1) : (wholeAndLow g h).stage.Cert :=
+  (wholeAndLow g h).stage_cert (wholeAndLow_memberFacts degG degH)
 
 end BinaryJoltQed.Piop.Stages.Examples
