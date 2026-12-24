@@ -711,8 +711,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Host/Layout.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Layout.lean) | The host's stage layout at every shape | hand-written |
 | [`Piop/Composition/Full/Instances/Host/LedgerParts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LedgerParts.lean) | The ledger parts that Rust computes from the header | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Outer.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Outer.lean) | Spartan's outer stage as the library's outer batch | hand-written |
+| [`Piop/Composition/Full/Instances/Host/OuterMembers.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/OuterMembers.lean) | The outer members from the shape | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Path.lean) | The path facts of the host batches | hand-written |
+| [`Piop/Composition/Full/Instances/Host/PinnedFront.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/PinnedFront.lean) | The front's inputs from Rust's pinned arithmetic | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The host layout's segments are priced by their rows | hand-written |
+| [`Piop/Composition/Full/Instances/Host/RouterSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/RouterSlots.lean) | The certificate of the host's step at `router.slots` | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Scripts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Scripts.lean) | The library scripts of four host stages | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Host.lean) | The cycle join of a join host whose routers are a placement's | hand-written |

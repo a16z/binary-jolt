@@ -14,16 +14,17 @@ premise that the inputs are those of the ledger's front.
 
 * The front inputs agree with the front (`FrontInputs.Agrees`) when the prime source and the
   integer system have the plan's dimensions, the schedule is the plan's forest, and the shared
-  ticks are priced. Nothing in the library computes the prime source or the integer system from
-  the admitted header yet, so this stays a premise. Without a front it holds vacuously.
+  ticks are priced. The inputs that Rust's `PinnedArithmetic::from_layout` gives agree when the
+  layout has the ledger's equation slots and the shared ticks are priced
+  (`pinnedInputs_agrees`, `PinnedFront.lean`). Without a front it holds vacuously.
 * The outer inputs agree (`OuterInputs.Agrees`) when the sparse prologue draws nothing exactly
   when the front's prologue groups have no coordinate, and the members have the ledger's window
   lengths. Without Xbigint, the first part follows from header admission for the count of the
   sparse plan that the verifier recovers (`OuterInputs.prologue_of_recovered`). With Xbigint,
   it follows for the plan recovered from the joint plan, from the joint plan's admitted levels
-  and the live counts' capacity check (`OuterInputs.prologue_of_joint`). The members carry output
-  counts and deferral flags that the shape does not list, so their window lengths stay a
-  premise on the layout's input.
+  and the live counts' capacity check (`OuterInputs.prologue_of_joint`). The members built from
+  the ledger's degree lists have its window lengths (`OuterInputs.ofShape_agrees`,
+  `OuterMembers.lean`); their output counts and deferral flags stay inputs.
 
 ## Main results
 
@@ -74,8 +75,8 @@ structure FrontInputs.Matches (inputs : FrontInputs) (front : FrontShape) (equat
 
 /-- **The front inputs are those of the full shape's front**: the M front's without Xbigint, with
 the M layout's equation slots, and the arithmetic front's under Xbigint, with the Xbigint
-version's. This is a premise on the layout's inputs: no definition yet computes the prime
-source, the integer system or the schedule from the admitted header.
+version's. The inputs from Rust's pinned arithmetic agree when the layout has those equation
+slots and the shared ticks are priced (`pinnedInputs_agrees`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109-149` (`read_body`) -/
 structure FrontInputs.Agrees (inputs : FrontInputs) (full : FullShape) : Prop where
   /-- The M front's inputs. -/

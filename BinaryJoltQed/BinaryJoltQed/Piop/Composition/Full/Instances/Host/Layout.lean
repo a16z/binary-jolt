@@ -150,7 +150,10 @@ structure StageWires (s : Shape) where
   bridge : BridgeView (committedBundle s)
   /-- M's pointer certificate. -/
   certificate : PointerCertificateView bridge
-  /-- M's bridge view has the shape's M windows. -/
+  /-- M's bridge view has the shape's M windows. This stays a field: no definition builds a
+  bridge view over the committed oracles from the shape's record placement, prepared composition
+  and pointer, as Rust's `register_integer` does
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:280-313`). -/
   bridgeShape : ∀ windows ∈ mBridgeWindows s, BridgeHasWindows bridge windows
   /-- The memory stream's configuration. -/
   stream : MemoryStream.StreamConfig

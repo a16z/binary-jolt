@@ -15,8 +15,8 @@ stage's wire.
   point vector, class check and gather coefficients.
 * `router.slots`: the epoch-1 slot batch of a prefix handoff. After a closing gather, its 17
   rounds (`SlotHandoff.roundsStep`); with a gather read and no closing gather, the lane pair, the
-  mix and the rounds (`PrefixHandoff.openBatch`); with no gather, the native batch
-  `Router.Slots.Virtual.nilProtocol`.
+  mix and the handoff's rounds (`laneMixDraw`, the script of `PrefixHandoff.openBatch`); with no
+  gather, the native batch `Router.Slots.Virtual.nilProtocol`.
 * `pointer.certificate`: M's record preparation `Integer.Bridge.prepareRecords` with an M
   reservation, else the coverage check `Integer.Bridge.emptyRecordPreparation`.
 * `memory.read` (reads): the read batch with register pair reads `Memory.Read.pairPortProtocol`
@@ -83,7 +83,7 @@ join stage `d`, on the outer output and gather draw that `d` reads from the carr
 * After a closing gather (`closing`), the closing registration has drawn the lane pair and the
   mix, and the step runs the 17 rounds on the carried pair and mix (`SlotHandoff.roundsStep`).
 * With no closing gather and a gather read (`gathers` not empty), the step draws the lane pair
-  and the mix and runs the rounds (`PrefixHandoff.openBatch`).
+  and the mix and runs the handoff's rounds on them, the script of `PrefixHandoff.openBatch`.
 * With no gather, Rust runs the native rounds after the lane pair and the mix. The step is the
   library's native batch `nilProtocol` at the handoff's routing and native input. It rejects a
   port exit with a memory target before any draw, as Rust does.
@@ -98,8 +98,9 @@ def routerSlotsStep (closing : Bool) (gathers : List (RoutedGather B))
   | true, _ => p.handoff.roundsStep setPre
   | false, [] => Step.ofScript nilProtocolSpec
     (fun i v => nilProtocol ⟨d.view.logT⟩ p.routing p.exit (p.inputOf (d.outerOf i v))) setNative
-  | false, _ :: _ => Step.ofScript (laneMixSpec.append fun _ => slotRoundsSpec p.exit)
-    (fun i v => p.openBatch (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) setPre
+  | false, _ :: _ => Step.ofScript (laneMixSpec.append fun _ => slotRoundsSpec p.handoff.exit)
+    (fun i v => (laneMixDraw B).bind fun draws =>
+      p.handoff.rounds (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) draws.1 draws.2) setPre
 
 /-- **The slot step has the wire of `router.slots`**, at the handoff's exit shape. -/
 theorem routerSlotsStep_wireIs (full : FullShape) (gathers : List (RoutedGather B))
@@ -114,6 +115,7 @@ theorem routerSlotsStep_wireIs (full : FullShape) (gathers : List (RoutedGather 
     · intro q
       change appendAll [_] q = appendAll [Router.Slots.Virtual.batchProtocolSpec p.exit] q
       rw [batchProtocolSpec_eq_laneMix]
+      rfl
   · exact fun _ => rfl
 
 /-- **The step of `pointer.certificate`.** With an M reservation, M's record preparation: the

@@ -679,8 +679,11 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LateSegments
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Layout
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LedgerParts
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Outer
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.OuterMembers
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Path
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.PinnedFront
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.RouterSlots
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Scripts
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Host

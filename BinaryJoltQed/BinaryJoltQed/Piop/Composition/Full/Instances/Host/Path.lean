@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortBatchShape
 
 /-!
 # The path facts of the host batches
@@ -213,6 +214,26 @@ theorem stageSegments_exact {I' : Type} {B' : OracleBundle} {σ' : Type}
     subst mem
     exact PricedByNodeCount.done _ (FullShape.length_ledgerNodes_adviceRows full)
   all_goals exact absurd mem List.not_mem_nil
+
+/-- **Every segment draws exactly its rows, with the port batch of the full shape.** This is
+`stageSegments_exact` at the port batch `port.toStage` of a port batch of the full shape, whose
+ledger shape is proved (`FullPortBatch.portBatchHasShape`), so the port batch's shape is no
+premise. The wire of `memory.bytecode` is still the free field `StageWires.portBatch`
+(`portWire`). -/
+theorem stageSegments_exact_fullPort {I' : Type} {B' : OracleBundle} {σ' : Type}
+    (front : w.front.Agrees full) (outer : w.outer.Agrees full)
+    (pointer : ∀ bridge ∈ full.base.reserved, PointerViewMatches w.bridge w.certificate bridge)
+    (stream : StreamShapeMatches full w.stream w.read full.base.committed full.advice.isSome)
+    (committed : view.logCommittedSheets = full.base.logCommittedSheets)
+    (port : FullPortBatch full I' B' σ')
+    (portWire : w.portBatch = Schedule.scheduledPortBatchSpec port.toStage.addons
+      port.toStage.contracts port.toStage.ids port.toStage.committed
+      (shape := port.toStage.shape))
+    {st : Stage} (off : st = .mFront → full.xbigint = false)
+    (on : st = .bigintFront → full.xbigint = true) :
+    ∀ x ∈ stageSegments full view w st, ExactlyPricedBy x.1 x.2 :=
+  stageSegments_exact full view w front outer pointer stream committed port.toStage
+    port.portBatchHasShape portWire off on
 
 end Segments
 

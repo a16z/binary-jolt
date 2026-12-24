@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Scripts
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinSteps
 import BinaryJoltQed.Piop.Openings.Defs.Protocol
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Protocol
 
@@ -32,11 +33,14 @@ where the library has one over the committed oracles.
   (`pointerCertificateStep`).
 * `router.slots`: the epoch-1 slot batch of the scripts' prefix handoff at their cycle join
   stage (`routerSlotsStep`): the 17 rounds after a closing gather, the lane pair, the mix and the
-  rounds (`Schedule.SlotHandoff.PrefixHandoff.openBatch`) with a gather read, and the native batch
-  `Router.Slots.Virtual.nilProtocol` with none. Certificates:
-  `Schedule.SlotHandoff.roundsStep_checkedAt`, `Schedule.SlotHandoff.PrefixHandoff.checked_open`
-  and, for the native batch (the configured batch with no gather),
-  `Router.Slots.Virtual.configured_rbr_sound`.
+  handoff's rounds with a gather read, and the native batch `Router.Slots.Virtual.nilProtocol`
+  with none. Certificates at the rows `FullShape.routerSlotsRows`, one per case:
+  `routerSlotsStep_checkedAt_closing`, `routerSlotsStep_checkedAt_open` and
+  `routerSlotsStep_checkedAt_native` (`Full/Instances/Host/RouterSlots.lean`).
+* `router.cycles`: the configured cycle join of the scripts' cycle join stage at the statement
+  that the slot batch's stored output gives (`Schedule.JoinSlots.joinStep`). Its wire is the
+  layout's when the join's wire is the configured cycle batch's (`joinWire`). Certificate:
+  `Schedule.JoinSlots.joinStep_checkedAt`.
 * `memory.read`, its read batch: `Memory.Read.pairPortProtocol` at the layout's port plan
   (`pairReadStep`). The image, advice and value batches stay inputs.
 
@@ -46,7 +50,7 @@ Each of the following has a wire in the layout but no library script over the co
 at that wire. `HostScripts` takes its scripts as a named field whose type is the stage's
 segments (`SegmentScripts`), so the field fixes the wire and leaves the checks free: `m.front`,
 `bigint.front`, `keccak.native`, `keccak.ram`, `spartan.outer`, `m.registration`,
-`product.registration`, `crossing.values`, `router.cycles`, `bigint.records`,
+`product.registration`, `crossing.values`, `bigint.records`,
 `coverage`, the image, advice and value batches of `memory.read`, `bytecode.challenges`,
 `keccak.records`, `product.preparation`, `memory.bytecode`, `sheet.fold`, `trace.opening`,
 `auxiliary.opening`, `advice.opening`, and the closing script `finish`.
@@ -78,8 +82,6 @@ Each entry gives the stage, the library script, the bundle it runs over and what
 * `product.registration`: `Spine.gatherDraws`, `Composition/Full/Spine/CarrylessSlots.lean:140`;
   any bundle; one product per run; spec differs from `challengesThen`.
 * `crossing.values`: none; part of `RunSlots.exchange`; no separate script.
-* `router.cycles`: `Router.Cycles.configuredProtocol`, `Router/Cycles/Defs/Configured.lean:205`;
-  any bundle; needs a trace projection, native configuration and members.
 * `bigint.records`: `Integer.Bridge.bigintPrepare`, `Integer/Bridge/Defs/Configured/Join.lean:583`;
   any bundle; last draw is `F128`, the wire's `Fin 1 → F128`.
 * `coverage`: inside `JoinHost.afterBatch`, `Integer/Bridge/Defs/Configured/Join.lean:906`; any
@@ -182,7 +184,7 @@ end Schedule
 reduction's inputs `red` and the segment inputs `w` of the host layout. The instances have type
 `I`, and each stage hands a value of type `σ` to the next.
 
-The fields `cycles…`, `weights…`, `product…`, `opening…`, `registration…`, `join`, `slots…`,
+The fields `cycles…`, `weights…`, `product…`, `opening…`, `registration…`, `join…`, `slots…`,
 `certificate…` and `read…` give the library's scripts their inputs and say how they read the
 carried value and fold their outputs into it. Every other field is the scripts of one stage that
 has no library script at its wire, typed by the stage's segments (module docstring).
@@ -252,13 +254,15 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   slots : SlotHandoff.PrefixHandoff join
   /-- The slot batch has the layout's exit shape. -/
   slotsExit : slots.exit = w.exit
-  /-- How the carried value takes the slot batch's output, with a gather. -/
-  slotsMerge : σ → join.link.Pre → σ
+  /-- Where the carried value stores the slot batch's output, with a gather, and the join's
+  output. -/
+  joinSlots : JoinSlots join
+  /-- The join's wire is the configured cycle batch at the shape's link phase, routers and
+  members.
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+  joinWire : join.stage.spec = routerCyclesWire full w.Opening
   /-- How the carried value takes the native slot batch's output, with no gather. -/
   slotsNativeMerge : σ → Router.Slots.Output ⟨join.view.logT⟩ → σ
-  /-- The scripts of `router.cycles`. -/
-  routerCycles :
-    SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .routerCycles)
   /-- The scripts of `bigint.records`. -/
   bigintRecords :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .bigintRecords)
@@ -348,8 +352,8 @@ def stage : Stage → Step I (committedBundle s) σ
   | .productRegistration => h.productRegistration.step
   | .crossingValues => h.crossingValues.step
   | .routerSlots =>
-    routerSlotsStep full.base.gathered w.gathers h.slots h.slotsMerge h.slotsNativeMerge
-  | .routerCycles => h.routerCycles.step
+    routerSlotsStep full.base.gathered w.gathers h.slots h.joinSlots.setPre h.slotsNativeMerge
+  | .routerCycles => h.joinSlots.joinStep
   | .bigintRecords => h.bigintRecords.step
   | .coverage => h.coverage.step
   | .pointerCertificate => pointerCertificateStep w.bridge w.certificate full.base.reserved
@@ -367,6 +371,14 @@ def stage : Stage → Step I (committedBundle s) σ
   | .commit | .memoryImage | .adviceReduction | .memoryValue | .portParameters | .finish =>
     Step.pass
 
+/-- **The join at `router.cycles` has the configured cycle batch's wire**, the layout's
+segment there. -/
+theorem routerCycles_wireIs :
+    (h.stage .routerCycles).toRawStep.WireIs [routerCyclesWire full w.Opening] := by
+  have wire : h.joinSlots.joinStep.toRawStep.WireIs [h.join.stage.spec] := fun _ => rfl
+  rw [h.joinWire] at wire
+  exact wire
+
 /-- **Every stage but the cycle reduction has the layout's segments as its wire.** -/
 theorem stage_wireIs (st : Stage) (red_ne : st ≠ .reduceCycles) :
     (h.stage st).toRawStep.WireIs ((stageSegments full (red.view s) w st).map Prod.snd) := by
@@ -378,9 +390,11 @@ theorem stage_wireIs (st : Stage) (red_ne : st ≠ .reduceCycles) :
   case bigintRegistration => exact registrationStep_wireIs full _ _
   case pointerCertificate => exact pointerCertificateStep_wireIs _ _ _ _ _ _
   case routerSlots =>
-    have wire := routerSlotsStep_wireIs full w.gathers h.slots h.slotsMerge h.slotsNativeMerge
+    have wire := routerSlotsStep_wireIs full w.gathers h.slots h.joinSlots.setPre
+      h.slotsNativeMerge
     rw [h.slotsExit] at wire
     exact wire
+  case routerCycles => exact h.routerCycles_wireIs
   case memoryRead =>
     exact RawStep.WireIs.andThen (pairReadStep_wireIs _ _ _ _ _ _ _)
       (SegmentScripts.wireIs h.memoryStream)
