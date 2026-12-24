@@ -7,14 +7,29 @@ import BinaryJoltQed.Piop.Router.Cycles.Proofs.Keeps
 
 The binary host's router steps are the step before the join, the configured cycle join and the
 step after it (`BinaryHost.CycleJoin`). Rust runs them at `router.slots`, `router.cycles` and
-`memory.value`, with other stages in between (`JoinRows.lean`). The scheduled host prices each
-stage by its own ledger rows. So it needs the three parts as three schedule steps.
+`memory.read`, with five cycle stages between the join and the step after it (`JoinRows.lean`).
+The scheduled host prices each stage by its own ledger rows. So it needs the three parts as
+three schedule steps.
 
 This file builds that host. The value passed on keeps the output of the step before the join and
 the join's output (`JoinSlots`). Each part is certified at its own rows: the slot batch's rows,
-the rows of `router.cycles` and those of `memory.value`. The stages between the join and
-`memory.value` must carry the join's output claims and the port exit claims. Their certificates
-belong to those stages.
+the rows of `router.cycles` and those of the memory stream.
+
+## Where the step after the join runs
+
+The step after the join is the memory stream: the read batch, the image, the advice reduction
+and `memory.value` (`BinaryHost.CycleJoin.StreamAfter`). Rust runs it as one call under the
+stage mark `memory.read` (`crates/binary-jolt-verifier/src/verifier.rs:94`,
+`crates/binary-jolt-verifier/src/verifier.rs:95`). So the host runs it as one step at
+`memory.read`, priced by the rows of all four (`FullShape.memoryStreamRows`). The stages
+`memory.image`, the advice reduction and `memory.value` are the empty step, so no stage runs a
+batch of the stream a second time. The image and the advice reduction are extension stages, so
+the extensions change too (`Schedule.Extensions.withJoinSteps`).
+
+The five stages between the join and `memory.read` (the crossing weights, the Xbigint records,
+the product reads, the coverage check and M's pointer certificate) stay separate stages. They
+must carry the join's output claims and the port exit claims. Their certificates belong to those
+stages.
 
 The join's step uses that the configured join hands the committed data on unchanged
 (`joinKeepsData`).
@@ -24,6 +39,8 @@ The join's step uses that the configured join hands the committed data on unchan
 * `Schedule.JoinSlots`: where the value passed on keeps the parts' outputs.
 * `Schedule.JoinSlots.preStep`, `joinStep`, `afterStep`: the three parts as schedule steps.
 * `Schedule.HostBatches.withJoinSteps`: the host with the three parts at their stages.
+* `Schedule.Extensions.withJoinSteps`: the extensions with the image and the advice reduction
+  left to the step after the join.
 
 ## Main results
 
@@ -32,8 +49,10 @@ The join's step uses that the configured join hands the committed data on unchan
   rows may charge more than the join's own errors.
 * `Schedule.JoinSlots.preStep_checkedAt`, `joinStep_checkedAt`, `afterStep_checkedAt`: each
   part is certified at its own rows.
+* `Schedule.HostBatches.stageStep_withJoinSteps_streamRest`: the image, the advice reduction
+  and `memory.value` run the empty step.
 * `Schedule.HostBatches.withJoinSteps_checkedAt`: the host's three stages, certified at the
-  ledger's rows of `router.slots`, `router.cycles` and `memory.value`.
+  ledger's rows of `router.slots`, `router.cycles` and the memory stream.
 -/
 
 noncomputable section
@@ -100,25 +119,37 @@ output of the step before it, and stores its output.
 def joinStep : Step I B σ :=
   Step.ofScript d.stage.spec (fun _ v => d.stage.join (d.link.statement (r.preOf v))) r.setOut
 
-/-- **The step after the join, at `memory.value`.** It reads both stored outputs and merges the
-router steps' output into the value with the stage's `merge`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
-`memory_value::verify::verify_stream`) -/
+/-- **The step after the join, at `memory.read`.** It reads both stored outputs and merges the
+router steps' output into the value with the stage's `merge`. With a
+`BinaryHost.CycleJoin.StreamAfter` it is the memory stream: the read batch, the image, the advice
+reduction and `memory.value`.
+`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`memory::stream::verify`) -/
 def afterStep : Step I B σ :=
   Step.ofScript d.afterSpec (fun _ v => d.link.after (r.preOf v) (r.outOf v)) d.merge
 
 end JoinSlots
 
 /-- **The host with the three router steps at their stages.** The step before the join runs at
-`router.slots`, the join at `router.cycles` and the step after it at `memory.value`. Every other
-step, the start value, the bytecode stage and the closing script are those of `hb`.
+`router.slots`, the join at `router.cycles` and the step after it at `memory.read`. The step
+after the join runs `memory.value` itself, so that stage is the empty step. Every other step, the
+start value, the bytecode stage and the closing script are those of `hb`.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B σ)
     (r : JoinSlots d) : HostBatches I B σ :=
   { hb with step := fun st =>
       if st = .routerSlots then r.preStep else
       if st = .routerCycles then r.joinStep else
-      if st = .memoryValue then r.afterStep else hb.step st }
+      if st = .memoryRead then r.afterStep else
+      if st = .memoryValue then Step.pass else hb.step st }
+
+/-- **The extensions with the memory stream left to the step after the join.** The step after
+the join runs the image and the advice reduction, so those two extension stages are the empty
+step. Every other extension is that of `ext`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction) -/
+def Extensions.withJoinSteps (ext : Extensions I B σ) : Extensions I B σ := fun st =>
+  if st = .memoryImage ∨ st = .adviceReduction then Step.pass else ext st
 
 variable (hb : HostBatches I B σ) (d : CycleJoinStage I B σ) (r : JoinSlots d)
   (ext : Extensions I B σ)
@@ -135,17 +166,33 @@ theorem HostBatches.stageStep_withJoinSteps_routerCycles :
   simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
     Bool.false_eq_true, ite_false, ite_true, reduceCtorEq]
 
-/-- **The schedule runs the step after the join at `memory.value`.** -/
-theorem HostBatches.stageStep_withJoinSteps_memoryValue :
-    stageStep (hb.withJoinSteps d r) ext .memoryValue = r.afterStep := by
+/-- **The schedule runs the step after the join at `memory.read`.** -/
+theorem HostBatches.stageStep_withJoinSteps_memoryRead :
+    stageStep (hb.withJoinSteps d r) ext.withJoinSteps .memoryRead = r.afterStep := by
   simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
     Bool.false_eq_true, ite_false, ite_true, reduceCtorEq]
 
-/-- **Every other stage is the original host's.** -/
+/-- **The image, the advice reduction and `memory.value` run the empty step**, since the step
+after the join runs them. -/
+theorem HostBatches.stageStep_withJoinSteps_streamRest {st : Stage}
+    (mem : st ∈ [Stage.memoryImage, .adviceReduction, .memoryValue]) :
+    stageStep (hb.withJoinSteps d r) ext.withJoinSteps st = Step.pass := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl <;>
+    simp only [stageStep, Stage.isExtension, HostBatches.hostStep, HostBatches.withJoinSteps,
+      Extensions.withJoinSteps, Bool.false_eq_true, ite_false, ite_true, reduceCtorEq,
+      true_or, or_true]
+
+/-- **Every other host stage is the original host's.** -/
 theorem HostBatches.withJoinSteps_step_of_ne {st : Stage} (slots : st ≠ .routerSlots)
-    (cycles : st ≠ .routerCycles) (value : st ≠ .memoryValue) :
+    (cycles : st ≠ .routerCycles) (read : st ≠ .memoryRead) (value : st ≠ .memoryValue) :
     (hb.withJoinSteps d r).step st = hb.step st := by
-  simp only [HostBatches.withJoinSteps, slots, cycles, value, ite_false]
+  simp only [HostBatches.withJoinSteps, slots, cycles, read, value, ite_false]
+
+/-- **Every other extension is the original one.** -/
+theorem Extensions.withJoinSteps_of_ne {st : Stage} (image : st ≠ .memoryImage)
+    (advice : st ≠ .adviceReduction) : ext.withJoinSteps st = ext st := by
+  simp only [Extensions.withJoinSteps, image, advice, or_self, ite_false]
 
 end Schedule
 
@@ -269,8 +316,8 @@ at its rows but adds no error of its own.
 Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
-`memory_value::verify::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`memory::stream::verify`) -/
 theorem Schedule.JoinSlots.afterStep_checkedAt {C : Type} (sent : d.link.Pre → C)
     (reported : d.host.Joined → C)
     (reported_after : ∀ u out (data : B.Data) tr,
@@ -303,13 +350,16 @@ variable {s : Shape} (admitted : s.IndexCompatible) {keccak : KeccakShape}
 
 /-- **The host's three router stages, each certified at the ledger's rows of its stage.** The
 host runs the step before the join at `router.slots`, the join at `router.cycles` and the step
-after it at `memory.value`. Each is certified at the rows the ledger gives that stage, in the
-ledger's order (`FullShape.schedule_eq_joinParts`).
+after it at `memory.read`. The first two are certified at the rows of their stage, the third at
+the rows of the memory stream (`FullShape.memoryStreamRows`), in the ledger's order
+(`FullShape.schedule_eq_joinParts`). The image, the advice reduction and `memory.value` are the
+empty step (`HostBatches.stageStep_withJoinSteps_streamRest`).
 
 How to read the conditions: the slot batch goes from `JoinStart` to a true join input and true
-port exit claims. The join carries the port exit claims and gives true output claims. The stages
-between `router.cycles` and `memory.value` must carry both. The step after the join then gives
-the router steps' output claims and the reported port exit claims.
+port exit claims. The join carries the port exit claims and gives true output claims. The five
+cycle stages between `router.cycles` and `memory.read` (`FullShape.joinGapRows`) must carry
+both. The step after the join then gives the router steps' output claims and the reported port
+exit claims.
 
 Why each premise is there:
 * `agree`, `contract`, `linkSound`, `hPre`: the configured join's own soundness and that of the
@@ -337,7 +387,7 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (digits : DigitPointer (committedBundle s) d.view.logT) (data : (committedBundle s).Data)
     {outerOk : d.host.Outer → Prop}
     (preExact : ExactlyPricedBy (FullShape.routerSlotsRows full) d.preSpec)
-    (afterExact : ExactlyPricedBy (FullShape.memoryValueRows full) d.afterSpec)
+    (afterExact : ExactlyPricedBy (FullShape.memoryStreamRows full) d.afterSpec)
     (shape : CycleShapeMatch d.stage full)
     (link : linkError ≤ Ledger.nodeError (Ledger.phaseLoss full.linkGroups))
     (hPre : d.link.PreSound
@@ -346,26 +396,26 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
       (ledgerError (FullShape.routerSlotsRows full) d.preSpec))
     (joined : σ → d.host.Joined) (joined_merge : ∀ v z, joined (d.merge v z) = z) (i : I) :
     let held := PortExitHolds admitted hlogs mirrors config sameT
-    (Schedule.stageStep (hb.withJoinSteps d r) ext .routerSlots).CheckedAt
+    (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .routerSlots).CheckedAt
         (FullShape.routerSlotsRows full) i data
         (fun v => JoinStart d.host digits data outerOk (d.outerOf i v) (d.sigmaOf i v)
           (d.lambdasOf i v))
         (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
           held (sent (r.preOf v)) data) ∧
-      (Schedule.stageStep (hb.withJoinSteps d r) ext .routerCycles).CheckedAt
+      (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .routerCycles).CheckedAt
         (lift (FullShape.routerCyclesRows full)) i data
         (fun v => d.stage.InputHolds (d.link.statement (r.preOf v)) data ∧
           held (sent (r.preOf v)) data)
         (fun v => d.stage.OutputHolds (r.outOf v) data ∧ held (sent (r.preOf v)) data) ∧
-      (Schedule.stageStep (hb.withJoinSteps d r) ext .memoryValue).CheckedAt
-        (FullShape.memoryValueRows full) i data
+      (Schedule.stageStep (hb.withJoinSteps d r) ext.withJoinSteps .memoryRead).CheckedAt
+        (FullShape.memoryStreamRows full) i data
         (fun v => d.stage.OutputHolds (r.outOf v) data ∧ held (sent (r.preOf v)) data)
         (fun v => d.stage.OutputHolds (d.link.cycleOutput (joined v)) data ∧
           held (reported (joined v)) data) := by
   intro held
   rw [HostBatches.stageStep_withJoinSteps_routerSlots,
     HostBatches.stageStep_withJoinSteps_routerCycles,
-    HostBatches.stageStep_withJoinSteps_memoryValue]
+    HostBatches.stageStep_withJoinSteps_memoryRead]
   exact ⟨r.preStep_checkedAt admitted hlogs mirrors config sameT sent reported
       reported_after digits data _ preExact hPre i,
     r.joinStep_checkedAt linkError agree contract linkSound data _

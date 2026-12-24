@@ -24,14 +24,15 @@ soundness of each product.
   port families that check the increment claims (`Binary.BinaryHost.BytecodeBatch.HostsPorts`).
 * `ProductSegment.Lifts` (unproved): the whole verifier certifies whatever the segment certifies,
   at the ledger's error. No module defines the full verifier as a run of concrete stages, so this
-  cannot be proved yet. Its docstring lists the four facts that would prove it, and the stages
-  of the segment that have no certificate.
+  cannot be proved yet. Its docstring lists the five facts that would prove it, and the stages
+  that run between the cycle join and the step after it.
 * `ProductSegment.checked_remaining`: from those premises and `Lifts`, the whole verifier
   certifies the binary component's relation.
 * `carryless_sound_of_segment`: the `sound` field of the carry-less product's
   `ExtensionProof`, for any premise.
-* `ProductSegment.checked_remaining_gf`: the Xgf128 product's typed relation. No Xgf128 slots
-  exist, so this cannot yet be the `sound` field of an `ExtensionProof`.
+* `ProductSegment.checked_remaining_gf`: the Xgf128 product's typed relation at one typed
+  reading. The Xgf128 slots exist (`Spine.GfParts.slots`); `Spine/Gf/Sound.lean` proves the
+  `sound` field of their `ExtensionProof` from `checked_remaining`.
 
 ## Main results
 
@@ -181,9 +182,20 @@ claim `start` on the data. Suppose the segment certifies the relation and `start
 claims as output. Then the whole verifier after the commitments certifies the same, at the
 ledger's error.
 
-Nothing proves this yet: `Host.remaining` is a field, not a run of concrete stages. Four facts
+How to read it: the premise is the segment's certificate. So the statement holds whenever the
+whole verifier certifies the claim, and it cannot be proved by running the segment as one block:
+the verifier does not run it as one block. Rust runs five cycle stages that the segment does not
+contain between the cycle join and the step after it
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` to
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:501`, inside `read_cycles`, before
+`memory::stream::verify` at `crates/binary-jolt-verifier/src/verifier.rs:95`). A proof composes
+the segment's parts with those stages instead.
+
+Nothing proves this yet: `Host.remaining` is a field, not a run of concrete stages. Five facts
 would prove it.
-1. At the default route, `H.remaining s _ i` runs a prefix, the segment, then a suffix.
+1. At the default route, `H.remaining s _ i` runs a prefix, the segment's steps through the cycle
+   join, the five cycle stages, the step after the join, the segment's record draw and bytecode
+   batch, then a suffix (`FullShape.schedule_eq_joinParts` for the rows).
    Rust draws $\tau$ inside the outer phase, after the lane point
    (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:77`). So the segment's own draw
    of $\tau$ must be read as part of that phase.
@@ -195,21 +207,24 @@ would prove it.
    `ReadsMemory` and `HostsPorts` assume (compare `Binary.checked_through_opening` for the port
    exit on its own).
    `crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`)
-4. Per challenge, the segment's errors `errors` are at most the ledger's error `H.error s`.
+4. Per challenge, the errors of the segment and of the five cycle stages are at most the
+   ledger's error `H.error s`.
+5. The five cycle stages keep the data and carry the join's output claims and the port exit
+   claims: the condition that `Schedule.HostBatches.withJoinSteps_checkedAt` leaves to those
+   stages. A later step reads their outputs only through claims that it checks.
 
-The stages between the join and the record draw (`Proofs/Products/StageOrder.lean`, stages 5 to
-8) all run in the step after the join (`CycleJoin.after`), and none has a Lean certificate there.
-* 5, the product reads, and 6, advice coverage: none is needed for this claim. The count $C$
-  enters the record member's input, which the record draw checks.
-* 7, `memory.read`: assumed by `ReadsMemory`, over the step after the join only; the join keeps
-  the data (`Binary.BinaryHost.CycleJoin.PortExit.checked_read`).
-  `Binary.PortInventory.memoryHolds_checked_through_value` certifies the pair read batch
-  followed by the pair value batch and is the starting point of a proof. It lacks the image,
-  advice and continuation steps between the two batches, and the genesis term of the memory
-  stream's value stage.
-* 8, `memory.value`: its outputs are among the claims `hosted` and `opened` that `ReadsMemory`
-  asks the step to hand on. It is composed with the read batch in
-  `Binary.PortInventory.memoryHolds_checked_through_value`, not in the step. -/
+The stages after the join (`Proofs/Products/StageOrder.lean`, stages 5 to 8):
+* 5, the product reads, and 6, advice coverage: two of the five cycle stages, not part of the
+  step after the join, with no Lean certificate. None is needed for this claim beyond fact 5:
+  the count $C$ enters the record member's input, which the record draw checks. With M records,
+  M's pointer certificate also draws among them
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:493`, `prepare`).
+* 7, `memory.read`, and 8, `memory.value`: the step after the join (`CycleJoin.after`) is the
+  memory stream, which runs the read batch, the image, the advice reduction and `memory.value`
+  as one call (`crates/binary-jolt-verifier/src/verifier.rs:95`), priced by the rows of all four
+  (`FullShape.memoryStreamRows`). `ReadsMemory` assumes that it checks the memory claim. Where
+  the step after the join is a `Binary.BinaryHost.CycleJoin.StreamAfter`,
+  `StreamAfter.readChecksMemory` proves this, with the claims `StreamAfter.Handed`. -/
 def Lifts (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop) : Prop :=
   ∀ data, Checked (segment digits writes seg.host seg.input) data
@@ -241,8 +256,10 @@ live record are a typed record and its sources. If some live record breaks the f
 equation, or `start` is false, the whole verifier accepts only after a bad draw.
 
 How to read it: this is `checked_remaining` with the relation read through
-`Binary.BinaryView.gfHolds_of_relation`. `hKind` and `hColumns` are there for that step. No
-Xgf128 slots exist, so the theorem names the typed relation, not an add-on's identities.
+`Binary.BinaryView.gfHolds_of_relation`. `hKind` and `hColumns` are there for that step. The
+Xgf128 slots exist (`Spine.GfParts.slots`, `Spine/Gf/Slots.lean`). Their identities are the
+relation and this typed relation at every typed reading (`Spine.GfParts.ProductsHold`), and
+`Spine/Gf/Sound.lean` proves their `sound` field from `checked_remaining`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`) -/
 theorem checked_remaining_gf (hKind : view.kind = .gf128) (records : ℕ → GfRecord)
     (sources : ℕ → GfSources) (seg : ProductSegment view digits writes) (i : H.Instance s)

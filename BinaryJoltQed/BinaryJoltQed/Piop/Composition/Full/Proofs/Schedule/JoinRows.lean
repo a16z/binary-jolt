@@ -24,33 +24,37 @@ This file names the ledger rows of each stage and places them in the full ledger
   `crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`, the call of
   `cycle_batch`). Its rows are the head of the ledger's cycle section
   (`FullShape.routerCyclesRows`): the link phase, the batching, the cycle Sum-check and its exit.
-* **`memory.value`** (the step after the join). Rust runs it inside `memory::stream::verify`,
-  after `memory.read`, the image and the advice reduction.
+* **The memory stream** (the step after the join). Rust runs it as one call,
+  `memory::stream::verify`, under the stage mark `memory.read`: the read batch, the image of a
+  committed program, the advice reduction, then `memory.value`.
+  `crates/binary-jolt-verifier/src/verifier.rs:94` (the stage mark),
   `crates/binary-jolt-verifier/src/verifier.rs:95` (the call of `memory::stream::verify`),
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory.read`),
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:68` (the stage mark),
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (the call of
-  `memory_value::verify::verify_stream`). Its rows are the ledger's value section
-  (`FullShape.memoryValueRows`).
+  `memory_value::verify::verify_stream`). Its rows are the ledger's read, image, advice and value
+  sections (`FullShape.memoryStreamRows`).
 
 ## Why the three parts are three schedule steps
 
-In the ledger the slot batch's rows come right before the join's rows. The rows of
-`memory.value` do not follow the join's: the ledger puts the rows of `FullShape.joinGapRows`
-between them. These are the crossing weights, the cycle stage's add-on rows, `memory.read`, the
-image and the advice reduction (`FullShape.schedule_eq_joinParts`). The gap rows are never
-empty: the rows of `memory.read` start with the draw of its output point. The scheduled host
-prices the wire by the ledger, stage after stage. So it runs the three parts as three schedule
-steps at the stages where Rust runs them (`Schedule.HostBatches.withJoinSteps`).
+In the ledger the slot batch's rows come right before the join's rows. The rows of the memory
+stream do not follow the join's: the ledger puts the rows of `FullShape.joinGapRows` between
+them. These are the rows that Rust draws in `read_cycles` after the cycle batch: the crossing
+weights, the Xbigint records, the product reads, the coverage check and M's pointer certificate
+(`FullShape.schedule_eq_joinParts`). With M records the gap is not empty: M's pointer
+certificate draws there. The scheduled host prices the wire by the ledger, stage after stage. So
+it runs the three parts as three schedule steps at the stages where Rust runs them
+(`Schedule.HostBatches.withJoinSteps`).
 
 ## Main definitions
 
 * `FullShape.slotRegistrationRows`, `FullShape.routerSlotsRows`: the two parts of the slot
   section.
 * `FullShape.memoryValueRows`: the rows of `memory.value`.
-* `FullShape.joinGapRows`: the rows between the join's and those of `memory.value`.
+* `FullShape.memoryStreamRows`: the rows of the memory stream, which end with those of
+  `memory.value`.
+* `FullShape.joinGapRows`: the rows between the join's and those of the memory stream.
 
 ## Main results
 
@@ -111,17 +115,23 @@ def routerSlotsRows : List Ledger.Full.Event :=
 def memoryValueRows : List Ledger.Full.Event :=
   lift full.base.valueEvents
 
-/-- **The rows between the join's and those of `memory.value`.** The crossing weights, the
-Xbigint record rows, the product rows and the M coverage rows of the cycle stage. Then
-`memory.read`, the image of a committed program and the advice reduction.
+/-- **The rows of the memory stream**: those of `memory.read`, of the image of a committed
+program, of the advice reduction and of `memory.value`, in the ledger's order.
 `crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
 `memory::stream::verify`) -/
+def memoryStreamRows : List Ledger.Full.Event :=
+  full.readEvents ++ lift full.base.imageEvents ++ full.adviceEvents ++ memoryValueRows full
+
+/-- **The rows between the join's and those of the memory stream.** The crossing weights, the
+Xbigint record rows, the product rows, the coverage check and M's pointer certificate, all of
+the cycle stage.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`read_cycles`, the call of
+`Straddles::bind`) -/
 def joinGapRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear .straddleWeights full.base.crossings.length) ++
     (full.bigint.map Ledger.Full.BigintRecords.recordEvents).getD [] ++
     (full.base.products.flatMap fun (product, dims) => productReadsEvents product dims.reads) ++
-    lift (cycleCoverageRows full) ++ full.readEvents ++ lift full.base.imageEvents ++
-    full.adviceEvents
+    lift (cycleCoverageRows full)
 
 /-- **The slot section is the registrations, then the slot batch.** -/
 theorem slotEvents_eq :
@@ -131,17 +141,18 @@ theorem slotEvents_eq :
 
 /-- **The ledger with the three parts of the router steps marked.** Before them come the front,
 the registrations, Keccak, the outer batch and the gather registrations. Then the slot batch's
-rows and the join's rows, one after the other. Then the gap rows, then the rows of
-`memory.value`, then the rest. -/
+rows and the join's rows, one after the other. Then the gap rows, then the rows of the memory
+stream, then the rest. -/
 theorem schedule_eq_joinParts :
     full.schedule =
       (full.frontEvents ++ full.registrationEvents ++ full.keccakEvents ++ full.outerEvents ++
           slotRegistrationRows full) ++
         routerSlotsRows full ++ lift (routerCyclesRows full) ++ joinGapRows full ++
-        memoryValueRows full ++
+        memoryStreamRows full ++
         (full.bytecodeEvents ++ full.reductionEvents ++ full.openingEvents) := by
   rw [Ledger.Full.FullShape.schedule, slotEvents_eq, cycleEvents_eq, cycleHostRows_eq]
-  simp only [joinGapRows, memoryValueRows, Ledger.Full.lift_append, List.append_assoc]
+  simp only [joinGapRows, memoryStreamRows, memoryValueRows, Ledger.Full.lift_append,
+    List.append_assoc]
 
 end FullShape
 
