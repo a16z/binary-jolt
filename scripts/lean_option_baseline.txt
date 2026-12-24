@@ -8,7 +8,5 @@
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OccupiedWeights.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/OuterCycles.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PointerFinish.lean
-1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/PreparedReads.lean
-1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/ProviderTransport.lean
 1 1 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/RegisteredCharges.lean
 1 2 BinaryJoltQed/BinaryJoltQed/Piop/Composition/Proofs/Reduction/ResumedStore.lean
