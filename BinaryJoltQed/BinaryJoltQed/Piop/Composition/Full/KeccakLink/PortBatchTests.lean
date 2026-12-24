@@ -26,17 +26,13 @@ it.
 * `portBatchTestsOneHot_of_hosted`, `portBatchTestsGroupFlags_of_hosted`: the two premises from
   the test and a hosted member with target zero and the member's sum.
 
-## What stays open
+## Where they are discharged
 
-Two facts link these to the Keccak link stage. Neither is proved in Lean.
-* The Xkeccak add-on's claims `AddonClaims.claims st .xkeccak`
-  (`Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean:174`) hold, for each partition, the
-  `OneHot` and `GroupFlags` members at target zero, whose summands are those of the parsed link
-  block (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:186-207`).
-  The add-on claims are an input of the schedule.
-* The run after the block draw is the address message, the steps before the batch, then
-  `portBatchScript`, so it inherits the batch's test
-  (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209`).
+`XkeccakClaims.lean` takes the Xkeccak add-on's claims to be the partitions' early members
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`) and the run
+after the block to be the address, steps that keep the data, then `portBatchScript`
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209`). There
+`afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.
 -/
 
 noncomputable section

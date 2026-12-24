@@ -90,9 +90,9 @@ structure KeccakParts (H : HostObjects) where
   /-- Every challenge of the native chain is a uniform draw. -/
   nativeUniform : ∀ s, Choreo.HasUniformChallenges (nativeSpec s)
   /-- **The exchange before `spartan.outer`**: the native chain, the Keccak GKR, the routing
-  finish and the RAM coefficients, with the RAM draw as result. The GKR certificate applies
-  when its GKR segment satisfies `RunsGkr` and its finish is `finishScript`
-  (`RunsGkr.finish_checked`); no module proves that of this field.
+  finish and the RAM coefficients, with the RAM draw as result. Its GKR segment and finish
+  should be `gkrOnHost` and `finishScript`, which `gkrOnHost_finish_checked` certifies; the
+  rest of the chain is not yet a script, so this stays a field.
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176` -/
   native : (s : Shape) → H.Instance s → H.Transcript s → H.Draws s .beforeOuter →
     StageExchange (H.Bundle s) (H.Route s) (Option KeccakRamDraw × H.Transcript s) (nativeSpec s)

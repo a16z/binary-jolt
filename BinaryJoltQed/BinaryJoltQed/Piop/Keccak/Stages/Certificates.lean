@@ -85,7 +85,7 @@ that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certif
 | 2 statement | none | | | |
 | 3 GKR, alone | `Piop.Keccak.keccakGkr_rbrSound` (`Piop/Keccak/ArkLib/Sound/Reduction.lean`) | `inputLanguage params shape` | `outputLanguage shape F` | `keccakGkrRoundError` |
 | 3 GKR, shared ticks | `Piop.Keccak.chains_keccak_round_by_round_sound` (`Piop/Keccak/Chains/Proofs/Paired.lean`) | `pairLanguage` at layer 0 | `pairLanguage` at the last layers | `alignedErrorRev` |
-| 4 finish | none (the split facts `CheckedSplit` are deterministic) | | | |
+| 4 finish | `finishScript_bind_checked`, `RunsGkr.finish_checked` (below) | rest's | rest's | 0 |
 | 5 RAM gathers | `Piop.Keccak.Link.ramGathers_checked` (`Piop/Keccak/Link/Proofs/RamDraw.lean`) | every RAM endpoint closes | `RamGathersClose` for the continuation | `1/q` at the draw |
 | 5 RAM gathers | `Piop.Keccak.Link.baseInputs_checked` (same file) | segment 0 of the GKR start is the RAM input words | `RamGathersClose` | `1/q` at the draw |
 | 6 slot stage | none for Xkeccak | | | |
@@ -94,18 +94,27 @@ that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certif
 | 7 cycle stage | `Piop.Composition.Full.Schedule.JoinSlots.joinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/JoinSteps.lean`), the host's `router.cycles` step, with the steps around it in `withJoinSteps_checkedAt` (same file) | the join input and `PortExitHolds` | the join output and `PortExitHolds` | its ledger rows |
 | 8 read stage | none for Xkeccak | | | |
 | 9 record phases | `groupFlagsBlock_checked` (`GroupFlagsDraw.lean`), the block's prefix only | `KeccakFlagsVanishAt` | the `GroupFlags` sum is zero | `1/q` |
-| 10 group-flags test | none: `Stages.PortBatchTestsGroupFlags` (`Piop/Keccak/Stages/GroupFlagsChain.lean`) | the sum is zero | the caller's `post` | |
+| 10 group-flags test | `afterBlock_testsGroupFlags` (below) | sum is zero | batch output | batch |
 | 10 port reduction | `Reduce.Ports.Ported.keccak_checked_residual` (`Piop/Reduce/Ports/Proofs/Ported/KeccakResidual.lean`) | the residual claim is the increment part | the caller's `post` | `drawErrors`, then `hostRbrError` |
 | 11 family claims | none | | | |
 | 12 openings | none for Xkeccak | | | |
+
+Stage 4: `Piop.Keccak.Link.finishScript_bind_checked` (`Piop/Keccak/Link/Finish.lean`)
+certifies the finish followed by a rest at every `CheckedSplit`, and
+`Piop.Composition.Full.Spine.RunsGkr.finish_checked`
+(`Piop/Composition/Full/Spine/Keccak/Gkr.lean`) puts the GKR before it. Stage 10:
+`Piop.Composition.Full.Schedule.afterBlock_testsGroupFlags`
+(`Piop/Composition/Full/KeccakLink/XkeccakClaims.lean`) proves `Stages.PortBatchTestsGroupFlags`
+for the address, steps that keep the data, then the port batch.
 
 ## What composes
 
 Stages 7 to 10 compose for the group-flags check: `Stages.groupFlagsChain_checked`
 (`Piop/Keccak/Stages/GroupFlagsChain.lean`). The record point (stage 7) and the block (stage 9)
 are joined through the steps between them, which keep the oracle data. The bytecode reduction's
-test of the member stays the named `Prop` `Stages.PortBatchTestsGroupFlags`. The steps between
-and the rest are parameters: they are not yet the host's concrete scripts.
+test of the member is the `Prop` `Stages.PortBatchTestsGroupFlags`, which
+`afterBlock_testsGroupFlags` proves. The steps between are parameters: they are not yet the
+host's concrete scripts.
 
 ## What does not compose yet
 
@@ -138,5 +147,6 @@ relation. For the group-flags chain of one partition with `m` record bits:
   draw of its own, so two chains would charge both points. A certificate of the shared link phase
   is missing.
 * The ledger charges the bytecode reduction's rounds. The chain charges nothing for them: they
-  are inside the unproved `Stages.PortBatchTestsGroupFlags`.
+  are inside `Stages.PortBatchTestsGroupFlags`, which `afterBlock_testsGroupFlags` proves at the
+  batch's own errors.
 -/

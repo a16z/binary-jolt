@@ -832,6 +832,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/KeccakLink/PortBatchTests.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/PortBatchTests.lean) | The port batch tests each hosted claim, and the Keccak early members among them | hand-written |
 | [`Piop/Composition/Full/KeccakLink/RamGathers.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/RamGathers.lean) | The Keccak RAM gathers at their ledger row | hand-written |
 | [`Piop/Composition/Full/KeccakLink/StackedCells.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/StackedCells.lean) | The committed table reads the stacked sheet cells | hand-written |
+| [`Piop/Composition/Full/KeccakLink/XkeccakClaims.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/XkeccakClaims.lean) | The Xkeccak claims of the port batch, and the run after a Keccak link block | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Carried.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Carried.lean) | The memory stream's certificate with a carried read test | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Carry.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Carry.lean) | Certificates that carry a fact through a step | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Certificate.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Certificate.lean) | One certificate for the memory stream | hand-written |
@@ -983,6 +984,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/HostKnowledgeSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/HostKnowledgeSound.lean) | Knowledge soundness of the full verifier from a claim certificate | hand-written |
 | [`Piop/Composition/Full/Spine/JointTick.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/JointTick.lean) | What the shared exponent and Keccak ticks leave for later stages | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Gkr.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Gkr.lean) | The Keccak GKR certificate on the host's committed data | hand-written |
+| [`Piop/Composition/Full/Spine/Keccak/Native.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Native.lean) | The Keccak GKR as a script on the host's committed data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Proof.lean) | Xkeccak as a proved add-on, from its remaining certificates | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Slots.lean) | Xkeccak in the add-on slots | hand-written |
 | [`Piop/Composition/Full/Spine/KeccakDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/KeccakDraws.lean) | The Xkeccak values that the full host exposes | hand-written |

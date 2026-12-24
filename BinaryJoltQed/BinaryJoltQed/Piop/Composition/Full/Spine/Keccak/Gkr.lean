@@ -33,14 +33,15 @@ this second form, between the statement and the finish.
 ## What the native exchange must be
 
 The native exchange is an input of the spine, the field `KeccakParts.native`
-(`Piop/Composition/Full/Spine/Keccak/Slots.lean:95`); no module writes it as a script. Its
-protocol at each route must equal Rust's native chain: `KeccakChain::verify_native_stream`
+(`Piop/Composition/Full/Spine/Keccak/Slots.lean:95`). Rust's native chain is
+`KeccakChain::verify_native_stream`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-149`, called at
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then `register_ram`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). For the certificate
-here to apply, it must be a statement segment that outputs the GKR's output claim, then a
-segment `g` with `RunsGkr params (gkrShape keccak) tables claim view g` on the view of the
-committed Keccak tables, then `finishScript` on the GKR's claims, then the RAM draw.
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR segment is
+`gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
+`gkrOnHost_finish_checked` certifies it with the finish. The chain around it (the routing and
+statement draws, the RAM openings that `Routing::finish` derives from the GKR claims and the
+split values, and the RAM draw) is not yet one script, so the field stays.
 -/
 
 noncomputable section

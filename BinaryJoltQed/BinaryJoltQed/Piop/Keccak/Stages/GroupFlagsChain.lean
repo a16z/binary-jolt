@@ -49,9 +49,12 @@ private theorem held_checked {s : Choreo .oracle (.base O) M Unit Unit X q} {d :
 the rest of the run `rest values` is sound from the claim that the `GroupFlags` sum is zero.
 The sum uses entry `i` of the block as its prefix coefficient and `r` as its record point.
 
-This statement is unproved. The rest begins with the partition's address message. Then the
-ports phase draws the port parameters, and the bytecode reduction runs with the early members,
-`GroupFlags` among them, as its first hosted inputs.
+The rest begins with the partition's address message. Then the ports phase draws the port
+parameters, and the bytecode reduction runs with the early members, `GroupFlags` among them, as
+its first hosted inputs. `Composition.Full.Schedule.afterBlock_testsGroupFlags`
+(`Piop/Composition/Full/KeccakLink/XkeccakClaims.lean`) proves it for that rest: the address,
+steps that keep the committed data, then the port batch whose Xkeccak claims are the
+partitions' early members.
 
 The Prop quantifies over `records` and `post`, and it holds only for the right choice of both.
 A proof must take `records` to be the Keccak records committed in `d`, the ones the bytecode
