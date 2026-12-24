@@ -827,7 +827,9 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.EndCounts
 import BinaryJoltQed.Piop.Composition.Full.Spine.EndReaders
 import BinaryJoltQed.Piop.Composition.Full.Spine.Exports
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
-import BinaryJoltQed.Piop.Composition.Full.Spine.GfReaders
+import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Readers
+import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Slots
+import BinaryJoltQed.Piop.Composition.Full.Spine.Gf.Sound
 import BinaryJoltQed.Piop.Composition.Full.Spine.Host
 import BinaryJoltQed.Piop.Composition.Full.Spine.HostKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick

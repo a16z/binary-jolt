@@ -853,7 +853,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/EndReaders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/EndReaders.lean) | The `reduce.cycles` endpoints as the inputs of the add-on stages | hand-written |
 | [`Piop/Composition/Full/Spine/Exports.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Exports.lean) | The values that add-ons hand to the full host | hand-written |
 | [`Piop/Composition/Full/Spine/Gated.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gated.lean) | Slot contents that a configuration flag turns on | hand-written |
-| [`Piop/Composition/Full/Spine/GfReaders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/GfReaders.lean) | The Xgf128 product's readers of the host values | hand-written |
+| [`Piop/Composition/Full/Spine/Gf/Readers.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Readers.lean) | The Xgf128 product's readers of the host values | hand-written |
+| [`Piop/Composition/Full/Spine/Gf/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Slots.lean) | The Xgf128 product in the add-on slots | hand-written |
+| [`Piop/Composition/Full/Spine/Gf/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Gf/Sound.lean) | The soundness of the Xgf128 product from its segment | hand-written |
 | [`Piop/Composition/Full/Spine/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Host.lean) | The host of the full configuration | hand-written |
 | [`Piop/Composition/Full/Spine/HostKnowledgeSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/HostKnowledgeSound.lean) | Knowledge soundness of the full verifier from a claim certificate | hand-written |
 | [`Piop/Composition/Full/Spine/JointTick.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/JointTick.lean) | What the shared exponent and Keccak ticks leave for later stages | hand-written |
