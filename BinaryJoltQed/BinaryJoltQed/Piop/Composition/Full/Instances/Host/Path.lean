@@ -14,9 +14,9 @@ Exact pricing holds stage by stage, from the pricing theorems of the segments. I
 layout's segment inputs to agree with the ledger shape where the shape does not fix them. At
 `hostedLayout` the cycle batch's link phase is the shape's (`fullLinkPhase_agrees`) and the table
 view has the placement's committed sheet exponent (`ReductionInputs.sheets_eq`). The memory
-stream's configurations have the shape's dimensions (`StageWires.streamShape`), so they agree
+stream's configurations have the shape's dimensions (`SegmentWires.streamShape`), so they agree
 with the ledger at every ledger parts (`streamShapeMatches_of_wires`). M's bridge view has the
-shape's M windows (`StageWires.bridgeShape`), which are the ledger's reserved bridge, so it
+shape's M windows (`SegmentWires.bridgeShape`), which are the ledger's reserved bridge, so it
 matches that bridge (`pointerViewMatches_of_wires`). The rest are premises:
 
 * the front inputs (`FrontInputs.Agrees`) at `m.front` and `bigint.front`;
@@ -136,7 +136,7 @@ theorem reserved_eq_mBridgeWindows (s : Shape) (inputs : Spec.Full.Epoch1.Ledger
     first | rfl | (cases s.configuration.m <;> rfl)
 
 /-- **M's bridge view matches every reserved bridge of the ledger** at every ledger parts: the
-ledger's bridge has the shape's M windows, the view has them (`StageWires.bridgeShape`), and the
+ledger's bridge has the shape's M windows, the view has them (`SegmentWires.bridgeShape`), and the
 certificate mirrors each digit wider than one bit, as the ledger's mirror draws count.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:44-55` (`pointer_groups`) -/
 theorem pointerViewMatches_of_wires {s : Shape} (parts : LedgerInputParts) (w : StageWires s) :
@@ -218,7 +218,7 @@ theorem stageSegments_exact {I' : Type} {B' : OracleBundle} {σ' : Type}
 /-- **Every segment draws exactly its rows, with the port batch of the full shape.** This is
 `stageSegments_exact` at the port batch `port.toStage` of a port batch of the full shape, whose
 ledger shape is proved (`FullPortBatch.portBatchHasShape`), so the port batch's shape is no
-premise. The wire of `memory.bytecode` is still the free field `StageWires.portBatch`
+premise. The wire of `memory.bytecode` is still the free field `SegmentWires.portBatch`
 (`portWire`). -/
 theorem stageSegments_exact_fullPort {I' : Type} {B' : OracleBundle} {σ' : Type}
     (front : w.front.Agrees full) (outer : w.outer.Agrees full)

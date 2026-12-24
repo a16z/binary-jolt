@@ -97,7 +97,7 @@ Each entry gives the stage, the library script, the bundle it runs over and what
   bundle; one product per run.
 * `memory.bytecode`: `Schedule.scheduledPortBatchScript`,
   `Composition/Full/Defs/Schedule/PortBatchStage.lean:152`; any bundle; the wire is the free field
-  `StageWires.portBatch`.
+  `SegmentWires.portBatch`.
 * `sheet.fold`: none.
 * `trace.opening`: `Openings.directOpening`, `Openings/Defs/Protocol.lean:45`; any bundle; the
   alternative to `openColumns`, which the host runs.

@@ -10,7 +10,8 @@ that every running host stage and add-on stage carries to the next up to its err
 honest start value satisfies, and after which the closing script accepts, with the errors
 summing to at most the abort error (`FullProtocolParts.StagesComplete`). The reduction pairs the
 honest route with the default route, so the host batches and the image and advice stages must
-ignore the route (`HostLaws.batches_routeFree`, `HostLaws.imageAdvice_routeFree`).
+ignore the route: the batches do when the host scripts do
+(`HostedInputs.batches_routeFree`).
 
 ## Main definitions
 
@@ -52,16 +53,18 @@ def HostedStagesComplete (hCount : PublishedPrimeCountBound) (work : Shape → �
 
 variable {inp}
 
-/-- **The stages' honest facts give `HostedCompleteUpTo`** where the host batches and the image
-and advice stages ignore the route (`FullProtocolParts.completeness_of_stagesComplete`).
+/-- **The stages' honest facts give `HostedCompleteUpTo`** where the host scripts and the image
+and advice stages ignore the route (`FullProtocolParts.completeness_of_stagesComplete`,
+`HostedInputs.batches_routeFree`).
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem HostedCompleteUpTo.of_stages {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
-    (batches_routeFree : ∀ s, (inp.hosted.batches s).RouteFree)
+    (scripts_routeFree : ∀ s, (inp.hosted.scripts s).RouteFree)
     (imageAdvice_routeFree : ∀ s st, (inp.imageAdvice s st).RouteFree)
     (h : inp.HostedStagesComplete hCount work) : inp.HostedCompleteUpTo hCount work :=
   fun s checked released plain cursor u => (h s checked released plain cursor).elim fun F =>
-    inp.hostedParts.completeness_of_stagesComplete s (batches_routeFree s)
+    inp.hostedParts.completeness_of_stagesComplete s
+      (inp.hosted.batches_routeFree scripts_routeFree s)
       (addonStages_routeFree imageAdvice_routeFree s) F u
 
 end BinaryJoltInputs

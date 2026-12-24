@@ -35,10 +35,13 @@ statements quantify over, gives the size law of the release rows
 Knowledge soundness, `binaryJoltFullParts_fullRbrKnowledgeSound`:
 * `primeCount` (`Integer.PublishedPrimeCountBound`, `Piop/Integer/Defs/PrimePlan.lean:152`):
   each published prime count floor is at most the number of primes in its interval. (a)
-* `laws` (`BinaryJoltInputs.HostLaws`): the add-ons' ledger rows sit inside the ledger, and the
-  host batches and the image and advice stages ignore the route. (c) The host stages' scripts
-  and those stages are inputs; a concrete value of each, as Rust's stage functions, would prove
-  the last two, and a concrete ledger with the add-ons' rows the first.
+* `laws` (`BinaryJoltInputs.HostLaws`): the add-ons' ledger rows sit inside the ledger, the
+  host scripts ignore the route (`HostScripts.RouteFree`), and the image and advice stages do.
+  (c) The batches are route-free once the scripts are (`HostedInputs.batches_routeFree`): the
+  library scripts need only their readers to read the statement, and the start value, the
+  closing script and the stages typed by their segments are asked the law as they stand. The
+  host scripts' fields, the image and advice stages and the add-ons' rows are inputs; a concrete
+  value of each, as Rust's stage functions, would prove the laws.
 * `addons` (`BinaryJoltInputs.AddonSoundFacts`): what soundness reads of the add-ons'
   proofs (`SoundFacts`, `Instances/BinaryJolt/ProofFacts.lean`). (c) `bigint` is `replay`,
   `premise`, `premise_of_core`, `tail`, `keeps` and `outer` of `BigintParts.proof` (`outer` holds
@@ -57,12 +60,17 @@ Knowledge soundness, `binaryJoltFullParts_fullRbrKnowledgeSound`:
 The path bound, `binaryJoltFullParts_fullPathErrorLe`:
 * `BinaryJoltInputs.HostedPath`: at every admitted shape that is not plain, the extension
   stages (the add-ons' slots and the image and advice stages) have the layout's segments as
-  their wire (`StagesRun`), and the layout's segment inputs agree with the shape's ledger: the
-  front and outer inputs and the port batch's wire (`StageWires.portBatch`). The link phase,
+  their wire (`StagesRun`), and the layout's segment inputs agree with the shape's ledger. The
+  front's inputs are Rust's pinned arithmetic at the shape's plan (`ShapeWireInputs.wires`,
+  `pinnedInputs`) and the outer members are the ledger's (`OuterInputs.ofShape`), so what stays
+  is: the integer layout that `from_layout` reads accepts and has the ledger's equation slots,
+  and the shared ticks are priced (`ShapeWireInputs.FrontFacts`); the prologue's count
+  (`prologue`); and the port batch's wire (`SegmentWires.portBatch`), which is that of a port
+  batch of the full shape (`FullPortBatch`), whose ledger shape is proved. The link phase,
   M's bridge view, the memory stream and the committed sheet exponent agree by theorems
-  (`fullLinkPhase_agrees`, `pointerViewMatches_of_wires`, `StageWires.streamShape`,
-  `ReductionInputs.sheets_eq`). (c) The Xbigint slots,
-  the image and advice stages and the segment inputs are inputs. The rest of
+  (`fullLinkPhase_agrees`, `pointerViewMatches_of_wires`, `SegmentWires.streamShape`,
+  `ReductionInputs.sheets_eq`). (c) The Xbigint slots, the image and advice stages, the
+  integer layout, the prologue's count and the port wire are inputs. The rest of
   `FullProtocolParts.HostedAt` is proved. The host batches run the inputs' stage scripts
   (`hostedBatches`), so `reduce.cycles` is the cycle reduction at the layout's trace length
   (`BinaryJoltInputs.reductionBatchHasShape`), every host stage has the layout's segments as its
@@ -82,8 +90,9 @@ Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
   each host and add-on stage up to its error, with the errors summing to at most
   `fullAbortError` (`FullProtocolParts.StagesComplete`). It gives `HostedCompleteUpTo`
   (`HostedCompleteUpTo.of_stages`).
-* `HostLaws.batches_routeFree`, `HostLaws.imageAdvice_routeFree`: the honest prover follows the
-  honest route and the verifier the default route, so the stages must ignore the route.
+* `scripts_routeFree`, `imageAdvice_routeFree` (the fields of `HostLaws`): the honest prover
+  follows the honest route and the verifier the default route, so the stages must ignore the
+  route; the host batches do when the host scripts do (`HostedInputs.batches_routeFree`).
 * No theorem yet derives an add-on stage's field of `StagesComplete` from the add-ons' `honest`
   facts; `exists_assembledRun` shows that those facts are about a run that exists at the hosted
   host.
@@ -211,7 +220,7 @@ it follows from the stages' honest facts (`HostedCompleteUpTo.of_stages`).
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
-    {work : Shape → ℕ} (batches_routeFree : ∀ s, (inp.hosted.batches s).RouteFree)
+    {work : Shape → ℕ} (scripts_routeFree : ∀ s, (inp.hosted.scripts s).RouteFree)
     (imageAdvice_routeFree : ∀ s st, (inp.imageAdvice s st).RouteFree)
     (stages : inp.HostedStagesComplete hCount work) :
     FullCompleteUpTo (binaryJoltFullParts inp) inp.mirrors SupportFlags.all
@@ -229,7 +238,7 @@ theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
       (abort := Epoch1.binaryJoltAbortError) (fun _ _ => le_rfl) s
       (supportedShape_plain_of_plainShape plain) checked released cursor
   · rw [binaryJoltShapeParts_of_not_plain plain, binaryJoltAbort, ite_eq_right plain]
-    exact BinaryJoltInputs.HostedCompleteUpTo.of_stages batches_routeFree imageAdvice_routeFree
+    exact BinaryJoltInputs.HostedCompleteUpTo.of_stages scripts_routeFree imageAdvice_routeFree
       stages s checked released plain cursor
 
 end BinaryJoltQed.Piop.Composition.Full

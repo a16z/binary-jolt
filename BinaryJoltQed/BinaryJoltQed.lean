@@ -671,6 +671,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedComplete
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.HostedSound
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.ProofFacts
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.RouteLaws
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
@@ -686,6 +687,7 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.RouterSlots
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Scripts
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.ShapeWires
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Host
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Oracles
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Output

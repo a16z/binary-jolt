@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.CompleteUpTo
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.LedgerParts
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Path
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.ShapeWires
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Addons
 import BinaryJoltQed.Piop.Composition.Full.Spine.Objects
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
@@ -145,9 +146,11 @@ structure HostedInputs where
   its table view and batch shape. Concrete once the admitted context is computed from the
   statement. `crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`) -/
   reduction : ReductionInputs
-  /-- The inputs of the layout's segments and the port batch's wire. Concrete once the port plan
-  and the stage dimensions are computed from the shape. -/
-  wires : ∀ s, StageWires s
+  /-- The inputs of the layout's segments that the shape does not give, and the port batch's
+  wire. The front's and the outer batch's inputs are built from the shape
+  (`ShapeWireInputs.wires`). Concrete once the port plan and the stage dimensions are computed
+  from the shape. -/
+  wireInputs : ∀ s, ShapeWireInputs s
   /-- The scripts of the host's stages at each shape (`HostScripts`), at the shape's ledger at
   Rust's ledger parts. The library's scripts run `reduce.cycles`, `crossing.weights`,
   `product.reads` and `open.columns`; every other stage's scripts are typed by its segments in the
@@ -155,7 +158,8 @@ structure HostedInputs where
   is written as Rust's stage function.
   `crates/binary-jolt-verifier/src/verifier.rs:78-100` (`verify_body`) -/
   scripts : ∀ s, HostScripts (Route s × PublicStatement s) (Carried s) s
-    (s.ledgerShape (s.ledgerInputs (rustLedgerParts ledger s))) reduction (wires s)
+    (s.ledgerShape (s.ledgerInputs (rustLedgerParts ledger s))) reduction
+    ((wireInputs s).wires (s.ledgerShape (s.ledgerInputs (rustLedgerParts ledger s))))
   /-- The fields of the host objects that no module defines: the transcript, the draws, what
   the core certifies and the values that add-ons hand to the host (`Spine.HostParts`). -/
   host : Spine.HostParts
@@ -170,6 +174,12 @@ structure HostedInputs where
 namespace HostedInputs
 
 variable (h : HostedInputs)
+
+/-- **The stage wires of the hosted half**: the inputs' segment inputs, with the front's and the
+outer batch's inputs built from the shape's ledger at Rust's ledger parts
+(`ShapeWireInputs.wires`). -/
+abbrev wires (s : Shape) : StageWires s :=
+  (h.wireInputs s).wires (s.ledgerShape (s.ledgerInputs (rustLedgerParts h.ledger s)))
 
 /-- **The host batches of the hosted half**: the stage scripts of the inputs at each shape
 (`hostedBatches`). The closing script is the scripts' `finish`, which draws nothing.
@@ -312,31 +322,41 @@ def hostedParts : FullProtocolParts where
 /-- **The facts of the path bound that the hosted half does not give by construction.** At `s`
 the add-on stages run the layout's stages (`StagesRun`), and the layout's segment inputs agree
 with the shape's ledger where the shape does not fix them, so that each segment other than the
-reduction's draws exactly its rows on every path (`HostedPathAt.exact`). Unproved: the add-on
-stages and the segment inputs are inputs. The host stages' wires and the closing script's price
-hold by construction (`StagesRun.wire`, `closePricedBy`).
+reduction's draws exactly its rows on every path (`HostedPathAt.exact`). The front's and the
+outer batch's inputs are built from the shape (`ShapeWireInputs.wires`), so their agreement
+needs only the facts about the integer layout (`front`) and the prologue's count (`prologue`).
+The port batch is one of the full shape (`FullPortBatch`), whose ledger shape is proved, so only
+the port batch's wire stays (`port`). Unproved: the add-on stages, the integer layout, the
+prologue's count and the port wire are inputs. The host stages' wires and the closing script's
+price hold by construction (`StagesRun.wire`, `closePricedBy`).
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure HostedPathAt : Prop extends inp.StagesRun s where
-  /-- The front's inputs agree with the ledger. -/
-  front : (inp.hosted.wires s).front.Agrees (inp.ledgerAt s)
-  /-- The outer sumcheck's inputs agree with the ledger. -/
-  outer : (inp.hosted.wires s).outer.Agrees (inp.ledgerAt s)
-  /-- The port batch's wire is that of a port batch with the ledger's shape. -/
+  /-- The integer layout that the front reads has the plan's exponents and the ledger's
+  equation slots, and the shared ticks are priced. -/
+  front : (inp.hosted.wireInputs s).FrontFacts (inp.ledgerAt s)
+  /-- The prologue draws nothing exactly when its nonce row has no coordinate. -/
+  prologue : ∀ front, (inp.ledgerAt s).front = some front →
+    ((inp.hosted.wireInputs s).sparseDraws = 0 ↔
+      Ledger.Epoch1.coordinates front.prologueGroups = 0)
+  /-- The port batch's wire is that of a port batch of the full shape. -/
   port : ∃ (I' : Type) (B' : OracleBundle) (σ' : Type)
-      (port : Schedule.PortBatchStage I' B' σ'),
-    PortBatchHasShape (inp.ledgerAt s) port ∧
-      (inp.hosted.wires s).portBatch = Schedule.scheduledPortBatchSpec port.addons
-        port.contracts port.ids port.committed (shape := port.shape)
+      (port : FullPortBatch (inp.ledgerAt s) I' B' σ'),
+    (inp.hosted.wires s).portBatch = Schedule.scheduledPortBatchSpec port.toStage.addons
+      port.toStage.contracts port.toStage.ids port.toStage.committed
+      (shape := port.toStage.shape)
 
 variable {inp s} in
-/-- **Each segment of the layout other than the reduction's draws exactly its rows**, at segment
-inputs that agree with the ledger (`hostedLayout_segs_exact`). -/
+/-- **Each segment of the layout other than the reduction's draws exactly its rows**
+(`hostedLayout_segs_exact`): the front's and outer inputs agree with the ledger
+(`ShapeWireInputs.front_agrees`, `ShapeWireInputs.outer_agrees`), and the port batch of the full
+shape has the ledger's shape (`FullPortBatch.portBatchHasShape`). -/
 theorem HostedPathAt.exact (h : inp.HostedPathAt s) :
     ∀ st ∈ Stage.body, st ≠ .reduceCycles → ∀ x ∈ inp.layout.segs s st,
       ExactlyPricedBy x.1 x.2 := by
-  obtain ⟨_, _, _, port, shape, wire⟩ := h.port
+  obtain ⟨_, _, _, port, wire⟩ := h.port
   exact hostedLayout_segs_exact (rustLedgerParts inp.hosted.ledger) inp.hosted.reduction
-    inp.hosted.wires s h.front h.outer port shape wire
+    inp.hosted.wires s (ShapeWireInputs.front_agrees h.front)
+    (ShapeWireInputs.outer_agrees h.prologue) port.toStage port.portBatchHasShape wire
 
 /-- **The closing script draws no priced challenge**: it is the scripts' `finish`, with the empty
 wire, and the layout's tail has no row (`hostedBatches_close_pricedBy`). -/

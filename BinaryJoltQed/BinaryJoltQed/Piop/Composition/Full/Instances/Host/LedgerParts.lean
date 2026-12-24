@@ -200,8 +200,6 @@ def bigintPortFamily (p : LedgerPartsParams) (s : Shape) (call : Call) : PortFam
 /-- **The ledger parts that Rust computes**, at the parameters `p`.
 
 * The Keccak early members and port families: `keccakEarlyDegrees`, `keccakPortFamily`.
-* Each Xbigint class's certificate groups are not a part: the ledger derives them from the shape
-  (`Shape.bigintClass`).
 * Each Xbigint class's record member: `m_c` rounds of degree `max (d_B + 1) 3`, over the call
   pointer's `d_B` chunks.
   `crates/binary-jolt-verifier/src/hosting.rs:339-353` (`place_bigint_records`)

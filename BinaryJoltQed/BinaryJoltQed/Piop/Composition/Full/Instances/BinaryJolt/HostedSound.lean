@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.ProofFacts
+import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.RouteLaws
 import BinaryJoltQed.Piop.Composition.Full.Spine.CoreKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestAssembly
 
@@ -77,18 +78,26 @@ variable (inp : BinaryJoltInputs)
 def addonRows (s : Shape) (p : ExchangePosition) : List Ledger.Full.Event :=
   p.addons.flatMap fun a => (inp.addons.contents a).events s p
 
-/-- **The laws of the hosted half's host that the inputs do not give.** Unproved: the batches,
-the image and advice stages and the ledger rows of the add-ons are inputs. Each becomes provable
-once the input is Rust's stage function.
+/-- **The laws of the hosted half's host that the inputs do not give.** Unproved: the host
+scripts' fields, the image and advice stages and the ledger rows of the add-ons are inputs. The
+batches are route-free once the scripts' fields are (`HostedInputs.batches_routeFree`); each
+law becomes provable once the input is Rust's stage function.
 `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 structure HostLaws : Prop where
   /-- The add-ons' rows sit inside the shape's ledger.
   `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
   rows_infix : ∀ s p, inp.addonRows s p <:+: (inp.hostedParts.ledger s).schedule
-  /-- The host batches ignore the route. -/
-  batches_routeFree : ∀ s, (inp.hosted.batches s).RouteFree
+  /-- The host scripts' readers read only the statement, and their input scripts ignore the
+  route (`HostScripts.RouteFree`). -/
+  scripts_routeFree : ∀ s, (inp.hosted.scripts s).RouteFree
   /-- The image and advice stages ignore the route. -/
   imageAdvice_routeFree : ∀ s st, (inp.imageAdvice s st).RouteFree
+
+variable {inp} in
+/-- **The host batches ignore the route**, from the host scripts (`hostedBatches_routeFree`). -/
+theorem HostLaws.batches_routeFree (laws : inp.HostLaws) (s : Shape) :
+    (inp.hosted.batches s).RouteFree :=
+  inp.hosted.batches_routeFree laws.scripts_routeFree s
 
 variable {inp} in
 /-- **The add-on stages ignore the route where the image and advice stages do.** Every add-on

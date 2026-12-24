@@ -42,7 +42,7 @@ script draws nothing: every row belongs to a body stage, and the final stage `fi
 * The memory stream: `streamSegments`.
 * The opening stages: `openingSegment`.
 
-The port batch's wire is a parameter (`StageWires.portBatch`); it is
+The port batch's wire is a parameter (`SegmentWires.portBatch`); it is
 `Schedule.scheduledPortBatchSpec` of the host's port batch (`portBatchSegment`).
 
 ## Main definitions
@@ -50,7 +50,7 @@ The port batch's wire is a parameter (`StageWires.portBatch`); it is
 * `FullShape.layoutRows`: the rows of each stage in the host's layout.
 * `mBridgeWindows`, `BridgeHasWindows`: M's bridge windows at a shape, and a bridge view that
   has them.
-* `StageWires`: the inputs of the segment definitions, and the port batch's wire.
+* `SegmentWires`, `StageWires`: the inputs of the segment definitions, and the port batch's wire.
 * `ReductionInputs`: the cycle reduction's admitted context, table view and batch shape.
 * `stageSegments`: the segments of each stage.
 * `hostedLayout`: the layout.
@@ -131,9 +131,9 @@ structure BridgeHasWindows {O : OracleBundle} (view : BridgeView O) (windows : R
   /-- The pointer digit widths are the windows'. -/
   widths : List.ofFn view.pointer.width = windows.widths
 
-/-- **The inputs of the segment definitions at a shape, and the port batch's wire.**
+/-- **The inputs of the segment definitions at a shape other than the front's and the outer
+batch's, and the port batch's wire.**
 
-* `front`, `outer`: the BitZ front's and the outer batch's dimensions (`frontWire`, `outerWire`).
 * `bridge`, `certificate`: M's bridge view and pointer certificate, read by the segment of M's
   pointer certificate (`gapSegment`); the view has the shape's M windows (`bridgeShape`).
 * `stream`, `read`, `plan`, `pair`: the memory stream's configurations, read plan and pairing
@@ -141,11 +141,7 @@ structure BridgeHasWindows {O : OracleBundle} (view : BridgeView O) (windows : R
 * `exit`, `gathers`: the slot batch's exit shape and gathers (`routerSlotsWire`).
 * `Opening`: the cycle batch's opening type (`routerCyclesWire`).
 * `portBatch`: the wire of the bytecode batch with its port parameters. -/
-structure StageWires (s : Shape) where
-  /-- The BitZ front's dimensions. -/
-  front : FrontInputs
-  /-- The outer batch's dimensions. -/
-  outer : OuterInputs
+structure SegmentWires (s : Shape) where
   /-- M's bridge view. -/
   bridge : BridgeView (committedBundle s)
   /-- M's pointer certificate. -/
@@ -173,6 +169,15 @@ structure StageWires (s : Shape) where
   Opening : Type
   /-- The wire of the bytecode batch with its port parameters. -/
   portBatch : OracleProtocolSpec
+
+/-- **The inputs of the segment definitions at a shape, and the port batch's wire**: the
+BitZ front's and the outer batch's dimensions (`frontWire`, `outerWire`) beside `SegmentWires`.
+The hosted half builds both from the shape (`ShapeWireInputs.wires`). -/
+structure StageWires (s : Shape) extends SegmentWires s where
+  /-- The BitZ front's dimensions. -/
+  front : FrontInputs
+  /-- The outer batch's dimensions. -/
+  outer : OuterInputs
 
 /-- **The cycle reduction's dimensions at each shape.** Rust's admitted context binds the
 statement: its public I/O and program, beside the header. So it is not a function of the shape,
