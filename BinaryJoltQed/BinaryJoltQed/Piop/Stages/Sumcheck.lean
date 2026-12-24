@@ -19,6 +19,9 @@ round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim i
 * `SumClaim`, `EvalClaim`: the claims `∑_{x ∈ {0,1}ⁿ} f(x) = v` and `f(r) = v`.
 * `decodeRounds`: the round polynomials and challenges of a Sum-check transcript.
 * `sumChecks`: the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` of the decoded rounds.
+* `summand`, `sumcheckLoop`: the Sum-check loop of `Hosted` over `f`.
+* `nameEvalClaim`: the lift that reads the sum claim and names the loop's output as an evaluation
+  claim.
 * `sumcheck`: the Sum-check as a stage.
 
 ## Main statements

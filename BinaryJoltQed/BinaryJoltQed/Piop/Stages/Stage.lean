@@ -44,6 +44,8 @@ them along the block, and `Stage.Cert.of_inputs` collects them into a certificat
   committed data, which it cannot change.
 * `Stage.Cert.completeAt`, `CompleteAt.bind`: completeness at one input, and along a block.
 * `Stage.Cert.sum_errThen_le`: the errors along a run of a block add up stage by stage.
+* `eval_bind_keeps`, `checked_output`, `completeAt_output`: a block keeps the data when each of
+  its lines does, and its `output` line is sound and complete.
 
 ## Implementation notes
 

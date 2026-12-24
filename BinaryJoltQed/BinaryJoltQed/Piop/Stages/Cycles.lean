@@ -40,6 +40,11 @@ The stage's script is `Reduce.Cycles.reduceCycles`: the member coefficients, the
 of `Hosted` with the family context attached to the oracles. `eval_cycleReduction` reads the
 host's checks through `eval_hostProtocol`, which reads the rounds through `eval_recordedLoop`.
 
+The claims form a `Prop` structure over the input record `Reduce.Cycles.ConfiguredInput`, one
+field per claim, so that each claim has a name and a formula. The mirror claim is stated as a
+residual that vanishes at a point, the form in which `Reduce.Cycles` proves the reduction; its
+docstring gives the equivalent identity.
+
 `Reduce.Cycles` states the input claims of a record that an earlier stage produced, read through
 an upstream map. `cycleInputClaims_iff` reads the stage's own input record as that upstream
 record, through the identity map.
