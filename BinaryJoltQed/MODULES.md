@@ -821,8 +821,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/KeccakLink/CycleColumns.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/CycleColumns.lean) | The cycle and mirrored columns of the Keccak early link at a record vertex | hand-written |
 | [`Piop/Composition/Full/KeccakLink/HostInputs.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/HostInputs.lean) | The Keccak early link's inputs from the host's values | hand-written |
 | [`Piop/Composition/Full/KeccakLink/LinkDraws.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/LinkDraws.lean) | The Keccak link block, parsed | hand-written |
+| [`Piop/Composition/Full/KeccakLink/MemberSum.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/MemberSum.lean) | The `OneHot` member of a Keccak corner, as Rust builds it | hand-written |
 | [`Piop/Composition/Full/KeccakLink/MirrorCheck.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/MirrorCheck.lean) | The mirror check of a Keccak record's cycle chunk forces one-hot indicators | hand-written |
 | [`Piop/Composition/Full/KeccakLink/OneHotDraws.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/OneHotDraws.lean) | The `OneHot` member of a Keccak record, from its accepted sum to one-hot indicators | hand-written |
+| [`Piop/Composition/Full/KeccakLink/PortBatchTests.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/PortBatchTests.lean) | The port batch tests each hosted claim, and the Keccak early members among them | hand-written |
 | [`Piop/Composition/Full/KeccakLink/RamGathers.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/RamGathers.lean) | The Keccak RAM gathers at their ledger row | hand-written |
 | [`Piop/Composition/Full/KeccakLink/StackedCells.lean`](BinaryJoltQed/Piop/Composition/Full/KeccakLink/StackedCells.lean) | The committed table reads the stacked sheet cells | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Carried.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Carried.lean) | The memory stream's certificate with a carried read test | hand-written |
@@ -1713,6 +1715,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Defs/Permutation.lean`](BinaryJoltQed/Piop/Keccak/Defs/Permutation.lean) | Keccak-f[1600] one bit position at a time | hand-written |
 | [`Piop/Keccak/Defs/Rounds.lean`](BinaryJoltQed/Piop/Keccak/Defs/Rounds.lean) | The intermediate relations of a Keccak GKR layer | hand-written |
 | [`Piop/Keccak/Link/Endpoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Endpoints.lean) | The Keccak RAM endpoints from the partition geometry and the GKR claims | hand-written |
+| [`Piop/Keccak/Link/Finish.lean`](BinaryJoltQed/Piop/Keccak/Link/Finish.lean) | The Keccak finish stage as a script | hand-written |
 | [`Piop/Keccak/Link/OutputPoints.lean`](BinaryJoltQed/Piop/Keccak/Link/OutputPoints.lean) | The RAM points that Rust derives from the GKR openings | hand-written |
 | [`Piop/Keccak/Link/Proofs/Batch.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Batch.lean) | One false Keccak RAM endpoint passes the batch with probability at most `1/q` | hand-written |
 | [`Piop/Keccak/Link/Proofs/BatchOrder.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/BatchOrder.lean) | Why the Keccak RAM endpoints are fixed before their coefficients | hand-written |

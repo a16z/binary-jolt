@@ -52,7 +52,8 @@ chunk is one-hot for either value (`cornerChunkIndicators_oneHot`;
 * The block step takes the member's sum as an affine form of the block whose coefficient at the
   mirror slot of a certified chunk is that chunk's combination at $(r_{\rm link}, r_3)$
   (`affine`, `coefficient`). `LinkDraws.lean` discharges both from a model of
-  `parse_link_draws`; what stays is that the member's sum is `linkOneHotForm` of the parsed draw.
+  `parse_link_draws`, and `MemberSum.lean` proves the shape for the member as Rust builds it
+  (`cornerMirrorBlock_checked_member`).
 * In Rust, $r_3$ is the cycle batch's sumcheck point, drawn one round at a time.
   `cornerMirrorCycle_checked` charges it as one uniform draw, as `card_cornerMirrorHolds_le` does.
 
@@ -362,7 +363,9 @@ zero.
 This statement is unproved, as `Keccak.Stages.PortBatchTestsGroupFlags` is for `GroupFlags`. A
 proof must take `sum` to be the `OneHot` member's sum over the records committed in `d`, which
 the bytecode reduction reads, and `post` to include that the early outputs read after the
-reduction are those records' columns at the reduced point.
+reduction are those records' columns at the reduced point. `portBatchTestsOneHot_of_hosted`
+(`PortBatchTests.lean`) proves it when the rest tests its hosted claims, as the port batch does
+(`Schedule.portBatchScript_tests`), and hosts the member at target zero.
 
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early inputs), `:191`
 (`reduce_stream`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202`

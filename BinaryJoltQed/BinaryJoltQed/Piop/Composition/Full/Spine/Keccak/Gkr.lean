@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Reduction
 import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
+import BinaryJoltQed.Piop.Keccak.Link.Finish
 
 /-!
 # The Keccak GKR certificate on the host's committed data
@@ -26,6 +27,20 @@ this second form, between the statement and the finish.
 
 * `keccakGkr_checked_mapBundle`: the GKR through the map is certified from a true output claim.
 * `RunsGkr.checked`: a host script that runs the GKR has the same certificate.
+* `RunsGkr.finish_checked`: the GKR, then the finish stage `finishScript`, then any rest, is
+  certified from the rest's certificate at every `CheckedSplit`. The finish adds no error.
+
+## What the native exchange must be
+
+The native exchange is an input of the spine, the field `KeccakParts.native`
+(`Piop/Composition/Full/Spine/Keccak/Slots.lean:95`); no module writes it as a script. Its
+protocol at each route must equal Rust's native chain: `KeccakChain::verify_native_stream`
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-149`, called at
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then `register_ram`
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). For the certificate
+here to apply, it must be a statement segment that outputs the GKR's output claim, then a
+segment `g` with `RunsGkr params (gkrShape keccak) tables claim view g` on the view of the
+committed Keccak tables, then `finishScript` on the GKR's claims, then the RAM draw.
 -/
 
 noncomputable section
@@ -37,6 +52,10 @@ open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open Piop.Keccak (Params OutputClaim Claims keccakTables keccakGkr keccakGkrProtocolSpec
   keccakGkrRoundError)
+open Piop.Keccak.Link (CheckedSplit SplitTargets finishSpec finishScript gkrShape
+  finishScript_bind_checked)
+open Ledger.Full (KeccakShape)
+open scoped ENNReal
 
 variable (params : Params F128) [SampleableType params.productPoints] (shape : Piop.Keccak.Shape)
   {O : OracleBundle} (tables : OracleMap O (keccakTables shape F128))
@@ -90,5 +109,41 @@ theorem RunsGkr.checked (hcorrect : params.rmfe.Correct) (htail : params.WordTai
   obtain ⟨checks, out, data⟩ := runs d tr
   rw [← checks, ← out, ← data]
   exact h
+
+/-- **The GKR, then the finish, then a rest.** A host script `g` runs the GKR of a Keccak
+instance, then the finish stage checks the split values of its claims, then `k` runs on the
+claims and split values. Suppose the rest is certified from true claims on the viewed output
+tables, at every claims and data that `g` may return and every `CheckedSplit` of those claims.
+Then the whole is certified from a true output claim on the viewed tables. The errors are the
+GKR's, then none for the finish, then the rest's.
+
+`honest` gives the honest prover's split values; soundness does not depend on it.
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:158` (`NativeStatement::finish`) -/
+theorem RunsGkr.finish_checked (hcorrect : params.rmfe.Correct)
+    (htail : params.WordTailDefined) {keccak : KeccakShape}
+    {boundary : OracleMap O (keccakTables (gkrShape keccak) F128)}
+    {claim : OutputClaim (gkrShape keccak) F128} {M : OracleBundle}
+    {view : OracleMap M (keccakTables (gkrShape keccak) F128)}
+    {g : Choreo .oracle (.base O) M Unit Unit (Claims (gkrShape keccak) F128)
+      (keccakGkrProtocolSpec params (gkrShape keccak))}
+    (runs : RunsGkr params (gkrShape keccak) boundary claim view g)
+    (honest : Claims (gkrShape keccak) F128 → M.Data → SplitTargets keccak)
+    {N : OracleBundle} {C : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
+    {k : Claims (gkrShape keccak) F128 → SplitTargets keccak →
+      Choreo .oracle (.base M) N Unit Unit C q}
+    {post : C → N.Data → Prop} {cost : Router.Slots.Errors q}
+    (rest : ∀ claims m (split : CheckedSplit keccak claims), Checked (k claims split.targets) m
+      (claims.Holds (view.f m).start (view.f m).outputs) post cost)
+    (d : O.Data) :
+    Checked (g.bind fun claims => (finishScript keccak claims M (honest claims)).bind (k claims))
+      d (claim.Holds params (boundary.f d).start (boundary.f d).outputs) post
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles
+        (keccakGkrProtocolSpec params (gkrShape keccak))
+        (fun _ => PFunctor.FreeM.append (finishSpec keccak) fun _ => q)
+        (keccakGkrRoundError params (gkrShape keccak)) fun _ =>
+          combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (finishSpec keccak)
+            (fun _ => q) (fun _ => 0) fun _ => cost) :=
+  Checked.bind (RunsGkr.checked params _ boundary hcorrect htail runs d) fun claims m =>
+    finishScript_bind_checked (rest claims m)
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

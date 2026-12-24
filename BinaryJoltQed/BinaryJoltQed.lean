@@ -789,8 +789,10 @@ import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CornerLink
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CycleColumns
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.HostInputs
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.LinkDraws
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.MemberSum
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.MirrorCheck
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.OneHotDraws
+import BinaryJoltQed.Piop.Composition.Full.KeccakLink.PortBatchTests
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.RamGathers
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.StackedCells
 import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carried
@@ -1681,6 +1683,7 @@ import BinaryJoltQed.Piop.Keccak.Defs.Params
 import BinaryJoltQed.Piop.Keccak.Defs.Permutation
 import BinaryJoltQed.Piop.Keccak.Defs.Rounds
 import BinaryJoltQed.Piop.Keccak.Link.Endpoints
+import BinaryJoltQed.Piop.Keccak.Link.Finish
 import BinaryJoltQed.Piop.Keccak.Link.OutputPoints
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.Batch
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.BatchOrder

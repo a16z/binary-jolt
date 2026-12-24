@@ -30,8 +30,9 @@ of `cornerMirrorBlock_checked`.
 ## Main statements
 
 * `linkOneHotForm_parse`, `linkOneHotWeights_mirrorSlot`: the two premises of the block step.
-* `cornerMirrorBlock_checked_parsed`: the block step with one premise left, that the member's
-  sum is `linkOneHotForm` of the parsed block.
+* `cornerMirrorBlock_checked_parsed`: the block step for any sum that is `linkOneHotForm` of the
+  parsed block. `MemberSum.lean` proves this of the `OneHot` member
+  (`cornerMirrorBlock_checked_member`).
 -/
 
 noncomputable section
@@ -198,10 +199,10 @@ theorem keccakCycleCertified_needs (k : Fin (keccakCycleCertified logT).length) 
   (List.mem_filter.mp (List.getElem_mem k.isLt)).2
 
 /-- **The link block step over the parsed block.** This is `cornerMirrorBlock_checked`, with its
-premises `affine` and `coefficient` discharged by the parse. One premise stays: the member's sum
-is `linkOneHotForm` of the parsed block, with each certified chunk's combination at
-`(r, point)` as its mirror coefficient's factor (`form`, `combination`). It is the definition of
-the `OneHot` member, which no Lean module models yet.
+premises `affine` and `coefficient` discharged by the parse. It takes any sum that is
+`linkOneHotForm` of the parsed block, with each certified chunk's combination at `(r, point)` as
+its mirror coefficient's factor (`form`, `combination`). `keccakOneHotSum_parse` proves both for
+the `OneHot` member as Rust builds it.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:186-199` (the
 `OneHot` member), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207`
 (`parse_link_draws`) -/
