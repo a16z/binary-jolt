@@ -7,7 +7,8 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Proof
 An add-on stage runs the add-ons' exchanges as calls (`AddonCall.step`). A call reads its inputs
 from the value carried between stages: the add-on's transcript, its earlier results and the
 host's draws (`SlotContents.callAt`). An add-on's proof says that its exchanges accept on the
-slice of every honest assembled run that places it at every position (`HonestAddonPasses`).
+slice of every honest assembled run that places it at each position where its exchange there
+does not keep the transcript (`HonestAddonPasses`).
 
 So a call completes with error zero where the carried value gives the call the inputs of such a
 slice (`AddonSlice.ReadsAt`, `ReadsCall`): its exchange is then perfectly complete on the honest
@@ -161,18 +162,22 @@ def ReadsCall (H : Host) (s : Shape) {ι : Type} (exts : ι → ExtensionSlots H
   ∃ (x : H.Input s) (w : H.Witness s), H.HonestInput s x w ∧ i = (H.honestRoute s x w, x.1) ∧
     d = H.commit s x w ∧ ∃ g : AssembledRun H exts order s x w, (g.slice k).ReadsAt acc p v
 
-/-- **The call read by an honest run is complete, by the add-on's proof.** The add-on `k` is
-placed at every position of `order` and passes on every honest input (`HonestAddonPasses`). So
-on the slice of the run that reads the carried value, its exchange at `p` accepts, and the call
-runs that exchange. -/
+/-- **The call read by an honest run is complete, by the add-on's proof.** On every assembled run
+in `order`, the add-on `k` is placed at each position or its exchange there keeps the
+transcript, and `k` passes on every honest input (`HonestAddonPasses`). So on the slice of the
+run that reads the carried value, its exchange at `p` accepts, and the call runs that
+exchange. -/
 theorem ReadsCall.completes {ι : Type} {exts : ι → ExtensionSlots H.toHostObjects}
     {order : ExchangePosition → List ι} {k : ι}
     {acc : SlotAccess H.toHostObjects (exts k).contents s σ} {p : ExchangePosition}
     {i : H.Route s × H.Instance s} {d : (H.Bundle s).Data} {v : σ}
     (honest : ∀ x w, H.HonestInput s x w → HonestAddonPasses H (exts k) s x w)
-    (placed : ∀ p, k ∈ order p) (h : ReadsCall H s exts order k acc p i d v) :
+    (placed : ∀ {x w} (g : AssembledRun H exts order s x w) (q : ExchangePosition),
+      k ∈ order q ∨ (g.slice k).KeepsAt q)
+    (h : ReadsCall H s exts order k acc p i d v) :
     (((exts k).contents.callAt s acc p).exchange i.2 v).Completes d i.1 fun _ => True := by
   obtain ⟨x, w, hw, rfl, rfl, g, reads⟩ := h
-  exact AddonSlice.completes_of_readsAt (((honest x w hw).2 exts order g k rfl placed).1) reads
+  exact AddonSlice.completes_of_readsAt (((honest x w hw).2 exts order g k rfl (placed g)).1)
+    reads
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -15,26 +15,26 @@ run (`BinaryJoltInputs.HostStagesHonest`).
 
 An add-on stage runs the add-ons' exchanges as calls, each reading its inputs from the carried
 value (`SlotContents.callAt`). Each add-on's proof says that on the slice of every honest
-assembled run that places it at every position, its exchanges accept (`HonestAddonPasses`,
-`ProofFacts.honest`). So a call completes with error zero where the carried value gives it the
-inputs of such a slice (`ReadsCall`): its exchange accepts on every run, and the carried value
-after it is the merge of a result the exchange can output.
+assembled run that places it at each position where its exchange does not keep the transcript,
+its exchanges accept (`HonestAddonPasses`, `ProofFacts.honest`). So a call completes with error
+zero where the carried value gives it the inputs of such a slice (`ReadsCall`): its exchange
+accepts on every run, and the carried value after it is the merge of a result the exchange can
+output.
 
-The assembled runs here list Xbigint, Xkeccak, Xgf128 and the carry-less product at every
-position (`ExchangePosition.everyAddon`). Rust's order `ExchangePosition.addons` lists no add-on at
-all four positions, so `HonestAddonPasses` says nothing about the slices of a run in that order:
-Rust runs no exchange where an add-on is not listed, and the assembled run in the order
-`everyAddon` runs the add-on's exchange there (each add-on's slots supply one at every position).
+The assembled runs here are in Rust's order (`ExchangePosition.addons`). Where that order does
+not list an add-on, the add-on's exchange is the empty one, which keeps the transcript
+(`AddonFacts.placed_or_keeps`).
 
 ## Main definitions
 
-* `ExchangePosition.everyAddon`: every add-on with exchanges, at every position.
 * `BinaryJoltInputs.HostStagesHonest`: the host stages' honest facts at a shape, with the
   tracking of the honest run at each add-on call.
 * `BinaryJoltInputs.HostedStagesComplete`: those facts at every admitted shape that is not plain.
 
 ## Main results
 
+* `BinaryJoltInputs.AddonFacts.placed_or_keeps`: in Rust's order an add-on is placed at each
+  position or keeps the transcript there.
 * `BinaryJoltInputs.AddonFacts.call_completes`: an add-on call read by an honest run is complete.
 * `BinaryJoltInputs.HostStagesHonest.toStagesComplete`: the host stages' facts give the stages'.
 * `BinaryJoltInputs.HostedCompleteUpTo.of_stages`: they give `HostedCompleteUpTo`.
@@ -49,19 +49,14 @@ open Spec.Full.Epoch1 (Shape slotSpanLogBits)
 open Schedule (Addon PlainShape SlotAccess Stage Step slotExtensions)
 open Integer (PublishedPrimeCountBound LaneCursor)
 
-/-- **Every add-on with exchanges, at every position**: Xbigint, Xkeccak, Xgf128 and the
-carry-less product. The add-ons' honest obligations are about assembled runs in an order that
-places the add-on at every position (`HonestAddonPasses`). -/
-def ExchangePosition.everyAddon : ExchangePosition → List Addon :=
-  fun _ => [.xbigint, .xkeccak, .xgf128, .zbc]
-
-/-- **An add-on with an exchange at a stage is listed at every position.** M and Zicclsm have no
-exchange (`ExchangePosition.addons`). -/
-theorem Schedule.Stage.mem_everyAddon_of_mem_exchanges {st : Stage} {a : Addon}
-    {p : ExchangePosition} (mem : (a, p) ∈ st.exchanges) (q : ExchangePosition) :
-    a ∈ ExchangePosition.everyAddon q := by
-  cases st <;> simp_all [Stage.exchanges, ExchangePosition.everyAddon] <;>
-    rcases mem with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp
+/-- **A gated empty exchange keeps the transcript.** Whether the flag is on or off, the exchange
+is the empty one with the transcript `t`, so every result it can output carries `t`. -/
+theorem Spine.reaches_gateExchange_skip {O : Interactive.OracleBundle} {R T : Type} (on : Bool)
+    (t : T) {d : O.Data} {r : R} {y : Spine.Gate on Unit × T}
+    (h : (Spine.gateExchange on
+      (fun _ => (StageExchange.skip ((), t) : StageExchange O R (Unit × T) _)) t).Reaches d r y) :
+    y.2 = t := by
+  cases on <;> exact congrArg Prod.snd (StageExchange.reaches_skip h)
 
 namespace BinaryJoltInputs
 
@@ -79,6 +74,43 @@ def AddonFacts.access {laws : inp.HostLaws} (f : inp.AddonFacts laws) (s : Shape
   | .m => inp.access s .m
   | .zicclsm => inp.access s .zicclsm
 
+/-- **In Rust's order each add-on is placed at a position, or its exchange there keeps the
+transcript.** Rust's order lists Xbigint before `spartan.outer` and after `router.cycles`,
+Xkeccak before `spartan.outer` and `memory.bytecode`, and the two products at the other three
+positions. Each add-on's exchange at the remaining positions is the empty one, gated by the
+add-on's flag; M's and Zicclsm's exchanges are empty everywhere.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
+`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+theorem AddonFacts.placed_or_keeps {laws : inp.HostLaws} (f : inp.AddonFacts laws) {s : Shape}
+    {x : (inp.fullHost laws).Input s} {w : (inp.fullHost laws).Witness s}
+    (g : AssembledRun (inp.fullHost laws) f.slotsOf ExchangePosition.addons s x w) (a : Addon)
+    (q : ExchangePosition) : a ∈ ExchangePosition.addons q ∨ (g.slice a).KeepsAt q := by
+  cases q <;> cases a
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.early_reaches .m)))
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.early_reaches .zicclsm)))
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.early_reaches .zbc))
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.early_reaches .xgf128))
+  · exact .inl (by decide)
+  · exact .inl (by decide)
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.registered_reaches .m)))
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.registered_reaches .zicclsm)))
+  · exact .inl (by decide)
+  · exact .inl (by decide)
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.registered_reaches .xkeccak))
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.registered_reaches .xbigint))
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.certified_reaches .m)))
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.certified_reaches .zicclsm)))
+  · exact .inl (by decide)
+  · exact .inl (by decide)
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.certified_reaches .xkeccak))
+  · exact .inl (by decide)
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.recorded_reaches .m)))
+  · exact .inr (congrArg Prod.snd (StageExchange.reaches_skip (g.recorded_reaches .zicclsm)))
+  · exact .inl (by decide)
+  · exact .inl (by decide)
+  · exact .inl (by decide)
+  · exact .inr (Spine.reaches_gateExchange_skip _ _ (g.recorded_reaches .xbigint))
+
 /-- **An add-on call read by an honest run is complete.** At a call of a stage's exchange, if the
 carried value gives the call the inputs of a slice of an honest assembled run
 (`ReadsCall`), the add-on's honest obligation (`ProofFacts.honest`) makes the call's exchange
@@ -87,18 +119,21 @@ theorem AddonFacts.call_completes {laws : inp.HostLaws} (f : inp.AddonFacts laws
     {st : Stage} {a : Addon} {p : ExchangePosition} (mem : (a, p) ∈ st.exchanges)
     {i : inp.hosted.Route s × PublicStatement s} {d : (committedBundle s).Data}
     {v : inp.hosted.Carried s}
-    (reads : ReadsCall (inp.fullHost laws) s f.slotsOf ExchangePosition.everyAddon a
+    (reads : ReadsCall (inp.fullHost laws) s f.slotsOf ExchangePosition.addons a
       (f.access s a) p i d v) :
     (((inp.addons.contents a).callAt s (inp.access s a) p).exchange i.2 v).Completes d i.1
       fun _ => True := by
-  have placed := Stage.mem_everyAddon_of_mem_exchanges mem
   cases a
-  · exact absurd (placed .beforeOuter) (by decide)
-  · exact absurd (placed .beforeOuter) (by decide)
-  · exact ReadsCall.completes (fun x w hw => f.carryless.honest s x w hw) placed reads
-  · exact ReadsCall.completes (fun x w hw => f.gf.honest s x w hw) placed reads
-  · exact ReadsCall.completes (fun x w hw => f.keccak.honest s x w hw) placed reads
-  · exact ReadsCall.completes (fun x w hw => f.bigint.honest s x w hw) placed reads
+  · exact absurd mem (by cases st <;> simp [Stage.exchanges])
+  · exact absurd mem (by cases st <;> simp [Stage.exchanges])
+  · exact ReadsCall.completes (fun x w hw => f.carryless.honest s x w hw)
+      (fun g q => f.placed_or_keeps g _ q) reads
+  · exact ReadsCall.completes (fun x w hw => f.gf.honest s x w hw)
+      (fun g q => f.placed_or_keeps g _ q) reads
+  · exact ReadsCall.completes (fun x w hw => f.keccak.honest s x w hw)
+      (fun g q => f.placed_or_keeps g _ q) reads
+  · exact ReadsCall.completes (fun x w hw => f.bigint.honest s x w hw)
+      (fun g q => f.placed_or_keeps g _ q) reads
 
 variable (inp) in
 /-- **The honest facts of the hosted half's host stages at a shape**, on the inputs `S`, up to
@@ -145,7 +180,7 @@ structure HostStagesHonest (laws : inp.HostLaws) (f : inp.AddonFacts laws) (s : 
       ∀ a p more, (a, p) :: more <:+ st.exchanges → ∀ i d v, mid ((a, p) :: more) i d v →
         (a.callsAt s.derivedFacts s p st = false → mid more i d v) ∧
         (a.callsAt s.derivedFacts s p st = true →
-          ReadsCall (inp.fullHost laws) s f.slotsOf ExchangePosition.everyAddon a
+          ReadsCall (inp.fullHost laws) s f.slotsOf ExchangePosition.addons a
             (f.access s a) p i d v ∧
           ∀ y, (((inp.addons.contents a).callAt s (inp.access s a) p).exchange i.2 v).Reaches d
             i.1 y →

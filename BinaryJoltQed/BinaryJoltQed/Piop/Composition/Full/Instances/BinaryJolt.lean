@@ -92,7 +92,10 @@ Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
   stated at the host `fullHost`, which reads it. (c)
 * `addons` (`BinaryJoltInputs.AddonFacts`): the add-ons' proofs at that host. Completeness reads
   their `honest` fields: each add-on's exchanges accept on the slices of every honest assembled
-  run that places it at every position (`HonestAddonPasses`). (c)
+  run that places it at each position where its exchange does not keep the transcript
+  (`HonestAddonPasses`). Rust's order (`ExchangePosition.addons`) is such a run
+  (`AddonFacts.placed_or_keeps`),
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`). (c)
 * `BinaryJoltInputs.HostedStagesComplete`: at every admitted shape that is not plain, the host
   stages' honest facts (`HostStagesHonest`): an invariant from the honest start value to the
   closing script, each host stage and each image and advice stage up to its error, the errors

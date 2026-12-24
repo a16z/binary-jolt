@@ -25,6 +25,7 @@ An add-on proves five things against the host.
   true on committed data.
 * `HostStep`, `AddonSlice`: one honest step of the host, and what one add-on sees of an honest
   run.
+* `AddonSlice.KeepsAt`: the slice's exchange at a position ends at the transcript it started at.
 * `HonestAddonPasses`: the add-on's part of the honest run passes.
 * `AssembledRun`: the one honest run of all add-ons, with transcripts chained in order.
 * `Schedule.Addon.runsAt`: whether the exchange of an add-on at a position runs.
@@ -164,6 +165,16 @@ def ClaimsHold (y : AddonSlice H ext s x w) : Prop :=
     ∀ t ∈ c.cycleClaims s x.1 y.early.1 y.registered.1 y.certified.1 y.recorded.1
       (y.host .reduce).view, TensorClaimHolds t d
 
+/-- **The slice's exchange at `p` ends at the transcript it started at.** The verifier calls
+no exchange of an add-on at a position where Rust's order does not list it, so such an exchange
+must leave the transcript as it found it: it is the empty one there.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+def KeepsAt (y : AddonSlice H ext s x w) : ExchangePosition → Prop
+  | .beforeOuter => y.early.2 = y.input .beforeOuter
+  | .beforeSlots => y.registered.2 = y.input .beforeSlots
+  | .afterCycles => y.certified.2 = y.input .afterCycles
+  | .beforeBytecode => y.recorded.2 = y.input .beforeBytecode
+
 end AddonSlice
 
 /-- **The transcript threads through a list of exchanges.** Start at `t`. Each exchange of the
@@ -253,20 +264,24 @@ end AssembledRun
 `x`, its committed data `d` and its honest route.
 
 * The add-on's identities hold on `d`.
-* Take any assembled run of a list of add-ons `exts` that places this add-on, as `k`, at every
-  position. On its slice, each of the add-on's exchanges accepts and keeps `d`.
+* Take any assembled run of a list of add-ons `exts` and an add-on `k` of it that is this one.
+  At each position, either the run places `k` there, or `k`'s exchange there ends at the
+  transcript it started at (`AddonSlice.KeepsAt`). On `k`'s slice, each of the add-on's
+  exchanges accepts and keeps `d`.
 * Every member, gather and tensor claim built from that slice is true.
 
 The slice comes from one assembled run, so its views and results come from one execution. The
 other add-ons and the order are arbitrary, so this covers every place the run can start the
-add-on's exchanges.
+add-on's exchanges. Rust's order (`ExchangePosition.addons`) places each add-on only where it
+has an exchange, and its exchange elsewhere is the empty one, which keeps the transcript. So
+the obligation covers a run in Rust's order.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
 def HonestAddonPasses (H : Host) (ext : ExtensionSlots H.toHostObjects) (s : Shape)
     (x : H.Input s) (w : H.Witness s) : Prop :=
   ext.semantics.Identities s x.1 (H.commit s x w) ∧
     ∀ {ι : Type} (exts : ι → ExtensionSlots H.toHostObjects) (order : ExchangePosition → List ι)
-      (g : AssembledRun H exts order s x w) (k : ι), exts k = ext → (∀ p, k ∈ order p) →
-        (g.slice k).Accepts ∧ (g.slice k).ClaimsHold
+      (g : AssembledRun H exts order s x w) (k : ι), exts k = ext →
+        (∀ p, k ∈ order p ∨ (g.slice k).KeepsAt p) → (g.slice k).Accepts ∧ (g.slice k).ClaimsHold
 
 namespace AssembledRun
 
@@ -274,10 +289,12 @@ variable {H : Host} {ι : Type} {ext : ι → ExtensionSlots H.toHostObjects}
   {order : ExchangePosition → List ι} {s : Shape} {x : H.Input s} {w : H.Witness s}
 
 /-- **Every add-on passes on the one assembled run.** Suppose each add-on's part of an honest
-run passes. Then on any assembled run, every exchange of an add-on placed at every position
-accepts and keeps the data, and every claim of that add-on is true. -/
+run passes. Then on any assembled run, every exchange of an add-on that is placed at each
+position or keeps the transcript there accepts and keeps the data, and every claim of that
+add-on is true. -/
 theorem passes (g : AssembledRun H ext order s x w)
-    (h : ∀ k, HonestAddonPasses H (ext k) s x w) (k : ι) (placed : ∀ p, k ∈ order p) :
+    (h : ∀ k, HonestAddonPasses H (ext k) s x w) (k : ι)
+    (placed : ∀ p, k ∈ order p ∨ (g.slice k).KeepsAt p) :
     (g.slice k).Accepts ∧ (g.slice k).ClaimsHold :=
   (h k).2 ext order g k rfl placed
 
