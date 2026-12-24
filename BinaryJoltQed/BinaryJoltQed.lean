@@ -1466,6 +1466,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Collisions
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Compiler
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Cube
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Expansion
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.ClassOrder
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Completeness
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Eval
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Joint
