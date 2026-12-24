@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Layout
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
 
 /-!
@@ -20,11 +21,13 @@ checks of header admission tie the two:
   decide whether the Keccak chain shares the front's ticks and whether the auxiliary opening
   runs.
 * `mPlaced`: the placement reserves an M table only when M is on, as
-  `crates/binary-jolt-verifier/src/statement/integer.rs:57` (`with_integer_capacities`) requires.
-  M's front and registration then run exactly when the ledger lists them.
+  `crates/binary-jolt-verifier/src/statement/integer.rs:52-60` (`with_integer_capacities`)
+  requires. M's front and registration then run exactly when the ledger lists them. Header
+  admission gives it (`mPlacedWithM_of_headerAdmitted`).
 
 ## Main results
 
+* `mPlacedWithM_of_headerAdmitted`: header admission reserves an M table only when M is on.
 * `FullShape.guardedRows_stageSegments`: a stage's guarded segments list its layout rows.
 * `hostedLayout_ledger_eq`: the `ledger_eq` field of `HostedAt` for `hostedLayout`.
 -/
@@ -40,9 +43,37 @@ open Schedule (Stage)
 
 /-- **The placement reserves an M table only when M is on.** Rust places the integer records
 only for a configuration with M.
-`crates/binary-jolt-verifier/src/statement/integer.rs:57` (`with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs:52-60` (`with_integer_capacities`) -/
 def MPlacedWithM (s : Shape) : Prop :=
   s.core.placement.integer.isSome = true → s.configuration.m = true
+
+/-- **Header admission reserves an M table only when M is on**, for every mirror. An admitted
+placement reserves an M table only for a positive M capacity
+(`Full.Epoch1.PlacementAdmitted.integer`). Then the header lists an M record, and the header
+reader admits a record only when the configuration enables its family.
+`crates/binary-jolt-arith/src/integer/placement.rs:328` (`RecordPlacement::capacities`),
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:111-117` (`read_checked`) -/
+theorem mPlacedWithM_of_headerAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
+    {s : Shape} (admitted : s.HeaderAdmitted mirrors) : MPlacedWithM s := by
+  intro core
+  have integer : s.placement.integer.isSome := by
+    simpa only [Shape.core, Spec.Full.Epoch1.basePlacement, Option.isSome_map] using core
+  obtain ⟨inWord, padded, chosen⟩ := admitted.placementValid.integer
+  rw [chosen, _root_.BinaryJoltQed.Full.Epoch1.integerReservation] at integer
+  have sum : ((List.finRange 13).map fun opcode =>
+      s.records.capacityOf (.m opcode)).sum ≠ 0 := by
+    intro zero
+    simp only [zero, ↓reduceIte, Option.isSome_none, Bool.false_eq_true] at integer
+  obtain ⟨opcode, -, pos⟩ : ∃ opcode ∈ List.finRange 13,
+      s.records.capacityOf (.m opcode) ≠ 0 := by
+    by_contra none
+    exact sum (List.sum_eq_zero fun x mem => by
+      obtain ⟨opcode, inRange, rfl⟩ := List.mem_map.1 mem
+      exact Classical.byContradiction fun pos => none ⟨opcode, inRange, pos⟩)
+  obtain ⟨entry, mem, type⟩ := exists_mem_of_capacityOf pos
+  have on := List.all_eq_true.1 admitted.records.2 entry mem
+  rw [type] at on
+  exact on
 
 /-- A guarded list of segments lists `rows` when it lists them while the guard holds, and `rows`
 is empty when it does not. -/

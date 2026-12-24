@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Hosted
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlySegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortSegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OpeningPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.GatherPricing
@@ -28,6 +29,9 @@ script draws nothing: every row belongs to a body stage, and the final stage `fi
 
 ## Which segments have a definition
 
+* The stages from `commit` to `spartan.outer`: `commit` has no segment, since the trace
+  commitment is the witness message; the others are one segment each, with the wires of
+  `Instances/Host/EarlySegments.lean`.
 * The slot registrations: `FullShape.slotRegistrationSegments`, split at the M registration, the
   product registrations and the crossing values.
 * The five stages between the join and the memory stream: `gapSegment`.
@@ -35,10 +39,9 @@ script draws nothing: every row belongs to a body stage, and the final stage `fi
 * The opening stages: `openingSegment`.
 
 The remaining stages have no segment definition. Each is one segment with its rows and a wire
-that the layout takes as a parameter (`StageWires.other`): `commit`, `m.front`, `bigint.front`,
-`bigint.registration`, `keccak.native`, `keccak.ram`, `spartan.outer`, `router.slots`,
-`router.cycles`, `bytecode.challenges`, `keccak.records`, `product.preparation` and
-`keccak.finish`. The port batch's wire is a parameter too (`StageWires.portBatch`); it is
+that the layout takes as a parameter (`StageWires.other`): `router.slots`, `router.cycles`,
+`bytecode.challenges`, `keccak.records`, `product.preparation` and `keccak.finish`. The port
+batch's wire is a parameter too (`StageWires.portBatch`); it is
 `Schedule.scheduledPortBatchSpec` of the host's port batch (`portBatchSegment`).
 
 ## Main definitions
@@ -81,6 +84,7 @@ end FullShape
 
 /-- **The inputs of the segment definitions at a shape, and the wires that have none.**
 
+* `front`, `outer`: the BitZ front's and the outer batch's dimensions (`frontWire`, `outerWire`).
 * `bridge`, `certificate`: M's bridge view and pointer certificate, read by the segment of M's
   pointer certificate (`gapSegment`).
 * `stream`, `read`, `plan`, `pair`: the memory stream's configurations, read plan and pairing
@@ -88,6 +92,10 @@ end FullShape
 * `portBatch`: the wire of the bytecode batch with its port parameters.
 * `other`: the wire of each stage that has no segment definition. -/
 structure StageWires (s : Shape) where
+  /-- The BitZ front's dimensions. -/
+  front : FrontInputs
+  /-- The outer batch's dimensions. -/
+  outer : OuterInputs
   /-- M's bridge view. -/
   bridge : BridgeView (committedBundle s)
   /-- M's pointer certificate. -/
@@ -125,9 +133,16 @@ variable (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
 
 /-- **The segments of each stage**, with their rows and wires. The cycle reduction has none here:
 `reductionRowSegments` supplies its one segment. The stages whose rows moved to another stage
-have none. -/
+have none, and neither does `commit`, whose trace commitment is the witness message.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:97-110` (`read_body`) -/
 def stageSegments (st : Stage) : List (List Ledger.Full.Event × OracleProtocolSpec) :=
   match st with
+  | .commit => []
+  | .mFront | .bigintFront => [(FullShape.layoutRows full st, frontWire full w.front)]
+  | .bigintRegistration => [(FullShape.layoutRows full st, registrationWire full)]
+  | .keccakNative => [(FullShape.layoutRows full st, keccakNativeWire full)]
+  | .keccakRam => [(FullShape.layoutRows full st, keccakRamWire full)]
+  | .spartanOuter => [(FullShape.layoutRows full st, outerWire full w.outer)]
   | .mRegistration =>
     (FullShape.slotRegistrationSegments full).take full.base.reserved.toList.length
   | .productRegistration =>
@@ -145,9 +160,8 @@ def stageSegments (st : Stage) : List (List Ledger.Full.Event × OracleProtocolS
     (openingSegment full view st).toList
   | .memoryImage | .adviceReduction | .memoryValue | .portParameters | .reduceCycles
   | .finish => []
-  | .commit | .mFront | .bigintFront | .bigintRegistration | .keccakNative | .keccakRam
-  | .spartanOuter | .routerSlots | .routerCycles | .bytecodeChallenges | .keccakRecords
-  | .productPreparation | .keccakFinish => [(FullShape.layoutRows full st, w.other st)]
+  | .routerSlots | .routerCycles | .bytecodeChallenges | .keccakRecords | .productPreparation
+  | .keccakFinish => [(FullShape.layoutRows full st, w.other st)]
 
 end Segments
 
