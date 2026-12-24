@@ -27,6 +27,7 @@ this second form, between the statement and the finish.
 
 * `keccakGkr_checked_mapBundle`: the GKR through the map is certified from a true output claim.
 * `RunsGkr.checked`: a host script that runs the GKR has the same certificate.
+* `RunsGkr.segments_checked`: the same for the segment part alone, with no output table.
 * `RunsGkr.finish_checked`: the GKR, then the finish stage `finishScript`, then any rest, is
   certified from the rest's certificate at every `CheckedSplit`. The finish adds no error.
 
@@ -106,6 +107,29 @@ theorem RunsGkr.checked (hcorrect : params.rmfe.Correct) (htail : params.WordTai
   obtain ⟨tree⟩ := Checked.of_sound (a := claim) (d := tables.f d)
     (post := fun out t => out.Holds t.start t.outputs)
     (Piop.Keccak.keccakGkr_rbrSound params hcorrect htail) id fun _ h => h
+  refine ⟨tree.weaken id fun tr h => ?_⟩
+  obtain ⟨checks, out, data⟩ := runs d tr
+  rw [← checks, ← out, ← data]
+  exact h
+
+/-- **A host script that runs the Keccak GKR is certified for the segment part alone.** If the
+segment part of the output claim fails on the viewed starts (`OutputClaim.SegmentsHold`), a run
+passes every check and ends with boundary openings true on the viewed starts only after a bad
+challenge, at the errors `keccakGkrRoundError`, whatever the output table holds
+(`Piop.Keccak.keccakGkr_segments_rbrSound`).
+`crates/binary-jolt-keccak-gkr/src/claims.rs:20-27` (`Claims`) -/
+theorem RunsGkr.segments_checked (hcorrect : params.rmfe.Correct)
+    (htail : params.WordTailDefined) {claim : OutputClaim shape F128} {M : OracleBundle}
+    {view : OracleMap M (keccakTables shape F128)}
+    {g : Choreo .oracle (.base O) M Unit Unit (Claims shape F128)
+      (keccakGkrProtocolSpec params shape)}
+    (runs : RunsGkr params shape tables claim view g) (d : O.Data) :
+    Checked g d (claim.SegmentsHold params (tables.f d).start)
+      (fun out m => out.BoundaryHolds (view.f m).start)
+      (keccakGkrRoundError params shape) := by
+  obtain ⟨tree⟩ := Checked.of_sound (a := claim) (d := tables.f d)
+    (post := fun out t => out.BoundaryHolds t.start)
+    (Piop.Keccak.keccakGkr_segments_rbrSound params hcorrect htail) id fun _ h => ⟨h, trivial⟩
   refine ⟨tree.weaken id fun tr h => ?_⟩
   obtain ⟨checks, out, data⟩ := runs d tr
   rw [← checks, ← out, ← data]

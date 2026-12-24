@@ -39,6 +39,8 @@ from the RAM (`CornerRecords.inputStates`) follows the layout at both boundary p
   `OutputHalf`.
 * `TailCertifiesBoundary.of_reads`: the premise on the starts read from the RAM and the
   checkpoints, under true routed claims, from the RAM sources' content and `OutputHalf`.
+* `TailCertifiesSegments.of_reads`: the boundary openings alone on the same starts, with no
+  `OutputHalf`: the premise of `afterStatement_segments_checked`.
 * `OutputHalf.false_of_unwritten`, `TailCertifiesBoundary.false_of_unwritten`: one native tail
   with closed endpoints, true routed claims and nonzero weight on an unwritten output lane
   refutes each.
@@ -147,6 +149,31 @@ theorem TailCertifiesBoundary.of_reads {entries : RecordEntries}
     TailCertifiesBoundary keccak g.tables params (RoutedClaimsHold g) view sources d :=
   TailCertifiesBoundary.of_halves g _ nonempty ramAt _ (fun _ h => h.1) view sources d named
     starts (fun run split holds => g.layouts_of_routed ramAt nonempty run split holds.2) output
+
+/-- **The boundary openings of every native tail from the starts read from the RAM.** Let the
+viewed starts be segment 0 read from the RAM (`CornerRecords.inputStates`) with segment 1 from
+the committed checkpoints, and let the RAM sources name the records' port words. Then closed
+endpoints and true routed claims (`RoutedClaimsHold`: checkpoints and flags) make every native
+tail's middle and input openings true on the viewed starts. Unlike `TailCertifiesBoundary.of_reads`
+it needs no `OutputHalf`, so it holds with an occupied short partition.
+
+What remains unproved: `starts` (the viewed starts are the ones read from the committed records
+and the RAM), `named` (the RAM sources' content, which `honestSources_name` gives for the honest
+sources), and the routed claims, which the opening stage certifies.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362-428` (`Routing::finish`) -/
+theorem TailCertifiesSegments.of_reads {entries : RecordEntries}
+    (g : CornerRecords keccak entries) (nonempty : keccak.partitions ≠ [])
+    (ramAt : ℕ → Ports.Ram)
+    (view : OracleMap O (Piop.Keccak.keccakTables (gkrShape keccak) F128))
+    (sources : RamSources (O.sum (Piop.Keccak.keccakTables (gkrShape keccak) F128)))
+    (d : O.Data) (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (starts : (view.f d).start = g.checkpointStates (g.inputStates ramAt)) :
+    TailCertifiesSegments keccak g.tables params (RoutedClaimsHold g) view sources d := by
+  intro run split closes holds
+  rw [starts]
+  have layouts := g.layouts_of_routed ramAt nonempty run split holds.2
+  exact split.boundaryHolds_of_closed run.low run.outputs g _ nonempty holds.1 ramAt sources
+    (d, view.f d) named layouts.1 layouts.2 closes
 
 /-- **`OutputHalf` fails as soon as one native tail weighs an unwritten output lane.** Take a
 native tail whose endpoints close and whose routed claims hold, and a lane `ℓ` of corner `c` at

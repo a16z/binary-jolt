@@ -9,8 +9,9 @@ middle slot rounds, sends the middle word, runs the four low rounds and the slot
 closes with the 64 bit slices and the challenge `ρ`.
 
 The state after each move is the claim of the old soundness proof at that point. Each state
-also asks that the output opening holds. The head challenges fixed that opening before the
-layers, and the tail outputs it unchanged.
+also asks that the output opening meets the caller's output side (`OutputSide`): for the
+reduction itself, that it holds on the output table. The head challenges fixed that opening
+before the layers, and the tail outputs it unchanged.
 
 ## Main results
 
@@ -27,16 +28,46 @@ open scoped ENNReal
 variable {F : Type} [Field F] [Fintype F] [DecidableEq F] [CharP F 2] (params : Params F)
   {shape : Shape} (output : OutputClaim shape F) (head : HeadChallenges shape F)
 
+/-- The output opening that the reduction returns: the claimed lanes weighed at the head lane
+point, as a word claim at the instance point
+(`crates/binary-jolt-keccak-gkr/src/claims.rs::output_claim`). -/
+def outputOpening : Opening F (shape.nLog + 5 + 6) :=
+  wordClaim params.wordBasis (Fin.append output.point head.2)
+    (∑ lane : Fin 25, eqAt head.2 lane.val * output.lanes lane)
+
 /-- The output opening at the head lane point holds on the table of outputs. -/
 def OutputOpens (d : KeccakTables) : Prop :=
-  (wordClaim params.wordBasis (Fin.append output.point head.2)
-    (∑ lane : Fin 25, eqAt head.2 lane.val * output.lanes lane)).Holds
-      (outputTable shape.nLog d.outputs)
+  (outputOpening params output head).Holds (outputTable shape.nLog d.outputs)
+
+/-- What a caller asks of the output opening on the tables. The reduction asks the opening to hold
+on the output table (`OutputOpens`). A caller that reads only part of the output, as the Keccak
+link reads only the written lanes of a short record
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:132`), asks less. -/
+abbrev OutputSide (shape : Shape) (F : Type) [Field F] : Type :=
+  Opening F (shape.nLog + 5 + 6) → KeccakTables → Prop
+
+/-- The output language under the output side `outSide`: the boundary openings hold, and the
+output opening meets `outSide`. With `outSide` the output table's opening it is `outputLanguage`
+(`outputLanguage_eq_with`). -/
+def outputLanguageWith (outSide : OutputSide shape F) :
+    Set (Claims shape F × (keccakTables shape F).Data) :=
+  {x | x.1.BoundaryHolds x.2.start ∧ outSide x.1.output x.2}
+
+/-- The reduction's own output side: the output opening holds on the output table. -/
+def tableSide : OutputSide shape F :=
+  fun o d => o.Holds (outputTable shape.nLog d.outputs)
+
+omit [Fintype F] [DecidableEq F] [CharP F 2] in
+/-- The reduction's own output language asks the output opening to hold on the output table. -/
+theorem outputLanguage_eq_with : outputLanguage shape F = outputLanguageWith tableSide :=
+  rfl
+
+variable (outSide : OutputSide shape F)
 
 /-- The side condition of the layers: the committed scalar is the true middle value, and the
-output opening holds. -/
+output opening meets `outSide`. -/
 def tailSide (committed : F) (d : KeccakTables) : Prop :=
-  committed = middleValue params output d.start head ∧ OutputOpens params output head d
+  committed = middleValue params output d.start head ∧ outSide (outputOpening params output head) d
 
 /-- The middle opening, when there is one, holds on the boundary table. -/
 def MiddleOpens (middleSlot : Fin shape.middleRoundCount → F)
@@ -62,14 +93,14 @@ theorem middle_facts (d : KeccakTables) :
   · have e : middleSummand params output head d = fun m => middleTarget params output head
         d.start (fun i => m ⟨i.val, by simp [Shape.middleRoundCount, h]⟩) := by
       funext m
-      simp only [middleSummand, if_pos h]
+      simp only [middleSummand, ite_eq_left h]
       congr 1
       funext i
-      exact dif_pos h
+      exact dite_eq_left h
     rw [e]
     exact middle_quad params output head d.start h
   · have hz : middleValue params output d.start head = 0 := by
-      haveI : IsEmpty (Fin (shape.segments - 1)) := ⟨fun i => absurd i.isLt (by omega)⟩
+      have : IsEmpty (Fin (shape.segments - 1)) := ⟨fun i => absurd i.isLt (by omega)⟩
       simp [middleValue]
     refine ⟨fun _ _ => ⟨0, 0, 0, fun _ => by simp [middleSummand, h]⟩, ?_⟩
     simp [middleSummand, h, hz]
@@ -85,12 +116,13 @@ theorem middle_word (htail : params.WordTailDefined) (d : KeccakTables)
   by_cases h : 1 < shape.segments
   · have hw := (boundary_word params htail d.start output.point (middleSlotPoint m)
       (committedScalar shape words)).mp (hopen _ (by simp [middleOpening, h]))
-    simp only [middleExpected, middleSummand, if_pos h, middleTarget, slotWeight, middleTable]
+    simp only [middleExpected, middleSummand, ite_eq_left h, middleTarget, slotWeight, middleTable]
     rw [hw]
   · simp [middleExpected, middleSummand, h]
 
 variable [SampleableType F]
 
+omit [Fintype F] [CharP F 2] [SampleableType F] in
 /-- **The middle word.** Let `P` be a side condition on the tables. If the claim after the
 middle rounds is false, no word passes the middle check with a true middle opening. The step
 has no challenge, so its error is zero. -/
@@ -120,7 +152,8 @@ theorem sendMiddleWord_sound {S : Type} (htail : params.WordTailDefined)
 
 /-- The event after `ρ` in the close of the tail: the input check passes, the input opening
 holds, and the middle and output openings hold. -/
-abbrev CloseEvent (claim : Claim shape F) (middle : Option (Opening F (shape.nLog + shape.slotLog + 6)))
+abbrev CloseEvent (claim : Claim shape F)
+    (middle : Option (Opening F (shape.nLog + shape.slotLog + 6)))
     (low : Fin 4 → F) (slot : Fin shape.slotLog → F) (value : F) (d : KeccakTables)
     (slices : Fin 64 → F) (rho : Fin 6 → F) : Prop :=
   muAt claim.mu low * slotSegment (segmentPoint claim.point) slot 0 shape.segments *
@@ -128,9 +161,10 @@ abbrev CloseEvent (claim : Claim shape F) (middle : Option (Opening F (shape.nLo
     (⟨Fin.append (Fin.append (joinInstance low (packPoint claim.point)) slot) rho,
         ∑ z : Fin 64, eqAt rho z.val * slices z⟩ : Opening F (shape.nLog + shape.slotLog + 6)).Holds
       (boundaryTable shape d.start) ∧
-    ((∀ o ∈ middle, o.Holds (boundaryTable shape d.start)) ∧ OutputOpens params output head d)
+    ((∀ o ∈ middle, o.Holds (boundaryTable shape d.start)) ∧
+      outSide (outputOpening params output head) d)
 
-omit [SampleableType F] in
+omit [CharP F 2] [SampleableType F] in
 /-- From a false slot claim, a passing input check makes the input opening hold for at most a
 `6 / |F|` share of `ρ`. The slices must differ from the true ones, and two distinct slice
 vectors agree at `ρ` for at most six coordinates' worth of roots. -/
@@ -138,19 +172,22 @@ theorem closeTail_bound (claim : Claim shape F)
     (middle : Option (Opening F (shape.nLog + shape.slotLog + 6))) (low : Fin 4 → F)
     (slot : Fin shape.slotLog → F) (value : F) (d : KeccakTables)
     (hx : ¬ (QuadHolds (inputTarget claim d.start low) shape.slotLog slot value ∧
-      ((∀ o ∈ middle, o.Holds (boundaryTable shape d.start)) ∧ OutputOpens params output head d)))
+      ((∀ o ∈ middle, o.Holds (boundaryTable shape d.start)) ∧
+        outSide (outputOpening params output head) d)))
     (slices : Fin 64 → F) :
-    uniformProb Finset.univ (CloseEvent params output head claim middle low slot value d slices) ≤
+    uniformProb Finset.univ
+        (CloseEvent params output head outSide claim middle low slot value d slices) ≤
       fieldShare F 6 := by
   by_cases hs : (∀ o ∈ middle, o.Holds (boundaryTable shape d.start)) ∧
-      OutputOpens params output head d
+      outSide (outputOpening params output head) d
   swap
   · exact uniformProb_le_of_forall_not (fun _ h => hs h.2.2) _
   by_cases hc : muAt claim.mu low * slotSegment (segmentPoint claim.point) slot 0 shape.segments *
       atSlices claim.weights (slotLane slot) slices = value
   swap
   · exact uniformProb_le_of_forall_not (fun _ h => hc h.1) _
-  have hne : slices ≠ boundarySlice shape d.start (joinInstance low (packPoint claim.point)) slot := by
+  have hne :
+      slices ≠ boundarySlice shape d.start (joinInstance low (packPoint claim.point)) slot := by
     intro he
     refine hx ⟨(quadHolds_end _ _ _).mpr ?_, hs⟩
     rw [inputTarget_eq, ← he]
@@ -162,6 +199,7 @@ theorem closeTail_bound (claim : Claim shape F)
   rw [boundary_eval] at hin
   exact hin
 
+omit [CharP F 2] in
 /-- **The close of the tail.** If the claim after the slot rounds is false, the output claims
 all hold for at most a `6 / |F|` share of `ρ`.
 `crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
@@ -173,14 +211,14 @@ theorem closeTail_sound {S : Type} (claim : Claim shape F)
       |>.rbrSoundnessUsing
       {x | QuadHolds (inputTarget claim x.2.start low) shape.slotLog slot value ∧
         ((∀ o ∈ middle, o.Holds (boundaryTable shape x.2.start)) ∧
-          OutputOpens params output head x.2)}
-      (outputLanguage shape F) ⟨uniformDraw (closeTailProtocolSpec F)⟩
+          outSide (outputOpening params output head) x.2)}
+      (outputLanguageWith outSide) ⟨uniformDraw (closeTailProtocolSpec F)⟩
       (fun _ => fieldShare F 6) :=
   RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨_, d⟩ hx =>
     .messageKeep fun slices => .oracleChallenge
-      (CloseEvent params output head claim middle low slot value d slices)
+      (CloseEvent params output head outSide claim middle low slot value d slices)
       (fun _ => (prob_uniform _).trans_le
-        (closeTail_bound params output head claim middle low slot value d hx slices))
+        (closeTail_bound params output head outSide claim middle low slot value d hx slices))
       fun _ => .done fun bad acc => by
         obtain ⟨⟨hmid, hin⟩, hout⟩ := accepted_mem acc
         exact bad ⟨of_decide_eq_true (accepted_checks acc _ (List.mem_singleton_self _)), hin,
@@ -195,19 +233,20 @@ close costs `6 / |F|`.
 `crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
 theorem keccakTail_sound (htail : params.WordTailDefined) (committed : F) :
     (oracleVerifier (keccakTail params output head committed)).rbrSoundnessUsing
-      (layerLanguage (tailSide params output head committed) shape.depth) (outputLanguage shape F)
+      (layerLanguage (tailSide params output head outSide committed) shape.depth)
+      (outputLanguageWith outSide)
       ⟨uniformDraw (tailProtocolSpec shape F)⟩ (tailRoundError shape) := by
   refine sound_bind
     (relMid := fun a : LayerState shape F =>
       {x : ((Fin shape.middleRoundCount → F) × F) × (keccakTables shape F).Data |
         QuadHolds (middleSummand params output head x.2) shape.middleRoundCount x.1.1 x.1.2 ∧
           (a.claim.Holds (levelStates shape x.2.start shape.depth) ∧
-            OutputOpens params output head x.2)})
+            outSide (outputOpening params output head) x.2)})
     (fun a => ?_) (fun a => ?_)
   · refine sound_const _ (fun _ d h => ?_) (sumcheckRounds_sound (B := keccakTables shape F) _ _
       (fun i r v d => QuadHolds (middleSummand params output head d) i r v ∧
         (a.claim.Holds (levelStates shape d.start shape.depth) ∧
-          OutputOpens params output head d))
+          outSide (outputOpening params output head) d))
       (fieldShare F 2) fun i r v d hx c =>
         quad_round_side (middle_facts params output head d).1 _ i r v hx c)
     exact ⟨h.2.1, ((quadHolds_zero _ _ _).mp h.1).trans (middle_facts params output head d).2,
@@ -217,21 +256,22 @@ theorem keccakTail_sound (htail : params.WordTailDefined) (committed : F) :
       {x : (Fin shape.middleCount → F) × (keccakTables shape F).Data |
         MiddleOpens params output middle.1 x.1 x.2 ∧
           (a.claim.Holds (levelStates shape x.2.start shape.depth) ∧
-            OutputOpens params output head x.2)})
+            outSide (outputOpening params output head) x.2)})
     (fun middle => ?_) (fun middle => ?_)
   · exact sound_const middle (fun _ _ h => h)
       (sendMiddleWord_sound (S := (Fin shape.middleRoundCount → F) × F) params output head htail
         (fun d => a.claim.Holds (levelStates shape d.start shape.depth) ∧
-          OutputOpens params output head d) middle.1 middle.2 _)
+          outSide (outputOpening params output head) d) middle.1 middle.2 _)
   refine sound_bind
     (relMid := fun words : Fin shape.middleCount → F =>
       {x : ((Fin 4 → F) × F) × (keccakTables shape F).Data |
         QuadHolds (lowTarget a.claim x.2.start) 4 x.1.1 x.1.2 ∧
-          (MiddleOpens params output middle.1 words x.2 ∧ OutputOpens params output head x.2)})
+          (MiddleOpens params output middle.1 words x.2 ∧
+            outSide (outputOpening params output head) x.2)})
     (fun words => ?_) (fun words => ?_)
   · refine sound_const _ (fun _ d h => ?_) (sumcheckRounds_sound (B := keccakTables shape F) _ _
       (fun i r v d => QuadHolds (lowTarget a.claim d.start) i r v ∧
-        (MiddleOpens params output middle.1 words d ∧ OutputOpens params output head d))
+        (MiddleOpens params output middle.1 words d ∧ outSide (outputOpening params output head) d))
       (fieldShare F 2) fun i r v d hx c =>
         quad_round_side (low_quad a.claim d.start) _ i r v hx c)
     exact ⟨h.2.1, (low_sum a.claim d.start).mpr ((quadHolds_zero _ _ _).mp h.1), h.2.2⟩
@@ -239,17 +279,18 @@ theorem keccakTail_sound (htail : params.WordTailDefined) (committed : F) :
     (relMid := fun low : (Fin 4 → F) × F =>
       {x : ((Fin shape.slotLog → F) × F) × (keccakTables shape F).Data |
         QuadHolds (inputTarget a.claim x.2.start low.1) shape.slotLog x.1.1 x.1.2 ∧
-          (MiddleOpens params output middle.1 words x.2 ∧ OutputOpens params output head x.2)})
+          (MiddleOpens params output middle.1 words x.2 ∧
+            outSide (outputOpening params output head) x.2)})
     (fun low => ?_) (fun low => ?_)
   · refine sound_const _ (fun _ d h => ?_) (sumcheckRounds_sound (B := keccakTables shape F) _ _
       (fun i r v d => QuadHolds (inputTarget a.claim d.start low.1) i r v ∧
-        (MiddleOpens params output middle.1 words d ∧ OutputOpens params output head d))
+        (MiddleOpens params output middle.1 words d ∧ outSide (outputOpening params output head) d))
       (fieldShare F 2) fun i r v d hx c =>
         quad_round_side (input_quad a.claim d.start low.1) _ i r v hx c)
     exact ⟨(quadHolds_end _ _ _).mpr (((quadHolds_zero _ _ _).mp h.1).trans (input_sum _ _ _)),
       h.2⟩
   exact sound_diag fun slot =>
-    closeTail_sound (S := (Fin shape.slotLog → F) × F) params output head a.claim
+    closeTail_sound (S := (Fin shape.slotLog → F) × F) params output head outSide a.claim
       (middleOpening params output middle.1 words) low.1 slot.1 slot.2 _
 
 end BinaryJoltQed.Piop.Keccak
