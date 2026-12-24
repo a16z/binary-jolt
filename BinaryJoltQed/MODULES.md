@@ -702,6 +702,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/HonestAssembly.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestAssembly.lean) | An honest assembled run exists | hand-written |
 | [`Piop/Composition/Full/Interface/HonestRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestRun.lean) | The honest input of completeness | hand-written |
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
+| [`Piop/Composition/Full/Interface/Host/GapPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/GapPricing.lean) | Exact pricing of the cycle stages after the join | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OpeningPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OpeningPricing.lean) | Exact pricing of the openings and the close | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterFront.lean) | The sparse prologue of the outer stage draws what its nonce row prices | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |

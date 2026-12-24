@@ -674,6 +674,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.GatherDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestAssembly
 import BinaryJoltQed.Piop.Composition.Full.Interface.HonestRun
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.GapPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OpeningPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
