@@ -5,7 +5,7 @@
 | Author(s)   | Quang Dao                      |
 | Created     | 2026-12-24                     |
 | Status | proposed |
-| PR          |                                |
+| PR          | [#35](https://github.com/a16z/binary-jolt/pull/35) |
 
 ## Summary
 
