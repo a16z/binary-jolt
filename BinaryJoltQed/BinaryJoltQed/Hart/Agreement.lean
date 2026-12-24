@@ -77,20 +77,6 @@ private noncomputable def registerWordPrefix (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59) (s : SailState) :
     { result // ext_decode w s = result } := by decode_opcode 22
 
-/-- The guards shared by multiplications and divisions on registers (funct7 1), up to the
-first guard that needs funct3. -/
-private noncomputable def mulPrefix (w : BitVec 32)
-    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
-    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
-    { result // ext_decode w s = result } := by decode_opcode 41
-
-/-- The guards shared by word multiplications and divisions on registers (funct7 1), up to the
-first guard that needs funct3. -/
-private noncomputable def mulWordPrefix (w : BitVec 32)
-    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59)
-    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
-    { result // ext_decode w s = result } := by decode_opcode 44
-
 /-- The opcode guards shared by atomic instructions. -/
 private noncomputable def atomicPrefix (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 47) (s : SailState) :
@@ -109,6 +95,38 @@ private noncomputable def remainingTests (w : BitVec 32) (s : SailState)
 private theorem after_opcode (w : BitVec 32) (s : SailState)
     (run : { result // ext_decode w s = result }) :
     ext_decode w s = remainingTests w s run := run.property
+
+/-- Extend a shared prefix `run` by the guards that a smaller group of instructions shares. -/
+private noncomputable def continuePrefix (w : BitVec 32) (s : SailState)
+    (run : { result // ext_decode w s = result })
+    (rest : { result // remainingTests w s run = result }) :
+    { result // ext_decode w s = result } :=
+  ⟨rest.val, (after_opcode w s run).trans rest.property⟩
+
+/-- The guards shared by multiplications and divisions on registers (funct7 1), up to the
+first guard that needs funct3. -/
+private noncomputable def mulPrefix (w : BitVec 32)
+    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
+    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
+    { result // ext_decode w s = result } :=
+  continuePrefix w s (registerPrefix w hop s) (by decode_opcode 32)
+
+/-- The guards shared by word multiplications and divisions on registers (funct7 1), up to the
+first guard that needs funct3. -/
+private noncomputable def mulWordPrefix (w : BitVec 32)
+    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59)
+    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
+    { result // ext_decode w s = result } :=
+  continuePrefix w s (registerWordPrefix w hop s) (by decode_opcode 22)
+
+/-- The guards shared by CSR instructions, whose funct3 is neither 0 (ECALL, EBREAK, MRET and
+the other privileged words) nor 4, up to the CSR address check. -/
+private noncomputable def csrPrefix (w : BitVec 32)
+    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
+    (h0 : (Sail.BitVec.extractLsb w 14 12).toNat ≠ 0)
+    (h4 : (Sail.BitVec.extractLsb w 14 12).toNat ≠ 4) (s : SailState) :
+    { result // ext_decode w s = result } :=
+  continuePrefix w s (systemPrefix w hop s) (by decode_opcode 52)
 
 /-- Resume Sail's decoder after the guards shared by this opcode. -/
 local macro "decode_after " run:term : tactic =>
@@ -849,7 +867,7 @@ private theorem agree_CSRRW (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRW (rd w) c (rs1 w)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 private theorem agree_CSRRS (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
@@ -858,7 +876,7 @@ private theorem agree_CSRRS (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRS (rd w) c (rs1 w)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 private theorem agree_CSRRC (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
@@ -867,7 +885,7 @@ private theorem agree_CSRRC (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRC (rd w) c (rs1 w)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 private theorem agree_CSRRWI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
@@ -876,7 +894,7 @@ private theorem agree_CSRRWI (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRWI (rd w) c (w.extractLsb 19 15)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 private theorem agree_CSRRSI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
@@ -885,7 +903,7 @@ private theorem agree_CSRRSI (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRSI (rd w) c (w.extractLsb 19 15)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 private theorem agree_CSRRCI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115)
@@ -894,7 +912,7 @@ private theorem agree_CSRRCI (w : BitVec 32) (c : JoltISA.SystemCSR)
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRCI (rd w) c (w.extractLsb 19 15)) ast := by
   have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
-  decode_after (systemPrefix w hop s)
+  decode_after (csrPrefix w hop (by rw [h0]; decide) (by rw [h0]; decide) s)
 
 open Lean Meta Elab Tactic in
 /-- Apply the agreement lemma for the instruction in the goal.
