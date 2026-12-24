@@ -706,6 +706,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterFront.lean) | The sparse prologue of the outer stage draws what its nonce row prices | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
+| [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
 | [`Piop/Composition/Full/Interface/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PathBound.lean) | A protocol priced by a ledger meets the ledger total on every path | hand-written |
@@ -720,6 +721,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/ScheduledView.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/ScheduledView.lean) | The honest view of the scheduled host | hand-written |
 | [`Piop/Composition/Full/Interface/Semantics.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Semantics.lean) | What an add-on means | hand-written |
 | [`Piop/Composition/Full/Interface/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Slots.lean) | What an add-on puts into the verifier | hand-written |
+| [`Piop/Composition/Full/Interface/Span/Append.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Append.lean) | Span maps of protocols run one after another | hand-written |
+| [`Piop/Composition/Full/Interface/Span/Defs.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Defs.lean) | Challenges that take a run of ledger rows | hand-written |
+| [`Piop/Composition/Full/Interface/Span/Headline.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/Headline.lean) | The full path bound at a span map of the wire | hand-written |
+| [`Piop/Composition/Full/Interface/Span/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Span/PathBound.lean) | A protocol priced at a span map meets the ledger total on every path | hand-written |
 | [`Piop/Composition/Full/Interface/Support.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Support.lean) | Which shapes a proof covers so far | hand-written |
 | [`Piop/Composition/Full/Interface/TracedBigint.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigint.lean) | The tracer's Xbigint outputs in an honest run | hand-written |
 | [`Piop/Composition/Full/Interface/TracedBigintRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/TracedBigintRun.lean) | The Xbigint records of a run, read from its trace | hand-written |

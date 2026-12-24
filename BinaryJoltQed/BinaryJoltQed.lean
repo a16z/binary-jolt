@@ -678,6 +678,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OpeningPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionPricing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.ReductionSpan
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host
 import BinaryJoltQed.Piop.Composition.Full.Interface.HostReads
 import BinaryJoltQed.Piop.Composition.Full.Interface.Offsets
@@ -693,6 +694,10 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledTransfer
 import BinaryJoltQed.Piop.Composition.Full.Interface.ScheduledView
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
 import BinaryJoltQed.Piop.Composition.Full.Interface.Slots
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Append
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Defs
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.Headline
+import BinaryJoltQed.Piop.Composition.Full.Interface.Span.PathBound
 import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigint
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigintRun
