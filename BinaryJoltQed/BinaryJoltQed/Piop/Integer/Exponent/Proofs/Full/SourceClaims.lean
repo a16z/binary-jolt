@@ -21,7 +21,13 @@ What this file does not show: that the source words are what Rust opens. The adv
 cells of the configured table, which the advice opening checks
 (`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97-167`, `advice_claims_with_plan`). The
 RAM words are the RAM state at the call's port accesses, which the RAM gather of each side checks
-(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`).
+
+Scope: the claims here are those of the plan's Xbigint front, over the Xbigint sources alone.
+The joint front of `PlanBase.lean` (`planBaseFront_complete`) runs over the joint sources, the M
+classes with the Xbigint classes, and its claims have another type. No lemma here carries these
+claims to the joint front's, and its M leaves read a record chosen to match the base's bits
+(`SplitBase.AtPlan.live`), which this file does not relate to `mRead`.
 
 ## Main definitions
 

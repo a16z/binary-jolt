@@ -23,7 +23,7 @@ No committed cell holds a padding bit, so no check needs to force one. This file
 of a plan in that form: its committed data are the configured table, and its bits are the plan's
 vector of the records that a projection of the table gives, cut to their class widths. The base's
 bits are then the plan's vector of fitting live records for every table (`planBase_atPlan`), and
-the joint front at that base holds with no layout premise.
+the joint front at that base needs one layout premise, the bound on the M capacities (`fits`).
 
 ## Main definitions
 
