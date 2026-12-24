@@ -117,6 +117,7 @@ import BinaryJoltQed.Ext.Keccak.Proofs.Permutation
 import BinaryJoltQed.Ext.Keccak.Proofs.Step
 import BinaryJoltQed.Ext.Memory
 import BinaryJoltQed.Ext.Zbc
+import BinaryJoltQed.Hart.Agreement.Tactic
 import BinaryJoltQed.Hart.Agreement
 import BinaryJoltQed.Hart.Decode
 import BinaryJoltQed.Hart.Init

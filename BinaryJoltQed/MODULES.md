@@ -1447,6 +1447,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Cycle/Straddle/Witness.lean`](BinaryJoltQed/Cycle/Straddle/Witness.lean) | Witnesses for an access at a known address | hand-written |
 | [`Cycle/Zicclsm.lean`](BinaryJoltQed/Cycle/Zicclsm.lean) | One checked cycle with misaligned memory accesses | hand-written |
 | [`Hart/Agreement.lean`](BinaryJoltQed/Hart/Agreement.lean) | Agreement with Sail on instruction words that the local decoder accepts | adapted from jolt-qed |
+| [`Hart/Agreement/Tactic.lean`](BinaryJoltQed/Hart/Agreement/Tactic.lean) | Decoder tactics for the agreement proofs | adapted from jolt-qed |
 | [`Hart/Decode.lean`](BinaryJoltQed/Hart/Decode.lean) | The local instruction decoder and the private success word | adapted from jolt-qed |
 | [`Hart/Init.lean`](BinaryJoltQed/Hart/Init.lean) | Initial register values and memory for the Sail processor | adapted from jolt-qed |
 | [`Hart/Instruction.lean`](BinaryJoltQed/Hart/Instruction.lean) | Hart's RISC-V instructions | adapted from jolt-qed |

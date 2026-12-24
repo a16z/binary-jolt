@@ -6,9 +6,10 @@ Changes: the instruction proofs share the initial decoder guards by opcode; the 
 comment identifies Lean's model of Jolt's decoder and its main declarations. The section comment
 compares `joltDecode` with the Rust functions at the upstream revision (see `Hart/README.md`).
 The docstrings of `finishDecoded` and `finish_decoded` give their build-time costs.
-The docstring of `Decode.joltDecode_agrees` cites the local Rust decoder.
+The docstring of `Decode.joltDecode_agrees` cites the local Rust decoder. The instruction proofs
+compare the decoded fields with `decode_matched` (`Hart/Agreement/Tactic.lean`).
 -/
-import BinaryJoltQed.Hart.Decode
+import BinaryJoltQed.Hart.Agreement.Tactic
 import BinaryJoltQed.Hart.Step
 
 /-!
@@ -40,37 +41,6 @@ open Sail Sail.ConcurrencyInterfaceV1 Sail.ConcurrencyInterfaceV1.PreSail
   LeanRV64D LeanRV64D.Functions
 
 namespace Decode
-
-open private prepareDecoderFields reduceDecoder from BinaryJoltQed.Hart.Decode
-
-open Lean Meta Elab Tactic in
-/-- Prove the decoder equation up to the first guard that needs a function field.
-Each opcode supplies the number of shared steps in Sail's decoder. Each step calls
-`reduceDecoder` once. The kernel checks the resulting chain of equalities. -/
-elab "decode_opcode " steps:num : tactic => do
-  prepareDecoderFields
-  let goal ← getMainGoal
-  goal.withContext do
-    let target ← goal.getType
-    let ty := target.getAppArgs[0]!
-    let predicate := target.getAppArgs[1]!
-    let some (_, left, _) := predicate.bindingBody!.eq? | throwError "expected a decoder equation"
-    let state := left.getAppArgs[1]!
-    let mut facts := #[]
-    for decl in ← getLCtx do
-      if decl.type.eq?.isSome then facts := facts.push decl.toExpr
-    for name in [``landingPad_disabled, ``csr_enabled] do
-      facts := facts.push (← mkCongrFun (mkConst name) state)
-    let level ← getLevel ty
-    let mut cursor := left
-    let mut proof ← mkEqRefl left
-    for _ in [:steps.getNat] do
-      setGoals [goal]
-      let (next, step) ← reduceDecoder cursor facts
-      proof := mkApp6 (mkConst ``Eq.trans [level]) ty left cursor next proof step
-      cursor := next
-    goal.assign (mkApp4 (mkConst ``Subtype.mk [level]) ty predicate cursor proof)
-    setGoals []
 
 /-- The opcode guards shared by branches. -/
 private noncomputable def branchPrefix (w : BitVec 32)
@@ -107,6 +77,20 @@ private noncomputable def registerWordPrefix (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59) (s : SailState) :
     { result // ext_decode w s = result } := by decode_opcode 22
 
+/-- The guards shared by multiplications and divisions on registers (funct7 1), up to the
+first guard that needs funct3. -/
+private noncomputable def mulPrefix (w : BitVec 32)
+    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
+    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
+    { result // ext_decode w s = result } := by decode_opcode 41
+
+/-- The guards shared by word multiplications and divisions on registers (funct7 1), up to the
+first guard that needs funct3. -/
+private noncomputable def mulWordPrefix (w : BitVec 32)
+    (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59)
+    (h1 : (Sail.BitVec.extractLsb w 31 25).toNat = 1) (s : SailState) :
+    { result // ext_decode w s = result } := by decode_opcode 44
+
 /-- The opcode guards shared by atomic instructions. -/
 private noncomputable def atomicPrefix (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 47) (s : SailState) :
@@ -128,32 +112,32 @@ private theorem after_opcode (w : BitVec 32) (s : SailState)
 
 /-- Resume Sail's decoder after the guards shared by this opcode. -/
 local macro "decode_after " run:term : tactic =>
-  `(tactic| (rw [after_opcode _ _ $run]; decode32_case))
+  `(tactic| (rw [after_opcode _ _ $run]; decode_matched))
 
 private theorem agree_LUI (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 55)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.LUI (rd w) (immU w)) ast := by
-  decode32_case
+  decode_matched
 
 private theorem agree_AUIPC (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 23)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.AUIPC (rd w) (immU w)) ast := by
-  decode32_case
+  decode_matched
 
 private theorem agree_JAL (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 111)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.JAL (rd w) (immJ w)) ast := by
-  decode32_case
+  decode_matched
 
 private theorem agree_JALR (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 103)
     (h0 : (Sail.BitVec.extractLsb w 14 12).toNat = 0)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.JALR (rd w) (rs1 w) (immI w)) ast := by
-  decode32_case
+  decode_matched
 
 private theorem agree_BEQ (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 99)
@@ -458,7 +442,7 @@ private theorem agree_MUL (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MUL (rd w) (rs1 w) (rs2 w)) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_MULH (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
@@ -467,7 +451,7 @@ private theorem agree_MULH (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MULH (rd w) (rs1 w) (rs2 w)) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_MULHSU (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
@@ -476,7 +460,7 @@ private theorem agree_MULHSU (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MULHSU (rd w) (rs1 w) (rs2 w)) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_MULHU (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 51)
@@ -485,7 +469,7 @@ private theorem agree_MULHU (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MULHU (rd w) (rs1 w) (rs2 w)) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_DIV (w : BitVec 32)
     (advice : BitVec 64)
@@ -495,7 +479,7 @@ private theorem agree_DIV (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.DIV (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_DIVU (w : BitVec 32)
     (advice : BitVec 64)
@@ -505,7 +489,7 @@ private theorem agree_DIVU (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.DIVU (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_REM (w : BitVec 32)
     (advice : BitVec 64)
@@ -515,7 +499,7 @@ private theorem agree_REM (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.REM (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_REMU (w : BitVec 32)
     (advice : BitVec 64)
@@ -525,7 +509,7 @@ private theorem agree_REMU (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.REMU (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerPrefix w hop s)
+  decode_after (mulPrefix w hop h1 s)
 
 private theorem agree_ADDW (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 59)
@@ -574,7 +558,7 @@ private theorem agree_MULW (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MULW (rd w) (rs1 w) (rs2 w)) ast := by
-  decode_after (registerWordPrefix w hop s)
+  decode_after (mulWordPrefix w hop h1 s)
 
 private theorem agree_DIVW (w : BitVec 32)
     (advice : BitVec 64)
@@ -584,7 +568,7 @@ private theorem agree_DIVW (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.DIVW (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerWordPrefix w hop s)
+  decode_after (mulWordPrefix w hop h1 s)
 
 private theorem agree_DIVUW (w : BitVec 32)
     (advice : BitVec 64)
@@ -594,7 +578,7 @@ private theorem agree_DIVUW (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.DIVUW (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerWordPrefix w hop s)
+  decode_after (mulWordPrefix w hop h1 s)
 
 private theorem agree_REMW (w : BitVec 32)
     (advice : BitVec 64)
@@ -604,7 +588,7 @@ private theorem agree_REMW (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.REMW (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerWordPrefix w hop s)
+  decode_after (mulWordPrefix w hop h1 s)
 
 private theorem agree_REMUW (w : BitVec 32)
     (advice : BitVec 64)
@@ -614,7 +598,7 @@ private theorem agree_REMUW (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.REMUW (rd w) (rs1 w) (rs2 w) advice) ast := by
-  decode_after (registerWordPrefix w hop s)
+  decode_after (mulWordPrefix w hop h1 s)
 
 private theorem agree_FENCE (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 15)
@@ -623,11 +607,11 @@ private theorem agree_FENCE (w : BitVec 32)
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.FENCE) ast := by
   by_cases htso : w = 0x8330000f
   · subst w
-    decode32_case
+    decode_matched
   · have hnotso : (w == (0x8330000f#32)) = false :=
       beq_eq_false_iff_ne.mpr htso
     clear htso
-    decode32_case
+    decode_matched
 
 private theorem agree_LR_W (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 47)
@@ -637,7 +621,7 @@ private theorem agree_LR_W (w : BitVec 32)
     (s : SailState)
     (hreset : s.regs.get? Register.misa = some resetMisa) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.LR_W (rd w) (rs1 w) (w.getLsbD 26) (w.getLsbD 25)) ast := by
-  decode32_case
+  decode_after (atomicPrefix w hop s)
 
 private theorem agree_LR_D (w : BitVec 32)
     (hop : (Sail.BitVec.extractLsb w 6 0).toNat = 47)
@@ -833,19 +817,22 @@ private theorem agree_ECALL (w : BitVec 32)
     (hword : w = 115#32)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.ECALL) ast := by
-  decode32_case
+  have hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115 := by subst hword; rfl
+  decode_after (systemPrefix w hop s)
 
 private theorem agree_EBREAK (w : BitVec 32)
     (hword : w = 1048691#32)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.EBREAK) ast := by
-  decode32_case
+  have hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115 := by subst hword; rfl
+  decode_after (systemPrefix w hop s)
 
 private theorem agree_MRET (w : BitVec 32)
     (hword : w = 807403635#32)
     (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧ _root_.Step.Matches (.MRET) ast := by
-  decode32_case
+  have hop : (Sail.BitVec.extractLsb w 6 0).toNat = 115 := by subst hword; rfl
+  decode_after (systemPrefix w hop s)
 
 private theorem csr_address (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) : immI w = c.address := by
@@ -861,7 +848,7 @@ private theorem agree_CSRRW (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRW (rd w) c (rs1 w)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 private theorem agree_CSRRS (w : BitVec 32) (c : JoltISA.SystemCSR)
@@ -870,7 +857,7 @@ private theorem agree_CSRRS (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRS (rd w) c (rs1 w)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 private theorem agree_CSRRC (w : BitVec 32) (c : JoltISA.SystemCSR)
@@ -879,7 +866,7 @@ private theorem agree_CSRRC (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRC (rd w) c (rs1 w)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 private theorem agree_CSRRWI (w : BitVec 32) (c : JoltISA.SystemCSR)
@@ -888,7 +875,7 @@ private theorem agree_CSRRWI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRWI (rd w) c (w.extractLsb 19 15)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 private theorem agree_CSRRSI (w : BitVec 32) (c : JoltISA.SystemCSR)
@@ -897,7 +884,7 @@ private theorem agree_CSRRSI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRSI (rd w) c (w.extractLsb 19 15)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 private theorem agree_CSRRCI (w : BitVec 32) (c : JoltISA.SystemCSR)
@@ -906,7 +893,7 @@ private theorem agree_CSRRCI (w : BitVec 32) (c : JoltISA.SystemCSR)
     (hc : csr w = some c) (s : SailState) :
     ∃ ast, ext_decode w s = .ok ast s ∧
       _root_.Step.Matches (.CSRRCI (rd w) c (w.extractLsb 19 15)) ast := by
-  have haddr : w.extractLsb 31 20 = c.address := csr_address w c hc
+  have haddr : Sail.BitVec.extractLsb w 31 20 = c.address := csr_address w c hc
   decode_after (systemPrefix w hop s)
 
 open Lean Meta Elab Tactic in
