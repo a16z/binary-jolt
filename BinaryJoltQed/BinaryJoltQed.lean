@@ -938,6 +938,7 @@ import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
 import BinaryJoltQed.Piop.Composition.Full.Spine.AddonDraws
 import BinaryJoltQed.Piop.Composition.Full.Spine.AfterCycles
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Contents
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.ForestError
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.IncrementView
@@ -1438,6 +1439,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Defs.Protocol
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Sources
+import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintLeaves
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Argument
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Arithmetic
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Collisions

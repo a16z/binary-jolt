@@ -970,6 +970,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records with the add-on values, and the record at each position | hand-written |
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Contents.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Contents.lean) | The Xbigint add-on in the slots | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/ForestError.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/ForestError.lean) | The ledger's error of the Xbigint front's tail where the forest runs alone | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Front.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Front.lean) | The Xbigint front on the host's bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Increment.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Increment.lean) | The Xbigint increment read of the committed columns | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/IncrementView.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/IncrementView.lean) | The Xbigint increment read from one bridge view | hand-written |
@@ -1470,6 +1471,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/ProtocolSpec.lean) | Message and challenge types of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Schedule.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Schedule.lean) | The levels, tensors and tables of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Sources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Sources.lean) | Compiling the logical bits of the M records | hand-written |
+| [`Piop/Integer/Exponent/Defs/XbigintLeaves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/XbigintLeaves.lean) | The Xbigint leaf classes of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Argument.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Argument.lean) | The column and slot challenges before the layer loop | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Arithmetic.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Arithmetic.lean) | Arithmetic behind the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Collisions.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Collisions.lean) | Column and slot collision bounds for the exponent forest | hand-written |

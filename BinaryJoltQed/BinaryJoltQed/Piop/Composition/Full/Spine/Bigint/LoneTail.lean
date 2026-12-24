@@ -16,14 +16,16 @@ those bits through the host's commitments and hands the host's commitments on
 ## Main definitions
 
 * `FrontTail.Lone`: the forest shares no tick with the Keccak GKR.
+* `FrontTail.loneUniform`: the library's uniform challenges on the tail's protocol.
 * `FrontTail.loneExchange`: the tail's exchange there, the library's exponent front on the
-  host's bundle.
+  host's bundle, with the library's uniform challenges.
 * `BigintParts.TailHosted`: where the shape has an Xbigint front, the tail runs a script on a
   projection of the host's bundle and hands that bundle on.
 
 ## Main statements
 
 * `FrontTail.spec_of_lone`: where the forest runs alone, the tail's protocol is the library's.
+* `FrontTail.loneUniform_heq`: the lone tail's uniform challenges are the library's.
 * `FrontTail.loneExchange_keepsData`: the lone tail keeps the host's data.
 * `BigintParts.tailKeeps_of_hosted`: a hosted tail keeps the host's data (`TailKeeps`).
 -/
@@ -78,18 +80,33 @@ theorem loneSpec_eq {T : FrontTail J full front} (lone : T.Lone)
     exponentFrontProtocolSpec (T.loneSchedule bits) T.sources = T.spec :=
   (exponentFrontProtocolSpec_cast bits T.schedule T.sources).trans (spec_of_lone lone).symm
 
+/-- **The library's uniform challenges, on the tail's protocol**: the library's instance for its
+exponent front at `loneSchedule` (`Integer.exponentFrontUniformChallenges`), moved along
+`loneSpec_eq`. -/
+@[reducible] def loneUniform (lone : T.Lone)
+    (bits : front.plan.logBits = T.sources.system.logBits) :
+    Choreo.HasUniformChallenges T.spec :=
+  cast (congrArg Choreo.HasUniformChallenges (loneSpec_eq lone bits))
+    (Integer.exponentFrontUniformChallenges (T.loneSchedule bits) T.sources)
+
+/-- The lone tail's uniform challenges are the library's, up to the equation of protocols. -/
+theorem loneUniform_heq (lone : T.Lone) (bits : front.plan.logBits = T.sources.system.logBits) :
+    HEq (T.loneUniform lone bits)
+      (Integer.exponentFrontUniformChallenges (T.loneSchedule bits) T.sources) :=
+  cast_heq _ _
+
 /-- **The tail's exchange where the forest runs alone.** It runs the library's exponent front
 (`Integer.exponentFront`) at the bit query `query` on the configured bits, which it reads from
 the host's bundle through `configured`, maps the claims it returns with `result`, and hands the
-host's bundle on. It commits the auxiliary payload
-(`crates/binary-jolt-verifier/src/bitz/front.rs:389`) and runs the forest
+host's bundle on. Its challenges are the library's uniform draws (`loneUniform`). It commits the
+auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`) and runs the forest
 (`crates/binary-jolt-verifier/src/bitz/front.rs:397`). The route does not change it. -/
 def loneExchange {R Out : Type} (lone : T.Lone)
     (bits : front.plan.logBits = T.sources.system.logBits)
     (configured : OracleMap J T.sources.bundle) (query : BitQuery T.sources.system)
-    (result : ExponentClaims T.sources (T.loneSchedule bits) → Out)
-    (uniform : Choreo.HasUniformChallenges T.spec) : StageExchange J R Out T.spec where
-  uniform := uniform
+    (result : ExponentClaims T.sources (T.loneSchedule bits) → Out) :
+    StageExchange J R Out T.spec where
+  uniform := T.loneUniform lone bits
   protocol _ := onHost configured
     (loneSpec_eq lone bits ▸ (exponentFront T.sources (T.loneSchedule bits) query).mapStmt result)
   public_eq _ _ := rfl
@@ -99,9 +116,8 @@ with the host's data it started from. -/
 theorem loneExchange_keepsData {R Out : Type} (lone : T.Lone)
     (bits : front.plan.logBits = T.sources.system.logBits)
     (configured : OracleMap J T.sources.bundle) (query : BitQuery T.sources.system)
-    (result : ExponentClaims T.sources (T.loneSchedule bits) → Out)
-    (uniform : Choreo.HasUniformChallenges T.spec) (r : R) :
-    KeepsData ((T.loneExchange lone bits configured query result uniform).protocol r) :=
+    (result : ExponentClaims T.sources (T.loneSchedule bits) → Out) (r : R) :
+    KeepsData ((T.loneExchange (R := R) lone bits configured query result).protocol r) :=
   onHost_keepsData _ _
 
 end FrontTail

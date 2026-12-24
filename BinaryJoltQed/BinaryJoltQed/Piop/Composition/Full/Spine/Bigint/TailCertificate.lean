@@ -23,8 +23,8 @@ Where the forest shares no tick with the Keccak GKR (`FrontTail.Lone`), the tail
 `FrontTail.loneExchange`: the library's `Integer.exponentFront` on the configured bits, run on the
 host's bundle by `Integer.onHost`, which hands the host's bundle on. It keeps the host's data, so
 a tail built from it has `TailKeeps` (`tailKeeps_of_hosted`), and `Integer.onHost_checked` moves
-the library's certificate to the host's data at the same errors. Four parts are missing to prove
-`TailChecked`:
+the library's certificate to the host's data at the same errors. Of the four parts that
+`TailChecked` needs, only the second, the error where the forest runs alone, is proved:
 
 1. The tail's result. `Fronted` and `endpoints` are fields of the parts, and the certificate
    needs the tail's end claim to imply the library's (`Integer.exponentClaimsLanguage`): a true
@@ -50,16 +50,17 @@ the library's certificate to the host's data at the same errors. Four parts are 
    `Integer.exponentFrontRoundError` at each challenge. The two agree in transcript order on
    every transcript (`Integer.prices_ledger`): the column point at $C/2^{128}$, the slot point at
    $s/2^{128}$, $4/2^{128}$ per layer round, $2/2^{128}$ per selector and $1/2^{128}$ for the
-   combination. The bound at each node follows by `ChargedBelow.append` over the payload, the
-   terminal partials, the two points, the roots, the layers and the leaf step, with each part's
-   rows from `Ledger.Epoch1.FrontShape.exponentEvents` and its exact pricing from
-   `forest_exactlyPricedBy`; it is not written yet.
+   combination. Where the forest runs alone the bound holds at every challenge
+   (`BigintParts.loneTail_chargedBelow`, by `ChargedBelow.append` over the payload, the terminal
+   partials, the two points, the roots, the layers and the leaf step).
 3. The certificate at a lone shape follows from parts 1 and 2: the library's certificate
    (`Integer.exponentFront_round_by_round_sound`) through `Router.Slots.Checked.of_sound`, then
-   `Integer.onHost_checked`, then `Router.Slots.Checked.mono_errors`. The cast along
-   `FrontTail.loneSpec_eq` also needs `BigintParts.tailUniform` to agree with the library's
-   uniform challenges, as in `Transport.knowledgeSound_cast_uniform`: both are samplers, data
-   that equal specs need not share.
+   `Integer.onHost_checked`, then `Router.Slots.Checked.mono_errors`. The lone exchange draws
+   with the library's uniform challenges (`FrontTail.loneUniform_heq`), but the certificate
+   reads `BigintParts.tailUniform`, a field of the parts. The cast along `FrontTail.loneSpec_eq`
+   needs it to be `FrontTail.loneUniform` at a lone shape, as in
+   `Transport.knowledgeSound_cast_uniform`: both are samplers, data that equal specs need not
+   share.
 4. With shared ticks, a script and certificate of the forest interleaved with the Keccak layers.
    The merged ticks (`mergedTicks`) have a spec and prices, no script. The missing script runs,
    after the payload, the terminal partials, the two points and the roots of
