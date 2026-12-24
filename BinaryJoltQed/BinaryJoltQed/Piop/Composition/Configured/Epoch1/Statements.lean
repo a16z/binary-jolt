@@ -1,6 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Integer.Proofs.Affordable
-import BinaryJoltQed.Piop.Integer.Proofs.SelectedCovers
 
 /-!
 # Completeness and knowledge soundness of the epoch-1 PIOP for every configuration in scope
@@ -22,8 +21,8 @@ completeness, and `Spec.Epoch1.HaltingSailRun` specifies soundness.
 * `BinaryJoltPathErrorLe` bounds the sum of the errors along each path by the ledger total.
 * `BinaryJoltAbortErrorLe` bounds the completeness error by $0.2555$ under
   `PublishedPrimeCountBound`, when the sampler's work allowance covers one attempt.
-* `BinaryJoltProductsAbortErrorLe` gives the same bound with the bound on the products of the
-  P1 layout in place of the allowance premise.
+* `BinaryJoltPrimeCountAbortErrorLe` gives the same bound under `PublishedPrimeCountBound` alone:
+  the allowance premise holds for every shape.
 
 `Configured/Epoch1/Proofs/Statements.lean` states these as theorems.
 -/
@@ -49,9 +48,9 @@ output. The honest prover `binaryJoltProver` reads the cycles of the records fro
 error is zero without an M reservation. With one, the verifier draws the prime with Rust's sampler,
 and the error is the largest probability over the instances of the shape that one run of the sampler
 aborts. The bound needs no premise on the cursor or on the sampler's work allowance;
-`BinaryJoltAbortErrorLe` bounds the error by $0.2555$ under `PublishedPrimeCountBound` when the
-allowance covers one attempt. Without those premises Lean proves no bound below 1 on this error for
-a shape with a sampled prime. When the projection grind has bits, the Rust prover retries an aborted
+`BinaryJoltPrimeCountAbortErrorLe` bounds the error by $0.2555$ under `PublishedPrimeCountBound`
+alone. Without that premise Lean proves no bound below 1 on this error for a shape with a sampled
+prime. When the projection grind has bits, the Rust prover retries an aborted
 attempt at the next nonce that passes the grind
 (`crates/binary-jolt-verifier/src/bitz/prime/retry.rs::prove_with_search`). These retries are
 outside the interactive model, which has one attempt.
@@ -120,12 +119,11 @@ Read `Integer.AllowanceCovers plan` as the condition that the plan's reservation
 of the work budget, so that the meter has 34,612 weight units after the projection grind at every
 cursor. No Rust check enforces it. Lean's compiled evaluation of the planner gives a plan that
 violates it for capacities that admission rejects (`Integer.WideCountsSelected`). For admitted
-capacities `Integer.admittedSelectedPlanAllowanceCovers` proves it for every plan the planner
-selects, from one unproved bound on the number of prime-field products that the P1 layout prices
-(`Integer.PrimaryProductsWithin`); `BinaryJoltProductsAbortErrorLe` states the bound with that
-premise in place of this one. The theorem also assumes the published lower bound on the
-number of primes in each sampling interval (`Integer.PublishedPrimeCountBound`). A fixed plan
-draws no prime and needs neither premise.
+capacities Lean proves it for every plan the planner selects
+(`Integer.admittedSelectedPlanAllowanceCovers` with `Integer.primaryProductsWithin`), so
+`BinaryJoltPrimeCountAbortErrorLe` states the bound without this premise. The theorem also
+assumes the published lower bound on the number of primes in each sampling interval
+(`Integer.PublishedPrimeCountBound`). A fixed plan draws no prime and needs neither premise.
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new`,
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def BinaryJoltAbortErrorLe : Prop :=
@@ -136,25 +134,25 @@ def BinaryJoltAbortErrorLe : Prop :=
       Composition.Epoch1.binaryJoltAbortError s cursor ≤ 2555 / 10000
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected
-/-- **The completeness error is at most $0.2555$ given a bound on the products of the P1
-layout.** For every shape in scope and every lane cursor, the completeness error
-`binaryJoltAbortError s cursor` is at most $0.2555$, assuming the published lower bound on the
-number of primes in each sampling interval (`Integer.PublishedPrimeCountBound`) and the bound
-on the number of prime-field products that the P1 layout of admitted capacities prices
-(`Integer.PrimaryProductsWithin`). Both premises are unproved facts about other components: the
-first is a statement about prime counts, the second about the cost model of the planner.
+/-- **The completeness error is at most $0.2555$ under the published prime counts alone.** For
+every shape in scope and every lane cursor, the completeness error
+`binaryJoltAbortError s cursor` is at most $0.2555$, assuming only the published lower bound on
+the number of primes in each sampling interval (`Integer.PublishedPrimeCountBound`).
 
-No premise on the shape is needed beyond scope. The error is a maximum over the instances of the
-shape, and admission of each instance bounds the sum of the thirteen M capacities by $2^{27}$
-(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`, reached from
-`RegistrationDescriptor::check_capacities`). The shape's plan is the planner's selection for those capacities, and
-`Integer.admittedSelectedPlanAllowanceCovers` turns the product bound into the allowance premise
-of `BinaryJoltAbortErrorLe`.
+The allowance premise of `BinaryJoltAbortErrorLe` holds for every shape. The error is a maximum
+over the instances of the shape, and admission of each instance bounds the sum of the thirteen M
+capacities by $2^{27}$ (`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`,
+reached from `RegistrationDescriptor::check_capacities`). The shape's plan is the planner's
+selection for those capacities. For such capacities the P1 layout prices at most
+`Spec.frontierProductLimit` prime-field products (`Integer.primaryProductsWithin`), and every plan
+the planner selects then leaves room for one sampler attempt
+(`Integer.admittedSelectedPlanAllowanceCovers`).
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`,
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
-def BinaryJoltProductsAbortErrorLe : Prop :=
-  Integer.PublishedPrimeCountBound → Integer.PrimaryProductsWithin →
-    ∀ s : Shape, s.configuration.InScope = true → ∀ cursor : Integer.LaneCursor,
+def BinaryJoltPrimeCountAbortErrorLe : Prop :=
+  Integer.PublishedPrimeCountBound → ∀ s : Shape, s.configuration.InScope = true →
+    ∀ cursor : Integer.LaneCursor,
       Composition.Epoch1.binaryJoltAbortError s cursor ≤ 2555 / 10000
 
 end BinaryJoltQed.Piop.Composition.Configured.Epoch1

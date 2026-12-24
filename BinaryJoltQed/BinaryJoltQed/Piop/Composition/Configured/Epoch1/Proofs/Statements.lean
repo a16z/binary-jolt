@@ -22,8 +22,8 @@ holds for every shape. The proofs therefore do not use the scope premise.
 * `binaryJolt_pathError_le` bounds the sum of the errors on each path.
 * `binaryJolt_abortError_le` bounds the completeness error by $0.2555$ under
   `PublishedPrimeCountBound`, when the sampler's work allowance covers one attempt.
-* `binaryJolt_abortError_le_of_products` gives the same bound under the bound on the products of
-  the P1 layout.
+* `binaryJolt_abortError_le_of_primeCount` gives the same bound under `PublishedPrimeCountBound`
+  alone.
 -/
 
 namespace BinaryJoltQed.Piop.Composition.Configured.Epoch1
@@ -76,11 +76,12 @@ theorem binaryJolt_abortError_le : Configured.Epoch1.BinaryJoltAbortErrorLe := b
 
 -- CHECK: crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected
 /-- For every configuration in scope, the completeness error is at most $0.2555$ at every lane
-cursor, given the published lower bounds on prime counts and the bound on the products of the P1
-layout. Admission of each instance bounds its M capacities, so no premise on the shape is needed.
+cursor, given only the published lower bounds on prime counts. Admission of each instance bounds
+its M capacities, and the selected plan of such capacities leaves room for one sampler attempt.
 `crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
-theorem binaryJolt_abortError_le_of_products : Configured.Epoch1.BinaryJoltProductsAbortErrorLe :=
-  fun primeCount products s _ cursor =>
-    Composition.Epoch1.binaryJoltAbortError_le_of_products primeCount products s cursor
+theorem binaryJolt_abortError_le_of_primeCount :
+    Configured.Epoch1.BinaryJoltPrimeCountAbortErrorLe :=
+  fun primeCount s _ cursor =>
+    Composition.Epoch1.binaryJoltAbortError_le_of_primeCount primeCount s cursor
 
 end BinaryJoltQed.Piop.Composition.Configured.Epoch1

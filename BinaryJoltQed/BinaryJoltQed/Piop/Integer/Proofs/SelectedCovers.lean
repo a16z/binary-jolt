@@ -22,7 +22,9 @@ more than $2^{27}$, so no admitted header declares them.
 For admitted capacities the selected plan prices a published chain within the row cap, and the
 census of the capacities bounds every term of its reservation except the prime-field products of
 the P1 layout. Every published chain leaves room for `Spec.frontierProductLimit` products, which
-covers the shared layout's at most 4,000. The P1 layout's products remain a premise.
+covers the shared layout's at most 4,000. `PrimaryProductsWithin` states that the P1 layout's
+products stay within that limit; `primaryProductsWithin` (`Proofs/PrimaryProducts.lean`) proves
+it.
 
 ## Main definitions
 
@@ -30,8 +32,7 @@ covers the shared layout's at most 4,000. The P1 layout's products remain a prem
   (evaluated, unproved).
 * `AdmittedSelectedPlanAllowanceCovers`: the condition for every capacity vector that admission
   accepts.
-* `PrimaryProductsWithin`: the bound on the products of the P1 layout of admitted capacities
-  (unproved).
+* `PrimaryProductsWithin`: the bound on the products of the P1 layout of admitted capacities.
 
 ## Main results
 
@@ -211,16 +212,15 @@ private theorem census_within {counts : Fin Verifier.mClassCount → ℕ}
     exact (List.length_filter_le ..).trans (by decide)
   omega
 
-/-- **The P1 layout of admitted capacities prices few enough prime-field products.** Unproved.
+/-- **The P1 layout of admitted capacities prices few enough prime-field products.**
 For capacities summing to at most $2^{27}$ whose P1 layout has at most $2^{36}$ bits, the layout
 prices at most `Spec.frontierProductLimit` products at its bit count: 14,500 from $2^{14}$ to
 $2^{20}$ bits, 41,000 from $2^{29}$ to $2^{32}$, then 28,100, 27,900, 27,600 and 27,300 at
 $2^{33}$ to $2^{36}$, and 60,000 elsewhere. The capacities with
 three classes at $2^{24} - 1$ and ten at $2^{23} - 1$ give 22,475 products at $2^{35}$ bits, and
-capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled evaluation). A proof
-needs a bound on the rank spans of each class from the capacities and on the bit pieces of each
-span from the widen mask. `wideCounts`, which admission rejects, prices 28,253 products at
-$2^{36}$ bits.
+capacities of $2^8 - 1$ in every class give 3,200 at $2^{20}$ bits (compiled evaluation).
+`wideCounts`, which admission rejects, prices 28,253 products at $2^{36}$ bits.
+`primaryProductsWithin` (`Proofs/PrimaryProducts.lean`) proves the bound for every widen mask.
 `crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications` -/
 def PrimaryProductsWithin : Prop :=
   ∀ counts : Fin Verifier.mClassCount → ℕ, ∑ i, counts i ≤ 2 ^ 27 →
