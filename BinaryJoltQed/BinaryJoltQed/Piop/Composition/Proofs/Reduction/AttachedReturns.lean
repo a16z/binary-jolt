@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveExit
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ActiveWeights
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MaskedEndpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.MatchedDelta
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalForms
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReportProjection
 
 /-!
@@ -93,15 +94,60 @@ variable (base : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (x : Point f .store) (msg : Message .store) (sent : ValueFields F128)
     (ok : decode .store msg = some sent)
 
--- TODO(budget): normalising the bundle, frame and program forms with `dsimp`, and generalising
--- the selected plan, did not help. Moving the body into a lemma over a variable plan and cycle
--- result (the port fields as a hypothesis) costs 535k there, so the plan's form is not the cause:
--- `RecordValueChecked.kept` costs 154k, the first `refine` 205k and `live_post_of_returns` 175k.
--- Applying `ram_and_ports` alone costs 413k; a trace shows transcript types (`FreeM.Path`,
--- `MemberData.Opening`, `Native.Statement`) over two forms of the cycle schedule.
--- In `paired_scripts` the same unfolds came from `runSpec source.checkedBatch` against
--- `runSpec (keyBatch host source.links).toBatch`, equal only by unfolding `checkedBatch`.
-set_option maxHeartbeats 1200000 in
+-- The implication of `AtStoreReturns`, over the read output and the value claims.
+private theorem returns_of_claims (coeff : Triple)
+    (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
+    (y : CycleResult plan.host plan.source.links (Original.placement f a ht hr hw))
+    (e e' : f.Sheets) (stable : e = d) (unchanged : e' = d)
+    (cycles : BadCycle.Valid (Original.placement f a ht hr hw) d)
+    (bases : ∀ address, BasePoint f ((Original.placement f a ht hr hw).bit d) address)
+    (read : Read.ConfiguredOutput (readConfig plan.source.native)
+      (readPlan (portGeometry f)).toPortPlan)
+    (value : Value.ValueClaims (valueTables (geometry := portGeometry f) plan.source.native
+      (Original.table f a) ((Crossings.fromRouter y.after).sources plan.source.records)))
+    (truth ports : Prop) :
+    let u := decoded base route history d tr x msg sent ok
+    let p := Original.placement f a ht hr hw
+    let s := plan.source
+    let g := portGeometry f
+    let rp := (readPlan g).toPortPlan
+    let sources := (Crossings.fromRouter y.after).sources s.records
+    let reads := y.reads s.native
+    let target := slotTarget g y.fields
+    let hooks := readHooks (geometry := g) s.native sources
+    let cfg := readConfig s.native
+    let r := Read.ConfiguredOutput.native rp read
+    let report := Composition.MemoryClaims.portReport (config := cfg) rp read
+    let m : MemoryClaims (geometry := g) s.native (Original.table f a) sources :=
+      ⟨reads, target, slotTarget_present g y.fields, read, value⟩
+    plan.host.registered.crossings =
+      (register u.first (Placed.fixed p u.prog u.route) (u.selections coeff)).crossings →
+    (CheckedPorts.BeforeCoefficients s y m d → BytecodeFinish.Retained s y m d →
+      truth → LivePost s y d) →
+    (truth → ports) →
+    (CheckedPorts.BeforeCoefficients s y m e' ∧ BytecodeFinish.Retained s y m e') →
+      (CheckedPorts.BeforeCoefficients s y m d ∧ BytecodeFinish.Retained s y m d) ∧
+      AddressReports s y m d ∧
+      value.portValues = Value.portValuesAt
+        (valueTables (geometry := g) s.native (Original.table f a) sources)
+        r.aRam r.p value.r₅ d ∧
+      RecordValueChecked.Reports s y e m ∧
+      report.endpoints = Read.portEndpoints cfg hooks d r.p report.draws r.aRam r.r₄ ∧
+      StoreOpening p d x sent ∧ (truth → LivePost s y d ∧ ports) := by
+  intro u p s g rp sources reads target hooks cfg r report m registered live fields root
+  subst e e'
+  obtain ⟨before, retained⟩ := root
+  have reports := BytecodeFinish.reports_of_retained s y m plan.absent d before
+    retained.1 retained.2
+  have endpoints := MaskedEndpoints.endpoints_of_members s y d m cycles bases before.2
+  have native := (CheckedPorts.before_iff s y m d).mp before
+  have projected : RecordValueChecked.Reports s y d m :=
+    ⟨native.1.2.1.1, BytecodeFinish.retained_canonical s y m d retained, endpoints.1⟩
+  refine ⟨⟨before, retained⟩, reports.1, endpoints.2.2, projected, endpoints.2.1, ?_, ?_⟩
+  · obtain ⟨out, _, _, delta⟩ := retained.2
+    exact original_store_opening s y m out.ports d u coeff registered delta
+  · exact fun read => ⟨live before retained read, fields read⟩
+
 /-- Use the passing cycle evaluation of this very slot statement. The retained
 packet supplies its own address and port output. No later transcript is fixed
 by the caller, and no read or value acceptance is inferred from that packet.
@@ -123,45 +169,36 @@ theorem selected_returns (coeff : Triple) (v : Result (Original.placement f a ht
   intro u xs plan stmt routed chunks t run passed
   unfold AtStoreReturns
   intro p s g rp sources reads target hooks cfg input truth ports keep
-  have fields : truth → ports := fun read =>
-    (ActiveExit.ram_and_ports base (occupied history) route xs v d cycles bases
-      chunks t passed read).2
+  -- `ram_and_ports` names the plan and run unfolded, with `plan.program` and the oracle bundle.
+  have fields : truth → ports := by
+    intro read
+    dsimp only [truth, input, cfg, hooks, reads, sources, target, rp, g, s,
+      Original.source_native, run, stmt, plan,
+      ← (Original.oracles_bundle (frame := f) (admitted := a) (time := ht))] at read
+    have h := ActiveExit.ram_and_ports base (occupied history) route xs v d cycles bases
+      chunks t passed
+    dsimp only [Original.placement_frame] at h
+    dsimp only [ports, p, plan]
+    exact (h read).2
   clear_value run
   intro trRead trValue rd standard r report upstream values m
-  have stable : rd.2.2 = d :=
-    EpochReadChecked.read_stable cfg (Original.bundle f) s.trace (readPlan g) hooks
-      reads.toInput target d trRead
-  have point : r.p = reads.toInput.p :=
-    readProtocol_point cfg (Original.bundle f) s.trace (readPlan g) hooks
-      (reads.toInput, target) d trRead
-  obtain ⟨record, same⟩ := RecordValueChecked.kept _ upstream r rd.2.2 trValue
-  have unchanged : values.2.2 = d := same.trans stable
+  have stable := EpochReadChecked.read_stable cfg (Original.bundle f) s.trace (readPlan g) hooks
+    reads.toInput target d trRead
+  have point := readProtocol_point cfg (Original.bundle f) s.trace (readPlan g) hooks
+    (reads.toInput, target) d trRead
   have guards := EpochReadChecked.read_eval cfg (Original.bundle f) s.trace (readPlan g)
     hooks reads.toInput target d trRead
-  refine ⟨stable, point, record, same, unchanged, guards.1, guards.2, List.forall_mem_append, ?_⟩
-  let y := run.2.1
-  have live : CheckedPorts.BeforeCoefficients s y m d → BytecodeFinish.Retained s y m d →
-      truth → LivePost s y d :=
-    live_post_of_returns plan y d trRead trValue routed cycles bases
-  clear_value values
-  clear_value rd
-  intro root
-  have original : CheckedPorts.BeforeCoefficients s y m d ∧ BytecodeFinish.Retained s y m d :=
-    Eq.mp (congrArg (fun e => CheckedPorts.BeforeCoefficients s y m e ∧
-      BytecodeFinish.Retained s y m e) unchanged) root
-  obtain ⟨before, retained⟩ := original
-  have reports := BytecodeFinish.reports_of_retained s y m plan.absent d before
-    retained.1 retained.2
-  have endpoints := MaskedEndpoints.endpoints_of_members s y d m cycles bases before.2
-  have native := (CheckedPorts.before_iff s y m d).mp before
-  have projected : RecordValueChecked.Reports s y d m :=
-    ⟨native.1.2.1.1, BytecodeFinish.retained_canonical s y m d retained, endpoints.1⟩
-  refine ⟨⟨before, retained⟩, reports.1, endpoints.2.2,
-    Eq.mpr (congrArg (fun e => RecordValueChecked.Reports s y e m) stable) projected,
-    endpoints.2.1, ?_, ?_⟩
-  · obtain ⟨out, _, _, delta⟩ := retained.2
-    exact original_store_opening s y m out.ports d u coeff rfl delta
-  · exact fun read => ⟨live before retained read, fields read⟩
+  have record := RecordValueChecked.kept _ upstream r rd.2.2 trValue
+  have live := live_post_of_returns plan run.2.1 d trRead trValue routed cycles bases
+  have registered : plan.host.registered.crossings =
+      (register u.first (Placed.fixed p u.prog u.route) (u.selections coeff)).crossings := rfl
+  dsimp only [p, s, g, rp, sources, reads, target, hooks, cfg, input, truth, ports, keep, rd,
+    standard, r, report, upstream, values, m]
+    at stable point guards record live registered fields ⊢
+  have tail := returns_of_claims base route history d tr x msg sent ok coeff plan run.2.1 _ _
+    stable (record.2.trans stable) cycles bases _ _ _ _ registered live fields
+  exact ⟨stable, point, record.1, record.2, record.2.trans stable, guards.1, guards.2,
+    List.forall_mem_append, tail⟩
 
 private theorem outer_keeps {o : Router.Cycles.ConfiguredOracles a}
     {view : Reduce.Cycles.TableView a o.bundle} {placed : Placement view}
@@ -206,11 +243,6 @@ private theorem cycle_returns
   dsimp only [y, run, stmt] at data wire coverage prefixRam returns ⊢
   exact ⟨data, wire.1, wire.2, coverage, prefixRam, returns⟩
 
--- TODO(budget): normalising `stmt` and the bundle and frame forms with `dsimp`, and splitting
--- the final conjunction, leave five of its six conjuncts between 67k and 405k: `full` and the
--- goal differ in the implicit cycle batch types. Up to `full.2` the proof costs 96k and `full.1`
--- is cheap; matching `full.2` costs about 810k.
-set_option maxHeartbeats 1200000 in
 /-- Specialize to the selected store alone or after the earlier load. The
 virtual return is the one retained by the grouped draw. Its count determines
 the split, even on an idle reservation. Passing cycle guards supply coverage
@@ -267,9 +299,9 @@ theorem attached_returns (z : Five)
     routed chunks
   have full := cycle_returns d x sent plan v (occupied history) aligned.2.1 size later
   clear_value plan
-  dsimp only at full
+  -- `full` keeps the goal's lets `run` and `y`; expanding them in `full` alone costs 800k.
   dsimp only [stmt]
-  exact full
+  with_reducible exact full
 
 end ActualGather.NoM
 
