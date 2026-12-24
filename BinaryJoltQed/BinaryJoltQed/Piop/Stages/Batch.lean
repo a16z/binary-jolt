@@ -46,22 +46,43 @@ The `run` line is the Sum-check over `g` from the combined claim, and its output
 evaluation claim `g(e.point) = e.value`; `B.Terminal` is the terminal check above and
 `B.residual` the residual.
 
-**An example.** A batch of three members over `n = 4` rounds, from input claims `v_a, v_b, v_c`:
-`f_a` in four variables on all rounds (`MemberWindow.full`); `f_b` in two variables on rounds `2`
-and `3` (`MemberWindow.range 2 2`, a tail-aligned window); and `eq(τ, ·) · f_c` with `f_c` in two
-variables on rounds `0` and `1` (`MemberWindow.range 0 2`), for a public `τ`. The prover sends the
-named evaluations `A = f_a(r)`, `B = f_b(r₂, r₃)` and `C = f_c(r₀, r₁)`. One writes:
+**An example.** A batch of three members `a`, `b`, `c` over `n = 4` rounds, from the input
+claims `v_a, v_b, v_c`: `f_a` in four variables on all rounds (`MemberWindow.full`); `f_b` in two
+variables on rounds `2` and `3` (`MemberWindow.range 2 2 (by decide)`, a tail-aligned window); and
+`f_c = eq(τ, ·) · p` with `p` in two variables on rounds `0` and `1`
+(`MemberWindow.range 0 2 (by decide)`), for a challenge `τ` drawn before the batch. The proof in
+`MemberWindow.range offset len fits` is `offset + len ≤ n`, here `2 + 2 ≤ 4` and `0 + 2 ≤ 4`. The
+prover sends the evaluations `y_a = f_a(r)`, `y_b = f_b(r₂, r₃)` and `y_c = p(r₀, r₁)`. One writes:
 
-* `SentOut`: a record with the fields `A`, `B`, `C`.
+* `In`: a record with the fields `τ`, `v_a`, `v_b`, `v_c`, and `claim` reads `v_a`, `v_b`, `v_c`.
+* `summand`: `f_a`, `f_b`, and for `c` the whole product `eq(x.τ, ·) · p`. A member's polynomial
+  is the polynomial whose sum its input claim states, so it includes the `eq` factor.
+* `SentOut`: a record with the fields `y_a`, `y_b`, `y_c`.
 * `Points`: a record with the members' points `r`, `(r₂, r₃)` and `(r₀, r₁)`, and `points x r`
   reads them from `r`.
-* `term`: `t_a = A`, `t_b = B`, `t_c = eq(τ, (r₀, r₁)) · C`, each read from the points and the
-  sent values, with no coefficient and no idle factor.
-* `makeOutput`: the claims `f_a(r) = A`, `f_b(r₂, r₃) = B`, `f_c(r₀, r₁) = C`.
+* `term`: the value of each member's polynomial at its point that the sent values imply:
+  `t_a = y_a`, `t_b = y_b` and `t_c = eq(τ, (r₀, r₁)) · y_c`, the verifier computing
+  `eq(τ, (r₀, r₁))` itself. No term carries a coefficient or an idle factor.
+* `makeOutput`: the claims `f_a(r) = y_a`, `f_b(r₂, r₃) = y_b` and `p(r₀, r₁) = y_c`.
 
 The idle factors are `s_a(r) = 1`, `s_b(r) = (1 − r₀)(1 − r₁)` and `s_c(r) = (1 − r₂)(1 − r₃)`,
 and the terminal check is
-`v' = β_a A + β_b (1 − r₀)(1 − r₁) B + β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) C`.
+`v' = β_a y_a + β_b (1 − r₀)(1 − r₁) y_b + β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) y_c`.
+
+**Where the input claims come from.** `In` holds everything the batch reads before its
+coefficients, and the batch's `run` line builds it from names bound on earlier lines of the
+block. A challenge such as `τ` comes from the one-draw stage `drawStage` on an earlier line,
+whose output `t` holds it as `t.value`. A value that the prover sends before the batch, such as
+an input claim of Rust's input message, comes from the one-send stage `sendStage`, whose output
+`s` holds it as `s.value`. If the block's input `x` held `v_a` and `v_c` and the prover sent
+`v_b`, the batch's line would read
+`run e ← fun _ => B.stage.script ⟨t.value, x.v_a, s.value, x.v_c⟩`, with `B` the batch.
+
+**A deferred member.** If `b` deferred (`deferred := some b`), because a later stage checks
+`f_b(r₂, r₃)`, the verifier would not read `t_b` and would check nothing at the end of the batch.
+`makeOutput` would receive the residual
+`ρ = v' − β_a y_a − β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) y_c` and output the claim
+`ρ = β_b (1 − r₀)(1 − r₁) f_b(r₂, r₃)`, whose points and coefficient the later stage reads.
 
 ## Main definitions
 

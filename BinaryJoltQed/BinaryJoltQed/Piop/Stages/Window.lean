@@ -15,6 +15,9 @@ the window and `0` on all others, so `f̂` has the same sum over `{0,1}ⁿ` as `
 a point `r`, `f̂(r) = s(r) · f(r|_window)`, where `s(r) = ∏_{j ∉ window} (1 − r_j)` and `r|_window`
 is the point `k ↦ r_{c(k)}`.
 
+In the Lean, the batch has `n = rounds` rounds, and a window `w` has `ℓ = w.len` variables and
+the map `c = w.coords`.
+
 ## Main definitions
 
 * `MemberWindow`: the rounds in which a member's variables are bound.
@@ -61,7 +64,9 @@ variable {rounds : ℕ} (w : MemberWindow rounds)
 
 /-- The window of `len` consecutive rounds from round `offset`: variable `k` is bound in round
 `offset + k`. This is a Rust window `(offset, len)`; a tail-aligned window of a hosted member has
-`offset = rounds − len` (`specs/stage-declarations.md`, "Windows and weights"). -/
+`offset = rounds − len` (`specs/stage-declarations.md`, "Windows and weights"). The proof `fits`
+that the window ends by the last round is arithmetic on the numbers: for numerals `by decide`
+closes it, and `by omega` does for an expression such as `0 + n ≤ n + 1`. -/
 def range (offset len : ℕ) (fits : offset + len ≤ rounds) : MemberWindow rounds where
   len := len
   coords k := ⟨offset + k, by omega⟩
@@ -90,6 +95,7 @@ def idleScale (r : Fin rounds → F128) : F128 :=
 def embed (p : MvPolynomial (Fin w.len) F128) : MvPolynomial (Fin rounds) F128 :=
   (∏ j ∈ w.idle, (1 - MvPolynomial.X j)) * MvPolynomial.rename w.coords p
 
+/-- Round `j` is idle exactly when no variable of the member is bound in it. -/
 theorem mem_idle {j : Fin rounds} : j ∈ w.idle ↔ ∀ k, w.coords k ≠ j := by
   simp [idle]
 
