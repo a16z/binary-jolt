@@ -202,11 +202,15 @@ Soundness rejections (`tamper` suite and per-call tests), each with the error it
 - [ ] Batched calls: an altered quotient bit (field vector), an altered counter or tweak sum
   bit (`aes_grid`), a `gather` with a source word in a hole, a set padding bit of D after an
   overwrite `transpose` or `gf2_matmul`, and an altered product bit.
-- [ ] `Bank`: the verifier accepts a correct record with b = 0, copy lanes, and correctly
-  disabled events in padded mode. It rejects a changed copy; missing, repeated, out-of-range
-  or cross-rank enabled events; a disabled event whose contribution is not 1 or whose hash is
-  invalid; nonzero dead or gap storage; and changed output slack. A wrong sum in exact mode and
-  an exceeded budget in padded mode are tested as guest traps.
+- [ ] `Bank`: the verifier accepts an exact record with b = 0 and all lanes copied. In a
+  separate padded case with b greater than the number of steps, it accepts correctly disabled
+  events. It rejects a changed copy; a missing, repeated, out-of-range or cross-rank enabled
+  event; a disabled event with an invalid hash or a contribution other than 1; and changed
+  output slack. On dead ranks it rejects nonzero labels, inputs, enables, stored handoffs or
+  Δ. At depth 12 it accepts the required Keccak checkpoint `f_12(0)` on a dead rank, as base
+  Xkeccak requires, and rejects a changed checkpoint. Gaps are tested through the merge with
+  their public states and no record cells. A wrong sum in exact mode and an exceeded budget in
+  padded mode are tested as guest traps.
 - [ ] `Path` and `Forest`: two separate calls do not enforce a pairing. A guest test therefore
   checks that the split guest keeps the selector digest, t, a, p and the B and D spans the same
   between its `leaves` and `nodes` calls. With the execution fixed, the verifier rejects a
@@ -327,7 +331,7 @@ tree node, leaf and VOLE stream are derived from the specification's parameters.
 One verifier source serves all twelve sets through per-set tables. It uses only the calls of
 [Batched calls for FAEST](#batched-calls-for-faest) and the epoch 1 Keccak calls, no port
 exceeds 512 words, and it accepts and rejects the vectors of the reference implementation.
-At `W_MAX = 512`, per signature:
+At `W_MAX = 512`, per signature, from one build of the guest traced on all twelve sets:
 
 | Set | Trace rows, calls in software (measured) | Projected rows (derived from trace) | Padded projection (derived) | Calls (derived sum) | AES calls (measured) | AES blocks (derived) | Words written (derived) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -376,13 +380,14 @@ at both widths. The other sets await F1.
 
 On 128f most of the 3,834 extra rows are in streams and columns (1,584), leaves (595),
 universal hashes (588), key gathers (544), lift (332) and constraints (160). On EM-128f the
-leaves do not change, because its leaf grid already fits 256 words. The 128s pair comes from an
-earlier build of the guest that later optimizations of the code around the calls took from
-97,043 to 81,097 rows at 512 words; the current build has not run at 256 words on 128s or on
-the 192-bit and 256-bit sets (F1). At 512 words two fast sets still split groups: the column
-tiles of 256f take 8 instead of 16 streams, because 16 streams of 36 words exceed 512, and the
-key gather of EM-192f (`w = 3`, `c = 1`, `s = 25`) takes 4 slices per call instead of 8,
-because 8 slices would read `((8 − 1) × 25 + 1) × 3 = 528` words (derived).
+leaves do not change, because its leaf grid already fits 256 words. The twelve-set series
+reported here has paired 256-word results only for 128f and EM-128f. The 128s comparison uses
+an earlier build of the guest, which later optimizations of the code around the calls took from
+97,043 to 81,097 rows at 512 words. F1 covers all twelve sets at 256 words. At 512 words two
+fast sets still split groups: the column tiles of 256f take 8 instead of 16 streams, because 16
+streams of 36 words exceed 512, and the key gather of EM-192f (`w = 3`, `c = 1`, `s = 25`)
+takes 4 slices per call instead of 8, because 8 slices would read `((8 − 1) × 25 + 1) × 3 =
+528` words (derived).
 
 #### Where the rows are on the fast sets
 
@@ -434,12 +439,13 @@ blocks whatever the instruction set.
 
 The two models give these committed bits per signature (derived, M bits): 547 to 559 for 128s,
 72.0 to 76.6 for 128f, 353 to 366 for EM-128s, 52.0 to 55.8 for EM-128f, 155 to 167.6 for
-EM-192f and 351 to 364.9 for EM-256f. Neither model covers 192s, 192f, 256s, 256f, EM-192s or
-EM-256s. For aggregation, where the signature is private input, the parameter set changes the
-cost more than any further call: 128f has about a tenth of the AES blocks of 128s, projects to
-46,015 rows against 81,097 (derived from traces) and commits about 75 M bits against about 550
-M (derived), for a signature of 5,170 bytes against 4,066 (specified). Which set an aggregation
-statement fixes is the application's choice, and the signer and the statement must agree on it.
+EM-192f and 351 to 364.9 for EM-256f. This comparison reports no ranges for 192s, 192f, 256s,
+256f, EM-192s or EM-256s. For aggregation, where the signature is private input, the parameter
+set changes the cost more than any further call: 128f has about a tenth of the AES blocks of
+128s, projects to 46,015 rows against 81,097 (derived from traces) and commits about 75 M bits
+against about 550 M (derived), for a signature of 5,170 bytes against 4,066 (specified). Which
+set an aggregation statement fixes is the application's choice, and the signer and the
+statement must agree on it.
 
 #### Hash-based signatures on the base calls
 
@@ -576,8 +582,8 @@ trace axis. Going from the projected 81,097 rows to 2^16 would save about 4.0 M 
 - **R1, prover cost per record.** For each new call kind, the prover time per record and per
   committed bit at one thread and at the default thread count, in paired runs of
   `crates/binary-jolt-bench-prod`. None is measured.
-- **F1, FAEST at 256 words.** The current build of the guest on all twelve sets at
-  `W_MAX = 256`.
+- **F1, FAEST at 256 words.** The build of the twelve-set series on all twelve sets at
+  `W_MAX = 256`, paired with its results at 512 words.
 - **F2, grouped FAEST absorb.** A trace of FAEST commitment hashing on `Absorb` before its
   saving is claimed.
 
