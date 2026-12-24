@@ -56,7 +56,7 @@ private theorem named_records (named : NamesCycles i w π ρ) :
     ∀ j : Fin (i.frame.decodeInteger w).length,
       π j.val = ((i.frame.decodeInteger w).get j).cycle := by
   intro j
-  rw [named.records j.val j.isLt, mPointerAt, List.getElem?_eq_getElem j.isLt]
+  rw [named.records j.val j.isLt, honestPointer, List.getElem?_eq_getElem j.isLt]
   rfl
 
 /-- Both providers see the original commitment through the selected placement. -/

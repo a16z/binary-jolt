@@ -375,12 +375,21 @@ PY
 
 ## Leftover epoch-5 modules
 
-Some modules still describe epoch 5, for example `Piop/Composition/Statements.lean`,
-`Spec/Defs/Relation.lean` and `Spec/Full/Defs/Registration.lean`. Some epoch-1 modules
-import them for shared definitions and lemmas, such as `initialMemory` in
-`Spec/Defs/Relation.lean`. The epoch-1 theorems do not assume the epoch-5 headline
-results. Those proofs are still among the modules that the epoch-1 theorems load
-directly or indirectly, because `Spec/Program/Proofs/Check.lean` states epoch-5
-corollaries and imports them. Start a review from the epoch-1 entry points named in the
+This tree no longer contains the epoch-5 headline proofs. The change deleted
+`Piop/Composition/Proofs/Statements.lean`, `Piop/Composition/Configured/Statements.lean`
+and `Piop/Composition/Configured/Proofs/Statements.lean`, and it removed the six
+checked-program corollaries (`binaryJolt_complete_of_check`,
+`binaryJolt_rbrKnowledgeSound_of_check` and `binaryJolt_pathError_le_of_check`, each for
+the mask-3 and the configured statements) from `Spec/Program/Proofs/Check.lean`. That
+module now relates the program check, the digests and admission only.
+
+Some modules that describe epoch 5 remain, for example `Piop/Composition/Statements.lean`,
+`Spec/Defs/Relation.lean` and `Spec/Full/Defs/Registration.lean`. Epoch-1 modules import
+them for shared definitions and lemmas, such as `initialMemory` in
+`Spec/Defs/Relation.lean`. `Piop/Composition/Statements.lean` still defines the mask-3
+relation `HonestProverInput` and states the mask-3 propositions `BinaryJoltComplete`,
+`BinaryJoltRbrKnowledgeSoundAt`, `BinaryJoltRbrKnowledgeSound` and `BinaryJoltPathErrorLe`.
+No theorem in this tree proves these propositions, and the epoch-1 theorems do not assume
+them. The epoch-1 statements use their own `Epoch1.HonestProverInput`. Start a review from the epoch-1 entry points named in the
 [README](../README.md#theorems-and-proof-status). They also use helper modules whose
 names carry no epoch.

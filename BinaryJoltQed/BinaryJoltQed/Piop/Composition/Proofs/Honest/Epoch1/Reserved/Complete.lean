@@ -12,7 +12,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.RoutedProver
 
 Two statements give the result. `local_complete` is perfect completeness at the stored
 cycles. `decision_transport` says that the public decision ignores the pointer and the route.
-The prover of `routedReduction` reads the cycles from the sheets it sends. It therefore plays
+The prover of `binaryJoltReduction` reads the cycles from the sheets it sends. It therefore plays
 the local reduction at those cycles against the public verifier.
 
 The proof of `local_complete` first attaches the policy sheets. Acceptance by the public
@@ -24,7 +24,7 @@ wire.
 
 * `local_complete`: `ReservedLocalComplete`.
 * `decision_transport`: `ReservedDecisionTransport`.
-* `routedReduction_runOutcome_eq`: the routed and local plays agree.
+* `binaryJoltReduction_runOutcome_eq`: the routed and local plays agree.
 * `policy_complete`: `ReservedPolicyComplete`.
 * `ladder_complete`: `ReservedComplete`.
 -/
@@ -73,28 +73,29 @@ variable {s : Shape}
 
 /-- **The routed play is the local play at the sheets' cycles.** Take the reduction of
 `PublicVerifier.run` at the cycles of `w`. On the reserved branch it has the same outcome
-distribution as the routed reduction. Both use the same prover, and their verifiers decide
+distribution as `binaryJoltReduction s`. Both use the same prover, and their verifiers decide
 alike. -/
-theorem routedReduction_runOutcome_eq (on : s.placement.integer ≠ none) (i : Instance s)
+theorem binaryJoltReduction_runOutcome_eq (on : s.placement.integer ≠ none) (i : Instance s)
     (d : OracleBundle.empty.Data) (w : s.Sheets) :
-    (routedReduction (s := s)).runOutcome i d w =
+    (binaryJoltReduction s).runOutcome i d w =
       (Choreo.oracleReduction
-        (PublicVerifier.run (mPointerAt i w) (RunSlots.routeAt i w))).runOutcome i d w :=
+        (PublicVerifier.run (honestPointer i w) (RunSlots.routeAt i w))).runOutcome i d w :=
   RoutedProver.run_congr _ _ i d w rfl fun tr =>
-    (decision_transport s on (mPointerAt i w) (RunSlots.routeAt i w) i d tr).symm
+    (decision_transport s on (honestPointer i w) (RunSlots.routeAt i w) i d tr).symm
 
 /-- **Completeness with an M reservation for every capacity policy.** The local statement at
-the cycles of each input gives zero error, through `routedReduction_runOutcome_eq`.
+the cycles of each input gives zero error, through `binaryJoltReduction_runOutcome_eq`.
 `crates/binary-jolt-prover/src/family/capacity.rs::CapacityRule::round` -/
 theorem policy_complete : ReservedPolicyComplete := by
   intro s on policy oracle
   rintro ⟨i, d⟩ w input
-  have named : NamesCycles i w (mPointerAt i w) (RunSlots.routeAt i w) :=
+  have named : NamesCycles i w (honestPointer i w) (RunSlots.routeAt i w) :=
     ⟨fun _ _ => rfl, fun _ _ _ _ => rfl⟩
-  have atCycles := (local_complete s on policy (mPointerAt i w) (RunSlots.routeAt i w)).completeness
-    oracle (i, d) w ⟨input, named⟩
+  have atCycles :=
+    (local_complete s on policy (honestPointer i w) (RunSlots.routeAt i w)).completeness
+      oracle (i, d) w ⟨input, named⟩
   dsimp only at atCycles ⊢
-  rw [routedReduction_runOutcome_eq on i d w]
+  rw [binaryJoltReduction_runOutcome_eq on i d w]
   exact atCycles
 
 /-- **Completeness with an M reservation.** The ladder policy gives the honest prover inputs.

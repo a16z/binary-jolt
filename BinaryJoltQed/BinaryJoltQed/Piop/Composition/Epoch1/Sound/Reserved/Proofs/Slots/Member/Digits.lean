@@ -171,8 +171,9 @@ private theorem final_mirrors (y : CycleResult host src.links p) (d : o.bundle.D
 /-- A failing address chunk is tested at the cycle coordinates, before
 the address or crossing weights can influence the choice of residual. If some bytecode or RAM
 chunk is not one-hot, the initial assertion is false. The output test is the router mirror
-check at the slot and cycle points. The run passes it with probability at most the round
-error. -/
+check at the slot and cycle points. The run passes it only after a bad challenge. Given the
+transcript before it, each challenge is bad with probability at most its round error at its
+node. -/
 theorem bad_run (shape : ReplayShape)
     (stmt : host.Statement) (d : o.bundle.Data)
     (bad : ¬ ∀ j, ∀ k ∈ Layout.bytecodeChunks a.widths ++ Layout.ramChunks a.widths,

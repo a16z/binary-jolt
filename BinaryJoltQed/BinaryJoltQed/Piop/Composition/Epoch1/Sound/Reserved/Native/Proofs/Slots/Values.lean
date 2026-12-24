@@ -204,8 +204,10 @@ theorem report_values (on : s.placement.integer ≠ none) (hk : k = PublicVerifi
 end Report
 
 /-- **The reserved reader tests the value reads of every reserved family.** Take a family with
-nonzero rank. It has a view and a witness satisfying both `ValueReads` and `ValueHolds`. If this
-fails, the verifier accepts with probability at most `reservedRate on`. -/
+nonzero rank. It has a view and a witness satisfying both `ValueReads` and `ValueHolds`.
+`Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
+challenge. Given the transcript before it, each challenge is bad with probability at most
+`reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
 theorem values_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     let t := i.frame.decodeTable d.2

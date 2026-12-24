@@ -12,9 +12,8 @@ A deterministic challenge has zero error and needs no ledger entry.
 * `binaryJoltNodeError` gives the error bound at one challenge node.
 * `remainingError` gives the same bound after the initial commitment.
 
-## Main results
-
-`BinaryJoltPathErrorLe` bounds the sum of the errors on any path.
+`Statements.lean` uses these errors in `BinaryJoltPathErrorLe`, which no theorem in this tree
+proves.
 -/
 
 noncomputable section

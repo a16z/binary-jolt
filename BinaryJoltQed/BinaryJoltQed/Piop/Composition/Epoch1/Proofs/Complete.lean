@@ -9,12 +9,11 @@ The placement of a shape selects one of two branches before any message. Without
 reservation, `Unreserved.RoutedComplete` and `Unreserved.RoutedLadderComplete` give
 completeness of `Unreserved.defaultRoutedReduction`. With a reservation,
 `ReservedCompleteness.ReservedPolicyComplete` and `ReservedCompleteness.ReservedComplete` give
-completeness of `ReservedCompleteness.routedReduction`. This module shows that both reductions
-are `binaryJoltReduction` on their branch, and joins the two branches.
+completeness of `binaryJoltReduction` itself. This module shows that the unreserved reduction
+is `binaryJoltReduction` on its branch, and joins the two branches.
 
 The honest prover `binaryJoltProver` runs `PublicVerifier.run` at the M pointers and the
-crossing route that it reads from its sheets. The prover of `ReservedCompleteness.routedReduction`
-reads the same values. The two reductions therefore agree by definition. The prover of
+crossing route that it reads from its sheets. The prover of
 `Unreserved.defaultRoutedReduction` runs at the zero M pointer instead. Without a reservation
 the verifier never reads the M pointer. The two provers therefore also agree.
 
@@ -23,7 +22,6 @@ the verifier never reads the M pointer. The two provers therefore also agree.
 * `PublicVerifier.run_pointer_off`: without a reservation, `PublicVerifier.run` does not depend
   on the M pointer.
 * `binaryJoltReduction_eq_defaultRouted`: the reduction without a reservation.
-* `binaryJoltReduction_eq_reservedRouted`: the reduction with a reservation.
 * `policyComplete`: zero completeness error for every capacity policy.
 * `complete`: zero completeness error on the inputs with the ladder header.
 -/
@@ -90,15 +88,6 @@ theorem binaryJoltReduction_eq_defaultRouted (off : s.placement.integer = none) 
   rw [prover]
   rfl
 
--- CHECK: crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers
-/-- **The reduction with an M reservation.** `binaryJoltReduction s` is the reduction
-`ReservedCompleteness.routedReduction` by definition. Both provers read the M pointers and the
-crossing route from the sheets. Both verifiers are the verifier of `PublicVerifier.defaultRun`.
-`crates/binary-jolt-prover/src/bitz/bridge/committed.rs::unified_pointers` -/
-theorem binaryJoltReduction_eq_reservedRouted :
-    binaryJoltReduction s = ReservedCompleteness.routedReduction (s := s) :=
-  rfl
-
 -- CHECK: crates/binary-jolt-prover/src/family/capacity.rs::CapacityRule::round
 /-- **Completeness for every capacity policy.** For every shape, policy and stateful challenge
 oracle, `binaryJoltReduction s` has completeness error zero on the inputs of the policy.
@@ -115,8 +104,7 @@ theorem policyComplete (s : Shape) (policy : CapacityPolicy)
   by_cases off : s.placement.integer = none
   · rw [binaryJoltReduction_eq_defaultRouted off]
     exact LiveComplete.routed_complete off (fun _ => 0) zeroRoute policy oracle
-  · rw [binaryJoltReduction_eq_reservedRouted]
-    exact ReservedCompleteness.policy_complete s off policy oracle
+  · exact ReservedCompleteness.policy_complete s off policy oracle
 
 -- CHECK: crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records
 /-- **Completeness at the ladder header.** For every shape and stateful challenge oracle,
@@ -132,7 +120,6 @@ theorem complete (s : Shape)
   by_cases off : s.placement.integer = none
   · rw [binaryJoltReduction_eq_defaultRouted off]
     exact LiveComplete.routedLadder_complete off oracle
-  · rw [binaryJoltReduction_eq_reservedRouted]
-    exact ReservedCompleteness.ladder_complete s off oracle
+  · exact ReservedCompleteness.ladder_complete s off oracle
 
 end BinaryJoltQed.Piop.Composition.Epoch1.Completeness

@@ -4,12 +4,13 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ExtractionRate
 # The sheet identities as one obligation per batch group
 
 `ExtractionRate.LocalIdentities` asks for one soundness tree on the whole wire after the sheets.
-The tree must reject, except with small probability, whenever the sheets break
-`SheetExtraction.identitiesRelation`. This module splits that relation into groups of conjuncts.
-Each group gets a separate soundness tree on the same wire, at the same price.
+Its initial state is `SheetExtraction.identitiesRelation`. This module splits that relation into
+groups of conjuncts. Each group gets a separate soundness tree on the same wire, at the same price.
 
 A soundness tree here is `Router.Slots.Checked` on `RunSlots.run`. Its state is a statement about
-the sheets. If the state is false, the verifier accepts with probability at most the price.
+the sheets. If the state is false, the verifier accepts only after a bad challenge. Given the
+transcript before it, each challenge is bad with probability at most the price at its node. An
+overall acceptance bound needs the sum along the path and a union bound.
 All groups use the same script, the same uniform challenges and the same price, `localRate`.
 The trees therefore combine by a case split on which group fails first.
 

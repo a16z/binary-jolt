@@ -121,8 +121,9 @@ private theorem checked_cycle_failure
   exact van y claims allLate
 
 /-- Invalid cycle pointers give a false initial assertion. The cycle batch and the crossing
-weights accept with late equations that hold (`LateFor`) with probability at most the round
-error. The successful checks and the late equations together incur this error. The remaining
+weights accept with late equations that hold (`LateFor`) only after a bad challenge. Given the
+transcript before it, each challenge is bad with probability at most its round error at its
+node. The remaining
 crossing vector preserves the late equations on the same datum. -/
 theorem bad_cycle_run (dims : CycleDimensions host shape) (stmt : host.Statement)
     (d : o.bundle.Data) (bad : ¬ BadCycle.Valid p d) :

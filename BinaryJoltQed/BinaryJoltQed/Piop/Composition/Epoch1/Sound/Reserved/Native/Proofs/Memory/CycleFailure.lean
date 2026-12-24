@@ -15,7 +15,7 @@ then test the late equations of the memory return.
 ## Main results
 
 * `checked_cycle_failure`: after a failed indicator, the checked cycle batch accepts with a
-  return whose late equations hold with probability at most its round error.
+  return whose late equations hold only after a bad challenge, each with its round error.
 * `bad_cycle_run`: the same bound for the cycle batch followed by the crossing weights.
 -/
 
@@ -103,8 +103,10 @@ theorem residual_of_failure (dims : CycleDimensions host shape) (data : o.bundle
   exact slice
 
 /-- **The checked cycle batch rejects a failed indicator.** The initial assertion is false.
-The batch accepts and returns a result whose late equations all hold with probability at most
-the per-round error. This is `Native.checked_cycle_failure` for any cycle source.
+The batch accepts and returns a result whose late equations all hold only after a bad
+challenge. Given the transcript before it, each challenge is bad with probability at most its
+round error at its node. An overall bound needs the sum along the path and a union bound.
+This is `Native.checked_cycle_failure` for any cycle source.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem checked_cycle_failure (dims : CycleDimensions host shape) (x : host.Statement)
     (data : o.bundle.Data) (bad : ¬ BadCycle.Valid p data) :

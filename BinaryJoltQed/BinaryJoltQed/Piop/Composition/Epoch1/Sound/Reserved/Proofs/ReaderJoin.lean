@@ -190,8 +190,10 @@ theorem pointer_parity_checked (on : s.placement.integer ≠ none) (π : ℕ →
 /-- Class membership for every reading. The pointer `π` and the crossing route `ρ` are
 arbitrary. Only the block wrapper chooses the public defaults. The tested assertion is that,
 with one-hot chunks, every reading of the reserved reader satisfies class membership. Each
-reading takes membership from the reported data, which the suffix after the report tests. If
-the assertion fails, the verifier accepts with probability at most `reservedRate on`. -/
+reading takes membership from the reported data, which the suffix after the report tests.
+`Checked` is a round-by-round tree. If the assertion fails, the verifier accepts only after a bad
+challenge. Given the transcript before it, each challenge is bad with probability at most
+`reservedRate on` at its node. An overall bound needs the sum along the path and a union bound. -/
 theorem membership_checked (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
     Checked (PublicVerifier.reservedRemaining on π ρ i) d

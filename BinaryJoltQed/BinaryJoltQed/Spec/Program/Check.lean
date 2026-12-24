@@ -148,23 +148,16 @@ def check (r : Raw) (text : Listing) (ram : Bytes) : Bool :=
 def checkDigest {c : Configuration} (p : ConfiguredProgram c) (text : Listing) : Bool :=
   decide (p.digest.toArray = (sha3Digest256 (p.publicPreimage (source text))).data)
 
-/-- The epoch-1 inner preimage for the four masks in scope. The configured domain
-differs from the one in the current `ConfiguredProgram.programPreimage`.
+/-- The epoch-1 inner preimage for the four masks in scope: the model's inner preimage of the
+listed source, with the domain tags of Rust.
 `crates/binary-jolt-verifier/src/program.rs::program_digest` -/
 def epochOneInner {c : Configuration} (p : ConfiguredProgram c) (text : Listing) : ByteArray :=
-  let rows := (List.range p.extent).filterMap (p.digestRow (source text))
-  let domain := if c = Configuration.rv64i then "binary-jolt-program-v1"
-    else if c.xgf128 then "binary-jolt-program-v1-pair" else "binary-jolt-program-v1-configured"
-  let code := rows.foldl (· ++ ·) (domain.toUTF8 ++ Transcript.le64 rows.length.toUInt64)
-  p.image.foldl (fun bytes entry =>
-    bytes ++ Transcript.le64 (p.lowestAddress + 8 * entry.1) ++ Transcript.le64 entry.2)
-    (code ++ Transcript.le64 p.image.size.toUInt64)
+  p.programPreimage (source text)
 
 /-- Bind the epoch-1 text and image to the metadata and enabled families for masks 0–3.
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
 def epochOnePublic {c : Configuration} (p : ConfiguredProgram c) (text : Listing) : ByteArray :=
-  ProgramDigest.publicPreimage c (epochOneInner p text) p.pcBase p.logKBytecode p.extent
-    p.lowestAddress p.imageStart p.logImageWords p.entryPc
+  p.publicPreimage (source text)
 
 /-- Compare the digest on the epoch-1 wire with the recomputed digest. -/
 def checkEpochOneDigest {c : Configuration} (p : ConfiguredProgram c) (text : Listing) : Bool :=

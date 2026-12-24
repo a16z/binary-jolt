@@ -82,8 +82,7 @@ theorem configuredSource (h : checkTable cfg r text = true) :
 
 /-- Construct all the proof fields needed to submit a program for header admission.
 The digest remains untrusted until `checkEpochOneDigest` succeeds (`passesEpochOne` checks the
-table and the digest together). `checkDigest` is the earlier model comparison, which uses the
-epoch-5 domains for masks 1–3.
+table and the digest together). `checkDigest` makes the same comparison.
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::lower` -/
 def program (digest : Vector UInt8 32) (h : checkTable cfg r text = true) :
     ConfiguredProgram cfg :=
@@ -147,15 +146,15 @@ theorem checkDigest_iff (p : ConfiguredProgram cfg) :
     checkDigest p text = true ↔ p.DigestMatches (source text) := by
   simp only [checkDigest, ConfiguredProgram.DigestMatches, decide_eq_true_eq]
 
-/-- The epoch-1 comparison uses the configured v1 domain even while the old theorem
-statements refer to the earlier configured domain. -/
+/-- The epoch-1 comparison requires all 32 statement bytes to equal SHA3-256 of
+`epochOnePublic`. -/
 theorem checkEpochOneDigest_iff (p : ConfiguredProgram cfg) :
     checkEpochOneDigest p text = true ↔
       p.digest.toArray = (sha3Digest256 (epochOnePublic p text)).data := by
   simp only [checkEpochOneDigest, decide_eq_true_eq]
 
-/-- In the base configuration both comparisons use the same preimage. -/
-theorem base_digest (p : ConfiguredProgram .rv64i) :
+/-- Both comparisons use the same preimage, with the same domain tag. -/
+theorem checkEpochOneDigest_eq (p : ConfiguredProgram cfg) :
     checkEpochOneDigest p text = checkDigest p text := rfl
 
 private theorem inner_hash_eq {c d : Configuration} (x y : ByteArray)
@@ -251,8 +250,7 @@ def ofCheck (a : Admission shape) (text : Listing) (h : passes a text = true) : 
 def passesEpochOne (a : Admission shape) (text : Listing) : Bool :=
   checkEpochOne shape.logKBytecode a.result.base.statement.program text (ramImage a.result.base)
 
-/-- Acceptance requires the epoch-1 SHA3-256 digest of the listed program,
-independently of the digest domain in `Instance`. -/
+/-- Acceptance requires the epoch-1 SHA3-256 digest of the listed program. -/
 theorem passesEpochOne_iff (a : Admission shape) :
     passesEpochOne a text = true ↔
       a.result.base.logKBytecode = shape.logKBytecode ∧
