@@ -20,6 +20,7 @@ region once and no other bit (`XbigintLayout.Covers`).
 * `planXbigintLayout_classes_sum`: a call's classes read its live records' logical bits.
 * `planXbigintPosition_inj`: no two record bits share a place.
 * `planXbigintLayout_covers`: Rust's layout covers the region.
+* `classPieces_filter_span`: a span's rectangles, in the layout's order, are its pieces in order.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -259,5 +260,126 @@ theorem planXbigintLayout_covers (capacities counts : CatalogueClass → ℕ)
       Finset.sum_eq_zero fun bit hbit => ite_eq_right fun hpos => hout ?_
     exact Finset.mem_filter.2 ⟨Finset.mem_univ _, call, List.mem_toFinset.1 hcall, record,
       Finset.mem_range.1 hrecord, bit, Finset.mem_range.1 hbit, hpos⟩
+
+/-! ### The order of a span's rectangles -/
+
+/-- **Placement keeps each piece's span and columns**, in order. -/
+theorem placePieces_map : ∀ (start : ℕ) (pieces : List ClassPiece),
+    (placePieces start pieces).map (fun p => (p.span, p.firstBit, p.logWidth)) =
+      pieces.map fun p => (p.span, p.firstBit, p.logWidth)
+  | _, [] => rfl
+  | start, head :: rest =>
+    congrArg₂ List.cons rfl (placePieces_map (start + 2 ^ head.logArea) rest)
+
+/-- **The sorted pieces are in Rust's order.** -/
+theorem pairwise_sortedPieces (pieces : List ClassPiece) :
+    (pieces.mergeSort classPieceBefore).Pairwise fun a b => classPieceBefore a b = true :=
+  List.pairwise_mergeSort
+    (fun a b c hab hbc => by
+      simp only [classPieceBefore, decide_eq_true_eq] at hab hbc ⊢
+      omega)
+    (fun a b => by
+      simp only [classPieceBefore, Bool.or_eq_true, decide_eq_true_eq]
+      omega)
+    pieces
+
+/-- A piece of a span, before placement, starts at bit zero of the bit vector. -/
+private theorem offset_of_mem_pieces {widenMask : ℕ} {span : ClassSpan} {piece : ClassPiece}
+    (h : piece ∈ span.pieces widenMask) : piece.offset = 0 := by
+  dsimp only [ClassSpan.pieces] at h
+  split at h
+  · rw [List.mem_singleton] at h
+    subst h
+    rfl
+  · obtain ⟨⟨_, _⟩, -, rfl⟩ := List.mem_map.mp h
+    rfl
+
+/-- **One span's pieces are in Rust's order**: widest first. -/
+private theorem pieces_pairwise_before (widenMask : ℕ) (span : ClassSpan) :
+    (span.pieces widenMask).Pairwise fun a b => classPieceBefore a b = true := by
+  dsimp only [ClassSpan.pieces]
+  split
+  · exact List.pairwise_singleton _ _
+  · rw [List.pairwise_map, Records.dyadicRanges, List.pairwise_map]
+    refine (dyadicExponents_pairwise _).imp fun {a b} hab => ?_
+    simp only [classPieceBefore, ClassPiece.logArea, decide_eq_true_eq]
+    omega
+
+/-- The pieces of distinct spans, filtered to one span, are that span's pieces. -/
+private theorem flatMap_filter_span {widenMask : ℕ} {span : ClassSpan} :
+    ∀ {spans : List ClassSpan}, spans.Nodup → span ∈ spans →
+      (spans.flatMap (ClassSpan.pieces widenMask)).filter (fun p => decide (p.span = span)) =
+        span.pieces widenMask
+  | [], _, h => absurd h List.not_mem_nil
+  | a :: t, nd, h => by
+    obtain ⟨hat, ndt⟩ := List.nodup_cons.1 nd
+    rw [List.flatMap_cons, List.filter_append]
+    by_cases ha : a = span
+    · subst ha
+      rw [List.filter_eq_self.2 fun p hp => decide_eq_true (ClassSpan.span_of_mem_pieces hp),
+        List.filter_eq_nil_iff.2 fun p hp he => ?_, List.append_nil]
+      obtain ⟨s, hs, hps⟩ := List.mem_flatMap.1 hp
+      exact hat ((ClassSpan.span_of_mem_pieces hps).symm.trans (of_decide_eq_true he) ▸ hs)
+    · rw [List.filter_eq_nil_iff.2 fun p hp he =>
+        ha ((ClassSpan.span_of_mem_pieces hp).symm.trans (of_decide_eq_true he)),
+        List.nil_append]
+      exact flatMap_filter_span ndt ((List.mem_cons.1 h).resolve_left fun e => ha e.symm)
+
+/-- The columns of a span's pieces depend only on its class. -/
+private theorem pieces_columns (widenMask : ℕ) (span : ClassSpan) :
+    (span.pieces widenMask).map (fun p => (p.firstBit, p.logWidth)) =
+      ((⟨span.cls, 0, 0, 0⟩ : ClassSpan).pieces widenMask).map
+        fun p => (p.firstBit, p.logWidth) := by
+  dsimp only [ClassSpan.pieces]
+  split_ifs
+  · rfl
+  · rw [List.map_map, List.map_map]
+    exact List.map_congr_left fun ⟨_, _⟩ _ => rfl
+
+/-- **Rust's rectangles of a span are its pieces in order.** In Rust's layout of a plan, the
+rectangles of one span, in the layout's rectangle order, have the first bits and widths of
+`ClassSpan.pieces` of the span's class, in that order: the layout sorts the pieces by decreasing
+area, and one span's pieces have distinct widths, widest first. So the leaf compiler, which reads
+the first span's rectangles in layout order, reads the record's chunks in the order that
+`xbigintChunks` lists them.
+`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:65-84` (`original_sizes`),
+`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+theorem classPieces_filter_span (capacities : CatalogueClass → ℕ) (widenMask : ℕ)
+    {span : ClassSpan} (h : span ∈ classSpans capacities) :
+    ((classPieces capacities widenMask).filter fun p => decide (p.span = span)).map
+        (fun p => (p.firstBit, p.logWidth)) =
+      ((⟨span.cls, 0, 0, 0⟩ : ClassSpan).pieces widenMask).map
+        fun p => (p.firstBit, p.logWidth) := by
+  have factor : ∀ L : List ClassPiece, (L.filter fun p => decide (p.span = span)).map
+      (fun p => (p.firstBit, p.logWidth)) = (((L.map fun p => (p.span, p.firstBit,
+        p.logWidth)).filter fun t => decide (t.1 = span)).map Prod.snd) := fun L => by
+    rw [List.filter_map, List.map_map]
+    rfl
+  have nd : (classSpans capacities).Nodup := (placeSpans_pairwise 0 _).imp fun {a b} hab e => by
+    subst e
+    have := Nat.two_pow_pos a.logHeight
+    omega
+  rw [← pieces_columns, classPieces, factor, placePieces_map, ← factor]
+  congr 1
+  apply List.Perm.eq_of_pairwise (le := fun a b => classPieceBefore a b = true)
+  · intro a b ha hb hab hba
+    have hsa := of_decide_eq_true (List.mem_filter.1 ha).2
+    have hoa : a.offset = 0 := by
+      obtain ⟨s, -, hp⟩ := List.mem_flatMap.1 (List.mem_mergeSort.1 (List.mem_filter.1 ha).1)
+      exact offset_of_mem_pieces hp
+    have hsb := ClassSpan.span_of_mem_pieces hb
+    have hob := offset_of_mem_pieces hb
+    simp only [classPieceBefore, ClassPiece.logArea, hsa, hsb, decide_eq_true_eq] at hab hba
+    have hw : a.logWidth = b.logWidth := by omega
+    have hf : a.firstBit = b.firstBit := by omega
+    cases a
+    cases b
+    simp only at hsa hsb hoa hob hw hf
+    subst hsa hsb hoa hob hw hf
+    rfl
+  · exact (pairwise_sortedPieces _).filter _
+  · exact pieces_pairwise_before widenMask span
+  · exact ((List.mergeSort_perm _ _).filter _).trans
+      (List.Perm.of_eq (flatMap_filter_span nd h))
 
 end BinaryJoltQed.Piop.Integer

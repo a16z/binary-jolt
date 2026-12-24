@@ -86,7 +86,8 @@ def xbigintRectangleChunks (call : Call) (firstBit logWidth : ℕ) : Option (Lis
 
 /-- **The chunks of a class's first span**, rectangle by rectangle. Every span of a class has
 the same bit pieces (`ClassSpan.pieces` reads only the class), and the layout's rectangle order
-lists one span's pieces widest first, which is their order by first bit.
+lists one span's pieces in the order of `ClassSpan.pieces`, widest first
+(`classPieces_filter_span`).
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:65-84` (`original_sizes`) -/
 def xbigintChunks (widenMask : ℕ) (call : Call) : Option (List XbigintChunk) :=
   (((⟨.bigint call, 0, 0, 0⟩ : ClassSpan).pieces widenMask).mapM fun piece =>

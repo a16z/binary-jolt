@@ -1469,6 +1469,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Expansion
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Completeness
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Eval
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Joint
+import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Padding
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Plan
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Projection
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.Soundness
