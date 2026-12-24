@@ -19,13 +19,11 @@ reduces to two facts about that front, and it holds without Xbigint. `Arithmetic
 * `Shape.ledgerInputs_sharedTicks`, `Shape.ledgerInputs_auxiliary`: the restated agreements.
 * `Shape.ledgerInputs_sharedTicks_of_xbigint_eq_false`,
   `Shape.ledgerInputs_auxiliary_of_xbigint_eq_false`: the agreements without Xbigint.
-* `Shape.keccakPartition_eq`: the ledger's partition is present exactly when it is listed.
 -/
 
 namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Piop.Ledger.Epoch1 (FrontShape)
-open Piop.Ledger.Full (KeccakPartition)
 
 variable (s : Shape) (parts : LedgerInputParts)
 
@@ -66,11 +64,5 @@ theorem Shape.ledgerInputs_auxiliary_of_xbigint_eq_false (off : s.configuration.
     (((s.ledgerShape (s.ledgerInputs parts)).front.map FrontShape.auxiliary).getD false) =
       s.derivedFacts.auxiliary :=
   s.ledgerInputs_auxiliary parts (frontMatches_of_xbigint_eq_false s _ off)
-
-/-- **The ledger reads a Keccak partition exactly when the header lists it.** -/
-theorem Shape.keccakPartition_eq (sponge : Bool) (partition : KeccakPartition) :
-    s.keccakPartition sponge partition =
-      if s.keccakListed sponge then some partition else none :=
-  rfl
 
 end BinaryJoltQed.Spec.Full.Epoch1

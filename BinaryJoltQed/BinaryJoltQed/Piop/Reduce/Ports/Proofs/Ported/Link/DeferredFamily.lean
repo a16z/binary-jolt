@@ -21,8 +21,10 @@ construction, with no premise.
 ## How to read the model
 
 `DeferredFamily.weight index` is the cell weight of the read behind the value at `index`. It is
-an input: no statement here ties it to Rust's read geometry. Rust never lists it as a claim. The
-model pairs it with the value so the cycle stage can index it.
+an input: no statement here ties it to Rust's read geometry. It is not a claim: Rust counts the
+family's claims as its values
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`, `claim_count`).
+The model pairs the weight with the value so the cycle stage can index it.
 `RegisteredGroup` is one registered group with its deferred families kept whole.
 `RegisteredGroup.toFamilyGroup` gives the cycle stage's `FamilyGroup`, one claim per value.
 
@@ -55,9 +57,10 @@ weight $\hat\omega(j, z)$ of the read whose claimed sum is the value at `index`.
 last value are never used.
 
 `weight` is an input. No statement here ties it to the weight that Rust's segment and span pass
-applies (`evaluate_with_scratch`, from the family's geometry, segment widths and scales). That
-statement belongs with a model of the fused pass, beside `FamilyTerminal.lean`, and is not yet
-written.
+applies from the family's geometry, segment widths and scales
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:496`,
+`DeferredPortFamily::evaluate_with_scratch`). That statement belongs with a model of the fused
+pass, beside `FamilyTerminal.lean`, and is not yet written.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:39`
 (`DeferredPortFamily`) -/

@@ -45,7 +45,7 @@ theorem ledgerShape_partitions_ne_nil {s : Shape} {inputs : LedgerInputs} {kecca
     obtain ⟨entry, mem, family⟩ := List.any_eq_true.1 occupied
     have present : ∀ sponge (p : KeccakPartition), entry.type = .keccak sponge →
         s.keccakPartition sponge p = some p := fun sponge p hs => by
-      unfold Shape.keccakPartition
+      unfold Shape.keccakPartition Shape.keccakListed
       exact ite_eq_left (List.any_eq_true.2 ⟨entry, mem, decide_eq_true hs⟩)
     obtain ⟨sponge, htype⟩ := keccak_type_of_family entry (of_decide_eq_true family)
     cases sponge

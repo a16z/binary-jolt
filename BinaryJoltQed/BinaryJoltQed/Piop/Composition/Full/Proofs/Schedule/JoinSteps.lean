@@ -86,8 +86,8 @@ variable {d : CycleJoinStage I B σ} (r : JoinSlots d)
 
 /-- **The step before the join, at `router.slots`.** It runs on the outer output and gather
 draw read from the value, and stores its output.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (`read_body`, the call of
-`slots::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`slots::verify_stream_with`) -/
 def preStep : Step I B σ :=
   Step.ofScript d.preSpec
     (fun i v => d.link.pre (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) r.setPre
@@ -101,7 +101,7 @@ def joinStep : Step I B σ :=
 
 /-- **The step after the join, at `memory.value`.** It reads both stored outputs and merges the
 router steps' output into the value with the stage's `merge`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
 `memory_value::verify::verify_stream`) -/
 def afterStep : Step I B σ :=
   Step.ofScript d.afterSpec (fun _ v => d.link.after (r.preOf v) (r.outOf v)) d.merge
@@ -111,7 +111,7 @@ end JoinSlots
 /-- **The host with the three router steps at their stages.** The step before the join runs at
 `router.slots`, the join at `router.cycles` and the step after it at `memory.value`. Every other
 step, the start value, the bytecode stage and the closing script are those of `hb`.
-`crates/binary-jolt-verifier/src/verifier.rs:70` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B σ)
     (r : JoinSlots d) : HostBatches I B σ :=
   { hb with step := fun st =>
@@ -164,7 +164,8 @@ join input and true port exit claims at the stored output.
 Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `hPre`: the step before the join is sound for the ported exit, at the errors of the rows.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
+`slots::verify_stream_with`) -/
 theorem Schedule.JoinSlots.preStep_checkedAt
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
@@ -267,7 +268,8 @@ at its rows but adds no error of its own.
 Why each premise is there:
 * `exact`: the rows price the step exactly, so the rest's draws follow them.
 * `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
+`memory_value::verify::verify_stream`) -/
 theorem Schedule.JoinSlots.afterStep_checkedAt {C : Type} (sent : d.link.Pre → C)
     (reported : d.host.Joined → C)
     (reported_after : ∀ u out (data : B.Data) tr,
@@ -313,7 +315,7 @@ Why each premise is there:
   slot batch.
 * `preExact`, `afterExact`, `priced`: the ledger's rows price each part exactly.
 * `joined_merge`: the value passed on records the router steps' output.
-`crates/binary-jolt-verifier/src/verifier.rs:70` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
 theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)

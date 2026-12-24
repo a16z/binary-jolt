@@ -91,7 +91,7 @@ that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certif
 | 6 slot stage | none for Xkeccak | | | |
 | 7 cycle link | `Reduce.Ports.Ported.groupFlags_checked` (`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlagsDraw.lean`) | `KeccakFlagsClear` | the `GroupFlags` sum is zero | `(m + 1)/q` |
 | 7 cycle link | `groupFlagsPoint_checked` (same file), the draw of `r_link` | `KeccakFlagsClear` | `KeccakFlagsVanishAt` | `m/q` |
-| 7 cycle stage | `Piop.Composition.Full.cycleJoinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`), host step | `JoinStart` | the join output and `PortExitHolds` | its ledger rows |
+| 7 cycle stage | `Piop.Composition.Full.Schedule.JoinSlots.joinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/JoinSteps.lean`), the host's `router.cycles` step, with the steps around it in `withJoinSteps_checkedAt` (same file) | the join input and `PortExitHolds` | the join output and `PortExitHolds` | its ledger rows |
 | 8 read stage | none for Xkeccak | | | |
 | 9 record phases | `groupFlagsBlock_checked` (`GroupFlagsDraw.lean`), the block's prefix only | `KeccakFlagsVanishAt` | the `GroupFlags` sum is zero | `1/q` |
 | 10 group-flags test | none: `Stages.PortBatchTestsGroupFlags` (`Piop/Keccak/Stages/GroupFlagsChain.lean`) | the sum is zero | the caller's `post` | |

@@ -68,33 +68,33 @@ theorem cellValue_committedCell_stackedCellPlace (data : (committedBundle s).Dat
         dite_eq_right (fun h : _ ∧ _ ∧ _ => inside ⟨h.1, h.2.2⟩)]
       simp
 
-/-- **Equal tables of equal sizes read the same stacked cells.** -/
-theorem cellValue_stackedCellPlace_cast {logT logSheets logT' logSheets' : ℕ}
-    (hLogT : logT = logT') (hSheets : logSheets = logSheets')
+/-- **Equal tables with equal sheet counts read the same stacked cells.** -/
+theorem cellValue_stackedCellPlace_cast {logT logSheets logSheets' : ℕ}
+    (hSheets : logSheets = logSheets')
     (cells : Fin (2 ^ logT) → Fin (256 * 2 ^ logSheets) → F128)
-    (cells' : Fin (2 ^ logT') → Fin (256 * 2 ^ logSheets') → F128)
-    (same : ∀ j z, cells j z = cells' (Fin.cast (by rw [hLogT]) j) (Fin.cast (by rw [hSheets]) z))
+    (cells' : Fin (2 ^ logT) → Fin (256 * 2 ^ logSheets') → F128)
+    (same : ∀ j z, cells j z = cells' j (Fin.cast (by rw [hSheets]) z))
     (cell : Option (ℕ × ℕ)) :
     cellValue cells (stackedCellPlace logT logSheets cell) =
-      cellValue cells' (stackedCellPlace logT' logSheets' cell) := by
-  subst hLogT hSheets
+      cellValue cells' (stackedCellPlace logT logSheets' cell) := by
+  subst hSheets
   have : cells = cells' := funext fun j => funext fun z => by simpa using same j z
   rw [this]
 
-/-- **A view that reads the committed cells reads each flag cell as its committed bit.**
+/-- **A table that reads the committed cells reads each flag cell as its committed bit.** The
+table is over the committed bundle at the shape's trace exponent, as the full host's table is.
 
-Why each premise is there. `hLogT` and `hSheets` match the view's sizes to the shape's. `hCells`
-says that the view reads the committed cells. These are the premises of
-`Binary.TableView.cellsBoolean_of_committedCell`. -/
-theorem viewReadsFlagCells_of_committedCell {admitted : Admitted} (keccak : KeccakShape)
-    (c : Fin keccak.partitions.length) (view : Cycles.TableView admitted (committedBundle s))
-    (hLogT : admitted.logT = s.core.logT)
+Why each premise is there. `hSheets` matches the table's committed sheets to the shape's.
+`hCells` says that the table reads the committed cells. These are the premises of
+`Cycles.SizedTable.cellsBoolean_of_committedCell`. -/
+theorem viewReadsFlagCells_of_committedCell (keccak : KeccakShape)
+    (c : Fin keccak.partitions.length) (view : Cycles.SizedTable s.core.logT (committedBundle s))
     (hSheets : view.logCommittedSheets = s.core.placement.logSheets)
     (hCells : ∀ data j z, view.cells data j z =
-      Binary.committedCell s data (Fin.cast (by rw [hLogT]) j) (Fin.cast (by rw [hSheets]) z))
+      Binary.committedCell s data j (Fin.cast (by rw [hSheets]) z))
     (data : (committedBundle s).Data) : ViewReadsFlagCells keccak c view data := by
   intro cells _ rank _ f
-  rw [cellValue_stackedCellPlace_cast hLogT hSheets _ _ (hCells data),
+  rw [cellValue_stackedCellPlace_cast hSheets _ _ (hCells data),
     cellValue_committedCell_stackedCellPlace]
 
 end BinaryJoltQed.Piop.Reduce.Ports.Ported

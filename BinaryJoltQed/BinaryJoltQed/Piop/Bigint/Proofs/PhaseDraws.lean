@@ -32,6 +32,15 @@ the RAM only through this draw. The router's sum is affine in all $E + 2n$ coeff
 endpoint residuals and the class defects are its slopes. If one of them is nonzero, the sum
 closes on at most a $1/q$ share of the vectors. The ledger charges loss 1 for this plain draw.
 
+## What stays a parameter
+
+The endpoint residuals `residuals` are a parameter of `GathersClose` and of
+`gatherCoefficients_checked`. No definition here builds them from Rust's native endpoints
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). So a caller
+that passes zero residuals meets the endpoint conjunct of the start state trivially. The
+definition that builds them should reuse `Keccak.Link.Endpoint` and `Endpoint.residual`, as
+`Keccak.Link.ramEndpoints` does for the Keccak endpoints.
+
 ## Main statements
 
 * `splitPoints`, `splitGammas`: the class points and coefficients inside Rust's two vectors.
@@ -189,6 +198,10 @@ RAM pairing of its registered weights minus its claimed value. It is zero exactl
 endpoint's value is the RAM's. Rust adds $c_e$ times the value and the weights of endpoint $e$
 to the `RamPre` or `RamPost` gather. `other` is the residual of the rest of the router. Both
 are fixed before the draw.
+
+`residuals` is a parameter: no definition here builds it from Rust's native endpoints
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). A caller that
+passes zero residuals meets the endpoint part trivially.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`) -/
 def GathersClose (logT : ℕ) (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)
@@ -263,6 +276,10 @@ How to read it: `price` names that error. `residuals` are the residuals of the n
 endpoints, as in `GathersClose`. Rust binds each endpoint value to the RAM only through this
 draw, so the state names both the endpoints and the classes. `other` is the residual of the
 rest of the router.
+
+`residuals` is a parameter of the theorem: no definition here builds it from Rust's native
+endpoints (`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). So a
+caller that passes zero residuals meets the closing conjunct `∀ e, residuals e = 0` trivially.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
 theorem gatherCoefficients_checked (logT : ℕ) (classes : Fin n → ClassRecords O)

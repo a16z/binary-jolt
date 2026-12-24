@@ -210,9 +210,7 @@ def hostLinkDraws {s : Shape} (link : KeccakPartitionLink s)
     Piop.Reduce.Ports.Ported.KeccakEarlyDraws (keccakCycleShape s.core.logT) where
   rho := link.draw.rho
   prefixCoefficient := link.draw.prefixCoefficient
-  certificate u :=
-    let chunk := link.draw.certificate.get (Fin.cast h.symm u)
-    ⟨chunk.mirror, chunk.padding⟩
+  certificate u := link.draw.certificate.get (Fin.cast h.symm u)
 
 /-- **Partition `c`'s early endpoint, with its link from the host records.**
 

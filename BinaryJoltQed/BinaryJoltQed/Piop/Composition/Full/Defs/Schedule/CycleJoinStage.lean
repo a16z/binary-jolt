@@ -10,25 +10,22 @@ these steps are a step before the join, the configured cycle join, and a step af
 the three parts at `router.slots`, `router.cycles` and `memory.value`. The port exit names the
 claims sent after the gather residual, which later stages check.
 
-This file places the router steps in the schedule as one step at `router.cycles`, which the full
-schedule takes from the host's field `HostBatches.step`. It says when that step is the binary
-component's router steps, with a given port exit (`HostBatches.RunsCycleJoin`). For a run over
-the full verifier's committed data, the port exit is the ported exit over the run's inventory
-(`CycleJoinStage.withPortedExit`). Its claims hold exactly when `PortExitHolds` does.
+This file records the router steps with their port exit. `HostBatches.withJoinSteps`
+(`Proofs/Schedule/JoinSteps.lean`) places the three parts in the schedule at those three stages.
+For a run over the full verifier's committed data, the port exit is the ported exit over the
+run's inventory (`CycleJoinStage.withPortedExit`). Its claims hold exactly when `PortExitHolds`
+does.
 
 ## Main definitions
 
 * `CycleJoinStage`: the binary host's router steps, placed in the schedule, with a port exit.
 * `CycleJoinStage.toStep`: those steps as a step of the schedule.
 * `CycleJoinStage.withPortedExit`: the same stage with the ported exit of an inventory.
-* `HostBatches.RunsCycleJoin`: the host's `router.cycles` step is that of a cycle join stage.
 
 ## Main results
 
 * `CycleJoinStage.toStep_eq_join`: the step runs the step before the join, the configured
   cycle join and the step after it.
-* `HostBatches.RunsCycleJoin.stageStep_eq`: the schedule runs the binary host's router steps at
-  `router.cycles`, whatever the extensions are.
 * `CycleJoinStage.committedExit_holds_iff`: over the run's inventory, the exit's claims hold
   exactly when `PortExitHolds` does.
 -/
@@ -138,27 +135,6 @@ theorem withPortedExit_toStep (d : CycleJoinStage I B σ) (inventory : PortInven
 
 end CycleJoinStage
 
-/-- **The host's step at `router.cycles` is the binary component's router steps.** Rust runs
-those steps at `router.slots`, `router.cycles` and `memory.value`. The host's step at
-`router.cycles` is `d.toStep`: `BinaryHost.join` at the outer output and gather draw read from
-the earlier value, merged by `d.merge`.
-
-How to read it: `d.exit` is not part of the step. It names the claims that later stages check.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
-def HostBatches.RunsCycleJoin (hb : HostBatches I B σ) (d : CycleJoinStage I B σ) : Prop :=
-  hb.step .routerCycles = d.toStep
-
-/-- **The schedule runs the binary host's router steps at `router.cycles`.** The stage is not
-an extension and not `memory.bytecode`, so `stageStep` reads the host's `step` there. This holds
-for any extensions `ext`.
-`crates/binary-jolt-verifier/src/verifier.rs:60` (`verify_body`) -/
-theorem HostBatches.RunsCycleJoin.stageStep_eq {hb : HostBatches I B σ}
-    {d : CycleJoinStage I B σ} (h : hb.RunsCycleJoin d) (ext : Extensions I B σ) :
-    stageStep hb ext .routerCycles =
-      Step.ofScript (d.stage.joinSpec d.preSpec d.afterSpec)
-        (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge :=
-  h
-
 section Committed
 
 open Spec.Full.Epoch1 (Shape)
@@ -172,8 +148,8 @@ variable {s : Shape} (admitted : s.IndexCompatible)
 /-- **Over the run's inventory, the exit's claims hold exactly when `PortExitHolds` does.** The
 stage is `d` with the ported exit over `committedInventory`, the port tables of the run.
 
-So a schedule whose `router.cycles` step is this stage leaves `PortExitHolds` as the claims
-that `memory.read` and `reduce.ports` check later. -/
+So a schedule that places this stage's three steps with `HostBatches.withJoinSteps` leaves
+`PortExitHolds` as the claims that `memory.read` and `reduce.ports` check later. -/
 theorem CycleJoinStage.committedExit_holds_iff (d : CycleJoinStage I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)

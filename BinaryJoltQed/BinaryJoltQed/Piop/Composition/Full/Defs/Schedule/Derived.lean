@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Ledger
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.LedgerBase
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.KeccakClaims
 import BinaryJoltQed.Piop.Composition.Defs.Epoch1.Error
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 
@@ -204,12 +205,12 @@ def Shape.arithmeticFront (s : Shape) (inputs : LedgerInputs) : Option Arithmeti
       s.bigintOperation false, s.bigintOperation true⟩
   else none
 
-/-- **A Keccak partition, when the header lists its record type.** The short partition has
-record type ID 1 and the sponge partition ID 2.
+/-- **A Keccak partition, when the header lists its record type** (`Shape.keccakListed`). The
+short partition has record type ID 1 and the sponge partition ID 2.
 `crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`) -/
 def Shape.keccakPartition (s : Shape) (sponge : Bool) (partition : KeccakPartition) :
     Option KeccakPartition :=
-  if s.records.any fun entry => decide (entry.type = .keccak sponge) then some partition else none
+  if s.keccakListed sponge then some partition else none
 
 /-- **The ledger shape of a shape.**
 

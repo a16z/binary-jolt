@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Exports
 import BinaryJoltQed.Piop.Keccak.Link.Ram
+import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Link.EarlyProducts
 
 /-!
 # The Xkeccak values that the full host exposes
@@ -19,8 +20,8 @@ Xkeccak draws nothing inside `spartan.outer`. It adds no value that the host rea
 
 * `KeccakRamDraw`, `KeccakRamDraw.gathers`: the RAM endpoints with their coefficients, and the
   two gathers they give.
-* `MirrorCoefficients`, `KeccakLinkDraw`, `KeccakLinkDraw.values`: one partition's record link
-  draw, by role and in draw order.
+* `KeccakLinkDraw`, `KeccakLinkDraw.values`: one partition's record link draw, by role and in
+  draw order.
 * `KeccakPartitionLink`: one partition's link draw and the address that follows it.
 -/
 
@@ -62,26 +63,12 @@ theorem KeccakRamDraw.gathers_length {bundle : Interactive.OracleBundle} (d : Ke
 
 /-! ## At `memory.bytecode` -/
 
-/-- **The coefficients of one cycle-pointer chunk**: the mirror coefficient, present when the
-chunk needs a mirror, then the padding coefficient of its dead records.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:214` (`MirrorCoefficients`) -/
-structure MirrorCoefficients : Type where
-  /-- The coefficient of the chunk's mirror residual, when the chunk needs a mirror. -/
-  mirror : Option F128
-  /-- The coefficient of the chunk's dead-record padding. -/
-  padding : F128
-
-/-- **One chunk's coefficients in draw order**: the mirror coefficient if present, then the
-padding coefficient.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
-def MirrorCoefficients.values (c : MirrorCoefficients) : List F128 :=
-  c.mirror.toList ++ [c.padding]
-
 /-- **One Keccak partition's record link draw**: two flag coefficients $\rho$, one prefix
 coefficient, then the coefficients of each cycle-pointer chunk.
 
 How to read the dimensions: the chunk count is the cycle pointer's chunk count. The full shape
-does not give the cycle pointer's layout, so the chunks are a list.
+does not give the cycle pointer's layout, so the chunks are a list. Each chunk's coefficients
+are a `Piop.Reduce.Ports.Ported.MirrorCoefficients`.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:40` (`KeccakPortLinkDraw`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`) -/
 structure KeccakLinkDraw : Type where
@@ -90,13 +77,16 @@ structure KeccakLinkDraw : Type where
   /-- The prefix coefficient. -/
   prefixCoefficient : F128
   /-- The coefficients of each cycle-pointer chunk, in chunk order. -/
-  certificate : List MirrorCoefficients
+  certificate : List Piop.Reduce.Ports.Ported.MirrorCoefficients
 
 /-- **A link draw in draw order**: $\rho$, the prefix coefficient, then each chunk's
-coefficients. This is the vector that the record phase draws.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`) -/
+coefficients: its mirror coefficient if present, then its padding coefficient. This is the
+vector that the record phase draws.
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`),
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
 def KeccakLinkDraw.values (d : KeccakLinkDraw) : List F128 :=
-  [d.rho 0, d.rho 1, d.prefixCoefficient] ++ d.certificate.flatMap MirrorCoefficients.values
+  [d.rho 0, d.rho 1, d.prefixCoefficient] ++
+    d.certificate.flatMap fun c => c.mirror.toList ++ [c.padding]
 
 /-- **A link draw has three values, then one or two per chunk.** A chunk with a mirror gives
 two values, and one without gives one, as `MirrorCoefficients::draws` counts them.
@@ -104,7 +94,7 @@ two values, and one without gives one, as `MirrorCoefficients::draws` counts the
 theorem KeccakLinkDraw.values_length (d : KeccakLinkDraw) :
     d.values.length =
       3 + (d.certificate.map fun c => c.mirror.toList.length + 1).sum := by
-  simp [KeccakLinkDraw.values, MirrorCoefficients.values, List.length_flatMap]
+  simp [KeccakLinkDraw.values, List.length_flatMap]
   omega
 
 /-- **One Keccak partition at `memory.bytecode`**: its record link draw, then the address value
