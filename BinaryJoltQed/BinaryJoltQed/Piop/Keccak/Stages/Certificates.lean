@@ -51,7 +51,7 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 **Memory.**
 
 8. **Read stage.** A port family puts the protection coefficient in the `RamProtect` phase.
-   `stages/memory/read/verify.rs:116` (`finish_read`), draw at `:142`.
+   `stages/memory/read/verify.rs:123` (`finish_read`), draw at `:200` (`RamProtection::draw`).
 9. **Bytecode record phases.** After the native bytecode challenges, each occupied partition
    draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
    sends its address, which is absorbed. The block feeds the early link members, among them

@@ -67,12 +67,12 @@ variable {bundle : Interactive.OracleBundle} {keccak : KeccakShape} {entries : R
 def packedWord (ξ : F128) (w : Word) : F128 :=
   ∑ z : Fin 64, ξ ^ z.val * bitOf w z.val
 
-/-- **Rust's raw reading of each dead output word is its packed value (unproved).** The
-post-state endpoint adds each dead output word read as `F128::from_raw`
+/-- **Rust's raw reading of each dead output word is its packed value.** The post-state endpoint
+adds each dead output word read as `F128::from_raw`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:133`), while the GKR packs a lane word
 as $\sum_z \xi^z w_z$. The two agree when $\xi$ is the polynomial basis element $X$, as in Rust
-(`crates/binary-jolt-keccak-gkr/src/protocol.rs::first_claim`); no module proves it for
-`ghashParams`. -/
+(`crates/binary-jolt-keccak-gkr/src/protocol.rs::first_claim`);
+`Spine.deadOutputPacked_ghash` proves it for `ghashParams`. -/
 def DeadOutputPacked (ξ : F128) : Prop :=
   ∀ ℓ, rawWord (deadOutputWord ℓ) = packedWord ξ (deadOutputWord ℓ)
 

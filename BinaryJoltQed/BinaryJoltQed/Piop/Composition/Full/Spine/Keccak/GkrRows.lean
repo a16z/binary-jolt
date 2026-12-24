@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Chain
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.RamBoundary
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedAppend
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Handoff
 import BinaryJoltQed.Piop.Keccak.Chains.Proofs.ErrorBound
@@ -37,6 +37,8 @@ No row charges less than the GKR's analysis.
 * `keccakGkr_errorsBelow`: the GKR's errors are at most its rows' errors.
 * `nativeChain_errorsBelow`: the native chain's certified errors are at most its rows' errors.
 * `nativeChain_checked_ledger`: the native chain is certified at the ledger's errors.
+* `nativeChain_checked_ledger_of_records`: the same with the RAM premises proved from the
+  records.
 -/
 
 noncomputable section
@@ -48,8 +50,11 @@ open Router.Slots (Checked Errors)
 open Verifier.Transcript (F128)
 open Piop.Keccak (Params OutputClaim Claims keccakTables keccakGkrProtocolSpec
   keccakGkrRoundError layerRoundError tailRoundError fieldShare)
-open Piop.Keccak.Concrete (ghashParams productPoints_card)
-open Piop.Keccak.Link (SplitTargets NativeOutputs RoutedClaim gkrShape)
+open Piop.Keccak.Concrete (ghashParams productPoints_card packing_correct wordTailDefined
+  wordsInjective)
+open Piop.Keccak.Link (SplitTargets NativeOutputs RoutedClaim gkrShape CornerRecords
+  RoutedClaimsHold SourcesName OutputTableWritten WrittenChainHolds)
+open BinaryJoltQed.Full.Epoch1 (RecordEntries)
 open Ledger.Full (KeccakShape keccakHeadEvents keccakTailEvents keccakFinishEvents)
 open VirtualOperands (RecordTable)
 open Router.Slots.Virtual (RamSources)
@@ -428,5 +433,35 @@ theorem nativeChain_checked_ledger (hwords : ghashParams.WordsInjective)
     (nativeChain_checked keccak tables ghashParams hwords hcorrect htail view honestOutputs
       honestSplit logT sources other routedHold d bridge output)
     (nativeChain_errorsBelow keccak)
+
+/-- **The native Keccak chain is certified from the records at the ledger's errors.** This is
+`nativeChain_checked_ledger` with both RAM premises proved from the records
+(`TailCertifiesSegments.of_reads`, `OutputHalfWritten.of_tables_ghash`) and every premise on the
+field and the packing proved. The premises left are those of `nativeChain_checked_ghash`: the
+viewed starts are read from the RAM and the checkpoints (`starts`), the viewed output table holds
+the written words (`written`), the RAM sources name the records' port words (`named`) and the
+records are padded with the dead record (`padded`).
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+theorem nativeChain_checked_ledger_of_records {entries : RecordEntries}
+    (g : CornerRecords keccak entries) (nonempty : keccak.partitions ≠ [])
+    (padded : g.PaddedDead) (ramAt : ℕ → Ports.Ram)
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+    (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak)
+    (honestSplit : Claims (gkrShape keccak) F128 →
+      (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
+    (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
+    (other : F128) (d : O.Data)
+    (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (starts : (view.f d).start = g.checkpointStates (g.inputStates ramAt))
+    (written : OutputTableWritten g ramAt (view.f d)) :
+    Checked (nativeChain keccak ghashParams view g.tables honestOutputs honestSplit) d
+      (WrittenChainHolds keccak (view.f d))
+      (fun out _ => RoutedDrawCloses logT sources other (RoutedClaimsHold g) out (d, view.f d))
+      (ledgerError (keccak.nativeEvents ++ keccak.ramEvents)
+        (nativeChainSpec keccak ghashParams)) :=
+  nativeChain_checked_ledger keccak wordsInjective packing_correct wordTailDefined g.tables view
+    honestOutputs honestSplit logT sources other (RoutedClaimsHold g) d
+    (TailCertifiesSegments.of_reads g nonempty ramAt view sources d named starts)
+    (OutputHalfWritten.of_tables_ghash g padded ramAt view sources d named written)
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

@@ -20,8 +20,8 @@ $$\mathrm{eq}(r_{\rm link}, x) \Big(\sum_{u \text{ certified}} \beta_u A_u(x) \b
 with $A_u$, $\bar A_u$ the cycle and mirrored reads, $\pi$ the mirror target, $G_b$ the padding
 piece of block $b$ and $Fl_f$ the flags
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200`, in
-`members`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:340-361`,
-`mirror_summand`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640`,
+`members`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:345-370`,
+`mirror_summand`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639`,
 `MirrorCertificate::residual`). Its claimed sum is zero.
 
 ## The argument

@@ -47,7 +47,7 @@ variable {entries : RecordEntries}
 /-- **The admitted capacity of corner `c`**, read through its records: the capacity of the
 partition's record entry in the header (`cornerCapacity`).
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:83`,
-`RetainedInput::capacity` -/
+`RecordEntries::capacity` -/
 abbrev CornerRecords.capacity {keccak : KeccakShape} (_g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) : ℕ :=
   cornerCapacity keccak entries c

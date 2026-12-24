@@ -1,6 +1,9 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Chain
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.SegmentZero
 import BinaryJoltQed.Piop.Keccak.Link.Proofs.PostState
+import BinaryJoltQed.Piop.Keccak.Concrete.WordTail
+import BinaryJoltQed.Piop.Keccak.Concrete.Rmfe
+import BinaryJoltQed.Piop.Keccak.Concrete.ProductSampler
 
 /-!
 # The boundary premise of the native chain from the RAM equations
@@ -39,6 +42,9 @@ from the RAM (`CornerRecords.inputStates`) follows the layout at both boundary p
 * `OutputHalfWritten.shortOnly`: the same on the shape with one short partition.
 * `afterStatement_checked_of_records`, `nativeChain_checked_of_records`: the chain theorems with
   both RAM premises proved from the records, the RAM sources and the viewed tables.
+* `deadOutputPacked_ghash`: Rust's raw reading of each dead output word is its packed value.
+* `OutputHalfWritten.of_tables_ghash`, `afterStatement_checked_ghash`,
+  `nativeChain_checked_ghash`: the same at Rust's parameters, with no premise on the field.
 -/
 
 noncomputable section
@@ -111,8 +117,8 @@ difference of the two weighted sums (`outputEndpoint_residual_written`). Its bit
 word tail (`checkedOutput_bit`), its record point the prefix of the `KeccakLow` draw
 (`checkedOutput_record`) and its lane point the head's (`checkedOutput_lane`); the routed output
 flag claims give the flag reads (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:445`).
-`htail` makes the word scale invertible. `hdead` is unproved: it asks that Rust's raw reading of
-the dead output words is their packed value, which holds for the polynomial basis.
+`htail` makes the word scale invertible. `hdead` asks that Rust's raw reading of the dead output
+words is their packed value; it holds at Rust's parameters (`deadOutputPacked_ghash`).
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446` (`Routing::finish`) -/
 theorem OutputHalfWritten.of_tables {entries : RecordEntries} (g : CornerRecords keccak entries)
     (htail : params.WordTailDefined) (hdead : DeadOutputPacked params.wordBasis)
@@ -193,7 +199,8 @@ committed columns, and both RAM premises proved: `TailCertifiesSegments.of_reads
 The premises left: the viewed starts are segment 0 read from the RAM and the committed
 checkpoints (`starts`), the viewed output table holds the written words (`written`), the RAM
 sources name the records' port words (`named`), the records are padded with the dead record
-(`padded`), and Rust's raw dead output words are packed (`hdead`, unproved).
+(`padded`), and Rust's raw dead output words are packed (`hdead`, which holds at Rust's
+parameters: `afterStatement_checked_ghash`).
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
 theorem afterStatement_checked_of_records [SampleableType params.productPoints]
     {entries : RecordEntries} (g : CornerRecords keccak entries)
@@ -256,5 +263,93 @@ theorem nativeChain_checked_of_records [SampleableType params.productPoints]
     honestSplit logT sources other (RoutedClaimsHold g) d
     (TailCertifiesSegments.of_reads g nonempty ramAt view sources d named starts)
     (OutputHalfWritten.of_tables g htail hdead padded ramAt view sources d named written)
+
+/-! ## At Rust's parameters -/
+
+open Piop.Keccak.Concrete (ghashParams ofBitVec_word packing_correct wordTailDefined
+  wordsInjective)
+
+/-- **Rust's raw reading of each dead output word is its packed value at Rust's parameters.** The
+post-state endpoint adds dead output word `pad` as `F128::from_raw(u128::from(pad))`, whose
+coefficient of $X^z$ is bit `z` of `pad`
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:133`), and the GKR weighs bit `z` by
+$X^z$ (`crates/binary-jolt-keccak-gkr/src/protocol.rs::first_claim`). So the two agree on every
+word (`ofBitVec_word`). -/
+theorem deadOutputPacked_ghash : DeadOutputPacked ghashParams.wordBasis :=
+  fun _ => ofBitVec_word _
+
+/-- **`OutputHalfWritten` from the viewed output table at Rust's parameters.** This is
+`OutputHalfWritten.of_tables` with the word tail defined (`wordTailDefined`) and the dead output
+words packed (`deadOutputPacked_ghash`).
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446` (`Routing::finish`) -/
+theorem OutputHalfWritten.of_tables_ghash {entries : RecordEntries}
+    (g : CornerRecords keccak entries) (padded : g.PaddedDead) (ramAt : ℕ → Ports.Ram)
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+    (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
+    (d : O.Data) (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (written : OutputTableWritten g ramAt (view.f d)) :
+    OutputHalfWritten keccak g.tables ghashParams (RoutedClaimsHold g) view sources d :=
+  OutputHalfWritten.of_tables g wordTailDefined deadOutputPacked_ghash padded ramAt view sources
+    d named written
+
+/-- **The chain after the statement is certified from the records at Rust's parameters.** This
+is `afterStatement_checked_of_records` with every premise on the field and the packing proved:
+the packing is correct (`packing_correct`), the word tail is defined (`wordTailDefined`) and the
+dead output words are packed (`deadOutputPacked_ghash`). The premises left are `starts`,
+`written`, `named` and `padded`, as there.
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
+theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
+    (nonempty : keccak.partitions ≠ []) (padded : g.PaddedDead) (ramAt : ℕ → Ports.Ram)
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+    (top : Fin keccak.top.toNat → F128)
+    (honestSplit : Claims (gkrShape keccak) F128 →
+      (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
+    (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
+    (other : F128) (d : O.Data)
+    (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (starts : (view.f d).start = g.checkpointStates (g.inputStates ramAt))
+    (written : OutputTableWritten g ramAt (view.f d)) :
+    Checked ((gkrOnHost ghashParams (gkrShape keccak) view
+        (nativeStatement keccak low top outputs)).bind fun claims =>
+        (finishScript keccak claims _ (honestSplit claims)).bind fun targets =>
+          ramDrop keccak g.tables low outputs _ claims targets)
+      d ((nativeStatement keccak low top outputs).SegmentsHold ghashParams (view.f d).start ∧
+        LanesHold (cornerWidth keccak) outputs.lanes (writtenActual ghashParams keccak low)
+          (view.f d))
+      (fun out _ => RoutedDrawCloses logT sources other (RoutedClaimsHold g) out (d, view.f d))
+      (afterStatementError keccak ghashParams) :=
+  afterStatement_checked_of_records low outputs g nonempty packing_correct wordTailDefined
+    deadOutputPacked_ghash padded ramAt view top honestSplit logT sources other d named starts
+    written
+
+/-- **The native Keccak chain is certified from the records at Rust's parameters.** This is
+`nativeChain_checked_of_records` with every premise on the field and the packing proved:
+distinct words pack to distinct values (`wordsInjective`), the packing is correct
+(`packing_correct`), the word tail is defined (`wordTailDefined`) and the dead output words are
+packed (`deadOutputPacked_ghash`). The premises left are `starts`, `written`, `named` and
+`padded`.
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+theorem nativeChain_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
+    (nonempty : keccak.partitions ≠ []) (padded : g.PaddedDead) (ramAt : ℕ → Ports.Ram)
+    (view : OracleMap O (keccakTables (gkrShape keccak) F128))
+    (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak)
+    (honestSplit : Claims (gkrShape keccak) F128 →
+      (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
+    (logT : ℕ) (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128)))
+    (other : F128) (d : O.Data)
+    (named : SourcesName keccak g.tables g.records ramAt sources (d, view.f d))
+    (starts : (view.f d).start = g.checkpointStates (g.inputStates ramAt))
+    (written : OutputTableWritten g ramAt (view.f d)) :
+    Checked (nativeChain keccak ghashParams view g.tables honestOutputs honestSplit) d
+      (WrittenChainHolds keccak (view.f d))
+      (fun out _ => RoutedDrawCloses logT sources other (RoutedClaimsHold g) out (d, view.f d))
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (keccakRoutingProtocolSpec keccak) _
+        (ledgerError keccak.routingEvents (keccakRoutingProtocolSpec keccak)) fun _ =>
+          combineDraw (m := fun _ => ℝ≥0∞) oracleRoles (keccakStatementProtocolSpec keccak) _
+            (ledgerError keccak.statementEvents (keccakStatementProtocolSpec keccak)) fun _ =>
+              afterStatementError keccak ghashParams) :=
+  nativeChain_checked_of_records g nonempty wordsInjective packing_correct wordTailDefined
+    deadOutputPacked_ghash padded ramAt view honestOutputs honestSplit logT sources other d named
+    starts written
 
 end BinaryJoltQed.Piop.Composition.Full.Spine

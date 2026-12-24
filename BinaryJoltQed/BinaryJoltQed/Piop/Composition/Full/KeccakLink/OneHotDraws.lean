@@ -14,7 +14,7 @@ commitment and the member's check.
 ## Rust's order
 
 1. The router's cycle stage draws the record point $r_{\rm link}$ in its link phase
-   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186-207`, `draw_flag`).
+   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186-206`, `draw_flag`).
 2. The cycle batch of the same stage then binds the cycle point $r_3$
    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42`, `cycles.output.r_3()`).
 3. The bytecode stage draws the partition's link block: $\rho_0, \rho_1$, the prefix, then per
@@ -317,7 +317,7 @@ Why each premise is there:
   at `(r, point)` as the coefficient of $\beta_u$. Every summand of `OneHot` is linear in the
   mirror and padding coefficients, the constant is $\sum_u \beta_u c_u$, and the term
   $(1 + \mathit{used}) \cdot v$ has no block coefficient
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640`, `residual`).
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639`, `residual`).
   `LinkDraws.lean` discharges both from the model of `parse_link_draws`
   (`cornerMirrorBlock_checked_parsed`).
 * `price`: the error covers the block's zeros of a nonzero linear form

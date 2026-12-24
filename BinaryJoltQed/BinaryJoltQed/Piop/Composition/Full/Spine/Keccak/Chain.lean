@@ -134,8 +134,8 @@ statement on the tables `view` reads (`gkrOnHost`), the finish reads and checks 
 (`honestSplit` gives the honest ones), and `ramDrop` draws the RAM coefficients and drops the GKR
 tables.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`),
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-151`
-(`verify_native_stream`, `register_ram`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-149`
+(`verify_native_stream`), `:151` (`register_ram`) -/
 def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (tables : Fin keccak.partitions.length → RecordTable)
     (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak)
@@ -176,7 +176,8 @@ variable {keccak} in
 /-- **The RAM draw closes the router's sum and its routed claims hold.** `routedHold` is what the
 opening stage certifies of the routed claims: the checkpoint values and flags read on the
 committed columns (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:447-451`,
-`RoutedClaims`). The chain hands the routed claims on, so its certificate ends with them. -/
+`Routing::finish`, which builds `RoutedClaims`). The chain hands the routed claims on, so its
+certificate ends with them. -/
 def RoutedDrawCloses {M : OracleBundle} (logT : ℕ) (sources : RamSources M) (other : F128)
     (routedHold : List (RoutedClaim keccak) → Prop) (out : Option (NativeRouted keccak))
     (d : M.Data) : Prop :=

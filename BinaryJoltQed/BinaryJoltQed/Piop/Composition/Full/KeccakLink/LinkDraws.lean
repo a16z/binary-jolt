@@ -10,11 +10,11 @@ padding coefficient
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207-221`, `parse_link_draws`;
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:266-291`, `MirrorCoefficients::split`).
 The block has $3 + \sum_u (1 + [u \text{ needs a mirror}])$ entries
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:173-189`, `link_draws`). Rust
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:185-189`, `link_draws`). Rust
 rejects a block of another length; here the length is in the type, so the parse cannot fail.
 
 The `OneHot` member's sum is linear in the mirror and padding coefficients, plus a term with no
-block coefficient (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640`,
+block coefficient (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639`,
 `residual`). `linkOneHotForm` is that shape. Over the parsed block it is an affine form of the
 block (`linkOneHotForm_parse`) whose coefficient at chunk `u`'s mirror entry is the chunk's own
 coefficient (`linkOneHotWeights_mirrorSlot`). These are the premises `affine` and `coefficient`
@@ -89,7 +89,7 @@ def linkPaddingSlot (u : Fin m) : Fin (linkBlockLength needs) :=
 
 /-- **A parsed link block**: the two scalars $\rho$, the `GroupFlags` coefficient, and per chunk
 its mirror coefficient, if it needs one, and its padding coefficient.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`KeccakPortLinkDraw`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:38-44` (`KeccakPortLinkDraw`) -/
 structure LinkDraw (m : ℕ) where
   /-- The two scalars $\rho$. -/
   rho : Fin 2 → F128
@@ -114,7 +114,7 @@ def parseLinkDraws (values : Fin (linkBlockLength needs) → F128) : LinkDraw m 
 /-- **The `OneHot` sum as a function of the link draw.** The constant `a`, chunk `u`'s mirror
 coefficient times `A u` and its padding coefficient times `B u`. `A u` is chunk `u`'s
 combination at the record and cycle points. `B u` and `a` are the rest of the residual.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-640` (`residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639` (`residual`) -/
 def linkOneHotForm (a : F128) (A B : Fin m → F128) (draw : LinkDraw m) : F128 :=
   a + ∑ u, (((draw.mirror u).map (· * A u)).getD 0 + draw.padding u * B u)
 
