@@ -100,8 +100,11 @@ The four certificates, with their start claim, end claim and error:
   rejects an Xbigint decoder input (`crates/binary-jolt-verifier/src/bitz/sparse.rs:750`). Its
   script is the empty member list. What Xbigint changes is the front the outer stage reads:
   `BigintParts.ledgerShape_outerEvents_exactlyPricedBy_xbigint` prices the outer stage at the
-  joint plan's front, for a sparse plan that passes sparse admission and uses that plan. No Lean
-  statement yet recovers such a sparse plan from the joint plan.
+  joint plan's front, for the sparse plan that the verifier recovers from the joint plan
+  (`BigintParts.arithmeticPlan_jointPlan_isSome`). It keeps one premise,
+  `BigintParts.DecodersPlanned`: every reserved remainder class has its decoder pieces. That is
+  proved without an M reservation and unproved with one, since the recovered plan does not pass
+  sparse admission under Xbigint (`BigintParts.not_admitted_of_unreserved`).
 
 The advice claims and the registration are in `Spine.BigintParts`
 (`Full/Spine/Bigint/Registration.lean`). The advice claims' script takes the result of the
