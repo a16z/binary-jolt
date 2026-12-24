@@ -95,7 +95,7 @@ variable (parts : LedgerInputParts) (admitted : s.HeaderAdmitted mirrors)
 The parameters are what no definition of the shape fixes, and each is a Rust verifier input.
 * `view`, `outerSpec`, `joinSpec`, `spec`, `digits`, `writes`, `binary`: the binary segment
   that hands the batch its statement, with its record view and committed pointer
-  (`crates/binary-jolt-verifier/src/stages/link/binary.rs`).
+  (`crates/binary-jolt-verifier/src/stages/link/binary.rs::shapes`).
 * `dims`: the view and pointer have the dimensions of the product that holds the record slot.
   `onPlacedFamily_dimensions` proves it for the view of a placed family.
 * `m`: the M record check of a reserved table, `cycles.integer`
