@@ -204,11 +204,13 @@ structure BigintParts (H : HostObjects) where
   /-- The record members of `memory.bytecode`. -/
   bytecodeMembers : (s : Shape) → H.Instance s → Fronted s →
     (Fin (gatherCount s (ledgerParts s).bigint) → F128) →
-      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .bytecode → List (HostedClaim (H.Bundle s))
+      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .bytecode →
+        List (HostedClaim (H.Bundle s))
   /-- The tensor claims of `reduce.cycles`. -/
   cycleClaims : (s : Shape) → (i : H.Instance s) → Fronted s →
     (Fin (gatherCount s (ledgerParts s).bigint) → F128) →
-      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .reduce → List (Reduce.Cycles.TensorClaim (H.table s))
+      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .reduce →
+        List (Reduce.Cycles.TensorClaim (H.table s))
   /-- The port families of the classes. -/
   portIds : Shape → List Ports.PortId
   /-- What the Xbigint checks establish on the committed data. -/
