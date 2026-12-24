@@ -43,7 +43,7 @@ open CrossingRegistration.AdmittedShape (Auxiliary frontOf bridgeOf windows)
 open Commitment (reader)
 open Integer
 open Integer.Records hiding Shape
-open private ideal_nontrivial modular_ids exponent_spells exponent_ids sparseDraws_zero sparseLoss_zero from
+open private modular_ids exponent_spells exponent_ids sparseDraws_zero sparseLoss_zero from
   BinaryJoltQed.Piop.Composition.Proofs.Position.Front
 open private countVector countHost from BinaryJoltQed.Piop.Composition.Proofs.Position.Native
 open private CommonSchedule.selectedSpec CommonSchedule.frontSpec CommonSchedule.after_eq
