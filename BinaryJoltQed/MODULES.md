@@ -705,6 +705,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/HonestAssembly.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestAssembly.lean) | An honest assembled run exists | hand-written |
 | [`Piop/Composition/Full/Interface/HonestRun.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HonestRun.lean) | The honest input of completeness | hand-written |
 | [`Piop/Composition/Full/Interface/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host.lean) | What every add-on reads from the whole verifier | hand-written |
+| [`Piop/Composition/Full/Interface/Host/BigintIncrement.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/BigintIncrement.lean) | The Xbigint increment draw | hand-written |
 | [`Piop/Composition/Full/Interface/Host/GapPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/GapPricing.lean) | Exact pricing of the cycle stages after the join | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OpeningPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OpeningPricing.lean) | Exact pricing of the openings and the close | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterFront.lean) | The sparse prologue of the outer stage draws what its nonce row prices | hand-written |
@@ -712,6 +713,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/ReductionPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionPricing.lean) | The ledger rows of the cycle reduction against its protocol | hand-written |
 | [`Piop/Composition/Full/Interface/Host/ReductionSpan.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/ReductionSpan.lean) | The cycle reduction priced at a span map | hand-written |
 | [`Piop/Composition/Full/Interface/Host/SlotPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/SlotPricing.lean) | Exact pricing of the slot batch | hand-written |
+| [`Piop/Composition/Full/Interface/Host/StreamBatches.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamBatches.lean) | Exact pricing of the memory stream's image, advice and value batches | hand-written |
+| [`Piop/Composition/Full/Interface/Host/StreamPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamPricing.lean) | Exact pricing of the memory stream | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
 | [`Piop/Composition/Full/Interface/Offsets.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Offsets.lean) | Prices of a protocol run after another | hand-written |
 | [`Piop/Composition/Full/Interface/PathBound.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/PathBound.lean) | A protocol priced by a ledger meets the ledger total on every path | hand-written |
