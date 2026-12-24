@@ -164,7 +164,8 @@ theorem routed_committed (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : 
 /-- The witness-routed pair is complete on the honest inputs of every policy. -/
 theorem routed_complete : Unreserved.RoutedComplete s := by
   intro off cursor π ρ policy oracle
-  exact routed_committed off cursor π ρ _ (fun x input => Policy.Input.commitment input x.1.2) oracle
+  exact routed_committed off cursor π ρ _
+    (fun x input => Policy.Input.commitment input x.1.2) oracle
 
 /-- The default witness-routed pair is complete on ladder inputs. -/
 theorem routedLadder_complete : Unreserved.RoutedLadderComplete s := by

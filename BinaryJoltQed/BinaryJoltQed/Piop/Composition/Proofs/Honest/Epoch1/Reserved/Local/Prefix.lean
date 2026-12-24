@@ -206,7 +206,8 @@ private theorem attach_reserved (cursor : Integer.LaneCursor)
       (CommonSchedule.reservedUniform s on)).uniform.draw⟩) L Set.univ
     (binaryJoltAbortError s cursor)
   have attach : Choreo.PerfectlyComplete
-      (Choreo.attachWitness (StmtIn := Instance s) (In := .empty) (SheetExtraction.sheetInterface s))
+      (Choreo.attachWitness (StmtIn := Instance s) (In := .empty)
+        (SheetExtraction.sheetInterface s))
       L mid :=
     Choreo.attachWitness_perfectlyComplete
       (rel := fun x bits => Policy.Input policy x.1 bits ∧ NamesCycles x.1 bits π ρ)
