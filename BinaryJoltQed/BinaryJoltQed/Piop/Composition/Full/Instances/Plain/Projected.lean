@@ -150,10 +150,10 @@ theorem projectedParts_rbrKnowledgeSoundAt {mirrors : _root_.BinaryJoltQed.Full.
     (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
     (supported : SupportedShape SupportFlags.plain s)
     (checked : s.PlanLayoutAdmitted mirrors slotSpanLogBits)
-    (release : ReleaseSizes s.core.registration) :
-    (plainParts projectedMap).RbrKnowledgeSoundAt s :=
+    (release : ReleaseSizes s.core.registration) (cursor : Integer.LaneCursor) :
+    (plainParts projectedMap cursor).RbrKnowledgeSoundAt s :=
   have h := ShapeProjects.of_planLayoutAdmitted selection supported checked release
-  plainParts_rbrKnowledgeSoundAt projectedMap h.plain (projectedMap_eq h)
+  plainParts_rbrKnowledgeSoundAt projectedMap cursor h.plain (projectedMap_eq h)
     (Epoch1.Soundness.rbrKnowledgeSound primeCount s.core)
     fun x w run => h.fullRelation x.1 x.2 w run
 
@@ -181,11 +181,11 @@ headline reads, `projectedParts_rbrKnowledgeSoundAt` applies.
 `crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
 theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (primeCount : Integer.PublishedPrimeCountBound) (selection : TodaySelectionLaw mirrors)
-    (release : PlainReleaseSizes mirrors) :
-    FullRbrKnowledgeSound (plainParts projectedMap) mirrors SupportFlags.plain :=
+    (release : PlainReleaseSizes mirrors) (cursor : Integer.LaneCursor) :
+    FullRbrKnowledgeSound (plainParts projectedMap cursor) mirrors SupportFlags.plain :=
   fun s supported checked =>
     projectedParts_rbrKnowledgeSoundAt primeCount selection supported checked
-      (release s supported checked)
+      (release s supported checked) cursor
 
 /-- **Knowledge soundness of today's protocol at the placement mirror.** The plain parts at the
 projection map satisfy `FullRbrKnowledgeSound` at `SupportFlags.plain` and the concrete mirror
@@ -205,18 +205,20 @@ The mirror's M step is today's selection lifted, so the selection law follows fr
 theorem placementMirrors_fullRbrKnowledgeSound (outside : OutsidePlacement) (parts : TabledParts)
     (primeCount : Integer.PublishedPrimeCountBound)
     (release : PlainReleaseSizes (placementMirrors outside parts))
-    (retained : RetainedSelection (placementMirrors outside parts)) :
-    FullRbrKnowledgeSound (plainParts projectedMap) (placementMirrors outside parts)
+    (retained : RetainedSelection (placementMirrors outside parts))
+    (cursor : Integer.LaneCursor) :
+    FullRbrKnowledgeSound (plainParts projectedMap cursor) (placementMirrors outside parts)
       SupportFlags.plain :=
   projectedParts_fullRbrKnowledgeSound _ primeCount
-    (Spec.Full.Epoch1.todaySelectionLaw_placementMirrors retained) release
+    (Spec.Full.Epoch1.todaySelectionLaw_placementMirrors retained) release cursor
 
 /-- **The path bound of today's protocol at the projected statement.** The plain parts satisfy
 `FullPathErrorLe` at `SupportFlags.plain` along every statement map (`plainParts_fullPathErrorLe`),
 so along the projection with no premise.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
-    FullPathErrorLe (plainParts projectedMap) mirrors SupportFlags.plain :=
-  plainParts_fullPathErrorLe projectedMap mirrors
+theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
+    (cursor : Integer.LaneCursor) :
+    FullPathErrorLe (plainParts projectedMap cursor) mirrors SupportFlags.plain :=
+  plainParts_fullPathErrorLe projectedMap cursor mirrors
 
 end BinaryJoltQed.Piop.Composition.Full

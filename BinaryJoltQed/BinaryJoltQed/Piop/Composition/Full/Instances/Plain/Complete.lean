@@ -39,9 +39,10 @@ variable {core : Spec.Epoch1.Shape} {placement : _root_.BinaryJoltQed.Full.Place
 /-- Where the statement map is `some f`, the parts' honest sheets encode the run at `f x`. -/
 theorem plainParts_sheets
     (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
+    (cursor : Integer.LaneCursor)
     {s : Shape} {f : PublicStatement s → Spec.Epoch1.Instance s.core} (hs : toEpoch1 s = some f)
     (x : PublicStatement s × (programBundle s).Data) (w : Spec.Full.Epoch1.Witness s) :
-    (plainParts toEpoch1).sheets s x w = Epoch1.encodeSheets (f x.1) w.1 := by
+    (plainParts toEpoch1 cursor).sheets s x w = Epoch1.encodeSheets (f x.1) w.1 := by
   simp only [plainParts, hs]
 
 /-- **A `shapeOf` shape with an epoch-1 instance projects.** Take an admission of the shape and
@@ -70,16 +71,17 @@ encode the run as `HonestTable` asks. The shape projects (`ShapeProjects.of_inst
 map is the projection, the projection of today's statement is `i`
 (`Instance.toEpoch1_ofEpoch1`), and the sheets are `encodeSheets i n`.
 `crates/binary-jolt-prover/src/plane.rs:963` (`BinaryJoltWitness::prepare_with_ram`) -/
-theorem projectedParts_sheetsAreTodays (admitted : (shapeOf core placement plan).Admitted) :
-    (plainParts projectedMap).SheetsAreTodays admitted := by
+theorem projectedParts_sheetsAreTodays (admitted : (shapeOf core placement plan).Admitted)
+    (cursor : Integer.LaneCursor) :
+    (plainParts projectedMap cursor).SheetsAreTodays admitted := by
   intro i data n run _
   have h := ShapeProjects.of_instance admitted i
   have same : (shapeOfStatement h.plain (todayStatement admitted i)).toEpoch1
       (h.projects (todayStatement admitted i)) = i :=
     Spec.Full.Epoch1.Instance.toEpoch1_ofEpoch1 i admitted _
-  have sheets : (plainParts projectedMap).sheets (shapeOf core placement plan)
+  have sheets : (plainParts projectedMap cursor).sheets (shapeOf core placement plan)
       (todayStatement admitted i, data) ((n, ()) : ℕ × Unit) = Epoch1.encodeSheets i n :=
-    (plainParts_sheets projectedMap (projectedMap_eq h) _ _).trans
+    (plainParts_sheets projectedMap cursor (projectedMap_eq h) _ _).trans
       (congrArg (Epoch1.encodeSheets · n) same)
   dsimp only
   rw [sheets]
