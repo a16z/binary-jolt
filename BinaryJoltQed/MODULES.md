@@ -848,6 +848,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SharedTicks.lean) | The shared ticks step with the full Keccak stream | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Lift.lean) | From a unit-span step certificate to a span certificate | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Reduction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Reduction.lean) | The cycle reduction's span certificate at its joint draw | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/Span/ReductionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/ReductionRows.lean) | The cycle reduction's later draws are priced by the full ledger's rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Span/Stages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Span/Stages.lean) | Span certificates of the host's stages | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/SpanCertificate.lean) | Certificates of schedule steps at a span map | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/StageRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/StageRows.lean) | The full ledger as one row list per stage | hand-written |
