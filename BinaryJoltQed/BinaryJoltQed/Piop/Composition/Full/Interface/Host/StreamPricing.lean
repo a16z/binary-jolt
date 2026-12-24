@@ -70,7 +70,7 @@ theorem not_subsingleton_prod_left {A B : Type} [Nonempty B] (h : ¬ Subsingleto
 
 /-- **The protection draw has many values**: it always contains the protection coefficient
 $\gamma_p$.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs` (`RamProtection::draw`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
 theorem protectionDraw_not_subsingleton (a : ℕ) :
     ∀ plan : PortPlan, ¬ Subsingleton (ProtectionDraw a plan)
   | [] => not_subsingleton F128
@@ -86,7 +86,7 @@ theorem messages_pricedByNodeCount :
 /-- **The pair read batch takes $3 + a + t$ nodes** when no port family compares: the output
 draw with the six register coefficients, the protection draw, the batching coefficients and one
 node per round. The values after the rounds take none.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` -/
 theorem pairRead_pricedByNodeCount (plan : PortPlan) (cmp : portComparisons plan = [])
     (a t : ℕ) : PricedByNodeCount (3 + (a + t)) (pairReadProtocolSpec plan a t) := by
   unfold pairReadProtocolSpec
@@ -110,7 +110,7 @@ theorem pairRead_pricedByNodeCount (plan : PortPlan) (cmp : portComparisons plan
 /-- **The read batch's rows have $3 + a + t$ nodes**: the output draw, the protection draw, the
 batching draw and one node per round. With pair reads the register member has $5 + t$ rounds,
 no more than the batch's $a + t$ since $a \ge 5$.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs` (`finish_read`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::finish_read` -/
 theorem length_ledgerNodes_readEvents (full : FullShape) (ram : 5 ≤ full.base.logKRam) :
     (ledgerNodes full.readEvents).length = 3 + (full.base.logKRam + full.base.logT) := by
   have outputDraw : (ledgerNodes (lift (Ledger.Epoch1.draw .output (.phase 1)

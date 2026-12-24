@@ -147,7 +147,7 @@ completeness of every other stage of the full protocol, which no module of this 
 proves yet. The sampler model of the epoch-1 route, not yet in this development, proves the
 corresponding statement for today's shapes with an M reservation.
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
-`crates/binary-jolt-verifier/src/bitz/front.rs` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def FullCompleteAtFrontSource (P : LaneCursor → FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
     (source : Shape → LaneCursor → Option Integer.PrimeSource) : Prop :=

@@ -17,8 +17,8 @@ The two agree on when the prologue draws nothing: no decoder piece, no compariso
 extension and no auxiliary commitment. This is the one fact the pricing needs: a vector with one
 entry or more is one priced challenge, and an empty vector is none. Rust grinds the prologue's
 nonce only when its loss is positive (`crates/binary-jolt-verifier/src/verifier/outer.rs:71-77`,
-`verify_batch`) and then draws the coefficients in `SparsePrologue::verify`
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs`) and `AuxDraw::new`
+`verify_batch`) and then draws the coefficients in
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` and `AuxDraw::new`
 (`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:158`).
 
 ## Main results
@@ -52,7 +52,7 @@ that the ledger's nonce row prices have no coordinate. Both sides are empty exac
 block has a decoder piece, a comparison or a sign extension and the plan has no auxiliary
 commitment.
 
-`crates/binary-jolt-verifier/src/bitz/sparse.rs` (`SparsePrologue::verify`),
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:158` (`AuxDraw::new`) -/
 theorem drawCount_eq_zero_iff (sp : SparsePlan) (front : FrontShape)
     {live : Fin Verifier.mClassCount → ℕ} (valid : sp.Admitted)

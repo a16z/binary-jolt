@@ -43,7 +43,7 @@ open Ledger.Full (FullShape lift)
 /-- **The image batch takes $4 + m$ nodes** for $2^m$ image rows: the batching coefficient, one
 node per round over the $2 + m$ word variables and the column point. The prover's claim and
 values take none.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageSpec_pricedByNodeCount (s : MemoryStream.StreamConfig) :
     PricedByNodeCount (4 + s.imageRowBits) (MemoryStream.imageSpec s true) := by
   have batch := PricedByNodeCount.message (X := F128) fun _ =>
@@ -171,7 +171,7 @@ theorem coefficientPair_pricedByNodeCount :
 
 /-- **The value batch takes $2 + t$ nodes**, with or without pair writes: the two coefficient
 pairs and one node per round. The values after the rounds take none.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs` (`verify_with_advice`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
 theorem valueSpec_pricedByNodeCount (s : MemoryStream.StreamConfig) (pair : Bool) :
     PricedByNodeCount (2 + s.value.logT) (MemoryStream.valueSpec s pair) := by
   have rounds := PricedByNodeCount.repeatDown

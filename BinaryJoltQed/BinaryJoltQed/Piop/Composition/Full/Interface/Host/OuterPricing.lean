@@ -55,7 +55,7 @@ theorem length_hostedDegrees (rounds degree : ℕ) (members : List (List ℕ)) :
 
 /-- **A host batch has the ledger's rounds** when its members' windows have the lengths of the
 ledger's member degree lists, in order. Both take the longest window.
-`crates/binary-jolt-verifier/src/stages/hosted.rs` (`HostSchedule::rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::rounds` -/
 theorem hostRounds_eq_hostedLength (shape : NativeShape) (degree : ℕ) :
     ∀ (shapes : List MemberShape) (members : List (List ℕ)),
       members.map List.length = shapes.map MemberShape.windowLength →
@@ -95,7 +95,8 @@ round. The prover's values after the rounds draw nothing.
 
 The premise `claims` is needed: with no claim and no member, the coefficient vector is empty and
 draws nothing.
-`crates/binary-jolt-verifier/src/stages/hosted.rs` (`reduce`, `append_outputs`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
 theorem hostBatch_pricedByNodeCount (shape : NativeShape) (shapes : List MemberShape)
     (claims : 0 < shape.claimCount) :
     PricedByNodeCount (1 + hostRounds shape shapes) (hostProtocolSpec shape shapes) := by
@@ -195,7 +196,7 @@ auxiliary coefficients as one vector, and the ledger's nonce row prices it.
   coordinate.
 
 `crates/binary-jolt-verifier/src/verifier/outer.rs:70` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/sparse.rs` (`SparsePrologue::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem sparseEvents_exactlyPricedBy (front : FrontShape) (n : ℕ)
     (count : n = 0 ↔ coordinates front.prologueGroups = 0) :
     ExactlyPricedBy (lift front.sparseEvents) (Integer.Records.sparseDrawProtocolSpec n) := by
