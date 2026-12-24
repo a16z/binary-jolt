@@ -301,6 +301,81 @@ variable {d : CycleJoinStage I B σ} (h : SlotHandoff d)
 abbrev onDraw {Y S L : Type} (P : Y → S → L → Prop) (t : Y × S × L) : Prop :=
   P t.1 t.2.1 t.2.2
 
+/-- **The slot batch's lane pair and mix are sound at every state of type `τ`**: the part of the
+batch's split soundness that the closing gather's draws need. `gathered` is the part of the
+batch's start that the gathers carry, `native` the part that the lane pair tests. The state after
+the lane pair keeps the gathered part; from a false native part a uniform lane pair errs at one
+loss, and from a false state after the lane pair a uniform mix errs at one loss.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-176` (`draw_challenges`,
+`draw_mix`) -/
+structure LaneMixSound (τ : Type) (gathered native : τ → Prop) where
+  /-- The batch's state after the lane pair. -/
+  afterLanes : τ → (Fin 2 → F128) → Prop
+  /-- The batch's state after the lane pair and the mix. -/
+  afterMix : τ → (Fin 2 → F128) → Weights → Prop
+  /-- The state after the lane pair keeps the gathered part of the start. -/
+  lanes_gathered : ∀ t lanes, afterLanes t lanes → gathered t
+  /-- From a false native part, a uniform lane pair errs at one loss. -/
+  lanes_bound : ∀ t, ¬ native t →
+    Pr{let c ← $ᵗ (Fin 2 → F128)}[afterLanes t c] ≤ Ledger.nodeError 1
+  /-- From a false state after the lane pair, a uniform mix errs at one loss. -/
+  mix_bound : ∀ t lanes, ¬ afterLanes t lanes →
+    Pr{let c ← $ᵗ Weights}[afterMix t lanes c] ≤ Ledger.nodeError 1
+
+variable {h} in
+/-- **The triple-indexed split soundness, as the lane pair and mix read at the triple.** -/
+def BatchSound.laneMix {data : B.Data}
+    {gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop}
+    {post : d.link.Pre → B.Data → Prop} {roundsErr : Errors (slotRoundsSpec h.exit)}
+    (sound : h.BatchSound data gathered native post roundsErr) :
+    LaneMixSound (d.host.Outer × (Fin d.view.logRecords → F128) × (Fin 5 → F128))
+      (onDraw gathered) (onDraw native) where
+  afterLanes t := sound.afterLanes t.1 t.2.1 t.2.2
+  afterMix t := sound.afterMix t.1 t.2.1 t.2.2
+  lanes_gathered t := sound.lanes_gathered t.1 t.2.1 t.2.2
+  lanes_bound t := sound.lanes_bound t.1 t.2.1 t.2.2
+  mix_bound t := sound.mix_bound t.1 t.2.1 t.2.2
+
+/-- **How a registration step stores the closing gather's draws, keyed by the state after
+registration, and the gather's own bound.** The slot batch is read at the state `keyOf v` of the
+value `v` (`StateBatch`): for a provider registered after the binary product's coefficients,
+that state carries its own gathers at its drawn coefficients.
+
+* `store v (z, mix)` is the value passed on after the closing gather draws the first vector `z`
+  and the mix.
+* `stateOf v c` is the state after the closing gather at the coefficients `c`
+  (`key_store`). It depends on the coefficients only: the lane pair and the mix are drawn after
+  the state is fixed, and the batch's lane and mix bounds hold at a fixed state.
+* `lanes_store`, `mix_store`: the value passed on carries the lane pair (the last two coordinates
+  of `z`) and the mix.
+* `native_const`: the coefficients leave the native part of the slot batch's start as it was.
+  The native slot input claims are fixed before the closing gather draws.
+* `coefficients`: the gather's own bound. From a false `gatherStart v`, with the native part
+  true, uniform coefficients make the gathered part true at the state after registration with
+  chance at most `loss` losses.
+
+`crates/binary-jolt-verifier/src/grinding/vector.rs:249` (`gather_lambdas`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176` (`draw_mix`) -/
+structure KeyedClosing {τ : Type} (lanesOf : σ → Fin 2 → F128) (mixOf : σ → Weights)
+    (keyOf : σ → τ) (n : ℕ) (gathered native : τ → Prop) (gatherStart : σ → Prop) (loss : ℕ) where
+  /-- The value passed on after the closing gather. -/
+  store : σ → (Fin (n + 2) → F128) × Weights → σ
+  /-- The state after registration at the gather's coefficients. -/
+  stateOf : σ → (Fin n → F128) → τ
+  /-- The value carries the lane pair. -/
+  lanes_store : ∀ v z mix, lanesOf (store v (z, mix)) = gatherLanes z
+  /-- The value carries the mix. -/
+  mix_store : ∀ v z mix, mixOf (store v (z, mix)) = mix
+  /-- The value is keyed by the state after registration at its coefficients. -/
+  key_store : ∀ v z mix, keyOf (store v (z, mix)) = stateOf v (gatherCoefficients z)
+  /-- The coefficients leave the native part of the batch's start as it was. -/
+  native_const : ∀ v c c', native (stateOf v c) → native (stateOf v c')
+  /-- The gather's own bound on its coefficients. -/
+  coefficients : ∀ v, ¬ gatherStart v → (∀ c, native (stateOf v c)) →
+    Pr{let c ← $ᵗ (Fin n → F128)}[gathered (stateOf v c)] ≤ Ledger.nodeError loss
+
+
 /-- **How a registration step stores the closing gather's draws, and the gather's own bound.**
 
 * `store v (z, mix)` is the value passed on after the closing gather draws the first vector `z`
@@ -347,6 +422,28 @@ variable {h} {i : I} {n : ℕ}
   {gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop}
   {gatherStart : σ → Prop} {loss : ℕ}
 
+/-- **The triple-indexed closing gather, keyed by the triple**: the state after registration is
+the outer output and the gather draw $(\sigma, \lambda)$, at `drawOf`. -/
+def ClosingGather.keyed (g : ClosingGather h i n gathered native gatherStart loss) :
+    KeyedClosing (h.lanesOf i) (h.mixOf i) (fun v => (d.outerOf i v, d.sigmaOf i v,
+      d.lambdasOf i v)) n (onDraw gathered) (onDraw native) gatherStart loss where
+  store := g.store
+  stateOf := g.drawOf
+  lanes_store := g.lanes_store
+  mix_store := g.mix_store
+  key_store := g.draw_store
+  native_const := g.native_const
+  coefficients := g.coefficients
+
+variable {τ : Type} {lanesOf : σ → Fin 2 → F128} {mixOf : σ → Weights} {keyOf : σ → τ}
+  {gatheredAt nativeAt : τ → Prop}
+
+/-- **The closing gather keyed by the state, as a schedule step.** It draws the first vector and
+the mix and stores them with `g.store`. -/
+def KeyedClosing.step
+    (g : KeyedClosing lanesOf mixOf keyOf n gatheredAt nativeAt gatherStart loss) : Step I B σ :=
+  Step.ofScript (closingGatherSpec n) (fun _ _ => closingGather B n) g.store
+
 /-- **The closing gather as a schedule step.** It draws the first vector and the mix and stores
 them with `g.store`. -/
 def closingStep (g : ClosingGather h i n gathered native gatherStart loss) : Step I B σ :=
@@ -359,9 +456,39 @@ variable {data : B.Data} {post : d.link.Pre → B.Data → Prop}
 theorem closingGather_keeps (tr) : ((closingGather B n).eval data tr).2.2 = data := rfl
 
 /-- **The closing gather's draws are certified from the gather's start to the batch's state
+after the drawn lane pair and mix, at the state after registration**, at rows that charge the
+first vector `loss` losses and the mix one loss. The first vector errs once for the gather's
+check and the batch's lane check together (`prEvent_gather_joint`). -/
+theorem keyedClosing_checked (sound : LaneMixSound τ gatheredAt nativeAt)
+    (g : KeyedClosing lanesOf mixOf keyOf n gatheredAt nativeAt gatherStart loss)
+    (rows : List Ledger.Full.Event)
+    (rootPrice : ledgerError rows (closingGatherSpec n) ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError loss)
+    (mixPrice : ∀ z, errChild oracleRoles (ledgerError rows (closingGatherSpec n)) z
+      ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError 1)
+    (one : 1 ≤ loss) (v : σ) :
+    Checked (closingGather B n) data (gatherStart v)
+      (fun y _ => sound.afterMix (g.stateOf v (gatherCoefficients y.1)) (gatherLanes y.1) y.2)
+      (ledgerError rows (closingGatherSpec n)) := by
+  refine Checked.draw (fun z => sound.afterLanes (g.stateOf v (gatherCoefficients z))
+      (gatherLanes z)) (fun false_start => ?_) fun z => ?_
+  · rw [rootPrice]
+    exact prEvent_gather_joint (native := fun c => nativeAt (g.stateOf v c))
+      (gathered := fun c => gatheredAt (g.stateOf v c))
+      (next := fun c lanes => sound.afterLanes (g.stateOf v c) lanes)
+      (g.native_const v) (fun _ _ held => sound.lanes_gathered _ _ held)
+      (g.coefficients v false_start) fun _ false_c => (sound.lanes_bound _ false_c).trans
+        (ENNReal.div_le_div_right (Nat.cast_le.mpr one) _)
+  · refine Checked.draw (fun mix => sound.afterMix (g.stateOf v (gatherCoefficients z))
+        (gatherLanes z) mix) (fun false_lanes => ?_) fun mix => ?_
+    · rw [mixPrice z]
+      exact sound.mix_bound _ _ false_lanes
+    · by_cases holds : sound.afterMix (g.stateOf v (gatherCoefficients z)) (gatherLanes z) mix
+      · exact Checked.of_holds holds
+      · exact Checked.impossible fun _ accepts => holds accepts
+
+/-- **The closing gather's draws are certified from the gather's start to the batch's state
 after the drawn lane pair and mix**, at rows that charge the first vector `loss` losses and the
-mix one loss. The first vector errs once for the gather's check and the batch's lane check
-together (`prEvent_gather_joint`). -/
+mix one loss: `keyedClosing_checked` at the triple. -/
 theorem closingGather_checked (sound : h.BatchSound data gathered native post roundsErr)
     (g : ClosingGather h i n gathered native gatherStart loss) (rows : List Ledger.Full.Event)
     (rootPrice : ledgerError rows (closingGatherSpec n) ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError loss)
@@ -371,31 +498,41 @@ theorem closingGather_checked (sound : h.BatchSound data gathered native post ro
     Checked (closingGather B n) data (gatherStart v)
       (fun y _ => onDraw (fun o sigma lambdas => sound.afterMix o sigma lambdas (gatherLanes y.1)
         y.2) (g.drawOf v (gatherCoefficients y.1)))
-      (ledgerError rows (closingGatherSpec n)) := by
-  refine Checked.draw (fun z => onDraw (fun o sigma lambdas =>
-      sound.afterLanes o sigma lambdas (gatherLanes z)) (g.drawOf v (gatherCoefficients z)))
-    (fun false_start => ?_) fun z => ?_
-  · rw [rootPrice]
-    exact prEvent_gather_joint (native := fun c => onDraw native (g.drawOf v c))
-      (gathered := fun c => onDraw gathered (g.drawOf v c))
-      (next := fun c lanes => onDraw (fun o sigma lambdas => sound.afterLanes o sigma lambdas lanes)
-        (g.drawOf v c))
-      (g.native_const v) (fun _ _ held => sound.lanes_gathered _ _ _ _ held)
-      (g.coefficients v false_start) fun _ false_c => (sound.lanes_bound _ _ _ false_c).trans
-        (ENNReal.div_le_div_right (Nat.cast_le.mpr one) _)
-  · refine Checked.draw (fun mix => onDraw (fun o sigma lambdas =>
-        sound.afterMix o sigma lambdas (gatherLanes z) mix) (g.drawOf v (gatherCoefficients z)))
-      (fun false_lanes => ?_) fun mix => ?_
-    · rw [mixPrice z]
-      exact sound.mix_bound _ _ _ _ false_lanes
-    · by_cases holds : onDraw (fun o sigma lambdas =>
-          sound.afterMix o sigma lambdas (gatherLanes z) mix) (g.drawOf v (gatherCoefficients z))
-      · exact Checked.of_holds holds
-      · exact Checked.impossible fun _ accepts => holds accepts
+      (ledgerError rows (closingGatherSpec n)) :=
+  keyedClosing_checked sound.laneMix g.keyed rows rootPrice mixPrice one v
+
+/-- **The closing gather keyed by the state is certified at its rows**, from the gather's start
+condition to the slot batch's state after the stored lane pair and mix, at the state the value
+carries: the condition from which the slot rounds read at a state are certified
+(`StateBatch.roundsStep_checkedAt`).
+
+Why each premise is there:
+* `sound`: the batch's lane pair and mix are sound at every state.
+* `g`: the step stores the draws, keyed by the state after registration, and the gather's own
+  bound on its coefficients.
+* `exact`, `rootPrice`, `mixPrice`, `one`: the rows price the two draws exactly, at `loss`
+  losses for the first vector and one loss for the mix (`closingRows_price` at the ledger's
+  rows).
+`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+theorem KeyedClosing.step_checkedAt (sound : LaneMixSound τ gatheredAt nativeAt)
+    (g : KeyedClosing lanesOf mixOf keyOf n gatheredAt nativeAt gatherStart loss)
+    (rows : List Ledger.Full.Event) (exact : ExactlyPricedBy rows (closingGatherSpec n))
+    (rootPrice : ledgerError rows (closingGatherSpec n) ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError loss)
+    (mixPrice : ∀ z, errChild oracleRoles (ledgerError rows (closingGatherSpec n)) z
+      ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError 1)
+    (one : 1 ≤ loss) (i : I) :
+    (g.step (I := I)).CheckedAt rows i data gatherStart
+      fun w => sound.afterMix (keyOf w) (lanesOf w) (mixOf w) := by
+  refine Step.checkedAt_ofScript _ _ g.store rows i data exact (fun _ _ => rfl)
+    (fun v => keyedClosing_checked sound g rows rootPrice mixPrice one v) fun v y held => ?_
+  obtain ⟨z, mix⟩ := y
+  dsimp only
+  rw [g.key_store v z mix, g.lanes_store, g.mix_store] at held
+  exact held
 
 /-- **The closing gather is certified at its rows**, from the gather's start condition to the
 slot batch's state after the stored lane pair and mix: the condition from which the slot rounds
-are certified (`roundsStep_checkedAt`).
+are certified (`roundsStep_checkedAt`). It is `KeyedClosing.step_checkedAt` at the triple.
 
 Why each premise is there:
 * `sound`: the slot batch with gathers is sound, with its lane check stated.
@@ -413,14 +550,8 @@ theorem closingStep_checkedAt (sound : h.BatchSound data gathered native post ro
     (one : 1 ≤ loss) :
     (closingStep g).CheckedAt rows i data gatherStart
       fun w => sound.afterMix (d.outerOf i w) (d.sigmaOf i w) (d.lambdasOf i w) (h.lanesOf i w)
-        (h.mixOf i w) := by
-  refine Step.checkedAt_ofScript _ _ g.store rows i data exact (fun _ _ => rfl)
-    (fun v => closingGather_checked sound g rows rootPrice mixPrice one v) fun v y held => ?_
-  obtain ⟨z, mix⟩ := y
-  dsimp only
-  rw [← g.draw_store v z mix]
-  rw [g.lanes_store, g.mix_store] at held
-  exact held
+        (h.mixOf i w) :=
+  g.keyed.step_checkedAt sound.laneMix rows exact rootPrice mixPrice one i
 
 variable (h)
 

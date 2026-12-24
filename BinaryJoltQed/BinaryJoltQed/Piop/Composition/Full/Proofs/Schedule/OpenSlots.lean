@@ -8,9 +8,11 @@ Without a closing gather the step at `router.slots` is the whole slot batch, whi
 lane pair and mix (`JoinSlots.SlotsSound.open`). When that step is the epoch-1 batch of a
 `SlotHandoff.PrefixHandoff` (`PrefixHandoff.OpenShape`), its soundness for the ported exit
 (`BinaryHost.CycleJoin.PreSound`) follows from the handoff's split soundness, with the lane pair
-and the mix charged one loss each (`PrefixHandoff.checked_open`). The premises left are the two
-facts about the join that the closing case needs too (`PrefixHandoff.GathersCarry`,
-`PrefixHandoff.JoinInputReadsBatch`).
+and the mix charged one loss each (`PrefixHandoff.checked_open`). The premises left are two facts
+about the join (`PrefixHandoff.GathersCarry`, `PrefixHandoff.JoinInputReadsBatch`). Without a
+closing gather no product and no crossing registers
+(`Ledger.Epoch1.ReplayShape.gathered`), so no gather is drawn after a product's coefficients and
+the gathers are those at the outer output and the gather draw.
 
 The outer facts of the start condition are the native slot claims: the batch's lane pair tests
 those claims and nothing else, so no other outer fact can be certified by this step.

@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.PrefixHandoff
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
 
 /-!
 # The epoch-1 slot batch read at the state after registration
@@ -21,6 +22,9 @@ triple (`PrefixHandoff.atTriple`), with the same rounds, registered sum and outp
   the mix, the gathers' registered sum and the batch's output language at a state.
 * `StateBatch.Sound`: the batch's split soundness at every state.
 * `StateBatch.roundsStep`: the rounds as a schedule step, at the state the value carries.
+* `StateBatch.ClosingGather`: the closing gather keyed by the state after registration.
+* `SlotRounds`, `SlotHandoff.slotRounds`, `StateBatch.slotRounds`: the slot rounds at the value,
+  for the triple-indexed handoff and for the batch read at a state.
 
 ## Main results
 
@@ -30,6 +34,9 @@ triple (`PrefixHandoff.atTriple`), with the same rounds, registered sum and outp
   `batchOutputHolds_atTriple`, `soundAtTriple`: the triple-indexed handoff is the instance at
   the triple.
 * `StateBatch.roundsStep_checkedAt`: the rounds step is certified at its rows.
+* `StateBatch.closingStep_checkedAt`, `StateBatch.closingBlock_checkedAt`: the closing gather
+  keyed by the state ends where the rounds start, and the registrations, the closing gather and
+  the rounds are certified as one block at the slot section's rows.
 -/
 
 noncomputable section
@@ -41,6 +48,7 @@ open Router.Slots (Checked Errors)
 open Verifier.Transcript (F128)
 open VirtualOperands (ExitShape)
 open Router.Slots.Virtual (Weights RoutedGather VirtualOutput)
+open Ledger.Full (FullShape)
 open scoped ENNReal
 
 namespace Schedule
@@ -78,6 +86,28 @@ structure StateBatch (d : CycleJoinStage I B σ) (τ : Type) where
   sums : routing.SumsToClaim
   /-- The batch's final check under the routing. -/
   terminal : routing.FinalValueMatches
+
+/-- **The slot rounds after a closing gather, read at the value**: the rounds' exit shape, the
+17 rounds at each value, and that they keep the committed data. The triple-indexed handoff reads
+them at the outer output and the gather draw (`SlotHandoff.slotRounds`); the batch read at a
+state reads them at the state after registration (`StateBatch.slotRounds`).
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+structure SlotRounds (d : CycleJoinStage I B σ) where
+  /-- The exit shape of the slot batch. -/
+  exit : ExitShape
+  /-- The rounds at a value. -/
+  rounds : I → σ → Choreo .oracle (.base B) B Unit Unit d.link.Pre (slotRoundsSpec exit)
+  /-- The rounds keep the committed data. -/
+  rounds_keeps : ∀ i v (data : B.Data) tr, ((rounds i v).eval data tr).2.2 = data
+
+/-- **The triple-indexed handoff's rounds, at the value**: at the outer output, the gather draw,
+the lane pair and the mix that the value carries (`SlotHandoff.roundsStep`). -/
+def slotRounds (h : SlotHandoff d) : SlotRounds d where
+  exit := h.exit
+  rounds i v := h.rounds (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) (h.lanesOf i v)
+    (h.mixOf i v)
+  rounds_keeps i v := h.rounds_keeps (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)
+    (h.lanesOf i v) (h.mixOf i v)
 
 namespace StateBatch
 
@@ -133,37 +163,27 @@ of `SlotHandoff.BatchSound`, read at a state. `gathered` is the part that the ga
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
 structure Sound (data : B.Data) (gathered native : τ → Prop)
     (post : d.link.Pre → B.Data → Prop)
-    (roundsErr : Errors (slotRoundsSpec q.exit)) where
-  /-- The batch's state after the lane pair. -/
-  afterLanes : τ → (Fin 2 → F128) → Prop
-  /-- The batch's state after the lane pair and the mix. -/
-  afterMix : τ → (Fin 2 → F128) → Weights → Prop
-  /-- The state after the lane pair keeps the gathered part of the start. -/
-  lanes_gathered : ∀ t lanes, afterLanes t lanes → gathered t
-  /-- From a false native part, a uniform lane pair errs at one loss. -/
-  lanes_bound : ∀ t, ¬ native t →
-    Pr{let c ← $ᵗ (Fin 2 → F128)}[afterLanes t c] ≤ Ledger.nodeError 1
-  /-- From a false state after the lane pair, a uniform mix errs at one loss. -/
-  mix_bound : ∀ t lanes, ¬ afterLanes t lanes →
-    Pr{let c ← $ᵗ Weights}[afterMix t lanes c] ≤ Ledger.nodeError 1
+    (roundsErr : Errors (slotRoundsSpec q.exit)) extends LaneMixSound τ gathered native where
   /-- The rounds are sound from the state after the mix. -/
   rounds_checked : ∀ t lanes mix,
     Checked (q.rounds t lanes mix) data (afterMix t lanes mix) post roundsErr
 
 /-- **The slot batch read at a state is sound at rows that charge each round two losses**, from
-the gathers' registered sum at the state and the native slot claims to a true batch output.
-Each state's batch is the handoff at that state (`atState`), sound by
-`BatchSound.ofPrefixRoundsAt`.
+the gathers' registered sum at the state and the native slot claims to any end condition `post`
+that gives a true batch output (`output`). Each state's batch is the handoff at that state
+(`atState`), sound by `BatchSound.ofPrefixRoundsAt`.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
 def batchSound {rows : List Ledger.Full.Event}
     (errors : (ledgerNodes rows).map (·.charge.error) = List.replicate 17 (Ledger.nodeError 2))
-    (data : B.Data) :
-    q.Sound data (q.Gathered data) (q.NativeClaimsHold data) q.BatchOutputHolds
+    (data : B.Data) {post : d.link.Pre → B.Data → Prop}
+    (output : ∀ u data', post u data' → q.BatchOutputHolds u data') :
+    q.Sound data (q.Gathered data) (q.NativeClaimsHold data) post
       (ledgerError rows (slotRoundsSpec q.exit)) :=
   let each (t : τ) := BatchSound.ofPrefixRoundsAt (h := (q.atState t).handoff)
     (gathersOf := fun _ _ _ => q.gathersOf t) (toPre := fun _ _ _ => q.toPre t)
-    (gathered := fun _ _ _ => q.Gathered data t) (post := q.BatchOutputHolds) errors rfl
-    q.sums q.terminal (fun _ _ _ held => held) fun _ _ _ out _ held => held t out rfl
+    (gathered := fun _ _ _ => q.Gathered data t) (post := post) errors rfl
+    q.sums q.terminal (fun _ _ _ held => held) fun _ _ _ out data' held =>
+      output _ data' held t out rfl
   { afterLanes := fun t => (each t).afterLanes (q.outerOf t) 0 0
     afterMix := fun t => (each t).afterMix (q.outerOf t) 0 0
     lanes_gathered := fun t => (each t).lanes_gathered (q.outerOf t) 0 0
@@ -194,6 +214,84 @@ theorem roundsStep_checkedAt (keyOf : I → σ → τ) (setPre : σ → d.link.P
     (mid := fun _ u e => post u e)
     (fun v => q.rounds_keeps (keyOf i v) (q.lanesOf i v) (q.mixOf i v) data)
     (fun v => sound.rounds_checked (keyOf i v) (q.lanesOf i v) (q.mixOf i v)) finish_post
+
+/-- **The closing gather keyed by the state after registration**, with the batch's lane pair and
+mix. -/
+abbrev ClosingGather (keyOf : I → σ → τ) (i : I) (n : ℕ) (gathered native : τ → Prop)
+    (gatherStart : σ → Prop) (loss : ℕ) : Type :=
+  KeyedClosing (q.lanesOf i) (q.mixOf i) (keyOf i) n gathered native gatherStart loss
+
+/-- **The closing gather keyed by the state ends where the rounds start**: it is certified at
+its rows from the gather's start condition to the batch's state after the carried lane pair and
+mix at the carried state, the start of `roundsStep_checkedAt`. The bound on the gathered part is
+at the state after registration, so it covers the gathers of providers registered after the
+binary product's coefficients.
+`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+theorem closingStep_checkedAt (keyOf : I → σ → τ) {data : B.Data}
+    {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop}
+    {roundsErr : Errors (slotRoundsSpec q.exit)}
+    (sound : q.Sound data gathered native post roundsErr)
+    {i : I} {n : ℕ} {gatherStart : σ → Prop} {loss : ℕ}
+    (g : q.ClosingGather keyOf i n gathered native gatherStart loss)
+    (rows : List Ledger.Full.Event) (exact : ExactlyPricedBy rows (closingGatherSpec n))
+    (rootPrice : ledgerError rows (closingGatherSpec n) ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError loss)
+    (mixPrice : ∀ z, errChild oracleRoles (ledgerError rows (closingGatherSpec n)) z
+      ⟨.inl ⟨⟩, rfl⟩ = Ledger.nodeError 1)
+    (one : 1 ≤ loss) :
+    (g.step (I := I) (B := B)).CheckedAt rows i data gatherStart
+      fun w => sound.afterMix (keyOf i w) (q.lanesOf i w) (q.mixOf i w) :=
+  g.step_checkedAt sound.toLaneMixSound rows exact rootPrice mixPrice one i
+
+/-- **The registrations, the closing gather keyed by the state and the slot rounds read at a
+state are certified as one block at the slot section's rows**, from the registrations' start
+condition to any condition `finish` that gives the batch's end condition at the stored output.
+The closing gather is the one the ledger's schedule names (`FullShape.closingPhase`); its rows
+end the registration rows (`FullShape.slotRegistrationRows_closing`), and the rounds are priced
+by the rows of `router.slots`.
+
+Why each premise is there:
+* `finish_post`: `finish` on the value after the rounds gives the batch's end condition.
+* `sound`: the slot batch read at a state is sound, with the rounds at the errors of the rows of
+  `router.slots` (`batchSound`).
+* `closing`, `phase`: a gather closes the slot inputs, at the ledger's closing phase.
+* `g`: the closing gather stores its draws keyed by the state after registration, leaves the
+  native part as it was, and has its own bound at the loss of its first part.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+registrations, and line 245, the slot batch) -/
+theorem closingBlock_checkedAt (full : FullShape) (keyOf : I → σ → τ)
+    (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
+    {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}
+    (finish_post : ∀ v u, finish (setPre v u) → post u data)
+    (sound : q.Sound data gathered native post
+      (ledgerError (FullShape.routerSlotsRows full) (slotRoundsSpec q.exit)))
+    (closing : full.base.gathered = true) {site : Ledger.Epoch1.Site}
+    {guard : Ledger.Epoch1.Guard} {head : List Ledger.ChallengeGroup} {claims : ℕ}
+    (phase : FullShape.closingPhase full = some (site, guard, head, claims))
+    {i : I} {gatherStart : σ → Prop}
+    (g : q.ClosingGather keyOf i (Ledger.Epoch1.coordinates head + claims) gathered native
+      gatherStart (Ledger.phaseLoss (head ++ Ledger.group (.linear (claims + 2)) 0))) :
+    ∃ preRows, FullShape.slotRegistrationRows full = preRows ++
+        Ledger.Full.lift (Ledger.Epoch1.draw site guard
+          (Ledger.Epoch1.gatherParts head claims true)) ∧
+      ∀ {regStart : σ → Prop}, pre.CheckedAt preRows i data regStart gatherStart →
+        ((pre.andThen g.step).andThen (q.roundsStep keyOf setPre)).CheckedAt full.slotEvents
+          i data regStart finish := by
+  obtain ⟨preRows, rowsEq⟩ := FullShape.slotRegistrationRows_closing full phase
+  obtain ⟨priced, one⟩ := FullShape.closingPhase_spec full phase
+  obtain ⟨rootPrice, mixPrice⟩ := closingRows_price site priced head claims
+  refine ⟨preRows, rowsEq, fun preChecked => ?_⟩
+  rw [FullShape.slotEvents_eq, rowsEq]
+  exact (preChecked.andThen (q.closingStep_checkedAt keyOf sound g _
+    (exactlyPricedBy_closingGather site priced head claims) rootPrice mixPrice one)).andThen
+    (q.roundsStep_checkedAt keyOf setPre data finish_post _ sound
+      (routerSlotsRows_exactlyPricedBy_rounds full closing q.exit) i)
+
+/-- **The slot rounds read at a state, as the rounds at the value**: the rounds at the state
+`keyOf i v` and the carried lane pair and mix. -/
+def slotRounds (keyOf : I → σ → τ) : SlotRounds d where
+  exit := q.exit
+  rounds i v := q.rounds (keyOf i v) (q.lanesOf i v) (q.mixOf i v)
+  rounds_keeps i v := q.rounds_keeps (keyOf i v) (q.lanesOf i v) (q.mixOf i v)
 
 end StateBatch
 

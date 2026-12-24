@@ -241,7 +241,7 @@ gather the step is the slot batch, whose draws take one row each. With one it is
 on the carried lane pair and mix, whose draws take one row each.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
 def Schedule.CycleJoinStage.slotSegs (d : Schedule.CycleJoinStage I (committedBundle s) σ) :
-    Option (Schedule.SlotHandoff d) → List (Σ p : OracleProtocolSpec, SpanMap p)
+    Option (Schedule.SlotHandoff.SlotRounds d) → List (Σ p : OracleProtocolSpec, SpanMap p)
   | none => [⟨d.preSpec, unitSpan oracleRoles d.preSpec⟩]
   | some h => [⟨slotRoundsSpec h.exit, unitSpan oracleRoles (slotRoundsSpec h.exit)⟩]
 
@@ -256,7 +256,7 @@ maps `Schedule.CycleJoinStage.slotSegs`.
 (`reduce_prefix_in`) -/
 theorem Schedule.JoinSlots.slotStep_spanCheckedAt (full : FullShape)
     {d : Schedule.CycleJoinStage I (committedBundle s) σ} (r : JoinSlots d)
-    {handoff : Option (Schedule.SlotHandoff d)}
+    {handoff : Option (Schedule.SlotHandoff.SlotRounds d)}
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
     (reported : d.host.Joined → PortedClaims
@@ -278,10 +278,11 @@ theorem Schedule.JoinSlots.slotStep_spanCheckedAt (full : FullShape)
     exact Step.spanCheckedAt_ofScript_of_checkedAt d.preSpec _ r.setPre _ i data
       (routerSlotsRows_exactlyPricedBy full shape noClosing)
       (fun v => d.link.pre_keeps (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) data) cert
-  | closing h closing sound =>
-    exact Step.spanCheckedAt_ofScript_of_checkedAt (slotRoundsSpec h.exit) _ r.setPre _ i data
-      (routerSlotsRows_exactlyPricedBy_rounds full closing h.exit)
-      (fun _ => h.rounds_keeps _ _ _ _ _ data) cert
+  | closing q keyOf closing sound =>
+    exact Step.spanCheckedAt_ofScript_of_checkedAt (slotRoundsSpec (q.slotRounds keyOf).exit)
+      (q.slotRounds keyOf).rounds r.setPre _ i data
+      (routerSlotsRows_exactlyPricedBy_rounds full closing q.exit)
+      (fun v => (q.slotRounds keyOf).rounds_keeps i v data) cert
 
 /-- **The host's three router stages, each against a rest at any span map.** The premises and
 conditions are those of `Schedule.HostBatches.withJoinSteps_checkedAt`, for both kinds of shape
@@ -292,7 +293,7 @@ and the step after it at `memory.read`, priced by the memory stream's rows.
 theorem Schedule.HostBatches.withJoinSteps_spanCheckedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)
-    (handoff : Option (Schedule.SlotHandoff d))
+    (handoff : Option (Schedule.SlotHandoff.SlotRounds d))
     (ext : Schedule.Extensions I (committedBundle s) σ)
     (sent : d.link.Pre → PortedClaims
       (committedInventory admitted hlogs mirrors config sameT).providerCount)
@@ -377,7 +378,7 @@ host with the three router steps: the step after the join runs them
 `memory::stream::verify`) -/
 theorem HostBatches.withJoinSteps_streamRestPiece_spanCheckedAt (facts : DerivedFacts)
     (s : Shape) (full : FullShape) (hb : HostBatches (R × J) B σ)
-    (d : CycleJoinStage (R × J) B σ) (r : JoinSlots d) (handoff : Option (SlotHandoff d))
+    (d : CycleJoinStage (R × J) B σ) (r : JoinSlots d) (handoff : Option (SlotHandoff.SlotRounds d))
     (ext : Extensions (R × J) B σ)
     (events : Addon → ExchangePosition → List Ledger.Full.Event)
     (segs : BodyPiece → List (Σ p : OracleProtocolSpec, SpanMap p)) {st : Stage}
@@ -424,7 +425,7 @@ theorem Schedule.HostBatches.withJoinSteps_routerPieces_spanCheckedAt (full : Fu
     (calls : Addon → ExchangePosition → AddonCall R J (committedBundle s) σ)
     (facts : DerivedFacts) (hb : HostBatches (R × J) (committedBundle s) σ)
     (d : Schedule.CycleJoinStage (R × J) (committedBundle s) σ) (r : JoinSlots d)
-    (handoff : Option (Schedule.SlotHandoff d))
+    (handoff : Option (Schedule.SlotHandoff.SlotRounds d))
     (ext : Schedule.Extensions (R × J) (committedBundle s) σ)
     (events : Addon → ExchangePosition → List Ledger.Full.Event)
     (segs : BodyPiece → List (Σ p : OracleProtocolSpec, SpanMap p))

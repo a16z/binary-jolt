@@ -14,9 +14,9 @@ $(\sigma, \lambda)$ vanishes.
 
 * A closing gather never changes the outer output, so the native part, a fact about the outer
   output, does not move (`native_const_of_outer`).
-* A closing crossing gather leaves $(\sigma, \lambda)$ as they were. Its coefficients then do not
-  enter the gathered part at all, and the bound holds from the start "the gathered part holds at
-  the stored draw" (`crossing_coefficients`).
+* A closing crossing gather's coefficients enter the gathered part through its share of the
+  gathers' sum, read at the state after registration (`SlotHandoff.KeyedClosing`); once that
+  share is exposed, its bound is one loss (`crossing_share_coefficients`).
 * A closing product gather draws the record point $\sigma$ and the five coefficients $\lambda$
   as its coefficients (`crates/binary-jolt-verifier/src/grinding/phase.rs:123`,
   `PhaseGroups::binary_gather`). From a false endpoint or membership claim the gathered part
@@ -32,8 +32,7 @@ the closing gather, the three stages are the registrations before it, then the c
 ## Main results
 
 * `prEvent_prod_le_add`: a union bound over a uniform pair.
-* `native_const_of_outer`, `crossing_coefficients`, `product_coefficients`: the closing gather's
-  two facts.
+* `native_const_of_outer`, `product_coefficients`: the closing gather's two facts.
 * `crossing_share_coefficients`: a crossing gather's bound once the prior term exposes its share.
 * `product_phaseLoss`: the loss of a product gather's first part is the record bits plus one.
 * `regForm_of_crossing`, `regForm_of_product`: the registration stages end with the closing
@@ -81,25 +80,13 @@ theorem native_const_of_outer {Y S L : Type} {n : ℕ} (outerOk : Y → Prop)
     rw [← keeps c c']
     exact held
 
-/-- **A closing crossing gather's bound.** A crossing gather leaves the outer output and
-$(\sigma, \lambda)$ as they were: its stored draw is one value `D` whatever its coefficients.
-From a false gathered part at `D` the gathered part then never holds, so the bound holds at every
-loss. The start is the gathered part at the stored draw.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
-theorem crossing_coefficients {Y S L : Type} {n : ℕ} (gathered : Y → S → L → Prop)
-    {D : Y × S × L} {drawOf : (Fin n → F128) → Y × S × L} (keeps : ∀ c, drawOf c = D)
-    (false_start : ¬ onDraw gathered D) (ε : ℝ≥0∞) :
-    Pr{let c ← $ᵗ (Fin n → F128)}[onDraw gathered (drawOf c)] ≤ ε := by
-  rw [prEvent_eq_zero_of_forall_not _ _ fun c held => false_start (keeps c ▸ held)]
-  exact zero_le
-
 /-- **A crossing gather's coefficients are charged once its share is exposed.** A crossing gather
 batches its three claims (the trace value and the RAM low and high offsets) with its coefficients
 $(\lambda, \ell, h)$, so its share in the gathers' sum is $\sum_k c_k e_k$, where $e_k$ is the
 error of the $k$-th claim and the rest of the sum, `rest`, is fixed before the draw. If some claim
 is false, uniform coefficients make `rest` plus the share vanish with chance at most one loss.
-The gathered part reads this share only when the prior term takes the crossing coefficients:
-`crossing_coefficients` is the form for a prior term that does not.
+The gathered part reads this share at the state after registration
+(`SlotHandoff.KeyedClosing`).
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:189` (`gather_lambdas::<3>`),
 `crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
 theorem crossing_share_coefficients {n : ℕ} (rest : F128) (errors : Fin n → F128)
