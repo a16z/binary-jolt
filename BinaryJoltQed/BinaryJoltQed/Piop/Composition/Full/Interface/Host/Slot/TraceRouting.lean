@@ -5,13 +5,15 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeSlots
 # The epoch-1 slot handoff at the routing of the epoch-1 trace
 
 `PrefixHandoff` carries the routing's identity and final check (`sums`, `terminal`) because the
-slot contents give the gathers but not the routing. For the routing of the epoch-1 trace
-(`Epoch1.CycleSource.routing`) both are proved (`Epoch1.Native.placed_initial`,
-`Epoch1.Native.placed_terminal`). This file builds the handoff at that routing, so a host that
-uses it supplies neither fact.
+slot contents give the gathers but not the routing. For the routing of the epoch-1 trace of a
+placement and a native configuration (`Epoch1.Placement.routing`) both are proved
+(`Epoch1.Native.placedRouting_initial`, `Epoch1.Native.placedRouting_terminal`). That routing
+reads only the native configuration and the placed cells, not the providers the cycle host
+registers, so it serves a host with binary products as well. This file builds the handoff at
+that routing, so a host that uses it supplies neither fact.
 
-The routing's domain is the cycle source's trace exponent. The handoff reads it at the join's
-trace exponent, so the two must be equal (`logT`); the routing is moved along that equality
+The routing's domain is the admitted trace exponent. The handoff reads it at the join's trace
+exponent, so the two must be equal (`logT`); the routing is moved along that equality
 (`routingAt`), which keeps both facts.
 
 ## Main definitions
@@ -56,16 +58,16 @@ namespace Schedule.SlotHandoff.PrefixHandoff
 
 variable {admitted} {oracles : Router.Cycles.ConfiguredOracles admitted}
   {view : Reduce.Cycles.TableView admitted oracles.bundle}
-  {placement : BinaryJoltQed.Piop.Composition.Epoch1.Placement view}
-  {host : Integer.Bridge.JoinHost admitted oracles} {I σ : Type}
+  {I σ : Type}
 
-/-- **The epoch-1 slot handoff at the routing of the epoch-1 trace.** The routing is the cycle
-source's (`Epoch1.CycleSource.routing`): the lane factors of the routed witness at the outer
-point and the five folds of the committed cycle sources. Its identity and final check are
-`Epoch1.Native.placed_initial` and `Epoch1.Native.placed_terminal`. The other fields are those
-of `PrefixHandoff`.
+/-- **The epoch-1 slot handoff at the routing of the epoch-1 trace.** The routing is that of
+the placement `placement` and the native configuration `native` (`Epoch1.Placement.routing`):
+the lane factors of the routed witness at the outer point and the five folds of the committed
+cycle sources. Its identity and final check are `Epoch1.Native.placedRouting_initial` and
+`Epoch1.Native.placedRouting_terminal`. The other fields are those of `PrefixHandoff`.
 `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream` -/
-def ofSource (source : BinaryJoltQed.Piop.Composition.Epoch1.CycleSource host placement)
+def ofSource (placement : BinaryJoltQed.Piop.Composition.Epoch1.Placement view)
+    (native : Memory.Bytecode.NativeConfiguration admitted)
     {d : CycleJoinStage I oracles.bundle σ} (logT : admitted.logT = d.view.logT)
     (exit : ExitShape) (lanesOf : I → σ → Fin 2 → F128) (mixOf : I → σ → Weights)
     (inputOf : d.host.Outer → Router.Slots.Input ⟨d.view.logT⟩)
@@ -77,12 +79,13 @@ def ofSource (source : BinaryJoltQed.Piop.Composition.Epoch1.CycleSource host pl
   exit := exit
   lanesOf := lanesOf
   mixOf := mixOf
-  routing := routingAt logT source.routing
+  routing := routingAt logT (placement.routing native)
   inputOf := inputOf
   gathersOf := gathersOf
   toPre := toPre
-  sums := routingAt_sumsToClaim logT (Epoch1.Native.placed_initial source)
-  terminal := routingAt_finalValueMatches logT (Epoch1.Native.placed_terminal source)
+  sums := routingAt_sumsToClaim logT (Epoch1.Native.placedRouting_initial placement native)
+  terminal :=
+    routingAt_finalValueMatches logT (Epoch1.Native.placedRouting_terminal placement native)
 
 end Schedule.SlotHandoff.PrefixHandoff
 

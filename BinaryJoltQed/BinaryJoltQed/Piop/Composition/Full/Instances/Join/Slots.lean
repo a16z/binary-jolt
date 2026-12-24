@@ -13,8 +13,8 @@ gathers are the binary product's gathers between the other registered gathers, a
 host's prior term is those others' residual sum (`PrefixHandoff.GathersSplit`).
 
 This file builds such a pair. The cycle join stage is `CycleJoinStage.withRegisteredPrior`, and
-the handoff (`PrefixHandoff.ofRegistered`) is the one at the routing of the epoch-1 trace over
-the full configuration's oracles (`committedOracles`, `PrefixHandoff.ofSource`), whose gathers
+the handoff (`PrefixHandoff.ofRegistered`) is the one at the routing of the epoch-1 trace of the
+full configuration's cycle source (`CommittedCycleSource`, `PrefixHandoff.ofSource`), whose gathers
 are the registered list in Rust's order
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`). The
 binary gathers push their weights through the record table's pointer. The handoff is taken at
@@ -30,6 +30,7 @@ the committed pointers of the data it is checked on, so the split holds by const
 
 ## Main results
 
+* `binaryGathers_fit`: the binary product's gathers fit every exit.
 * `Schedule.SlotHandoff.PrefixHandoff.gathersSplit_ofRegistered`: the gathers split as
   `GathersSplit` says.
 * `Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered`: `JoinInputReadsBatch`
@@ -67,13 +68,22 @@ def Schedule.CycleJoinStage.slotGathers {I : Type} {B : OracleBundle} {σ : Type
     (BinaryJoltQed.Piop.Binary.BinaryView.gatheredValues (d.host.values y)) lambdas pointer ++
     after y sigma
 
+/-- **The binary product's gathers fit every exit**: each gather pushes its one product to the
+cycle join, so none reaches a port field.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+theorem binaryGathers_fit {B : OracleBundle} (view : BinaryJoltQed.Piop.Binary.BinaryView B)
+    (rho tau : Fin view.logRecords → F128) (values : Fin 3 → F128) (lambdas : Fin 5 → F128)
+    (pointer : ℕ → ℕ) (exit : ExitShape) :
+    ∀ g ∈ view.binaryGathers rho tau values lambdas pointer, g.Fits exit := by
+  intro g hg p hp
+  obtain ⟨_, -, rfl⟩ := List.mem_map.mp hg
+  obtain rfl := List.mem_singleton.mp hp
+  exact True.intro
+
 section Registered
 
 variable {s : Shape} {joinAdmitted : Verifier.Admitted} {traceT : joinAdmitted.logT = s.logT}
-  {view : Reduce.Cycles.TableView joinAdmitted (committedOracles s joinAdmitted traceT).bundle}
-  {placement : BinaryJoltQed.Piop.Composition.Epoch1.Placement view}
-  {host : Integer.Bridge.JoinHost joinAdmitted (committedOracles s joinAdmitted traceT)}
-  (source : BinaryJoltQed.Piop.Composition.Epoch1.CycleSource host placement)
+  (source : CommittedCycleSource s joinAdmitted traceT)
   {I σ : Type} {d : Schedule.CycleJoinStage I (committedBundle s) σ}
   (before after : d.host.Outer → (Fin d.view.logRecords → F128) →
     List (RoutedGather (committedBundle s)))
@@ -84,16 +94,18 @@ variable {s : Shape} {joinAdmitted : Verifier.Admitted} {traceT : joinAdmitted.l
     VirtualOutput ⟨d.view.logT⟩ exit → d.link.Pre)
 
 /-- **The epoch-1 slot handoff of the full configuration with the registered gathers.** It is
-the handoff at the routing of the epoch-1 trace over the full configuration's oracles
-(`PrefixHandoff.ofSource`), on the stage whose prior term is the residual sum of `before` and
-`after` (`CycleJoinStage.withRegisteredPrior`). Its gathers are `before`, the binary product's
-gathers with the record table's pointer `pointer`, then `after` (`CycleJoinStage.slotGathers`).
+the handoff at the routing of the full configuration's cycle source `source`
+(`CommittedCycleSource.routing`, `PrefixHandoff.ofSource`), on the stage whose prior term is the
+residual sum of `before` and `after` (`CycleJoinStage.withRegisteredPrior`). Its gathers are
+`before`, the binary product's gathers with the record table's pointer `pointer`, then `after`
+(`CycleJoinStage.slotGathers`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
 `slots::verify_stream_with` on the gather list) -/
 def Schedule.SlotHandoff.PrefixHandoff.ofRegistered (pointer : ℕ → ℕ) :
     Schedule.SlotHandoff.PrefixHandoff (d.withRegisteredPrior before after) :=
-  Schedule.SlotHandoff.PrefixHandoff.ofSource source (d := d.withRegisteredPrior before after) logT
-    exit lanesOf mixOf inputOf (d.slotGathers before after pointer) toPre
+  Schedule.SlotHandoff.PrefixHandoff.ofSource source.placement source.native
+    (d := d.withRegisteredPrior before after) logT exit lanesOf mixOf inputOf
+    (d.slotGathers before after pointer) toPre
 
 /-- **At the committed pointers the registered gathers split.** With the record table's pointer
 the committed pointer of `data`, the handoff's gathers are `before`, the binary gathers at the
@@ -121,10 +133,14 @@ variable (admitted : s.IndexCompatible) {keccak : KeccakShape}
   (gathers : ∀ y sigma lambdas, (regOf y sigma lambdas).gathers =
     d.slotGathers before after (d.view.pointer data) y sigma lambdas)
   (sameExit : exit = families.exitShape)
+  (products : ∀ y sigma lambdas,
+    (regOf y sigma lambdas).products.flatMap Router.Cycles.Join.Provider.gathers =
+      d.view.binaryGathers (d.host.endpoint y) sigma
+        (BinaryJoltQed.Piop.Binary.BinaryView.gatheredValues (d.host.values y)) lambdas
+        (d.view.pointer data))
   (providers : ∀ y sigma lambdas, ∀ g ∈ ((regOf y sigma lambdas).integer.toList ++
-    (regOf y sigma lambdas).products ++ (regOf y sigma lambdas).bigint.toList).flatMap
-      Router.Cycles.Join.Provider.gathers ++ (regOf y sigma lambdas).hash,
-    g.Fits families.exitShape)
+    (regOf y sigma lambdas).bigint.toList).flatMap Router.Cycles.Join.Provider.gathers ++
+      (regOf y sigma lambdas).hash, g.Fits families.exitShape)
   (folds : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
     lanesOf mixOf inputOf toPre (d.view.pointer data)).JoinReadsFolds)
   (joined : (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit
@@ -133,14 +149,16 @@ variable (admitted : s.IndexCompatible) {keccak : KeccakShape}
     lanesOf mixOf inputOf toPre (d.view.pointer data)).PortedExitHonest admitted hlogs mirrors
     config sameT sent reported reported_after)
 
-include gathers sameExit providers folds joined ports
+include gathers sameExit products providers folds joined ports
 
 /-- **A true join input gives a true slot batch output at the registered handoff.** The
 registration `regOf` has the handoff's gathers in Rust's order (`registered_gathers_eq`): M's,
 the binary products' at the committed pointers of `data`, then Xbigint's, Keccak's and the
-crossings'. Its exit shape is the handoff's, and the gathers of M, the binary products, Xbigint
-and Keccak fit it; the crossings' always do (`registered_fits`). The premises left are the three
-facts of `joinInputReadsBatch_of_registered`: `folds`, `joined` and `ports`.
+crossings'. Its binary products register the binary gathers (`products`), which fit every exit
+(`binaryGathers_fit`), and the crossings' gathers always fit (`registered_fits_of_products`).
+Its exit shape is the handoff's, and the gathers of M, Xbigint and Keccak fit it (`providers`):
+`Join.Registered` does not fix their routes. The other premises are the three facts of
+`joinInputReadsBatch_of_registered`: `folds`, `joined` and `ports`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-245` (`read_body`) -/
 theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
     (Schedule.SlotHandoff.PrefixHandoff.ofRegistered source before after logT exit lanesOf mixOf
@@ -153,8 +171,11 @@ theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered :
     (fun y sigma lambdas g hg => by
       show g.Fits exit
       rw [sameExit]
-      exact registered_fits (regOf y sigma lambdas) (providers y sigma lambdas) g
-        ((congrArg (g ∈ ·) (gathers y sigma lambdas)).mpr hg))
+      refine registered_fits_of_products (regOf y sigma lambdas) (fun g' hg' => ?_)
+        (providers y sigma lambdas) g
+        ((congrArg (g ∈ ·) (gathers y sigma lambdas)).mpr hg)
+      rw [products y sigma lambdas] at hg'
+      exact binaryGathers_fit _ _ _ _ _ _ _ g' hg')
     folds joined ports
 
 /-- **`SlotsSound` at the registered handoff, with a closing gather.** The step at
@@ -179,14 +200,14 @@ theorem Schedule.JoinSlots.slotsSound_registered (full : FullShape)
               logT exit lanesOf mixOf inputOf toPre digits data))
           (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before
             after logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-            reported reported_after data regOf gathers sameExit providers folds joined
+            reported reported_after data regOf gathers sameExit products providers folds joined
             ports)).afterMix
           (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) (lanesOf i v) (mixOf i v) :=
   Schedule.JoinSlots.slotsSound_prefixHandoff (d := d.withRegisteredPrior before after) admitted
     hlogs mirrors config sameT _ sent reported reported_after digits data full closing i _
     (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before after
       logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-      reported reported_after data regOf gathers sameExit providers folds joined ports)
+      reported reported_after data regOf gathers sameExit products providers folds joined ports)
 
 /-- **`SlotsSound` at the registered handoff, without a closing gather.** The step at
 `router.slots` is the epoch-1 slot batch, certified from `JoinStart` with the native slot claims
@@ -218,7 +239,7 @@ theorem Schedule.JoinSlots.slotsSound_registered_open (full : FullShape)
         lanesOf mixOf inputOf toPre digits data))
     (Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_ofRegistered source before after
       logT exit lanesOf mixOf inputOf toPre admitted hlogs mirrors config sameT sent
-      reported reported_after data regOf gathers sameExit providers folds joined ports)
+      reported reported_after data regOf gathers sameExit products providers folds joined ports)
 
 end Registered
 

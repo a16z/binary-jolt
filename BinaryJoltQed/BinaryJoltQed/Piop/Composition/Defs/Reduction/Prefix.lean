@@ -54,6 +54,58 @@ def routedPart (tau : Fin (6 + logT) → F128) :
 
 end Outer
 
+namespace Placement
+
+variable {bundle : OracleBundle} {v : TableView admitted bundle} (p : Placement v)
+  (native : Memory.Bytecode.NativeConfiguration admitted)
+
+/-- The native trace: sheet zero of the placed committed witness, at the admitted cycles. -/
+def sheetTrace (data : bundle.Data) : BitTable admitted :=
+  fun cycle column => p.witness data ⟨0, Nat.two_pow_pos _⟩
+    (Fin.cast (congrArg (2 ^ ·) p.trace.symm) cycle) column
+
+/-- The crossing table of a family, decoded from the placed cells. -/
+def reserved (data : bundle.Data) (family : Reduce.Ports.StraddleFamily) :
+    ReservedTable (portGeometry p.frame) family :=
+  ⟨p.frame.decodeTable (p.witness data) family, rfl⟩
+
+/-- The live crossing rows in family order, loads then stores. -/
+def rows (data : bundle.Data) : List Constraints.Run.Epoch1.CrossingRow :=
+  (p.reserved data .load).table.live ++ (p.reserved data .store).table.live
+
+/-- The public routes of the native configuration, with or without a load reservation. -/
+def routes :=
+  Router.Slots.canonicalRoutes native.configuration admitted.widths
+    admitted.lowestAddress.toBitVec ((portGeometry p.frame).occupied .load)
+
+/-- The routed outer witness of the placed trace and live rows. -/
+def routed (data : bundle.Data) :=
+  Constraints.Run.Epoch1.routedWitness admitted.widths (fieldTable (p.sheetTrace data))
+    (p.rows data) native.pub (p.routes native)
+
+/-- **The native slot routing of a placement and a native configuration.** The lane factors
+are those of the routed witness at the outer point, and the five folds interpolate the
+committed cycle sources. It reads only the native configuration and the placed cells, so it is
+the same for every cycle host over the placement, whatever providers it registers.
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream` -/
+def routing : Router.Slots.NativeRouting ⟨admitted.logT⟩ bundle where
+  configuration := native.configuration
+  factorTriple fixed data :=
+    let witness := p.routed native data
+    (Router.Slots.outerFactor fixed (Tables.laneA witness),
+      Router.Slots.outerFactor fixed (Tables.laneB Encoding.theta witness),
+      Router.Slots.outerFactor fixed (Tables.laneC Encoding.theta witness))
+  routeWeight := Router.Slots.configuredWeight (p.routes native)
+  foldTable data point router index selector :=
+    let bits := fieldTable (p.sheetTrace data)
+    ∑ cycle, Router.Slots.cycleWeight point cycle *
+      (Constraints.Run.Epoch1.source admitted.widths bits (p.rows data) native.pub
+        native.configuration.zicclsm ((portGeometry p.frame).occupied .load)
+        router.toLane index cycle *
+        Tables.select admitted.widths bits native.pub router.toLane selector cycle)
+
+end Placement
+
 namespace CycleSource
 
 variable (source : CycleSource host placement)
@@ -97,6 +149,10 @@ def routing : Router.Slots.NativeRouting ⟨admitted.logT⟩ oracles.bundle wher
         source.native.configuration.zicclsm ((portGeometry placement.frame).occupied .load)
         router.toLane index cycle *
         Tables.select admitted.widths bits source.native.pub router.toLane selector cycle)
+
+/-- The routing of a cycle source is the routing of its placement and native configuration. -/
+theorem routing_eq : source.routing = placement.routing source.native :=
+  rfl
 
 /-- Run the outer batch with the joint sparse and auxiliary members, when present. -/
 def withOuter {shapes : List MemberShape} (members : HostedMembers oracles.bundle shapes)

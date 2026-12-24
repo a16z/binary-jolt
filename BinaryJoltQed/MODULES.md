@@ -712,6 +712,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Oracles.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Oracles.lean) | The cycle join's oracles in the full configuration | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Output.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Output.lean) | The slot batch's output language at a registration with binary products | hand-written |
+| [`Piop/Composition/Full/Instances/Join/Ports.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Ports.lean) | True ported exit claims are the honest port fields, from two facts | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Prior.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Prior.lean) | The binary host whose prior term is the other registered gathers' residual | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Reads.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Reads.lean) | A true join input gives a true slot batch output, at a registration | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Slots.lean) | The epoch-1 slot handoff of the full configuration with the registered gathers | hand-written |

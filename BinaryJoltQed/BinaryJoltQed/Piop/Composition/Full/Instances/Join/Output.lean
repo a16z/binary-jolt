@@ -25,6 +25,7 @@ folds from the native routers, which the providers do not change; it is a premis
 * `registered_gathers_eq`: the registered gathers are M's, the binary products', then the rest.
 * `registered_fits`: every registered gather fits the families' exit shape once the providers'
   and Keccak's do.
+* `registered_fits_of_products`: the same with the binary products' gathers a separate premise.
 * `registered_output_of_sums`: true folds, a split into a joined claim equal to its sum, fitting
   gathers and honest port fields give the output language.
 -/
@@ -122,6 +123,22 @@ theorem registered_fits (r : Join.Registered bundle logT families)
   rcases List.mem_append.mp hg with h | h
   · exact providers g h
   · exact registered_crossings_fit r g h
+
+/-- **Every registered gather fits once the binary products' gathers and those of M, Xbigint
+and Keccak do.** The binary products' gathers are split out of `registered_fits`'s premise, so a
+registration whose binary products are known gives their fit separately. -/
+theorem registered_fits_of_products (r : Join.Registered bundle logT families)
+    (products : ∀ g ∈ r.products.flatMap Join.Provider.gathers, g.Fits families.exitShape)
+    (others : ∀ g ∈ (r.integer.toList ++ r.bigint.toList).flatMap Join.Provider.gathers ++
+      r.hash, g.Fits families.exitShape) :
+    ∀ g ∈ r.gathers, g.Fits families.exitShape := by
+  refine registered_fits r fun g hg => ?_
+  simp only [List.flatMap_append, List.mem_append] at hg others
+  rcases hg with (((h | h) | h) | h)
+  · exact others g (Or.inl (Or.inl h))
+  · exact products g h
+  · exact others g (Or.inl (Or.inr h))
+  · exact others g (Or.inr h)
 
 /-- **The slot batch's output is true at a registration with binary products.** Let the native
 folds of the output be true, let the registration split the output's pending claim into
