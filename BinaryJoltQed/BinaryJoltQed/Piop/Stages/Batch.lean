@@ -365,7 +365,9 @@ def roundsError : ChallengeNode oracleRoles B.roundsThenSentSpec → ℝ≥0∞ 
     (Hosted.scheduledRbrError B.degreeBound (degreeLeft B.degree) B.rounds) fun _ _ => 0
 
 /-- **The error of each challenge**: `1 / |F|` at the coefficients, and `deg_j / |F|` at the
-challenge of round `j`. -/
+challenge of round `j`. A challenge of `B.spec` is the draw of the coefficients (`.inl`), the
+first node of the spec, or a challenge `c` of the rounds after the coefficients (`.inr ⟨β, c⟩`),
+which `roundsError` prices. -/
 def rbrError : ChallengeNode oracleRoles B.spec → ℝ≥0∞
   | ⟨.inl _, _⟩ => (Fintype.card F128 : ℝ≥0∞)⁻¹
   | ⟨.inr ⟨_, c⟩, h⟩ => B.roundsError ⟨c, h⟩

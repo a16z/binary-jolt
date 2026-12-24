@@ -145,7 +145,7 @@ theorem degreeOf_combinedPoly_le (h : B.MemberFacts) (x : In) (β : B.Member →
     ((B.window m).degreeOf_embed_le B.degree B.degree_pos _ (h.degree_le x d m) j)
 
 /-- The expected value, with each term of a member that does not defer replaced by its value. -/
-theorem expected_eq {x : In} {d : O.Data} {r : Fin B.rounds → F128} {β : B.Member → F128}
+private theorem expected_eq {x : In} {d : O.Data} {r : Fin B.rounds → F128} {β : B.Member → F128}
     {sent : B.SentOut}
     (terms : ∀ m, B.deferred ≠ some m → B.term x (B.points x r) sent m = B.memberValue x d r m) :
     B.expected x r β sent = ∑ m, if B.deferred = some m then 0 else
@@ -157,7 +157,8 @@ theorem expected_eq {x : In} {d : O.Data} {r : Fin B.rounds → F128} {β : B.Me
 
 /-- A sum over the members is the sum over the members that do not defer plus the deferred
 member's summand. -/
-theorem sum_eq_add_deferred (f : B.Member → F128) {m₀ : B.Member} (hm : B.deferred = some m₀) :
+private theorem sum_eq_add_deferred (f : B.Member → F128) {m₀ : B.Member}
+    (hm : B.deferred = some m₀) :
     ∑ m, f m = (∑ m, if B.deferred = some m then 0 else f m) + f m₀ := by
   have split (m : B.Member) :
       f m = (if B.deferred = some m then 0 else f m) + if m₀ = m then f m else 0 := by
@@ -187,7 +188,7 @@ theorem value_of_post (h : B.MemberFacts) {x : In} {d : O.Data} {r : Fin B.round
 
 /-- **The honest run passes the terminal check** and leaves the deferred member's weighted value
 as the residual. -/
-theorem honest_terminal (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre x d)
+private theorem honest_terminal (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre x d)
     {r : Fin B.rounds → F128} {β : B.Member → F128} {value : F128}
     (hv : value = MvPolynomial.eval r (B.combinedPoly x β d)) :
     B.Terminal x r β value (B.honestSent x (B.points x r) d) ∧
