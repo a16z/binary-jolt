@@ -187,7 +187,7 @@ theorem planMLeaves_atPlanMSlots :
 /-- **The M leaves of a plan cover its M slots**: the place of every logical bit below the class
 width of every M slot of the plan is in their region. -/
 theorem planMLeaves_coversPlanMSlots :
-    (planMLeaves h fits present view).CoversPlanMSlots capacities widenMask := by
+    base.CoversPlanMSlots (planMLeaves h fits present view).region capacities widenMask := by
   classical
   intro slot _ op hc bit hbit index hp
   obtain ⟨mslot, hmlt, i, hilt, hmb, hmatch⟩ := exists_rankPositionsMatch_of_joint hc hbit hp

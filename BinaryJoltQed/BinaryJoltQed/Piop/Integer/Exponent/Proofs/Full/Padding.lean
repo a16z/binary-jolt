@@ -18,14 +18,14 @@ two facts and proves the padding premise from them.
 
 * `planPadding`: the plan's vector of padding records, the public padding.
 * `SplitBase.AtPlan`: the base's bits are the plan's vector of some fitting live records.
-* `JointMLeaves.CoversPlanMSlots`: the M region holds every M slot's logical bits.
+* `SplitBase.CoversPlanMSlots`: a region holds every M slot's logical bits.
 
 ## Main statements
 
 * `classSpans_eq_of_rank`: one span of a class holds a rank.
 * `planRankSlot_eq`: the slot of a rank is its slot in the span that holds it.
 * `mem_planXbigintRegion`: a live Xbigint record's logical bit is in the Xbigint region.
-* `JointMLeaves.padded_planPadding`: the bits outside both regions are the public padding.
+* `SplitBase.padded_planPadding`: the bits outside both regions are the public padding.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -167,32 +167,33 @@ def SplitBase.AtPlan (base : SplitBase) (capacities counts : CatalogueClass → 
       (planLayout capacities widenMask).logicalVector (planRecords capacities counts live)
         (Fin.cast (congrArg (2 ^ ·) h) index)
 
-namespace JointMLeaves
+namespace SplitBase
 
-variable {base : SplitBase} (m : JointMLeaves base) (capacities counts : CatalogueClass → ℕ)
+variable (base : SplitBase) (region : Finset base.Index) (capacities counts : CatalogueClass → ℕ)
   (widenMask : ℕ)
 
-/-- **The M leaves cover the plan's M slots**: the place of every logical bit below the class
-width of every slot that the plan gives an M class is in the M region. The M leaves of a plan
-(`planMLeaves`) cover them (`planMLeaves_coversPlanMSlots`). In Rust the M blocks are blocks of
-the joint layout, and their rectangles hold the bits of every M slot.
+/-- **A region holds the plan's M slots**: the place of every logical bit below the class width
+of every slot that the plan gives an M class is in `region`. The M leaves of a plan
+(`planMLeaves`) cover them (`planMLeaves_coversPlanMSlots`), and a plan with no M capacity has
+no M slot, so the empty region covers them (`coversPlanMSlots_empty`). In Rust the M blocks are
+blocks of the joint layout, and their rectangles hold the bits of every M slot.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
 def CoversPlanMSlots : Prop :=
   ∀ slot < 2 ^ (planLayout capacities widenMask).logSlots, ∀ op,
     (planLayout capacities widenMask).slotClass slot = some (.m op) →
     ∀ bit < (CatalogueClass.m op).logicalBits, ∀ index : base.Index,
-      (planLayout capacities widenMask).bitPosition slot bit = some index.val → index ∈ m.region
+      (planLayout capacities widenMask).bitPosition slot bit = some index.val → index ∈ region
 
-variable {m capacities counts widenMask}
+variable {base region capacities counts widenMask}
 
 /-- **The bits outside both regions are the public padding.** If the base's bits are the plan's
-vector of fitting live records (`SplitBase.AtPlan`) and the M leaves cover the plan's M slots
-(`CoversPlanMSlots`), then outside the M region and the Xbigint region every logical bit is the
+vector of fitting live records (`SplitBase.AtPlan`) and `region` holds the plan's M slots
+(`CoversPlanMSlots`), then outside `region` and the Xbigint region every logical bit is the
 plan's padding bit (`planPadding`). Such a bit is unplaced, past its class width, of a padding
-record, or of an M slot, which the M region holds. -/
+record, or of an M slot, which `region` holds. -/
 theorem padded_planPadding (hbase : base.AtPlan capacities counts widenMask)
-    (hm : m.CoversPlanMSlots capacities widenMask) :
-    base.Padded (m.region ∪ planXbigintRegion capacities counts widenMask base.system.logBits)
+    (hm : base.CoversPlanMSlots region capacities widenMask) :
+    base.Padded (region ∪ planXbigintRegion capacities counts widenMask base.system.logBits)
       (planPadding capacities widenMask base.system.logBits) base.bitEntry := by
   obtain ⟨hlog, hbits⟩ := hbase
   intro data index hout
@@ -224,7 +225,7 @@ theorem padded_planPadding (hbase : base.AtPlan capacities counts widenMask)
             hlive (Nat.lt_of_not_le hwide) hp)
     · rfl
 
-end JointMLeaves
+end SplitBase
 
 /-! ### A small plan -/
 
@@ -270,8 +271,9 @@ example (capacities : CatalogueClass → ℕ) (widenMask : ℕ) :
   ⟨rfl, fun _ => ⟨_, recordsFitWidth _ _ fun _ _ h => absurd h (Nat.not_lt_zero _),
     fun _ => rfl⟩⟩
 
-/-- The small plan has no M slot, so every M leaves cover its M slots. -/
-example {base : SplitBase} (m : JointMLeaves base) : m.CoversPlanMSlots smallCapacities 0 := by
+/-- The small plan has no M slot, so every region covers its M slots. -/
+example {base : SplitBase} (region : Finset base.Index) :
+    base.CoversPlanMSlots region smallCapacities 0 := by
   intro slot _ op hc
   simp only [planLayout, smallSpans, List.find?_cons, List.find?_nil] at hc
   split at hc <;> simp at hc
