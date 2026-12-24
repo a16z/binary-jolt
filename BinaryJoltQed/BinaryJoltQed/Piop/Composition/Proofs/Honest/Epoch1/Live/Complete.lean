@@ -91,11 +91,11 @@ of `L` must be committed. The route `ρ` must name the active cycles of its shee
 
 The premise `inputs` is needed in both parts. Commitment supplies the honest execution.
 Route agreement keeps the slot sumcheck of the bundled prover on a true claim. -/
-theorem run_perfectlyComplete (π : ℕ → ℕ) (ρ : Route)
+theorem run_perfectlyComplete (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : Route)
     (L : Set ((Instance s × OracleBundle.empty.Data) × s.Sheets))
     (inputs : ∀ x ∈ L, Committed x.1.1 (x.1.2, x.2) ∧ Live x.1.1 x.2 ρ) :
-    Choreo.PerfectlyComplete (PublicVerifier.run (s := s) π ρ) L Set.univ := by
-  apply (PublicVerifier.run_off_perfectlyComplete_iff off π ρ _ _).mpr
+    Choreo.PerfectlyComplete (PublicVerifier.run (s := s) cursor π ρ) L Set.univ := by
+  apply (PublicVerifier.run_off_perfectlyComplete_iff off cursor π ρ _ _).mpr
   rintro ⟨i, d⟩ w valid obs play
   obtain ⟨committed, live⟩ := inputs _ valid
   exact ⟨(supported off i ρ (d, w) committed live obs play).2, Set.mem_univ _⟩
@@ -103,8 +103,8 @@ theorem run_perfectlyComplete (π : ℕ → ℕ) (ρ : Route)
 /-- The bundled pair at a fixed route is complete on the policy inputs whose active cycles
 that route names. -/
 theorem liveRoute_complete : Unreserved.LiveRouteComplete s := by
-  intro off π ρ policy oracle
-  refine (run_perfectlyComplete off π ρ _ ?_).completeness oracle
+  intro off cursor π ρ policy oracle
+  refine (run_perfectlyComplete off cursor π ρ _ ?_).completeness oracle
   intro x valid
   have input : Policy.Input policy x.1.1 x.2 ∧ Live x.1.1 x.2 ρ := valid
   exact ⟨Policy.Input.commitment input.1 x.1.2, input.2⟩
@@ -115,27 +115,29 @@ transcript they return the same verdict and claim. This is why the witness-route
 prover can be checked by the verifier at any fixed route.
 
 The premise `off` selects the branch whose evaluation reduces to `RunSlots.run`. -/
-theorem agrees (π : ℕ → ℕ) (ρ σ : Route) :
-    OracleVerifier.Agrees (Choreo.oracleVerifier (PublicVerifier.run (s := s) π ρ))
-      (Choreo.oracleVerifier (PublicVerifier.run (s := s) π σ)) := by
+theorem agrees (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ σ : Route) :
+    OracleVerifier.Agrees (Choreo.oracleVerifier (PublicVerifier.run (s := s) cursor π ρ))
+      (Choreo.oracleVerifier (PublicVerifier.run (s := s) cursor π σ)) := by
   intro i d tr
-  have same : (PublicVerifier.run π ρ i).eval d tr = (PublicVerifier.run π σ i).eval d tr :=
-    (PublicVerifier.run_off_eval π ρ i d tr off).trans
+  have same : (PublicVerifier.run cursor π ρ i).eval d tr =
+      (PublicVerifier.run cursor π σ i).eval d tr :=
+    (PublicVerifier.run_off_eval cursor π ρ i d tr off).trans
       ((RouteCycles.run_eq off i ρ σ (d, tr.1) _).trans
-        (PublicVerifier.run_off_eval π σ i d tr off).symm)
-  refine (Choreo.oracleVerifier_decisionOn_eq (PublicVerifier.run π ρ) i d tr).trans ?_
-  refine Eq.trans ?_ (Choreo.oracleVerifier_decisionOn_eq (PublicVerifier.run π σ) i d tr).symm
+        (PublicVerifier.run_off_eval cursor π σ i d tr off).symm)
+  refine (Choreo.oracleVerifier_decisionOn_eq (PublicVerifier.run cursor π ρ) i d tr).trans ?_
+  refine Eq.trans ?_
+    (Choreo.oracleVerifier_decisionOn_eq (PublicVerifier.run cursor π σ) i d tr).symm
   exact congrArg (fun r : RunSlots.Outcome =>
     if r.1.all Choreo.VerifierCheck.holds then some (r.2.1, r.2.2) else none) same
 
 include off in
 /-- The witness-routed pair is complete on every committed input. At each input it runs
 the bundled pair at the route of the sent sheets, which names the active cycles. -/
-theorem routed_committed (π : ℕ → ℕ) (ρ : Route)
+theorem routed_committed (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : Route)
     (L : Set ((Instance s × OracleBundle.empty.Data) × s.Sheets))
     (inputs : ∀ x ∈ L, Committed x.1.1 (x.1.2, x.2))
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (PublicVerifier.spec s))) :
-    (routedReduction π ρ).completeness oracle L Set.univ 0 := by
+    (routedReduction cursor π ρ).completeness oracle L Set.univ 0 := by
   let : MeasurableSpace (Outcome oracleRoles (PublicVerifier.spec s)
     (fun _ => OracleVerifier.Output Unit .empty × Unit) (OracleVerifier.Output Unit .empty)) := ⊤
   rintro ⟨i, d⟩ w valid
@@ -147,26 +149,27 @@ theorem routed_committed (π : ℕ → ℕ) (ρ : Route)
     subst hx
     exact ⟨inputs _ valid, fun _ _ _ => rfl⟩
   have bundled :=
-    (run_perfectlyComplete off π (RunSlots.routeAt i w) single pointwise).completeness oracle
-  have strategy : (routedReduction π ρ).prover i d w =
-      (Choreo.oracleReduction (PublicVerifier.run (s := s) π (RunSlots.routeAt i w))).prover
-        i d w := by
+    (run_perfectlyComplete off cursor π (RunSlots.routeAt i w) single pointwise).completeness oracle
+  have strategy : (routedReduction cursor π ρ).prover i d w =
+      (Choreo.oracleReduction
+        (PublicVerifier.run (s := s) cursor π (RunSlots.routeAt i w))).prover i d w := by
     dsimp only [routedReduction, Unreserved.routedProver, Choreo.oracleReduction]
-  have same := RoutedProver.run_congr (routedReduction π ρ)
-    (Choreo.oracleReduction (PublicVerifier.run (s := s) π (RunSlots.routeAt i w))) i d w strategy
-    (fun tr => agrees off π ρ (RunSlots.routeAt i w) i d tr)
-  change 1 - 0 ≤ 𝒟[oracle.experiment ((routedReduction π ρ).runOutcome i d w)] _
+  have same := RoutedProver.run_congr (routedReduction cursor π ρ)
+    (Choreo.oracleReduction (PublicVerifier.run (s := s) cursor π (RunSlots.routeAt i w)))
+    i d w strategy (fun tr => agrees off cursor π ρ (RunSlots.routeAt i w) i d tr)
+  change 1 - 0 ≤ 𝒟[oracle.experiment ((routedReduction cursor π ρ).runOutcome i d w)] _
   rw [same]
   exact bundled (i, d) w rfl
 
 /-- The witness-routed pair is complete on the honest inputs of every policy. -/
 theorem routed_complete : Unreserved.RoutedComplete s := by
-  intro off π ρ policy oracle
-  exact routed_committed off π ρ _ (fun x input => Policy.Input.commitment input x.1.2) oracle
+  intro off cursor π ρ policy oracle
+  exact routed_committed off cursor π ρ _ (fun x input => Policy.Input.commitment input x.1.2) oracle
 
 /-- The default witness-routed pair is complete on ladder inputs. -/
 theorem routedLadder_complete : Unreserved.RoutedLadderComplete s := by
-  intro off oracle
-  simpa only [Policy.input_ladder] using routed_complete off (fun _ => 0) zeroRoute .ladder oracle
+  intro off cursor oracle
+  simpa only [Policy.input_ladder] using
+    routed_complete off cursor (fun _ => 0) zeroRoute .ladder oracle
 
 end BinaryJoltQed.Piop.Composition.Epoch1.LiveComplete
