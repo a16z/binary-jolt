@@ -3,12 +3,12 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.SourceClaims
 /-!
 # The joint front at a plan's base, with the M classes read from the given M records
 
-The joint front of a plan reads the M classes through M leaves. In `planBaseSources` those leaves
-read the M records of `SplitBase.AtPlan.live`: some records whose plan vector is the base's
-bits. The plan vector fixes only the logical bits of each record, while an M class value is a
-weighted sum of one source of the record (a word, a flag, or a part decoded from the advice word
-and the position), so the class values there are about a record that nothing ties to the M
-records Rust opens. This file builds the M leaves at the base of a plan from the record
+The joint front of a plan reads the M classes through M leaves. Leaves that read the M records
+of `SplitBase.AtPlan.live`, some records whose plan vector is the base's bits, would not do: the
+plan vector fixes only the logical bits of each record, while an M class value is a weighted sum
+of one source of the record (a word, a flag, or a part decoded from the advice word and the
+position), so those class values would be about a record that nothing ties to the M records
+Rust opens. This file builds the M leaves at the base of a plan from the record
 projection itself: the M record of opcode `op` at rank `i` is `read table (.m op) i`, with no
 choice. At the place of each M logical bit the base's bit is that record's logical bit
 (`planBase_bitsOf_mPlace`), so these leaves meet the same split identity, and the whole front
@@ -135,8 +135,7 @@ noncomputable def planReadMPart : SplitPart (planBase capacities counts widenMas
 
 /-- **The joint sources of a plan's base with the M classes read from the projection**: the M
 classes of `planReadMPart` on the plan's M region, then Rust's Xbigint layout of the plan on the
-places of the live records' logical bits, with the plan's padding. They differ from
-`planBaseSources` only in the M records the M classes read.
+places of the live records' logical bits, with the plan's padding.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-84` (`original_sizes`) -/
 noncomputable abbrev planReadSources : SplitSources :=
   (planXbigintLayout capacities counts widenMask
@@ -205,8 +204,11 @@ theorem planReadSources_splitSumEq :
 /-- **Completeness of the whole front at a plan's base with the M classes read from the
 projection**, with Rust's prime source. If the carried claims and the integer equations of the
 joint layout hold and the schedule admits every prime of the source, the honest run succeeds
-with true pending claims except with the sampler's abort probability. The one premise, `fits`,
-is the M capacity bound of `planBaseFront_complete`.
+with true pending claims except with the sampler's abort probability.
+
+The one premise, `fits`, says every M capacity is below $2^{32}$. Rust's admission rejects any
+larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
+`Layout::record_entries`, `u32::try_from`).
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planReadFront_complete
     (schedule : ExponentSchedule
@@ -229,7 +231,7 @@ theorem planReadFront_complete
 the projection**, with Rust's prime source and the errors of `fullBitzFrontRoundError`. If a
 carried claim or an integer equation of the joint layout fails, acceptance with true pending
 claims on the M and Xbigint classes requires a bad challenge. A fixed prime must satisfy
-$2^D \le q$. The one layout premise is `fits`.
+$2^D \le q$. The one layout premise is `fits`, as in `planReadFront_complete`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planReadFront_round_by_round_sound
     (schedule : ExponentSchedule

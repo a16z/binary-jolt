@@ -22,21 +22,19 @@ claims on the record sources (`crates/binary-jolt-verifier/src/bitz/leaves/compi
 No committed cell holds a padding bit, so no check needs to force one. This file builds the base
 of a plan in that form: its committed data are the configured table, and its bits are the plan's
 vector of the records that a projection of the table gives, cut to their class widths. The base's
-bits are then the plan's vector of fitting live records for every table (`planBase_atPlan`), and
-the joint front at that base needs one layout premise, the bound on the M capacities (`fits`).
+bits are then the plan's vector of fitting live records for every table (`planBase_atPlan`).
+`JointClaims.lean` proves the joint front at that base (`planReadFront_complete`,
+`planReadFront_round_by_round_sound`) with the M classes read from the same projection.
 
 ## Main definitions
 
 * `CatalogueClass.cutToWidths`: a record cut to the widths of its class's views.
 * `planBase`: the base of a plan over the configured table and a record projection.
-* `planBaseSources`: the joint sources of a plan at that base.
 
 ## Main statements
 
 * `planBase_atPlan`: the base's bits are the plan's vector of fitting live records.
 * `planBase_bitsOf_slot`: a placed bit of the base is the bit of its slot's record.
-* `planBaseFront_complete`, `planBaseFront_round_by_round_sound`: the whole front at a plan,
-  with only the capacity bound of Rust's admission as a premise.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -116,67 +114,6 @@ theorem planBase_bitsOf_slot (table : ConfiguredBits logRows) {slot : ℕ}
     (widenMask := widenMask) (fun cls rank => cls.cutToWidths (read table cls rank)) hc
   exact key.imp fun _ hr => (ClassLayout.logicalVector_eq_recordBit
     (planLayout_placesBitsApart _ _) _ hs hc hbit hp).trans (congrArg (cls.recordBit · bit) hr)
-
-variable {capacities logRows} (fits : ∀ op, capacities (.m op) < 2 ^ 32)
-
-/-- **The joint sources of a plan at its base**: the plan's M classes and Rust's Xbigint layout
-of the plan, read on the base of the plan over the configured table. -/
-noncomputable abbrev planBaseSources : SplitSources :=
-  planJointSources (planBase_atPlan capacities counts widenMask logRows read) fits (Equiv.refl _)
-
-/-- The integer system of the joint sources at the plan's base is the plan's. -/
-theorem planBaseSources_system :
-    (planBaseSources counts widenMask read fits).system = planIntegerSystem capacities widenMask :=
-  rfl
-
-/-- **Completeness of the whole front at a plan**, with Rust's prime source. The base is the
-plan's base over the configured table (`planBase`), whose bits are the plan's vector of the
-records that `read` gives. If the carried claims and the integer equations of the joint layout
-hold and the schedule admits every prime of the source, the honest run succeeds with true pending
-claims except with the sampler's abort probability.
-
-The one premise, `fits`, says every M capacity is below $2^{32}$. Rust's admission rejects any
-larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
-`Layout::record_entries`, `u32::try_from`).
-`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
-theorem planBaseFront_complete
-    (schedule : ExponentSchedule (planBaseSources counts widenMask read fits).system.logBits)
-    (context : FullFrontContext (planBaseSources counts widenMask read fits))
-    (source : PrimeSource) (hadm : schedule.AdmitsSource source) :
-    (Choreo.oracleReduction
-        (fullBitzFront (planBaseSources counts widenMask read fits) schedule context
-          source)).completeness
-      (.ofStateless ⟨Choreo.uniformDraw (fullBitzFrontProtocolSpec source
-        (planBaseSources counts widenMask read fits).system schedule
-        (planBaseSources counts widenMask read fits))⟩)
-      {input | input.1 ∈ FullFrontContext.inputLanguage _ context}
-      {output | output.1 ∈ FullFrontContext.outputLanguage _ schedule context}
-      (primeAbortProbability source) :=
-  planFullBitzFront_complete (planBase_atPlan capacities counts widenMask logRows read) fits
-    (Equiv.refl _) schedule context source hadm
-
-/-- **Round-by-round soundness of the whole front at a plan**, with Rust's prime source and the
-errors of `fullBitzFrontRoundError` at the joint sources of the plan's base. If a carried claim
-or an integer equation of the joint layout fails, acceptance with true pending claims on the M and
-Xbigint classes requires a bad challenge. A fixed prime must satisfy $2^D \le q$. The one layout
-premise is `fits`, as in `planBaseFront_complete`.
-`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
-theorem planBaseFront_round_by_round_sound
-    (schedule : ExponentSchedule (planBaseSources counts widenMask read fits).system.logBits)
-    (context : FullFrontContext (planBaseSources counts widenMask read fits))
-    (source : PrimeSource)
-    (hlarge : ∀ prime hPrime hLarge hFits, source = .fixed prime hPrime hLarge hFits →
-      2 ^ (planBaseSources counts widenMask read fits).system.logBound ≤ prime) :
-    (Choreo.oracleVerifier
-        (fullBitzFront (planBaseSources counts widenMask read fits) schedule context
-          source)).rbrSoundness
-      (FullFrontContext.inputLanguage _ context)
-      (FullFrontContext.outputLanguage _ schedule context)
-      (fullBitzFrontRoundError source (planBaseSources counts widenMask read fits).system
-        schedule (planBaseSources counts widenMask read fits)) :=
-  planFullBitzFront_round_by_round_sound
-    (planBase_atPlan capacities counts widenMask logRows read) fits (Equiv.refl _) schedule
-    context source hlarge
 
 /-! ### A small plan -/
 

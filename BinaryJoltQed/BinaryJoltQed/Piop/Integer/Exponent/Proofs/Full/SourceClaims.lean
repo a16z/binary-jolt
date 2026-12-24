@@ -23,11 +23,9 @@ cells of the configured table, which the advice opening checks
 RAM words are the RAM state at the call's port accesses, which the RAM gather of each side checks
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`).
 
-Scope: the claims here are those of the plan's Xbigint front, over the Xbigint sources alone.
-The joint front of `PlanBase.lean` (`planBaseFront_complete`) runs over the joint sources, the M
-classes with the Xbigint classes, and its claims have another type. No lemma here carries these
-claims to the joint front's, and its M leaves read a record chosen to match the base's bits
-(`SplitBase.AtPlan.live`), which this file does not relate to `mRead`.
+Scope: the claims here are those of the plan's Xbigint front, for the Xbigint sources alone.
+`JointClaims.lean` carries them to the joint front, whose M classes read the M records of the
+same projection (`planSourceJoint_claims_of_endpoints`).
 
 ## Main definitions
 
