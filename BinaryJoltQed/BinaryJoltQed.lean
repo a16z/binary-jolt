@@ -975,6 +975,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.HostKnowledgeSound
 import BinaryJoltQed.Piop.Composition.Full.Spine.JointTick
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Chain
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Gkr
+import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.GkrRows
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Native
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Proof
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Slots
@@ -1752,6 +1753,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.TermLimit
 import BinaryJoltQed.Piop.Keccak.Link.Ram
 import BinaryJoltQed.Piop.Keccak.Link.RamRouting
 import BinaryJoltQed.Piop.Keccak.Link.Records
+import BinaryJoltQed.Piop.Keccak.Link.Routed
 import BinaryJoltQed.Piop.Keccak.Link.Routing
 import BinaryJoltQed.Piop.Keccak.Link.Sources
 import BinaryJoltQed.Piop.Keccak.Link.Split

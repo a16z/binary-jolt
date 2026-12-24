@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Statement
 import BinaryJoltQed.Piop.Composition.Full.Spine.KeccakDraws
 import BinaryJoltQed.Piop.Composition.Full.KeccakLink.RamGathers
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
-import BinaryJoltQed.Piop.Keccak.Link.RamRouting
+import BinaryJoltQed.Piop.Keccak.Link.Routed
 import BinaryJoltQed.Piop.Keccak.ArkLib.KeepsTables
 
 /-!
@@ -23,11 +23,12 @@ certifies it from a correct Keccak trace: the low and top draws at their ledger 
 
 ## Main definitions
 
-* `ramDrawOf`, `ramDrop`: the RAM draw at the routing pass's endpoints, then the step that drops
-  the GKR tables.
+* `NativeRouted`: what the chain returns, the RAM draw and the routed claims.
+* `ramDrawOf`, `ramDrop`: the RAM draw at the routing pass's endpoints with the pass's routed
+  claims, then the step that drops the GKR tables.
 * `nativeChain`: `routingStep`, `statementStep`, `gkrOnHost`, `finishScript`, then `ramDrop`.
 * `afterStatementError`: the errors of the chain after the statement.
-* `RamCertifiesBoundary`: the unproved fact the certificate takes.
+* `RamCertifiesBoundary`: the unproved fact the certificate takes, with what of it is proved.
 
 ## Main statements
 
@@ -51,8 +52,8 @@ open Piop.Keccak (Params OutputClaim Claims ChainHolds keccakTables keccakGkrPro
   keccakGkrRoundError keccakGkr_keepsData)
 open Piop.Keccak.Link (CheckedSplit SplitTargets NativeOutputs RamOpenings finishSpec
   finishScript gkrShape nativeStatement ramEndpoints ramEndpoints_length routingOpenings
-  routingOpenings_checked checkedOpenings RamGathersClose ramGathers_checked ramEvents_rootError
-  finishScript_bind_checked)
+  routingOpenings_checked checkedOpenings RamGathersClose RoutedClaim routedOf ramGathers_checked
+  ramEvents_rootError finishScript_bind_checked)
 open Ledger.Full (KeccakShape)
 open VirtualOperands (RecordTable)
 open Router.Slots.Virtual (RamSources)
@@ -63,15 +64,26 @@ variable {O : OracleBundle}
 variable (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
   (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak)
 
-/-- **The RAM draw at the routing pass's endpoints.** The endpoints are `ramEndpoints` at the
-openings the pass reads (`routingEndpoints_eq`). Coefficient `i` is entry `i` of the drawn vector
-of `2 + n` values, cast along `ramEndpoints_length`. Without a middle opening there is no draw:
+/-- **What the native chain returns**: the RAM draw, and the claims that the routing pass hands
+to the cycle reduction (`RoutedClaims`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:447-451`). -/
+structure NativeRouted where
+  /-- The RAM endpoints with their coefficients. -/
+  draw : KeccakRamDraw
+  /-- The routed claims, in Rust's order. -/
+  routed : List (RoutedClaim keccak)
+
+/-- **The RAM draw at the routing pass's endpoints, with the pass's routed claims.** The
+endpoints are `ramEndpoints` at the openings the pass reads (`routingEndpoints_eq`). Coefficient
+`i` is entry `i` of the drawn vector of `2 + n` values, cast along `ramEndpoints_length`. The
+routed claims are `routedOf` at the same openings. Without a middle opening there is no draw:
 Rust has failed already (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:336-341`). -/
 def ramDrawOf (claims : Claims (gkrShape keccak) F128) (targets : SplitTargets keccak)
-    (c : Fin (2 + keccak.partitions.length) → F128) : Option KeccakRamDraw :=
+    (c : Fin (2 + keccak.partitions.length) → F128) : Option (NativeRouted keccak) :=
   (routingOpenings keccak claims targets).map fun r =>
-    ⟨ramEndpoints keccak tables low outputs r,
-      fun i => c (Fin.cast (ramEndpoints_length keccak tables low outputs r) i)⟩
+    ⟨⟨ramEndpoints keccak tables low outputs r,
+      fun i => c (Fin.cast (ramEndpoints_length keccak tables low outputs r) i)⟩,
+      routedOf targets outputs r⟩
 
 /-- **The RAM draw, then the drop.** It is `Piop.Keccak.Link.keccakRamDraw` of `2 + n`
 coefficients, whose output becomes `ramDrawOf`, and its final step keeps the host's data and
@@ -79,7 +91,7 @@ drops the GKR tables `T`.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:106` (`RoutedClaims::register_ram`) -/
 def ramDrop (T : OracleBundle) (claims : Claims (gkrShape keccak) F128)
     (targets : SplitTargets keccak) :
-    Choreo .oracle (.base (O.sum T)) O Unit Unit (Option KeccakRamDraw)
+    Choreo .oracle (.base (O.sum T)) O Unit Unit (Option (NativeRouted keccak))
       (keccakRamProtocolSpec (2 + keccak.partitions.length)) :=
   .challenge _ fun c =>
     Choreo.done (ramDrawOf keccak tables low outputs claims targets c) (OracleMap.fst O T)
@@ -119,7 +131,8 @@ def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (honestSplit : Claims (gkrShape keccak) F128 →
       (O.sum (keccakTables (gkrShape keccak) F128)).Data → SplitTargets keccak)
     [SampleableType params.productPoints] :
-    Choreo .oracle (.base O) O Unit Unit (Option KeccakRamDraw) (nativeChainSpec keccak params) :=
+    Choreo .oracle (.base O) O Unit Unit (Option (NativeRouted keccak))
+      (nativeChainSpec keccak params) :=
   (routingStep (O := O) keccak).bind fun low =>
     (statementStep keccak low honestOutputs).bind fun r =>
       (gkrOnHost params (gkrShape keccak) view (nativeStatement keccak low r.2 r.1)).bind
@@ -140,29 +153,31 @@ theorem nativeChain_exactlyPricedBy (points : 1 < params.productPoints.card) :
         ExactlyPricedBy.append (keccakFinish_exactlyPricedBy keccak) fun _ =>
           keccakRam_exactlyPricedBy keccak
 
+variable {keccak} in
 /-- **The RAM draw closes the router's sum**: the chain drew, and the two Keccak RAM gathers of
 the draw have residuals that sum with `other` to zero on the data `d`. -/
 def RamDrawCloses {M : OracleBundle} (logT : ℕ) (sources : RamSources M) (other : F128)
-    (out : Option KeccakRamDraw) (d : M.Data) : Prop :=
-  ∃ draw, out = some draw ∧
-    RamGathersClose logT sources d draw.endpoints other draw.coefficients
+    (out : Option (NativeRouted keccak)) (d : M.Data) : Prop :=
+  ∃ res : NativeRouted keccak, out = some res ∧
+    RamGathersClose logT sources d res.draw.endpoints other res.draw.coefficients
 
-/-- The RAM step at any count equal to the endpoint count. -/
+/-- The RAM step at any count equal to the endpoint count, with any routed claims. -/
 theorem ramDrop_checked_of_eq {T : OracleBundle} (logT : ℕ) (r : RamOpenings keccak)
+    (routed : List (RoutedClaim keccak))
     (sources : RamSources (O.sum T)) (other : F128) (m : (O.sum T).Data) {count : ℕ}
     (h : (ramEndpoints keccak tables low outputs r).length = count)
     {err : Router.Slots.Errors (keccakRamProtocolSpec count)}
     (price : err ⟨.inl ⟨⟩, rfl⟩ = (Fintype.card F128 : ℝ≥0∞)⁻¹) :
     Checked (.challenge (Fin count → F128) fun c => Choreo.done
-        (some (⟨ramEndpoints keccak tables low outputs r, fun i => c (Fin.cast h i)⟩ :
-          KeccakRamDraw)) (OracleMap.fst O T)) m
+        (some (⟨⟨ramEndpoints keccak tables low outputs r, fun i => c (Fin.cast h i)⟩,
+          routed⟩ : NativeRouted keccak)) (OracleMap.fst O T)) m
       (∀ e ∈ ramEndpoints keccak tables low outputs r, e.residual sources m = 0)
       (fun out _ => RamDrawCloses logT sources other out m) err := by
   subst h
   refine ramGathers_checked logT keccak tables low outputs r sources m other price fun c => ?_
   by_cases close : RamGathersClose logT sources m (ramEndpoints keccak tables low outputs r) other c
   · exact Checked.of_holds close
-  · refine Checked.impossible fun _ ⟨draw, eq, closes⟩ => close ?_
+  · refine Checked.impossible fun _ ⟨res, eq, closes⟩ => close ?_
     cases eq
     exact closes
 
@@ -180,7 +195,7 @@ theorem ramDrop_checked {T : OracleBundle} (logT : ℕ) {claims : Claims (gkrSha
       (ledgerError keccak.ramEvents (keccakRamProtocolSpec (2 + keccak.partitions.length))) := by
   unfold ramDrop ramDrawOf
   rw [routingOpenings_checked keccak split]
-  exact ramDrop_checked_of_eq keccak tables low outputs logT _ sources other m _
+  exact ramDrop_checked_of_eq keccak tables low outputs logT _ _ sources other m _
     (ramEvents_rootError keccak)
 
 /-- **The GKR on the host's data keeps the host's data and the viewed tables.** The Keccak GKR
@@ -197,11 +212,20 @@ theorem gkrOnHost_keepsTables [SampleableType params.productPoints]
 
 /-- **True RAM equations make the GKR's boundary openings true on the host's data (unproved).**
 At a checked split, if every endpoint of the routing pass closes on the RAM sources of the host's
-data `d` beside its viewed tables, the GKR claims hold on the tables `view` reads from `d`. It is a
-condition on `d`: the viewed boundary
-tables are the records' RAM words, and the checkpoint and flag claims that Rust routes to later
-stages hold (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:419-423`, `:445`).
-No module proves it. -/
+data `d` beside its viewed tables, the GKR claims hold on the tables `view` reads from `d`.
+
+Its boundary half is proved from named premises:
+`Piop.Keccak.Link.CheckedSplit.boundaryHolds_of_routed` gives
+`claims.BoundaryHolds (g.checkpointStates base)` for committed records `g`, from true routed
+checkpoint claims and from each input target being segment 0's value of `base`. What no module
+proves: (1) the viewed starts `(view.f d).start` are `g.checkpointStates base` for the records
+`g` committed in `d`, with segment 0 of `base` the records' input words; (2) closed pre-state
+endpoints then give each input target as that segment 0 value
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`); (3) closed post-state
+endpoints and true output flag claims give the output opening on `outputTable`
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`). The routed
+claims are an output of `nativeChain` (`NativeRouted.routed`), and the opening stage certifies
+them later. -/
 def RamCertifiesBoundary (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (sources : RamSources (O.sum (keccakTables (gkrShape keccak) F128))) (d : O.Data) : Prop :=
   ∀ (claims : Claims (gkrShape keccak) F128) (split : CheckedSplit keccak claims),

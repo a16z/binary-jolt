@@ -43,7 +43,7 @@ theorem ramEvents_rootError (keccak : KeccakShape) :
       ⟨.inl ⟨⟩, rfl⟩ = (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   have wide : ¬ Subsingleton (Fin (2 + keccak.partitions.length) → F128) := fun h =>
     zero_ne_one (congrFun (h.elim (fun _ => 0) fun _ => 1) ⟨0, by omega⟩)
-  rw [ledgerError, if_neg (by exact wide)]
+  rw [ledgerError, ite_eq_right (by exact wide)]
   change ((Composition.Full.ledgerNodes keccak.ramEvents)[0]?.map (·.charge.error)).getD ⊤ = _
   obtain ⟨m, hm⟩ : ∃ m, 2 + keccak.partitions.length = m + 1 :=
     ⟨keccak.partitions.length + 1, by omega⟩

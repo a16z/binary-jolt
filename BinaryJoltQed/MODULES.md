@@ -1007,6 +1007,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/JointTick.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/JointTick.lean) | What the shared exponent and Keccak ticks leave for later stages | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Chain.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Chain.lean) | The native Keccak chain as one script on the host's data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Gkr.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Gkr.lean) | The Keccak GKR certificate on the host's committed data | hand-written |
+| [`Piop/Composition/Full/Spine/Keccak/GkrRows.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/GkrRows.lean) | The Keccak GKR's errors under its ledger rows | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Native.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Native.lean) | The Keccak GKR as a script on the host's committed data | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Proof.lean) | Xkeccak as a proved add-on, from its remaining certificates | hand-written |
 | [`Piop/Composition/Full/Spine/Keccak/Slots.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Keccak/Slots.lean) | Xkeccak in the add-on slots | hand-written |
@@ -1784,6 +1785,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Ram.lean) | The two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/RamRouting.lean`](BinaryJoltQed/Piop/Keccak/Link/RamRouting.lean) | The routing pass that computes the Keccak RAM openings and endpoints | hand-written |
 | [`Piop/Keccak/Link/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Records.lean) | The early Keccak record phase | hand-written |
+| [`Piop/Keccak/Link/Routed.lean`](BinaryJoltQed/Piop/Keccak/Link/Routed.lean) | The claims that the Keccak routing pass hands to the cycle reduction | hand-written |
 | [`Piop/Keccak/Link/Routing.lean`](BinaryJoltQed/Piop/Keccak/Link/Routing.lean) | The native Keccak statement and the routing of port records to lanes | hand-written |
 | [`Piop/Keccak/Link/Sources.lean`](BinaryJoltQed/Piop/Keccak/Link/Sources.lean) | The RAM sources of the honest Keccak prover | hand-written |
 | [`Piop/Keccak/Link/Split.lean`](BinaryJoltQed/Piop/Keccak/Link/Split.lean) | The Keccak boundary split check | hand-written |
