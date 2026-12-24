@@ -1501,6 +1501,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Full/Completeness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Completeness.lean) | Completeness of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Eval.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Eval.lean) | Evaluation of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Joint.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Joint.lean) | The whole front at a joint M and Xbigint layout | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/JointClaims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/JointClaims.lean) | The joint front at a plan's base, with the M classes read from the given M records | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/MLeaves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/MLeaves.lean) | The M leaves of a joint plan | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/MSpans.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/MSpans.lean) | The M classes of a joint plan, laid out alone | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Padding.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Padding.lean) | The public padding of a joint plan | hand-written |
