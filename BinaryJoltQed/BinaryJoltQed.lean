@@ -2258,6 +2258,7 @@ import BinaryJoltQed.Piop.Stages.Carry
 import BinaryJoltQed.Piop.Stages.Cycles
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Stages.Sumcheck
+import BinaryJoltQed.Piop.Stages.Tail
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
 import BinaryJoltQed.Piop.Straddle.Defs.Executable

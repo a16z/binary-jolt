@@ -38,6 +38,8 @@ block, which unfolds to `Choreo.bind` by `rfl`.
 
 * `Stage.Cert.bind`: the certificate of a sequence, with the error bounds added.
 * `Stage.Cert.carry`: the certificate of a stage that carries claims.
+* `eval_liftContext_bind`: the verifier of two lifted stages in sequence runs the first stage's
+  verifier on its claims, then the second's on the claims the first leaves.
 * `Stage.Cert.checked`: the certificate as a soundness tree at each input, the form the
   theorems about the whole verifier consume.
 
@@ -188,5 +190,25 @@ verifier consume. -/
 theorem Stage.Cert.checked {s : Stage O In Out} (c : s.Cert) (x : In) (d : O.Data) :
     Checked (s.script x) d (s.Pre x d) s.Post s.err :=
   Checked.of_sound c.sound id fun _ h => h
+
+/-- **The verifier of two lifted stages in sequence.** On the transcript `tr₁` of the first
+stage followed by the transcript `tr₂` of the second, the verifier runs the first stage on the
+claims `L₁` gives it, puts its output claims back into the record, then runs the second stage on
+the claims `L₂` gives it. -/
+theorem eval_liftContext_bind {A B C D Z : Type} {spec₁ spec₂ : OracleProtocolSpec}
+    (s₁ : Choreo.OracleScript A O B O spec₁ Unit Unit)
+    (L₁ : Choreo.ContextLift X A Y B O O Unit Unit Unit Unit)
+    (s₂ : Choreo.OracleScript C O D O spec₂ Unit Unit)
+    (L₂ : Choreo.ContextLift Y C Z D O O Unit Unit Unit Unit) (x : X) (d : O.Data)
+    (tr₁ : OracleTranscript spec₁) (tr₂ : OracleTranscript spec₂) :
+    ((s₁.liftContext L₁ x).bind (s₂.liftContext L₂)).eval d
+        (Generic.Transcript.append _ (fun _ => _) tr₁ tr₂) =
+      let first := (s₁ (L₁.proj x)).eval ((L₁.oracles x).f d) tr₁
+      let y := L₁.lift x first.2.1
+      let second := (s₂ (L₂.proj y)).eval ((L₂.oracles y).f first.2.2) tr₂
+      (first.1 ++ second.1, L₂.lift y second.2.1, second.2.2) := by
+  erw [Choreo.eval_bind, Choreo.eval_liftContext]
+  dsimp only
+  erw [Choreo.eval_liftContext]
 
 end BinaryJoltQed.Piop.Stages
