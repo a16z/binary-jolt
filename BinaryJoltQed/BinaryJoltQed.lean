@@ -940,6 +940,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.IncrementView
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.LoneTail
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterLift
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prices
@@ -1496,6 +1497,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Ranks
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Records
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Unique
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Width
+import BinaryJoltQed.Piop.Integer.Proofs.Bigint.OnHost
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordBits
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.RecordVector

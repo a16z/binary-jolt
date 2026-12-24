@@ -19,7 +19,8 @@ leaves. The registration ends with the router's sum over the slot gathers
 
 * `BigintParts.TailKeeps`: the front's tail returns the host's data it starts from. The head
   does (`Integer.FrontContext.bitzFront_keepsData`), so the front does (`front_keeps`); the tail
-  is a field of the parts, so its run on the data is not known.
+  is a field of the parts, so its run on the data is not known. A tail that runs on a
+  projection of the host's bundle keeps it (`tailKeeps_of_hosted`).
 * `BigintParts.OuterRoute.lifts`: the whole verifier certifies what this exchange certifies.
   Between the registration and the record phase the host runs `spartan.outer` and the router
   stages, in which the slot gathers and the cycle member are registered; the record phase and
@@ -38,6 +39,7 @@ leaves. The registration ends with the router's sum over the slot gathers
 * `BigintParts.registrationStep_checked`: the advice claims' check and the registration are
   certified at the registration's ledger rows, from true native endpoints and memberships.
 * `BigintParts.front_keeps`: the front returns the host's data where its tail does.
+* `BigintParts.outerExchange_keepsData`: so does the whole exchange before `spartan.outer`.
 * `BigintParts.outerExchange_checked`: the exchange before `spartan.outer` is certified.
 * `BigintParts.sound_of_outer`: the `sound` field at one shape, from an `OuterRoute`.
 -/
@@ -211,13 +213,14 @@ def FrontKeeps : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter)
     (r : H.Route s) (d : (H.Bundle s).Data) tr, (((C.front s i t v).protocol r).eval d tr).2.2 = d
 
-/-- **The front's tail returns the host's data it starts from.** This is unproved: the tail is
-a field of the parts. Where the shape has an Xbigint front, at every bit query, transcript and
-route the tail's run ends with the data it started from. The tail receives the auxiliary
-payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`, `auxiliary::commit_stream`), an
-oracle that the host's bundle does not hold; the tail reads it from the transcript and hands the
-host's bundle on, and the claims on the auxiliary leaves go to `deferred`
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`). -/
+/-- **The front's tail returns the host's data it starts from.** The tail is a field of the parts,
+so this is a premise; a tail that runs on a projection of the host's bundle has it
+(`tailKeeps_of_hosted`), as the lone tail does (`FrontTail.loneExchange`). Where the shape has an
+Xbigint front, at every bit query, transcript and route the tail's run ends with the data it started
+from. The tail receives the auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`,
+`auxiliary::commit_stream`), an oracle that the host's bundle does not hold; the tail reads it from
+the transcript and hands the host's bundle on, and the claims on the auxiliary leaves go to
+`deferred` (`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`). -/
 def TailKeeps : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (q : Integer.BitQuery (C.system s))
     (t : H.Transcript s) (v : H.Draws s .beforeOuter) (r : H.Route s),
@@ -228,6 +231,34 @@ oracles (`Integer.FrontContext.bitzFront_keepsData`), and the tail keeps them by
 theorem front_keeps (keeps : C.TailKeeps) : C.FrontKeeps := fun s hs i t v r =>
   Integer.KeepsData.bind (Integer.FrontContext.bitzFront_keepsData _ _ ())
     fun q => keeps s hs i q (C.afterHead s t q) v r
+
+/-- **A gated exchange keeps the data where its exchange does**: off, it is the empty exchange,
+which hands the data on. -/
+theorem _root_.BinaryJoltQed.Piop.Composition.Full.Spine.gateExchange_keepsData
+    {O : OracleBundle} {R X T : Type} {q : OracleProtocolSpec} :
+    (on : Bool) → (e : on = true → StageExchange O R (X × T) q) → (t : T) →
+    (∀ h r, Integer.KeepsData ((e h).protocol r)) →
+    ∀ r, Integer.KeepsData ((gateExchange on e t).protocol r)
+  | true, _, _, keeps, r => keeps rfl r
+  | false, _, _, _, _ => fun _ _ => rfl
+
+/-- **The advice claims' check and the registration keep the host's data**: they draw, check
+and return, and send no oracle.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+theorem registrationStep_keepsData (s : Shape) (i : H.Instance s) (f : C.Fronted s)
+    (t : H.Transcript s) (r : H.Route s) :
+    Integer.KeepsData ((C.registrationStep s i f t).protocol r) := fun _ _ => rfl
+
+/-- **The exchange before `spartan.outer` keeps the host's data where the front's tail does**:
+the front keeps it (`front_keeps`), and so do the check and the registration. -/
+theorem outerExchange_keepsData (keeps : C.TailKeeps) (s : Shape) (i : H.Instance s)
+    (t : H.Transcript s) (v : H.Draws s .beforeOuter) (r : H.Route s) :
+    Integer.KeepsData ((C.outerExchange s i t v).protocol r) :=
+  Integer.KeepsData.bind
+    (gateExchange_keepsData _ _ _ (fun h r d tr => C.front_keeps keeps s h i t v r d tr) r)
+    fun _ => Integer.KeepsData.bind
+      (gateExchange_keepsData _ _ _ (fun _ r => C.registrationStep_keepsData s i _ _ r) r)
+      fun _ _ _ => rfl
 
 /-- **The advice claims' check and the registration are certified at the registration's ledger
 rows.** From true native endpoints (`EndpointsTrue`) and true memberships, the step ends with

@@ -22,10 +22,10 @@ phase, `reduce.cycles` and the openings as one run.
 
 The other fields are structural: the host's verifier is the stages before the exchange, the
 exchange, the stages after it and the closing script (`realizes`; definitional for
-`Spine.fullHost`), the ledger rows price the exchange (`exact`, `errors_le`), the exchange keeps
-the host's data (`keeps`, from `BigintParts.TailKeeps` and the registration), and the stages
-before it keep a claim fixed before them (`before_keeps`, from
-`Schedule.Step.spanCheckedAt_ofScript_const` stage by stage).
+`Spine.fullHost`), the ledger rows price the exchange (`exact`, `errors_le`), the exchange keeps the
+host's data (from `BigintParts.TailKeeps`, by `BigintParts.outerExchange_keepsData`, a premise of
+the lift rather than a field), and the stages before it keep a claim fixed before them
+(`before_keeps`, from `Schedule.Step.spanCheckedAt_ofScript_const` stage by stage).
 
 ## Main definitions
 
@@ -131,9 +131,6 @@ structure OuterSplit
   exact : ExactlyPricedBy rows (C.outerSpec s)
   /-- The exchange's errors are at most the ledger's at its rows. -/
   errors_le : ∀ c, C.outerErrors s c ≤ ledgerError rows (C.outerSpec s) c
-  /-- The exchange keeps the host's data. -/
-  keeps : ∀ x, Integer.KeepsData
-    ((C.outerExchange s i (transcript x) (draws x)).protocol (H.defaultRoute s))
   /-- The stages before the exchange keep a claim fixed before them. -/
   before_keeps : ∀ d S, before.SpanCheckedAt rowsBefore segsBefore inst d (fun _ => S)
     fun _ => S
@@ -155,10 +152,11 @@ structure OuterSplit
 /-- **The whole verifier certifies what the exchange before `spartan.outer` certifies**, at a
 shape where the host's verifier splits around the exchange at every instance: the statement of
 `OuterRoute.lifts`. The exchange's certificate at the split's transcript, draws and router
-residual is the segment's, and `Host.checked_of_segment` lifts it. -/
+residual is the segment's, and `Host.checked_of_segment` lifts it. The exchange keeps the host's
+data where the front's tail does (`outerExchange_keepsData`). -/
 theorem lifts_of_split
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
-    {s : Shape} (split : ∀ i, C.OuterSplit deferred s i) :
+    (keeps : C.TailKeeps) {s : Shape} (split : ∀ i, C.OuterSplit deferred s i) :
     ∀ i d, (∀ t v other,
       letI := C.outerUniform s
       Checked ((C.outerExchange s i t v).protocol (H.defaultRoute s)) d (C.outerStart s i d)
@@ -171,7 +169,8 @@ theorem lifts_of_split
     (fun _ x => (C.outerExchange s i ((split i).transcript x) ((split i).draws x)).protocol
       (H.defaultRoute s)) (split i).merge (split i).close (split i).closeSpan (split i).start
     (split i).span (split i).span_eq ((split i).realizes d _) (split i).exact
-    (fun x tr => (split i).keeps x d tr) (split i).errors_le
+    (fun x => C.outerExchange_keepsData keeps s i ((split i).transcript x) ((split i).draws x)
+      (H.defaultRoute s) d) (split i).errors_le
     (fun x => (cert ((split i).transcript x) ((split i).draws x) ((split i).other x)).weaken id
       fun out data h => (split i).outerPost_of d x out data h)
     ((split i).before_keeps d _) ((split i).after_checks d) ((split i).close_checks d)
