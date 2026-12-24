@@ -43,7 +43,8 @@ honest full input `HonestRun` of every shape that the headline reads, the honest
 the verifier except with probability at most the epoch-1 error of the projected shape.
 
 `projectedPartsCompleteUpTo` proves it from the selection law, when `abort` is at least the
-sampler's abort error: the epoch-1 reduction at `cursor` is complete with error `Epoch1.binaryJoltAbortError s.core cursor` at every capacity policy
+sampler's abort error: the epoch-1 reduction at `cursor` is complete with error
+`Epoch1.binaryJoltAbortError s.core cursor` at every capacity policy
 (`Epoch1.Completeness.policyComplete`), the plain parts are complete at the same error
 (`plainParts_complete`), and the full honest input is an epoch-1 input at the shape's capacity
 profile (`ShapeProjects.policyInput`).

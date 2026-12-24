@@ -193,7 +193,8 @@ theorem core_eq (today : TodayShape mirrors core) : (todayFullShape mirrors core
   (todayFullShape_spec today.scope i today.placementChosen today.present).2.2.2
 
 /-- The full shape of a `TodayShape` is plain. -/
-theorem plain (today : TodayShape mirrors core) : Schedule.PlainShape (todayFullShape mirrors core) :=
+theorem plain (today : TodayShape mirrors core) :
+    Schedule.PlainShape (todayFullShape mirrors core) :=
   let ⟨i⟩ := today.admitted
   (todayFullShape_spec today.scope i today.placementChosen today.present).2.2.1
 

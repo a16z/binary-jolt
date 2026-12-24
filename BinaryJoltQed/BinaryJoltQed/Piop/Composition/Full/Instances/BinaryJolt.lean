@@ -197,8 +197,9 @@ theorem binaryJoltFullParts_fullPathErrorLe (hosted : inp.HostedPath) (cursor : 
 /-- **Completeness of the full protocol up to the abort error, at every shape.** At every lane
 cursor, on every honest input of a shape that passes header admission, the plan checks and
 release admission, the honest prover convinces the verifier under uniformly random challenges
-except with probability `binaryJoltAbort`. At a plain shape this is `placementMirrors_completeUpTo` at the sampler's
-abort error, with no further premise; elsewhere it is `HostedCompleteUpTo`.
+except with probability `binaryJoltAbort`. At a plain shape this is
+`placementMirrors_completeUpTo` at the sampler's abort error, with no further premise; elsewhere
+it is `HostedCompleteUpTo`.
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
