@@ -132,8 +132,8 @@ the round degree in each variable and the honest values give each member its val
 point as its term. -/
 theorem MemberFacts.ofHonest (none : B.deferred = none)
     (pre : ∀ x d, B.Pre x d ↔ ∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m))
-    (post : ∀ x d r β sent residual, B.Post (B.makeOutput x (B.points x r) β sent residual) d ↔
-      sent = B.honestSent x (B.points x r) d)
+    (post : ∀ x d r β sent residual, sent = B.honestSent x (B.points x r) d ↔
+      B.Post (B.makeOutput x (B.points x r) β sent residual) d)
     (degree_le : ∀ x d m (k : Fin (B.window m).len),
       (B.summand x d m).degreeOf k ≤ B.degree ((B.window m).coords k))
     (honest_term : ∀ x d r m,
@@ -143,9 +143,9 @@ theorem MemberFacts.ofHonest (none : B.deferred = none)
   claim_of_pre x d := (pre x d).mp
   pre_of_claim x d := (pre x d).mpr
   honest_term x d r m _ _ := honest_term x d r m
-  honest_post x d r β _ := (post x d r β _ _).mpr rfl
+  honest_post x d r β _ := (post x d r β _ _).mp rfl
   term_of_post x d r β sent residual h m _ := by
-    rw [(post x d r β sent residual).mp h]
+    rw [(post x d r β sent residual).mpr h]
     exact honest_term x d r m
   residual_of_post _ _ _ _ _ _ _ _ h := nomatch none.symm.trans h
 

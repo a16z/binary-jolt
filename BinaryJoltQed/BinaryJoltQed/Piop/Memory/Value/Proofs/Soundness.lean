@@ -114,7 +114,7 @@ private theorem start_iff :
   ring
 
 /-- Little-endian multilinear extension agrees with ArkLib's Boolean interpolation. -/
-private theorem mleAt_cube {n : ℕ} (x : Fin n → F128) (f : (Fin n → Fin 2) → F128) :
+theorem mleAt_cube {n : ℕ} (x : Fin n → F128) (f : (Fin n → Fin 2) → F128) :
     mleAt x (fun j => f (finFunctionFinEquiv.symm j)) =
       MvPolynomial.eval x (MvPolynomial.MLE f) := by
   rw [mleAt, MvPolynomial.MLE_eval, ← finFunctionFinEquiv.sum_comp]
