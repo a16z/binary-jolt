@@ -63,6 +63,8 @@ $\gamma$ with probability at most $1/q$.
   (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:157`, `Read::Inc`).
 * The sizes: `records_checkedAt_rows` asks that the ledger's record groups draw as many
   coordinates as the classes' phase vector, and that some class is placed.
+  `coordinates_recordGroups_eq` gives the first from the size of each class's certificate
+  groups in the ledger, which are a parameter of the ledger.
 -/
 
 noncomputable section
@@ -95,10 +97,10 @@ as gather weights, and each gather weight on its class at offset zero.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`) -/
 def recordsExchange {T : Type} (D : ℕ) (shapeOk : Bool)
     (after : (Fin D → F128) → (Fin 1 → F128) → T) :
-    StageExchange O R ((Fin D → F128) × (Fin 1 → F128) × T) (bigintRecordsProtocolSpec D) where
+    StageExchange O R (((Fin D → F128) × (Fin 1 → F128)) × T) (bigintRecordsProtocolSpec D) where
   uniform := inferInstance
   protocol _ := Choreo.check "bigint record shape" shapeOk
-    (.challenge _ fun v => .challenge _ fun w => Choreo.done (v, w, after v w) (OracleMap.id O))
+    (.challenge _ fun v => .challenge _ fun w => Choreo.done ((v, w), after v w) (OracleMap.id O))
   public_eq _ _ := rfl
 
 /-- **The record phase is exactly priced by its rows**: the `BigintRecord` phase over the record
@@ -166,8 +168,8 @@ theorem records_checked (classes : Fin n → RecordReduction O)
       errChild oracleRoles err v ⟨.inl ⟨⟩, rfl⟩) :
     Checked ((recordsExchange (O := O) (R := R) _ shapeOk after).protocol r) data
       (RecordInputsTrue classes gathers bitPoint cycles data pushed counts ∧ inc = trueInc)
-      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1 ∧
-        out.2.1 0 * inc = out.2.1 0 * trueInc) err := by
+      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1.1 ∧
+        out.1.2 0 * inc = out.1.2 0 * trueInc) err := by
   refine checked_check _ _ (Checked.draw (fun v =>
       RecordInputsClose classes gathers bitPoint cycles data pushed counts v ∧ inc = trueInc)
     (fun bad => le_trans ?_ recordPrice) fun v => ?_)
@@ -283,8 +285,8 @@ theorem records_checkedAt_rows (records : Ledger.Full.BigintRecords)
     (hClasses : n ≠ 0) :
     Checked ((recordsExchange (O := O) (R := R) _ shapeOk after).protocol r) data
       (RecordInputsTrue classes gathers bitPoint cycles data pushed counts ∧ inc = trueInc)
-      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1 ∧
-        out.2.1 0 * inc = out.2.1 0 * trueInc)
+      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1.1 ∧
+        out.1.2 0 * inc = out.1.2 0 * trueInc)
       (ledgerError records.recordEvents (bigintRecordsProtocolSpec (recordCoordinates classes)))
     := by
   have hPos : recordCoordinates classes ≠ 0 := by
@@ -300,5 +302,84 @@ theorem records_checkedAt_rows (records : Ledger.Full.BigintRecords)
   · rw [recordRows_increment records hD hPos]
     change _ ≤ ((1 : ℕ) : ℝ≥0∞) / Fintype.card F128
     rw [Nat.cast_one, one_div]
+
+/-! ### The size of the record phase vector -/
+
+/-- Groups of kinds in one relation draw the sum of the kinds' lengths. -/
+private theorem coordinates_kinds (kinds : List Ledger.GroupKind) (relation : ℕ) :
+    coordinates (kinds.flatMap (Ledger.group · relation)) = (kinds.map (·.len)).sum := by
+  induction kinds with
+  | nil => rfl
+  | cons kind kinds ih =>
+    have head := coordinates_group kind relation
+    unfold coordinates at head ih ⊢
+    rw [List.flatMap_cons, List.map_append, List.sum_append, head, ih]
+    rfl
+
+/-- Each class's block draws its coverage coefficient and its certificate's groups. -/
+private theorem coordinates_classBlocks :
+    ∀ l : List (Ledger.Full.BigintClass × ℕ),
+      coordinates (l.flatMap fun (bigint, relation) =>
+          Ledger.group (.linear 1) relation ++
+            bigint.certificate.flatMap (Ledger.group · relation)) =
+        (l.map fun p => 1 + (p.1.certificate.map (·.len)).sum).sum
+  | [] => rfl
+  | (bigint, relation) :: rest => by
+    have one := coordinates_group (.linear 1) relation
+    have cert := coordinates_kinds bigint.certificate relation
+    have tail := coordinates_classBlocks rest
+    unfold coordinates at one cert tail ⊢
+    rw [List.flatMap_cons, List.map_append, List.sum_append, List.map_append, List.sum_append, one,
+      cert, tail]
+    simp [Ledger.GroupKind.len, add_assoc]
+
+/-- **The ledger's record groups draw the pushed coefficients and each class's block**: its
+coverage coefficient and its certificate's groups.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (the phase) -/
+theorem coordinates_recordGroups (records : Ledger.Full.BigintRecords) :
+    coordinates records.recordGroups =
+      records.pushed + (records.classes.map fun c => 1 + (c.certificate.map (·.len)).sum).sum := by
+  have blocks := coordinates_classBlocks records.classes.zipIdx
+  have pushed : coordinates (if records.pushed = 0 then []
+      else [⟨.linear records.pushed, List.range records.classes.length⟩]) = records.pushed := by
+    split
+    · next h => exact h.symm
+    · simp [coordinates, Ledger.GroupKind.len]
+  unfold Ledger.Full.BigintRecords.recordGroups
+  unfold coordinates at blocks pushed ⊢
+  rw [List.map_append, List.sum_append, pushed, blocks]
+  conv_rhs => rw [← List.zipIdx_map_fst 0 records.classes, List.map_map]
+  rfl
+
+/-- **The ledger's record groups have the coordinates of the classes' phase vector**, the
+record-side counterpart of `Bigint.decoded_pointCoordinates`: the premise `hD` of
+`records_checkedAt_rows`.
+
+Why each premise:
+* `hn`, `hPushed`: the ledger lists one entry per class and two pushed coefficients per class.
+  For the shape's ledger `Shape.bigintRecords` both hold (`shape_pushed`).
+* `hClass`: each class's certificate groups in the ledger draw its point and its mirror
+  coefficients, `logRecords + mirrorCount`. The groups are a parameter of the ledger
+  (`BigintRecordParts.certificate`), so this does not follow from the shape: with no
+  certificate group and one class of a positive record exponent, the ledger draws three
+  coordinates and the classes' vector at least four.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`) -/
+theorem coordinates_recordGroups_eq (records : Ledger.Full.BigintRecords)
+    (classes : Fin n → RecordReduction O) (hn : records.classes.length = n)
+    (hPushed : records.pushed = 2 * n)
+    (hClass : ∀ j : Fin n, ((records.classes[j.1]'(hn ▸ j.2)).certificate.map (·.len)).sum =
+      (classes j).logRecords + (classes j).mirrorCount) :
+    coordinates records.recordGroups = recordCoordinates classes := by
+  subst hn
+  rw [coordinates_recordGroups, hPushed, ← Fin.sum_univ_fun_getElem]
+  refine congrArg (2 * records.classes.length + ·) (Finset.sum_congr rfl fun j _ => ?_)
+  rw [hClass j]
+  unfold RecordReduction.classCoordinates
+  omega
+
+/-- The shape's ledger pushes two coefficients per class. -/
+theorem shape_pushed (s : Spec.Full.Epoch1.Shape) (parts : Spec.Full.Epoch1.BigintRecordParts) :
+    (s.bigintRecords parts).pushed = 2 * (s.bigintRecords parts).classes.length := by
+  simp [Spec.Full.Epoch1.Shape.bigintRecords, Spec.Full.Epoch1.membershipSourceCount]
 
 end BinaryJoltQed.Piop.Composition.Full.Spine.BigintParts

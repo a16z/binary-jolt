@@ -105,7 +105,8 @@ theorem adviceClaims_checked {Out : Type} (claims : Option Out) (fallback : Out)
 
 /-- **The Xbigint registration, as an exchange.** The verifier draws the point vector of `P`
 coordinates, checks `classesOk`, and draws the coefficient vector of `G` coordinates. It passes
-both vectors on, with `after` of them (the transcript after the phase, for the host).
+both vectors on with `x` (what the verifier knew before the phase), and `after` of them (the
+transcript after the phase, for the host).
 
 How to read the check: `classesOk` stands for Rust's shape checks between the two draws: every
 placed class has port tiles, and every native endpoint names a registered class.
@@ -114,13 +115,13 @@ placed class has port tiles, and every native endpoint names a registered class.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:352` (the endpoints' classes),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:371` and
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (the coefficients) -/
-def registrationExchange {T : Type} (P G : ℕ) (classesOk : Bool)
+def registrationExchange {X T : Type} (P G : ℕ) (classesOk : Bool) (x : X)
     (after : (Fin P → F128) → (Fin G → F128) → T) :
-    StageExchange O R ((Fin P → F128) × (Fin G → F128) × T)
+    StageExchange O R ((((Fin P → F128) × (Fin G → F128)) × X) × T)
       (bigintRegistrationProtocolSpec P G) where
   uniform := inferInstance
   protocol _ := .challenge _ fun v => Choreo.check "bigint registration shape" classesOk
-    (.challenge _ fun w => Choreo.done (v, w, after v w) (OracleMap.id O))
+    (.challenge _ fun w => Choreo.done (((v, w), x), after v w) (OracleMap.id O))
   public_eq _ _ := rfl
 
 /-- A check in front of a script keeps its certificates: a run that passes the whole script
@@ -134,7 +135,7 @@ theorem checked_check {M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
   rw [Choreo.eval_check] at h
   exact ⟨fun c hc => h.1 c (List.mem_cons_of_mem _ hc), h.2⟩
 
-variable {n : ℕ} {T : Type}
+variable {n : ℕ} {X T : Type}
 
 /-- **The registration is certified at any error that covers its two draws.** The start claim
 is that every native endpoint closes (`residuals` vanish) and every class's membership holds.
@@ -155,17 +156,17 @@ pointers.
 theorem registration_checked (logT : ℕ) (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
     (advice imm : O.Data → Weight F128) (data : O.Data) {endpoints : ℕ}
-    (residuals : Fin endpoints → F128) (other : F128) (classesOk : Bool)
+    (residuals : Fin endpoints → F128) (other : F128) (classesOk : Bool) (x : X)
     (after : (Fin (pointCoordinates classes) → F128) → (Fin (endpoints + 2 * n) → F128) → T)
     (r : R)
     {err : Errors (bigintRegistrationProtocolSpec (pointCoordinates classes) (endpoints + 2 * n))}
     (pointsPrice : (maxPointLength classes : ℝ≥0∞) / Fintype.card F128 ≤ err ⟨.inl ⟨⟩, rfl⟩)
     (gathersPrice : ∀ v, (Fintype.card F128 : ℝ≥0∞)⁻¹ ≤
       errChild oracleRoles err v ⟨.inl ⟨⟩, rfl⟩) :
-    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk after).protocol r) data
+    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk x after).protocol r) data
       ((∀ e, residuals e = 0) ∧ ∀ j, (classes j).MembershipHolds (advice data) (imm data))
-      (fun out _ => GathersClose logT classes (splitPoints classes out.1) advice imm data
-        residuals other out.2.1) err := by
+      (fun out _ => GathersClose logT classes (splitPoints classes out.1.1.1) advice imm
+        data residuals other out.1.1.2) err := by
   refine Checked.draw (fun v => (∀ e, residuals e = 0) ∧
       ∀ j, (classes j).SumsClose logT (advice data) (imm data) (splitPoints classes v j))
     (fun bad => ?_) fun v => checked_check _ _ ?_
@@ -281,20 +282,20 @@ theorem registration_checkedAt_rows (records : Ledger.Full.BigintRecords) (logT 
     (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
     (advice imm : O.Data → Weight F128) (data : O.Data) {endpoints : ℕ}
-    (residuals : Fin endpoints → F128) (other : F128) (classesOk : Bool)
+    (residuals : Fin endpoints → F128) (other : F128) (classesOk : Bool) (x : X)
     (after : (Fin (pointCoordinates classes) → F128) → (Fin (endpoints + 2 * n) → F128) → T)
     (r : R) (hP : coordinates (bigintPointGroups records) = pointCoordinates classes)
     (hG : records.endpoints + 2 * records.classes.length = endpoints + 2 * n)
     (hPos : endpoints + 2 * n ≠ 0)
     (hLog : ∀ j, ∃ c ∈ records.classes, c.logRecords = (classes j).reduction.logRecords) :
-    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk after).protocol r) data
+    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk x after).protocol r) data
       ((∀ e, residuals e = 0) ∧ ∀ j, (classes j).MembershipHolds (advice data) (imm data))
-      (fun out _ => GathersClose logT classes (splitPoints classes out.1) advice imm data
-        residuals other out.2.1)
+      (fun out _ => GathersClose logT classes (splitPoints classes out.1.1.1) advice imm
+        data residuals other out.1.1.2)
       (ledgerError records.registrationEvents
         (bigintRegistrationProtocolSpec (pointCoordinates classes) (endpoints + 2 * n))) := by
   refine registration_checked logT classes hValid advice imm data residuals other classesOk
-    after r ?_ fun v => ?_
+    x after r ?_ fun v => ?_
   · rw [registrationRows_root records hP hG hPos]
     split
     · next hP0 =>
@@ -330,23 +331,23 @@ theorem registration_checkedAt_shape (s : Spec.Full.Epoch1.Shape)
     {logT : ℕ} (pointers : ∀ j : Fin (shapeRegistration s).length,
       PointerLayout O logT ((shapeRegistration s)[j.1]).logRecords)
     (advice imm : O.Data → Weight F128) (data : O.Data) (residuals : Fin parts.endpoints → F128)
-    (other : F128) (classesOk : Bool)
+    (other : F128) (classesOk : Bool) (x : X)
     (after : (Fin (pointCoordinates (decodedClasses (fun j => (shapeRegistration s)[j.1]) lives
         hPos hLive pointers data)) → F128) →
       (Fin (parts.endpoints + 2 * (shapeRegistration s).length) → F128) → T)
     (r : R) (hRegistered : shapeRegistration s ≠ []) :
-    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk after).protocol r) data
+    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk x after).protocol r) data
       ((∀ e, residuals e = 0) ∧ ∀ j, (decodedClasses (fun j => (shapeRegistration s)[j.1])
         lives hPos hLive pointers data j).MembershipHolds (advice data) (imm data))
       (fun out _ => GathersClose logT (decodedClasses (fun j => (shapeRegistration s)[j.1])
-        lives hPos hLive pointers data) (splitPoints _ out.1) advice imm data residuals other
-        out.2.1)
+        lives hPos hLive pointers data) (splitPoints _ out.1.1.1) advice imm data residuals
+        other out.1.1.2)
       (ledgerError (s.bigintRecords parts).registrationEvents
         (bigintRegistrationProtocolSpec _ (parts.endpoints + 2 * (shapeRegistration s).length)))
     := by
   refine registration_checkedAt_rows (s.bigintRecords parts) logT _
     (decodedClasses_valid _ lives hPos hLive pointers data) advice imm data residuals other
-    classesOk after r (decoded_pointCoordinates s parts lives hPos hLive pointers data).symm
+    classesOk x after r (decoded_pointCoordinates s parts lives hPos hLive pointers data).symm
     (by rw [shapeRegistration_length s parts]; rfl) ?_ fun j => ?_
   · have := List.length_pos_iff.mpr hRegistered
     omega

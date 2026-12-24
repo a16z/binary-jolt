@@ -116,8 +116,8 @@ theorem records_checkedAt_increment (records : Ledger.Full.BigintRecords)
     Checked ((recordsExchange (O := O) (R := R) _ shapeOk after).protocol r) data
       (RecordInputsTrue classes gathers bitPoint cycles data pushed counts ∧
         inc = incrementColumns layout data bitPoint cycle)
-      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1 ∧
-        out.2.1 0 * inc = out.2.1 0 * incrementColumns layout data bitPoint cycle)
+      (fun out _ => RecordInputsClose classes gathers bitPoint cycles data pushed counts out.1.1 ∧
+        out.1.2 0 * inc = out.1.2 0 * incrementColumns layout data bitPoint cycle)
       (ledgerError records.recordEvents (bigintRecordsProtocolSpec (recordCoordinates classes)))
     :=
   records_checkedAt_rows records classes gathers bitPoint cycles data pushed counts inc _ shapeOk

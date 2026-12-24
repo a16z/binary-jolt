@@ -167,8 +167,10 @@ can compose by `Checked.bind`, since the advice claims keep the committed data; 
 composes them yet. No other two parts with a certificate are adjacent. Certificates of parts in
 different host stages do not compose by `Checked.bind` alone: the verifier runs other add-ons'
 parts between them in the same host stages. The schedule composes certificates per host piece
-instead. That needs the Xbigint contents as one `SlotContents` value, as
-`Spine.CarrylessParts.slots` gives for the carry-less product. No such value exists for Xbigint.
+instead, over the Xbigint contents as one `SlotContents` value: `Spine.BigintParts.slots`
+(`Full/Spine/Bigint/Contents.lean`) puts the front, the advice claims' check and the
+registration before `spartan.outer`, the gathers and the cycle member in `registrations`, and
+the record phase with the increment read after `router.cycles`.
 
 ## The ledger's charges
 
