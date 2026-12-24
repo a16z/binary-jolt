@@ -307,7 +307,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Binary/Proofs/Pointer.lean`](BinaryJoltQed/Piop/Binary/Proofs/Pointer.lean) | One-hot digits: the pointer factor and the certificate | hand-written |
 | [`Piop/Binary/Proofs/PointerCapacity.lean`](BinaryJoltQed/Piop/Binary/Proofs/PointerCapacity.lean) | A placed binary family has a positive capacity | hand-written |
 | [`Piop/Binary/Proofs/PortChecks.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortChecks.lean) | The segment checks the port exit's claims | hand-written |
+| [`Piop/Binary/Proofs/PortExit/AfterJoin.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/AfterJoin.lean) | The step after the cycle join as the memory stream | hand-written |
 | [`Piop/Binary/Proofs/PortExit/BatchReadPlan.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/BatchReadPlan.lean) | A family's read plan and endpoints, built as Rust builds them | hand-written |
+| [`Piop/Binary/Proofs/PortExit/BytecodeHosts.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/BytecodeHosts.lean) | The scheduled port batch hosts the port families | hand-written |
 | [`Piop/Binary/Proofs/PortExit/ClassLink.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/ClassLink.lean) | The Xbigint inputs of the port exit that the router's class link fixes | hand-written |
 | [`Piop/Binary/Proofs/PortExit/Committed.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/Committed.lean) | The two-family port exit over the run's committed tables | hand-written |
 | [`Piop/Binary/Proofs/PortExit/CommittedExit.lean`](BinaryJoltQed/Piop/Binary/Proofs/PortExit/CommittedExit.lean) | The whole ported exit over the run's committed tables | hand-written |

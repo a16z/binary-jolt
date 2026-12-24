@@ -31,11 +31,15 @@ Neither is proved for the host's steps.
   premise covers only the step after it. `PortInventory.memoryHolds_checked_through_value`
   certifies the pair read batch followed by the pair value batch, and
   `PortInventory.holds_checked_of_committed_tables` certifies the read batch followed by the
-  port reduction on the committed tables. Neither is stated for `link.after`.
+  port reduction on the committed tables. `BinaryHost.CycleJoin.MemoryStream.readChecksMemory`
+  proves the premise for a step after the join written as Rust's memory stream, from
+  certificates of its read batch and its value stage. No host of the full configuration defines
+  its step after the join yet.
 * `BinaryHost.BytecodeBatch.HostsPorts`: a true input of the bytecode batch makes the increment
   claims true, and the claims that the step after the join hands to the batch. Rust's batch
   hosts the port families and builds its native members from the outputs of `memory.read` and
-  `memory.value`.
+  `memory.value`. `Composition.Full.Schedule.portBytecodeBatch_hostsPorts` proves it for the
+  scheduled port batch, from a fact about the port families alone.
 
 ## Main results
 
@@ -73,11 +77,11 @@ stages hand on: to the bytecode batch and to the openings. `memory.read` takes $
 as one more RAM read target, so a false $c_{\mathrm{mem}}$ makes its input false. The premise
 starts at `data` because the join returns the data it starts from
 (`Router.Cycles.configuredProtocol_keeps`); `PortExit.checked_read` composes the two.
-Why it is a premise, and where a proof starts: `PortInventory.memoryHolds_checked_through_value`
-certifies the pair read batch followed by the pair value batch, with the memory claim as its
-state. A proof of this premise needs in addition the image, advice and continuation steps
-between the read and the value batch, the genesis term of the memory stream's value stage, and
-the step after the join written as that composition.
+Why it is a premise, and where a proof starts: `MemoryStream.readChecksMemory` proves it when
+the step after the join is the read batch, the image, advice and continuation steps, and the
+value stage, from a certificate of each end. `PortInventory.memoryHolds_checked` certifies the
+pair read batch. Still missing: the value stage's certificate with its genesis term, and the
+step after the join of the full configuration's host written as that composition.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`
 (`memory_read::verify::verify_stream`),
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
@@ -117,9 +121,9 @@ claims `hosted` that the step after the join hands to the batch.
 How to read it: this is the analogue of the field `claim_of_input` for the other members of the
 batch. Rust hosts each port family with its increment claim $c_{\Delta,P}$ as the family's
 residual, and builds the batch's native members from the outputs of `memory.read` and
-`memory.value`. `PortInventory.holds_checked_of_committed_tables` certifies such a batch, built
-by `portProtocolOn` on the committed tables. No Lean statement yet shows that the host's
-bytecode batch is that protocol.
+`memory.value`. `Composition.Full.Schedule.portBytecodeBatch_hostsPorts` proves it for the
+full configuration's scheduled port batch, with no hosted claim, from the premise that the port
+families check the increment claims (`PortFamiliesCheckIncrements`).
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
