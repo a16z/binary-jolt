@@ -23,13 +23,13 @@ A Keccak family takes the router's flag link, with no weight. An Xbigint class t
 router's class link and its weight $w_c$. A straddle family has no link.
 
 *Draws.* `LinkAddr` takes its coefficients from the router's link draws
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:113`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at`, `:113-116`).
 `LinkWeights` binds every coefficient to one (`batch/links.rs::link_weights`).
 So neither link member reads a parameter draw of the family. The router draws the link before
 the batch, so the model reads the link members from the statement.
 
 *Targets.* `LinkAddr`'s target is Keccak's bound address share or a class's $z_{{\rm link},c}$.
-`LinkWeights`'s target is $w_c$ (`late.rs:90`, `late.rs:97`).
+`LinkWeights`'s target is $w_c$ (`late.rs::LateInputs::links`, `:90`, `:97`).
 
 *Terminals.* A link member's openings index the family's one endpoint
 (`geometry.rs::FamilyPlan::index_openings`). So its terminal reads the block of the

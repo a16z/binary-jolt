@@ -88,10 +88,10 @@ citations below the table give the Rust place of every filled entry.
   `:164` (`bigint_placement`).
 * (q) `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`, `:463`.
   M draws the pointer certificate, and Xbigint draws its record phase.
-* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:140` (`prepare`).
-* (s) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:119`
+* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:144` (`prepare`).
+* (s) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:123`
   (`draw_records`).
-* (t) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:182-203`. The host
+* (t) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:186-207`. The host
   members come in the order Keccak, M, binary products, Xbigint, then the ports.
 * (u) `stages/reduce/cycles/family/claims.rs::FamilyTerminalPlan::compile`.
 * (v) `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`.
@@ -100,7 +100,7 @@ citations below the table give the Rust place of every filled entry.
   registering add-on draws the lane pair and slot multipliers. The shape decides which it is.
 * (x) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
   (`column_claim`). Each product reads its count and reduces its columns.
-* (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:154`
+* (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:158`
   (`LateInputs`). The Keccak addresses feed the shared port preparation.
 * (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484`
   (`prepare`) and `:488` (`column_claim`). M's exchange after `router.cycles` draws the pointer

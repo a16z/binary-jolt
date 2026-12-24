@@ -55,7 +55,7 @@ variable {s : StreamConfig} {R : Type}
 /-- **What the first two steps leave in the record.** An image output exactly when the image
 batch is on, at the read point. An advice output exactly when the advice batch is on, whose
 input is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:54`, `:66` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:69` -/
 def Wired (view : UpstreamView s.value R) (hasImage hasAdvice : Bool) (record : StreamRecord s R) :
     Prop :=
   record.image.isSome = hasImage ∧

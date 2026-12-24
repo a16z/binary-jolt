@@ -20,10 +20,10 @@ point $r_3$ and the partition's draw.
   (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new`). On an
   affine chunk it puts $\mathrm{eq}(r_u, d) + \mathrm{eq}(r_u, 0)$ on the column of digit $d$, with
   constant $\mathrm{eq}(r_u, 0)$
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:270`).
+  (`stages/link/pointer/shifted.rs::PointerFactorPlan::bind_with_tables`, `:270`).
 * The mirrored read of a certified chunk reads the equality table at the reflected digit
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:518`). Since no chunk lacks a direct
-  read, the certificate's mirrored reads come first, in chunk order
+  (`stages/link/pointer.rs::MirrorCertificate::new_with_tables`, `:518`). Since no chunk lacks a
+  direct read, the certificate's mirrored reads come first, in chunk order
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirrored_read`).
 * The padding piece of a block adds $\beta''_u$ on each column of chunk $u$ whose committed
   indicator lies in the block. Its constant is zero, since the pointer is affine
@@ -31,7 +31,7 @@ point $r_3$ and the partition's draw.
   `crates/binary-jolt-verifier/src/stages/link/pointer.rs::add_padding`).
 * The certificate's public constant is $\sum_u \beta_u \pi(r_u)$ over the chunks with a mirror
   coefficient, for the mirror target $\pi$
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:512`).
+  (`stages/link/pointer.rs::MirrorCertificate::new_with_tables`, `:512-516`).
 * The blocks are the aligned spans of the pointer's packed cells, widest first
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::segments`).
 

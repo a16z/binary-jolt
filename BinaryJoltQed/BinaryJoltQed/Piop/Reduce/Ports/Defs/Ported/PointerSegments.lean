@@ -107,7 +107,7 @@ def BaseLayout.ofAffineWidths (widths : List ℕ) : BaseLayout where
 /-- **The layout of base `π` of a ported family**: the affine layout of its digit widths.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::new`,
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:403` (in the Xbigint family) -/
+`statement/bigint/ports.rs::port_family`, `:403` (in the Xbigint family) -/
 def PortedLayouts.baseLayout {ports : ℕ} (layouts : PortedLayouts ports) (π : Fin ports) :
     BaseLayout :=
   BaseLayout.ofAffineWidths (layouts.baseWidths π)
@@ -210,7 +210,8 @@ def paddingBlocks (affine : Bool) (g : PointerSegments) : List PointerSegment :=
 /-- **Whether a base has a padding block**, by the family's test. The member planner reads
 $G_\pi$ exactly when this holds.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:325` (in the base reads),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_one_hot`, `:325`
+(in the base reads),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::base_padding_blocks` -/
 def padded (affine : Bool) (g : PointerSegments) : Bool :=
   g.blocks.any (padsBlock affine g)

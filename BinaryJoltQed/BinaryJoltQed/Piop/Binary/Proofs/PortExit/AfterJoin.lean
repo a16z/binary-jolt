@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carried
 
 Rust runs `memory.read`, then `memory.image`, the advice reduction and the continuation requests,
 then `memory.value`, right after `router.cycles`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46`
-(`memory_read::verify`), `:56` (`memory_image::verify`), `:66` (`advice::reduction`), `:70`
-(`continuation::requests_with`) and `:80` (`memory_value::verify`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:47`
+(`memory_read::verify`), `:59` (`memory_image::verify`), `:69` (`advice::reduction`), `:73`
+(`continuation::requests_with`) and `:83` (`memory_value::verify`).
 This file writes the step after the join as the pair read batch followed by the memory stream
 (`Composition.Full.MemoryStream.memoryStream`), and proves
 `BinaryHost.CycleJoin.PortExit.ReadChecksMemory` for it.
@@ -137,8 +137,8 @@ Why each field is there.
   output. `reported_joined` says the packed output reports the claims sent before the join.
 * `after_eq` says what the step after the join is.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46`
-(`memory_read::verify`) and `:80` (`memory_value::verify`),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:47`
+(`memory_read::verify`) and `:83` (`memory_value::verify`),
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 structure BinaryHost.CycleJoin.StreamAfter (bitsOf : s.value.Oracle.Data → ReadBits config)
     (reads : PairReads config s.value.Oracle) (link : host.CycleJoin stage)
@@ -213,8 +213,8 @@ How to read it: on data whose tables are not well formed, `Handed` is false, so 
 nothing to bound. Otherwise the read batch's certificate (`PortInventory.memoryHolds_checked`)
 turns a false memory claim into false read claims. The memory stream carries them
 (`memoryStream_checked_carrying`). Both keep the data, so `Handed` reads the starting data.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46`
-(`memory_read::verify`) and `:80` (`memory_value::verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:47`
+(`memory_read::verify`) and `:83` (`memory_value::verify`) -/
 theorem readChecksMemory (sa : StreamAfter bitsOf reads link ports)
     (advice imageWords : ℕ → BitVec 64) :
     ports.ReadChecksMemory

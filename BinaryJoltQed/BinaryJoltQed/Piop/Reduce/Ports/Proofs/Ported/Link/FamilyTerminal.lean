@@ -19,7 +19,7 @@ the family's claims.
   only for that count
   (`batch/deferred.rs::DeferredPortFamily::evaluate_with_scratch`).
 * The member's terminal adds this sum to the regular claims' part
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:63`).
+  (`stages/reduce/cycles/family/terminal/evaluate.rs::TerminalPlan::evaluate`, `:63-64`).
 
 ## The difference left
 

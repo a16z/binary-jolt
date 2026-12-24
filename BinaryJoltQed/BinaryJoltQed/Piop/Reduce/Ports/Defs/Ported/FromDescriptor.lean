@@ -75,8 +75,9 @@ Rust gives such a port an output view and so an increment
 Then `FamilyLowering::writes` and `FamilyLowering::increment_residual` both hold
 (`direction.rs::FamilyLowering::writes`, `direction.rs::FamilyLowering::increment_residual`). So the
 family has the member `PortWrite`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:103`) and draws $\mu'$
-(`members.rs:115`). A family has at least one called flavour (`direction.rs::FamilyLowering::new`).
+(`stages/reduce/ports/members.rs::PortFamily::member_relations`, `:103`) and draws $\mu'$
+(`members.rs::PortFamily::parameters`, `:115`). A family has at least one called flavour
+(`direction.rs::FamilyLowering::new`).
 
 `crates/binary-jolt-isa/src/ports.rs::PortCall::ports` -/
 theorem keccakCall_writes (call : Ext.Keccak.Call) :

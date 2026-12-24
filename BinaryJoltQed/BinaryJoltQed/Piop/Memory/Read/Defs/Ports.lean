@@ -48,8 +48,8 @@ Other files that state the comparison phases' absence point here for these lines
 * `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` (lines 552 to 581):
   only the `RegisterRead` coefficients $\gamma$, joined to the `Output` draw of $\tau$, and the
   `RamProtect` phase. It adds no comparison phase.
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups` (lines 219
-  to 230): the writer address, $\gamma_p$ and one fold when some family reads virtually.
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups`,
+  `:222-237`: the writer address, $\gamma_p$ and one fold when some family reads virtually.
 -/
 
 namespace BinaryJoltQed.Piop.Memory.Read

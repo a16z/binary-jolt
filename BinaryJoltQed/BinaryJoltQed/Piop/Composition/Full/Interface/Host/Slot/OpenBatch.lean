@@ -19,8 +19,8 @@ false state after the lane pair, and the rounds at their own rows. The step befo
 must be this script, with its wire and its draws (`PrefixHandoff.OpenShape`).
 
 The script runs the prefix rounds, so it is Rust's batch only when some gather is read: with no
-gather Rust runs the native rounds instead (`stream.rs:178-181`), which `PrefixHandoff` does not
-model.
+gather Rust runs the native rounds instead (`stream.rs::verify`, `:178-182`, the `prefix`
+argument of `prepare_ports_stream`), which `PrefixHandoff` does not model.
 
 ## Main definitions
 

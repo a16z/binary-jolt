@@ -249,8 +249,8 @@ The bound is the image stage's alone. The image stage certifies the RAM's initia
 the read stage's final point, not bytecode rows.
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:165` (`checked_ram_initial_image`
-in the value stage) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`,
+`:189` (`checked_ram_initial_image` in the value stage) -/
 theorem readThenImage_initialImage_round_by_round_sound {I : InstructionSet}
     (source : CommittedSource I) {StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]

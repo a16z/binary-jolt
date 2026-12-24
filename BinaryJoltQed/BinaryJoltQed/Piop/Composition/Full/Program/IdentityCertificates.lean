@@ -137,8 +137,8 @@ The RAM history starts from the initial RAM of the rows `P`. For an encoded sour
 source image. The image batch certifies the claim that carries it
 (`readThenImage_initialImage_round_by_round_sound`).
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:165`
-(`checked_ram_initial_image`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`,
+`:189` (`checked_ram_initial_image`) -/
 def CommittedMemoryHolds : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   let bits := fun j c => (ofBool (B j c) : F128)

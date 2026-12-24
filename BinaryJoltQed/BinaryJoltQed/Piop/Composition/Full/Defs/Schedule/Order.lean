@@ -6,7 +6,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Shape
 This file is the map of the whole epoch-1 verifier for every configuration. It lists every stage
 that the Rust function `verify_body` runs, in order. For each stage it says four things.
 
-* Where Rust runs it: `Stage.rust`, a file and line.
+* Where Rust runs it: `Stage.rust`, a file, item and line.
 * When it runs: `Stage.condition`, read from the configuration, the records, the program mode and
   the advice.
 * Which add-ons put members into it, and in which order: `Stage.members`.
@@ -432,43 +432,57 @@ theorem mem_all (st : Stage) : st ∈ all := by
 theorem all_nodup : all.Nodup := by
   decide
 
-/-- **Where Rust runs the stage**, as a file and line. The docstring of each constructor gives the
-function name too. -/
+/-- **Where Rust runs the stage**, as a file, the item that holds the line, and the line. The
+docstring of each constructor gives the called function's name too. -/
 def rust : Stage → String
-  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs:79"
-  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:123"
-  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109"
-  | bigintRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136"
-  | keccakNative => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:159"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161"
-  | spartanOuter => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:166"
-  | mRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183"
-  | productRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191"
-  | crossingValues => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244"
-  | routerCycles => "crates/binary-jolt-verifier/src/verifier/lanes.rs:440"
-  | crossingWeights => "crates/binary-jolt-verifier/src/verifier/lanes.rs:455"
-  | bigintRecords => "crates/binary-jolt-verifier/src/verifier/lanes.rs:461"
-  | productReads => "crates/binary-jolt-verifier/src/verifier/lanes.rs:474"
-  | coverage => "crates/binary-jolt-verifier/src/verifier/lanes.rs:488"
-  | pointerCertificate => "crates/binary-jolt-verifier/src/verifier/lanes.rs:490"
-  | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37"
-  | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45"
-  | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51"
-  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69"
-  | bytecodeChallenges => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:96"
-  | keccakRecords => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100"
-  | productPreparation => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:118"
-  | portParameters => "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:215"
-  | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160"
-  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:283"
-  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs:40"
-  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:67"
-  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs:77"
-  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:103"
-  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:116"
-  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:140"
-  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs:167"
+  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :79"
+  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :151"
+  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :139"
+  | bigintRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :176"
+  | keccakNative =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :185"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
+  | spartanOuter =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
+  | mRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :210"
+  | productRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :218"
+  | crossingValues =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :239"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :254"
+  | routerCycles =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :440"
+  | crossingWeights =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :446"
+  | bigintRecords =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :456"
+  | productReads =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :467"
+  | coverage =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :480"
+  | pointerCertificate =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :484"
+  | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :47"
+  | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :59"
+  | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :69"
+  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :83"
+  | bytecodeChallenges => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :114"
+  | keccakRecords => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :123"
+  | productPreparation => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :144"
+  | portParameters =>
+    "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
+      "prepare_ports_stream, :219"
+  | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :178"
+  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :299"
+  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :40"
+  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :68"
+  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :77"
+  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :103"
+  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :126"
+  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :149"
+  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :168"
 
 /-- **When the stage runs.** Each case restates the condition of the constructor's docstring.
 The Rust guard is at the line `Stage.rust` names, or just above it. -/

@@ -13,14 +13,15 @@ at no error beyond the one the rounds that draw the point already carry.
 ## Where Rust draws the point
 
 Rust passes `(r_bit, r_3, value.r_5())` to the record reduction
-(`memory/stream.rs:148`, `verify`). Only
+(`memory/stream.rs::verify`, `:152`). Only
 $r_{\mathrm{bit}}$ and $r_5$ enter the compared values.
 
 * $r_{\mathrm{bit}}$ is six coordinates of the short slot point `slots.x`
-  (`memory/stream.rs:37-41`, `verify`). That point is the `router.slots` sumcheck point,
+  (`memory/stream.rs::verify`, `:38-42`). That point is the `router.slots` sumcheck point,
   permuted into slot order (`short_point`). So each coordinate is the challenge of one round of
   that sumcheck, of degree 2.
-* $r_5$ is the round point of the `memory.value` sumcheck (`value/val_evaluation.rs:164`), one
+* $r_5$ is the round point of the `memory.value` sumcheck
+  (`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`, `:164`), one
   coordinate per round, drawn after the slot rounds.
 
 ## The argument

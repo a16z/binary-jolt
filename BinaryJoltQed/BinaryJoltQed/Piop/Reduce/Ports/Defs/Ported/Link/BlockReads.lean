@@ -12,15 +12,15 @@ the way Rust does, from a read's weights on the pointer layout.
 column of the cycle pointer and a public constant
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads`).
 `link_claims` translates that read to each committed block of the cycle segment
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:52`). Local column `l`
-of a block is committed indicator `start + l`. If that indicator lies in a committed chunk, its
-weight is the read's weight on the matching layout column; otherwise it is zero
+(`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:52`). Local column
+`l` of a block is committed indicator `start + l`. If that indicator lies in a committed chunk,
+its weight is the read's weight on the matching layout column; otherwise it is zero
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with`).
 Rust keeps a block when one of its local weights is not zero
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:53`).
+(`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:53`).
 
 A flag is read with weight one on its column of the two-column flag segment
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38`).
+(`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:38`).
 
 `tensor_claims` then lifts a block's local weights to the committed cells and adds a public
 correction to the claimed value
@@ -133,8 +133,8 @@ block's rectangles, times the weight of each column. `correction` is what the li
 claimed value, for public zero records that store indicators. Both are linear.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (lift),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
+`:111` (lift), `:117` (correction) -/
 structure PointerBlockPlace (cycles columns : ℕ) where
   /-- The first committed indicator of the block. -/
   start : ℕ
@@ -215,8 +215,8 @@ Why Rust's lifts have this form. `tensor_claims` weighs each committed record by
 equality weight at that record. The correction is the endpoint's equality mass on the public zero
 records, times the read's weight on their stored indicators.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (record weights),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
+`:111` (record weights), `:117` (correction) -/
 def IsEqCombination {n : ℕ} {M : Type} [AddCommGroup M] [Module F128 M]
     (f : (Fin n → F128) → M) : Prop :=
   ∀ point, f point = ∑ x : Vertex n, equalityWeight point (vertexPoint x) • f (vertexPoint x)
@@ -230,8 +230,8 @@ Why the two laws are there. Rust builds both from the endpoint's equality weight
 records. So each is the equality combination of its values at the record vertices.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (lift),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
+`:111` (lift), `:117` (correction) -/
 structure RecordBlockPlace (recordBits cycles columns : ℕ) where
   /-- The first committed indicator of the block. -/
   start : ℕ
@@ -326,11 +326,9 @@ The flags sit at wire positions 0 and 1. Each cycle path reads its chunks' wire 
 `OneHot` takes the mirror certificate's products. The record columns are the reads of the
 committed cells (`KeccakEarlyLink.column`). The other fields come from the link.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:153` (`LinkWeights`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:164` (`LinkCount`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:172` (`LinkTable`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178` (`OneHot`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204` (`GroupFlags`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
+`:153` (`LinkWeights`), `:164` (`LinkCount`), `:172` (`LinkTable`), `:178` (`OneHot`),
+`:204` (`GroupFlags`) -/
 def keccakEarlyPartition {cycles columns : ℕ} (shape : KeccakEarlyShape)
     (draws : KeccakEarlyDraws shape) (link : KeccakEarlyLink O shape.wire cycles columns) :
     EarlyPartition O where

@@ -127,9 +127,9 @@ advice coverage equation adds the counts of all add-ons
 each record's class to the immediate of its row
 (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`), and the register
 value evaluation adds the committed high increment to the high register of the pair
-(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:195`, `inc_hi`). No field of `GfParts`
-or of the host relates the view's columns to `H.decodeRun`, so this needs the core's model of the
-trace. -/
+(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::ValEvaluationValues::expand`,
+`:195`, `inc_hi`). No field of `GfParts` or of the host relates the view's columns to
+`H.decodeRun`, so this needs the core's model of the trace. -/
 def DecodesRun : Prop :=
   ∀ s, Addon.xgf128.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
     (C.view s).Relation (C.digits s) d → ∀ m gi, GfStepAt (H.decodeRun s i d) m gi →

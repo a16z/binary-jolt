@@ -12,16 +12,16 @@ Each entry gives the input, the line where Rust produces it, the line where Rust
 the host record that carries it.
 
 Binary products (Xgf128 and the carry-less product):
-* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:264`
+* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:268`
   (`finish`); no host record.
 * $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:443`; read at
-  `verifier/memory/stream.rs::verify`, `:148`; `BytecodeDraws.bitPoint`.
+  `verifier/memory/stream.rs::verify`, `:152`; `BytecodeDraws.bitPoint`.
 * $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:444`; read at
-  `verifier/memory/stream.rs::verify`, `:148`; `BytecodeDraws.cyclePoint`.
-* $r_5$: `stages/memory/value/verify.rs:36`; read at `verifier/memory/stream.rs::verify`, `:148`;
-  `BytecodeDraws.writePoint`.
+  `verifier/memory/stream.rs::verify`, `:152`; `BytecodeDraws.cyclePoint`.
+* $r_5$: `stages/memory/value/verify.rs::Output::r_5`, `:42`; read at
+  `verifier/memory/stream.rs::verify`, `:152`; `BytecodeDraws.writePoint`.
 * the record draw: `bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`; read at
-  `verifier/memory/stream.rs::verify`, `:264`; `AddonBytecodeDraws.recordDraw`.
+  `verifier/memory/stream.rs::verify`, `:268`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
 * $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:374`; read
@@ -52,7 +52,7 @@ How to read the list:
   stage only through the opening of the commitment, so no host record can carry it.
 * Each product's record draw is the `BinaryRecords` phase of `RegisteredProduct::prepare`.
   `memory.bytecode` runs it after the Keccak record draws (`verifier/memory/stream.rs::verify`,
-  `:140`).
+  `:144`).
 * The Keccak flag link draws come from the `Link` phase of `router.cycles`. The prover sends
   the flag link values with the cycle batch. Both are per Keccak partition.
 * The Keccak aux reads and output count follow from the cycle layout at $\log T$, $r_3$ and the

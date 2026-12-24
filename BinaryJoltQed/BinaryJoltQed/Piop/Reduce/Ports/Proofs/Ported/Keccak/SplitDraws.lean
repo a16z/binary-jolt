@@ -12,15 +12,15 @@ $(m + 1)/|F|$.
 
 In Rust's order these are:
 * the rest of the router's link phase: the other flag links and the class links, then the
-  straddle draws (`stages/router/cycles/verify.rs:374`);
-* the router's cycle batch (`stages/router/cycles/verify.rs:385`, `draw_links`;
-  `verifier.rs:92`, `verify_body`);
+  straddle draws (`stages/router/cycles/verify.rs::draw_links`, `:374`);
+* the router's cycle batch (`stages/router/cycles/verify.rs::draw_links`, `:385`;
+  `verifier.rs::verify_body`, `:92`);
 * `memory.read`, then `memory.image` when the geometry is static and the role has no input
-  (`verifier/memory/stream.rs::verify`, `:46`, `:54-56`);
-* the advice reduction when advice is bound, and the continuation requests (`:62-68`, `:69-70`);
-* `memory.value`, then the bytecode host's challenges (`:80`, `:109-111`).
+  (`verifier/memory/stream.rs::verify`, `:47`, `:57-59`);
+* the advice reduction when advice is bound, and the continuation requests (`:65-71`, `:72-73`);
+* `memory.value`, then the bytecode host's challenges (`:83`, `:113-115`).
 
-Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs:119`, `verify`).
+Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:123`).
 
 ## Why the stages keep the state
 

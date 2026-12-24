@@ -137,14 +137,17 @@ What Rust checks. The family's `PortOneHot` member checks the mirror certificate
 against the committed digit columns. It walks the bases only, so it covers no digit of the cycle
 pointer. Another stage certifies the cycle pointer, and which one depends on the family.
 * A Keccak partition: the Keccak link stage builds the cycle pointer's certificate at the link
-  point $r_3$ (`link/members.rs:178` to `:202`). Its `OneHot` record member reads the certified
-  digits of the cycle layout, each with its mirror column. It also reads the cycle's padding
-  blocks, which enter with the record's two flag columns (`link/pointer.rs::mirror_terms`).
+  point $r_3$ (`link/members.rs::KeccakPortShape::members`, `:178-202`). Its `OneHot` record
+  member reads the certified digits of the cycle layout, each with its mirror column. It also
+  reads the cycle's padding blocks, which enter with the record's two flag columns
+  (`link/pointer.rs::mirror_terms`).
   It is weighted at the record point with target zero, so it binds every record row.
 * An Xbigint class: the family's cycle layout is the class's record pointer. The bigint record
   reduction certifies that pointer at $r_3$ with `PointerCertificate::bigint`, over the class's
-  record rectangles and its live count (`bigint_record.rs:138` to `:164`). The record check's
-  terminal reads that certificate (`bigint_record.rs:325` to `:334`). In Lean this is
+  record rectangles and its live count
+  (`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
+  `:138-164`). The record check's terminal reads that certificate
+  (`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:325-334`). In Lean this is
   `Bigint.RecordReduction.certificateSound`.
 * A straddle family: the straddle members certify the cycle pointer.
 
@@ -154,17 +157,15 @@ honest specialization only.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::one_hot`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_certificate`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:136` (its use),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178` to `:202` (the
-`OneHot` member),
+`stages/link/keccak_port/link/members.rs::KeccakPortShape::members`, `:136` (its use),
+`:178-202` (the `OneHot` member),
 `crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:138` to
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325` to
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
+`:138-164`,
+`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:325-334`,
 `bigint_record/terminal.rs::PointerCertificate::bigint`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:108` (the cycle certificate
-of a straddle family),
+`stages/reduce/ports/straddle/members.rs::PortFamily::plan_straddle`, `:108` (the cycle
+certificate of a straddle family),
 `crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::one_hot`,
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}

@@ -20,8 +20,8 @@ aux reads of the cycle certificate and the lifts of the cycle blocks are fields 
 * The cycle chunks are those of the cycle pointer
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_segments`).
 * A flag is read with weight one on its column of the flag segment
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38`). `tensor_claims`
-  lifts it with the endpoint's equality weight on each record's flag cell
+  (`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:38`).
+  `tensor_claims` lifts it with the endpoint's equality weight on each record's flag cell
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`).
 
 ## Where the inputs are built

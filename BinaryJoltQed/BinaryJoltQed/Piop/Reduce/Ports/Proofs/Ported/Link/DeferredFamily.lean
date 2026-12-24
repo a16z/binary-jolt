@@ -11,7 +11,7 @@ construction, with no premise.
 ## What Rust does
 
 * A deferred family keeps its sent `values`; `claim_count` is their number
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`).
+  (`stages/reduce/ports/batch/deferred.rs::DeferredPortFamily::claim_count`).
 * `split_ordered` keeps the deferred families whole, and counts their values
   (`family/claims.rs::FamilyClaims::split_ordered`).
 * Each value is the claimed sum of one field read. The terminal evaluates these reads at the

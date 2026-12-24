@@ -23,25 +23,26 @@ each record's term by `eq(r, g)` at a drawn point `r` over the record index `g`.
 holds record by record, so it says nothing about how many records share a cycle. An *unweighted*
 check sums each record's term with weight one, so two equal records add zero.
 
-* Keccak `LinkWeights`, `stages/link/keccak_port/link/members.rs:153` to `:162`. Weighted at
-  `r_link`. With the router's `z_link` (`claims/router_cycle/ports.rs:1` to `:7`) and
-  `LinkTable` (`members.rs:172` to `:176`), each record's linked fields equal the trace's fields
-  at the record's cycle.
-* Keccak `LinkCount`, `members.rs:164` to `:170`. Unweighted. Its target is `count_P(r_3)`
-  (`stages/link/keccak_port/link.rs:49` to `stages/link/keccak_port/link.rs::input_terms`). So it
-  fixes, at each cycle, the number of records only modulo two.
-* Keccak `OneHot` and `GroupFlags`, `members.rs:178` to `:207`. Weighted, with target zero
-  (`input_terms`). They make each record's cycle pointer and flags well formed, and they forbid
-  both flags on one record. They compare no two records.
-* The advice coverage equation, `stages/router/cycles/ports/coverage.rs:14` to `:27`. It adds
+* Keccak `LinkWeights`, `stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
+  `:153-162`. Weighted at `r_link`. With the router's `z_link`
+  (`claims/router_cycle/ports.rs::FlagLinkClaims::final_claim`) and `LinkTable`
+  (`members.rs::KeccakPortShape::members`, `:172-176`), each record's linked fields equal the
+  trace's fields at the record's cycle.
+* Keccak `LinkCount`, `members.rs::KeccakPortShape::members`, `:164-170`. Unweighted. Its target
+  is `count_P(r_3)` (`stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`, `:61`).
+  So it fixes, at each cycle, the number of records only modulo two.
+* Keccak `OneHot` and `GroupFlags`, `members.rs::KeccakPortShape::members`, `:178-207`.
+  Weighted, with target zero (`input_terms`). They make each record's cycle pointer and flags
+  well formed, and they forbid both flags on one record. They compare no two records.
+* The advice coverage equation,
+  `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`, `:14-27`. It adds
   every family's count, `count_P` for Keccak and `count_c` for each Xbigint class, and equates
   the sum with `Advice(r_3)`. A sum is again a count modulo two.
-* The Xbigint class count, `bitz/bridge/bigint/link.rs:1` to `:3` and
-  `bitz/bridge/bigint/link.rs::class_counts`. It is `count_c = Σ_g live(g) Φ_{r_3}(g)`, unweighted.
-* The Xbigint `LinkWeights`, `stages/reduce/ports/batch/links.rs:123` to `:156`. Weighted, like
-  Keccak's.
-* The port batch, `stages/reduce/ports/batch/members.rs:121` to
-  `stages/reduce/ports/batch/members.rs::member_point` and
+* The Xbigint class count, `bitz/bridge/bigint/link.rs::BigintCycleValues::class_counts`. It is
+  `count_c = Σ_g live(g) Φ_{r_3}(g)`, unweighted.
+* The Xbigint `LinkWeights`, `stages/reduce/ports/batch/links.rs::PortFamily::link_weights` and
+  `stages/reduce/ports/batch/links.rs::PortFamily::plan_link_weights`. Weighted, like Keccak's.
+* The port batch, `stages/reduce/ports/batch/members.rs::member_point` and
   `stages/reduce/ports/batch/members.rs::member_target`. `PortBounds` and `PortOneHot` are weighted
   at `τ` with target zero, so they hold record by record. `PortAccess` and `PortWrite` take no
   point: they are unweighted sums whose targets are the RAM read and write shares `RA_P` and `WA_P`.
@@ -50,9 +51,10 @@ check sums each record's term with weight one, so two equal records add zero.
 
 No verifier check under `stages/link/`, `stages/reduce/ports/`, `stages/memory/read/`,
 `bitz/bridge/` and `statement/bigint/` compares two committed records. One function there does
-reject unordered calls: `KeccakPortShape::records` (`stages/link/keccak_port/record.rs:134` to
-`:138`). It builds the records from the calls, and only the prover and tests call it. The
-verifier never runs it on committed records.
+reject unordered calls: `KeccakPortShape::records`
+(`stages/link/keccak_port/record.rs::KeccakPortShape::records`, `:134-138`). It builds the
+records from the calls, and only the prover and tests call it. The verifier never runs it on
+committed records.
 
 ## The table that passes
 
@@ -126,7 +128,8 @@ theorem portWrite_append_pair (records : List CommittedRecord) (extra : Committe
 /-- **Two equal records leave a sum in characteristic two unchanged.** This is how an unweighted
 Rust check, such as `LinkCount`, `PortAccess` or `PortWrite`, treats two copies of one record.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:164` (`LinkCount`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
+`:164-170` (`LinkCount`) -/
 theorem sum_map_append_pair {α M : Type} [Ring M] [CharP M 2] (f : α → M) (records : List α)
     (extra : α) :
     ((records ++ [extra, extra]).map f).sum = (records.map f).sum := by

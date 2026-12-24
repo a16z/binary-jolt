@@ -132,8 +132,8 @@ pair read batch followed by the memory stream (`after`), and
 hands the openings `StreamAfter.Handed` at the advice RAM `advice` and the image `imageWords`.
 That claim includes the well-formedness of the committed tables (`MemoryTablesRight`), so the
 final claims hold only on data where they are well formed.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46` (`memory_read::verify`),
-`:80` (`memory_value::verify`) and `:203` (the port hosts) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:47` (`memory_read::verify`),
+`:83` (`memory_value::verify`) and `:207` (the port hosts) -/
 theorem checked_placedZbcSegment_of_ports (s : StreamConfig) (base : BinaryView s.value.Oracle)
     (pointer : CommittedPointer s.value.Oracle base.logT)
     (hLive : base.live ≤ 2 ^ _root_.BinaryJoltQed.Full.clog2 pointer.family.capacity)

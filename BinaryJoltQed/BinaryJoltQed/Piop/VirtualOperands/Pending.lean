@@ -125,7 +125,11 @@ the M, binary, Xbigint and Keccak slices and fails when the vector is too short.
 must hold exactly two coefficients per crossing family, and every other one goes to the crossing
 part. A binary product without a coefficient fails. With no provider to receive a nonzero trace
 residual, the split fails. The trace residual goes to Xbigint if present, else to the last binary
-product, else to M, else to the crossings. Every part keeps the word-bit point.
+product, else to M, else to the crossings. Every part keeps the word-bit point. Rust builds no
+vector to cut: it gives each part the prefix's one coefficient repeated once per gather of the
+part, with a zero residual, then adds the trace share to the one part above. So this split is
+Rust's when the vector is that coefficient repeated and the slices have Rust's gather counts.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` -/
 def Providers.split [AddCommMonoid F] [DecidableEq F] (p : Providers) (pending : PendingClaim F)
     (exit : PortExit F) : Option (Split F) :=

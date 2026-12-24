@@ -254,8 +254,8 @@ endpoint, each output's honest value is what the verifier's read computes there.
 This discharges `EarlyPartition.ColumnsAreReads` for `keccakEarlyPartition`. The proof is
 multilinearity: the column is the read at each vertex, and the read is an equality combination.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (lift),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
+`:111` (lift), `:117` (correction) -/
 theorem keccakEarlyPartition_columnsAreReads {cycles columns : ℕ} (shape : KeccakEarlyShape)
     (draws : KeccakEarlyDraws shape) (link : KeccakEarlyLink O shape.wire cycles columns)
     (data : O.Data) (point : Fin link.recordBits → F128) :
