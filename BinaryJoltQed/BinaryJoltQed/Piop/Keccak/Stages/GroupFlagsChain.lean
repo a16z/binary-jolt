@@ -53,9 +53,17 @@ This statement is unproved. The rest begins with the partition's address message
 ports phase draws the port parameters, and the bytecode reduction runs with the early members,
 `GroupFlags` among them, as its first hosted inputs.
 
+The Prop quantifies over `records` and `post`, and it holds only for the right choice of both.
+A proof must take `records` to be the Keccak records committed in `d`, the ones the bytecode
+reduction reads. For records unrelated to `d`, for example records whose sum is nonzero while
+the committed flags are clear, the honest rest accepts with probability one and the Prop is
+false. The verifier reads the members' record outputs only after the reduction and checks the
+members against them there. A proof therefore needs `post` to include the claim that those
+outputs are the evaluations of the committed records at the reduced point.
+
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:208` (the address),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early inputs), `:191`
-(`reduce_stream`),
+(`reduce_stream`), `:199` (`read_records`, the deferred outputs),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:207` (`members`) -/
 def PortBatchTestsGroupFlags (records : List KeccakPortRecord) (m : ℕ) (r : Fin m → F128)
     {n : ℕ} (i : Fin n) (rest : (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p)

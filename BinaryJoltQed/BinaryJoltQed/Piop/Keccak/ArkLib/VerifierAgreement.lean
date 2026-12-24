@@ -8,11 +8,13 @@ the messages and challenges; the Keccak link reads its openings (`NativeTail.ofR
 oracle reduction `keccakGkr` is a script; its soundness theorems are about its oracle verifier.
 The link may use the soundness of `keccakGkr` only if both verifiers accept the same transcripts
 with the same openings. This module defines what it means for one transcript and one run to
-accept alike, and states the agreement of the tail.
+accept alike.
 
 ## Where the agreement is proved
 
-* `TailAgreement.lean` proves `KeccakTailMatches` (`keccakTailMatches`).
+* `TailAgreement.lean` proves that each tail transcript accepts alike with its decoded run
+  (`tailAcceptsAlike_decoded`), and each run with its encoded transcript
+  (`tailAcceptsAlike_encoded`).
 * `ReductionAgreement.lean` decodes a whole transcript into its own messages and challenges. It
   states the agreement on each transcript as `KeccakGkrVerifierMatches` and proves it. The
   statement lives there because it names the decoder.
@@ -26,7 +28,7 @@ of a transcript only when its product points lie in `params.productPoints`.
 * `ProductPointsDrawn`: every product point of a run lies in the script's challenge set.
 * `AcceptsAlike`: one transcript of the script and one run of `verifyReduction` accept the same
   openings.
-* `TailAcceptsAlike`, `KeccakTailMatches`: the same notion for the tail, and its agreement.
+* `TailAcceptsAlike`: the same notion for the tail.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -75,26 +77,5 @@ def TailAcceptsAlike (output : OutputClaim shape F) (head : HeadChallenges shape
         chk.holds = true) ∧
         ((keccakTail params output head committed state).eval tables tr).2.1 = claims) ↔
       verifyTail params output head committed state.claim messages challenges = some claims
-
-/-- **The tail of the script is `verifyTail`.** Fix the output claim, the head challenges, a
-committed scalar allowed for the shape, the layer state and the tables. Every tail transcript has
-messages and challenges that accept alike. Every messages and challenges have a tail transcript
-that accepts alike.
-
-The premise on `committed` is there because of one segment. Then the script still compares zero
-with the committed scalar, and `verifyTail` makes no middle check. The whole reduction passes
-`committedScalar`, which is zero for one segment (`committedScalar_eq_zero`). No premise
-restricts the challenges: the tail draws every challenge from the whole field.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
-def KeccakTailMatches (shape : Shape) : Prop :=
-  ∀ (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F),
-    (¬ 1 < shape.segments → committed = 0) →
-    ∀ (state : LayerState shape F) (tables : KeccakTables),
-      (∀ tr : OracleTranscript (tailProtocolSpec shape F),
-        ∃ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
-          TailAcceptsAlike params output head committed state tables tr messages challenges) ∧
-      (∀ (messages : TailMessages shape F) (challenges : TailChallenges shape F),
-        ∃ tr : OracleTranscript (tailProtocolSpec shape F),
-          TailAcceptsAlike params output head committed state tables tr messages challenges)
 
 end BinaryJoltQed.Piop.Keccak

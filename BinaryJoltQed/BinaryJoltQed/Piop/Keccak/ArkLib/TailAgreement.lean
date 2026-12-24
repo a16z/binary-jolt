@@ -14,8 +14,7 @@ reduction accepts exactly as `verifyTail` does on the decoded run.
 For one segment there are no middle rounds and no middle word. The script still makes its middle
 check, which then compares zero with the committed scalar. `verifyTail` makes no middle check for
 one segment. So the two agree only when the committed scalar is zero for one segment. The whole
-reduction passes `committedScalar`, which is zero then (`committedScalar_eq_zero`). The named
-proposition `KeccakTailMatches` takes the same premise.
+reduction passes `committedScalar`, which is zero then (`committedScalar_eq_zero`).
 
 ## Main definitions
 
@@ -26,7 +25,6 @@ proposition `KeccakTailMatches` takes the same premise.
 
 * `acceptedOutput_keccakTail`: the tail accepts as `verifyTail` on the decoded run.
 * `tailAcceptsAlike_decoded`, `tailAcceptsAlike_encoded`: the two directions of agreement.
-* `keccakTailMatches`: the named agreement `KeccakTailMatches`.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -302,17 +300,5 @@ theorem tailAcceptsAlike_encoded (output : OutputClaim shape F) (head : HeadChal
   have h := tailAcceptsAlike_decoded params output head committed hc state tables
     (encodeTail messages challenges)
   rwa [tailMessages_encodeTail, tailChallenges_encodeTail] at h
-
-/-- **The tail of the script is `verifyTail`.** Every tail transcript accepts alike with its
-decoded run, and every run accepts alike with its encoded transcript. The premise on the
-committed scalar is the one that `KeccakTailMatches` carries for one segment.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
-theorem keccakTailMatches : KeccakTailMatches params shape :=
-  fun output head committed hc state tables =>
-    ⟨fun tr => ⟨tailMessages tr, tailChallenges tr,
-        tailAcceptsAlike_decoded params output head committed hc state tables tr⟩,
-      fun messages challenges => ⟨encodeTail messages challenges,
-        tailAcceptsAlike_encoded params output head committed hc state tables messages
-          challenges⟩⟩
 
 end BinaryJoltQed.Piop.Keccak

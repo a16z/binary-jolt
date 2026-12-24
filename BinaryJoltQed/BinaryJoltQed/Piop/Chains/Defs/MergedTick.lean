@@ -19,21 +19,16 @@ body, the merged challenge, and then the same batched rounds, reports and closin
 * `MergedChallenge`, `mergedCombine`, `mergedDraw`: the point and the coefficients as one draw.
 * `mergedTick`, `mergedTickSpec`, `mergedTickError`: the shared tick with the merged draw.
 
-## The switch to the merged tick
+## Where the merged tick is used
 
-`tick` stays as it is, and so do its users; the switch is a later change. Each item below names a
-declaration and the statement it should take.
-* `Chains.Layer`: keep it. Add a `SplitOpening` of the Keccak layer, whose `finish` gives
-  `OpenedLayer`. The Keccak body is the product message and its check; its point is `s`.
-* `Chains.tick`, `tickSpec`, `tickError`: replace by `mergedTick`, `mergedTickSpec` and
-  `mergedTickError` wherever the second layer is a Keccak layer.
-* `Chains.tick_secure`: replace by `mergedTick_secure`, with the soundness of the split opening.
-* `Keccak.Chains.Stream`: give `chainLayer params k` its split opening, with `pointError` equal
-  to the current `openError` and `bodyError` zero.
-* The tick price and the paired and total error bounds: read the merged node at
-  `pointError + 1/|F|` in place of the two nodes `openError` and `1/|F|`.
-* `KeccakTicks`, `KeccakChain`: price `mergedTickSpec` with `mergedTickSpec_exactlyPricedBy`.
-  The tick then takes exactly its ledger rows, with no extra draw.
+The full schedule runs `mergedChains` through `sharedTicksStep`
+(`Piop/Composition/Full/Defs/Schedule/SharedTicks.lean`), so each of its shared ticks is a
+`mergedTick` with the Keccak layer's split opening (`keccakSplitLayer`).
+`mergedTickSpec_exactlyPricedBy` prices it, and
+`Piop/Keccak/Chains/Proofs/MergedPairedErrorBound.lean` bounds its error. The merged tick reuses the batched
+rounds, reports and closings of `tick`. `tick` and `chains` are not on the full schedule; they
+keep their own soundness, price and error statements, and
+`Piop/Keccak/Chains/Proofs/SplitOpening.lean` compares the merged tick's error with theirs.
 -/
 
 noncomputable section

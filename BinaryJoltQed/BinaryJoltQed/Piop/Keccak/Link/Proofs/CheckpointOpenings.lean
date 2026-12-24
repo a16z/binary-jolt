@@ -128,26 +128,9 @@ theorem eqAt_eq_eqIndex {n : ℕ} (r : Fin n → F128) (b : ℕ) : eqAt r b = eq
 /-- **The equality factors of a cube sum to one.** -/
 theorem sum_eqIndex {n : ℕ} (r : Fin n → F128) :
     ∑ j ∈ Finset.range (2 ^ n), eqIndex r j = 1 := by
-  have factors : ∀ f : Fin n → Bool → F128,
-      ∑ j ∈ Finset.range (2 ^ n), ∏ i : Fin n, f i (j.testBit i) =
-        ∏ i, (f i true + f i false) := by
-    intro f
-    rw [Finset.sum_range, ← Equiv.sum_comp (finFunctionFinEquiv (m := 2) (n := n))]
-    let g := fun (i : Fin n) (b : Fin 2) => f i (decide (b.val = 1))
-    calc
-      _ = ∑ v : Fin n → Fin 2, ∏ i, g i (v i) := by
-        refine Finset.sum_congr rfl fun v _ => Finset.prod_congr rfl fun i _ => ?_
-        have h := finFunctionFinEquiv_symm_apply_val (finFunctionFinEquiv v) i
-        rw [Equiv.symm_apply_apply] at h
-        rw [Nat.testBit_eq_decide_div_mod_eq, ← h]
-      _ = _ := by rw [← Fintype.prod_sum g]; simp [g, Fin.sum_univ_two, add_comm]
-  have h := factors fun i b => if b then r i else 1 + r i
-  beta_reduce at h
-  unfold eqIndex
-  rw [h]
-  refine Finset.prod_eq_one fun i _ => ?_
-  show r i + (1 + r i) = 1
-  rw [add_left_comm, CharTwo.add_self_eq_zero, add_zero]
+  simp only [← eqAt_eq_eqIndex]
+  rw [Finset.sum_range]
+  exact sum_eqAt_one r
 
 /-- **A low index below `2^k` splits off the zero-extension factor.** Its equality factor at the
 low point is the factor at the first `k` coordinates times `extensionFactor low k`. -/

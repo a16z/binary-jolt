@@ -91,7 +91,7 @@ that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certif
 | 6 slot stage | none for Xkeccak | | | |
 | 7 cycle link | `Reduce.Ports.Ported.groupFlags_checked` (`Piop/Reduce/Ports/Proofs/Ported/Keccak/GroupFlagsDraw.lean`) | `KeccakFlagsClear` | the `GroupFlags` sum is zero | `(m + 1)/q` |
 | 7 cycle link | `groupFlagsPoint_checked` (same file), the draw of `r_link` | `KeccakFlagsClear` | `KeccakFlagsVanishAt` | `m/q` |
-| 7 cycle stage | `cycleJoinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`), host step | `JoinStart` | the join output and `PortExitHolds` | its ledger rows |
+| 7 cycle stage | `Piop.Composition.Full.cycleJoinStep_checkedAt` (`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`), host step | `JoinStart` | the join output and `PortExitHolds` | its ledger rows |
 | 8 read stage | none for Xkeccak | | | |
 | 9 record phases | `groupFlagsBlock_checked` (`GroupFlagsDraw.lean`), the block's prefix only | `KeccakFlagsVanishAt` | the `GroupFlags` sum is zero | `1/q` |
 | 10 group-flags test | none: `Stages.PortBatchTestsGroupFlags` (`Piop/Keccak/Stages/GroupFlagsChain.lean`) | the sum is zero | the caller's `post` | |
@@ -104,8 +104,8 @@ that `Router.Slots.Checked.of_sound` turns into one. "None" means no Lean certif
 Stages 7 to 10 compose for the group-flags check: `Stages.groupFlagsChain_checked`
 (`Piop/Keccak/Stages/GroupFlagsChain.lean`). The record point (stage 7) and the block (stage 9)
 are joined through the steps between them, which keep the oracle data. The bytecode reduction's
-test of the member stays the named `Prop` `Stages.PortBatchTestsGroupFlags`. The steps between and the
-rest are parameters: they are not yet the host's concrete scripts.
+test of the member stays the named `Prop` `Stages.PortBatchTestsGroupFlags`. The steps between
+and the rest are parameters: they are not yet the host's concrete scripts.
 
 ## What does not compose yet
 
@@ -119,6 +119,7 @@ rest are parameters: they are not yet the host's concrete scripts.
   fixes the length at `2 + partitions`, but only propositionally.
 * The add-on's verifier is not one concrete value. There is no Xkeccak `SlotContents` or
   `ExtensionSlots` value, so `ExtensionProof.sound_of_checked` has no Xkeccak script to certify.
+
 ## Errors against the ledger
 
 The full ledger prices a phase at `phaseLoss / |F|`: the largest sum of group losses in one

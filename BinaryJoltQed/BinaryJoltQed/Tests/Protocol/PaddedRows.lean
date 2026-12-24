@@ -13,10 +13,10 @@ invalid row 7. The reading facts still hold (`ReadsCommittedRows.padImmediates`)
 sheet does not change (`paddedB_packedSheet`). `RowsEncoded` rejects the table
 (`not_rowsEncoded_paddedB`).
 
-What it means for the committed relation: `RowsEncoded` cannot be a premise on any rows that
-satisfy the reading facts. It holds of one choice of rows, those zero on every invalid row. So
-the relation should carry `RowsEncoded` of those normalized rows, as `ReadRowsLower.encoded`
-does, and not of the rows that `ReadsCommittedRows` returns.
+What it means for the committed relation: `ReadsCommittedRows` does not imply `RowsEncoded`.
+A relation must therefore assume `RowsEncoded` of the rows it quantifies over, as
+`IdentitiesOnAccept` does, or use the normalized rows of `ReadRowsLower.encoded`, which are zero
+on every invalid row.
 
 ## Main statements
 

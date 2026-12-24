@@ -21,8 +21,8 @@ decoded run. `KeccakGkrVerifierMatches` states this agreement and holds for ever
 * `verifyReduction_decoded_of_eval`: an accepting transcript gives an accepting run with its own
   head, layer and tail challenges.
 * `keccakGkrVerifierMatches`: the named agreement `KeccakGkrVerifierMatches`.
-* `exists_reduction_of_eval`: under the agreement, an accepting transcript gives an accepting run
-  of `verifyReduction` with the same openings.
+* `exists_reduction_of_eval`: an accepting transcript gives an accepting run of
+  `verifyReduction` with the same openings.
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -215,13 +215,12 @@ theorem keccakGkrVerifierMatches : KeccakGkrVerifierMatches params shape :=
       ⟨gkrMessages_encodeReduction params messages challenges drawn,
         gkrChallenges_encodeReduction params messages challenges drawn⟩⟩
 
-/-- **An accepting transcript of the script gives an accepting run of `verifyReduction`.** Under
-`KeccakGkrVerifierMatches`, suppose the script accepts transcript `tr` with openings `claims`.
-Then some messages and challenges, with drawn product points, make `verifyReduction` return the
-same `claims`. So `NativeTail.ofReduction` applies to that run. The run is the decoding of `tr`;
-`verifyReduction_decoded_of_eval` says so. -/
-theorem exists_reduction_of_eval (agree : KeccakGkrVerifierMatches params shape)
-    (output : OutputClaim shape F) (tables : KeccakTables)
+/-- **An accepting transcript of the script gives an accepting run of `verifyReduction`.**
+Suppose the script accepts transcript `tr` with openings `claims`. Then some messages and
+challenges, with drawn product points, make `verifyReduction` return the same `claims`. So
+`NativeTail.ofReduction` applies to that run. The run is the decoding of `tr`
+(`verifyReduction_decoded_of_eval`); the proof reads it from `keccakGkrVerifierMatches`. -/
+theorem exists_reduction_of_eval (output : OutputClaim shape F) (tables : KeccakTables)
     (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) (claims : Claims shape F)
     (checks : ∀ chk ∈ ((keccakGkr params shape output).eval tables tr).1, chk.holds = true)
     (out : ((keccakGkr params shape output).eval tables tr).2.1 = claims) :
@@ -229,7 +228,7 @@ theorem exists_reduction_of_eval (agree : KeccakGkrVerifierMatches params shape)
       (challenges : ReductionChallenges shape F),
       ProductPointsDrawn params challenges ∧
         verifyReduction params output messages challenges = some claims :=
-  ⟨gkrMessages params tr, gkrChallenges params tr, ((agree.1 output tables tr).1),
-    ((agree.1 output tables tr).2 claims).1 ⟨checks, out⟩⟩
+  have agree := (keccakGkrVerifierMatches params (shape := shape)).1 output tables tr
+  ⟨gkrMessages params tr, gkrChallenges params tr, agree.1, (agree.2 claims).1 ⟨checks, out⟩⟩
 
 end BinaryJoltQed.Piop.Keccak

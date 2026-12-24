@@ -24,6 +24,7 @@ The pieces fit as follows.
 ## Main statements
 
 * `packedProduct`, `packedProduct_check`, `packedProduct_eval`, `honest_product`.
+* `sum_eqAt_one`: the equality weights of a Boolean cube sum to one.
 
 The prover computes the vector in `ProverBackend::products`
 (`crates/binary-jolt-keccak-gkr/src/backend.rs:106`). The verifier checks it in
@@ -91,7 +92,7 @@ private theorem sum_eqAt_pair {a b : ℕ} (p : Fin (a + b) → F) (g : ℕ → F
     Nat.zero_add, mul_assoc]
 
 /-- Equality weights on a Boolean cube sum to one, including the zero-dimensional cube. -/
-private theorem sum_eqAt_one {n : ℕ} (p : Fin n → F) :
+theorem sum_eqAt_one {n : ℕ} (p : Fin n → F) :
     (∑ y : Fin (2 ^ n), eqAt p y.val) = 1 := by
   induction n with
   | zero => simp [eqAt]
