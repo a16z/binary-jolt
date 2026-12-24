@@ -22,8 +22,9 @@ use binary_jolt_kernels::BinaryJoltKernelError;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 
 use binary_jolt_verifier::proof::{BatchProof, ReadCheckingValues};
+use binary_jolt_verifier::stages::engine::Instance;
 use binary_jolt_verifier::stages::memory::read::verify::{
-    finish_read, from_upstream, Output, RamProtection,
+    finish_read, from_upstream, Output, Prepared, RamProtection, ReadClaims, ReadInputs,
 };
 use binary_jolt_verifier::stages::memory::read::{
     ports::RamMemoryRead,
@@ -44,7 +45,7 @@ use jolt_kernels::{
     ApplyState, KernelError, KernelSlots, PrepareKernelWithPlane, ProverInputs, SumcheckKernel,
 };
 use jolt_sumcheck::{SequentialRounds, SumcheckRecorder};
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 
 pub use binary_jolt_verifier::stages::memory::read::MemoryReadBatchSumchecks;
 #[derive(KernelSlots)]
@@ -72,7 +73,7 @@ impl<D: DigitWord> Default for MemoryReadBatchKernels<F128, D> {
         }
     }
 }
-binary_jolt_verifier::memory_read_batch_sumchecks_members!(impl_binary_stage_prover label="memory.read", hosting=None, driver={plane = BinaryJoltPlane, curate = |_batch, claims, _points| { Ok(claims.native_values()) },},);
+binary_jolt_verifier::memory_read_batch_sumchecks_members!(impl_binary_stage_prover label="memory.read", hosting=None, driver={plane = BinaryJoltPlane, curate = |_batch, claims, _points| { Ok(ReadClaims::from(claims.clone()).cells()) },},);
 
 /// Proves read and public output checks from batches `router.slots` and `router.cycles` at their low-variable-first points.
 /// Uses the verifier's conversion and shares the checked public I/O allocation.
@@ -140,12 +141,8 @@ pub fn prove_with_ports<
         memory,
         router_cycles,
     )?;
-    let recorder = ClaimRecorder::new(steps(&prepared.batch));
+    let recorder = ClaimRecorder::new(prepared.steps()?);
     let (rounds, output, relation) = prepared.run(kernels, transcript, recorder)?;
-    let ram = &output.claims.ram_read_checking;
-    for value in ram.port_ra.iter().chain(&ram.port_wa) {
-        transcript.append(value);
-    }
     let values = output.claims.clone().into_wire();
     Ok(ProvedRead {
         proof: BatchProof { rounds, values },
@@ -180,29 +177,29 @@ pub fn prove_stream<
             inputs.router_cycles,
         )?
     };
-    let mut steps = steps(&prepared.batch);
+    let mut steps = prepared.steps()?;
     let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, output, _) = prepared.run(kernels, transcript, recorder)?;
-    let ram = &output.claims.ram_read_checking;
-    for (label, values) in [
-        ("memory.read.ra", &ram.port_ra),
-        ("memory.read.wa", &ram.port_wa),
-    ] {
-        for value in values {
-            wire.append(label, "output", &value.to_raw().to_le_bytes());
-            transcript.append(value);
-        }
-    }
     Ok(output)
 }
 
-/// The batch's derived native inputs, one per present member.
-pub fn steps(batch: &MemoryReadBatchSumchecks<F128>) -> Steps {
-    let width = 2 + usize::from(batch.ram_output_check.is_some());
-    Steps::skip_inputs("memory.read", width)
+/// The batch's steps, read from the verifier's plan.
+pub fn steps(
+    batch: &MemoryReadBatchSumchecks<F128>,
+    claims: &MemoryReadBatchInputClaims<F128>,
+    points: &MemoryReadBatchInputPoints<F128>,
+    challenges: &MemoryReadBatchChallenges<F128>,
+) -> Result<Steps, BinaryJoltProverError> {
+    let declared = Prepared::new(batch, points, challenges, ReadInputs::installed(batch, claims));
+    let instance = Instance::<_, ClearDomain>::new(&declared)?;
+    Ok(Steps::new("memory.read", instance.plan().events()))
 }
 
 impl PreparedMemoryRead {
+    pub fn steps(&self) -> Result<Steps, BinaryJoltProverError> {
+        steps(&self.batch, &self.claims, &self.points, &self.challenges)
+    }
+
     fn run<
         D: DigitWord,
         T: FieldTranscript<F128> + ProverTranscript,
@@ -238,7 +235,7 @@ impl PreparedMemoryRead {
         kernels.apply_state(BatchCycles(None));
         let proved = proved?;
         let relation = batch.ram_read_checking;
-        let output = protection.output(&relation, proved.output_claims, proved.output_points)?;
+        let output = protection.output(&relation, proved.output_claims.into(), proved.output_points)?;
         Ok((proved.recorded.proof, output, relation))
     }
 }

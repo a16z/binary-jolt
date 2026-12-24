@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
 use std::cell::Cell;
+use std::vec::IntoIter;
 
 use binary_jolt_arith::{Addon, Configuration, Layout};
 use binary_jolt_pcs::backend::CheckedCommitShape;
@@ -13,17 +14,18 @@ use binary_jolt_prover::prover::{
     prove_admitted_in, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
 };
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
-use binary_jolt_transcript::event::Action;
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{
-    run_host, EndState, Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage, Run, Values,
+    run_host, BatchClaim, EndState, Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage,
+    Run, ValueRange, Values,
 };
 use binary_jolt_transcript::{LaneKeccak, LANE_RATE_BYTES};
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::program::{Isa, MachineConfig, ProgramMode};
-use binary_jolt_verifier::proof::ValEvaluationValues;
+use binary_jolt_verifier::stages::append_output_values;
 use binary_jolt_verifier::stages::engine::Instance;
 use binary_jolt_verifier::stages::memory::image::verify::Inputs;
 use binary_jolt_verifier::stages::memory::image::Output as MemoryImageBatchOutput;
@@ -31,10 +33,13 @@ use binary_jolt_verifier::stages::memory::image::{
     ImageInitEval, MemoryImageBatchInputPoints, MemoryImageBatchSumchecks,
 };
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
+use binary_jolt_verifier::stages::memory::value::{
+    verify as value_verify, MemoryValueBatchSumchecks,
+};
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::stages::wire::Part;
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
-use binary_jolt_verifier::transcript::PreparedTranscript;
+use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use binary_jolt_verifier::verifier::{
     verify as verify_proof, ByteAdmission, Single, VerifyRequest,
 };
@@ -44,6 +49,7 @@ use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ClearDomain, ProverState};
 
 use super::bytecode::replay_verifier;
+use super::composite::{device_error, shape_error, Translated};
 use super::image::{prove_image, translate, ImageDriver, ImageError, ImageLayout, StagedImage};
 use super::value::ValueLayout;
 use crate::device::image::{ImageGeometry, LANES};
@@ -623,40 +629,179 @@ fn native_memory_layouts_fit_t26() {
     }
 }
 
-// keep: (b) the native device schedule absorbs the verifier's terminal cells exactly once
+/// Rounds with only the linear coefficient, which carries the running claim,
+/// then the given computed fields.
+struct Linear {
+    batch: BatchClaim,
+    claim: Option<F128>,
+    natives: IntoIter<F128>,
+}
+
+impl OpSink for Linear {
+    fn round_message(
+        &mut self,
+        _: u32,
+        inputs: ProducerInputs<'_>,
+    ) -> Result<RoundMessage, Failure> {
+        let claim = if let Some(claim) = self.claim {
+            claim * *inputs.recorded.squeezed.last().ok_or(Failure::Sink)?
+        } else {
+            let [claims, coefficients] = [self.batch.inputs, self.batch.coefficients];
+            let claims = inputs.values.read(claims)?.iter();
+            let pairs = claims.zip(inputs.values.read(coefficients)?);
+            pairs
+                .map(|(claim, coefficient)| *claim * *coefficient)
+                .sum()
+        };
+        self.claim = Some(claim);
+        Ok(RoundMessage {
+            compressed: Vec::new(),
+            omitted: claim,
+        })
+    }
+
+    fn computed_field(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<F128, Failure> {
+        self.natives.next().ok_or(Failure::Sink)
+    }
+}
+
+// keep: (e) the value route checks the device schedule against the plan before
+// dispatch: the device omits exactly the inputs the plan skips, the sent cells
+// skip the RAM copies, a host run of the device schedule replays through the
+// plan's round identities and writes the rounds and then the native cells, a
+// run missing a planned round is refused before any write, a port tail is
+// written and bound, and an extra tail or a plan for another trace length is
+// refused
 #[test]
-fn memory_value_terminal_matches_verifier_order() {
-    let wire = ValEvaluationValues {
-        rd_wa: F128::from_raw(2),
-        store: F128::from_raw(3),
-        inc: F128::from_raw(5),
-        ram_ra: F128::from_raw(7),
-        pair: None,
-        ports: Default::default(),
-    };
-    let native_values = wire.expand().native_values();
-    for configuration in [Configuration::RV64I, Configuration::RV64I.with(Addon::M)] {
+fn memory_value_translation_follows_the_plan() {
+    let declare = |log_t: u8| {
+        let configuration = Configuration::RV64I;
         let layout =
             Layout::new_with_configuration(3, configuration.min_log_ram(), 0, configuration)
                 .unwrap();
-        let mut shape = Shape::new(u32::from(LOG_T), 1, Vec::new());
+        let mut shape = Shape::new(u32::from(log_t), 1, Vec::new());
         let value = ValueLayout::declare(&mut shape, &layout).unwrap();
-        let absorbed: usize = value
-            .device_schedule()
-            .ops()
-            .iter()
-            .filter_map(|op| match op {
-                Op::Absorb {
-                    values,
-                    source: FieldSource::Computed,
-                    ..
-                } => Some(values.len as usize),
-                _ => None,
-            })
-            .sum();
-        assert_eq!(absorbed, native_values.len(), "{configuration:?}");
-        assert_eq!(value.wire_values(&native_values), Some(wire.clone()));
-    }
+        let batch = MemoryValueBatchSumchecks::for_geometry(usize::from(log_t), &layout).unwrap();
+        let inputs = value_verify::Inputs {
+            points: batch.input_points(),
+            claims: value_verify::ValueInputClaims {
+                registers_val_evaluation: Default::default(),
+                ram_val_evaluation: Default::default(),
+            },
+            batch,
+        };
+        let challenges = (inputs.batch)
+            .draw_ordered_challenges(&mut blank())
+            .unwrap();
+        let declared = value_verify::Prepared::new(
+            &inputs,
+            &challenges,
+            &Default::default(),
+            Default::default(),
+        );
+        let plan = Instance::<_, ClearDomain>::new(&declared)
+            .unwrap()
+            .plan()
+            .clone();
+        let captured = value.capture(&inputs.batch, &inputs.claims.concrete(), &challenges);
+        (plan, captured.unwrap())
+    };
+    let (plan, (schedule, values)) = declare(LOG_T);
+    assert!(Translated::new(declare(LOG_T + 1).0.events(), &schedule).is_none());
+    let translated = Translated::new(plan.events(), &schedule).unwrap();
+    let skipped = plan
+        .inputs()
+        .events
+        .iter()
+        .map(|&(_, width)| width)
+        .sum::<usize>();
+    let start = schedule.batch_claim().unwrap().inputs.start;
+    let inputs = ValueRange {
+        start,
+        len: u32::try_from(skipped).unwrap(),
+    };
+    assert_eq!((values.derived_ranges(), skipped), (&[inputs][..], 2));
+    translated.bound(&values).unwrap();
+    let mut extra = values.clone();
+    let last = schedule.slot_counts().0 - 1;
+    extra
+        .mark_derived(ValueRange {
+            start: last,
+            len: 1,
+        })
+        .unwrap();
+    assert!(translated.bound(&extra).is_err());
+    let cells: Vec<F128> = (1..=6).map(F128::from_raw).collect();
+    let sent = translated.sent(&cells).unwrap();
+    assert_eq!(sent, cells[..4]);
+    let mut sink = Linear {
+        batch: schedule.batch_claim().unwrap(),
+        claim: None,
+        natives: sent.clone().into_iter(),
+    };
+    let run = run_host(&schedule, &mut blank(), &mut values.clone(), &mut sink).unwrap();
+    let (mut transcript, mut out) = (blank(), WireOutput::default());
+    let io = (&mut transcript, &mut out);
+    let (proof, _, computed) =
+        (translated.replay(&schedule, io, &mut values.clone(), run.clone())).unwrap();
+    assert_eq!(
+        (computed, EndState::capture(&transcript).unwrap()),
+        (sent.clone(), run.end_state.clone())
+    );
+    let rounds = proof.round_polynomials.iter();
+    let fields = rounds.map(|round| round.coeffs_except_linear_term().len());
+    let nonces = 8 * proof.pow_nonces.len();
+    let bytes = |fields: &[F128]| -> Vec<u8> {
+        (fields.iter())
+            .flat_map(|field| field.to_raw().to_le_bytes())
+            .collect()
+    };
+    let out = out.into_bytes();
+    assert!(out.ends_with(&bytes(&sent)));
+    assert_eq!(
+        out.len(),
+        16 * fields.sum::<usize>() + nonces + 16 * sent.len()
+    );
+    let mut short = run;
+    let _ = short.records.rounds.pop();
+    let (mut transcript, mut out) = (blank(), WireOutput::default());
+    let io = (&mut transcript, &mut out);
+    let error = (translated.replay(&schedule, io, &mut values.clone(), short)).unwrap_err();
+    assert_eq!(
+        (format!("{error:?}"), out.into_bytes()),
+        (format!("{:?}", device_error(shape_error())), Vec::new())
+    );
+    assert_eq!(EndState::capture(&transcript), EndState::capture(&blank()));
+    let tail = vec![F128::from_raw(9)];
+    let id = EventId {
+        stage: "memory.value",
+        message: Message::Output,
+        member: 6,
+        occurrence: 0,
+        encoding: Encoding::Claims,
+        width: 1,
+    };
+    let ported = Translated::new(plan.events().chain([(Action::Send, id)]), &schedule).unwrap();
+    let (mut transcript, mut out) = (blank(), WireOutput::default());
+    let fields = [sent.clone(), tail.clone()].concat();
+    (ported.send_tails("memory.value", &fields, &mut out, &mut transcript)).unwrap();
+    let mut bound = blank();
+    append_output_values(&mut bound, &tail);
+    assert_eq!(
+        (out.into_bytes(), EndState::capture(&transcript)),
+        (bytes(&tail), EndState::capture(&bound))
+    );
+    let tails = translated.send_tails(
+        "memory.value",
+        &fields,
+        &mut WireOutput::default(),
+        &mut blank(),
+    );
+    assert!(tails.is_err());
+}
+
+fn blank() -> BinaryJoltTranscript {
+    ProverState::new_with_seed(&[0; 32].into(), &0_u64, [0; 32])
 }
 
 // keep: (b) bytecode receipt verification initializes its replay tag and copies the live sponge

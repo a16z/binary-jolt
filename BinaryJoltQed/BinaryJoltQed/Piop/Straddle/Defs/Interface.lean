@@ -301,7 +301,7 @@ def ValueInput.valueMember (input : ValueInput config) (coefficients : Fin 2 →
 
 /-- The value member appends its final cycle point and openings. The earlier reports remain
 available for the record reduction.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 structure ValueOutput (config : PortConfig) where
   /-- The public record before the value fold. -/
   input : ValueInput config

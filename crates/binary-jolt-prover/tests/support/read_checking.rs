@@ -193,6 +193,8 @@ impl Fixture {
         witness: &BinaryJoltWitness,
     ) -> Result<(StageProof, BinaryTranscript), ProverError<F128>> {
         let (batch, challenges, mut transcript) = self.batch(&self.statement);
+        let (inputs, points) = (self.inputs(witness), Self::input_points(&batch));
+        let steps = read::steps(&batch, &inputs, &points, &challenges).unwrap();
         let proof = batch.prove(
             &mut KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(
                 &MemoryReadBatchKernels::default(),
@@ -200,10 +202,10 @@ impl Fixture {
                 BinaryProofState::for_witness(narrow(witness)).unwrap(),
             ),
             &mut SequentialRounds,
-            &self.inputs(witness),
-            &Self::input_points(&batch),
+            &inputs,
+            &points,
             &challenges,
-            ClaimRecorder::new(read::steps(&batch)),
+            ClaimRecorder::new(steps),
             &mut transcript,
         )?;
         Ok((proof, transcript))

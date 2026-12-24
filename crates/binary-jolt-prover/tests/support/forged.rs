@@ -54,7 +54,7 @@ use binary_jolt_verifier::public::bytecode::{packed_bytecode_columns, HaltSucces
 use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::memory::value::{
-    MemoryValueBatchOutputClaims, Output as MemoryValueBatchOutput,
+    MemoryValueBatchOutputClaims, Output as MemoryValueBatchOutput, ValueClaims,
 };
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::reduce::cycles::{
@@ -446,15 +446,20 @@ fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: D
         memory::value::evaluate_words,
     )
     .map_err(BinaryJoltVerifierError::from)?;
-    let batch = prepared.batch;
+    let batch = &prepared.batch;
     let challenges = batch
         .draw_ordered_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
-    let mut steps = Steps::skip_inputs("memory.value", 2);
+    let mut steps = memory::value::steps(&prepared, &challenges, inputs.snapshots, inputs.advice)?;
     let mut sends = ClearSends;
     let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
-        .begin_batch(&prepared.claims, &challenges, &mut recorder, transcript)
+        .begin_batch(
+            &prepared.claims.concrete(),
+            &challenges,
+            &mut recorder,
+            transcript,
+        )
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
     let mut regs = kernels
         .apply_state(WithState(|session: &mut BinaryProofState<D>| {
@@ -509,18 +514,13 @@ fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: D
     let ram_out = ram
         .output_claims(&prepared.claims.ram_val_evaluation)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    let port_wa = ram_out.port_wa.clone();
     let claims = MemoryValueBatchOutputClaims {
         registers_val_evaluation: reg_out,
         ram_val_evaluation: ram_out,
     };
     let _ = recorder
-        .finish(&claims.native_values(), transcript)
+        .finish(&ValueClaims::from(claims).cells(), transcript)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    for value in &port_wa {
-        wire.append("memory.value.wa", "output", &value.to_raw().to_le_bytes());
-        transcript.append(value);
-    }
     Ok(())
 }
 
