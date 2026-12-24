@@ -172,7 +172,7 @@ theorem coefficientPair_pricedByNodeCount :
 
 /-- **The value batch takes $2 + t$ nodes**, with or without pair writes: the two coefficient
 pairs and one node per round. The values after the rounds take none.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem valueSpec_pricedByNodeCount (s : MemoryStream.StreamConfig) (pair : Bool) :
     PricedByNodeCount (2 + s.value.logT) (MemoryStream.valueSpec s pair) := by
   have rounds := PricedByNodeCount.repeatDown

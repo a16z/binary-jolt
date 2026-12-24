@@ -109,7 +109,7 @@ variable (vc : Memory.Value.ValueConfig) (high : Memory.Value.HighIncrementTable
 
 /-- **The pair value stage keeps its oracle data.** Every run returns the data it starts from,
 even a run that fails its check.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairValue_keeps (input : Memory.Value.ValueInput vc) (witness : vc.Oracle.Data)
     (transcript : OracleTranscript
       (Memory.Value.pairValueEvaluationProtocolSpec vc.logT vc.portCount)) :
@@ -127,7 +127,7 @@ the pair value output language on the starting data, and `carried`. The stage ke
 Why `carried` is there. The segment carries the read claims that the value stage does not
 check. A false carried test can never meet the output test, so it costs no error.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairValue_checked (input : Memory.Value.ValueInput vc) (data : vc.Oracle.Data)
     (carried : Prop) :
     Checked (Memory.Value.pairProtocol vc high input) data
