@@ -187,8 +187,9 @@ def sumsToEvals : Batch O (SumClaims ι) (EvalClaims ι n) where
   Post := EvalClaims.Holds f
 
 /-- **The second batch**: every member is a Sum-check over all `n` rounds of degree two, from the
-sum claim `∑_y eq(r, y) f_m(y) = a_m`. The prover sends the values `b_m = f_m(r')`, the term of
-each member is `eq(r, r') · b_m`, and the output claims are `f_m(r') = b_m`. -/
+sum claim `∑_y eq(r, y) f_m(y) = a_m` at the point `r = c.point` of the first batch. The prover
+sends the values `b_m = f_m(r')` at the second batch's point `r'`, the term of each member is
+`eq(r, r') · b_m`, and the output claims are `f_m(r') = b_m`. -/
 def eqSumsToEvals : Batch O (EqSumClaims ι n) (EvalClaims ι n) where
   Member := ι
   rounds := n
@@ -198,18 +199,20 @@ def eqSumsToEvals : Batch O (EqSumClaims ι n) (EvalClaims ι n) where
   deferred := none
   Points := Fin n → F128
   SentOut := ι → F128
-  points _ r := r
+  points _ r' := r'
   claim c := c.value
-  term c r sent m := MvPolynomial.eval r (MvPolynomial.eqPolynomial c.point) * sent m
-  makeOutput _ r _ sent _ := ⟨r, sent⟩
+  term c r' sent m := MvPolynomial.eval r' (MvPolynomial.eqPolynomial c.point) * sent m
+  makeOutput _ r' _ sent _ := ⟨r', sent⟩
   summand c d m := MvPolynomial.eqPolynomial c.point * f m d
-  honestSent _ r d m := MvPolynomial.eval r (f m d)
+  honestSent _ r' d m := MvPolynomial.eval r' (f m d)
   Pre := EqSumClaims.Holds f
   Post := EvalClaims.Holds f
 
 variable {f}
 
-/-- The facts of the first batch's members. -/
+/-- **The first batch's members satisfy `MemberFacts`** when every `f_m` is multilinear, which
+is the degree bound of its rounds; the other facts hold by the definitions, since each term is
+the sent value and each claim states `f_m(r) = a_m` for it. -/
 theorem sumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
     (sumsToEvals f).MemberFacts where
   degree_le _ d m k := deg m d k
@@ -220,7 +223,9 @@ theorem sumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
   term_of_post _ _ _ _ _ _ post m _ := (post m).symm
   residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
 
-/-- The facts of the second batch's members. -/
+/-- **The second batch's members satisfy `MemberFacts`** when every `f_m` is multilinear: then
+`eq(r, ·) · f_m` has degree at most two in each variable, the degree of the rounds, and the term
+`eq(r, r') · b_m` is the value of `eq(r, ·) · f_m` at `r'` when `f_m(r') = b_m`. -/
 theorem eqSumsToEvals_memberFacts (deg : ∀ m d k, (f m d).degreeOf k ≤ 1) :
     (eqSumsToEvals f).MemberFacts where
   degree_le c d m k := (MvPolynomial.degreeOf_mul_le _ _ _).trans
@@ -328,6 +333,7 @@ inductive WholeOrLow
   | low
   deriving DecidableEq
 
+/-- The two members of `wholeAndLow` form a finite type, as `BatchSpec.Member` asks. -/
 instance : Fintype WholeOrLow :=
   ⟨{.whole, .low}, fun m => by cases m <;> simp⟩
 
@@ -401,7 +407,9 @@ def wholeAndLow : Batch O WholeAndLowValues (WholeAndLowEvals n) where
 
 variable {g h}
 
-/-- The facts of the members of the batch with a short member. -/
+/-- **The members of the batch with a short member satisfy `MemberFacts`** when `g` and `h` are
+multilinear, the degree bound of the rounds; the other facts hold by the definitions, since each
+term is the sent value. -/
 theorem wholeAndLow_memberFacts (degG : ∀ d k, (g d).degreeOf k ≤ 1)
     (degH : ∀ d k, (h d).degreeOf k ≤ 1) : (wholeAndLow g h).MemberFacts where
   degree_le _ d m k := by cases m; exacts [degG d k, degH d k]

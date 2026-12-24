@@ -8,10 +8,10 @@ import ArkLib.ProofSystem.Sumcheck.BindingOrder
 
 Let `f` be a polynomial in `n` variables of degree at most `b` in each, computed from the
 committed data. The Sum-check protocol reduces the sum claim `∑_{x ∈ {0,1}ⁿ} f(x) = v` to the
-evaluation claim `f(r) = v'`. In round `i` the prover sends the round polynomial `gᵢ` of degree
-at most `b`, the verifier checks `gᵢ(0) + gᵢ(1) = targetᵢ` and draws `rᵢ`; the target of the first
-round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim is at the point
-`r = (r₁, …, rₙ)` with the value `v' = gₙ(rₙ)`.
+evaluation claim `f(r) = v'`. Rounds are numbered from `0`. In round `i` the prover sends the
+round polynomial `gᵢ` of degree at most `b`, the verifier checks `gᵢ(0) + gᵢ(1) = targetᵢ` and
+draws `rᵢ`; the target of round `0` is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The
+output claim is at the point `r = (r₀, …, r_{n−1})` with the value `v' = g_{n−1}(r_{n−1})`.
 
 ## Main definitions
 
@@ -262,7 +262,7 @@ theorem roundChecks_decodeRounds {bound : ℕ} (pos : 1 ≤ bound) (degreeLeft :
 
 /-- **The Sum-check loop over a polynomial of the committed data**, on the transcript `tr` from
 the claimed sum `σ`, makes the round checks of the decoded rounds, ends with the final target
-`gₖ(rₖ)`, records the challenges `r` and keeps the committed data. -/
+`g_{k−1}(r_{k−1})`, records the challenges `r` and keeps the committed data. -/
 theorem eval_recordedLoop (degree : ℕ → ℕ) (k : ℕ) (σ : F128)
     (p : O.Data → Sumcheck.Input F128 b k) (d : O.Data)
     (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b degree k)) :
@@ -295,7 +295,7 @@ def sumcheckChecks (c : SumClaim)
 
 variable (n) in
 /-- **The output claim of the Sum-check** on the transcript `tr` from the sum claim `c`: the
-evaluation claim at `r = (r₁, …, rₙ)` with the value `v' = gₙ(rₙ)`. -/
+evaluation claim at `r = (r₀, …, r_{n−1})` with the value `v' = g_{n−1}(r_{n−1})`. -/
 def sumcheckOutput (c : SumClaim)
     (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n)) :
     EvalClaim n :=

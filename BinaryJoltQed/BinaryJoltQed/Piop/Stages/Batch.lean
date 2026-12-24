@@ -211,7 +211,9 @@ structure BatchSpec (In Out : Type) where
   /-- The members, one Sum-check each: a finite type with one element per member, such as
   `Fin 3` or an inductive type that names them. -/
   Member : Type
+  /-- The members are finitely many, so that the combined claim and the terminal sum over them. -/
   [fintype : Fintype Member]
+  /-- Members can be compared, so that the verifier can tell the deferred member from the others. -/
   [decEq : DecidableEq Member]
   /-- The number of rounds `n`, the number of variables of the combined polynomial. -/
   rounds : ℕ
