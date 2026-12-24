@@ -122,7 +122,7 @@ end Summand
 
 variable (l : ℕ)
 
-variable (s : LeafSources) (a : ExponentSchedule s.system.logBits)
+variable (s : SplitSources) (a : ExponentSchedule s.system.logBits)
   (p : Fin s.system.logBits → ZMod q) (table : (exponentOracles s a).Data → ℕ → ℕ → F)
 
 /-- **The opening of a layer in a shared tick**: it keeps the parent claim and sends and draws

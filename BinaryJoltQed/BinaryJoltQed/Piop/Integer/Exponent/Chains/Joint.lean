@@ -22,7 +22,7 @@ open Interactive Interaction
 open BinaryJoltQed.Verifier.Transcript (F128)
 open BinaryJoltQed.Piop.Keccak (Shape keccakTables)
 
-variable (s : LeafSources) (a : ExponentSchedule s.system.logBits) (shape : Shape)
+variable (s : SplitSources) (a : ExponentSchedule s.system.logBits) (shape : Shape)
 
 /-- **The oracles of the joint chain**: the integer protocol's oracles for the sources `s` and
 the schedule `a`, beside the Keccak tables of shape `shape`. A datum is a pair of one datum of

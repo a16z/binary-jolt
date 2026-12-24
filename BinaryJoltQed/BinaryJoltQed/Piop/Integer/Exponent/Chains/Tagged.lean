@@ -48,7 +48,7 @@ open BinaryJoltQed.Piop.Integer.StageProof (Keeps widenStep pullLanguage)
 
 local notation "F" => ConcreteBF128Ghash
 
-variable {J : OracleBundle} (s : LeafSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
+variable {J : OracleBundle} (s : SplitSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
   (p : Fin s.system.logBits → ZMod q) (route : OracleMap J (exponentOracles s a))
 
 /-! ### Statements, tables and languages -/

@@ -1443,6 +1443,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Defs.Protocol
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Schedule
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Sources
+import BinaryJoltQed.Piop.Integer.Exponent.Defs.SplitSources
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintLeaves
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Argument
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Arithmetic

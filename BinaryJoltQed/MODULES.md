@@ -1475,6 +1475,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Defs/ProtocolSpec.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/ProtocolSpec.lean) | Message and challenge types of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Schedule.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Schedule.lean) | The levels, tensors and tables of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Defs/Sources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/Sources.lean) | Compiling the logical bits of the M records | hand-written |
+| [`Piop/Integer/Exponent/Defs/SplitSources.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/SplitSources.lean) | The split sources that the exponent front reads | hand-written |
 | [`Piop/Integer/Exponent/Defs/XbigintLeaves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Defs/XbigintLeaves.lean) | The Xbigint leaf classes of the exponent argument | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Argument.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Argument.lean) | The column and slot challenges before the layer loop | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Arithmetic.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Arithmetic.lean) | Arithmetic behind the exponent argument | hand-written |

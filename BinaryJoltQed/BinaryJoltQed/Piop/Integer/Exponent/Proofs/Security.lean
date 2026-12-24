@@ -47,7 +47,7 @@ theorem exponentFront_perfectly_complete : ExponentFrontPerfectlyComplete := by
 /-- The exponent argument is round-by-round sound with the ledger errors. -/
 theorem exponentFront_round_by_round_sound : ExponentFrontRoundByRoundSound := by
   intro s a
-  exact ExponentModel.front_sound s a none
+  exact ExponentModel.front_sound s a .boolean (compiledSourceSum_eq s)
 
 /-- The exponent argument is round-by-round knowledge sound with the ledger errors. -/
 theorem exponentFront_knowledge_sound : ExponentFrontKnowledgeSound := by
@@ -94,7 +94,8 @@ theorem idealFullBitzFront_preserves : IdealFullBitzFrontPreserves := by
 /-- The exponent argument is round-by-round sound for the physical product and parity equations. -/
 theorem physicalExponentFront_round_by_round_sound : PhysicalExponentFrontRoundByRoundSound := by
   intro s a placement
-  exact ExponentModel.front_sound s a (some placement)
+  exact ExponentModel.front_sound s a (.physical placement.toPhysicalRead)
+    (ExponentModel.leafMode_total s (some placement))
 
 /-- The projected languages equal the physical ones by `adviceQuery_iff` and
 `adviceClaims_iff`, so the physical soundness carries over with the same errors. -/
