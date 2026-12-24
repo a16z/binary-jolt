@@ -872,10 +872,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/WitnessExtraction.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/WitnessExtraction.lean) | Extracting the witness of the full relation from the witness message | hand-written |
 | [`Piop/Composition/Full/ScheduledParts.lean`](BinaryJoltQed/Piop/Composition/Full/ScheduledParts.lean) | The full protocol of the top statements is the scheduled host's protocol | hand-written |
 | [`Piop/Composition/Full/Sound/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/BlockChain.lean) | The cumulative chain of soundness blocks | hand-written |
+| [`Piop/Composition/Full/Sound/Cast.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Cast.lean) | Knowledge soundness along an equality of protocol specs | hand-written |
 | [`Piop/Composition/Full/Sound/FirstMessage.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/FirstMessage.lean) | Knowledge soundness across a larger first message | hand-written |
 | [`Piop/Composition/Full/Sound/PlainFirstMessage.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/PlainFirstMessage.lean) | Knowledge soundness of today's script behind the full witness message | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/BlockChain.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/BlockChain.lean) | A chain of soundness blocks certifies all its claims | hand-written |
 | [`Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Proofs/ReservedInstance.lean) | The reserved certificates of epoch 1 form a block chain | hand-written |
+| [`Piop/Composition/Full/Sound/Route.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Route.lean) | The record pointers, the prime bound and the shapes of the plain results | hand-written |
 | [`Piop/Composition/Full/Sound/Transport.lean`](BinaryJoltQed/Piop/Composition/Full/Sound/Transport.lean) | Knowledge soundness along maps of verifiers | hand-written |
 | [`Piop/Composition/Full/Spine/AddonDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AddonDraws.lean) | The host records with the add-on values, and the record at each position | hand-written |
 | [`Piop/Composition/Full/Spine/AfterCycles.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/AfterCycles.lean) | What the add-ons leave after `router.cycles` and after `memory.bytecode` | hand-written |

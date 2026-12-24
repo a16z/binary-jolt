@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Epoch1.Statements
 import BinaryJoltQed.Piop.Composition.Full.PlainVerifier
+import BinaryJoltQed.Piop.Composition.Full.Sound.Cast
 import BinaryJoltQed.Piop.Composition.Full.Sound.FirstMessage
 
 /-!
@@ -29,6 +30,11 @@ applies with the message map `Prod.fst`.
   the epoch-1 errors after the first message.
 * `plain_knowledgeSound_of_epoch1`: the same from the epoch-1 statement
   `Epoch1.BinaryJoltRbrKnowledgeSoundAt`, with the full error `withMessageError s price`.
+* `fullWire_today_comap`: such parts have today's wire and today's draws after the message.
+* `parts_knowledgeSound`, `parts_knowledgeSound_of_epoch1`: the parts' own verifier
+  `(P.reduction s).verifier` is knowledge sound at `P.nodeError s`, when that error dominates the
+  epoch-1 errors after the message. The proof moves `plain_knowledgeSound` along the equality of
+  the two wires (`Transport.knowledgeSound_cast_uniform`).
 -/
 
 noncomputable section
@@ -56,6 +62,27 @@ def plainRemaining :
   fun x => (PublicVerifier.remaining π ρ (toEpoch1 x)).mapBundle
     (c' := .base (committedBundle s)) (sheetMap s)
 
+/-- **On a plain shape the body is empty for batches equal to today's script read along
+`toEpoch1`.** A host stage of `todayBatches` is the empty step, and an extension stage does not
+run on a plain shape, whatever the extensions are.
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+theorem fullStep_today_comap (plain : PlainShape s) (facts : DerivedFacts)
+    (ext : Extensions (PublicStatement s) (committedBundle s) Unit) :
+    fullStep facts s ((todayBatches s π ρ).comap toEpoch1) ext = Step.pass := by
+  apply Step.chain_eq_pass
+  intro a mem
+  obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
+  rw [guardedStep, stageStep]
+  cases h : st.isExtension
+  · have empty : (todayBatches s π ρ).hostStep st = Step.pass := by
+      cases st <;> rfl
+    simp only [Bool.false_eq_true, ↓reduceIte, HostBatches.hostStep_comap, empty,
+      Step.comap_pass]
+    exact Step.when_pass _
+  · simp only [↓reduceIte]
+    rw [Stage.runs_of_plain plain facts st ((Stage.isExtension_iff st).1 h)]
+    rfl
+
 /-- **Batches equal to today's script read along `toEpoch1` run `plainRemaining`.** On a plain
 shape no stage of the body runs anything, whatever the extensions are, so the full verifier of
 these batches hands the start value to the closing script, which is `plainRemaining`. The wires
@@ -68,27 +95,13 @@ theorem fullRemaining_today_comap (plain : PlainShape s) (facts : DerivedFacts) 
     HEq (fullRemaining facts s host ext) (plainRemaining toEpoch1 π ρ) := by
   subst hσ
   rw [eq_of_heq pull]
-  have step : fullStep facts s ((todayBatches s π ρ).comap toEpoch1) ext = Step.pass := by
-    apply Step.chain_eq_pass
-    intro a mem
-    obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
-    rw [guardedStep, stageStep]
-    cases h : st.isExtension
-    · have empty : (todayBatches s π ρ).hostStep st = Step.pass := by
-        cases st <;> rfl
-      simp only [Bool.false_eq_true, ↓reduceIte, HostBatches.hostStep_comap, empty,
-        Step.comap_pass]
-      exact Step.when_pass _
-    · simp only [↓reduceIte]
-      rw [Stage.runs_of_plain plain facts st ((Stage.isExtension_iff st).1 h)]
-      rfl
   have run_pass : ∀ {X : Step (PublicStatement s) (committedBundle s) Unit}, X = Step.pass →
       ∀ {W : OracleProtocolSpec} (close : PublicStatement s → Unit → Rest (committedBundle s) W),
       HEq (fun i => X.run i () W (close i)) (fun i => close i ()) := by
     intro X h W close
     subst h
     rfl
-  exact run_pass step _
+  exact run_pass (fullStep_today_comap toEpoch1 π ρ plain facts ext) _
 
 /-- **Parts that run today's script after the message run `plainRemaining`.** Take parts whose
 carried value at the plain shape `s` is `Unit`, and a route `r`. Suppose the parts' batches, read
@@ -146,5 +159,124 @@ theorem plain_knowledgeSound_of_epoch1 (advice : Spec.Full.Epoch1.AdviceBytes s.
       (fun x w => HaltingSailRun (toEpoch1 x.1) w.1) (fun _ _ _ (_ : Unit) => True)
       (withMessageError s price) :=
   plain_knowledgeSound toEpoch1 (fun _ => 0) UnreservedVerifier.zeroRoute advice epoch1 hprice
+
+/-- A step whose pullback is the empty step adds no move and no draw: on the rest `q` its wire is
+`q` and its draws are those of `q`. -/
+private theorem wire_uniform_of_pass {I I' : Type} {B : OracleBundle} {X : Step I B Unit}
+    {f : I' → I} (pass : X.comap f = Step.pass) {q q' : OracleProtocolSpec}
+    {u : Choreo.HasUniformChallenges q} {u' : Choreo.HasUniformChallenges q'} (hq : q = q')
+    (hu : HEq u u') : X.wire q = q' ∧ HEq (X.uniform q u) u' := by
+  subst hq
+  cases hu
+  show (X.comap f).wire q = q ∧ HEq ((X.comap f).uniform q u) u
+  rw [pass]
+  exact ⟨rfl, HEq.rfl⟩
+
+/-- **Batches that read today's script along `toEpoch1` have today's wire and draws.** Take
+batches over the instances `I` whose carried value is `Unit` by `hσ`, and a map `f` from the
+public statements. Suppose the batches read along `f` are today's script read along `toEpoch1`
+(`pull`). Then, at a plain shape, the full wire of the batches is the epoch-1 wire after the
+sheet message, and its uniform draws are the epoch-1 draws. The wire is equal only as a
+theorem, so the draws agree as an `HEq`.
+`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+theorem fullWire_today_comap (plain : PlainShape s) (facts : DerivedFacts) {I σ : Type}
+    (hσ : σ = Unit) (host : HostBatches I (committedBundle s) σ)
+    (ext : Extensions I (committedBundle s) σ) (f : PublicStatement s → I)
+    (pull : HEq (host.comap f) ((todayBatches s π ρ).comap toEpoch1)) :
+    fullWire facts s host ext = PublicVerifier.rest s.core ∧
+      HEq (fullWireUniform facts s host ext) (PublicVerifier.restUniform s.core) := by
+  subst hσ
+  have pass : fullStep facts s (host.comap f) (Extensions.comap f ext) = Step.pass := by
+    rw [eq_of_heq pull]
+    exact fullStep_today_comap toEpoch1 π ρ plain facts _
+  rw [fullStep_comap] at pass
+  exact wire_uniform_of_pass pass (congrArg HostBatches.closeWire (eq_of_heq pull))
+    (congr_arg_heq HostBatches.closeUniform (eq_of_heq pull))
+
+/-- A function read through a cast of its domain is the function. -/
+private theorem heq_comp_cast {α β γ : Type} (e : α = β) (g : β → γ) :
+    HEq (fun a => g (cast e a)) g := by
+  subst e
+  rfl
+
+/-- **Knowledge soundness of the witness message and a rest, along an equality of rests.** The
+verifier that sends the full witness message and runs `R` on the rest `r` is sound at the errors
+`withMessageError s price`. Along `r = r'`, with the rests' draws, the scripts and the prices
+equal, the verifier that sends the message and runs `R'` is sound at `withMessageError s price'`.
+This is `Transport.knowledgeSound_cast_uniform` at the spec `withMessageSpec s r`. -/
+private theorem knowledgeSound_withMessage_cast {Stmt : Type} {In : OracleBundle}
+    {r r' : OracleProtocolSpec} (h : r = r') [u : Choreo.HasUniformChallenges r]
+    [u' : Choreo.HasUniformChallenges r'] (hu : HEq u u') {R : AfterMessage Stmt In s r}
+    {R' : AfterMessage Stmt In s r'} (hR : HEq R R') {WitIn : Stmt × In.Data → Type}
+    {relIn : (x : Stmt × In.Data) → WitIn x → Prop}
+    {price : ChallengeNode oracleRoles r → ℝ≥0∞} {price' : ChallengeNode oracleRoles r' → ℝ≥0∞}
+    (hp : HEq price price')
+    (sound : (Choreo.oracleVerifier (withMessage R)).rbrKnowledgeSoundness (W := fun _ _ => Unit)
+      relIn (fun _ _ _ (_ : Unit) => True) (withMessageError s price)) :
+    (Choreo.oracleVerifier (withMessage R')).rbrKnowledgeSoundness (W := fun _ _ => Unit)
+      relIn (fun _ _ _ (_ : Unit) => True) (withMessageError s price') :=
+  Transport.knowledgeSound_cast_uniform (congrArg (withMessageSpec s) h)
+    (by subst h; cases hu; rfl) (by subst h; cases hR; rfl) (by subst h; rfl) (by subst h; rfl)
+    (Transport.le_of_heq_errors (congrArg (withMessageSpec s) h) (by subst h; cases hp; rfl)) sound
+
+/-- **Knowledge soundness of the parts' verifier at a plain shape.** Take parts whose carried
+value at the plain shape `s` is `Unit` (`hσ`), and whose batches, read along
+`x ↦ (P.defaultRoute s, x)`, are today's script at `π` and `ρ` read along `toEpoch1` (`pull`).
+Suppose the epoch-1 verifier at `π` and `ρ` is round-by-round knowledge sound for halting Sail
+runs at the node errors `e` (`h`). Suppose `P.nodeError s` dominates `e` after the witness
+message: at a challenge node `c` of the parts' wire and the same node `c'` of the epoch-1 wire
+(`dominates`). Then the parts' verifier `(P.reduction s).verifier` is round-by-round knowledge
+sound for the relation that asks for a halting Sail run of `toEpoch1 x` with the witness's step
+count, at `P.nodeError s`.
+
+The proof moves `plain_knowledgeSound` along the equality of the parts' wire with the epoch-1
+wire (`fullWire_today_comap`) by `Transport.knowledgeSound_cast_uniform`. The extracted advice
+bytes are `()`: a plain shape has no advice.
+`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+theorem parts_knowledgeSound (plain : PlainShape s) (P : FullProtocolParts)
+    (hσ : P.Carried s = Unit)
+    (pull : HEq ((P.batches s).comap fun x => (P.defaultRoute s, x))
+      ((todayBatches s π ρ).comap toEpoch1))
+    {e : ChallengeNode oracleRoles (PublicVerifier.spec s.core) → ℝ≥0∞}
+    (h : (Choreo.oracleVerifier (PublicVerifier.run (s := s.core) π ρ)).rbrKnowledgeSoundness
+      (fun input => HaltingSailRun input.1) (fun _ _ _ (_ : Unit) => True) e)
+    (dominates : ∀ (c : ChallengeNode oracleRoles (P.wire s))
+      (c' : ChallengeNode oracleRoles (PublicVerifier.rest s.core)), HEq c c' →
+        e (afterFirst _ _ c') ≤ P.nodeError s (afterFirst _ _ c)) :
+    (P.reduction s).verifier.rbrKnowledgeSoundness
+      (WitIn := fun _ => Spec.Full.Epoch1.Witness s) (W := fun _ _ => Unit)
+      (fun x w => HaltingSailRun (toEpoch1 x.1) w.1) (fun _ _ _ (_ : Unit) => True)
+      (P.nodeError s) := by
+  obtain ⟨wire, uniform⟩ := fullWire_today_comap toEpoch1 π ρ plain s.derivedFacts hσ
+    (P.batches s) (P.extensions s) (fun x => (P.defaultRoute s, x)) pull
+  have nodes := congrArg (ChallengeNode oracleRoles) wire.symm
+  have advice : Spec.Full.Epoch1.AdviceBytes s.adviceRegion :=
+    cast (congrArg Spec.Full.Epoch1.AdviceBytes plain.noAdvice.symm) ()
+  exact knowledgeSound_withMessage_cast wire.symm uniform.symm
+    (remainingAt_eq_plainRemaining toEpoch1 π ρ plain P hσ (P.defaultRoute s) pull).symm
+    (heq_comp_cast nodes _)
+    (plain_knowledgeSound toEpoch1 π ρ advice h fun c => dominates _ c (cast_heq nodes c))
+
+/-- **The same from the epoch-1 statement.** At the public defaults (`π = 0` and the zero
+crossing route), the epoch-1 statement `Epoch1.BinaryJoltRbrKnowledgeSoundAt s.core`, which
+`Epoch1.Soundness.rbrKnowledgeSound` proves, gives knowledge soundness of the parts' verifier at
+`P.nodeError s`, when `P.nodeError s` is at least the epoch-1 price `PathBudget.atNode` of the
+compressed ledger at every challenge after the message (`dominates`).
+`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+theorem parts_knowledgeSound_of_epoch1 (plain : PlainShape s) (P : FullProtocolParts)
+    (hσ : P.Carried s = Unit)
+    (pull : HEq ((P.batches s).comap fun x => (P.defaultRoute s, x))
+      ((todayBatches s (fun _ => 0) UnreservedVerifier.zeroRoute).comap toEpoch1))
+    (epoch1 : Composition.Epoch1.BinaryJoltRbrKnowledgeSoundAt s.core)
+    (dominates : ∀ (c : ChallengeNode oracleRoles (P.wire s))
+      (c' : ChallengeNode oracleRoles (PublicVerifier.rest s.core)), HEq c c' →
+        PathBudget.atNode (PublicVerifier.restUniform s.core).uniform (compressedNodes s.core) c'
+          ≤ P.nodeError s (afterFirst _ _ c)) :
+    (P.reduction s).verifier.rbrKnowledgeSoundness
+      (WitIn := fun _ => Spec.Full.Epoch1.Witness s) (W := fun _ _ => Unit)
+      (fun x w => HaltingSailRun (toEpoch1 x.1) w.1) (fun _ _ _ (_ : Unit) => True)
+      (P.nodeError s) :=
+  parts_knowledgeSound toEpoch1 (fun _ => 0) UnreservedVerifier.zeroRoute plain P hσ pull epoch1
+    dominates
 
 end BinaryJoltQed.Piop.Composition.Full
