@@ -741,7 +741,9 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OpeningPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Affine
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Closing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Later
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Product
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Split
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Straddle

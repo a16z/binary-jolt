@@ -41,6 +41,10 @@ no lemma does yet.
 * `Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_of_registered`: a placed join host,
   `JoinReadsJoined`, `PortedExitHonest`, a registration with the handoff's gathers and gathers
   that fit the exit give `JoinInputReadsBatch`.
+* `Schedule.SlotHandoff.PrefixHandoff.joinedClaim_of_joinInputReadsBatch`: the converse for the
+  joined member, where the split exists and the port exit claims hold.
+* `Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_iff_atTriple`: `JoinInputReadsBatch`
+  is the batch's read at the triple.
 -/
 
 noncomputable section
@@ -216,5 +220,62 @@ theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_of_registered
     p.routing out data (p.joinReadsFolds_of_host placed u data held.1 y sigma lambdas out stored)
     split joint fit honest
   rwa [gathers] at h
+
+/-- **A true slot batch output gives the joined claim, at a registration.** This is the converse
+of `joinInputReadsBatch_of_registered` for the joined member. Let the registration `regOf` have
+the handoff's gathers, let those gathers fit the exit shape, and let true ported exit claims give
+the honest port fields. If a true join input with true port exit claims gives a true batch output
+(`JoinInputReadsBatch`), then wherever the registration splits a batch output stored as `u` into
+`joined`, the joined claim is its sum over the cycle cube: in characteristic two it is the
+output's gather residual claim (`Join.join_claim_iff`).
+
+So the two statements agree where the split exists and the port exit claims hold.
+`JoinReadsJoined` asks more in two places. It asserts that the split exists, which the output
+language does not give, since `Join.Registered.ofOutput` may return none. It also assumes only
+the join input, not the port exit claims.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:62-90` (`Pending::split`) -/
+theorem Schedule.SlotHandoff.PrefixHandoff.joinedClaim_of_joinInputReadsBatch
+    {families : Join.Families}
+    (regOf : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
+      Join.Registered (committedBundle s) d.view.logT families)
+    (gathers : ∀ y sigma lambdas, (regOf y sigma lambdas).gathers = p.gathersOf y sigma lambdas)
+    (fits : ∀ y sigma lambdas, ∀ g ∈ p.gathersOf y sigma lambdas, g.Fits p.exit)
+    (ports : p.PortedExitHonest admitted hlogs mirrors config sameT sent reported
+      reported_after)
+    (reads : p.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported
+      reported_after)
+    (u : d.link.Pre) (data : (committedBundle s).Data)
+    (held : d.stage.InputHolds (d.link.statement u) data ∧
+      (d.link.portedExit (committedInventory admitted hlogs mirrors config sameT)
+        sent reported reported_after).Holds (sent u) data)
+    (y : d.host.Outer) (sigma : Fin d.view.logRecords → F128) (lambdas : Fin 5 → F128)
+    (out : Router.Slots.Virtual.VirtualOutput ⟨d.view.logT⟩ p.exit)
+    (stored : p.toPre y sigma lambdas out = u)
+    {joined : Join.Joined (committedBundle s) d.view.logT}
+    (split : (regOf y sigma lambdas).ofOutput out = some joined) :
+    Join.claimValue joined = Hosted.cubeSum (Join.joinSummand d.view.logT joined data) := by
+  have fit : ∀ g ∈ (regOf y sigma lambdas).gathers, g.Fits p.exit := by
+    rw [gathers]
+    exact fits y sigma lambdas
+  have honest : out.port = honestPortFields d.view.logT (regOf y sigma lambdas).gathers p.exit
+      out.alpha out.prefixPoint data := by
+    rw [gathers]
+    exact ports u data held.2 y sigma lambdas out stored
+  have batch : (out, data) ∈ Router.Slots.Virtual.outputLanguage p.routing
+      (p.gathersOf y sigma lambdas) p.exit := reads u data held y sigma lambdas out stored
+  rw [← gathers] at batch
+  obtain ⟨-, residual⟩ := batch
+  exact (Join.join_claim_iff (domain := ⟨d.view.logT⟩) (fun x => CharTwo.add_self_eq_zero x)
+    (regOf y sigma lambdas) out data split fit honest).mpr residual
+
+/-- **At the triple, the two forms of "a true join input gives a true batch output" agree**: the
+triple-indexed handoff's and that of the batch read at the triple (`batchOutputHolds_atTriple`).
+-/
+theorem Schedule.SlotHandoff.PrefixHandoff.joinInputReadsBatch_iff_atTriple :
+    p.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported reported_after ↔
+      p.atTriple.JoinInputReadsBatch admitted hlogs mirrors config sameT sent reported
+        reported_after :=
+  ⟨fun reads u data held => (p.batchOutputHolds_atTriple u data).2 (reads u data held),
+    fun reads u data held => (p.batchOutputHolds_atTriple u data).1 (reads u data held)⟩
 
 end BinaryJoltQed.Piop.Composition.Full

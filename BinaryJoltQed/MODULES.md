@@ -774,7 +774,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterFront.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterFront.lean) | The sparse prologue of the outer stage draws what its nonce row prices | hand-written |
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Affine.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Affine.lean) | The affine peel bound | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Closing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Closing.lean) | The closing gather's coefficients at the state after registration | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Draw.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Draw.lean) | The coefficient draw of a gather that does not close the slot inputs | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/Later.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Later.lean) | The later providers' registration stages at their own ledger rows | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Product.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Product.lean) | The peel step of a binary product that does not close the slot inputs | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Split.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Split.lean) | The registered gathers split in the order of the transcript | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Straddle.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Straddle.lean) | The peel step of a crossing family that does not close the slot inputs | hand-written |
