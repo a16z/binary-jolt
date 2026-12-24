@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Bigint.Proofs.DecodedCertificates
+import BinaryJoltQed.Piop.Bigint.Proofs.RegistrationSpec
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 
@@ -29,7 +29,12 @@ $1/q$.
 ## What stays a parameter
 
 * The derivation of the advice claims: the exchange takes its result, an `Option`, as an
-  argument. No Lean definition computes `advice_claims_with_plan` yet.
+  argument. No Lean definition computes `advice_claims_with_plan`: its inputs, the front's
+  normalized advice endpoints with their weight tensors
+  (`crates/binary-jolt-verifier/src/bitz/leaves.rs:411`, `AdviceEndpoint`;
+  `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:198`, `OmegaTensor`) and the committed
+  placement's rectangles (`crates/binary-jolt-verifier/src/bitz/bigint.rs:20`,
+  `BigintPlacement`), have no Lean type yet.
 * The Boolean `classesOk` of the registration's shape checks between the two draws.
 * The residuals of the native endpoints, as in `Bigint.gatherCoefficients_checked`.
 
@@ -44,6 +49,8 @@ $1/q$.
 * `registration_checked`: the registration is certified at any error that covers its two draws.
 * `registrationRows_root`, `registrationRows_gathers`: the ledger's errors of the two draws.
 * `registration_checkedAt_rows`: the registration is certified at its ledger rows.
+* `registration_checkedAt_shape`: the same for the classes that the shape registers, with the
+  decoded records.
 -/
 
 noncomputable section
@@ -55,7 +62,10 @@ open scoped ENNReal
 open VirtualOperands (Weight)
 open Router.Slots (Checked Errors)
 open BinaryJoltQed.Piop.Bigint (ClassRecords pointCoordinates maxPointLength splitPoints
-  GathersClose prob_registrationPoints_le prob_gatherCoefficients_le)
+  GathersClose prob_registrationPoints_le prob_gatherCoefficients_le shapeRegistration
+  decodedClasses decodedClasses_valid decoded_pointCoordinates shapeRegistration_length
+  ledger_logRecords)
+open Integer.Bridge (PointerLayout)
 open Ledger (nodeError phaseLoss)
 open Ledger.Epoch1 (coordinates)
 
@@ -300,5 +310,51 @@ theorem registration_checkedAt_rows (records : Ledger.Full.BigintRecords) (logT 
   · rw [registrationRows_gathers records hP hG hPos]
     change _ ≤ ((1 : ℕ) : ℝ≥0∞) / Fintype.card F128
     rw [Nat.cast_one, one_div]
+
+/-- **The registration of the shape's classes is certified at its ledger rows.** The classes are
+those that the shape registers (`Bigint.shapeRegistration`), with the records that
+`Bigint.decodedClasses` decodes from `data`. The ledger is the shape's
+(`Shape.bigintRecords`). This is `registration_checkedAt_rows` with its size and exponent
+premises discharged.
+
+Why `hRegistered`: the shape registers some class. With no class, Rust places no Xbigint record
+and runs no registration (`Bigint.Skipped`); every registered class adds two coefficients, so the
+coefficient vector is then not empty.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+theorem registration_checkedAt_shape (s : Spec.Full.Epoch1.Shape)
+    (parts : Spec.Full.Epoch1.BigintRecordParts) (lives : Fin 10 → ℕ)
+    (hPos : ∀ j : Fin (shapeRegistration s).length, 0 < ((shapeRegistration s)[j.1]).capacity)
+    (hLive : ∀ j : Fin (shapeRegistration s).length,
+      ((shapeRegistration s)[j.1]).live lives ≤ ((shapeRegistration s)[j.1]).capacity)
+    {logT : ℕ} (pointers : ∀ j : Fin (shapeRegistration s).length,
+      PointerLayout O logT ((shapeRegistration s)[j.1]).logRecords)
+    (advice imm : O.Data → Weight F128) (data : O.Data) (residuals : Fin parts.endpoints → F128)
+    (other : F128) (classesOk : Bool)
+    (after : (Fin (pointCoordinates (decodedClasses (fun j => (shapeRegistration s)[j.1]) lives
+        hPos hLive pointers data)) → F128) →
+      (Fin (parts.endpoints + 2 * (shapeRegistration s).length) → F128) → T)
+    (r : R) (hRegistered : shapeRegistration s ≠ []) :
+    Checked ((registrationExchange (O := O) (R := R) _ _ classesOk after).protocol r) data
+      ((∀ e, residuals e = 0) ∧ ∀ j, (decodedClasses (fun j => (shapeRegistration s)[j.1])
+        lives hPos hLive pointers data j).MembershipHolds (advice data) (imm data))
+      (fun out _ => GathersClose logT (decodedClasses (fun j => (shapeRegistration s)[j.1])
+        lives hPos hLive pointers data) (splitPoints _ out.1) advice imm data residuals other
+        out.2.1)
+      (ledgerError (s.bigintRecords parts).registrationEvents
+        (bigintRegistrationProtocolSpec _ (parts.endpoints + 2 * (shapeRegistration s).length)))
+    := by
+  refine registration_checkedAt_rows (s.bigintRecords parts) logT _
+    (decodedClasses_valid _ lives hPos hLive pointers data) advice imm data residuals other
+    classesOk after r (decoded_pointCoordinates s parts lives hPos hLive pointers data).symm
+    (by rw [shapeRegistration_length s parts]; rfl) ?_ fun j => ?_
+  · have := List.length_pos_iff.mpr hRegistered
+    omega
+  · have mem : ((shapeRegistration s)[j.1]).logRecords ∈
+        (s.bigintRecords parts).classes.map (·.logRecords) := by
+      rw [ledger_logRecords]
+      exact List.mem_map_of_mem (List.getElem_mem _)
+    obtain ⟨c, hc, eq⟩ := List.mem_map.mp mem
+    exact ⟨c, hc, eq⟩
 
 end BinaryJoltQed.Piop.Composition.Full.Spine.BigintParts

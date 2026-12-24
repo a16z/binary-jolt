@@ -76,7 +76,7 @@ theorem shapeRegistration_length (parts : Spec.Full.Epoch1.BigintRecordParts) :
   rw [s.bigintRecords_classes parts, List.length_map]
 
 /-- The ledger entry of each registered class has the class's record exponent. -/
-private theorem ledger_logRecords (parts : Spec.Full.Epoch1.BigintRecordParts) :
+theorem ledger_logRecords (parts : Spec.Full.Epoch1.BigintRecordParts) :
     ((s.bigintRecords parts).classes.map (·.logRecords)) =
       (shapeRegistration s).map fun c => Full.clog2 c.capacity := by
   rw [s.bigintRecords_classes parts, List.map_map]

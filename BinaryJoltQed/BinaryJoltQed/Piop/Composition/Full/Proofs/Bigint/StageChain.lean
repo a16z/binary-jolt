@@ -73,7 +73,7 @@ member list.
 | front | `bitzFront` | yes | the front |
 | advice claims | `adviceClaimsExchange` | yes | `beforeOuter` |
 | registration | `registrationExchange` | yes | `beforeOuter` |
-| sparse prologue | none | none | `outerMembers` |
+| sparse prologue | `[]` (no Xbigint member) | pricing only | `outerMembers` |
 | slot gathers | none | none | `registrations` |
 | cycle member | none | none | `registrations` |
 | record phase | none | none | `afterCycles` |
@@ -96,13 +96,21 @@ The four certificates, with their start claim, end claim and error:
 * bytecode members: `PortInventory.portChecked_of_keccak_bigint`, from `IncrementsHold` to
   `portPost`, at `portErrors`.
 
+* sparse prologue: Xbigint adds no member, since Rust's prologue walks the M blocks only and
+  rejects an Xbigint decoder input (`crates/binary-jolt-verifier/src/bitz/sparse.rs:750`). Its
+  script is the empty member list. What Xbigint changes is the front the outer stage reads:
+  `BigintParts.ledgerShape_outerEvents_exactlyPricedBy_xbigint` prices the outer stage at the
+  joint plan's front, for a sparse plan that passes sparse admission and uses that plan. No Lean
+  statement yet recovers such a sparse plan from the joint plan.
+
 The advice claims and the registration are in `Spine.BigintParts`
 (`Full/Spine/Bigint/Registration.lean`). The advice claims' script takes the result of the
-derivation as an argument: no Lean definition computes Rust's `advice_claims_with_plan` yet. The
-registration's script takes its shape checks as one Boolean and the endpoint residuals as a
-parameter, as `Bigint.gatherCoefficients_checked` does. Its certificate takes the premise `hLog`
-that each class's record exponent is that of a ledger class; for the classes that the shape
-registers, this is the private `ledger_logRecords` of `Bigint/Proofs/RegistrationSpec.lean`.
+derivation as an argument: no Lean definition computes Rust's `advice_claims_with_plan`, since
+its inputs (the front's normalized advice endpoints and the committed rectangles of the classes)
+have no Lean type yet. The registration's script takes its shape checks as one Boolean and the
+endpoint residuals as a parameter, as `Bigint.gatherCoefficients_checked` does. For the classes
+that the shape registers, `BigintParts.registration_checkedAt_shape` gives the certificate at
+the shape's ledger rows, with no premise on sizes or record exponents.
 
 The front's certificate is about the front alone, over the committed bits. The stage-context form
 `frontContext_bitzFront_round_by_round_sound` puts it over a larger oracle bundle. The port
