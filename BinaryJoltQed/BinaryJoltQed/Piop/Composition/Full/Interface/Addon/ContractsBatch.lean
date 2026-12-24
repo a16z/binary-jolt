@@ -284,6 +284,47 @@ theorem addonMembersOf_bothProducts (keccak : full.keccak = none) (bigint : full
     hm (hostsInventory_alone_gf full parts off on hgf records digitCount)
     (ProductRecordMember.hostsInventory_cl parts off p hcl on hp)
 
+/-- **With only the GF product, no Keccak partition and no Xbigint class, the add-on claims host
+the shape's members** when the GF product holds the record slot alone, the binary view and its
+pointer have the GF product's dimensions, the CL part hosts no claim, and the M part is the
+reserved table's record member. -/
+theorem addonMembersOf_gfOnly (keccak : full.keccak = none) (bigint : full.bigint = none)
+    {g : Ledger.Epoch1.ProductShape} (hgf : full.base.gf = some g) (noCl : full.base.cl = none)
+    (on : Schedule.Addon.xgf128.enabled cfg = true) (records : view.logRecords = g.recordBits)
+    (digitCount : digits.layout.digitCount = g.digits)
+    (hk : (parts .xkeccak).shapes = []) (hb : (parts .xbigint).shapes = [])
+    (hc : (parts .zbc).shapes = [])
+    (m : MTableMember O (BytecodeStatement host) full.base.reserved) (hm : parts .m = m.part) :
+    AddonMembersOf full (Schedule.AddonClaims.ofParts parts off
+      (some (Schedule.RecordSlot.alone .xgf128 (.inr rfl) on))) := by
+  refine addonMembersOf_ofParts parts off _ (fun _ h => by cases h; exact .inr rfl) keccak bigint
+    hk hb m hm (hostsInventory_alone_gf full parts off on hgf records digitCount)
+    (ofParts_hostsInventory full parts off _ .zbc
+      (fun _ h => by cases h; exact Schedule.Addon.noConfusion) ?_)
+  rw [hc, addonInventory, noCl]
+  rfl
+
+/-- **With only the CL product, no Keccak partition and no Xbigint class, the add-on claims host
+the shape's members** when the CL product holds the record slot alone, the binary view and its
+pointer have the CL product's dimensions, the GF part hosts no claim, and the M part is the
+reserved table's record member. -/
+theorem addonMembersOf_clOnly (keccak : full.keccak = none) (bigint : full.bigint = none)
+    {c : Ledger.Epoch1.ProductShape} (noGf : full.base.gf = none) (hcl : full.base.cl = some c)
+    (on : Schedule.Addon.zbc.enabled cfg = true) (records : view.logRecords = c.recordBits)
+    (digitCount : digits.layout.digitCount = c.digits)
+    (hk : (parts .xkeccak).shapes = []) (hb : (parts .xbigint).shapes = [])
+    (hg : (parts .xgf128).shapes = [])
+    (m : MTableMember O (BytecodeStatement host) full.base.reserved) (hm : parts .m = m.part) :
+    AddonMembersOf full (Schedule.AddonClaims.ofParts parts off
+      (some (Schedule.RecordSlot.alone .zbc (.inl rfl) on))) := by
+  refine addonMembersOf_ofParts parts off _ (fun _ h => by cases h; exact .inl rfl) keccak bigint
+    hk hb m hm
+    (ofParts_hostsInventory full parts off _ .xgf128
+      (fun _ h => by cases h; exact Schedule.Addon.noConfusion) ?_)
+    (hostsInventory_alone_cl full parts off on hcl records digitCount)
+  rw [hg, addonInventory, noGf]
+  rfl
+
 end Members
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -667,6 +667,8 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortBatchShape
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortSegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ScheduledTicks
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeBatch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SingleDraws

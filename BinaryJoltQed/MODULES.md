@@ -698,6 +698,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/PortSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PortSegments.lean) | The segments of the port parameters and the port batch | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ProductExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ProductExchanges.lean) | Exact pricing of the binary product exchanges | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ScheduledTicks.lean) | The priced ticks are the ticks the schedule runs | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/ShapeAddons.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ShapeAddons.lean) | The add-on claims of a shape with no Keccak and no Xbigint | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/ShapeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ShapeBatch.lean) | The port batch of a shape with no Keccak and no Xbigint | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedForest.lean) | The exponent forest with the Keccak GKR in shared ticks | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SharedTickDraws.lean) | The priced draws of a shared tick | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/SingleDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/SingleDraws.lean) | Single draws in a row are one squeeze, at every length | hand-written |
