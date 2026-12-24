@@ -639,6 +639,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Unreserved
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedLayout
+import BinaryJoltQed.Piop.Composition.Full.Embedding.AdmittedPlacement
 import BinaryJoltQed.Piop.Composition.Full.Embedding.BaseWidths
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput

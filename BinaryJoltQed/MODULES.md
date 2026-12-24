@@ -670,6 +670,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Typing.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Typing.lean) | The record typing of every configuration | hand-written |
 | [`Piop/Composition/Full/Defs/WitnessOracle.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/WitnessOracle.lean) | The witness message of the full verifier | hand-written |
 | [`Piop/Composition/Full/Embedding/AdmittedLayout.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/AdmittedLayout.lean) | An admitted full statement has the native layout of its exponents | hand-written |
+| [`Piop/Composition/Full/Embedding/AdmittedPlacement.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/AdmittedPlacement.lean) | What full admission gives of `Instance.Projects` | hand-written |
 | [`Piop/Composition/Full/Embedding/BaseWidths.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/BaseWidths.lean) | Today's admission uses the native layout of its exponents | hand-written |
 | [`Piop/Composition/Full/Embedding/Frame.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/Frame.lean) | Today's admission passes the checks of the full frame | hand-written |
 | [`Piop/Composition/Full/Embedding/HonestInput.lean`](BinaryJoltQed/Piop/Composition/Full/Embedding/HonestInput.lean) | Today's honest input gives the full honest input | hand-written |

@@ -190,8 +190,13 @@ private theorem window_of_bounds {pcBase imm : Word} {k : ℕ} (hk : 4 * k < 2 ^
     · exact ⟨1, by show _ = _ - _ + BitVec.ofNat 32 1; bv_omega⟩
     · exact ⟨2, by show _ = _ - _ + BitVec.ofNat 32 2; bv_omega⟩
 
-/-- The selector, digit, immediate and register clauses of a valid row, from its stored row. -/
-private theorem kinds_registers {I : InstructionSet} {cfg : Configuration}
+/-- **The selector, digit, immediate and register clauses of a lowered row.** Let `pub` be the
+lowering of `code` and let every row that `I` lowers to pass the codec checks. Then a valid row
+selects one variant `v`; its kind, branch and store fields are the digits of `v`; its immediate is
+in the access window of `v` or sign-extended; and it names one register each for `rs1`, `rs2` and
+`rd`. These are the `kinds` and `registers` clauses of `Protocol.Configured.RowsEncoded`.
+`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`) -/
+theorem kinds_registers {I : InstructionSet} {cfg : Configuration}
     (passes : LowersCodecRows I cfg) {lowestAddress : Word} {code : I.Program}
     {pub : PublicRows a b} (lowers : LowersTo I cfg lowestAddress code pub) {k : Fin (2 ^ b)}
     (hv : pub.valid k = true) :
@@ -228,8 +233,13 @@ private theorem kinds_registers {I : InstructionSet} {cfg : Configuration}
   · rw [stores.rs2 u]; simp [Fin.ext_iff]
   · rw [stores.rd u]; simp [Fin.ext_iff]
 
-/-- The target and window clauses of a valid row with selector `q`, from its stored row. -/
-private theorem target_window {I : InstructionSet} {cfg : Configuration}
+/-- **The target and window clauses of a lowered row.** Let `pub` be the lowering of `code` in
+a table of at most $2^{28}$ rows, and let every row that `I` lowers to pass the codec checks.
+Then `PCImm` of a valid row is the PC plus the immediate when its variant reads the target, and
+the PC otherwise, and its high word is one of the four words of the codec window. These are the
+`target` and `window` clauses of `Protocol.Configured.RowsEncoded`.
+`crates/binary-jolt-arith/src/codec.rs:97` (`Codec::pc_plus_imm_high_words`) -/
+theorem target_window {I : InstructionSet} {cfg : Configuration}
     (passes : LowersCodecRows I cfg) {lowestAddress : Word} {code : I.Program}
     {pub : PublicRows a b} (lowers : LowersTo I cfg lowestAddress code pub)
     (small : b ≤ 28) {k : Fin (2 ^ b)} (hv : pub.valid k = true) :
