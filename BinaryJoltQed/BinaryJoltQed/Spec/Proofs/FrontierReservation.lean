@@ -24,7 +24,7 @@ the planner's `String.splitOn` does, so the kernel never decodes the UTF-8 bytes
 namespace BinaryJoltQed.Spec
 
 open Piop.Integer hiding choosePrime
-open private frontier checkedSchedule levelChains from BinaryJoltQed.Spec.Defs.Plan
+open BitzPlanner (frontier checkedSchedule levelChains)
 open private splitWords splitWords_eq from BinaryJoltQed.Spec.Proofs.Frontier
 
 /-- The row exponent of one hexadecimal digit of a frontier word.
