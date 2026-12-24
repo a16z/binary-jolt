@@ -49,9 +49,11 @@ early link modules and a checked early link.
   indicators: `cornerLinkInputs_cycleColumn` and `cornerLinkInputs_mirrorColumn` give them as the
   aux reads on the record's indicators of the chunk. Where those indicators are one-hot for the
   digit $v$, the columns are $\mathrm{eq}(r_u, v)$ and the equality weight of the reflected digit
-  (`cornerLinkInputs_cycleColumn_oneHot`, `cornerLinkInputs_mirrorColumn_oneHot`). That the
-  indicators are one-hot is what the mirror certificate checks; no theorem yet derives it from the
-  `OneHot` member.
+  (`cornerLinkInputs_cycleColumn_oneHot`, `cornerLinkInputs_mirrorColumn_oneHot`). The record's
+  mirror check at $r_3$ forces one-hot indicators except on few points $r_3$
+  (`card_cornerMirrorHolds_le`). No theorem yet derives that mirror check from the accepted sum
+  of the `OneHot` member: it needs the port batch's sumcheck at `memory.bytecode`, the zero check
+  over $r_{\mathrm{link}}$ and the separation by the mirror coefficients.
 
 ## Main definitions
 

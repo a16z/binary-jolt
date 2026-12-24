@@ -356,8 +356,9 @@ the digit value `v` (`affineOneHot`). Then the cycle column of `u` is $\mathrm{e
 $r_u$ chunk `u`'s coordinates in the cycle point $r_3$.
 
 Why each premise is there. `hv`: a digit of a chunk of width $w$ is below $2^w$. `oneHot`: the
-record's indicators are one-hot. The verifier checks this through the mirror certificate
-(`OneHot`); this lemma takes it as given. -/
+record's indicators are one-hot. The mirror check of a certified chunk at $r_3$ forces it except
+on few points $r_3$ (`card_cornerMirrorHolds_le`), and a one-bit chunk whose cell is a bit is
+one-hot (`exists_affineOneHot_of_width_one`). -/
 theorem cornerLinkInputs_cycleColumn_oneHot (data : (committedBundle s).Data)
     (u : Fin (keccakCycleWidths logT).length)
     (x : Vertex (keccakRecordBits (cornerCapacity keccak s.records c))) {v : ℕ}
