@@ -331,7 +331,8 @@ tree node, leaf and VOLE stream are derived from the specification's parameters.
 One verifier source serves all twelve sets through per-set tables. It uses only the calls of
 [Batched calls for FAEST](#batched-calls-for-faest) and the epoch 1 Keccak calls, no port
 exceeds 512 words, and it accepts and rejects the vectors of the reference implementation.
-At `W_MAX = 512`, per signature, from one build of the guest traced on all twelve sets:
+The table gives per-signature results at `W_MAX = 512` from one trace series that uses a separate guest
+executable for each parameter set:
 
 | Set | Trace rows, calls in software (measured) | Projected rows (derived from trace) | Padded projection (derived) | Calls (derived sum) | AES calls (measured) | AES blocks (derived) | Words written (derived) |
 |---|---:|---:|---:|---:|---:|---:|---:|
