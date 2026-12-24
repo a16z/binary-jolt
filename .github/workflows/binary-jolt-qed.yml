@@ -15,9 +15,10 @@ permissions:
 
 concurrency:
   group: binary-jolt-qed-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  # A newer PR head supersedes a running check. A push to main is not cancelled, so
-  # its Lean build finishes and saves the cache.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # No run is cancelled: each one finishes and saves its Lean build, so the next run on the
+  # same PR rebuilds only what changed. A newer PR head waits for the running check, and
+  # replaces any older head that is still waiting.
+  cancel-in-progress: false
 
 jobs:
   # On PRs and pushes, build Lean when a build input changes. Count moves out of
@@ -168,7 +169,8 @@ jobs:
           use-mathlib-cache: true
       # A build without a cache takes over an hour. Restoring the build of the last run on
       # main, the default branch, whose caches every branch and PR can read, lets Lake
-      # rebuild only the modules whose inputs changed. The cache holds the builds of this package,
+      # rebuild only the modules whose inputs changed. A PR also saves its own build after each
+      # run and restores that one first. The cache holds the builds of this package,
       # the dependencies Lake builds from source, and the RISC-V Sail model. Mathlib and its
       # dependencies come from their own cache, and the whole `.lake` (7 GB) would evict the
       # repository's Rust caches. The restore runs after lean-action has cloned the packages, so
@@ -177,7 +179,21 @@ jobs:
         name: Name the Lean build cache
         env:
           INPUTS: ${{ hashFiles('BinaryJoltQed/lean-toolchain', 'BinaryJoltQed/lake-manifest.json') }}
-        run: echo "prefix=qed-lean-v2-$INPUTS-" >> "$GITHUB_OUTPUT"
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          prefix="qed-lean-v2-$INPUTS-"
+          {
+            echo "prefix=$prefix"
+            if [ -n "$PR" ]; then
+              # Not a prefix of the keys saved on main, and the reverse.
+              echo "own=${prefix}pr$PR-"
+              echo "key=${prefix}pr$PR-$HEAD"
+            else
+              echo "own=$prefix"
+              echo "key=$prefix$HEAD"
+            fi
+          } >> "$GITHUB_OUTPUT"
       - name: Restore the Lean build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -191,8 +207,10 @@ jobs:
             BinaryJoltQed/.lake/packages/cslib/.lake/build
             BinaryJoltQed/.lake/packages/QuantumFoundations/.lake/build
             third-party/sail-riscv-lean/.lake/build
-          key: ${{ steps.lean-cache.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.lean-cache.outputs.prefix }}
+          key: ${{ steps.lean-cache.outputs.key }}
+          restore-keys: |
+            ${{ steps.lean-cache.outputs.own }}
+            ${{ steps.lean-cache.outputs.prefix }}
       # ArkLib's libraries load `ArkLibLintPlugin:shared` as a plugin. When one `lake build` compiles
       # ArkLib from source, Lake can schedule that shared library twice, and the two links write the
       # same file at once, which has failed CI runs. Building the plugin alone first
@@ -201,6 +219,7 @@ jobs:
         working-directory: BinaryJoltQed
         run: lake build @ArkLib/ArkLibLintPlugin:shared
       - name: Build
+        id: build
         working-directory: BinaryJoltQed
         run: lake build
       - name: Run compiled Lean fixture checks
@@ -216,11 +235,15 @@ jobs:
       - name: Check the proof axiom boundary
         working-directory: BinaryJoltQed
         run: lake lean CheckAxioms.lean
-      # Saved before the Rust build fills the disk. Only runs on main save (pushes,
-      # the daily schedule and manual runs), and the older entries are deleted, so one saved build
-      # stays in the cache.
+      # Saved before the Rust build fills the disk. Runs on main (pushes, the daily schedule and
+      # manual runs) and PR runs save, and the older entries of the same branch or PR are deleted,
+      # so one saved build stays in the cache for main and one for each open PR. A PR run saves
+      # after a failed build too: the modules that did build are not built again.
       - name: Save the Lean build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: >-
+          !cancelled() && steps.build.outcome != 'skipped' &&
+          (github.event_name == 'pull_request' ||
+          (github.ref == 'refs/heads/main' && steps.build.outcome == 'success'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -233,26 +256,38 @@ jobs:
             BinaryJoltQed/.lake/packages/cslib/.lake/build
             BinaryJoltQed/.lake/packages/QuantumFoundations/.lake/build
             third-party/sail-riscv-lean/.lake/build
-          key: ${{ steps.lean-cache.outputs.prefix }}${{ github.sha }}
+          key: ${{ steps.lean-cache.outputs.key }}
       - name: Delete the superseded Lean builds
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: >-
+          !cancelled() && steps.build.outcome != 'skipped' &&
+          (github.event_name == 'pull_request' ||
+          (github.ref == 'refs/heads/main' && steps.build.outcome == 'success'))
         # Cleanup is housekeeping: an API error here must not fail the push or skip the
         # route comparison below.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEEP: ${{ steps.lean-cache.outputs.prefix }}${{ github.sha }}
+          KEEP: ${{ steps.lean-cache.outputs.key }}
+          OWN: ${{ steps.lean-cache.outputs.own }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # The save step succeeds even when its upload fails, and a rerun of an older commit
           # must not evict a newer build: prune only when this commit is the tip and its
           # build is listed.
-          tip=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-          if [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "main is now at $tip; keeping every Lean build"
+          if [ -n "$PR" ]; then
+            ref="refs/pull/$PR/merge"
+            tip=$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha)
+          else
+            ref=refs/heads/main
+            tip=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          fi
+          if [ "$tip" != "$HEAD" ]; then
+            echo "the tip is now $tip; keeping every Lean build"
             exit 0
           fi
-          caches=$(gh cache list --ref refs/heads/main --key qed-lean- --limit 100 --json id,key)
+          caches=$(gh cache list --ref "$ref" --key "$OWN" --limit 100 --json id,key)
           if ! jq -e --arg keep "$KEEP" 'any(.[]; .key == $keep)' <<<"$caches" >/dev/null; then
             echo "::warning::The Lean build $KEEP was not saved; keeping the previous builds"
             exit 0
