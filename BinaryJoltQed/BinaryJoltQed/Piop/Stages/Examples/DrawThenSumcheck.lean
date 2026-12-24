@@ -46,9 +46,10 @@ claims by name.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`), the transcript draw that
-  the first stage models.
-* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (the Sum-check rounds).
+* `crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52), the
+  transcript draw that the first stage models.
+* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43), the
+  Sum-check rounds.
 -/
 
 noncomputable section
@@ -66,7 +67,7 @@ variable {n : ℕ} {O : OracleBundle} (f : O.Data → MvPolynomial (Fin n) F128)
 variable (O) in
 /-- **The draw.** The verifier draws a challenge `ρ` and outputs it. It reads no claim, checks
 nothing and keeps the committed data.
-`crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52) -/
 def drawChallenge : Stage O Unit F128 where
   spec := OracleProtocolSpec.challenge F128 OracleProtocolSpec.done
   script :=

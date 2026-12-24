@@ -104,7 +104,7 @@ are a message before the terminal check, and Rust appends them to the transcript
 (`engine.rs::verify`, line 773); no challenge falls between the two, so the order changes no
 challenge.
 
-**What `Batch` covers of Rust's `verify`.** `engine.rs::verify` (lines 671-786) runs one batch.
+**What `Batch` covers of Rust's `verify`.** `engine.rs::verify` (lines 671-784) runs one batch.
 `Batch` covers the coefficients and the combined claim (lines 710-715), the rounds (719-725), the
 sent values (727-730), the weights, the terms and the terminal check (732-771), and the append of
 the sent values (773). The claims of hosted members, which Rust computes from the inputs
@@ -115,17 +115,19 @@ a block:
   before the coefficients, is the one-send stage `sendStage`. The batch then starts at the draw of
   the coefficients, and its input claims `In` carry values already sent.
 * A challenge that a stage draws before its batch, such as the `γ` of `memory.read`, is the
-  one-draw stage `drawStage`, a draw of the transcript (`engine.rs`, lines 49-53).
+  one-draw stage `drawStage`, a draw of the transcript (`engine.rs::Evidence::draw`, lines
+  49-52).
 
-The prefix mode (lines 706-718), which `router.slots` uses when it has gathers, replaces the
-rounds by a head, an exit message and a tail; it is outside `Batch`.
+The prefix mode, which `router.slots` uses when it has gathers, replaces the rounds by a head, an
+exit message and a tail; it is outside `Batch`. In `verify` it is the gathers (lines 706-709) and
+the call of `engine/prefix.rs::reduce` in place of the rounds (lines 716-718).
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-786), as above.
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784), as above.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`
-  (lines 565-633): the idle factor `1 − r_j` (`idle_selector`, line 528) and the deferral of a
-  member, whose residual is the final value minus the expected sum.
+  (lines 541-632): the idle factor `1 − r_j` (`idle_selector`, lines 528-531) and the deferral of
+  a member (lines 565-570 and 626-630), whose residual is the final value minus the expected sum.
 * `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/
 

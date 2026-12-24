@@ -57,8 +57,8 @@ before and after the stage.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`), the transcript draw that the
-  one-draw stage models.
+* `crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52), the
+  transcript draw that the one-draw stage models.
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696), the input message of
   a batch, which the one-send stage models; `memory.image` reads one field there
   (`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::inputs`, line 141).
@@ -165,7 +165,7 @@ structure WithValue (In V : Type) where
 /-- **The one-draw stage.** The verifier draws a challenge `c` from `C` and outputs it beside the
 input claims `x`; it checks nothing and keeps the committed data. The output claims `Post ⟨x, c⟩`
 may say something about `c`, such as a Schwartz–Zippel event, and the draw charges `ε`.
-`crates/binary-jolt-verifier/src/stages/engine.rs:49-52` (`draw`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52) -/
 def drawStage (C : Type) [SampleableType C] (Pre : In → O.Data → Prop)
     (Post : WithValue In C → O.Data → Prop) (ε : ℝ≥0∞) : Stage O In (WithValue In C) where
   spec := OracleProtocolSpec.challenge C OracleProtocolSpec.done

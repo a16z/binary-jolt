@@ -72,7 +72,7 @@ batch.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-786), which runs each
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784), which runs each
   batch.
 -/
 

@@ -56,7 +56,8 @@ its own.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (the Sum-check rounds).
+* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43), the
+  Sum-check rounds.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` (the final
   cycle reduction).
 -/
