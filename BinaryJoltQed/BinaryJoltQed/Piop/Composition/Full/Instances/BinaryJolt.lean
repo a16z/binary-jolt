@@ -85,17 +85,21 @@ Completeness, `binaryJoltFullParts_fullCompleteUpTo`:
 * At a plain shape nothing is assumed: the error is the sampler's abort error
   `Epoch1.binaryJoltAbortError` of the projected shape at the cursor
   (`placementMirrors_completeUpTo`).
-* `BinaryJoltInputs.HostedStagesComplete`: at every admitted shape that is not plain, the
-  hosted half's stages carry an invariant from the honest start value to the closing script,
-  each host and add-on stage up to its error, with the errors summing to at most
-  `fullAbortError` (`FullProtocolParts.StagesComplete`). It gives `HostedCompleteUpTo`
-  (`HostedCompleteUpTo.of_stages`).
-* `scripts_routeFree`, `imageAdvice_routeFree` (the fields of `HostLaws`): the honest prover
-  follows the honest route and the verifier the default route, so the stages must ignore the
-  route; the host batches do when the host scripts do (`HostedInputs.batches_routeFree`).
-* No theorem yet derives an add-on stage's field of `StagesComplete` from the add-ons' `honest`
-  facts; `exists_assembledRun` shows that those facts are about a run that exists at the hosted
-  host.
+* `laws` (`BinaryJoltInputs.HostLaws`), as for knowledge soundness: the honest prover follows
+  the honest route and the verifier the default route, so the stages must ignore the route
+  (`scripts_routeFree`, `imageAdvice_routeFree`); the host batches do when the host scripts do
+  (`HostedInputs.batches_routeFree`). `rows_infix` enters only because the add-ons' proofs are
+  stated at the host `fullHost`, which reads it. (c)
+* `addons` (`BinaryJoltInputs.AddonFacts`): the add-ons' proofs at that host. Completeness reads
+  their `honest` fields: each add-on's exchanges accept on the slices of every honest assembled
+  run that places it at every position (`HonestAddonPasses`). (c)
+* `BinaryJoltInputs.HostedStagesComplete`: at every admitted shape that is not plain, the host
+  stages' honest facts (`HostStagesHonest`): an invariant from the honest start value to the
+  closing script, each host stage and each image and advice stage up to its error, the errors
+  summing to at most `fullAbortError`, and inside each add-on stage the tracking of the honest
+  run: before each exchange that runs, the carried value gives the call the inputs of a slice of
+  an honest assembled run (`ReadsCall`). The add-on stages' completeness then follows from
+  `addons` (`HostStagesHonest.extension`). (c)
 
 ## Main definitions
 
@@ -216,13 +220,13 @@ cursor, on every honest input of a shape that passes header admission, the plan 
 release admission, the honest prover convinces the verifier under uniformly random challenges
 except with probability `binaryJoltAbort`. At a plain shape this is
 `placementMirrors_completeUpTo` at the sampler's abort error, with no further premise; elsewhere
-it follows from the stages' honest facts (`HostedCompleteUpTo.of_stages`).
+it follows from the host stages' honest facts and the add-ons' proofs
+(`HostedCompleteUpTo.of_stages`).
 `crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
 theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
-    {work : Shape → ℕ} (scripts_routeFree : ∀ s, (inp.hosted.scripts s).RouteFree)
-    (imageAdvice_routeFree : ∀ s st, (inp.imageAdvice s st).RouteFree)
-    (stages : inp.HostedStagesComplete hCount work) :
+    {work : Shape → ℕ} (laws : inp.HostLaws) (addons : inp.AddonFacts laws)
+    (stages : inp.HostedStagesComplete laws addons hCount work) :
     FullCompleteUpTo (binaryJoltFullParts inp) inp.mirrors SupportFlags.all
       (binaryJoltAbort hCount work) := by
   intro s _ checked released cursor
@@ -238,7 +242,7 @@ theorem binaryJoltFullParts_fullCompleteUpTo {hCount : PublishedPrimeCountBound}
       (abort := Epoch1.binaryJoltAbortError) (fun _ _ => le_rfl) s
       (supportedShape_plain_of_plainShape plain) checked released cursor
   · rw [binaryJoltShapeParts_of_not_plain plain, binaryJoltAbort, ite_eq_right plain]
-    exact BinaryJoltInputs.HostedCompleteUpTo.of_stages scripts_routeFree imageAdvice_routeFree
-      stages s checked released plain cursor
+    exact BinaryJoltInputs.HostedCompleteUpTo.of_stages laws addons stages s checked released
+      plain cursor
 
 end BinaryJoltQed.Piop.Composition.Full

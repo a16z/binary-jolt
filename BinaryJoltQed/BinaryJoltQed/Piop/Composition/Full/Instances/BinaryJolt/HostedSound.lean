@@ -33,9 +33,9 @@ soundness at every admitted shape that is not plain (`hostedSound_of_facts`). It
 by shape, so nothing is asked of the hosted half at a plain shape beyond what the add-ons' facts
 quantify over.
 
-Completeness composes the stages' honest facts (`Instances/BinaryJolt/HostedComplete.lean`), but
-no theorem yet derives an add-on stage's fact from the add-ons' honest obligations. This file
-shows that those obligations are about a run that exists (`exists_assembledRun`).
+Completeness derives the add-on stages' honest facts from the add-ons' honest obligations
+(`Instances/BinaryJolt/HostedComplete.lean`). This file shows that those obligations are about a
+run that exists (`exists_assembledRun`).
 
 ## Main definitions
 
