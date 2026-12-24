@@ -74,44 +74,45 @@ private theorem sparse_eq {input : FrontPacking} {valid : input.ReaderValid}
   exact CoveredCycles.afterCoverage_eval_pointers r.layout fit cov r.certificate r.access seed
     (π, ρ) (π', σ) data tail
 
-private theorem eval_eq {s : Shape} (π : ℕ → ℕ) (ρ : Route) (i : Instance s)
-    (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
-    (run π ρ i).eval d tr = (defaultRun i).eval d tr := by
+private theorem eval_eq {s : Shape} (cursor : Integer.LaneCursor) (π : ℕ → ℕ) (ρ : Route)
+    (i : Instance s) (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
+    (run cursor π ρ i).eval d tr = (defaultRun cursor i).eval d tr := by
   let π' := fun _ : ℕ => 0
   let σ := UnreservedVerifier.zeroRoute
   by_cases off : s.placement.integer = none
-  · exact (run_off_eval π ρ i d tr off).trans
+  · exact (run_off_eval cursor π ρ i d tr off).trans
       ((RouteCycles.run_eq off i ρ σ (d, tr.1)
         (WireShape.pull i (GroupedSlots.pull (rest_off off) tr.2))).trans
-        (run_off_eval π' σ i d tr off).symm)
-  · let k := input off i
+        (run_off_eval cursor π' σ i d tr off).symm)
+  · let k := input off i cursor
     let t := CommonSchedule.pull off k (GroupedSlots.pull (rest_on off) tr.2)
-    exact (run_reserved_eval π ρ i d tr off).trans
+    exact (run_reserved_eval cursor π ρ i d tr off).trans
       ((sparse_eq k.host π π' ρ σ k.seed (k.read tr.1) t).trans
-        (run_reserved_eval π' σ i d tr off).symm)
+        (run_reserved_eval cursor π' σ i d tr off).symm)
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
-/-- **The verifier ignores the pointers.** Fix M pointers `π` and a crossing route `ρ`. On every
-transcript, the verifier at `π` and `ρ` decides as the verifier at the public defaults.
+/-- **The verifier ignores the pointers.** Fix a lane cursor of the prime phase, M pointers `π`
+and a crossing route `ρ`. On every transcript, the verifier at `π` and `ρ` decides as the
+verifier at the public defaults, both at that cursor.
 
 Read `decisionOn (i, d) tr` as the verdict and the output on the full transcript `tr`. The
 honest prover of `binaryJoltReduction` runs `run` at the pointers of its sheets, while the
 verifier runs `defaultRun`. This equality connects the two. Without an integer reservation
 it follows from `RoutedProver.decision_eq` and `run_off_cast`.
 
-With a reservation it holds for the same reason. Both sides use one host `input on i`, which
-reads no pointer. The two sides differ only in the `π` and `ρ` passed to `SparseReport.run`.
+With a reservation it holds for the same reason. Both sides use one host `input on i cursor`,
+which reads no pointer. The two sides differ only in the `π` and `ρ` passed to `SparseReport.run`.
 These set the honest gather values, while every check reads the reported values, as in
 `RouteCycles.run_eq`.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
-theorem decisionOn_run_eq_defaultRun {s : Shape} (π : ℕ → ℕ) (ρ : Route) (i : Instance s)
-    (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
-    (Choreo.oracleVerifier (run (s := s) π ρ)).decisionOn (i, d) tr =
-      (Choreo.oracleVerifier (defaultRun (s := s))).decisionOn (i, d) tr := by
-  refine (Choreo.oracleVerifier_decisionOn_eq (run π ρ) i d tr).trans ?_
-  refine Eq.trans ?_ (Choreo.oracleVerifier_decisionOn_eq defaultRun i d tr).symm
+theorem decisionOn_run_eq_defaultRun {s : Shape} (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : Route) (i : Instance s) (d : OracleBundle.empty.Data) (tr : OracleTranscript (spec s)) :
+    (Choreo.oracleVerifier (run (s := s) cursor π ρ)).decisionOn (i, d) tr =
+      (Choreo.oracleVerifier (defaultRun (s := s) cursor)).decisionOn (i, d) tr := by
+  refine (Choreo.oracleVerifier_decisionOn_eq (run cursor π ρ) i d tr).trans ?_
+  refine Eq.trans ?_ (Choreo.oracleVerifier_decisionOn_eq (defaultRun cursor) i d tr).symm
   exact congrArg (fun r : CrossingRegistration.RunSlots.Outcome =>
     if r.1.all Choreo.VerifierCheck.holds then some (r.2.1, r.2.2) else none)
-    (eval_eq π ρ i d tr)
+    (eval_eq cursor π ρ i d tr)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.PublicVerifier

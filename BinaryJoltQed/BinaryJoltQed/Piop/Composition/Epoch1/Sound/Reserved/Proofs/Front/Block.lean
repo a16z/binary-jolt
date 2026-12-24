@@ -81,25 +81,25 @@ satisfies the integer equations. The premise `primeCount` bounds the probability
 sampled prime.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem arithmetic_checked {s : Spec.Epoch1.Shape} (primeCount : PublishedPrimeCountBound)
-    (on : s.placement.integer ≠ none) (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route)
-    (i : Instance s) (d : (Commitment.Bundle s).Data) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
-      (ChunksHold i d.2 → (∀ r : ReaderReading on π i d.2, r.1.Pointers) →
-        (∀ r : ReaderReading on π i d.2, r.1.Membership) →
-        ∀ r : ReaderReading on π i d.2, r.1.Arithmetic) (fun _ _ => True)
+    (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
+    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data) :
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
+      (ChunksHold i d.2 → (∀ r : ReaderReading on cursor π i d.2, r.1.Pointers) →
+        (∀ r : ReaderReading on cursor π i d.2, r.1.Membership) →
+        ∀ r : ReaderReading on cursor π i d.2, r.1.Arithmetic) (fun _ _ => True)
       (reservedRate on) := by
   by_cases chunks : ChunksHold i d.2
-  · by_cases hot : ∀ r : ReaderReading on π i d.2, r.1.Pointers
-    · by_cases member : ∀ r : ReaderReading on π i d.2, r.1.Membership
-      · refine public_reserved_checked on π ρ i d _ ?_
-        exact arithmetic_carries (PublicVerifier.input on i) primeCount (π := π) ρ d.2 chunks
+  · by_cases hot : ∀ r : ReaderReading on cursor π i d.2, r.1.Pointers
+    · by_cases member : ∀ r : ReaderReading on cursor π i d.2, r.1.Membership
+      · refine public_reserved_checked on cursor π ρ i d _ ?_
+        exact arithmetic_carries (PublicVerifier.input on i cursor) primeCount (π := π) ρ d.2 chunks
           (SparseEndpoints.record_bits_of chunks hot member)
           fun equations _ _ _ r => arithmetic_of_packed on chunks r (hot r) (member r) equations
-      · exact (membership_checked on π ρ i d).weaken
+      · exact (membership_checked on cursor π ρ i d).weaken
           (fun held => (member (held chunks)).elim) (fun _ _ ok => ok)
-    · exact (pointer_parity_checked on π ρ i d).weaken
+    · exact (pointer_parity_checked on cursor π ρ i d).weaken
         (fun held => (hot fun r => (held r).1).elim) (fun _ _ ok => ok)
-  · exact (pointer_parity_checked on π ρ i d).weaken (fun _ held => (chunks held).elim)
+  · exact (pointer_parity_checked on cursor π ρ i d).weaken (fun _ held => (chunks held).elim)
       (fun _ _ ok => ok)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.FrontBlock

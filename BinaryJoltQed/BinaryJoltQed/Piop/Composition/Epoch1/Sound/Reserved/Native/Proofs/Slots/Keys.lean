@@ -223,7 +223,8 @@ end Wire
 
 section Report
 
-variable {s : Shape} {i : Instance s} {π : ℕ → ℕ} (k : PackedInput.Input i) (a : Auxiliary)
+variable {s : Shape} {i : Instance s} {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    (k : PackedInput.Input i) (a : Auxiliary)
     (route : UnreservedVerifier.Route)
 
 local notation "reader" => SparseReport.selected k.u k.v k.a
@@ -287,7 +288,7 @@ The transfer assumes one-hot chunks of the sheets (`chunks`). A failed key link 
 fixes a nonzero polynomial of the slot point. The placed key links at a slot point are those of
 the sheets.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
-theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i)
+theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier.input on i cursor)
     (w : s.Sheets) (chunks : ChunksHold i w) (d : (reader).bundle.Data) (split : (stage).Split)
     (x : SparseOutput (stage).Stage ((stage).sparseShape split).drawCount)
     (output : HostOutput (outerShape (setup).bridge.logT)
@@ -303,7 +304,7 @@ theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier
       (atNode tail.uniform ((reservedNodes s).drop before.length)) := by
   subst hk
   intro r before tail
-  let κ := PublicVerifier.input on i
+  let κ := PublicVerifier.input on i cursor
   let _ : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
   by_cases keys : ∀ f α b u, TableKeyLinkAt i.frame.logT (i.frame.decodeTable w f)
       (fun n => (rowAt i w (Fin.ofNat _ n)).1.key) α b u
@@ -315,7 +316,7 @@ theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier
       (fun n => (rowAt i w (Fin.ofNat _ n)).1.key) α b u := by
     simpa only [not_forall] using keys
   obtain ⟨poly, nonzero, deg, vanish⟩ := CrossingObligations.failed_key _ _ _ α b u bad
-  obtain ⟨rd⟩ := exists_reader_reading on π i w
+  obtain ⟨rd⟩ := exists_reader_reading on cursor π i w
   let view := ((FrontPacking.Host.setup κ.host).rebind split x output).order.registeredView
   let p : Placement (committedTable view) := (FrontPacking.Host.setup κ.host).placed
   have frame : p.frame = i.frame := κ.selected.frame
@@ -325,7 +326,7 @@ theorem report_keys (on : s.placement.integer ≠ none) (hk : k = PublicVerifier
       (rd.1.cells j col)
   have same := MemoryTransfer.witness_heq p d w frame cells
   have trace : view.trace d = fun j => w ⟨0, Nat.two_pow_pos _⟩
-      (Fin.cast (congrArg (2 ^ ·) rd.1.logT) j) := reader_trace on π i w rd d original
+      (Fin.cast (congrArg (2 ^ ·) rd.1.logT) j) := reader_trace on cursor π i w rd d original
   have one : Protocol.ChunksOneHot view.admitted.widths
       (Memory.Read.readFieldTable (view.trace d)) := by
     rw [trace]
@@ -339,15 +340,15 @@ end Report
 
 /-- **The reserved reader tests the key links of the sheets.** The chunk obligation is a
 premise. -/
-theorem keys_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
-    (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
+theorem keys_checked {s : Shape} (on : s.placement.integer ≠ none) (cursor : Integer.LaneCursor)
+    (π : ℕ → ℕ) (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
     (chunks : ChunksHold i d.2) :
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d
       (∀ f α b u, TableKeyLinkAt i.frame.logT (i.frame.decodeTable d.2 f)
         (fun n => (rowAt i d.2 (Fin.ofNat _ n)).1.key) α b u) (fun _ _ => True)
       (reservedRate on) := by
-  refine public_reserved_checked on π ρ i d _ ?_
-  let k := PublicVerifier.input on i
+  refine public_reserved_checked on cursor π ρ i d _ ?_
+  let k := PublicVerifier.input on i cursor
   exact selected_carries k ⟨⟨0, 0⟩, 0, []⟩ ρ d.2 _
     (fun e => (SparseReport.selected k.u k.v k.a).queries.original.f e = k.read d.2 →
       ∀ f α b u, TableKeyLinkAt i.frame.logT (i.frame.decodeTable d.2 f)

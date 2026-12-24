@@ -160,10 +160,11 @@ private theorem modular_fit (f : FrontShape) (system : IntegerSystem)
   cases f.plan.prime with
   | fixed => exact fit
   | sampled choice =>
-    let v := (Moves.batch (idealPrimeProtocolSpec (idealInterval f.plan.rank choice))).uniform
+    let v := (Moves.batch (primeProtocolSpec (.sampled (idealInterval f.plan.rank choice)
+      (sampledWork f.plan system ⟨0, 0⟩)))).uniform
     have first : Fits v [⟨.draw .primeSampler 0,
         .primeSample f.plan.rank choice f.layout.logBound⟩] := by
-      have := ideal_nontrivial f.plan.rank choice
+      have := rawDraws_nontrivial
       exact counted_fit (Count.challenge Count.done) v rfl
     exact append_fit first fit
 
@@ -671,7 +672,8 @@ Read `Fits` along `CommonSchedule.reservedSpec s on` with its uniform draws. The
 selects the branch with an integer reservation, where this wire is defined. Each challenge
 reads the row of its ledger site. The front, the sparse prologue, coverage and the pointer
 certificate each draw one challenge for one row. Cycle reduction draws one joint challenge.
-It reads the native row, because `reservedNodes` drops the family coefficient rows.
+It reads the native row, because `reservedNodes` drops the family coefficient rows. The wire
+does not depend on the lane cursor of the prime phase, so any cursor gives the same fit.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem reserved_fits (on : s.placement.integer ≠ none) :
@@ -679,7 +681,7 @@ theorem reserved_fits (on : s.placement.integer ≠ none) :
   by_cases h : Nonempty (Instance s)
   · obtain ⟨i⟩ := h
     have pos := Nat.pos_of_ne_zero fun zero => on (i.placed.integer_none_iff.mpr zero)
-    let k := PackedInput.input i pos
+    let k := PackedInput.input i pos ⟨0, 0⟩
     exact (fits_along (CommonSchedule.spec_eq on k) _ _ _).mpr
       (reader_fit k ⟨⟨0, 0⟩, 0, []⟩ pos)
   · exact (fits_along (CommonSchedule.spec_empty on h) _ .done _).mpr trivial

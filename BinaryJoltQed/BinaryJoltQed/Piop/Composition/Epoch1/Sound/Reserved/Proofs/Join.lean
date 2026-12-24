@@ -77,10 +77,11 @@ private theorem same_tests {d e : B.Data} (cells : v.pointer.cell d = v.pointer.
 
 /-- The front may attach an auxiliary table. Every agreeing reading sees the same cells
 as the datum that the front passed on. -/
-theorem reading_inherits_tests {s : Shape} {on : s.placement.integer ≠ none} {π : ℕ → ℕ}
-    {i : Instance s} {w : s.Sheets} (r : ReaderReading on π i w) :
-    let k := PublicVerifier.input on i
-    let b := readerBridge on i π
+theorem reading_inherits_tests {s : Shape} {on : s.placement.integer ≠ none}
+    {cursor : Integer.LaneCursor} {π : ℕ → ℕ}
+    {i : Instance s} {w : s.Sheets} (r : ReaderReading on cursor π i w) :
+    let k := PublicVerifier.input on i cursor
+    let b := readerBridge on cursor i π
     ∀ d, (SparseReport.selected k.u k.v k.a).queries.original.f d = k.read w →
       b.pointer.OneHot b.live d → ParityCoverage b d →
       r.1.Pointers ∧ r.1.Parity ∧ (MembershipHolds b d → r.1.Membership) := by
@@ -177,21 +178,22 @@ theorem checked_of_wire_eq {A C : OracleBundle} {p q : OracleProtocolSpec}
   exact ⟨fun chk mem => h.1 chk ((same tr).symm ▸ mem), trivial⟩
 
 /-- The public wire uses exactly the checks of the selected reader on the packed sheets. -/
-theorem public_reserved_checked {s : Shape} (on : s.placement.integer ≠ none) (π : ℕ → ℕ)
+theorem public_reserved_checked {s : Shape} (on : s.placement.integer ≠ none)
+    (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (i : Instance s) (d : (Commitment.Bundle s).Data)
     (state : Prop) :
-    let k := PublicVerifier.input on i
+    let k := PublicVerifier.input on i cursor
     let moves := SparseReport.moves k.host
     @Checked (k.u.front k.v k.a).stage.bundle .empty Unit moves.spec ⟨moves.uniform⟩
       (SparseReport.run k.host π ρ k.seed) (k.read d.2) state (fun _ _ => True)
       (PathBudget.atNode moves.uniform (reservedNodes s)) →
-    Checked (PublicVerifier.reservedRemaining on π ρ i) d state (fun _ _ => True)
+    Checked (PublicVerifier.reservedRemaining on cursor π ρ i) d state (fun _ _ => True)
       (reservedRate on) := by
   intro k moves cert
   exact checked_of_wire_eq (CommonSchedule.spec_eq on k) (CommonSchedule.reservedUniform s on)
-    ⟨moves.uniform⟩ (PublicVerifier.reservedRemaining on π ρ i)
+    ⟨moves.uniform⟩ (PublicVerifier.reservedRemaining on cursor π ρ i)
     (SparseReport.run k.host π ρ k.seed) d (k.read d.2) (reservedNodes s)
-    (fun tr => congrArg Prod.fst (PublicVerifier.reserved_eval on π ρ i d tr)) cert
+    (fun tr => congrArg Prod.fst (PublicVerifier.reserved_eval on cursor π ρ i d tr)) cert
 
 open scoped ENNReal
 open Router.Cycles PFunctor Verifier
