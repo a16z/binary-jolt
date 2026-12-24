@@ -179,9 +179,9 @@ instead. That needs the Xbigint contents as one `SlotContents` value, as
 (`BigintParts.recordsExchange_exactlyPricedBy`) and its certificate
 (`BigintParts.records_checkedAt_rows`). The family coefficients (`.familyGammas .bigint`) have
 no certificate: they are charged on the ledger side only. The front rows include the auxiliary
-commitment and the exponent forest, which the front's certificate does not cover. The record members join the
-bytecode batch's rounds, which all add-ons share. So apart from the registration and the record
-phase, no error has been compared with its rows yet.
+commitment and the exponent forest, which the front's certificate does not cover. The record
+members join the bytecode batch's rounds, which all add-ons share. So apart from the registration
+and the record phase, no error has been compared with its rows yet.
 
 ## Main definitions
 
