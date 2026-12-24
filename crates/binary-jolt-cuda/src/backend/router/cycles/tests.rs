@@ -650,6 +650,7 @@ fn resident_gf_image_computes_device_claim_without_host_replay() -> Result<(), B
     }
 
     impl ProvingBackend for ResidentGfProbe<'_> {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 
@@ -681,11 +682,13 @@ fn resident_gf_image_computes_device_claim_without_host_replay() -> Result<(), B
             transcript: (&mut T, &mut VectorProver, &mut WireOutput),
             outer: &Outer,
             slots: &Slots,
+            sends: &mut Self::Sink,
         ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
             // Capture the reference values as the CPU emits the verified proof stream.
             let Some(cpu) = self.cpu.take() else {
-                let result = CpuBackend
-                    .router_cycles_stream(checked, kernels, witness, transcript, outer, slots)?;
+                let result = CpuBackend.router_cycles_stream(
+                    checked, kernels, witness, transcript, outer, slots, sends,
+                )?;
                 self.cpu.set(Some(result.0.clone()));
                 return Ok(result);
             };

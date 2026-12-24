@@ -8,6 +8,7 @@ use binary_jolt_isa::PortCall;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::prove;
+use jolt_transcript::ClearDomain;
 
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect;
@@ -283,8 +284,14 @@ impl Key {
         .unwrap()
         .output;
         let memory_image_output = plain.static_geometry().is_some().then(|| {
-            image::verify::verify_stream(&plain, channel, &router_slots_output, &memory_read)
-                .unwrap()
+            image::verify::verify_stream(
+                &plain,
+                channel,
+                &router_slots_output,
+                &memory_read,
+                &mut ClearDomain,
+            )
+            .unwrap()
         });
         let memory_value = value::verify::verify_stream(
             &plain,

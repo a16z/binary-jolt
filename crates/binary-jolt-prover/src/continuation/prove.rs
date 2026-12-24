@@ -10,6 +10,7 @@ use crate::{
 };
 use binary_jolt_arith::{straddle::StraddleCycle, CycleFacts};
 use binary_jolt_isa::PortCycle;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::{
     advice::CheckedAdvisedExecution, continuation::Continuation, join::ChunkProof,
     snapshot::SnapshotCertificate, statement::Statement,
@@ -22,7 +23,7 @@ use std::time::{Duration, Instant};
 impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
     pub(super) fn prepare_backend(
         &mut self,
-        backend: &'a impl ProvingBackend,
+        backend: &'a impl ProvingBackend<Sink = ClearSends>,
     ) -> Result<(), ChunkingError> {
         backend.check_program(self.preprocessing.bytecode())?;
         self.snapshots = backend.continuation_snapshots();
@@ -38,7 +39,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
 
     /// Uses the borrowed proving session for each chunk, including its
     /// resident snapshot support when available.
-    pub fn into_prover_with_backend<B: ProvingBackend>(
+    pub fn into_prover_with_backend<B: ProvingBackend<Sink = ClearSends>>(
         mut self,
         backend: &'a BinaryJoltBackend<F128>,
         proving: &'a B,
@@ -49,7 +50,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         Ok(self.pair(backend, proving))
     }
 
-    fn pair<B: ProvingBackend>(
+    fn pair<B: ProvingBackend<Sink = ClearSends>>(
         mut self,
         backend: &'a BinaryJoltBackend<F128>,
         proving: &'a B,
@@ -110,12 +111,16 @@ impl ProvenChunk {
 /// Synchronous fact-to-proof pipeline. No previous witness or proof is retained.
 /// Individual proofs are verified to derive certificate requests. Whole-execution
 /// admission and seam verification still belong to the verifier's `join::compose`.
-pub struct ChunkProver<'a, S: BitsCommitmentProver, B: ProvingBackend = CpuBackend> {
+pub struct ChunkProver<
+    'a,
+    S: BitsCommitmentProver,
+    B: ProvingBackend<Sink = ClearSends> = CpuBackend,
+> {
     pub(super) builder: ChunkBuilder<'a, S>,
     pub(super) sealer: ChunkSealer<'a, S, B>,
 }
 
-impl<'a, S: BitsCommitmentProver, B: ProvingBackend> ChunkProver<'a, S, B> {
+impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkProver<'a, S, B> {
     /// The context for verifying advised chunks. The first cut selects the
     /// continuation context before it returns a proof.
     pub fn advised_execution(&self) -> Option<&CheckedAdvisedExecution> {
@@ -282,7 +287,7 @@ impl OverlappedStream {
 
     /// Seals `chunk` on `sealer`, submits any incoming seam certificate to the
     /// worker, and releases the next chunk ready for ordered publication.
-    pub fn push<S: BitsCommitmentProver, B: ProvingBackend>(
+    pub fn push<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
         &mut self,
         sealer: &mut ChunkSealer<'_, S, B>,
         chunk: AssembledChunk,
@@ -346,7 +351,7 @@ impl OverlappedStream {
     }
 
     /// Finishes the final overlapped chunk after the producer completes cleanly.
-    pub fn drain<S: BitsCommitmentProver, B: ProvingBackend>(
+    pub fn drain<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
         &mut self,
         sealer: &mut ChunkSealer<'_, S, B>,
     ) -> Result<Option<StreamChunk>, ChunkingError> {
@@ -361,7 +366,7 @@ impl OverlappedStream {
 
     /// Closes `sealer`, drops any buffered pending chunk, and cancels/drains the
     /// certificate worker so no stale or partial result can be released.
-    pub fn cancel<S: BitsCommitmentProver, B: ProvingBackend>(
+    pub fn cancel<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
         &mut self,
         sealer: &mut ChunkSealer<'_, S, B>,
     ) {
@@ -374,7 +379,7 @@ impl OverlappedStream {
         self.worker.cancel_and_drain();
     }
 
-    fn resolve_entry<S: BitsCommitmentProver, B: ProvingBackend>(
+    fn resolve_entry<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
         &mut self,
         sealer: &mut ChunkSealer<'_, S, B>,
         entry: PendingEntry,
@@ -527,6 +532,7 @@ mod overlap_tests {
     }
 
     impl ProvingBackend for OverlapBackend {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 
@@ -771,6 +777,7 @@ mod overlap_tests {
     }
 
     impl ProvingBackend for FaultBackend {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 
@@ -1205,6 +1212,7 @@ mod overlap_tests {
             snapshots: RecordingSnapshots,
         }
         impl ProvingBackend for RecordingBackend {
+            type Sink = ClearSends;
             type Oracle<S: BitsCommitmentProver> = S::DispatchState;
             type Resident = ();
 

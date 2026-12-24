@@ -78,6 +78,9 @@ pub struct Steps {
     native: Option<usize>,
     at: Option<(Message, usize)>,
     round: usize,
+    /// The steps declare the rounds, so they form a complete plan: every cell,
+    /// round and exit must be declared, and none takes an open action.
+    closed: bool,
     error: Option<SumcheckError<F128>>,
 }
 
@@ -89,6 +92,7 @@ impl Steps {
             .map(|(_, id)| id.width);
         Self {
             stage,
+            closed: pending.iter().any(|(_, id)| id.message == Message::Round),
             pending,
             native,
             ..Self::default()
@@ -146,6 +150,7 @@ impl Steps {
             Some((_, step)) if step.message != Message::Output => {
                 return Err(self.mismatch(step.message, step.member));
             }
+            _ if self.closed => return Err(self.mismatch(Message::Round, self.round)),
             _ => {}
         }
         self.round += 1;
@@ -192,6 +197,9 @@ impl Steps {
             }
         }
         if message == Message::Input && taken > 0 && at < end {
+            return Err(self.mismatch(message, at));
+        }
+        if self.closed && at < end {
             return Err(self.mismatch(message, at));
         }
         let mut steps: Vec<Step> = self.pending.drain(..taken).collect();
@@ -335,13 +343,13 @@ impl SumcheckRecorder<F128> for ClaimRecorder {
 pub struct StreamRecorder<'a, E = ClearSends> {
     output: &'a mut Output,
     steps: &'a mut Steps,
-    sends: E,
+    sends: &'a mut E,
     coefficients: Vec<F128>,
     nonce: Vec<u64>,
 }
 
 impl<'a, E: Sends<F128>> StreamRecorder<'a, E> {
-    pub fn new(output: &'a mut Output, steps: &'a mut Steps, sends: E) -> Self {
+    pub fn new(output: &'a mut Output, steps: &'a mut Steps, sends: &'a mut E) -> Self {
         Self {
             output,
             steps,
@@ -370,7 +378,7 @@ impl<E: Sends<F128>> StepRecorder for StreamRecorder<'_, E> {
         let output = &mut *self.output;
         let write = |field: &F128| output.append(label, kind, &field.to_raw().to_le_bytes());
         (self.steps).bind(
-            &mut self.sends,
+            &mut *self.sends,
             message,
             values,
             last,

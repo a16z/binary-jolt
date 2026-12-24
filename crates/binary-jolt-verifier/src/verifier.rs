@@ -60,7 +60,7 @@ pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
     verify_stream_in(checked, header, common, scratch, &mut ClearDomain)
 }
 
-/// [`verify_stream`] with `slots` reading the sent elements of `router.slots`.
+/// [`verify_stream`] with `domain` reading the sent elements of the stages that take one.
 pub(crate) fn verify_stream_in<
     S: BitsCommitmentScheme,
     T: SessionTranscript,
@@ -70,9 +70,9 @@ pub(crate) fn verify_stream_in<
     header: &Header<'_>,
     common: Option<&CheckedAdvisedExecution>,
     scratch: &mut MerkleScratch,
-    slots: &mut D,
+    domain: &mut D,
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
-    verify_body(checked, header.execution_stream(), common, scratch, slots)
+    verify_body(checked, header.execution_stream(), common, scratch, domain)
 }
 
 fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Value = F128>>(
@@ -80,19 +80,19 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
     body: ExecutionStream<'_, '_>,
     common: Option<&CheckedAdvisedExecution>,
     scratch: &mut MerkleScratch,
-    slots: &mut D,
+    domain: &mut D,
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
     #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
     let _phase = Span::enter(RowPhase::SumcheckGkr);
     let geometry = checked.keccak_link_geometry()?;
     let advice = body.advice;
-    let mut router = commitments::stream::read_body(checked, body, common, &geometry, slots)?;
+    let mut router = commitments::stream::read_body(checked, body, common, &geometry, domain)?;
     record!(stage("router.cycles"));
     let cycles = router.read_cycles(checked);
     record!(sync(&router.channel.transcript));
     let cycles = cycles?;
     record!(stage("memory.read"));
-    let result = memory::stream::verify(checked, advice, &mut router, &cycles);
+    let result = memory::stream::verify(checked, advice, &mut router, &cycles, domain);
     record!(sync(&router.channel.transcript));
     let (memory, integer) = result?;
     openings::verify_stream(checked, router, cycles, memory, integer, scratch)

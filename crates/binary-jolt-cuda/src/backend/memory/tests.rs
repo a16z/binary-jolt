@@ -10,9 +10,10 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::{BinaryJoltWitness, BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::{
-    prove_admitted_in, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    prove_admitted_in, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
 };
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
+use binary_jolt_transcript::event::Action;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{
     run_host, EndState, Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage, Run, Values,
@@ -23,9 +24,15 @@ use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::program::{Isa, MachineConfig, ProgramMode};
 use binary_jolt_verifier::proof::ValEvaluationValues;
+use binary_jolt_verifier::stages::engine::Instance;
+use binary_jolt_verifier::stages::memory::image::verify::Inputs;
 use binary_jolt_verifier::stages::memory::image::Output as MemoryImageBatchOutput;
+use binary_jolt_verifier::stages::memory::image::{
+    ImageInitEval, MemoryImageBatchInputPoints, MemoryImageBatchSumchecks,
+};
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
+use binary_jolt_verifier::stages::wire::Part;
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::verifier::{
@@ -34,10 +41,10 @@ use binary_jolt_verifier::verifier::{
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Zero, F128};
-use jolt_transcript::{protocol_tag, ProverState};
+use jolt_transcript::{protocol_tag, ClearDomain, ProverState};
 
 use super::bytecode::replay_verifier;
-use super::image::{prove_image, ImageDriver, ImageError, ImageLayout, StagedImage};
+use super::image::{prove_image, translate, ImageDriver, ImageError, ImageLayout, StagedImage};
 use super::value::ValueLayout;
 use crate::device::image::{ImageGeometry, LANES};
 use crate::device::schedule::ScheduleError;
@@ -104,7 +111,7 @@ fn prove(
     preprocessing: &ProverPreprocessing<WhirBits>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Vec<u8> {
     let proof = prove_admitted_in(
         preprocessing,
@@ -334,6 +341,7 @@ impl<'a> HostSession<'a> {
 }
 
 impl ProvingBackend for HostSession<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -355,6 +363,7 @@ impl ProvingBackend for HostSession<'_> {
         channels: (&mut T, &mut WireOutput),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         self.calls.set(self.calls.get() + 1);
         let opened = Cell::new(None);
@@ -367,6 +376,7 @@ impl ProvingBackend for HostSession<'_> {
             channels,
             slots,
             read,
+            sends,
             || Ok(()),
             |layout, staged, offset| Ok(Tracked(HostImage::new(layout, staged, offset), &opened)),
         )?;
@@ -410,6 +420,32 @@ fn image_shape(log_image_words: usize) -> Shape {
     let mut shape = Shape::new(LOG_T.into(), 1, Vec::new());
     shape.memory_image(log_image_words).unwrap();
     shape
+}
+
+// keep: (e) the image route writes exactly the input fields the plan sends, and leaves every output layout but one send of all columns to the CPU
+#[test]
+fn image_translation_follows_the_plan() {
+    let relation = ImageInitEval::new(vec![F128::from_raw(3); 6], vec![F128::from_raw(5); 6], 0, 2);
+    let relation = relation.unwrap();
+    let inputs = Inputs {
+        points: MemoryImageBatchInputPoints {
+            image_init_eval: relation.input_points(),
+        },
+        batch: MemoryImageBatchSumchecks {
+            image_init_eval: relation,
+        },
+    };
+    let instance = Instance::<_, ClearDomain>::new(&inputs).unwrap();
+    let plan = instance.plan();
+    assert_eq!(translate(plan.inputs(), plan.outputs()), Some(vec![true]));
+    let part = |events| Part {
+        reads: Vec::new(),
+        events,
+    };
+    let skipped = part(vec![(Action::Skip, 1)]);
+    assert_eq!(translate(&skipped, plan.outputs()), Some(vec![false]));
+    let partial = part(vec![(Action::Send, LANES - 1), (Action::Skip, 1)]);
+    assert_eq!(translate(plan.inputs(), &partial), None);
 }
 
 // keep: (d) the host emulation of the image kernels and device schedule proves every committed fixture, including mask 63 under both hash suites, with the CPU's bytes, one prepare and no host squeeze before the device run

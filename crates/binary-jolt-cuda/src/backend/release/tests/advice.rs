@@ -39,6 +39,7 @@ struct AdviceOnly<'a> {
 }
 
 impl ProvingBackend for AdviceOnly<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -70,10 +71,11 @@ impl ProvingBackend for AdviceOnly<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         let reduced = self
             .session
-            .reduce_advice_stream(state, request, transcript, wire)?;
+            .reduce_advice_stream(state, request, transcript, wire, sends)?;
         self.calls.borrow_mut().push("reduce");
         Ok(reduced)
     }
@@ -84,9 +86,10 @@ impl ProvingBackend for AdviceOnly<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.session
-            .open_advice_stream(state, opening, transcript, wire)?;
+            .open_advice_stream(state, opening, transcript, wire, sends)?;
         self.calls.borrow_mut().push("open");
         Ok(())
     }

@@ -32,8 +32,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::{BinaryJoltWitness, BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::{
-    prove_admitted_in, prove_with_transcript, CpuBackend, CpuKernels, ProverPreprocessing,
-    ProvingBackend, TraceCommit, TraceRows,
+    prove_admitted_in, prove_with_transcript, ClearSends, CpuBackend, CpuKernels,
+    ProverPreprocessing, ProvingBackend, TraceCommit, TraceRows,
 };
 use binary_jolt_prover::stages::spartan::lane as spartan_outer;
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
@@ -222,6 +222,7 @@ struct Probe(
 );
 
 impl ProvingBackend for Probe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -256,6 +257,7 @@ impl ProvingBackend for Probe {
         transcript: &mut T,
         vectors: &mut VectorProver,
         out: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         self.1.set(checked.log_T());
         #[cfg(feature = "test-utils")]
@@ -268,7 +270,7 @@ impl ProvingBackend for Probe {
                 .apply_state(&mut RestoreHosted { batch, members })
                 .unwrap();
         }
-        spartan_outer::prove_stream(checked, kernels, transcript, vectors, out)
+        spartan_outer::prove_stream(checked, kernels, transcript, vectors, out, sends)
     }
 
     #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
@@ -280,6 +282,7 @@ impl ProvingBackend for Probe {
         transcript: &mut T,
         outer: &Output,
         out: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Slots, BinaryJoltProverError> {
         use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
         use binary_jolt_prover::state::{Host, RestoreHosted, TakeHosted};
@@ -306,12 +309,12 @@ impl ProvingBackend for Probe {
                 .apply_state(&mut RestoreHosted { batch, members })
                 .unwrap();
         }
-        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, out)
+        CpuBackend.router_slots_stream(checked, kernels, witness, transcript, outer, out, sends)
     }
 }
 
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
-pub(in crate::backend) fn sparse_probe() -> impl ProvingBackend {
+pub(in crate::backend) fn sparse_probe() -> impl ProvingBackend<Sink = ClearSends> {
     let probe = Probe::default();
     probe.3.set(Some(0));
     probe
@@ -322,7 +325,7 @@ fn prove(
     preprocessing: &ProverPreprocessing<WhirBits>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Vec<u8> {
     prove_observed(preprocessing, statement, witness, proving, |_| {})
 }
@@ -332,7 +335,7 @@ fn prove_observed(
     preprocessing: &ProverPreprocessing<WhirBits>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     observe: impl FnMut(&'static str),
 ) -> Vec<u8> {
     let backend = BinaryJoltBackend::optimized();

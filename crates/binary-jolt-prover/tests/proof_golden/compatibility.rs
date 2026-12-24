@@ -18,6 +18,7 @@ use binary_jolt_verifier::{
     whir::{params::ParameterSet, WhirBits},
 };
 use jolt_program::execution::TraceInputs;
+use jolt_transcript::ClearDomain;
 use jolt_transcript::TranscriptEvent;
 use std::{fmt::Write, io::Write as _, num::NonZeroUsize, time::Instant};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
@@ -164,7 +165,7 @@ fn continuation() -> String {
     for chunk in &run.chunks {
         let request =
             VerifyRequest::chunk_bytes(v, &chunk.statement, &chunk.proof, Chunk::default());
-        let session = Recorded::record(|| replay_chunk_bytes(request)).unwrap();
+        let session = Recorded::record(|| replay_chunk_bytes(request, &mut ClearDomain)).unwrap();
         let role = chunk.statement.continuation.as_ref().unwrap().role();
         writeln!(table, "{role:?} {}", row(v, &chunk.proof, session)).unwrap();
     }

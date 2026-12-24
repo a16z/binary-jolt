@@ -159,20 +159,20 @@ pub struct Plan {
     stage: &'static str,
     inputs: Part,
     rounds: Vec<usize>,
-    /// The exit message: the number of rounds before it, and its width.
-    exit: Option<(usize, usize)>,
     outputs: Part,
 }
 
 impl Plan {
     pub(crate) fn new(stage: &'static str, inputs: Part, rounds: Vec<usize>,
-                      exit: Option<(usize, usize)>, outputs: Part) -> Result<Self, VerifierError>;
+                      outputs: Part) -> Result<Self, VerifierError>;
     pub fn inputs(&self) -> &Part;
     pub fn outputs(&self) -> &Part;
     /// Every event of the batch with its action, in transcript order.
-    pub fn events(&self) -> Vec<(Action, EventId<'static>)>;
+    pub fn events(&self) -> impl Iterator<Item = (Action, EventId<'static>)> + '_;
 }
 ```
+
+Slice 5 adds the exit, `exit: Option<(usize, usize)>` (the number of rounds before it, and its width), as a field of `Plan` and an argument of `Plan::new`.
 
 `Plan::new` rejects, with `StageClaimSumcheckFailed { stage, reason: "invalid batch plan: …" }`: a round of width zero; an exit of width zero, before the first round or after the last; an empty read or event; an `Absorb` event outside a hosted-only plan (see [Standalone family checks](#standalone-family-checks)); and sent widths that do not cover the reads exactly. An event of width zero is not declared: an empty optional run is omitted.
 
@@ -744,7 +744,7 @@ Each slice is one pull request that merges on its own with green CI. It moves it
 
 ### Slices
 
-Production lines count nonblank lines in non-test code, `test-utils` code included; test lines count nonblank lines in test files, in-module tests and test support. Slice 1b's verifier figures are measured from a compiling implementation of the engine, the plan and `memory.image` (all verifier tests, `proof_golden`, `tamper` and Clippy pass on it): `stages/engine.rs` 492 lines (419 always compiled, 73 for `Decoded`), `stages/wire.rs` 132, `Stream::fields_into` 12, the image declaration +130 / −102 in `stages/memory/image/`, and +5 / −7 in the module list and the two image callers, for +771 / −109. Every other figure is an estimate scaled from those measurements and from the nonblank production sizes on `main` of the files the slices shrink: prover `recorder.rs` 440, prover `stages/hosted.rs` 753, prover `state/hosted.rs` 202, verifier `stages/hosted.rs` 705, `verifier/outer.rs` 319, `proof/router_cycle/stream.rs` 148, `verifier/lanes.rs` 506, `bitz/bridge/slots/stream.rs` 242, `stages/memory/bytecode/verify.rs` 624, `read/verify.rs` 625, `value/verify.rs` 369, `image/verify.rs` 236, `reduce/cycles/verify.rs` 337, `reduce/cycles/family/hosted.rs` 325, `router/cycles/mod.rs` 196, `router/cycles/verify.rs` 376, `reduce/ports/check.rs` 168, CUDA `device/schedule/router_cycles/bridge.rs` 820, and the `batch_geometry` macro 262 (7,653 in all).
+Production lines count nonblank lines in non-test code, `test-utils` code included; test lines count nonblank lines in test files, in-module tests and test support. Slice 1b's verifier figures are measured from a compiling implementation of the engine, the plan and `memory.image` (all verifier tests, `proof_golden`, `tamper` and Clippy pass on it): `stages/engine.rs` 510 lines (428 always compiled, 82 for `Decoded` and its imports), `stages/wire.rs` 128, `Stream::fields_into` 12 and the image declaration +144 / −111 in `stages/memory/image/`, for +794 / −111. Slice 1b as implemented adds 1,396 and removes 493 production lines in all: the sink threading took about 560 lines across the prover, CUDA and recursion, against the estimate of 200 below. Every other figure is an estimate scaled from those measurements and from the nonblank production sizes on `main` of the files the slices shrink: prover `recorder.rs` 440, prover `stages/hosted.rs` 753, prover `state/hosted.rs` 202, verifier `stages/hosted.rs` 705, `verifier/outer.rs` 319, `proof/router_cycle/stream.rs` 148, `verifier/lanes.rs` 506, `bitz/bridge/slots/stream.rs` 242, `stages/memory/bytecode/verify.rs` 624, `read/verify.rs` 625, `value/verify.rs` 369, `image/verify.rs` 236, `reduce/cycles/verify.rs` 337, `reduce/cycles/family/hosted.rs` 325, `router/cycles/mod.rs` 196, `router/cycles/verify.rs` 376, `reduce/ports/check.rs` 168, CUDA `device/schedule/router_cycles/bridge.rs` 820, and the `batch_geometry` macro 262 (7,653 in all).
 
 | Slice | Content | Prod. added | Prod. removed | Test added | Lean citations |
 |---|---|---|---|---|---|
@@ -765,7 +765,7 @@ The net is about −1,680 production lines, short of −2,000 by about 320. The 
 - **Per-batch declarations, about 100 to 250 lines each.** Each batch keeps its own validation, typed outputs, error mapping and terminal expression in its hooks, because those are the batch's facts. For `memory.image` the declaration (+130 lines) replaced 102 lines of hand reading and validation; the larger batches delete more than they add, because their hand readers also carry the duplicated member order, send ranges and `F128` twins.
 - **Five host shapes and the prefix mode (slices 3 to 7), about 400 lines in all.** The shapes are the one owner of group order that the prover and admission also read.
 - **The prover step cursor (slice 1a), about 250 lines.** It replaces `ClaimLayout`, `ClaimBinding` and the hosted send dispatch, about 300 lines.
-- **The backend sink type and domain threading (slice 1b), about 200 production lines, an estimate.** The associated type adds the sink parameter to the 17 trait stream methods and the 23 production overrides, `type Sink` to the five production implementations, `SinkBackend<E>` (about 25 lines), the sink at each stream call and on the proof entries, `prove_from_outer` and chunk proving, and the domain on the verifier side (about 50 lines). It also deletes the four `_with` twins. The test probes add about 80 test lines (`type Sink` and the sink parameter on overriding methods). The fallback type parameter would add about 30 more lines of qualified calls and helper parameters.
+- **The backend sink type and domain threading (slice 1b), about 200 production lines, an estimate.** The associated type adds the sink parameter to the 17 trait stream methods and the 22 production overrides (16 in `CudaSession`, 6 in `AdvisedWhirSession`), `type Sink` to the five production implementations, `SinkBackend<E>` (about 25 lines), the sink at each stream call and on the proof entries, `prove_from_outer` and chunk proving, and the domain on the verifier side (about 50 lines). It also deletes the four `_with` twins. The test probes add about 80 test lines (`type Sink` and the sink parameter on overriding methods). The fallback type parameter would add about 30 more lines of qualified calls and helper parameters.
 - **CUDA translations, about 40 to 80 lines per route,** replacing the restated slot orders of each route.
 - **The adjacent-binding identity functions, about 10 lines each.**
 

@@ -20,7 +20,9 @@ use binary_jolt_arith::straddle::{Pair, WORDS};
 use binary_jolt_arith::AccessKind;
 use binary_jolt_prover::commitment::{CommitExecution, PcsDispatchError};
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{prove as prove_cpu, prove_owned, TraceCommit, TraceRows};
+use binary_jolt_prover::prover::{
+    prove as prove_cpu, prove_owned, ClearSends, TraceCommit, TraceRows,
+};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 #[cfg(not(feature = "cuda"))]
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -76,6 +78,7 @@ struct Binary<'a>(&'a CudaSession<'a>);
 
 #[cfg(not(feature = "cuda"))]
 impl ProvingBackend for Binary<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
 
@@ -115,9 +118,10 @@ impl ProvingBackend for Binary<'_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<OuterOutput, BinaryJoltProverError> {
         self.0
-            .outer_stream(checked, kernels, witness, transcript, vectors, wire)
+            .outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)
     }
 
     fn memory_bytecode_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -131,11 +135,12 @@ impl ProvingBackend for Binary<'_> {
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         assert_eq!(self.0.expansions(), 1);
         assert!(self.0.staged.lock().unwrap().is_none());
         self.0
-            .memory_bytecode_stream(checked, kernels, transcript, inputs, host)
+            .memory_bytecode_stream(checked, kernels, transcript, inputs, host, sends)
     }
 }
 
@@ -230,6 +235,7 @@ struct CheckPorts<'a> {
 }
 
 impl ProvingBackend for CheckPorts<'_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
     fn from_host_state<S: BitsCommitmentProver>(s: S::DispatchState) -> CudaOracle<S> {
@@ -265,9 +271,10 @@ impl ProvingBackend for CheckPorts<'_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<OuterOutput, BinaryJoltProverError> {
         self.session
-            .outer_stream(checked, kernels, witness, transcript, vectors, wire)
+            .outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)
     }
     fn has_resident_ports<S: BitsCommitmentScheme>(
         &self,
@@ -296,6 +303,7 @@ impl ProvingBackend for CheckPorts<'_> {
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
         ) -> Result<(), BinaryJoltProverError>,
+        _sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let admitted = verify::from_upstream(
             checked,

@@ -22,7 +22,7 @@ use crate::stages::link::ports::PortRecord;
 use crate::stages::hosted::HostedRecorder;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
-use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
+use binary_jolt_transcript::event::{Action, Message, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
@@ -206,31 +206,8 @@ pub fn prove_with_ports<
 
 /// Draw all links before sending their inputs. The optional joined gather
 /// has one derived input between the port and straddle links.
+/// Every sent element passes through `sends`.
 pub fn prove_with_ports_stream<
-    D: DigitWord,
-    S: BitsCommitmentScheme,
-    T: FieldTranscript<F128> + ProverTranscript,
->(
-    checked: &CheckedInputs<'_, S>,
-    kernels: &mut CpuKernels<'_, D>,
-    (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
-    spartan_outer: &SpartanOuterBatchOutput,
-    router_slots: &RouterSlotsBatchOutput,
-    witness: LinkWitness<'_>,
-) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
-    prove_with_ports_stream_with(
-        checked,
-        kernels,
-        (transcript, vectors, wire),
-        spartan_outer,
-        router_slots,
-        witness,
-        ClearSends,
-    )
-}
-
-/// [`prove_with_ports_stream`] with every sent element passed through `sends`.
-pub fn prove_with_ports_stream_with<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
@@ -242,7 +219,7 @@ pub fn prove_with_ports_stream_with<
     spartan_outer: &SpartanOuterBatchOutput,
     router_slots: &RouterSlotsBatchOutput,
     witness: LinkWitness<'_>,
-    sends: E,
+    sends: &mut E,
 ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
     let prepared = prepare_router_cycles(
         checked,
@@ -257,7 +234,7 @@ pub fn prove_with_ports_stream_with<
         router_slots,
         Some(witness),
     )?;
-    prepared.prove_host_stream_with(checked, kernels, transcript, wire, sends)
+    prepared.prove_host_stream(checked, kernels, transcript, wire, sends)
 }
 
 impl PreparedRouterCycles {
@@ -282,22 +259,8 @@ impl PreparedRouterCycles {
         (self.straddle.as_ref()).map_or(0, |(_, families)| families.iter().flatten().count())
     }
 
+    /// Every sent element passes through `sends`.
     pub fn prove_host_stream<
-        D: DigitWord,
-        S: BitsCommitmentScheme,
-        T: FieldTranscript<F128> + ProverTranscript,
-    >(
-        self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        transcript: &mut T,
-        wire: &mut Wire,
-    ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
-        self.prove_host_stream_with(checked, kernels, transcript, wire, ClearSends)
-    }
-
-    /// [`Self::prove_host_stream`] with every sent element passed through `sends`.
-    pub fn prove_host_stream_with<
         D: DigitWord,
         S: BitsCommitmentScheme,
         T: FieldTranscript<F128> + ProverTranscript,
@@ -308,12 +271,12 @@ impl PreparedRouterCycles {
         kernels: &mut CpuKernels<'_, D>,
         transcript: &mut T,
         wire: &mut Wire,
-        sends: E,
+        sends: &mut E,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         let mut steps = Steps::new(STAGE, self.steps(checked)?);
         let recorder = StreamRecorder::new(wire, &mut steps, sends);
         let self_checks = kernels.session().prover_self_checks();
-        let (claims, points) = self.batch.prove_stream_with(
+        let (claims, points) = self.batch.prove_stream(
             kernels,
             &mut SequentialRounds,
             &self.inputs,
@@ -577,6 +540,7 @@ binary_jolt_verifier::router_cycles_batch_sumchecks_members!(delegate_kernels st
 mod tests {
     use super::*;
     use binary_jolt_arith::Layout;
+    use binary_jolt_transcript::event::ClearSends;
     use binary_jolt_verifier::{
         stages::router::cycles::ports::{ClassLink, PortRegister},
         transcript::recorded_fixture,
@@ -613,7 +577,8 @@ mod tests {
             let mut transcript = recorded_fixture(b"cycle-cell-order");
             let mut wire = Wire::default();
             let mut steps = Steps::new(STAGE, cycle_layout(&batch, &links, joined, 2)?);
-            let mut recorder = StreamRecorder::new(&mut wire, &mut steps, ClearSends);
+            let mut sends = ClearSends;
+            let mut recorder = StreamRecorder::new(&mut wire, &mut steps, &mut sends);
             recorder.absorb_input_claims(&inputs, &mut transcript);
             let _ = recorder.finish(&outputs, &mut transcript)?;
             let sent: Vec<_> = (outputs.iter().zip(&actions))

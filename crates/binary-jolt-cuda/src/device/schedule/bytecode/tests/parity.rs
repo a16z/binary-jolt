@@ -21,7 +21,8 @@ use binary_jolt_prover::prover::backend::{
     SpartanOuterBatchOutput,
 };
 use binary_jolt_prover::prover::{
-    prove_admitted_in, wire_log, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    prove_admitted_in, wire_log, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing,
+    ProvingBackend,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -378,6 +379,7 @@ impl Probe {
 }
 
 impl ProvingBackend for Probe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -399,9 +401,10 @@ impl ProvingBackend for Probe {
         channels: (&mut T, &mut VectorProver, &mut Wire),
         outer: &SpartanOuterBatchOutput,
         slots: &RouterSlotsBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
-        let (values, output) =
-            CpuBackend.router_cycles_stream(checked, kernels, witness, channels, outer, slots)?;
+        let (values, output) = CpuBackend
+            .router_cycles_stream(checked, kernels, witness, channels, outer, slots, sends)?;
         if let Self::Hosted(reference) = self {
             assert!(reference.router.replace(Some(values.clone())).is_none());
         }
@@ -419,6 +422,7 @@ impl ProvingBackend for Probe {
             &mut CpuKernels<'_, D>,
             &mut Wire,
         ) -> Result<(), BinaryJoltProverError>,
+        _sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let admitted = verify::from_upstream(
             checked,
@@ -481,7 +485,7 @@ fn prove(
     preprocessing: &ProverPreprocessing<WhirBits>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Vec<u8> {
     let proof = prove_admitted_in(
         preprocessing,

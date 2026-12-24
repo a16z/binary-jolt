@@ -57,8 +57,8 @@ use binary_jolt_prover::prover::bigint::{
 #[cfg(any(test, doc, not(feature = "cuda")))]
 use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::prover::{
-    CpuKernels, ProvingBackend, ResidentRowHandle, SourceTicket, TraceCommit, TraceOpeningRequest,
-    TraceRows,
+    ClearSends, CpuKernels, ProvingBackend, ResidentRowHandle, SourceTicket, TraceCommit,
+    TraceOpeningRequest, TraceRows,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
@@ -183,6 +183,7 @@ pub struct CudaBackend {
 }
 
 impl ProvingBackend for CudaBackend {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -1917,6 +1918,7 @@ impl CudaSession<'_> {
         vectors: &mut VectorProver,
         expanded: Option<&ExpandedTrace>,
         wire: &mut WireOutput,
+        sends: &mut ClearSends,
     ) -> Result<Output, BinaryJoltProverError> {
         const BATCH: Host = Host::Outer;
         let placed = {
@@ -1947,7 +1949,7 @@ impl CudaSession<'_> {
                 return Err(device(BitzError::Shape));
             }
             self.allow_host("spartan.outer")?;
-            return spartan_outer::prove_stream(checked, kernels, transcript, vectors, wire);
+            return spartan_outer::prove_stream(checked, kernels, transcript, vectors, wire, sends);
         }
         let (batch, challenges) =
             spartan_outer::draw_stream(checked, kernels, transcript, vectors, wire)?;
@@ -2021,6 +2023,7 @@ impl CudaSession<'_> {
                 kernels,
                 transcript,
                 wire,
+                sends,
             );
         }
         let layout = self.shape.outer_layout();
@@ -2036,6 +2039,7 @@ impl CudaSession<'_> {
                 kernels,
                 transcript,
                 wire,
+                sends,
             );
         };
         let sparse = if let Some(bitz) = bitz {
@@ -2146,7 +2150,7 @@ impl CudaSession<'_> {
         } else {
             restore(kernels, members)?;
             self.allow_host("spartan.outer")?;
-            spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire)
+            spartan_outer::prove_drawn_stream(&batch, &challenges, kernels, transcript, wire, sends)
         }
     }
 }

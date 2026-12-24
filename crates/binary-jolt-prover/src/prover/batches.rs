@@ -16,6 +16,7 @@ use crate::state::MemberGroup;
 use crate::state::{PortReplayState, SetPortReplay};
 use bigint::schedule::Schedule as BigintSchedule;
 use binary_jolt_arith::FamilyKind;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
@@ -52,7 +53,8 @@ fn prove_from_outer<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    B: DriverBackend<S>,
+    E: Sends<F128>,
+    B: DriverBackend<S, E>,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: &CheckedInputs<'_, S::Scheme>,
@@ -83,6 +85,7 @@ fn prove_from_outer<
     witness: BinaryWitnessView<'_>,
     advice: impl ProverAdvice,
     dispatch: B,
+    sends: &mut E,
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     let proving = dispatch.backend();
     let family_tables = family.as_ref().map(FamilyInput::tables);
@@ -154,6 +157,7 @@ fn prove_from_outer<
                 &mut transcript,
                 &mut vectors,
                 &mut wire,
+                sends,
             )
             .map_err(|error| error.in_batch("spartan.outer"))
     };
@@ -255,6 +259,7 @@ fn prove_from_outer<
                 &mut transcript,
                 &spartan_outer_output,
                 &mut wire,
+                sends,
             )
         ))
     };
@@ -350,6 +355,7 @@ fn prove_from_outer<
                 (&mut transcript, &mut vectors, &mut wire),
                 &spartan_outer_output,
                 &router_slots_output,
+                sends,
             );
             stage.map_err(|error| error.in_batch("router.cycles"))
         })
@@ -431,6 +437,7 @@ fn prove_from_outer<
                     router_cycles: &router_cycles_output,
                     memory,
                 },
+                sends,
             );
             stage.map_err(|error| error.in_batch("memory.read"))
         })
@@ -452,6 +459,7 @@ fn prove_from_outer<
                         (&mut transcript, &mut wire),
                         &router_slots_output,
                         &memory_read_output,
+                        sends,
                     );
                     stage.map_err(|error| error.in_batch("memory.image"))
                 })
@@ -464,7 +472,8 @@ fn prove_from_outer<
         ProgramShape::Public { .. } | ProgramShape::Committed(_) => None,
     };
     let address = memory_read_output.a_ram().map_err(|_| shape())?;
-    let advice = advice.reduce_stream(proving, address, r_bit, &mut transcript, &mut wire)?;
+    let advice =
+        advice.reduce_stream(proving, address, r_bit, &mut transcript, &mut wire, sends)?;
     let mut snapshot = crate::snapshot_columns::values(
         checked,
         (initial_ram, final_ram),
@@ -502,6 +511,7 @@ fn prove_from_outer<
                         genesis: advice.genesis_evaluation(),
                     },
                 },
+                sends,
             );
             stage.map_err(|error| error.in_batch("memory.value"))
         })?;
@@ -647,6 +657,7 @@ fn prove_from_outer<
                     }
                     Ok(())
                 },
+                sends,
             );
             stage.map_err(|error| error.in_batch("memory.bytecode"))
         })?;
@@ -835,6 +846,7 @@ fn prove_from_outer<
                     family_member = Some(member);
                     Ok(())
                 },
+                sends,
             );
             stage.map_err(|error| error.in_batch("reduce.cycles"))
         })
@@ -953,6 +965,7 @@ fn prove_from_outer<
                     opening.into(),
                     &mut transcript,
                     &mut wire,
+                    sends,
                 )
                 .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
         })?;
@@ -961,9 +974,9 @@ fn prove_from_outer<
         }
         if let Some(integer) = integer_run {
             tracing::info_span!("rv64i.integer.open")
-                .in_scope(|| integer.open_stream(proving, &mut transcript, &mut wire))?;
+                .in_scope(|| integer.open_stream(proving, &mut transcript, &mut wire, sends))?;
         }
-        advice.open_stream(proving, &mut transcript, &mut wire)
+        advice.open_stream(proving, &mut transcript, &mut wire, sends)
     })?;
     let seal = if checked.continuation().is_some() {
         Some(

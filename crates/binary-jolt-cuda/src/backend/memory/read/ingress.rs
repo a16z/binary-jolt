@@ -367,7 +367,7 @@ mod tests {
     use binary_jolt_prover::optimized::source::SourcePreparation;
     use binary_jolt_prover::plane::BinaryJoltWitness;
     use binary_jolt_prover::prover::{
-        prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend, TraceRows,
+        prove_admitted_in, ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend, TraceRows,
     };
     use binary_jolt_prover::stages::link::keccak::port_record::port_records;
     use binary_jolt_prover::test_programs::asm;
@@ -652,6 +652,7 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "fixed valid RV64I test programs")]
     impl ProvingBackend for CompactProbe<'_> {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 
@@ -680,6 +681,7 @@ mod tests {
             kernels: &mut CpuKernels<'_, D>,
             channels: (&mut T, &mut VectorProver, &mut WireOutput),
             inputs: MemoryReadInputs<'_>,
+            sends: &mut Self::Sink,
         ) -> Result<Output, BinaryJoltProverError> {
             let witness = inputs.witness;
             let (plan, _links, ports) = checked.families().staged_ports().unwrap();
@@ -874,7 +876,8 @@ mod tests {
             }
 
             self.checked.set(true);
-            let output = CpuBackend.memory_read_stream(checked, kernels, channels, inputs)?;
+            let output =
+                CpuBackend.memory_read_stream(checked, kernels, channels, inputs, sends)?;
             if self.live == 0 {
                 // Reserved writers bind q, but passing it to an empty projection is invalid.
                 let bits = checked.log_K_ram();

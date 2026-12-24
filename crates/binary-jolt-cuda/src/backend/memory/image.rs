@@ -22,16 +22,20 @@
 //! [`ImageDriver`] is the seam between this flow and the device, so a host
 //! emulation of the kernels runs the same flow in tests.
 
+use std::iter::repeat_n;
 use std::slice::Iter;
 use std::sync::OnceLock;
 
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend};
+use binary_jolt_prover::prover::{
+    ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+};
 use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_transcript::event::Action;
 use binary_jolt_transcript::schedule::{
-    extract, replay_stream, run_host_transcript_stream, Channel, ClaimChannels, EndState,
+    extract, replay_filtered, run_host_transcript_stream, Channel, ClaimChannels, EndState,
     Error as RunError, Failure, FieldSource, Op, OpSink, Output as WireOutput, ProducerInputs,
     RoundMessage, Run, Schedule, Values,
 };
@@ -42,19 +46,21 @@ use binary_jolt_verifier::points::PointsError;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::{BatchProof, ImageBatchProof, StaticColumns};
 use binary_jolt_verifier::public::image_init::{shift_eq, word_weights};
+use binary_jolt_verifier::stages::engine::Instance;
 use binary_jolt_verifier::stages::memory::image::verify::{self, Inputs};
 use binary_jolt_verifier::stages::memory::image::{
     ImageInitEval, ImageInitEvalOutputClaims, MemoryImageBatchInputPoints,
-    MemoryImageBatchOutputClaims, MemoryImageBatchOutputPoints, MemoryImageBatchSumchecks, Output,
+    MemoryImageBatchOutputPoints, MemoryImageBatchSumchecks, Output,
 };
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
+use binary_jolt_verifier::stages::wire::Part;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{Zero, F128};
 use jolt_poly::CompressedPoly;
 use jolt_sumcheck::CompressedSumcheckProof;
-use jolt_transcript::{protocol_tag, ProverState};
+use jolt_transcript::{protocol_tag, ClearDomain, ProverState};
 use thiserror::Error;
 
 use crate::device::image::{DeviceImage, ImageGeometry, ImageTables, LANES};
@@ -214,6 +220,8 @@ pub(crate) struct Admitted {
     factors: Vec<F128>,
     /// The image start within its address block.
     offset: u64,
+    /// Whether the plan sends each input field, in absorb order.
+    sends: Vec<bool>,
 }
 
 impl ImageLayout {
@@ -282,6 +290,14 @@ impl ImageLayout {
         batch: MemoryImageBatchSumchecks<F128>,
         points: MemoryImageBatchInputPoints<F128>,
     ) -> Result<Option<Admitted>, ImageError> {
+        let inputs = Inputs { batch, points };
+        let instance = Instance::<_, ClearDomain>::new(&inputs).ok();
+        let plan = instance.as_ref().map(Instance::plan);
+        let Some(sends) = plan.and_then(|plan| translate(plan.inputs(), plan.outputs())) else {
+            return Ok(None);
+        };
+        drop(instance);
+        let Inputs { batch, points } = inputs;
         let geometry = self.geometry();
         // The typed image batch fixes the claim and opening channels. Only
         // the image exponent changes the schedule, which declaration extracts.
@@ -310,6 +326,7 @@ impl ImageLayout {
             offset: request.offset as u64,
             relation,
             points,
+            sends,
         }))
     }
 
@@ -341,7 +358,8 @@ impl ImageLayout {
         let wire: Vec<F128> = (run.records.rounds.iter())
             .flat_map(|message| message.compressed.iter().copied())
             .collect();
-        let reduced = replay_stream(
+        let mut fields = 0;
+        let reduced = replay_filtered(
             &self.device,
             transcript,
             &mut values,
@@ -352,10 +370,16 @@ impl ImageLayout {
                     .then_some(device_claim)
                     .ok_or(Failure::UnsetValue)
             },
-            out,
+            (out, |_, _| {
+                fields += 1;
+                admitted.sends.get(fields - 1) == Some(&true)
+            }),
         )
         .map_err(|mismatch| ImageError::Replay(mismatch.0.op_index))?
         .ok_or(ImageError::Relation)?;
+        if fields != admitted.sends.len() {
+            return Err(ImageError::Replay(0));
+        }
         let read = |slot| {
             values
                 .read_field(slot)
@@ -414,11 +438,7 @@ impl ImageLayout {
             transcript,
             ram_initial_image,
             admitted.points,
-            MemoryImageBatchOutputClaims {
-                image_init_eval: ImageInitEvalOutputClaims {
-                    columns: columns.to_vec(),
-                },
-            },
+            columns.to_vec(),
             MemoryImageBatchOutputPoints {
                 image_init_eval: ImageInitEvalOutputClaims {
                     columns: vec![point],
@@ -427,6 +447,16 @@ impl ImageLayout {
         )?;
         Ok((proof, output))
     }
+}
+
+/// The plan's input sends, one per field in absorb order. The host run sends
+/// every output column, so a plan that skips one stays on the CPU.
+pub(super) fn translate(inputs: &Part, outputs: &Part) -> Option<Vec<bool>> {
+    (outputs.events == [(Action::Send, LANES)]).then(|| {
+        (inputs.events.iter())
+            .flat_map(|&(action, width)| repeat_n(action == Action::Send, width))
+            .collect()
+    })
 }
 
 /// Answers the output absorbs with the device's columns in order.
@@ -568,6 +598,7 @@ pub(crate) fn prove_image<'l, S, T, D, I>(
     (transcript, out): (&mut T, &mut WireOutput),
     slots: &RouterSlotsBatchOutput,
     read: &MemoryReadBatchOutput,
+    sends: &mut ClearSends,
     allow_host: impl FnOnce() -> Result<(), BinaryJoltProverError>,
     open: impl FnOnce(&'l ImageLayout, &StagedImage, u64) -> Result<I, ImageError>,
 ) -> Result<(Output, bool), BinaryJoltProverError>
@@ -609,6 +640,7 @@ where
             (transcript, out),
             slots,
             read,
+            sends,
         )?;
         return Ok((proved, false));
     };

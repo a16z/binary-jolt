@@ -458,7 +458,7 @@ fn block_stream_uses_injected_proving_backend() {
     use binary_jolt_prover::{
         commitment::BitsCommitmentProver,
         error::BinaryJoltProverError,
-        prover::{ProvingBackend, TraceRows},
+        prover::{ClearSends, ProvingBackend, TraceRows},
     };
     use binary_jolt_verifier::{commitment::BitsCommitmentScheme, statement::CheckedInputs};
     use std::cell::Cell;
@@ -466,6 +466,7 @@ fn block_stream_uses_injected_proving_backend() {
     struct Backend(Cell<usize>);
 
     impl ProvingBackend for Backend {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 

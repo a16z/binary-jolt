@@ -204,8 +204,9 @@ fn stream_interleaves_prefix_exit_and_rounds() {
         ],
     )
     .with_native(2);
+    let mut sends = ClearSends;
     let mut stream = HostedRecorder::new(
-        StreamRecorder::new(&mut output, &mut steps, ClearSends),
+        StreamRecorder::new(&mut output, &mut steps, &mut sends),
         vec![Box::new(Prefix), Box::new(Prefix)],
     );
     let mut original = HostedRecorder::new(

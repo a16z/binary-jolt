@@ -14,9 +14,9 @@ pub mod backend;
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
 pub use backend::{
-    BoundSourcePayload, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey, FrontTicketMeta,
-    LinearTraceRequest, ProvingBackend, ResidentRowHandle, SourceTicket, SourceTicketBinding,
-    TraceCommit, TraceOpeningRequest, TraceRows,
+    BoundSourcePayload, ClearSends, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey,
+    FrontTicketMeta, LinearTraceRequest, ProvingBackend, ResidentRowHandle, SinkBackend,
+    SourceTicket, SourceTicketBinding, TraceCommit, TraceOpeningRequest, TraceRows,
 };
 #[cfg(not(target_os = "zkvm"))]
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
@@ -64,6 +64,7 @@ use binary_jolt_keccak::{EventSchedule, Shape};
 use binary_jolt_kernels::product_tree::ProductRoundInterpolation;
 #[cfg(feature = "test-utils")]
 use binary_jolt_pcs::open::fault::HostClosingWork;
+use binary_jolt_transcript::event::Sends;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::key::ProgramKey;
 #[cfg(feature = "test-utils")]
@@ -735,14 +736,14 @@ fn proof_preamble<S: BitsCommitmentDriver, T: PreparedTranscript>(
     clippy::too_many_arguments,
     reason = "the admitted inputs of `prove_inner`, passed through unchanged"
 )]
-fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
+fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord, E: Sends<F128>>(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     family: Option<FamilyWitness>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: impl DriverBackend<S>,
+    (proving, sends): (impl DriverBackend<S, E>, &mut E),
     parameters: &S::TraceParameters,
     preparation: SourcePreparation,
     mut observe: impl FnMut(&'static str),
@@ -755,7 +756,7 @@ fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
             trace,
             family.as_ref().map(|family| (family, None)),
             backend,
-            proving,
+            (proving, sends),
             parameters,
             execution,
             None,
@@ -768,14 +769,19 @@ fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
     clippy::too_many_arguments,
     reason = "checked proof inputs and the owning execution"
 )]
-fn prove_in_execution<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
+fn prove_in_execution<
+    S: BitsCommitmentDriver,
+    T: PreparedTranscript,
+    D: DigitWord,
+    E: Sends<F128>,
+>(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     admitted_family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    proving: impl DriverBackend<S>,
+    (proving, sends): (impl DriverBackend<S, E>, &mut E),
     parameters: &S::TraceParameters,
     execution: &ProofExecution,
     transcript: Option<T>,
@@ -788,7 +794,7 @@ fn prove_in_execution<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWo
         trace,
         admitted_family,
         backend,
-        proving,
+        (proving, sends),
         parameters,
         execution,
         transcript,
@@ -812,14 +818,19 @@ impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
     clippy::too_many_arguments,
     reason = "checked proof inputs and the owning execution"
 )]
-fn prove_in_execution_with<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord>(
+fn prove_in_execution_with<
+    S: BitsCommitmentDriver,
+    T: PreparedTranscript,
+    D: DigitWord,
+    E: Sends<F128>,
+>(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
     trace: TraceRef<'_, D>,
     admitted_family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    dispatch: impl DriverBackend<S>,
+    (dispatch, sends): (impl DriverBackend<S, E>, &mut E),
     parameters: &S::TraceParameters,
     execution: &ProofExecution,
     transcript: Option<T>,
@@ -1006,6 +1017,7 @@ fn prove_in_execution_with<S: BitsCommitmentDriver, T: PreparedTranscript, D: Di
         (family, execution),
         advice,
         dispatch,
+        sends,
     );
     observe("complete");
     tracing::info_span!("rv64i.kernels_finish").in_scope(|| kernels.finish());

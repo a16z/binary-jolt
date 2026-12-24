@@ -16,8 +16,8 @@ use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleRe
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::backend::AuxiliaryCommitted;
 use binary_jolt_prover::prover::{
-    latch_warm_teardown, latch_warm_teardown_join, CpuBackend, CpuKernels, ProvingBackend,
-    TraceCommit, TraceOpeningRequest, TraceRows,
+    latch_warm_teardown, latch_warm_teardown_join, ClearSends, CpuBackend, CpuKernels,
+    ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
 };
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
@@ -170,6 +170,7 @@ pub(super) struct HostBitzWithDeviceAuxiliary<'session, 'device>(
 
 #[cfg(feature = "cuda")]
 impl ProvingBackend for HostBitzWithDeviceAuxiliary<'_, '_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -868,7 +869,14 @@ impl CudaSession<'_> {
                 self.release_staged(expansion_owner.as_ref());
                 drop(record_rows);
                 self.allow_host("whir.open").map_err(scheme)?;
-                return CpuBackend.open_trace_stream(setup, state, request, transcript, wire);
+                return CpuBackend.open_trace_stream(
+                    setup,
+                    state,
+                    request,
+                    transcript,
+                    wire,
+                    &mut ClearSends,
+                );
             }
             CudaOracle::Device(device) => device.oracle,
         };

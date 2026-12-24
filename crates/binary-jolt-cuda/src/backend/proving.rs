@@ -159,6 +159,7 @@ impl CudaSession<'_> {
 }
 
 impl ProvingBackend for CudaSession<'_> {
+    type Sink = ClearSends;
     fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
         if let Some(oracles) = self.oracles {
             return oracles.continuation_snapshots();
@@ -409,6 +410,7 @@ impl ProvingBackend for CudaSession<'_> {
         events: &RamPortEvents,
         (transcript, vectors): (&mut T, &mut VectorProver),
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
         if !self.is_strict() {
             return port_link::prove_link_shards_stream(
@@ -483,7 +485,13 @@ impl ProvingBackend for CudaSession<'_> {
         input: BitzInput<'_>,
         transcript: &mut T,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
-        self.prove_bitz_stream(checked, input, transcript, &mut WireOutput::default())
+        self.prove_bitz_stream(
+            checked,
+            input,
+            transcript,
+            &mut WireOutput::default(),
+            &mut ClearSends,
+        )
     }
 
     fn prove_bitz_stream<S: BitsCommitmentScheme, T: PreparedTranscript>(
@@ -492,6 +500,7 @@ impl ProvingBackend for CudaSession<'_> {
         input: BitzInput<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let admitted = AdmittedArithmetic::from_checked(checked).map_err(device)?;
         let strict = self.is_strict();
@@ -551,8 +560,13 @@ impl ProvingBackend for CudaSession<'_> {
                         bitz::check_placement(true, joint, bigint_input)?;
                     }
                     session.allow_host("bitz.arithmetic")?;
-                    return HostBitzWithDeviceAuxiliary(session)
-                        .prove_bitz_stream(checked, input, transcript, wire);
+                    return HostBitzWithDeviceAuxiliary(session).prove_bitz_stream(
+                        checked,
+                        input,
+                        transcript,
+                        wire,
+                        &mut ClearSends,
+                    );
                 }
                 session.prove_integer(checked, &admitted, input, transcript, wire)
             }
@@ -561,7 +575,7 @@ impl ProvingBackend for CudaSession<'_> {
                 if admitted.has_live_arithmetic() {
                     session.allow_host("bitz.arithmetic")?;
                 }
-                CpuBackend.prove_bitz_stream(checked, input, transcript, wire)
+                CpuBackend.prove_bitz_stream(checked, input, transcript, wire, &mut ClearSends)
             }
         };
         if tracked_by_ticks {
@@ -801,8 +815,9 @@ impl ProvingBackend for CudaSession<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
-        self.reduce_advice_stream_for_generation(state, None, request, transcript, wire)
+        self.reduce_advice_stream_for_generation(state, None, request, transcript, wire, sends)
     }
 
     fn reduce_advice_stream_for_generation<T: PreparedTranscript>(
@@ -812,6 +827,7 @@ impl ProvingBackend for CudaSession<'_> {
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
         self.run_in_session_mode(|| {
             let _observation = Observation::isolate();
@@ -855,8 +871,9 @@ impl ProvingBackend for CudaSession<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
-        self.open_advice_stream_for_generation(state, None, opening, transcript, wire)
+        self.open_advice_stream_for_generation(state, None, opening, transcript, wire, sends)
     }
 
     fn open_advice_stream_for_generation<T: PreparedTranscript>(
@@ -866,6 +883,7 @@ impl ProvingBackend for CudaSession<'_> {
         opening: &BitsOpening<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.oracles.unwrap_or(self).open_session_advice_stream(
             state,
@@ -923,6 +941,7 @@ impl ProvingBackend for CudaSession<'_> {
         claim: &ColumnsClaim,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.open_auxiliary_checked(state, |oracle| {
             oracle
@@ -1012,6 +1031,7 @@ impl ProvingBackend for CudaSession<'_> {
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        _sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         let scope = self.oracle_proof_scope(&oracle);
         self.check_strict_bigint_whir_close(oracle.device_shape(), scope)
@@ -1037,6 +1057,7 @@ impl ProvingBackend for CudaSession<'_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
         let proof = self.for_proof(checked)?;
@@ -1081,6 +1102,7 @@ impl ProvingBackend for CudaSession<'_> {
                     vectors,
                     expanded.as_ref(),
                     wire,
+                    sends,
                 )
             })
         })?;
@@ -1102,13 +1124,14 @@ impl ProvingBackend for CudaSession<'_> {
         transcript: &mut T,
         outer: &Output,
         out: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<RouterSlotsBatchOutput, BinaryJoltProverError> {
         let proof = self.for_proof(checked)?;
         proof.track(Stage::Slots, || {
             let scope = kernels.session().proof_scope();
             proof.bind_scope(scope)?;
             let result =
-                proof.prove_router_slots(checked, kernels, witness, transcript, outer, out);
+                proof.prove_router_slots(checked, kernels, witness, transcript, outer, out, sends);
             drop(proof.take_resident_slots_prefix(scope));
             result.inspect_err(|_| proof.clear_attached_bigint(Some(scope)))
         })
@@ -1122,13 +1145,14 @@ impl ProvingBackend for CudaSession<'_> {
         transcript: (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Output,
         slots: &RouterSlotsBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
         let proof = self.for_proof(checked)?;
         let proved = proof.track(Stage::Cycles, || {
             let scope = kernels.session().proof_scope();
             proof.bind_scope(scope)?;
-            let result =
-                proof.prove_router_cycles(checked, kernels, witness, transcript, outer, slots);
+            let result = proof
+                .prove_router_cycles(checked, kernels, witness, transcript, outer, slots, sends);
             drop(proof.take_resident_cycles(scope));
             result.inspect_err(|_| proof.clear_attached_bigint(Some(scope)))
         });
@@ -1142,12 +1166,14 @@ impl ProvingBackend for CudaSession<'_> {
         kernels: &mut CpuKernels<'_, D>,
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
         self.for_proof(checked)?.prove_memory_read(
             checked,
             kernels,
             (transcript, vectors, wire),
             inputs,
+            sends,
         )
     }
 
@@ -1159,9 +1185,10 @@ impl ProvingBackend for CudaSession<'_> {
         channels: (&mut T, &mut WireOutput),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         self.for_proof(checked)?
-            .prove_memory_image(checked, kernels, witness, channels, slots, read)
+            .prove_memory_image(checked, kernels, witness, channels, slots, read, sends)
     }
 
     fn memory_value_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
@@ -1170,9 +1197,10 @@ impl ProvingBackend for CudaSession<'_> {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut WireOutput),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
         self.for_proof(checked)?
-            .prove_memory_value(checked, kernels, channels, inputs)
+            .prove_memory_value(checked, kernels, channels, inputs, sends)
     }
 
     fn memory_bytecode_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -1186,9 +1214,10 @@ impl ProvingBackend for CudaSession<'_> {
             &mut CpuKernels<'_, D>,
             &mut WireOutput,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
         self.for_proof(checked)?
-            .prove_memory_bytecode(checked, kernels, channels, inputs, host)
+            .prove_memory_bytecode(checked, kernels, channels, inputs, host, sends)
     }
 
     fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -1203,6 +1232,7 @@ impl ProvingBackend for CudaSession<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
         let proof = self.for_proof(checked)?;
         let result = proof.track(Stage::Reduce, || {
@@ -1210,7 +1240,7 @@ impl ProvingBackend for CudaSession<'_> {
             let _slab = proof
                 .placed_for_reduction(kernels.session().proof_scope())
                 .map_err(device)?;
-            proof.prove_reduce_cycles(checked, kernels, transcript, inputs, families, host)
+            proof.prove_reduce_cycles(checked, kernels, transcript, inputs, families, host, sends)
         });
         #[cfg(feature = "cuda")]
         if let Some(gate) = self

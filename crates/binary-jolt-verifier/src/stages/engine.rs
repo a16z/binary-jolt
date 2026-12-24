@@ -1,0 +1,572 @@
+//! One driver for every sum-check batch. A batch declares its plan and its
+//! hooks; the engine fixes when each read, validation, transcript append and
+//! draw happens. The hooks only read, validate and evaluate.
+
+use super::hosted::{boolean_rounds, HostSchedule};
+use super::wire::{claims_event, Part, Plan};
+use crate::domain::{StageDomain, Sum};
+use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
+#[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
+use crate::node_row_profile::{RowPhase, Span};
+use crate::proof::stream::{Channel, Source};
+use crate::stages::append_output_values;
+#[cfg(any(test, feature = "test-utils"))]
+use crate::sumcheck::RoundEvidence;
+use binary_jolt_transcript::event::{Action, Message};
+use jolt_field::F128;
+#[cfg(any(test, feature = "test-utils"))]
+use jolt_sumcheck::CompressedSumcheckProof;
+use jolt_sumcheck::{BatchMember, BatchPrelude, DegreeSchedule};
+#[cfg(any(test, feature = "test-utils"))]
+use jolt_transcript::ClearDomain;
+use jolt_transcript::FieldTranscript;
+use jolt_verifier::VerifierError;
+
+type Read<T> = Result<T, BinaryJoltVerifierError>;
+
+/// The proof material of one batch. A stream decodes lazily, so a truncated
+/// proof fails at the read that runs out.
+pub trait Evidence<D: StageDomain> {
+    type Transcript: FieldTranscript<F128>;
+
+    fn transcript(&mut self) -> &mut Self::Transcript;
+
+    /// Appends the next `width` sent fields to `fields`.
+    fn fields(&mut self, width: usize, fields: &mut Vec<F128>) -> Read<()>;
+
+    /// Checks the round evidence against the batch before any input is bound.
+    fn admit(&self, _batch: &BatchPrelude<F128>) -> Read<()> {
+        Ok(())
+    }
+
+    fn bind_inputs(&mut self, fields: &[F128]) {
+        append_output_values(self.transcript(), fields);
+    }
+
+    fn draw(&mut self, stage: &str) -> Read<F128> {
+        let draw = self.transcript().challenge();
+        draw.map_err(|source| sumcheck_error(stage, source.to_string()).into())
+    }
+
+    fn rounds(
+        &mut self,
+        stage: &'static str,
+        schedule: &DegreeSchedule,
+        claim: D::Value,
+        domain: &mut D,
+    ) -> Read<(Vec<F128>, D::Value)>;
+
+    /// Rejects unused rounds or fields.
+    fn exhausted(&self) -> Read<()> {
+        Ok(())
+    }
+}
+
+impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
+    for Channel<'a, S, T>
+{
+    type Transcript = T;
+
+    fn transcript(&mut self) -> &mut T {
+        &mut self.transcript
+    }
+
+    fn fields(&mut self, width: usize, fields: &mut Vec<F128>) -> Read<()> {
+        self.stream.fields_into(width, fields)
+    }
+
+    fn rounds(
+        &mut self,
+        stage: &'static str,
+        schedule: &DegreeSchedule,
+        claim: D::Value,
+        domain: &mut D,
+    ) -> Read<(Vec<F128>, D::Value)> {
+        self.reduce_rounds_in(stage, schedule, claim, domain)
+    }
+}
+
+/// A structured batch proof, parsed whole: its rounds and its sent fields in
+/// proof order, which must be used up exactly. It keeps the structured
+/// readers' admission, framing and errors under the batch's `label`.
+#[cfg(any(test, feature = "test-utils"))]
+pub struct Decoded<'p, T> {
+    label: &'static str,
+    transcript: &'p mut T,
+    rounds: Option<&'p CompressedSumcheckProof<F128>>,
+    fields: Vec<F128>,
+    used: usize,
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl<'p, T> Decoded<'p, T> {
+    pub fn new(
+        label: &'static str,
+        transcript: &'p mut T,
+        rounds: &'p CompressedSumcheckProof<F128>,
+        fields: Vec<F128>,
+    ) -> Self {
+        Self {
+            label,
+            transcript,
+            rounds: Some(rounds),
+            fields,
+            used: 0,
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
+    type Transcript = T;
+
+    fn transcript(&mut self) -> &mut T {
+        self.transcript
+    }
+
+    fn fields(&mut self, width: usize, fields: &mut Vec<F128>) -> Read<()> {
+        let end = self.used.checked_add(width);
+        let read = end.and_then(|end| self.fields.get(self.used..end));
+        fields.extend_from_slice(read.ok_or(ProofDecodeError::ProofShape)?);
+        self.used += width;
+        Ok(())
+    }
+
+    fn admit(&self, batch: &BatchPrelude<F128>) -> Read<()> {
+        let rounds = self.rounds.ok_or(ProofDecodeError::ProofShape)?;
+        Ok(super::admit_rounds::<T>(
+            RoundEvidence::Owned(rounds),
+            batch,
+        )?)
+    }
+
+    fn bind_inputs(&mut self, fields: &[F128]) {
+        for field in fields {
+            self.transcript.append_values(std::slice::from_ref(field));
+        }
+    }
+
+    fn draw(&mut self, _: &str) -> Read<F128> {
+        Ok(self.transcript.challenge().map_err(VerifierError::from)?)
+    }
+
+    fn rounds(
+        &mut self,
+        _: &'static str,
+        schedule: &DegreeSchedule,
+        claim: F128,
+        _: &mut ClearDomain,
+    ) -> Read<(Vec<F128>, F128)> {
+        let rounds = self.rounds.take().ok_or(ProofDecodeError::ProofShape)?;
+        let reduced = RoundEvidence::Owned(rounds)
+            .reduce(schedule, claim, self.transcript)
+            .map_err(|source| sumcheck_error(self.label, source.to_string()))?;
+        Ok((reduced.point.as_slice().to_vec(), reduced.value))
+    }
+
+    fn exhausted(&self) -> Read<()> {
+        if self.rounds.is_some() || self.used != self.fields.len() {
+            return Err(ProofDecodeError::ProofShape.into());
+        }
+        Ok(())
+    }
+}
+
+fn sumcheck_error(stage: &str, reason: String) -> VerifierError {
+    VerifierError::StageClaimSumcheckFailed {
+        stage: stage.to_owned(),
+        reason,
+    }
+}
+
+/// The reads of one message, lent to a batch hook. The hook pulls each read
+/// in plan order, validates the raw fields, and decodes them into the domain;
+/// the engine binds them after the hook returns.
+pub struct Wire<'w, D, E> {
+    stage: &'static str,
+    message: Message,
+    part: &'w Part,
+    evidence: &'w mut E,
+    domain: &'w mut D,
+    reads: usize,
+    sent: Vec<F128>,
+    decoded: usize,
+    /// The next event, its logical position, and the first sent field after
+    /// the `Send` events before it.
+    event: usize,
+    position: usize,
+    next: usize,
+}
+
+impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
+    fn new(
+        stage: &'static str,
+        message: Message,
+        part: &'w Part,
+        evidence: &'w mut E,
+        domain: &'w mut D,
+    ) -> Read<Self> {
+        let mut sent = Vec::new();
+        let width = part.width().ok_or(ProofDecodeError::Length)?;
+        sent.try_reserve_exact(width)
+            .map_err(|_| ProofDecodeError::Length)?;
+        Ok(Self {
+            stage,
+            message,
+            part,
+            evidence,
+            domain,
+            reads: 0,
+            sent,
+            decoded: 0,
+            event: 0,
+            position: 0,
+            next: 0,
+        })
+    }
+
+    fn order(&self) -> BinaryJoltVerifierError {
+        sumcheck_error(self.stage, "a read out of plan order".to_owned()).into()
+    }
+
+    pub fn domain(&mut self) -> &mut D {
+        self.domain
+    }
+
+    /// Reads the next span, which must have `width` fields, without decoding it.
+    pub fn read(&mut self, width: usize) -> Read<&[F128]> {
+        if self.part.reads.get(self.reads) != Some(&width) {
+            return Err(self.order());
+        }
+        let start = self.sent.len();
+        self.evidence.fields(width, &mut self.sent)?;
+        self.reads += 1;
+        Ok(self.sent.get(start..).unwrap_or_default())
+    }
+
+    /// Decodes the next `width` read fields. The domain receives each sent
+    /// event's identity before the first of its fields.
+    pub fn decode(&mut self, width: usize) -> Read<Vec<D::Value>> {
+        self.check_decode(width)?;
+        let mut values = Vec::with_capacity(width);
+        for _ in 0..width {
+            values.push(self.decode_next()?);
+        }
+        Ok(values)
+    }
+
+    pub fn decode_array<const N: usize>(&mut self) -> Read<[D::Value; N]> {
+        self.check_decode(N)?;
+        let mut values = std::array::from_fn(|_| self.domain.constant(F128::default()));
+        for value in &mut values {
+            *value = self.decode_next()?;
+        }
+        Ok(values)
+    }
+
+    fn check_decode(&self, width: usize) -> Read<()> {
+        match self.decoded.checked_add(width) {
+            Some(end) if end <= self.sent.len() => Ok(()),
+            _ => Err(self.order()),
+        }
+    }
+
+    /// Decodes the next read field, after `check_decode` covered it.
+    fn decode_next(&mut self) -> Read<D::Value> {
+        let field = *self.sent.get(self.decoded).ok_or_else(|| self.order())?;
+        while self.decoded == self.next {
+            let Some(&(action, width)) = self.part.events.get(self.event) else {
+                break;
+            };
+            self.event += 1;
+            self.position += width;
+            if action == Action::Send {
+                let at = self.position - width;
+                let id = claims_event(self.stage, self.message, at, width);
+                self.domain.receive(&id);
+                self.next += width;
+            }
+        }
+        self.decoded += 1;
+        self.domain.private(field)
+    }
+
+    /// Checks that every read was made and decoded, and returns the sent
+    /// fields, which are the message's bound fields.
+    fn close(self) -> Read<Vec<F128>> {
+        if self.reads != self.part.reads.len() || self.decoded != self.sent.len() {
+            return Err(self.order());
+        }
+        Ok(self.sent)
+    }
+}
+
+/// A hosted member's endpoint: its point and its weight in the batch
+/// equation (coefficient times output scale).
+pub struct Endpoint {
+    pub point: Vec<F128>,
+    pub weight: F128,
+}
+
+/// One hosted member: a family relation the batch verifies inside its tail
+/// rounds.
+pub trait Hosted<D: StageDomain, I, O> {
+    fn degrees(&self) -> &[usize];
+
+    /// The member's input claim, from the batch's checked inputs.
+    fn input(&self, inputs: &I, domain: &mut D) -> Read<D::Value>;
+
+    /// The member's final claim at `point`.
+    fn terminal(&self, outputs: &O, point: &[F128], domain: &mut D) -> Read<Sum<D::Value>>;
+}
+
+/// Everything the batch's checks established, after its outputs are bound.
+pub struct Checked<I, O, P> {
+    pub inputs: I,
+    pub outputs: O,
+    pub points: P,
+    pub batch_point: Vec<F128>,
+    pub native_offset: usize,
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// The hosted members of a batch in member order.
+pub type Members<'b, B, D> =
+    Vec<Box<dyn Hosted<D, <B as Batch<D>>::Inputs, <B as Batch<D>>::Outputs> + 'b>>;
+
+/// The declaration of one batch, implemented on its prepared public data.
+pub trait Batch<D: StageDomain>: Sized {
+    const STAGE: &'static str;
+    type Inputs;
+    type Points;
+    type Outputs;
+
+    /// The native members' degree schedule and windows, relative to the
+    /// native block. The prelude's claims and coefficients are unused.
+    fn prelude(&self) -> Read<BatchPrelude<F128>>;
+
+    /// The input and output parts of the plan.
+    fn parts(&self) -> Read<(Part, Part)>;
+
+    /// The hosted members in member order, built from the batch's shape.
+    fn hosted(&self) -> Read<Members<'_, Self, D>> {
+        Ok(Vec::new())
+    }
+
+    /// Reads, validates and decodes the whole input message. Returns the
+    /// typed inputs and the native input claims in member order.
+    fn inputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+    ) -> Read<(Self::Inputs, Vec<D::Value>)>;
+
+    /// The opening points at the native point, before any output is read.
+    fn points(&self, native_point: &[F128]) -> Read<Self::Points>;
+
+    /// Reads, validates and decodes the whole output message. Validation of
+    /// the native outputs happens here, before the first hosted read.
+    fn outputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+        inputs: &Self::Inputs,
+        points: &Self::Points,
+    ) -> Read<Self::Outputs>;
+
+    /// The native members' final claims in member order, without weights.
+    fn native_terminal(
+        &self,
+        outputs: &Self::Outputs,
+        points: &Self::Points,
+        domain: &mut D,
+    ) -> Read<Vec<Sum<D::Value>>>;
+
+    /// The error of a failed batch equation.
+    fn mismatch(&self) -> BinaryJoltVerifierError {
+        BinaryJoltVerifierError::TerminalMismatch { batch: Self::STAGE }
+    }
+}
+
+/// A batch with its hosted members, its merged schedule and its plan, all
+/// fixed from public data before the first read.
+pub struct Instance<'b, B: Batch<D>, D: StageDomain> {
+    batch: &'b B,
+    hosted: Members<'b, B, D>,
+    prelude: BatchPrelude<F128>,
+    native_offset: usize,
+    member_offsets: Vec<usize>,
+    plan: Plan,
+}
+
+impl<'b, B: Batch<D>, D: StageDomain> Instance<'b, B, D> {
+    /// Merges the native windows with the tail-aligned hosted members and
+    /// attaches the stage and merged rounds to the batch's parts.
+    pub fn new(batch: &'b B) -> Read<Self> {
+        let native = batch.prelude()?;
+        let hosted = batch.hosted()?;
+        let degrees = hosted
+            .iter()
+            .map(|member| member.degrees())
+            .collect::<Vec<_>>();
+        let schedule = HostSchedule::new(&boolean_rounds(native.degree_schedule()), &degrees)?;
+        let offset = schedule.native_offset();
+        let window = |&(start, rounds): &(usize, usize)| {
+            let shifted = start.checked_add(offset).filter(|&s| {
+                s.checked_add(rounds)
+                    .is_some_and(|e| e <= schedule.rounds())
+            });
+            shifted.map(|s| (s, rounds)).ok_or_else(|| {
+                sumcheck_error(B::STAGE, "native window outside its schedule".to_owned())
+            })
+        };
+        let mut members = native
+            .members
+            .iter()
+            .map(|member| {
+                let windows = member
+                    .windows
+                    .iter()
+                    .map(window)
+                    .collect::<Result<_, _>>()?;
+                Ok(geometry(windows))
+            })
+            .collect::<Result<Vec<_>, VerifierError>>()?;
+        let member_offsets = schedule.member_offsets().collect::<Vec<_>>();
+        members.extend(
+            degrees
+                .iter()
+                .zip(&member_offsets)
+                .map(|(degrees, &start)| geometry(vec![(start, degrees.len())])),
+        );
+        let (inputs, outputs) = batch.parts()?;
+        let plan = Plan::new(B::STAGE, inputs, schedule.degrees().to_vec(), outputs)?;
+        let prelude = BatchPrelude::try_new_scheduled(members, schedule.into_schedule())
+            .map_err(|source| sumcheck_error(B::STAGE, source.to_string()))?;
+        Ok(Self {
+            batch,
+            hosted,
+            prelude,
+            native_offset: offset,
+            member_offsets,
+            plan,
+        })
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+}
+
+fn geometry(windows: Vec<(usize, usize)>) -> BatchMember<F128> {
+    BatchMember {
+        input_claim: F128::default(),
+        coefficient: F128::default(),
+        windows,
+    }
+}
+
+/// Verifies one batch: inputs, then coefficients, rounds, outputs, the batch
+/// equation and the output appends. The caller finishes the stage.
+pub fn verify<B, D, E>(
+    instance: Instance<'_, B, D>,
+    evidence: &mut E,
+    domain: &mut D,
+) -> Read<Checked<B::Inputs, B::Outputs, B::Points>>
+where
+    B: Batch<D>,
+    D: StageDomain,
+    E: Evidence<D>,
+{
+    let Instance {
+        batch,
+        hosted,
+        mut prelude,
+        native_offset,
+        member_offsets,
+        plan,
+    } = instance;
+    let stage = B::STAGE;
+    evidence.admit(&prelude)?;
+
+    let mut wire = Wire::new(stage, Message::Input, plan.inputs(), evidence, domain)?;
+    let (inputs, mut claims) = batch.inputs(&mut wire)?;
+    let bound = wire.close()?;
+    evidence.bind_inputs(&bound);
+
+    for member in &hosted {
+        claims.push(member.input(&inputs, domain)?);
+    }
+    if claims.len() != prelude.members.len() {
+        return Err(
+            sumcheck_error(stage, "input claims do not match the members".to_owned()).into(),
+        );
+    }
+    let mut claim = domain.constant(F128::default());
+    for (member, input) in prelude.members.iter_mut().zip(&claims) {
+        domain.record_scalar("claim.input", input);
+        member.coefficient = evidence.draw(stage)?;
+        claim = domain.add(&claim, &domain.scale(input, member.coefficient));
+    }
+    record!(message("round"));
+    let (point, value) = evidence.rounds(stage, prelude.degree_schedule(), claim, domain)?;
+    domain.record_reduction(&value, &point);
+
+    let points = batch.points(point.get(native_offset..).unwrap_or_default())?;
+    let mut wire = Wire::new(stage, Message::Output, plan.outputs(), evidence, domain)?;
+    let outputs = batch.outputs(&mut wire, &inputs, &points)?;
+    let bound = wire.close()?;
+
+    let endpoints = {
+        #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
+        let _phase = Span::enter(RowPhase::Terminal);
+        let weights = prelude
+            .member_output_scales(&point)
+            .map_err(|source| sumcheck_error(stage, source.to_string()))?
+            .zip(&prelude.members)
+            .map(|(scale, member)| member.coefficient * scale)
+            .collect::<Vec<_>>();
+        let mut terms = batch.native_terminal(&outputs, &points, domain)?;
+        let native = terms.len();
+        if native.checked_add(hosted.len()) != Some(weights.len()) {
+            return Err(sumcheck_error(
+                stage,
+                "final-claim terms do not match the batch members".to_owned(),
+            )
+            .into());
+        }
+        let mut endpoints = Vec::with_capacity(hosted.len());
+        for ((member, start), &weight) in hosted
+            .iter()
+            .zip(member_offsets)
+            .zip(weights.get(native..).unwrap_or_default())
+        {
+            let at = point.get(start..).unwrap_or_default();
+            terms.push(member.terminal(&outputs, at, domain)?);
+            endpoints.push(Endpoint {
+                point: at.to_vec(),
+                weight,
+            });
+        }
+        let mut expected = Sum::new(domain.constant(F128::default()));
+        for (term, &weight) in terms.iter().zip(&weights) {
+            expected.include(domain, term, weight);
+        }
+        domain.record_scalar("claim.expected", &expected.affine);
+        expected
+            .check(domain, &value)
+            .map_err(|e| D::error(e, || batch.mismatch()))?;
+        endpoints
+    };
+    append_output_values(evidence.transcript(), &bound);
+    evidence.exhausted()?;
+    Ok(Checked {
+        inputs,
+        outputs,
+        points,
+        batch_point: point,
+        native_offset,
+        endpoints,
+    })
+}
+
+#[cfg(test)]
+mod tests;

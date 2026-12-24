@@ -19,6 +19,7 @@ use binary_jolt_arith::{records::ExecutionRecords, BitsRow, SHEET_COLUMNS};
 use binary_jolt_kernels::memory::ports::{RamPortBuffers, RamPortWord};
 use binary_jolt_pcs::{release_large_slabs, snapshot::Snapshot};
 use binary_jolt_tracer::segment::ColumnBuffers;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::snapshot::{SnapshotCertificate, SnapshotRequest};
 use binary_jolt_verifier::{
     advice::CheckedAdvisedExecution,
@@ -545,7 +546,11 @@ fn retired_witness_is_bounded_and_released_on_disconnect() -> Result<(), BinaryJ
 /// Proves ordered witnesses and joins adjacent receipts without retaining witnesses.
 /// A failed or terminal proof closes the sealer. Whole-execution admission and
 /// seam verification still belong to the verifier's `join::compose`.
-pub struct ChunkSealer<'a, S: BitsCommitmentProver, B: ProvingBackend = CpuBackend> {
+pub struct ChunkSealer<
+    'a,
+    S: BitsCommitmentProver,
+    B: ProvingBackend<Sink = ClearSends> = CpuBackend,
+> {
     preprocessing: &'a ProverPreprocessing<S>,
     parameters: &'a S::TraceParameters,
     identity: Identity,
@@ -557,7 +562,7 @@ pub struct ChunkSealer<'a, S: BitsCommitmentProver, B: ProvingBackend = CpuBacke
     pub(super) advice: Option<ChunkAdvice>,
 }
 
-impl<'a, S: BitsCommitmentProver, B: ProvingBackend> ChunkSealer<'a, S, B> {
+impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSealer<'a, S, B> {
     pub(super) fn new_with_backend(
         preprocessing: &'a ProverPreprocessing<S>,
         parameters: &'a S::TraceParameters,
@@ -651,7 +656,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend> ChunkSealer<'a, S, B> {
     /// Borrow the ordered seal state for one cut. The working backend must
     /// share the original advice and snapshot provider.
     #[cfg(feature = "test-utils")]
-    pub fn with_cut_backend<C: ProvingBackend, T>(
+    pub fn with_cut_backend<C: ProvingBackend<Sink = ClearSends>, T>(
         &mut self,
         proving: &C,
         seal: impl FnOnce(&mut ChunkSealer<'_, S, C>) -> Result<T, ChunkingError>,

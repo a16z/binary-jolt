@@ -29,7 +29,7 @@ use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::with_recorded_absorb_override;
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
 use jolt_field::{CanonicalBytes, Field, One, Zero, F128};
-use jolt_transcript::{FieldTranscript, Transcript};
+use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
 use std::cell::{Cell, RefCell};
 
 type Faces = (
@@ -74,6 +74,7 @@ fn faces(
         channel,
         &router_slots_output,
         &memory_read_output,
+        &mut ClearDomain,
     )
     .unwrap();
     let memory_value_output = memory_value::verify::verify_stream(

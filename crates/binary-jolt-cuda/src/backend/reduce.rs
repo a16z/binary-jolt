@@ -116,6 +116,10 @@ impl CudaSession<'_> {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the CPU fallback takes the session's sink"
+    )]
     pub(super) fn prove_reduce_cycles<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -132,6 +136,7 @@ impl CudaSession<'_> {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut ClearSends,
     ) -> Result<Proved, BinaryJoltProverError> {
         let Some((layout, rows)) = self.admit_reduce_cycles(checked, &inputs) else {
             self.allow_host(BATCH)?;
@@ -143,6 +148,7 @@ impl CudaSession<'_> {
                     inputs,
                     families,
                     host,
+                    sends,
                 )
             });
         };
@@ -160,6 +166,7 @@ impl CudaSession<'_> {
                     inputs,
                     families,
                     host,
+                    sends,
                 )
             });
         }
@@ -248,7 +255,14 @@ impl CudaSession<'_> {
         })?;
         crate::device::telemetry::phase(Phase::Drawn);
         let Some((schedule, family, witness_family)) = selection else {
-            return prove_drawn(self, inputs, &challenges, hosted, kernels, transcript, out);
+            return prove_drawn(
+                self,
+                inputs,
+                &challenges,
+                hosted,
+                kernels,
+                (transcript, out, sends),
+            );
         };
         let Some(native) = layout.admit_inputs(&inputs, &challenges) else {
             if has_resident_family(&hosted) {
@@ -258,7 +272,14 @@ impl CudaSession<'_> {
                 }));
             }
             self.allow_host(BATCH)?;
-            return prove_drawn(self, inputs, &challenges, hosted, kernels, transcript, out);
+            return prove_drawn(
+                self,
+                inputs,
+                &challenges,
+                hosted,
+                kernels,
+                (transcript, out, sends),
+            );
         };
         let rows_handle = ResidentTraceRows::new(&self.context, &rows.claim, rows.host.len())
             .map_err(device_error)?;
@@ -639,8 +660,7 @@ fn prove_drawn<T: PreparedTranscript, D: DigitWord>(
     challenges: &ReduceCyclesBatchChallenges<F128>,
     members: Vec<Box<dyn HostedProver>>,
     kernels: &mut CpuKernels<'_, D>,
-    transcript: &mut T,
-    out: &mut WireOutput,
+    (transcript, out, sends): (&mut T, &mut WireOutput, &mut ClearSends),
 ) -> Result<Proved, BinaryJoltProverError> {
     let _span = tracing::info_span!("cuda.reduce_cycles.cpu").entered();
     // The shared prelude has run, and neither driver has absorbed the batch claims.
@@ -658,7 +678,7 @@ fn prove_drawn<T: PreparedTranscript, D: DigitWord>(
         &inputs.claims,
         &inputs.points,
         challenges,
-        StreamRecorder::new(out, &mut steps, ClearSends),
+        StreamRecorder::new(out, &mut steps, sends),
         transcript,
     )?;
     let point = proved

@@ -48,12 +48,11 @@ impl ProofExecution {
         self.coverage.as_ref()
     }
 
-    pub(super) fn prove_integer<T: PreparedTranscript>(
+    pub(super) fn prove_integer<T: PreparedTranscript, B: ProvingBackend>(
         checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
         slot: &IntegerSlot,
-        proving: &impl ProvingBackend,
-        transcript: &mut T,
-        wire: &mut Wire,
+        proving: &B,
+        (transcript, wire, sends): (&mut T, &mut Wire, &mut B::Sink),
         #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let prepared = checked.prepared_integer()?;
@@ -65,25 +64,24 @@ impl ProofExecution {
                 prepared.plan(),
                 prepared.auxiliary(),
                 proving,
-                (transcript, Some(wire)),
+                (transcript, Some((wire, sends))),
                 chains,
             )
         }
         #[cfg(target_os = "zkvm")]
         {
-            let run =
-                proving.prove_bitz_stream(checked, BitzInput::Prepared(slot), transcript, wire)?;
+            let input = BitzInput::Prepared(slot);
+            let run = proving.prove_bitz_stream(checked, input, transcript, wire, sends)?;
             run.validate_front(prepared.plan(), prepared.auxiliary())?;
             Ok(run)
         }
     }
 
-    pub(super) fn prove_bigint<T: PreparedTranscript>(
+    pub(super) fn prove_bigint<T: PreparedTranscript, B: ProvingBackend>(
         checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
         records: &BigintRecords,
-        proving: &impl ProvingBackend,
-        transcript: &mut T,
-        wire: &mut Wire,
+        proving: &B,
+        (transcript, wire, sends): (&mut T, &mut Wire, &mut B::Sink),
         #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         #[cfg(not(target_os = "zkvm"))]
@@ -94,7 +92,7 @@ impl ProofExecution {
                 checked.bigint_plan(),
                 checked.bigint_auxiliary(),
                 proving,
-                (transcript, Some(wire)),
+                (transcript, Some((wire, sends))),
                 chains,
             )
         }
@@ -104,7 +102,7 @@ impl ProofExecution {
                 rows: &records.rows,
                 witness: &records.witness,
             };
-            let run = proving.prove_bitz_stream(checked, input, transcript, wire)?;
+            let run = proving.prove_bitz_stream(checked, input, transcript, wire, sends)?;
             run.validate_front(checked.bigint_plan(), checked.bigint_auxiliary())?;
             Ok(run)
         }
@@ -114,12 +112,16 @@ impl ProofExecution {
     /// Routes a device-resident [`ResidentRowHandle`] through `proving.prove_bitz`,
     /// refuses any host fallback, and enforces [`IntegerRun::validate_front`].
     #[cfg(not(target_os = "zkvm"))]
-    pub(crate) fn prove_resident_front<S: BitsCommitmentScheme, T: PreparedTranscript>(
+    pub(crate) fn prove_resident_front<
+        S: BitsCommitmentScheme,
+        T: PreparedTranscript,
+        B: ProvingBackend,
+    >(
         checked: &CheckedInputs<'_, S>,
         handle: &ResidentRowHandle,
         plan: Option<&BitzPlan>,
         auxiliary: Option<&AuxSource>,
-        proving: &impl ProvingBackend,
+        proving: &B,
         transcript: &mut T,
         chains: ChainInput<'_, '_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
@@ -129,7 +131,7 @@ impl ProofExecution {
             plan,
             auxiliary,
             proving,
-            (transcript, None),
+            (transcript, None::<(&mut Wire, &mut B::Sink)>),
             chains,
         )?;
         if !run.is_resident() {
@@ -155,13 +157,13 @@ impl ProofExecution {
     /// shared ticks and routes every shared or resident request through
     /// `proving.prove_bitz` with [`BitzInput::Shared`].
     #[cfg(not(target_os = "zkvm"))]
-    fn prove_front<S: BitsCommitmentScheme, T: PreparedTranscript>(
+    fn prove_front<S: BitsCommitmentScheme, T: PreparedTranscript, B: ProvingBackend>(
         checked: &CheckedInputs<'_, S>,
         request: JointRequest<'_>,
         plan: Option<&BitzPlan>,
         auxiliary: Option<&AuxSource>,
-        proving: &impl ProvingBackend,
-        (transcript, wire): (&mut T, Option<&mut Wire>),
+        proving: &B,
+        (transcript, wire): (&mut T, Option<(&mut Wire, &mut B::Sink)>),
         chains: ChainInput<'_, '_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let admitted_shared = if plan.is_some() {
@@ -195,7 +197,9 @@ impl ProofExecution {
             (source, Some(chain)) => BitzInput::Shared(SharedBitzAdapter::new(source, Some(chain))),
         };
         let run = match wire {
-            Some(wire) => proving.prove_bitz_stream(checked, input, transcript, wire)?,
+            Some((wire, sends)) => {
+                proving.prove_bitz_stream(checked, input, transcript, wire, sends)?
+            }
             None => proving.prove_bitz(checked, input, transcript)?,
         };
         run.validate_front_with_chains(plan, auxiliary, admitted_shared)?;

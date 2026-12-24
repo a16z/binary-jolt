@@ -381,7 +381,8 @@ fn emit_forged_outer<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWor
             .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
     );
     let mut steps = Steps::skip_inputs("spartan.outer", 1);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(recorder, hosted);
     let inputs = SpartanLaneBatchInputClaims {
         spartan_outer: Default::default(),
@@ -446,7 +447,8 @@ fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: D
         .draw_ordered_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
     let mut steps = Steps::skip_inputs("memory.value", 2);
-    let mut recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
         .begin_batch(&prepared.claims, &challenges, &mut recorder, transcript)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
@@ -560,7 +562,8 @@ pub(crate) fn emit_forged_memory_bytecode<
             .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
     );
     let mut steps = memory::bytecode::steps(committed);
-    let inner = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let inner = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(inner, hosted);
     let (prelude, _) = batch
         .begin_batch(&prepared.claims, &challenges, &mut recorder, transcript)
@@ -693,7 +696,8 @@ fn emit_forged_reduce_cycles<S: BitsCommitmentScheme, T: PreparedTranscript, D: 
             .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
     );
     let mut steps = Steps::skip_inputs("reduce.cycles", 4);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(recorder, hosted);
     let (prelude, _) = batch
         .begin_batch(&prepared.claims, &challenges, &mut recorder, transcript)
@@ -811,6 +815,7 @@ fn emit_forged_reduce_cycles<S: BitsCommitmentScheme, T: PreparedTranscript, D: 
 }
 
 impl ProvingBackend for ForgedBackend {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -831,9 +836,11 @@ impl ProvingBackend for ForgedBackend {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut Wire,
+        sends: &mut Self::Sink,
     ) -> Result<SpartanOuterBatchOutput, BinaryJoltProverError> {
         if !self.is_target(ForgedStage::Outer) {
-            return CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire);
+            return CpuBackend
+                .outer_stream(checked, kernels, witness, transcript, vectors, wire, sends);
         }
         emit_forged_outer(checked, kernels, witness, transcript, vectors, wire)?;
         Err(self.capture(wire))
@@ -845,9 +852,10 @@ impl ProvingBackend for ForgedBackend {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut VectorProver, &mut Wire),
         inputs: MemoryReadInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
         if !self.is_target(ForgedStage::MemoryRead) {
-            return CpuBackend.memory_read_stream(checked, kernels, channels, inputs);
+            return CpuBackend.memory_read_stream(checked, kernels, channels, inputs, sends);
         }
         let (transcript, vectors, wire) = channels;
         standalone::emit_forged_memory_read(checked, kernels, (transcript, vectors, wire), inputs)?;
@@ -860,9 +868,10 @@ impl ProvingBackend for ForgedBackend {
         kernels: &mut CpuKernels<'_, D>,
         channels: (&mut T, &mut Wire),
         inputs: MemoryValueInputs<'_>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
         if !self.is_target(ForgedStage::MemoryValue) {
-            return CpuBackend.memory_value_stream(checked, kernels, channels, inputs);
+            return CpuBackend.memory_value_stream(checked, kernels, channels, inputs, sends);
         }
         let (transcript, wire) = channels;
         emit_forged_memory_value(checked, kernels, (transcript, wire), inputs)?;
@@ -880,9 +889,11 @@ impl ProvingBackend for ForgedBackend {
             &mut CpuKernels<'_, D>,
             &mut Wire,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
         if !self.is_target(ForgedStage::MemoryBytecode) {
-            return CpuBackend.memory_bytecode_stream(checked, kernels, channels, inputs, host);
+            return CpuBackend
+                .memory_bytecode_stream(checked, kernels, channels, inputs, host, sends);
         }
         let (transcript, wire) = channels;
         emit_forged_memory_bytecode(checked, kernels, (transcript, wire), inputs, host)?;
@@ -901,10 +912,11 @@ impl ProvingBackend for ForgedBackend {
             &mut T,
             &mut CpuKernels<'_, D>,
         ) -> Result<(), BinaryJoltProverError>,
+        sends: &mut Self::Sink,
     ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
         if !self.is_target(ForgedStage::ReduceCycles) {
             return CpuBackend
-                .reduce_cycles_stream(checked, kernels, channels, inputs, families, host);
+                .reduce_cycles_stream(checked, kernels, channels, inputs, families, host, sends);
         }
         let (transcript, wire) = channels;
         emit_forged_reduce_cycles(checked, kernels, (transcript, wire), inputs, families, host)?;

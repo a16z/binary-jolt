@@ -17,7 +17,7 @@ use binary_jolt_arith::column::CONTROL_RESIDUAL;
 use binary_jolt_arith::decode::CrossingControl;
 use binary_jolt_kernels::outer::lane_rows::LaneSplit;
 use binary_jolt_kernels::router::cycle::CycleSupport;
-use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -78,18 +78,20 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     transcript: &mut T,
     vectors: &mut VectorProver,
     wire: &mut Wire,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError>
 where
     SpartanLaneBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
     let (batch, challenges) = draw_stream(checked, kernels, transcript, vectors, wire)?;
-    prove_drawn_stream(&batch, &challenges, kernels, transcript, wire)
+    prove_drawn_stream(&batch, &challenges, kernels, transcript, wire, sends)
 }
 
 /// Draw the whole F2 phase and queue its products before taking the outer members.
@@ -131,19 +133,25 @@ pub fn draw_stream<
 }
 
 /// Continue after the backend has drawn the outer challenges.
-pub fn prove_drawn_stream<B: ?Sized, D: DigitWord, T: FieldTranscript<F128> + ProverTranscript>(
+pub fn prove_drawn_stream<
+    B: ?Sized,
+    D: DigitWord,
+    T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
+>(
     batch: &SpartanLaneBatchSumchecks<F128>,
     challenges: &SpartanLaneBatchChallenges<F128>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     transcript: &mut T,
     wire: &mut Wire,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError>
 where
     SpartanLaneBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
     let mut steps = Steps::skip_inputs(STAGE, 1);
     let (_, output) = run(batch, challenges, kernels, transcript, |members| {
-        HostedRecorder::new(StreamRecorder::new(wire, &mut steps, ClearSends), members)
+        HostedRecorder::new(StreamRecorder::new(wire, &mut steps, sends), members)
     })?;
     Ok(output)
 }

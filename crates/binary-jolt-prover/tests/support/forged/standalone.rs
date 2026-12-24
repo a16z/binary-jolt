@@ -223,10 +223,26 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
         KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(&backend, Box::new(view), state);
     let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
     let outer = CpuBackend
-        .outer_stream(checked, &mut kernels, view, transcript, &mut vectors, wire)
+        .outer_stream(
+            checked,
+            &mut kernels,
+            view,
+            transcript,
+            &mut vectors,
+            wire,
+            &mut ClearSends,
+        )
         .unwrap();
     let slots = CpuBackend
-        .router_slots_stream(checked, &mut kernels, view, transcript, &outer, wire)
+        .router_slots_stream(
+            checked,
+            &mut kernels,
+            view,
+            transcript,
+            &outer,
+            wire,
+            &mut ClearSends,
+        )
         .unwrap();
     let empty = Default::default();
     let (_rc_vals, cycles) = CpuBackend
@@ -243,6 +259,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
             (transcript, &mut vectors, wire),
             &outer,
             &slots,
+            &mut ClearSends,
         )
         .unwrap();
     let read = CpuBackend
@@ -257,6 +274,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                 router_cycles: &cycles,
                 memory: None,
             },
+            &mut ClearSends,
         )
         .unwrap();
     let image = match checked.program_shape() {
@@ -269,6 +287,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                     (transcript, wire),
                     &slots,
                     &read,
+                    &mut ClearSends,
                 )
                 .unwrap(),
         ),
@@ -302,6 +321,7 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                 snapshots: &requests.evaluations,
                 advice: AdvisedRam::default(),
             },
+            &mut ClearSends,
         )
         .unwrap();
     emit_forged_memory_bytecode(
@@ -445,7 +465,8 @@ fn outer_with_loads<S: BitsCommitmentProver, D: DigitWord>(
         spartan_outer: Default::default(),
     };
     let mut steps = Steps::skip_inputs("spartan.outer", 1);
-    let mut recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
         .begin_batch(&inputs, &challenges, &mut recorder, transcript)
         .unwrap();
@@ -497,7 +518,8 @@ pub(super) fn emit_forged_memory_read<
     };
     let batch = prepared.batch;
     let mut steps = memory::read::steps(&batch);
-    let mut recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
         .begin_batch(
             &prepared.claims,

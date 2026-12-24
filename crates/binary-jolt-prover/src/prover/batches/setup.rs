@@ -27,7 +27,8 @@ pub(in crate::prover) fn prove_batches<
     T: PreparedTranscript,
     D: DigitWord,
     A: ProverAdvice,
-    B: DriverBackend<S>,
+    E: Sends<F128>,
+    B: DriverBackend<S, E>,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: &CheckedInputs<'_, S::Scheme>,
@@ -48,6 +49,7 @@ pub(in crate::prover) fn prove_batches<
     (mut family, execution): (Option<FamilyInput<'_>>, &ProofExecution),
     advice: A,
     dispatch: B,
+    sends: &mut E,
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     let proving = dispatch.backend();
     let setup = tracing::info_span!("rv64i.family.setup").entered();
@@ -113,8 +115,7 @@ pub(in crate::prover) fn prove_batches<
                     checked,
                     slot,
                     proving,
-                    &mut transcript,
-                    &mut wire,
+                    (&mut transcript, &mut wire, &mut *sends),
                     #[cfg(not(target_os = "zkvm"))]
                     keccak_chain
                         .as_mut()
@@ -133,7 +134,7 @@ pub(in crate::prover) fn prove_batches<
             family.as_mut(),
             integer_run,
             proving,
-            (&mut transcript, &mut vectors, &mut wire),
+            (&mut transcript, &mut vectors, &mut wire, &mut *sends),
             #[cfg(not(target_os = "zkvm"))]
             keccak_chain
                 .as_mut()
@@ -155,7 +156,12 @@ pub(in crate::prover) fn prove_batches<
         .map(|chain| {
             let _keccak =
                 tracing::info_span!("rv64i.keccak.native_stream", part = "prove").entered();
-            chain.prove_native_stream((&mut transcript, &mut vectors), proving, &mut wire)?;
+            chain.prove_native_stream(
+                (&mut transcript, &mut vectors),
+                proving,
+                &mut wire,
+                sends,
+            )?;
             let gathers = chain.register_ram(&mut transcript)?;
             let bigint_ported = checked
                 .families()
@@ -200,5 +206,6 @@ pub(in crate::prover) fn prove_batches<
         witness,
         advice,
         dispatch,
+        sends,
     )
 }
