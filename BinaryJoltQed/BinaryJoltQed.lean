@@ -672,7 +672,9 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Path
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Pricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Rows
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Oracles
+import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Output
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Prior
+import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Reads
 import BinaryJoltQed.Piop.Composition.Full.Instances.Join.Slots
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.Complete
 import BinaryJoltQed.Piop.Composition.Full.Instances.Plain.CompleteUpTo
