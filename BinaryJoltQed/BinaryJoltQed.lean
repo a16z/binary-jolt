@@ -803,6 +803,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Lifting
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.OccupiedShape
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceLanguages
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PieceOwners
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PlainLedger
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchLaws
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PortBatchStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PositionRows

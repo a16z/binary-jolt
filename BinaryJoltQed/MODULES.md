@@ -834,6 +834,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/OccupiedShape.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/OccupiedShape.lean) | The Keccak shape of an admitted header has a partition | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceLanguages.lean) | The languages between the body's pieces | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PieceOwners.lean) | The body's languages, one part per owner | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/PlainLedger.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PlainLedger.lean) | At a shape with no add-on the full ledger is epoch 1's | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchLaws.lean) | The scheduled port batch satisfies its laws | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PortBatchStep.lean) | A schedule whose `memory.bytecode` stage is the port batch | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/PositionRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/PositionRows.lean) | The rows reserved at a position, add-on by add-on | hand-written |
