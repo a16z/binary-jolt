@@ -678,6 +678,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeColumns.lean) | The column point of the bytecode batch | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/BytecodeRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeRows.lean) | Exact pricing of the host's bytecode stages | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/ContractsAddons.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ContractsAddons.lean) | The add-ons' claims that Lean defines, and their members | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/ContractsBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/ContractsBatch.lean) | The crossing contracts have the ledger's rows | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/CycleRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/CycleRows.lean) | The add-on rows inside the cycle stage | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/DrawCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/DrawCounts.lean) | More node counts: vectors, oracle messages and uneven repetitions | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/FrontPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontPricing.lean) | Exact pricing of the BitZ front under Xbigint | hand-written |
