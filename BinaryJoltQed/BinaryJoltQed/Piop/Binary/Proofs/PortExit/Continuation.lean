@@ -96,7 +96,7 @@ Why each premise is there. `memory` and `keeps` are the memory segment, as in
 soundness for a true host input, at the host built from `a`.
 
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:74` (`from_upstream`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace` -/
 theorem holds_checked_of_port_continuation (link : host.CycleJoin stage)
     (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)

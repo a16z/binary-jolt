@@ -37,12 +37,12 @@ no choice. It then runs completeness and soundness through that reduction.
   * `ports`: the memory claim and the increment claims that the bridge sends after the gather
     residual (`BinaryHost.CycleJoin.PortExit`). Without ported providers there are none
     (`BinaryHost.CycleJoin.noPorts`).
-    `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`).
+    `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`.
   * `hPre`: the slot batch and the split before the join carry the gather residual into the
     join's input. The join takes the gather residual plus the port exit's claims. So a nonzero
     residual makes the join's input or a port exit claim false
     (`BinaryHost.CycleJoin.PreSound`).
-    `crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`Pending::split`).
+    `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`.
   * `hDecoded`: the view's pointers are the cycles the digits decode to
     (`BinaryView.PointerDecoded`). No verifier stage checks it. It fixes what the relation
     means, and the view `decodedBy` meets it (`BinaryView.pointerDecoded_decodedBy`).

@@ -147,7 +147,7 @@ shape and let the port fields be honest at the prefix point. Then the output is 
 batch's output language at the registered gathers: in characteristic two the joined claim is
 the gather residual claim (`Join.join_claim_iff`). This is `Epoch1.Native.output_of_sums` without
 the crossing-only registration, with the folds and the fit as premises.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::split`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace` -/
 theorem registered_output_of_sums {domain : Router.Slots.TraceDomain} {exit : ExitShape}
     (r : Join.Registered bundle domain.logT families)

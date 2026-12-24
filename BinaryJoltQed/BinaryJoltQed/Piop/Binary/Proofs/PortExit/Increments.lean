@@ -89,7 +89,7 @@ Why each premise is there. `keeps` says `s` returns the data it starts from, so 
 runs on `data`. The pair read batch keeps its data (`pairBatch_keeps`), and
 `memoryHolds_checked` gives `memory` for it.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
 theorem holds_checked (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)

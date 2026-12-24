@@ -222,10 +222,10 @@ def anyCrossing : Condition :=
 * `portLinks`: the cycle links of the Keccak partitions and the ported Xbigint classes.
 * `pending`: the one joint residual claim on the pending gathers. The pending weights are split
   by source in the order M, the products, Xbigint, Keccak and the scalar crossings
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:62`, `Pending::split`). The Keccak weights
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::new`). The Keccak weights
   serve the port prefix only. The joint residual is that of M, the products, Xbigint and the
   scalar crossings, without Keccak
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:138`, `Pending::claim`).
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
 `crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/

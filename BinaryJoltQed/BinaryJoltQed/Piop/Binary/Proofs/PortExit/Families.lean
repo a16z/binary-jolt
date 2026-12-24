@@ -255,7 +255,7 @@ Why each premise is there, and what would discharge each one that remains.
   soundness would give it. No theorem on this head composes the bytecode host's output with
   those stages; `Reduce.Cycles.output_iff` covers only the cycle reduction's own host.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
 (`with_port_members`) -/

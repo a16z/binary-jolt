@@ -87,7 +87,7 @@ true join input claims, the registration `regOf` at the outer output and the gat
 the pending claim of every batch output stored as `u`, and the joined claim is its sum over the
 cycle cube. Unproved here: the join stage of the full configuration is abstract, and the claim
 says that its joined member is the registration's.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:62-90` (`Pending::split`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
 def Schedule.SlotHandoff.PrefixHandoff.JoinReadsJoined {families : Join.Families}
     (regOf : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
@@ -233,7 +233,7 @@ So the two statements agree where the split exists and the port exit claims hold
 `JoinReadsJoined` asks more in two places. It asserts that the split exists, which the output
 language does not give, since `Join.Registered.ofOutput` may return none. It also assumes only
 the join input, not the port exit claims.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:62-90` (`Pending::split`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` -/
 theorem Schedule.SlotHandoff.PrefixHandoff.joinedClaim_of_joinInputReadsBatch
     {families : Join.Families}
     (regOf : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →

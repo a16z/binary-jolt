@@ -114,7 +114,7 @@ memory claim and one increment claim per provider of the inventory.
 
 How to read it: `sent` reads the claims off the step before the join, `reported` off the router
 steps' output. `reported_after` says the step after the join reports what was sent before it.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace` -/
 def withPortedExit (d : CycleJoinStage I B σ) (inventory : PortInventory B)
     (sent : d.link.Pre → PortedClaims inventory.providerCount)
     (reported : d.host.Joined → PortedClaims inventory.providerCount)

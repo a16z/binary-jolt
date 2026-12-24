@@ -477,7 +477,7 @@ How to read it: `sent` reads the claims and the router prefix off the step befor
 `reported` reads them off the router steps' output. `reported_after` says the step after the
 join reports what was sent before it, the router prefix included. These depend on the host's
 statements, so the caller supplies them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace` -/
 def BinaryHost.CycleJoin.portedExit (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

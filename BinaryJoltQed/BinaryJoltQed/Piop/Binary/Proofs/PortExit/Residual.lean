@@ -158,7 +158,7 @@ reduction runs on `data`, and every later premise speaks of `data` and of the ou
 `s`. `trueIncrement` is needed only when `a` passes `checkedOut` on `data`. The other premises
 are those of `incrementsChecked_of_ports` at the statement `statement a`.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
 (`prepare_ports_stream`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:161` -/
 theorem holds_checked_of_ports (link : host.CycleJoin stage) (inventory : PortInventory O)

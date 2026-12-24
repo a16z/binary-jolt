@@ -201,7 +201,7 @@ def slotPrefix : Bool := full.base.pending || full.bigint.isSome || full.keccak.
 
 /-- Whether the cycle stage hosts the pending claim: some M, product, crossing or Xbigint gather.
 Keccak's gathers carry no residual.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Pending::claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim` -/
 def pendingHost : Bool := full.base.pending || full.bigint.isSome
 
 /-- The link groups: each port family's link in its own relation, then the crossings' links. -/
@@ -359,7 +359,7 @@ def outerEvents : List Event :=
 /-- **The slot stage.** The gathers are those of the epoch-1 schedule. Without a closing gather,
 the plain mix draws a multiplier when M, Xbigint or Keccak gathers. Xbigint and Keccak gathers
 add the gather prefix, and their providers add the memory exit.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::draw_mix`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def slotEvents : List Event :=
   lift (full.base.reserved.toList.flatMap (fun bridge =>

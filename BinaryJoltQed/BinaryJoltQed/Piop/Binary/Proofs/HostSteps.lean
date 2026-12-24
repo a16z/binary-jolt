@@ -39,8 +39,8 @@ $P$ that writes back. The cycle join does not take $c_{\mathrm{gather}}$ itself.
 trace part $c_{\mathrm{trace}} = c_{\mathrm{gather}} + c_{\mathrm{mem}} + \sum_P c_{\Delta,P}$.
 So a true join input says nothing about $c_{\mathrm{gather}}$ alone. The gather residual
 follows only if the memory and increment claims are true too.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`Pending::split`, the trace part),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`).
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`.
 
 The binary stage checks none of these claims. Each is checked by a later stage.
 * The join's output claims: the openings of the final stage.
@@ -136,7 +136,7 @@ Why each field is there.
   check the same fields that entered the join.
 * `MemoryHolds`: `memory.read` checks $c_{\mathrm{mem}}$ as one more RAM read target.
 * `IncrementsHold`: `reduce.ports` checks each $c_{\Delta,P}$ as its family's residual.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
 (`PortBatchInputs::new`) -/
@@ -235,8 +235,8 @@ do, given the prior term. The router steps report the port exit's claims
 remains. Then its claims are trivially true.
 Why the implication: digits that do not encode the pointers are caught elsewhere, by the
 certificate (`checked_certified`) or by `PointerDecoded`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (`Pending::split`, the trace part),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:85` (`PortExit::trace`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
 def BinaryHost.CycleJoin.PreSound (link : host.CycleJoin stage) (ports : link.PortExit)
     (digits : DigitPointer O view.logT) (data : O.Data) (outerOk : host.Outer → Prop)
