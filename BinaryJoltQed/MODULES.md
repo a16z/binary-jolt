@@ -643,6 +643,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/MemoryPorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/MemoryPorts.lean) | The port plan and port hooks of the memory read batch over a full run | hand-written |
 | [`Piop/Composition/Full/Defs/PortExit.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortExit.lean) | The port exit of a full run, over the RAM history of the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/PortedTables.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PortedTables.lean) | The port tables of a run, read from the full composition's committed data | hand-written |
+| [`Piop/Composition/Full/Defs/PostFront.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PostFront.lean) | The committed oracles after the BitZ front, as a function of the shape | hand-written |
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/ReadHistory.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/ReadHistory.lean) | The RAM history of a run, read from the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Addons.lean) | The add-ons' exchanges as schedule steps | hand-written |
@@ -653,7 +654,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/CycleJoinStage.lean) | The binary component's router steps as the schedule's cycle join | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Derived.lean) | The stage table's facts and the ledger's shape, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Embedding.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Embedding.lean) | The full verifier at today's instances | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/Handoff.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Handoff.lean) | A stage that changes the committed oracles, at the head of the schedule | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Host.lean) | The schedule as the verifier of a host | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/HostFront.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/HostFront.lean) | The schedule with the front first, as the verifier of a host | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/HostedEntries.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/HostedEntries.lean) | The slot entries of M and Zicclsm that host stages run | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/AdviceOpening.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/AdviceOpening.lean) | The draws of the advice opening, from the shape | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Inputs/Arithmetic.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Inputs/Arithmetic.lean) | The BitZ front under Xbigint, from the joint plan | hand-written |
@@ -903,6 +906,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/DecodedRun.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/DecodedRun.lean) | A decoded run that follows the relation's program is its run | hand-written |
 | [`Piop/Composition/Full/Proofs/FrameRead.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/FrameRead.lean) | The RAM bound of the read batch's public data over an admitted frame | hand-written |
 | [`Piop/Composition/Full/Proofs/HistoryBits.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/HistoryBits.lean) | The RAM history of a full run holds bits | hand-written |
+| [`Piop/Composition/Full/Proofs/PostFront.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/PostFront.lean) | The post-front payload is the pinned schedule's payload | hand-written |
 | [`Piop/Composition/Full/Proofs/Products/SegmentLift.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Products/SegmentLift.lean) | The binary products' certificates, lifted to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Proofs/Products/StageOrder.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Products/StageOrder.lean) | The stages of the two binary products, in Rust's order | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/BodyRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/BodyRows.lean) | The host's ledger as the rows of the body's pieces | hand-written |
@@ -912,6 +916,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinPricing.lean) | The ledger's rows of `router.cycles` and the join's price at them | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/CycleJoinStep.lean) | The binary component's router steps as one schedule step | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Derived.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Derived.lean) | The derived facts and the ledger shape agree | hand-written |
+| [`Piop/Composition/Full/Proofs/Schedule/HandoffCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HandoffCertificate.lean) | Certificates of the handoff at the head of the schedule | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedPortBatch.lean) | The scheduled port batch has the hosted output language | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/HostedRows.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/HostedRows.lean) | Hosted entries sit in their own host stage's rows | hand-written |
 | [`Piop/Composition/Full/Proofs/Schedule/Inputs/AdviceOpening.lean`](BinaryJoltQed/Piop/Composition/Full/Proofs/Schedule/Inputs/AdviceOpening.lean) | The advice schedule is present | hand-written |

@@ -611,6 +611,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.MemoryPorts
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortExit
 import BinaryJoltQed.Piop.Composition.Full.Defs.PortedTables
+import BinaryJoltQed.Piop.Composition.Full.Defs.PostFront
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.ReadHistory
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
@@ -621,7 +622,9 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Compose
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.CycleJoinStage
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Derived
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Embedding
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Handoff
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Host
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostFront
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.HostedEntries
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.AdviceOpening
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Arithmetic
@@ -871,6 +874,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.CrossingRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.DecodedRun
 import BinaryJoltQed.Piop.Composition.Full.Proofs.FrameRead
 import BinaryJoltQed.Piop.Composition.Full.Proofs.HistoryBits
+import BinaryJoltQed.Piop.Composition.Full.Proofs.PostFront
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.SegmentLift
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Products.StageOrder
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.BodyRows
@@ -880,6 +884,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CrossingPlacement
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinPricing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.CycleJoinStep
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Derived
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HandoffCertificate
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.HostedRows
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.AdviceOpening
