@@ -692,6 +692,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/HeadlineCorollaries.lean`](BinaryJoltQed/Piop/Composition/Full/HeadlineCorollaries.lean) | At today's shapes the full top statements are the epoch-1 top statements | hand-written |
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/BytecodeRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/BytecodeRows.lean) | Exact pricing of the host's bytecode stages | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/CycleRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/CycleRows.lean) | The add-on rows inside the cycle stage | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/DrawCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/DrawCounts.lean) | More node counts: vectors, oracle messages and uneven repetitions | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/FrontPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontPricing.lean) | Exact pricing of the BitZ front under Xbigint | hand-written |

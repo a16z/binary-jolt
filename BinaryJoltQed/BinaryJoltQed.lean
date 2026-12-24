@@ -666,6 +666,7 @@ import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BytecodeRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.CycleRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.DrawCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontPricing
