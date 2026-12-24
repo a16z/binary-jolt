@@ -144,7 +144,8 @@ def Reader.ofFront {stage : IntegerStage} (queries : FrontOracles B stage)
   ⟨B, queries, Moves.batch s, first⟩
 
 /-- The nonterminal count controls the auxiliary oracle, even for an idle
-reservation. The selected prime plan independently controls the first draw.
+reservation. The selected prime plan independently controls the first draw: a sampled prime
+runs Rust's sampler with the meter of the packing's lane cursor.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def selected (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : input.Arithmetic) :
     Reader (input.front valid arithmetic).stage :=
@@ -154,13 +155,15 @@ def selected (input : FrontPacking) (valid : input.ReaderValid) (arithmetic : in
     match arithmetic.plan.prime with
     | .fixed => Reader.ofFront queries (stage.singleFront one (fixedSource arithmetic.plan.rank) ())
     | .sampled choice => Reader.ofFront queries
-        (stage.idealSingleFront one (idealInterval arithmetic.plan.rank choice) ())
+        (stage.singleFront one (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor)) ())
   else
     let queries := FrontOracles.multiple stage
     match arithmetic.plan.prime with
     | .fixed => Reader.ofFront queries (stage.bitzFront (fixedSource arithmetic.plan.rank) ())
     | .sampled choice => Reader.ofFront queries
-        (stage.idealBitzFront (idealInterval arithmetic.plan.rank choice) ())
+        (stage.bitzFront (.sampled (idealInterval arithmetic.plan.rank choice)
+          (sampledWork arithmetic.plan stage.plan.system input.cursor)) ())
 
 variable {input : FrontPacking} {valid : input.ReaderValid} {arithmetic : input.Arithmetic}
     (host : input.Host valid arithmetic (selected input valid arithmetic).queries)

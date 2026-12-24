@@ -26,7 +26,7 @@ open UnreservedVerifier (Route zeroRoute)
 open private Branch Branch.wire Branch.draws Branch.scripts branch_off from
   BinaryJoltQed.Piop.Composition.Defs.Epoch1.PublicVerifier
 
-variable {s : Shape} (off : s.placement.integer = none)
+variable {s : Shape} (off : s.placement.integer = none) (cursor : Integer.LaneCursor)
 
 include off in
 /-- The first oracle message has the same interface on both sides. -/
@@ -51,25 +51,25 @@ theorem uniform_off :
     (fun b => @SheetExtraction.withSheetsUniform s (Branch.wire b) (Branch.draws b))
 
 /-- Transport the bundled script itself, including the honest strategy.
-The M pointer is unused on this branch and the crossing policy stays fixed.
+The lane cursor and the M pointer are unused on this branch and the crossing policy stays fixed.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/bitz/front.rs::empty_front` -/
 theorem run_off_cast (π : ℕ → ℕ) (ρ : Route) :
     cast (congrArg (fun p => Choreo.OracleScript (Instance s) .empty Unit .empty p s.Sheets Unit)
-      (spec_off off)) (run (s := s) π ρ) = UnreservedVerifier.run off ρ :=
+      (spec_off off)) (run (s := s) cursor π ρ) = UnreservedVerifier.run off ρ :=
   cast_branch (branch_off off)
     (fun p => Choreo.OracleScript (Instance s) .empty Unit .empty p s.Sheets Unit)
-    (fun b => SheetExtraction.withSheets (Branch.scripts b π ρ))
+    (fun b => SheetExtraction.withSheets (Branch.scripts b cursor π ρ))
 
 /-- Neither the honest input relation nor the judgement on the returned pair
 changes when the full script is given its public index. -/
 theorem run_off_perfectlyComplete_iff (π : ℕ → ℕ) (ρ : Route)
     (L : Set ((Instance s × OracleBundle.empty.Data) × s.Sheets))
     (R : Set ((Unit × OracleBundle.empty.Data) × Unit)) :
-    Choreo.PerfectlyComplete (run (s := s) π ρ) L R ↔
+    Choreo.PerfectlyComplete (run (s := s) cursor π ρ) L R ↔
       Choreo.PerfectlyComplete (UnreservedVerifier.run off ρ) L R :=
   iff_of_eq (congrArg (fun b : Branch s =>
-    Choreo.PerfectlyComplete (SheetExtraction.withSheets (Branch.scripts b π ρ)) L R)
+    Choreo.PerfectlyComplete (SheetExtraction.withSheets (Branch.scripts b cursor π ρ)) L R)
     (branch_off off))
 
 /-- Zero error for the supplied public oracle, with arbitrary crossing route
@@ -79,16 +79,16 @@ theorem run_off_complete (π : ℕ → ℕ) (ρ : Route)
     {R : Set ((Unit × OracleBundle.empty.Data) × Unit)}
     (prior : Choreo.PerfectlyComplete (UnreservedVerifier.run off ρ) L R)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
-    (Choreo.oracleReduction (run (s := s) π ρ)).completeness oracle L R 0 :=
-  ((run_off_perfectlyComplete_iff off π ρ L R).mpr prior).completeness oracle
+    (Choreo.oracleReduction (run (s := s) cursor π ρ)).completeness oracle L R 0 :=
+  ((run_off_perfectlyComplete_iff off cursor π ρ L R).mpr prior).completeness oracle
 
 /-- The default verifier uses the same fixed crossing route as the prior script. -/
 theorem defaultRun_perfectlyComplete (policy : CapacityPolicy)
     (prior : Choreo.PerfectlyComplete (UnreservedVerifier.defaultRun off)
       {x | Policy.Input policy x.1.1 x.2} Set.univ) :
-    Choreo.PerfectlyComplete (defaultRun (s := s))
+    Choreo.PerfectlyComplete (defaultRun (s := s) cursor)
       {x | Policy.Input policy x.1.1 x.2} Set.univ :=
-  (run_off_perfectlyComplete_iff off (fun _ => 0) zeroRoute _ _).mpr prior
+  (run_off_perfectlyComplete_iff off cursor (fun _ => 0) zeroRoute _ _).mpr prior
 
 /-- The default verifier has zero completeness error for every oracle and capacity policy,
 given perfect completeness of the unreserved default verifier. -/
@@ -96,18 +96,18 @@ theorem defaultRun_complete (policy : CapacityPolicy)
     (prior : Choreo.PerfectlyComplete (UnreservedVerifier.defaultRun off)
       {x | Policy.Input policy x.1.1 x.2} Set.univ)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
-    (Choreo.oracleReduction (defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (defaultRun (s := s) cursor)).completeness oracle
       {x | Policy.Input policy x.1.1 x.2} Set.univ 0 :=
-  (defaultRun_perfectlyComplete off policy prior).completeness oracle
+  (defaultRun_perfectlyComplete off cursor policy prior).completeness oracle
 
 /-- At the ladder policy the input still includes its original trace exponent check. -/
 theorem defaultRun_complete_ladder
     (prior : Choreo.PerfectlyComplete (UnreservedVerifier.defaultRun off)
       {x | Nonempty (HonestProverInput x.1.1 x.2)} Set.univ)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
-    (Choreo.oracleReduction (defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (defaultRun (s := s) cursor)).completeness oracle
       {x | Nonempty (HonestProverInput x.1.1 x.2)} Set.univ 0 :=
-  run_off_complete off (fun _ => 0) zeroRoute prior oracle
+  run_off_complete off cursor (fun _ => 0) zeroRoute prior oracle
 
 section NoRanks
 
@@ -137,9 +137,9 @@ There is no local success hypothesis, and the crossing route is arbitrary. -/
 theorem run_perfectlyComplete_of_no_ranks (π : ℕ → ℕ) (ρ : Route) (policy : CapacityPolicy)
     (empty : ∀ (i : Instance s) (w : s.Sheets), Policy.Input policy i w →
       ∀ f, i.frame.ranks f = 0) :
-    Choreo.PerfectlyComplete (run (s := s) π ρ)
+    Choreo.PerfectlyComplete (run (s := s) cursor π ρ)
       {x | Policy.Input policy x.1.1 x.2} Set.univ := by
-  apply (run_off_perfectlyComplete_iff off π ρ _ _).mpr
+  apply (run_off_perfectlyComplete_iff off cursor π ρ _ _).mpr
   refine Choreo.PerfectlyComplete.bind
     (s₁ := Choreo.attachWitness (StmtIn := Instance s) (In := .empty)
       (SheetExtraction.sheetInterface s)) (s₂ := UnreservedVerifier.remaining off ρ)
@@ -155,9 +155,10 @@ zero. Positive capacity with zero live count does not meet this condition. -/
 theorem defaultRun_complete_of_no_ranks (policy : CapacityPolicy)
     (empty : ∀ i : Instance s, i.frame.ranks .load = 0 ∧ i.frame.ranks .store = 0)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
-    (Choreo.oracleReduction (defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (defaultRun (s := s) cursor)).completeness oracle
       {x | Policy.Input policy x.1.1 x.2} Set.univ 0 := by
-  refine (run_perfectlyComplete_of_no_ranks off (fun _ => 0) zeroRoute policy ?_).completeness oracle
+  refine (run_perfectlyComplete_of_no_ranks off cursor (fun _ => 0) zeroRoute policy
+    ?_).completeness oracle
   intro i _ _ f
   cases f with
   | load => exact (empty i).1
@@ -168,9 +169,10 @@ policy. -/
 theorem defaultRun_complete_ladder_of_no_ranks
     (empty : ∀ i : Instance s, i.frame.ranks .load = 0 ∧ i.frame.ranks .store = 0)
     (oracle : StatefulOracle unifSpec (challengeSpec oracleRoles (spec s))) :
-    (Choreo.oracleReduction (defaultRun (s := s))).completeness oracle
+    (Choreo.oracleReduction (defaultRun (s := s) cursor)).completeness oracle
       {x | Nonempty (HonestProverInput x.1.1 x.2)} Set.univ 0 := by
-  simpa only [Policy.input_ladder] using defaultRun_complete_of_no_ranks off .ladder empty oracle
+  simpa only [Policy.input_ladder] using
+    defaultRun_complete_of_no_ranks off cursor .ladder empty oracle
 
 end NoRanks
 

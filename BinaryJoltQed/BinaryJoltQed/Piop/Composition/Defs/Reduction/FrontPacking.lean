@@ -54,6 +54,10 @@ structure FrontPacking where
   live : ∀ op : MOpcode, records.liveCount (.m op.index) = layout.layout.counts op
   /-- The decoder sees the same reservation of each M class. -/
   reserved : ∀ op : MOpcode, records.capacityOf (.m op.index) = frame.header.integerCapacity op.index
+  /-- The transcript's lane cursor when the prime phase starts. It sets the work meter of a
+  sampled prime and nothing else.
+  `crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
+  cursor : LaneCursor
 
 namespace FrontPacking
 
