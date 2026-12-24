@@ -1,7 +1,7 @@
 //! Local prover driver and kernel registry for batch `memory.read`.
 use crate::prover::backend::{CpuKernels, MemoryReadInputs};
 use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
-use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
 
@@ -158,11 +158,13 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
     inputs: MemoryReadInputs<'_>,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError> {
     kernels.session().ensure_native("memory.read")?;
     let prepared = {
@@ -179,7 +181,7 @@ pub fn prove_stream<
         )?
     };
     let mut steps = steps(&prepared.batch);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, output, _) = prepared.run(kernels, transcript, recorder)?;
     let ram = &output.claims.ram_read_checking;
     for (label, values) in [

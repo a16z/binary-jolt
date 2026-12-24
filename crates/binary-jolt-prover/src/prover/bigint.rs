@@ -180,7 +180,7 @@ pub fn prepare_bigint_for_test<S: BitsCommitmentProver, T: PreparedTranscript>(
     proof: ProofScope,
     active_cycles: usize,
     family: &FamilyWitness,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     transcript: &mut T,
     vectors: &mut VectorProver,
 ) -> Result<Option<IntegerRun>, BinaryJoltProverError> {
@@ -197,7 +197,7 @@ pub fn prepare_bigint_for_test<S: BitsCommitmentProver, T: PreparedTranscript>(
         Some(&mut input),
         None,
         proving,
-        (transcript, vectors, &mut wire),
+        (transcript, vectors, &mut wire, &mut ClearSends),
         #[cfg(not(target_os = "zkvm"))]
         None,
     )?;
@@ -220,7 +220,7 @@ pub fn prove_shared_front_for_test<S: BitsCommitmentProver, T: PreparedTranscrip
     admission: &WitnessAdmission,
     witness: &BinaryJoltWitness,
     proof: ProofScope,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     transcript: &mut T,
     vectors: &mut VectorProver,
 ) -> Result<(Option<IntegerRun>, Vec<u8>, Vec<F128>), BinaryJoltProverError> {
@@ -270,7 +270,7 @@ pub fn prove_shared_front_for_test<S: BitsCommitmentProver, T: PreparedTranscrip
         Some(&mut input),
         None,
         proving,
-        (transcript, vectors, &mut wire),
+        (transcript, vectors, &mut wire, &mut ClearSends),
         keccak_chain
             .as_mut()
             .filter(|chain| chain.has_shared_ticks()),
@@ -672,14 +672,14 @@ pub(super) fn prove_checked_in<S: BitsCommitmentDriver, T: PreparedTranscript, D
         integer: None,
     });
     execution.run(|execution| {
-        prove_in_execution_with::<S, T, D>(
+        prove_in_execution_with::<S, T, D, _>(
             preprocessing,
             checked,
             log_K_ram,
             trace,
             family,
             backend,
-            proving,
+            (proving, &mut ClearSends),
             parameters,
             execution,
             None,

@@ -27,7 +27,7 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::backend::BitzInput;
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, ProvingBackend};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 #[cfg(feature = "cuda")]
@@ -168,7 +168,7 @@ impl CudaSession<'_> {
         if self.shape.bitz_layouts_for(checked.families()).is_some() {
             return Err(BinaryJoltProverError::Device(Box::new(BitzError::Shape)));
         }
-        CpuBackend.prove_bitz_stream(checked, input, transcript, wire)
+        CpuBackend.prove_bitz_stream(checked, input, transcript, wire, &mut ClearSends)
     }
 }
 

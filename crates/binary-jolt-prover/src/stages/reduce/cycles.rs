@@ -12,7 +12,7 @@ use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::StageProver;
 use crate::state::BinaryProofState;
 use crate::state::Host;
-use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
@@ -202,6 +202,7 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
@@ -213,6 +214,7 @@ pub fn prove_stream<
         &mut T,
         &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError>,
+    sends: &mut E,
 ) -> Result<(BitsColumns, Output), BinaryJoltProverError>
 where
     ReduceCyclesBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
@@ -227,7 +229,7 @@ where
     )?
     .with_bridge(inputs.bridge);
     let mut steps = Steps::skip_inputs(STAGE, 4);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, columns, output) = run(kernels, transcript, inputs, families, host, recorder)?;
     Ok((columns, output))
 }

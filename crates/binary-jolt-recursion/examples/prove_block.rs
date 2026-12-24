@@ -74,7 +74,7 @@ use binary_jolt_prover::profiling::{sample_proc, KIB};
 use binary_jolt_prover::prover::dispose_panic_payload;
 use binary_jolt_prover::{
     profiling::{Profile, SpanProfiler},
-    prover::{CpuBackend, ProvingBackend},
+    prover::{ClearSends, CpuBackend, ProvingBackend},
 };
 #[cfg(feature = "cuda")]
 use binary_jolt_recursion::{
@@ -1960,7 +1960,7 @@ fn run_flat_warm_cuda(
 fn run_warm_request_with_backend(
     block: ScoutedBlock<'_>,
     admission: &Admission,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     route: &str,
     ctx: WarmRequestContext<'_>,
 ) -> PipelineResult<Value> {
@@ -2141,7 +2141,7 @@ fn run_flat_cuda(
 fn run_flat_with_backend(
     source: FlatSource<'_>,
     admission: &Admission,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     route: &str,
     run: FlatRun<'_>,
 ) -> PipelineResult<()> {

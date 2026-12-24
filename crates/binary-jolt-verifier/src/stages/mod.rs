@@ -8,8 +8,10 @@ pub mod memory;
 #[rustfmt::skip]
 pub mod reduce;
 
+pub mod engine;
 pub mod hosted;
 pub mod link;
+pub mod wire;
 
 #[cfg(any(test, feature = "test-utils"))]
 use crate::sumcheck::RoundEvidence;

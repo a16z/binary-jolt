@@ -13,7 +13,7 @@ use binary_jolt_prover::{
         ResidentSnapshot,
     },
     error::BinaryJoltProverError,
-    prover::{CpuBackend, ProverPreprocessing, ProvingBackend},
+    prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
     test_programs::asm,
 };
 use binary_jolt_trace::{adapt_with_keccak_records, preprocess_with_configuration, trace_adapt};
@@ -301,13 +301,17 @@ impl Execution {
         Ok(facts)
     }
 
-    fn collect(&self, proving: &impl ProvingBackend, split: bool) -> TestResult<ProvedExecution> {
+    fn collect(
+        &self,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
+        split: bool,
+    ) -> TestResult<ProvedExecution> {
         self.collect_with(proving, split, || {})
     }
 
     fn collect_with(
         &self,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         split: bool,
         mut sealed: impl FnMut(),
     ) -> TestResult<ProvedExecution> {
@@ -601,6 +605,7 @@ mod preflight {
 struct Model(Mutex<Vec<(SnapshotIdentity, Weak<Snapshot>)>>);
 
 impl ProvingBackend for Model {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 

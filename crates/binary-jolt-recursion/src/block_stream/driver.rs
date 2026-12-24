@@ -3,7 +3,7 @@ use binary_jolt_prover::prover::latch_warm_teardown;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
     continuation::{capacity::CapacityProfile, handoff, OverlappedStream, StreamChunk},
-    prover::ProvingBackend,
+    prover::{ClearSends, ProvingBackend},
 };
 use binary_jolt_tracer::segment::{RecordDomains, Scout};
 use binary_jolt_verifier::join::{compose, FlatDecoded, NoObserver};
@@ -65,7 +65,7 @@ pub(super) fn prove_inner<'m>(
     request: ProgramRequest<'_>,
     prepared: Option<PreparedBlock<'_>>,
     admission: &Admission,
-    (proving, planner): (&impl ProvingBackend, &impl CutPlanner),
+    (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
     purpose: StreamPurpose<'_>,
     start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
     mut publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,

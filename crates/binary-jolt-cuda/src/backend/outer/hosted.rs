@@ -65,7 +65,8 @@ impl Layout {
         };
         let points = batch.empty_input_points();
         let mut steps = Steps::skip_inputs("spartan.outer", 1);
-        let recorder = StreamRecorder::new(out, &mut steps, ClearSends);
+        let mut sends = ClearSends;
+        let recorder = StreamRecorder::new(out, &mut steps, &mut sends);
         let mut recorder = HostedRecorder::new(recorder, members);
         let (head, coefficients) = batch
             .begin_batch(&inputs, challenges, &mut recorder, transcript)

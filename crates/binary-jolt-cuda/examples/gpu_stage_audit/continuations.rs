@@ -12,7 +12,7 @@ use binary_jolt_cuda::{
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
     continuation::{CertificateWorker, ChunkBuilder, ProvenChunk},
-    prover::{CpuBackend, ProvingBackend},
+    prover::{ClearSends, CpuBackend, ProvingBackend},
 };
 use binary_jolt_verifier::{
     advice::{AdvicePolicy, AdviceRegion},
@@ -74,7 +74,7 @@ impl Fixture {
     fn prove(
         &self,
         recorder: &Recorder,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         sample_work: impl Fn() -> ChunkWork,
     ) -> Result<StreamRun, Failure> {
         recorder.scoped(|recorder| self.prove_stream(recorder, proving, sample_work))
@@ -83,7 +83,7 @@ impl Fixture {
     fn prove_stream(
         &self,
         recorder: &Recorder,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         sample_work: impl Fn() -> ChunkWork,
     ) -> Result<StreamRun, Failure> {
         let parameters = ParameterSet::default();
@@ -942,6 +942,7 @@ mod tests {
     struct RootProbe(Mutex<Vec<AuxSource>>);
 
     impl ProvingBackend for RootProbe {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 

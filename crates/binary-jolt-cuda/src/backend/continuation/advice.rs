@@ -9,7 +9,7 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::{
     AdviceCommitmentState, AdviceReductionRequest, ResidentAdviceCommitment,
 };
-use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, ProvingBackend};
 use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceIdentity, AdviceRegion};
 use binary_jolt_verifier::commitment::BitsOpening;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
@@ -239,6 +239,7 @@ impl CudaSession<'_> {
                 request,
                 transcript,
                 wire,
+                &mut ClearSends,
             );
         };
         let advice = state
@@ -318,6 +319,7 @@ impl CudaSession<'_> {
                 opening,
                 transcript,
                 wire,
+                &mut ClearSends,
             );
         };
         let advice = state

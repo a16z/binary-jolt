@@ -10,7 +10,7 @@ pub(super) mod fixture {
 }
 
 use self::fixture::Prepared;
-use super::{admit, prove, prove_typed, prove_wide, CpuBackend, SourcePreparation};
+use super::{admit, prove, prove_typed, prove_wide, ClearSends, CpuBackend, SourcePreparation};
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::transparent::TransparentBits;
 use crate::error::BinaryJoltProverError;
@@ -26,6 +26,7 @@ use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyReques
 use jolt_field::F128;
 use std::sync::Arc;
 
+mod plan_agreement;
 mod sends;
 
 // keep: (c) tied singleton tiles in a capacity-three family reduce all four product claims
@@ -199,14 +200,14 @@ fn zero_dimensional_full_proofs_reject_false_binary_products() {
                 .set(0, column, !group.bit(0, column).unwrap())
                 .unwrap();
             // Commit both the false low destination and the changed product word.
-            let (forged, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64>(
+            let (forged, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64, _>(
                 &prepared.preprocessing,
                 checked,
                 log_K_ram,
                 trace,
                 family,
                 &BinaryJoltBackend::optimized(),
-                &CpuBackend,
+                (&CpuBackend, &mut ClearSends),
                 &(),
                 SourcePreparation::Cpu,
                 |_| {},
@@ -266,14 +267,14 @@ fn zbc_product_binds_the_committed_complement_of_each_output() {
             .unwrap();
             let group = &mut family.as_mut().unwrap().binary_tables_mut()[0].groups[0];
             group.set(0, bit, !group.bit(0, bit).unwrap()).unwrap();
-            let (proof, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64>(
+            let (proof, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64, _>(
                 &prepared.preprocessing,
                 checked,
                 log_K_ram,
                 trace,
                 family,
                 &BinaryJoltBackend::optimized(),
-                &CpuBackend,
+                (&CpuBackend, &mut ClearSends),
                 &(),
                 SourcePreparation::Cpu,
                 |_| {},
@@ -369,14 +370,14 @@ fn zbc_class_omission_zero_live_and_padding() {
                     .unwrap();
             }
         }
-        let (proof, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64>(
+        let (proof, _) = prove_typed::<TransparentBits, BinaryJoltTranscript, u64, _>(
             &prepared.preprocessing,
             checked,
             log_K_ram,
             trace,
             family,
             &BinaryJoltBackend::optimized(),
-            &CpuBackend,
+            (&CpuBackend, &mut ClearSends),
             &(),
             SourcePreparation::Cpu,
             |_| {},
@@ -462,14 +463,14 @@ fn gf_record_padding_and_zero_live_class_are_bound() {
             table.groups[0].set(rank, 63, rank <= padding).unwrap();
         }
         let first_product_round = 6 + checked.log_T() - shape.rounds();
-        let proof = prove_typed::<TransparentBits, BinaryJoltTranscript, u64>(
+        let proof = prove_typed::<TransparentBits, BinaryJoltTranscript, u64, _>(
             &prepared.preprocessing,
             checked,
             log_K_ram,
             trace,
             family,
             &BinaryJoltBackend::optimized(),
-            &CpuBackend,
+            (&CpuBackend, &mut ClearSends),
             &(),
             SourcePreparation::Cpu,
             |_| {},
@@ -675,6 +676,7 @@ fn prepare_resident_cut_rejects_mismatched_ticket_binding_before_backend() {
 
     struct SpyBackend(AtomicUsize);
     impl ProvingBackend for SpyBackend {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = <CpuBackend as ProvingBackend>::Oracle<S>;
         type Resident = ();
         fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> Self::Oracle<S> {

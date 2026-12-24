@@ -73,7 +73,7 @@ STREAM_BOUNDARIES = {
         ("let families = checked.families();", "family setup"),
         ("let (outer, auxiliary, product) = verify_outer_with_products(", "spartan.outer"),
         ("let (coverage, arithmetic_claims) =", "family setup"),
-        ("let (slots, prefix) = slots::verify_stream_with(", "router.slots"),
+        ("let (slots, prefix) =", "router.slots"),
         ("fn register_integer<", "family setup"),
     ),
     "verifier/outer.rs": (

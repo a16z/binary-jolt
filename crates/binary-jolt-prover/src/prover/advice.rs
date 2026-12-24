@@ -480,13 +480,14 @@ pub(super) enum AdviceSource {
 }
 
 impl AdviceSource {
-    pub(super) fn reduce_stream<T: PreparedTranscript>(
+    pub(super) fn reduce_stream<T: PreparedTranscript, B: ProvingBackend>(
         self,
-        backend: &impl ProvingBackend,
+        backend: &B,
         address: &[F128],
         bit: &[F128],
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut B::Sink,
     ) -> Result<StreamAdvice, BinaryJoltProverError> {
         let Self::Genesis(source) = self else {
             return Ok(StreamAdvice(None));
@@ -505,6 +506,7 @@ impl AdviceSource {
             },
             transcript,
             wire,
+            sends,
         )?;
         Ok(StreamAdvice(Some(PendingAdvice {
             state: committed.state,
@@ -529,11 +531,12 @@ impl StreamAdvice {
         self.0.as_ref().map(|pending| pending.evaluation)
     }
 
-    pub(super) fn open_stream<T: PreparedTranscript>(
+    pub(super) fn open_stream<T: PreparedTranscript, B: ProvingBackend>(
         self,
-        backend: &impl ProvingBackend,
+        backend: &B,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut B::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         if let Some(pending) = self.0 {
             let _span = tracing::info_span!("rv64i.advice.opening").entered();
@@ -543,6 +546,7 @@ impl StreamAdvice {
                 &pending.claim.opening(),
                 transcript,
                 wire,
+                sends,
             )?;
         }
         Ok(())

@@ -7,7 +7,7 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::routers::router_shapes;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, CpuKernels, ProvingBackend};
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{
     BridgeGatherSpec, DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, HostedDeviceSpec,
@@ -322,6 +322,10 @@ impl CudaSession<'_> {
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the CPU fallback takes the session's sink"
+    )]
     pub(crate) fn prove_router_slots<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -334,6 +338,7 @@ impl CudaSession<'_> {
         transcript: &mut T,
         outer: &Outer,
         out: &mut WireOutput,
+        sends: &mut ClearSends,
     ) -> Result<Output, BinaryJoltProverError> {
         let _span = tracing::info_span!("rv64i.router.slots").entered();
         let routers = self.shape.router_layouts_for(checked.families());
@@ -381,7 +386,7 @@ impl CudaSession<'_> {
             }
             self.allow_host(BATCH)?;
             return CpuBackend
-                .router_slots_stream(checked, kernels, witness, transcript, outer, out);
+                .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
         };
         if layout.straddle_load != checked.families().has_straddle_load()
             || !self.admits_router_trace(proof, &layout.origin)?
@@ -391,7 +396,7 @@ impl CudaSession<'_> {
             }
             self.allow_host(BATCH)?;
             return CpuBackend
-                .router_slots_stream(checked, kernels, witness, transcript, outer, out);
+                .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
         }
         let members = kernels
             .apply_state(TakeHosted(Host::Slots))
@@ -464,7 +469,7 @@ impl CudaSession<'_> {
                 }
                 self.allow_host(BATCH)?;
                 return CpuBackend
-                    .router_slots_stream(checked, kernels, witness, transcript, outer, out);
+                    .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
             }
         };
         let straddle_records = checked.families().straddle_records();
@@ -489,7 +494,7 @@ impl CudaSession<'_> {
                 }
                 self.allow_host(BATCH)?;
                 return CpuBackend
-                    .router_slots_stream(checked, kernels, witness, transcript, outer, out);
+                    .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
             }
         } else {
             None

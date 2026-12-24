@@ -15,7 +15,7 @@ use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::BitzInput;
 use binary_jolt_prover::prover::{
-    prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend,
+    prove_admitted_in, ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend,
 };
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
@@ -211,7 +211,7 @@ impl Fixture {
         }
     }
 
-    fn prove(&self, backend: &impl ProvingBackend) -> Vec<u8> {
+    fn prove(&self, backend: &impl ProvingBackend<Sink = ClearSends>) -> Vec<u8> {
         let proof = prove_admitted_in(
             &self.preprocessing,
             &self.statement,
@@ -329,6 +329,7 @@ fn host_m_bitz_synccheck_fixture_admits_device_trace_and_bitz() {
     struct CheckNativeArithmetic;
 
     impl ProvingBackend for CheckNativeArithmetic {
+        type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
         type Resident = ();
 
@@ -348,6 +349,7 @@ fn host_m_bitz_synccheck_fixture_admits_device_trace_and_bitz() {
             input: BitzInput<'_>,
             transcript: &mut T,
             wire: &mut WireOutput,
+            sends: &mut Self::Sink,
         ) -> Result<IntegerRun, BinaryJoltProverError> {
             assert_eq!(S::BACKEND_ID, Some(1));
             assert!(matches!(input, BitzInput::Prepared(slot) if slot.has_native_arithmetic()));
@@ -365,7 +367,7 @@ fn host_m_bitz_synccheck_fixture_admits_device_trace_and_bitz() {
                 .degrees()
                 .next()
                 .is_some());
-            CpuBackend.prove_bitz_stream(checked, input, transcript, wire)
+            CpuBackend.prove_bitz_stream(checked, input, transcript, wire, sends)
         }
     }
 

@@ -698,7 +698,8 @@ impl CudaSession<'_> {
             let registers = layout.prepare_registers(self.context(), &admitted, &challenges)?;
             let _member = registers.bind(&layout.registers, &source)?;
         }
-        let output = CpuBackend.memory_value_stream(checked, kernels, channels, inputs)?;
+        let output =
+            CpuBackend.memory_value_stream(checked, kernels, channels, inputs, &mut ClearSends)?;
         let native = output.claims.native_values();
         let values = layout
             .wire_values(&native)
@@ -716,6 +717,7 @@ pub(super) fn prove_value<S, T, D>(
     kernels: &mut CpuKernels<'_, D>,
     (transcript, out): (&mut T, &mut WireOutput),
     inputs: MemoryValueInputs<'_>,
+    sends: &mut ClearSends,
 ) -> Result<(Output, bool), BinaryJoltProverError>
 where
     S: BitsCommitmentProver,
@@ -750,7 +752,7 @@ where
         session.allow_host(BATCH)?;
         let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
         return CpuBackend
-            .memory_value_stream(checked, kernels, (transcript, out), inputs)
+            .memory_value_stream(checked, kernels, (transcript, out), inputs, sends)
             .map(|proof| (proof, false));
     };
     let admitted = verify::from_upstream(
@@ -827,7 +829,7 @@ where
         &admitted.claims,
         &admitted.points,
         &challenges,
-        StreamRecorder::new(out, &mut steps, ClearSends),
+        StreamRecorder::new(out, &mut steps, sends),
         transcript,
     )?;
     out.fields(

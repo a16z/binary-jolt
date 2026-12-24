@@ -66,14 +66,19 @@ impl<'a> Schedule<'a> {
         clippy::too_many_arguments,
         reason = "proof scope, witness, execution, backend, transcript, and optional shared Keccak chain"
     )]
-    pub(in crate::prover) fn prepare(
+    pub(in crate::prover) fn prepare<B: ProvingBackend>(
         checked: &'a CheckedInputs<'_, impl BitsCommitmentScheme>,
         proof: ProofScope,
         active_cycles: usize,
         mut family: Option<&mut FamilyInput<'_>>,
         integer: Option<IntegerRun>,
-        proving: &impl ProvingBackend,
-        (transcript, vectors, wire): (&mut impl PreparedTranscript, &mut VectorProver, &mut Wire),
+        proving: &B,
+        (transcript, vectors, wire, sends): (
+            &mut impl PreparedTranscript,
+            &mut VectorProver,
+            &mut Wire,
+            &mut B::Sink,
+        ),
         #[cfg(not(target_os = "zkvm"))] mut chain: Option<&mut KeccakChain<'_>>,
     ) -> Result<(Option<IntegerRun>, Self), BinaryJoltProverError> {
         let setup = checked
@@ -199,8 +204,7 @@ impl<'a> Schedule<'a> {
                 checked,
                 records,
                 proving,
-                transcript,
-                wire,
+                (transcript, wire, sends),
                 #[cfg(not(target_os = "zkvm"))]
                 chain.as_deref_mut().map(|chain| (chain, &mut *vectors)),
             )?

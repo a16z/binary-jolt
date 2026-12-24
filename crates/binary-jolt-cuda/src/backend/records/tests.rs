@@ -10,7 +10,7 @@ use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::optimized::source::SourcePreparation;
-use binary_jolt_prover::prover::{prove_admitted_in, CpuBackend, ProvingBackend};
+use binary_jolt_prover::prover::{prove_admitted_in, ClearSends, CpuBackend, ProvingBackend};
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::proof::inspect;
@@ -45,7 +45,7 @@ fn prepare(instructions: &[u32]) -> Fixture {
     fixture
 }
 
-fn prove(fixture: &Fixture, proving: &impl ProvingBackend) -> Vec<u8> {
+fn prove(fixture: &Fixture, proving: &impl ProvingBackend<Sink = ClearSends>) -> Vec<u8> {
     let proof = prove_admitted_in(
         &fixture.preprocessing,
         &fixture.statement,

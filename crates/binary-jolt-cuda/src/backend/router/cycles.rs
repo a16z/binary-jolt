@@ -6,7 +6,7 @@ mod terminals;
 mod tests;
 
 use crate::device::telemetry::Phase;
-use binary_jolt_transcript::event::{Action, Message};
+use binary_jolt_transcript::event::{Action, ClearSends, Message};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};

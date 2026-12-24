@@ -1,7 +1,7 @@
 //! The local batch `memory.value` driver wraps the verifier-owned batch and member order.
 use crate::prover::backend::{CpuKernels, MemoryValueInputs};
 use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
-use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 
 use crate::backend::{delegate_kernels, BinaryJoltBackend};
@@ -193,14 +193,16 @@ pub fn prove_stream<
     D: DigitWord,
     S: BitsCommitmentScheme,
     T: FieldTranscript<F128> + ProverTranscript,
+    E: Sends<F128>,
 >(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     (transcript, wire): (&mut T, &mut Wire),
     inputs: MemoryValueInputs<'_>,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError> {
     let mut steps = Steps::skip_inputs(STAGE, 2);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, output) = run(
         checked,
         kernels,

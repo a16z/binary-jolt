@@ -691,7 +691,8 @@ pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript>(
 ) -> Result<ColumnsClaim, BinaryJoltProverError> {
     check_column_inputs(member, point, columns)?;
     let mut steps = Steps::new("open.columns", []);
-    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut sends = ClearSends;
+    let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (_, claim) = columns::prove_column_values(
         member,
         point,

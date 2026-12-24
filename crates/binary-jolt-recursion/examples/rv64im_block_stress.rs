@@ -14,7 +14,7 @@ use binary_jolt_arith::{family::capacity::RecordType, Addon, Configuration, LOG_
 use binary_jolt_cuda::prefer_eager_module_loading;
 use binary_jolt_isa::{AdmittedAdviceElf, DecodeMode};
 use binary_jolt_prover::continuation::PlannedChunk;
-use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, ProvingBackend};
 use binary_jolt_recursion::pin_host_allocator;
 use binary_jolt_recursion::{
     BlockChunkTiming, BlockChunkWire, BlockChunksRequest, PipelineResult, ETHEREUM_BLOCK_MEMORY,
@@ -106,7 +106,7 @@ fn main() -> PipelineResult<()> {
     run(args, &CpuBackend).inspect_err(|error| eprintln!("{error}"))
 }
 
-fn run(args: Args, proving: &impl ProvingBackend) -> PipelineResult<()> {
+fn run(args: Args, proving: &impl ProvingBackend<Sink = ClearSends>) -> PipelineResult<()> {
     let input = fs::read(args.input)?;
     let advice = postcard::to_stdvec(input.as_slice())?;
     let expected_output = args
@@ -221,7 +221,7 @@ fn chunk_proof(timing: BlockChunkTiming) -> Value {
 fn prove(
     request: BlockChunksRequest<'_>,
     admission: &Admission,
-    backend: &impl ProvingBackend,
+    backend: &impl ProvingBackend<Sink = ClearSends>,
     arena_bytes: Option<u64>,
     mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<Value> {

@@ -324,11 +324,12 @@ impl IntegerRun {
     }
 
     #[tracing::instrument(skip_all, name = "bitz.auxiliary_open")]
-    pub fn open_stream<T: PreparedTranscript>(
+    pub fn open_stream<T: PreparedTranscript, B: ProvingBackend>(
         self,
-        proving: &impl ProvingBackend,
+        proving: &B,
         transcript: &mut T,
         wire: &mut Output,
+        sends: &mut B::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         self.validate_auxiliary(true)?;
         let RunPayload::Host(host) = self.payload else {
@@ -341,7 +342,7 @@ impl IntegerRun {
             }
             Some(AuxiliaryPending::Device(state, claim)) => {
                 auxiliary::open_stream_with(transcript, wire, |transcript, wire| {
-                    proving.open_bitz_auxiliary_stream(state, &claim, transcript, wire)
+                    proving.open_bitz_auxiliary_stream(state, &claim, transcript, wire, sends)
                 })
             }
         }

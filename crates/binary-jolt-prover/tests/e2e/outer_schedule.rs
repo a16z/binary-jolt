@@ -13,7 +13,10 @@ use binary_jolt_prover::{
     error::BinaryJoltProverError,
     optimized::source::SourcePreparation,
     plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord},
-    prover::{prove_admitted_in, prove_with_transcript, CpuBackend, CpuKernels, ProvingBackend},
+    prover::{
+        prove_admitted_in, prove_with_transcript, ClearSends, CpuBackend, CpuKernels,
+        ProvingBackend,
+    },
     recorder::{ClaimRecorder, Steps},
     stages::hosted::HostedRecorder,
     state::BinaryProofState,
@@ -196,6 +199,7 @@ enum TrackingBackend {
 }
 
 impl ProvingBackend for TrackingBackend {
+    type Sink = ClearSends;
     type Oracle<P: BitsCommitmentProver> = P::DispatchState;
     type Resident = ();
 
@@ -217,12 +221,13 @@ impl ProvingBackend for TrackingBackend {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut Wire,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         match self {
             Self::Refuse => return Err(BinaryJoltProverError::Register { register: 0xEE }),
             Self::Cpu(ran_outer) => ran_outer.set(true),
         }
-        CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire)
+        CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)
     }
 }
 

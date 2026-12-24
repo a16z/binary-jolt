@@ -77,7 +77,7 @@ pub fn prove_with_untrusted_advice_in<S: BitsCommitmentProver>(
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend<F128>,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     bytes: &[u8],
     preparation: SourcePreparation,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
@@ -136,7 +136,7 @@ pub fn prove_admitted_in<S: BitsCommitmentProver>(
     witness: &BinaryJoltWitness,
     admission: Option<&WitnessAdmission>,
     backend: &BinaryJoltBackend,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     parameters: &S::TraceParameters,
     preparation: SourcePreparation,
     observe: impl FnMut(&'static str),
@@ -162,7 +162,7 @@ pub fn prove_owned<S: BitsCommitmentProver>(
     statement: &Statement,
     witness: BinaryJoltWitness,
     backend: &BinaryJoltBackend,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     prove_cpu_owned(
@@ -206,7 +206,7 @@ pub(crate) fn prove_cpu_owned<S: BitsCommitmentProver>(
     witness: BinaryJoltWitness,
     admission: Option<WitnessAdmission>,
     backend: &BinaryJoltBackend,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
     parameters: &S::TraceParameters,
     mut observe: impl FnMut(&'static str),
     retire: impl FnOnce(WitnessAdmission, BinaryJoltWitness),
@@ -279,7 +279,7 @@ pub(crate) fn prove_cpu_owned<S: BitsCommitmentProver>(
                     trace,
                     admission.family(),
                     backend,
-                    proving,
+                    (proving, &mut ClearSends),
                     parameters,
                     execution,
                     None::<BinaryJoltTranscript>,
@@ -373,7 +373,7 @@ pub(super) fn prove_inner<S: BitsCommitmentDriver, T: PreparedTranscript>(
                 trace,
                 admission.family(),
                 backend,
-                proving,
+                (proving, &mut ClearSends),
                 parameters,
                 execution,
                 None,
@@ -394,7 +394,7 @@ pub fn prove_wide<S: BitsCommitmentProver>(
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend<F128, u128>,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     let _prove = tracing::info_span!("rv64i.prove").entered();
     preprocessing
@@ -438,14 +438,14 @@ pub fn prove_wide<S: BitsCommitmentProver>(
         )
         .map(|(proof, _)| proof);
     }
-    prove_typed::<S, BinaryJoltTranscript, u128>(
+    prove_typed::<S, BinaryJoltTranscript, u128, _>(
         preprocessing,
         checked,
         log_K_ram,
         trace,
         family,
         backend,
-        proving,
+        (proving, &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         |_| {},

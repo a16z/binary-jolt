@@ -13,7 +13,7 @@ use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsD
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::{CpuBackend, ProvingBackend, TraceCommit, TraceRows};
+use binary_jolt_prover::prover::{ClearSends, CpuBackend, ProvingBackend, TraceCommit, TraceRows};
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program, PROGRAMS};
 use binary_jolt_verifier::commitment::BitsGeometry;
@@ -981,6 +981,7 @@ struct RowsProbe(Cell<usize>);
 
 #[cfg(feature = "cuda")]
 impl ProvingBackend for RowsProbe {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
 
@@ -1012,7 +1013,7 @@ fn proof_bytes(
     program: Program,
     configuration: Configuration,
     log_t: u8,
-    proving: &impl ProvingBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     use binary_jolt_prover::backend::BinaryJoltBackend;
     use binary_jolt_prover::prover::prove_owned;

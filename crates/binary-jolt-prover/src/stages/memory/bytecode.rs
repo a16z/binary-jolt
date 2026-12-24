@@ -9,7 +9,7 @@ use crate::stages::StageProver;
 use crate::state::Host;
 use crate::state::BinaryProofState;
 use binary_jolt_arith::SHEET_COLUMNS;
-use binary_jolt_transcript::event::{Action, ClearSends, Message};
+use binary_jolt_transcript::event::{Action, Message, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::stages::memory::bytecode::{
@@ -198,7 +198,13 @@ pub fn prove_hosting_with_bigint<
 
 /// The hosted prelude sends record addresses after their protected draws.
 /// The verifier derives public columns from the program and the address point.
-pub fn prove_stream<B: ?Sized, D: DigitWord, S: BitsCommitmentScheme, T: PreparedTranscript>(
+pub fn prove_stream<
+    B: ?Sized,
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: PreparedTranscript,
+    E: Sends<F128>,
+>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     (transcript, wire): (&mut T, &mut Wire),
@@ -208,6 +214,7 @@ pub fn prove_stream<B: ?Sized, D: DigitWord, S: BitsCommitmentScheme, T: Prepare
         &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         &mut Wire,
     ) -> Result<(), BinaryJoltProverError>,
+    sends: &mut E,
 ) -> Result<Output, BinaryJoltProverError>
 where
     MemoryBytecodeBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
@@ -228,7 +235,7 @@ where
         inputs,
         move |transcript, kernels| {
             host(transcript, kernels, wire)?;
-            Ok(StreamRecorder::new(wire, slot, ClearSends))
+            Ok(StreamRecorder::new(wire, slot, sends))
         },
     )?;
     Ok(output)

@@ -114,6 +114,7 @@ impl Overlapped<'_, '_> {
 }
 
 impl ProvingBackend for Overlapped<'_, '_> {
+    type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
 
@@ -159,10 +160,11 @@ impl ProvingBackend for Overlapped<'_, '_> {
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<(), PcsDispatchError> {
         if self.abandon == Abandon::AfterTrace {
             self.session
-                .open_trace_stream(setup, oracle, request, transcript, wire)?;
+                .open_trace_stream(setup, oracle, request, transcript, wire, sends)?;
             assert!(!self.session.executions()[0]
                 .events
                 .iter()
@@ -177,7 +179,7 @@ impl ProvingBackend for Overlapped<'_, '_> {
         if !self.commit_before_open {
             return self
                 .session
-                .open_trace_stream(setup, oracle, request, transcript, wire);
+                .open_trace_stream(setup, oracle, request, transcript, wire, sends);
         }
         assert_eq!(self.session.expansions(), 1);
         let rows = self
@@ -201,7 +203,7 @@ impl ProvingBackend for Overlapped<'_, '_> {
         )?;
         assert!(matches!(second_oracle, CudaOracle::Host { .. }));
         self.session
-            .open_trace_stream(setup, oracle, request, transcript, wire)?;
+            .open_trace_stream(setup, oracle, request, transcript, wire, sends)?;
         assert!(self.session.take_staged().is_some_and(|rows| {
             rows.holds(self.session.context.whir_workspace(), &self.second)
         }));
@@ -216,6 +218,7 @@ impl ProvingBackend for Overlapped<'_, '_> {
         transcript: &mut T,
         vectors: &mut VectorProver,
         wire: &mut WireOutput,
+        sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         // Equally sized rows, and rows the plan holds no region for.
         let short: Arc<[BitsRow]> = Arc::from(&self.second[..1]);
@@ -228,7 +231,7 @@ impl ProvingBackend for Overlapped<'_, '_> {
         }
         let proved = self
             .session
-            .outer_stream(checked, kernels, witness, transcript, vectors, wire)?;
+            .outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)?;
         assert_eq!(
             self.session.with_expanded_trace(|trace| trace
                 .rows()
@@ -239,7 +242,9 @@ impl ProvingBackend for Overlapped<'_, '_> {
     }
 }
 
-fn proof_bytes(proving: &impl ProvingBackend) -> Result<Vec<u8>, Box<dyn StdError>> {
+fn proof_bytes(
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+) -> Result<Vec<u8>, Box<dyn StdError>> {
     let (statement, preprocessing, witness) = program_fixture(Program::CountingLoop, 7);
     let backend = BinaryJoltBackend::optimized();
     let proof = prove_owned(
@@ -502,6 +507,7 @@ fn nested_openings(fail_advice: bool) -> Result<(), Box<dyn StdError>> {
                     TraceOpeningRequest::Public(&claim(7).opening()),
                     &mut trace,
                     &mut WireOutput::default(),
+                    &mut ClearSends,
                 )
                 .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
             telemetry::called("bjg_trace");
