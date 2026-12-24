@@ -7,11 +7,11 @@ Each occupied Keccak partition draws its early parameter block as one challenge 
 reads it in order: the two scalars $\rho$, the `GroupFlags` coefficient, then for each chunk of
 the cycle pointer its mirror coefficient $\beta_u$ when the chunk needs a mirror, followed by its
 padding coefficient
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207-221`, `parse_link_draws`;
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266-291`, `MirrorCoefficients::split`).
-The block has $3 + \sum_u (1 + [u \text{ needs a mirror}])$ entries
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:185-189`, `link_draws`). Rust
-rejects a block of another length; here the length is in the type, so the parse cannot fail.
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`;
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266-291`, `MirrorCoefficients::split`). The
+block has $3 + \sum_u (1 + [u \text{ needs a mirror}])$ entries
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_draws`).
+Rust rejects a block of another length; here the length is in the type, so the parse cannot fail.
 
 The `OneHot` member's sum is linear in the mirror and padding coefficients, plus a term with no
 block coefficient (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639`,
@@ -60,7 +60,7 @@ def linkChunkOffset (j : ℕ) : ℕ :=
   3 + ∑ i ∈ Finset.range j, linkChunkDraws needs i
 
 /-- **The length of the link block**: three scalars and the entries of every chunk.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:187` (`link_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_draws` -/
 def linkBlockLength : ℕ := linkChunkOffset needs m
 
 /-- A later chunk starts after every entry of an earlier one. -/
@@ -89,7 +89,7 @@ def linkPaddingSlot (u : Fin m) : Fin (linkBlockLength needs) :=
 
 /-- **A parsed link block**: the two scalars $\rho$, the `GroupFlags` coefficient, and per chunk
 its mirror coefficient, if it needs one, and its padding coefficient.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:38-44` (`KeccakPortLinkDraw`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw` -/
 structure LinkDraw (m : ℕ) where
   /-- The two scalars $\rho$. -/
   rho : Fin 2 → F128
@@ -103,7 +103,7 @@ structure LinkDraw (m : ℕ) where
 /-- **Rust's parse of the link block.** The entries in order: $\rho_0$, $\rho_1$, the `GroupFlags`
 coefficient, then for each chunk its mirror coefficient when it needs one and its padding
 coefficient.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207-221` (`parse_link_draws`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`,
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:266-291` (`MirrorCoefficients::split`) -/
 def parseLinkDraws (values : Fin (linkBlockLength needs) → F128) : LinkDraw m where
   rho i := values ⟨i, i.isLt.trans_le (by unfold linkBlockLength linkChunkOffset; omega)⟩
@@ -204,8 +204,8 @@ premises `affine` and `coefficient` discharged by the parse. It takes any sum th
 its mirror coefficient's factor (`form`, `combination`). `keccakOneHotSum_parse` proves both for
 the `OneHot` member as Rust builds it.
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:186-199` (the
-`OneHot` member), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207`
-(`parse_link_draws`) -/
+`OneHot` member),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 theorem cornerMirrorBlock_checked_parsed {O M : OracleBundle} {A : Type}
     {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p] {n : ℕ} (r : Fin n → F128)
     (point : Fin logT → F128)

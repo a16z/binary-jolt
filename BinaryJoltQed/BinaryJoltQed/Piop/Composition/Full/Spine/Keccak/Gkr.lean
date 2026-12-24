@@ -15,9 +15,8 @@ are the tables. The second is for a host script that keeps the host's data: it n
 the script's checks and output claims are the GKR's on the viewed tables, and that its output
 data views as the GKR's output tables (`RunsGkr`). The native Keccak exchange runs the GKR in
 this second form, between the statement and the finish.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137`
-(`KeccakChain::verify_native_stream`), `crates/binary-jolt-keccak-gkr/src/verify.rs:241`
-(`verify`)
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
+`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`)
 
 ## Main definitions
 
@@ -38,13 +37,13 @@ this second form, between the statement and the finish.
 The native exchange is `KeccakParts.native` (`Slots.lean`), the chain `nativeChain`
 (`Chain.lean`) on the host's data. Rust's native chain is
 `KeccakChain::verify_native_stream`
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-149`, called at
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then `register_ram`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR segment is
-`gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
-`gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the
-whole chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The
-host's transcript after the chain is the field `KeccakParts.afterNative`.
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
+called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then
+`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR
+segment is `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
+`gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the whole
+chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The host's
+transcript after the chain is the field `KeccakParts.afterNative`.
 -/
 
 noncomputable section

@@ -29,30 +29,26 @@ open Verifier.Transcript (F128)
 /-- **The lengths of the record phase's linear groups**: two coefficients, one prefix
 coefficient, then `mirrors` mirror coefficients. Read `mirrors` as the number of certified chunks
 of the cycle pointer.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:173`,
-`KeccakPortShape::link_group_lengths` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_group_lengths` -/
 def recordGroupLengths (mirrors : ℕ) : List ℕ :=
   [2, 1, mirrors]
 
 /-- **The challenge groups of a block of linear groups.** Group `i` is linear of the given
 length and enters relation `start + i`. An empty group is left out, as `PhaseGroups::push`
 leaves it out.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:177`,
-`KeccakPortShape::record_phase` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::record_phase` -/
 def linearBlock : List ℕ → ℕ → List ChallengeGroup
   | [], _ => []
   | len :: rest, start => group (.linear len) start ++ linearBlock rest (start + 1)
 
 /-- **The challenge groups of the record phase**: the three linear groups, entering relations
 0, 1 and 2.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:177`,
-`KeccakPortShape::record_phase` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::record_phase` -/
 def recordPhaseGroups (mirrors : ℕ) : List ChallengeGroup :=
   linearBlock (recordGroupLengths mirrors) 0
 
 /-- **The number of values the record phase draws**: the sum of the group lengths.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:187`,
-`KeccakPortShape::link_draws` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_draws` -/
 def recordDrawCount (mirrors : ℕ) : ℕ :=
   (recordGroupLengths mirrors).sum
 
@@ -63,8 +59,7 @@ theorem recordDrawCount_eq (mirrors : ℕ) : recordDrawCount mirrors = 3 + mirro
 
 /-- **The values of the record phase**, in draw order: the two coefficients $\rho$, the prefix
 coefficient, then the mirror coefficients of the cycle pointer.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207`,
-`KeccakPortShape::parse_link_draws` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 structure RecordDraw (mirrors : ℕ) where
   /-- The two coefficients $\rho$. -/
   rho : Fin 2 → F128
@@ -75,8 +70,7 @@ structure RecordDraw (mirrors : ℕ) where
 
 /-- **The record phase's values split into their roles.** Values 0 and 1 are $\rho$, value 2 is
 the prefix coefficient, and the rest are the mirror coefficients.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207`,
-`KeccakPortShape::parse_link_draws` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 def RecordDraw.ofValues {mirrors : ℕ} (values : Fin (recordDrawCount mirrors) → F128) :
     RecordDraw mirrors where
   rho i := values ⟨i.val, by have := i.isLt; rw [recordDrawCount_eq]; omega⟩
@@ -85,8 +79,7 @@ def RecordDraw.ofValues {mirrors : ℕ} (values : Fin (recordDrawCount mirrors) 
 
 /-- **The ledger events of one partition's record phase**: the draw at the `KeccakRecords` site
 under a grinding phase of minimum loss 1, then the absorbed address value.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194`,
-`KeccakChain::draw_records`,
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
 `crates/binary-jolt-verifier/src/grinding/vector.rs:665`, the phase minimum -/
 def recordPhaseEvents (partition : Partition) (mirrors : ℕ) : List Event :=
   Ledger.Full.draw (.keccakRecords partition) (.phase 1) (recordPhaseGroups mirrors) ++

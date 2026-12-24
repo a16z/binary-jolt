@@ -223,7 +223,7 @@ theorem sum_cubeWeight_vertexIndex {n : ℕ} (r : Fin n → F128) :
 /-- **The parsed link block as the early members' draws**: the scalars, then per chunk its
 mirror and padding coefficients.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207-221` (`parse_link_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 def keccakLinkEarlyDraws (logT : ℕ) (draw : LinkDraw (keccakCycleWidths logT).length) :
     KeccakEarlyDraws (keccakCycleShape logT) where
   rho := draw.rho
@@ -235,8 +235,9 @@ the sum at every record vertex of the member's summand, whose columns read the c
 table. The bytecode reduction tests that it is zero.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200` (in
-`members`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:49`
-(`input_terms`, the target zero) -/
+`members`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`,
+`:65` (the target zero) -/
 def keccakOneHotSum (draw : LinkDraw (keccakCycleWidths logT).length) : F128 :=
   (keccakEarlyPartition (keccakCycleShape logT) (keccakLinkEarlyDraws logT draw)
     (cornerLinkInputs s keccak c view point (keccakLinkEarlyDraws logT draw) values).link).oneHotSum
@@ -389,9 +390,9 @@ each continuation is sound from a zero `OneHot` sum, the member as Rust builds i
 `c`'s committed table. Then the whole is sound from vanishing combinations, at a price of $1/q$.
 No premise about the member's sum remains.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200` (the
-`OneHot` member) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200` (the `OneHot`
+member) -/
 theorem cornerMirrorBlock_checked_member {O M : OracleBundle} {A : Type}
     {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {k : (Fin (linkBlockLength (keccakNeedsMirror logT)) → F128) →

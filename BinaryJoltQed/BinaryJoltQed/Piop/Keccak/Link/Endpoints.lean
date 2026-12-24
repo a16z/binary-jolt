@@ -55,7 +55,7 @@ partition geometry's capacity, which fixes the table length and the record expon
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:83`,
 `RecordEntries::capacity`;
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:16`, `build_keccak`;
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:93`, `LinkGeometry::routing` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::LinkGeometry::routing` -/
 def cornerCapacity (keccak : KeccakShape) (entries : RecordEntries)
     (c : Fin keccak.partitions.length) : ℕ :=
   entries.capacityOf (cornerType keccak c)

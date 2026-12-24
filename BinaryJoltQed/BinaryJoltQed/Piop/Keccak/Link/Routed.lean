@@ -13,8 +13,8 @@ routes its checkpoint value (`Routing::checkpoint_claim`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, pushed at `:421`). Last, each corner
 routes its two output flags at the output opening's record point (`:445`). The chain prepends the
 record endpoint claims (`KeccakChain::finish`,
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290-303`), and `extend_keccak`
-passes the whole list to the cycle reduction
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish`), and
+`extend_keccak` passes the whole list to the cycle reduction
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106`).
 
 This module writes the routed claims at the level of what they claim, and shows that true

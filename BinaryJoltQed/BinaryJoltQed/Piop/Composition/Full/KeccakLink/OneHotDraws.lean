@@ -16,11 +16,12 @@ commitment and the member's check.
 1. The router's cycle stage draws the record point $r_{\rm link}$ in its link phase
    (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186-206`, `draw_flag`).
 2. The cycle batch of the same stage then binds the cycle point $r_3$
-   (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42`, `cycles.output.r_3()`).
+   (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:40`,
+   `cycles.output.r_3()`).
 3. The bytecode stage draws the partition's link block: $\rho_0, \rho_1$, the prefix, then per
    cycle chunk its mirror coefficient $\beta_u$, when the chunk needs one, and its padding
-   coefficient (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207-221`,
-   `parse_link_draws`).
+   coefficient
+   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`).
 4. The bytecode reduction checks the `OneHot` member, whose summand is
    $\mathrm{eq}(r_{\rm link}, x) \cdot (\sum_u \beta_u (A_u \bar A_u + c_u) + \text{padding})$ and
    whose claimed sum is zero
@@ -289,7 +290,7 @@ combinations at `(r, point)`. Then the whole is sound from cancelling combinatio
 price of $2 \log T / q$.
 
 In Rust the cycle point is the cycle batch's sumcheck point; this step charges it as one draw.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42` (`r_3`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:40` (`r_3`) -/
 theorem cornerMirrorCycle_checked {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {m : ℕ} (r : Fin m → F128)
     {k : (Fin logT → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
@@ -324,7 +325,7 @@ Why each premise is there:
   (`Memory.Read.prob_dot_eq`).
 * `branches`: the rest of the run, which must test the sum (`PortBatchTestsOneHot`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 theorem cornerMirrorBlock_checked {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {m : ℕ} (r : Fin m → F128) (point : Fin logT → F128) {n : ℕ}
     (slot : Fin (keccakCycleCertified logT).length → Fin n) (sum : (Fin n → F128) → F128)
@@ -367,8 +368,8 @@ reduction are those records' columns at the reduced point. `portBatchTestsOneHot
 (`PortBatchTests.lean`) proves it when the rest tests its hosted claims, as the port batch does
 (`Schedule.portBatchScript_tests`), and hosts the member at target zero.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early inputs), `:191`
-(`reduce_stream`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:184-196` (the early inputs),
+`:201` (the batch), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202`
 (the `OneHot` member) -/
 def PortBatchTestsOneHot {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {n : ℕ} (sum : (Fin n → F128) → F128)

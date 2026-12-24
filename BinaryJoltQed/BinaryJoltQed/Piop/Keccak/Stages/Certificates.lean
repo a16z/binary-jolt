@@ -11,9 +11,10 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 **Front, before `spartan.outer`** (`verifier/commitments/stream.rs:174`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
-(`stages/link/keccak/framework.rs:137`). Then `KeccakChain::register_ram` runs stage 5
-(`stages/link/keccak/framework.rs:151`). With shared ticks, stages 1 to 4 run inside the
-integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
+(`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
+`KeccakChain::register_ram` runs stage 5
+(`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
+inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
@@ -56,15 +57,15 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 9. **Bytecode record phases.** After the native bytecode challenges, each occupied partition
    draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
    sends its address, which is absorbed. The block feeds the early link members, among them
-   `GroupFlags`. `stages/link/keccak_port/link.rs:333` (`draw_link`).
-   `verifier/memory/stream.rs:102` (`keccak_port_link`), `:104` (`KeccakChain::draw_records`),
-   `stages/link/keccak/framework.rs:194` (`draw_records`).
+   `GroupFlags`. `stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`.
+   `verifier/memory/stream.rs::verify`, `:115` (`keccak_port_link`), `:120`,
+   `stages/link/keccak/framework.rs::KeccakChain::draw_records`.
 10. **Port reduction.** The ports phase draws the port parameters. Then the bytecode reduction
     runs with the early members first among its hosted inputs, then the integer, product and
     Xbigint records and the port families. It checks the Keccak residual against the increments
-    and the early members' sums. The early members' values are read after the batch.
-    `verifier/memory/stream.rs:162` (`prepare_ports_stream`), `:172` (the early inputs), `:193`
-    (`reduce_stream`), `:199` (`read_records`).
+    and the early members' sums. The batch reads the early members' values after its rounds.
+    `verifier/memory/stream.rs::verify`, `:176` (`prepare_ports_stream`), `:184-196` (the hosted
+    inputs, early members first), `:201` (the batch).
 
 **Cycle reduction and openings.**
 

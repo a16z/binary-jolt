@@ -64,10 +64,11 @@ false. The verifier reads the members' record outputs only after the reduction a
 members against them there. A proof therefore needs `post` to include the claim that those
 outputs are the evaluations of the committed records at the reduced point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:208` (the address),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early inputs), `:191`
-(`reduce_stream`), `:199` (`read_records`, the deferred outputs),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:207` (`members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`:248-251` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`:184-196` (the early inputs), `:201` (the batch, which reads the deferred outputs after its
+rounds), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:207`
+(`members`) -/
 def PortBatchTestsGroupFlags (records : List KeccakPortRecord) (m : ℕ) (r : Fin m → F128)
     {n : ℕ} (i : Fin n) (rest : (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p)
     (d : O.Data) (post : A → M.Data → Prop)
@@ -92,7 +93,7 @@ Why each premise is there:
 * `tests`: the bytecode reduction checks the member, for each point and each output between.
 
 `crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:202` (`draw_flag`, `r_link`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::draw_link` -/
 theorem groupFlagsChain_checked (records : List KeccakPortRecord) (m : ℕ) {n : ℕ} (i : Fin n)
     {between : (Fin m → F128) → Choreo .oracle (.base O) O Unit Unit X q}
     {rest : (Fin m → F128) → X → (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p}

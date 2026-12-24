@@ -8,19 +8,22 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
 Rust registers, for each occupied Keccak partition, five early members of the bytecode
 reduction: `LinkWeights`, `LinkCount`, `LinkTable`, `OneHot` and `GroupFlags`. The last two
 have target zero (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`,
-in `members`; `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:49`,
-`input_terms`). The library models that list as `earlyClaims` of the partitions. So the Xkeccak
-add-on's claims of the batch are `earlyClaims` of its partitions, and this file proves that each
-partition's `OneHot` and `GroupFlags` members are among them, at target zero.
+in `members`;
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`,
+`:65-66`). The library models that list as `earlyClaims` of the partitions. So the Xkeccak add-on's
+claims of the batch are `earlyClaims` of its partitions, and this file proves that each partition's
+`OneHot` and `GroupFlags` members are among them, at target zero.
 
 After a partition's link block draw, the prover sends the address
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209`, in `draw_records`).
-The batch does not follow at once: the other partitions' draws and the steps before the batch
-come between (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:206`, the loop
-over partitions; `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171-185`). With
-both partitions occupied, the second partition's block draw lies between the first partition's
-address and the batch. So `afterBlock` is the address, any steps that keep the committed data,
-then `portBatchScript`. That run tests both members, with no premise on the members' sums.
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`:248-251`). The batch does not follow at once: the other partitions' draws and the steps before the
+batch come between
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`:246`, the loop over partitions;
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:136-200`). With both
+partitions occupied, the second partition's block draw lies between the first partition's address
+and the batch. So `afterBlock` is the address, any steps that keep the committed data, then
+`portBatchScript`. That run tests both members, with no premise on the members' sums.
 
 ## Main definitions
 
@@ -113,8 +116,9 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
   (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128)
 
 /-- **No record member sits among the Xkeccak claims.** The record member belongs to a binary
-product add-on, Zbc or Xgf128, so the Xkeccak claims are `A.claims st .xkeccak`.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+product add-on, Zbc or Xgf128, so the Xkeccak claims are `A.claims st .xkeccak`. Rust's
+member order is
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 theorem AddonClaims.memberOf_xkeccak (st : BytecodeStatement host) :
     A.memberOf st .xkeccak = A.claims st .xkeccak := by
   unfold AddonClaims.memberOf
@@ -151,8 +155,9 @@ gives the honest one), the steps `between` run, and the port batch runs at the s
 How to read it: `between` stands for the other partitions' link draws and the steps before the
 batch, which no module writes as one script. The theorems below need only that they keep the
 committed data.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209` (the address),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171-185` (the batch's inputs) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`:248-251` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`:184-200` (the batch's inputs) -/
 def afterBlock {n : ℕ} {B : Type} {q : OracleProtocolSpec}
     (address : (Fin n → F128) → Unit → O.Data → OracleComp unifSpec ((_ : F128) × Unit))
     (between : (Fin n → F128) → F128 → Choreo .oracle (.base O) O Unit Unit B q)
@@ -230,8 +235,9 @@ the block `values`, among them (`built`). Then the run after the block tests tha
 Why `built` is there: the statements `st` are parameters of the run, so nothing else ties their
 partitions to the block.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:210` (`early_members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202` (`OneHot`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::push`, `:65`
+(`early_members`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202`
+(`OneHot`) -/
 theorem afterBlock_testsOneHot
     (lawful : ∀ st d, BatchLawful contracts ids st ((Ak).preceding st).length d)
     (agree : ∀ st draws,

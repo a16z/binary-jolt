@@ -9,7 +9,7 @@ pre-state RAM endpoints and the routed checkpoint claims, and adds the dead chec
 unallocated instances itself (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362-428`,
 `Routing::finish`). It reduces the claimed output lanes to the post-state RAM endpoints, and adds
 the dead output with its own padding factor
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-141`, `RamGatherPoint::output`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs::RamGatherPoint::output`).
 
 So the tables the GKR speaks about are those that these reductions read, not data a prover
 chooses. This module defines them from the records and the RAM: segment 0 is read from the RAM

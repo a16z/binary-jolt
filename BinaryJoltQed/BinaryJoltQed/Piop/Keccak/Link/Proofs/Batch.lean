@@ -105,8 +105,7 @@ theorem mergedGathers_batch (logT : ℕ) (sources : RamSources bundle) (data : b
 
 /-- **The batch bound for the Keccak RAM gathers as Rust stores them.** If one Keccak RAM
 endpoint does not close, the router's sum closes with probability at most `1/q`.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:151`,
-`KeccakChain::register_ram` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram` -/
 theorem ramMergedGathers_batch (logT : ℕ) (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) (sources : RamSources bundle)

@@ -91,7 +91,7 @@ weights read every record's written word below the capacity, and its value adds 
 with factor $1 + e (f_0 + f_1)$, which in characteristic two is one exactly at the records with
 equal flags and past the capacity. For an honest record with one flag it is the written word; for
 the dead record it is the dead output.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-141` (`RamGatherPoint::output`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs::RamGatherPoint::output` -/
 def CornerRecords.outputWord (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
     (c : Fin keccak.partitions.length) (j ℓ : ℕ) : Word :=
   if j < g.capacity c then
