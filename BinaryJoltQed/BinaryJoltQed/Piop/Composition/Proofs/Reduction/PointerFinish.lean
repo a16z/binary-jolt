@@ -20,11 +20,15 @@ open Integer.Bridge Hosted
 open Choreo (VerifierCheck)
 open Straddle (Family)
 open Reduce.Cycles (TableView StageInput AddedColumnClaim TensorClaim familySize reduceCycles)
+open Reduce.Ports (claimShapes)
 open Reduce.Ports.Epoch1 (Geometry PortOutput crossingShapes portProtocolSpec)
-open private keyData key_inj key_data reportKeys from
+open private keyData key_inj key_data reportKeys memory_inputs_of_report from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedMemory
+open private memoryReads report_reads from
+  BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedCycle
 
-open private after_preparation from BinaryJoltQed.Piop.Composition.Proofs.Reduction.HostedPointers
+open private after_preparation joint_at from
+  BinaryJoltQed.Piop.Composition.Proofs.Reduction.HostedPointers
 
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
 
@@ -255,15 +259,338 @@ private theorem finish_at_outputs (m n : MJoin b) (i : IntegerSource m p) (j : I
   exact ⟨aligned, memData, ordered, data, hp, pointers, extras, native, added, packets, families,
     scripts, fl, fr, finish_run L R wire scripts fl fr ordered data⟩
 
--- TODO(budget): the final `exact` (about 51 s) has the `HostedPointers` obstacle: the
--- `transported_ports` facts and `after_preparation` state the cycle results in two forms.
--- Tried: (1) `joint_at` and `memory_inputs_of_report` over cycle variables, as in
--- `HostedPointers`; (2) a per-cycle helper over the cycle results, applied without the
--- let names: every step but one then stays under 40k heartbeats; (3) applying
--- `finish_at_outputs` there, with or without the goal's lets introduced, costs 130k, 83k
--- of it in the `∃ fl fr` conjunct, although both forms print alike up to let folding.
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 3200000 in
+-- `finish_at_outputs` after the hosted comparison, with the memory replay as a variable.
+-- Applying `finish_at_outputs` to `after_preparation` instead costs about 300,000
+-- heartbeats: the two state the data after the joint batch over `B` and over the
+-- cycle oracles.
+private theorem finish_at_replay (m n : MJoin b) (i : IntegerSource m p) (j : IntegerSource n p)
+    (front : IntegerLayout p) (access : FrontAccess front)
+    (y : CycleResult m.toJoinHost i.checked.links p)
+    (z : CycleResult n.toJoinHost j.checked.links p)
+    (report : continuationReport i.checked y = continuationReport j.checked z)
+    (delta : increment (Crossings.fromRouter y.after) = increment (Crossings.fromRouter z.after))
+    (certificate : PointerCertificateView b)
+    (prepared prepared' : RecordPreparation b certificate (Integer.Bridge.readPlan b).length)
+    {prior prior' : List VerifierCheck} {d d' : B.Data}
+    (earlier : prior = prior') (common : d = d')
+    (reads : y.reads b.bytecode = z.reads b.bytecode) (fields : y.fields = z.fields)
+    (hz : (Crossings.fromRouter y.after).sources i.checked.records =
+      (Crossings.fromRouter z.after).sources j.checked.records)
+    (records : [integerRecord m y.after prepared] = [integerRecord n z.after prepared'])
+    (column : integerColumn m y.after prepared = integerColumn n z.after prepared') :
+    let s := i.checked
+    let t := j.checked
+    let A := (Crossings.fromRouter y.after).sources s.records
+    let A' := (Crossings.fromRouter z.after).sources t.records
+    let before := [integerRecord m y.after prepared]
+    let before' := [integerRecord n z.after prepared']
+    let geometry := portGeometry p.frame
+    let mc := AtSources p
+    let shapes := crossingShapes (.ofPlaced p.frame)
+    (∀ c : mc A, let c' := cast (congrArg mc hz) c
+      y.ports s.records (native := b.bytecode) c = z.ports t.records (native := b.bytecode) c' ∧
+        s.bytecode y c = t.bytecode z c') →
+    (∀ out : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes),
+      integerTensors m y.after prepared (shapes := shapes) out =
+        integerTensors n z.after prepared' (shapes := shapes) out) →
+    ∀ (replay : (Z : MemorySources B) → (B.Data → BitTable b.admitted) →
+        Memory.Read.ReadSources (readConfig b.bytecode) →
+        (Fin (memoryExitShape geometry).fieldCount → F128) → B.Data →
+        List VerifierCheck × List VerifierCheck × mc Z ×
+          (valueTables (geometry := geometry) b.bytecode (committedTable b) Z).Oracle.Data)
+      (trJoint : OracleTranscript (OracleProtocolSpec.challenge s.AddressCoefficients
+        (FreeM.append (portProtocolSpec (.ofPlaced p.frame) (addressShape b.admitted)
+          [recordShape b certificate]) fun _ => OracleProtocolSpec.done))),
+    let mem := replay A s.trace (y.reads b.bytecode) y.fields d
+    let mem' := replay A' t.trace (z.reads b.bytecode) z.fields d'
+    let x := (s.bytecodeProtocol y mem.2.2.1 before ()).eval mem.2.2.2 trJoint
+    let x' := (t.bytecodeProtocol z mem'.2.2.1 before' ()).eval mem'.2.2.2 trJoint
+    let checks := ((prior ++ mem.1) ++ mem.2.1) ++ x.1
+    let checks' := ((prior' ++ mem'.1) ++ mem'.2.1) ++ x'.1
+    let out : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes) :=
+      x.2.1.hosted
+    let out' : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes) :=
+      x'.2.1.hosted
+    let ptr := integerTensors m y.after prepared (shapes := shapes) out
+    let ptr' := integerTensors n z.after prepared' (shapes := shapes) out'
+    let advice := front.front.endpoints.advice.map
+      (front.physical.adviceClaim (committedTable b))
+    let extra : IntegerClaims (committedTable b) := ⟨integerColumn m y.after prepared, ptr ++ advice⟩
+    let extra' : IntegerClaims (committedTable b) :=
+      ⟨integerColumn n z.after prepared', ptr' ++ advice⟩
+    let u₁ := x.2.1.ports
+    let u₂ := x'.2.1.ports
+    let packet := s.packet y mem.2.2.1 u₁.draws u₁.point u₁.fields
+    let packet' := t.packet z mem'.2.2.1 u₂.draws u₂.point u₂.fields
+    let L := s.finish y mem.2.2.1 x.2.1.address (fun _ => extra)
+      u₁.draws u₁.point u₁.fields access.opening
+    let R := t.finish z mem'.2.2.1 x'.2.1.address (fun _ => extra')
+      u₂.draws u₂.point u₂.fields access.opening
+    let wire := (finishMoves (tableWindows b.bytecode (committedTable b) (portGeometry p.frame))
+      p.frame (registeredWindows b (Integer.Bridge.readPlan b) front.front.endpoints)
+      access.opening.hasAuxiliary).spec
+    cast (congrArg mc hz) mem.2.2.1 = mem'.2.2.1 ∧ mem.2.2.2 = mem'.2.2.2 ∧
+    checks = checks' ∧ x.2.2 = x'.2.2 ∧
+    y.ports s.records (native := b.bytecode) mem.2.2.1 =
+      z.ports t.records (native := b.bytecode) mem'.2.2.1 ∧
+    ptr = ptr' ∧ extra = extra' ∧
+    s.nativeInput y mem.2.2.1 x.2.1.address = t.nativeInput z mem'.2.2.1 x'.2.1.address ∧
+    s.addedColumns y (fun _ => extra.bridge) = t.addedColumns z (fun _ => extra'.bridge) ∧
+    packet = packet' ∧ extra.tensors ++ packet.tensors p = extra'.tensors ++ packet'.tensors p ∧
+    L = R ∧
+    ∃ (fl : L.Follows wire) (fr : R.Follows wire), ∀ trFinish : OracleTranscript wire,
+      let last := (L.run wire fl).eval x.2.2 trFinish
+      let last' := (R.run wire fr).eval x'.2.2 trFinish
+      last = last' ∧ checks ++ last.1 = checks' ++ last'.1 ∧
+        (checks ++ last.1).all VerifierCheck.holds = (checks' ++ last'.1).all VerifierCheck.holds := by
+  intro s t A A' before before' geometry mc shapes inputs tensors replay trJoint mem mem' x x'
+    checks checks' out out' ptr ptr' advice extra extra' u₁ u₂ packet packet' L R wire
+  obtain ⟨_, _, aligned, memData, _, ordered, _, data, addr, ports, _, _, _, _, pointers,
+    extras⟩ := after_preparation m n i j y z certificate prepared prepared' earlier common reads
+      fields hz records column advice replay trJoint tensors
+      fun c datum => joint_at m n i j y z hz inputs before c datum trJoint
+  have hp := (inputs mem.2.2.1).1.trans
+    (congrArg (fun c : mc A' => z.ports t.records (native := b.bytecode) c) aligned)
+  have batch := congrArg (fun r : ContinuationReport b.admitted => r.batch) report
+  have keys := (key_data s y).trans ((congrArg reportKeys batch).trans (key_data t z).symm)
+  have native : s.nativeInput y mem.2.2.1 x.2.1.address =
+      t.nativeInput z mem'.2.2.1 x'.2.1.address :=
+    native_same p hz batch aligned addr
+  have added : s.addedColumns y (fun _ => extra.bridge) =
+      t.addedColumns z (fun _ => extra'.bridge) :=
+    columns_same p (s.advice_occupancy.symm.trans t.advice_occupancy)
+      (s.keyOpenings y) (t.keyOpenings z) keys (congrArg CycleReport.slotPoint batch) extras
+  have packets : packet = packet' :=
+    packet_same hp ports delta y.increment_isSome z.increment_isSome
+  have families : extra.tensors ++ packet.tensors p = extra'.tensors ++ packet'.tensors p :=
+    congrArg₂ List.append (congrArg IntegerClaims.tensors extras)
+      (congrArg (fun pkt => Packet.tensors p pkt) packets)
+  have scripts : L = R := by
+    refine (expose_finish m i y mem.2.2.1 x.2.1.address u₁ extra access.opening).trans
+      (Eq.trans ?_ (expose_finish n j z mem'.2.2.1 x'.2.1.address u₂ extra' access.opening).symm)
+    have baseColumns := congrArg₂ (fun base cols =>
+      reduceAt (committedTable b) access.opening base cols (extra.tensors ++ packet.tensors p))
+      native added
+    exact baseColumns.trans (congrArg (reduceAt (committedTable b) access.opening
+      (t.nativeInput z mem'.2.2.1 x'.2.1.address)
+      (t.addedColumns z (fun _ => extra'.bridge))) families)
+  have fl : L.Follows wire := integer_finish m i certificate front access y prepared mem.2.2.1 x.2.1
+  have fr : R.Follows wire := integer_finish n j certificate front access z prepared' mem'.2.2.1 x'.2.1
+  exact ⟨aligned, memData, ordered, data, hp, pointers, extras, native, added, packets, families,
+    scripts, fl, fr, finish_run L R wire scripts fl fr ordered data⟩
+
+-- `memory_inputs_of_report` names the cycle hosts and sources directly; the finish names
+-- them through the M sources. Restate it once in the second form.
+private theorem inputs_at (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
+    (cov : Coverage b) (xs : Selections p.frame) (ρ σ : Family → ℕ → ℕ)
+    (parts : CycleParts (cycleOracles b) p.frame
+      (register (fromM front pointer cov) (Placed.fixed p b.bytecode ρ) xs).gathers) :
+    let e := fromM front pointer cov
+    let l := Placed.fixed p b.bytecode ρ
+    let r := Placed.fixed p b.bytecode σ
+    let moved := transportParts (oracles := cycleOracles b) p b.bytecode e xs ρ σ parts
+    let left := cycleHost (oracles := cycleOracles b) e l xs parts
+    let right := cycleHost (oracles := cycleOracles b) e r xs moved
+    let m : MJoin b := ⟨left, cov, pointer, rfl, ⟨fit.load, fit.store⟩⟩
+    let n : MJoin b := ⟨right, cov, pointer, rfl, ⟨fit.load, fit.store⟩⟩
+    let i : IntegerSource m p := ⟨parts.contract, fit.configuration, rfl, layout e l xs⟩
+    let j : IntegerSource n p := ⟨moved.contract, fit.configuration, rfl, layout e r xs⟩
+    let s := i.checked
+    let t := j.checked
+    let mc := MemoryClaims (geometry := portGeometry p.frame) b.bytecode (committedTable b)
+    ∀ (y : CycleResult m.toJoinHost s.links p) (z : CycleResult n.toJoinHost t.links p),
+      continuationReport s y = continuationReport t z →
+      y.fields = z.fields ∧
+      increment (Crossings.fromRouter y.after) = increment (Crossings.fromRouter z.after) ∧
+      ∃ hz : (Crossings.fromRouter y.after).sources s.records =
+          (Crossings.fromRouter z.after).sources t.records,
+        ∀ c : mc ((Crossings.fromRouter y.after).sources s.records),
+          let c' := cast (congrArg mc hz) c
+          y.ports s.records (native := b.bytecode) c =
+              z.ports t.records (native := b.bytecode) c' ∧
+            s.bytecode y c = t.bytecode z c' :=
+  memory_inputs_of_report (o := cycleOracles b) p b.bytecode _ xs ρ σ parts fit.configuration
+
+-- The per-cycle part of the pointer finish. The cycle results, the data after the
+-- cycle batch and the preceding checks are variables, so the caller applies it to
+-- the evaluated cycle path without unfolding either cycle script.
+private theorem finish_after_cycles (front : IntegerLayout p) (access : FrontAccess front)
+    (fit : BridgeShape p) (pointer : ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
+    (ρ σ : Family → ℕ → ℕ)
+    (parts : CycleParts (cycleOracles b) p.frame
+      (register (fromM front pointer cov) (Placed.fixed p b.bytecode ρ) xs).gathers) :
+    let e := fromM front pointer cov
+    let l := Placed.fixed p b.bytecode ρ
+    let r := Placed.fixed p b.bytecode σ
+    let moved := transportParts (oracles := cycleOracles b) p b.bytecode e xs ρ σ parts
+    let left := cycleHost (oracles := cycleOracles b) e l xs parts
+    let right := cycleHost (oracles := cycleOracles b) e r xs moved
+    let m : MJoin b := ⟨left, cov, pointer, rfl, ⟨fit.load, fit.store⟩⟩
+    let n : MJoin b := ⟨right, cov, pointer, rfl, ⟨fit.load, fit.store⟩⟩
+    let i : IntegerSource m p := ⟨parts.contract, fit.configuration, rfl, layout e l xs⟩
+    let j : IntegerSource n p := ⟨moved.contract, fit.configuration, rfl, layout e r xs⟩
+    let s := i.checked
+    let t := j.checked
+    let reads := Integer.Bridge.readPlan b
+    let mc := MemoryClaims (geometry := portGeometry p.frame) b.bytecode (committedTable b)
+    let moves := integerMoves b.admitted p.frame front.reservation front.front.stage.plan.layout
+      front.front.stage.levels.nonterminalCount
+    ∀ (y : CycleResult m.toJoinHost s.links p) (z : CycleResult n.toJoinHost t.links p)
+      (du dw : B.Data) (pre pre' : List VerifierCheck),
+      let input := m.mInput y.after.output y.after.outcome
+      let input' := n.mInput z.after.output z.after.outcome
+      let A := (Crossings.fromRouter y.after).sources s.records
+      let A' := (Crossings.fromRouter z.after).sources t.records
+      continuationReport s y = continuationReport t z →
+      (∀ certificate : PointerCertificateView b,
+          let prepare := Ledger.prepareSharedRecords b certificate
+            (left.cyclePoint y.after.output) reads.length input
+          let prepare' := Ledger.prepareSharedRecords b certificate
+            (right.cyclePoint z.after.output) reads.length input'
+          prepare = prepare' ∧
+          ∀ (contribution : F128)
+              (draws : Fin (pointerDrawCount b certificate + reads.length) → F128),
+            let tr : OracleTranscript
+                (Ledger.sharedRecordProtocolSpec b certificate reads.length) :=
+              ⟨contribution, draws, ⟨⟩⟩
+            let a := prepare.eval du tr
+            let a' := prepare'.eval dw tr
+            let prepared := a.2.1.2
+            let prepared' := a'.2.1.2
+            a = a' ∧
+            pre ++ a.1 = pre' ++ a'.1 ∧
+            a.1 = [⟨"advice coverage",
+              decide (contribution + input.otherCounts = input.advice)⟩] ∧
+            a.2.2 = du ∧ a'.2.2 = dw ∧ a.2.1.1 = input ∧
+            prepared = prepared' ∧ prepared.contribution = contribution ∧
+            prepared.pointerDraws = (fun k => draws (Fin.castAdd reads.length k)) ∧
+            prepared.readCoefficients =
+              (fun k => draws (Fin.natAdd (pointerDrawCount b certificate) k)) ∧
+            (integerRecord m y.after prepared = integerRecord n z.after prepared' ∧
+              claimShapes [integerRecord m y.after prepared] = [recordShape b certificate] ∧
+              integerColumn m y.after prepared = integerColumn n z.after prepared' ∧
+              (integerColumn m y.after prepared = none ↔ reads.length = 0) ∧
+              ∀ (shapes : List MemberShape)
+                  (out : HostOutput (addressShape b.admitted)
+                    (recordShape b certificate :: shapes)),
+                integerTensors m y.after prepared (shapes := shapes) out =
+                  integerTensors n z.after prepared' (shapes := shapes) out) ∧
+            ∀ K : RecordPreparation b certificate reads.length → (Z : MemorySources B) →
+                mc Z → Reduce.Ports.Epoch1.Input (.ofPlaced p.frame) → Batches B,
+              s.withMemory y (K prepared A) = t.withMemory z (K prepared' A')) →
+      continuationReport s y = continuationReport t z ∧
+      increment (Crossings.fromRouter y.after) = increment (Crossings.fromRouter z.after) ∧
+      ∃ hz : A = A', ∀ certificate : PointerCertificateView b,
+        let prepare := Ledger.prepareSharedRecords b certificate
+          (left.cyclePoint y.after.output) reads.length input
+        let prepare' := Ledger.prepareSharedRecords b certificate
+          (right.cyclePoint z.after.output) reads.length input'
+        (∀ result, (withInteger m i certificate front access result).Follows moves.spec) ∧
+        (∀ result, (withInteger n j certificate front access result).Follows moves.spec) ∧
+        ∀ (contribution : F128)
+            (draws : Fin (pointerDrawCount b certificate + reads.length) → F128),
+          let tr : OracleTranscript (Ledger.sharedRecordProtocolSpec b certificate reads.length) :=
+            ⟨contribution, draws, ⟨⟩⟩
+          let a := prepare.eval du tr
+          let a' := prepare'.eval dw tr
+          let prepared := a.2.1.2
+          let prepared' := a'.2.1.2
+          let before := [integerRecord m y.after prepared]
+          let before' := [integerRecord n z.after prepared']
+          let geometry := portGeometry p.frame
+          let plan := (Epoch1.readPlan geometry).toPortPlan
+          let config := readConfig b.bytecode
+          let shapes := crossingShapes (.ofPlaced p.frame)
+          a.1 =
+            [⟨"advice coverage", decide (contribution + input.otherCounts = input.advice)⟩] ∧
+          (integerColumn m y.after prepared = none ↔ reads.length = 0) ∧
+          ∀ (trRead : OracleTranscript (Memory.Read.configuredProtocolSpec plan
+                config.logKRam config.logT))
+            (trValue : OracleTranscript (Memory.Value.valueEvaluationProtocolSpec
+                b.admitted.logT (Memory.Read.writerCount plan)))
+            (trJoint : OracleTranscript (OracleProtocolSpec.challenge s.AddressCoefficients
+              (FreeM.append (portProtocolSpec (.ofPlaced p.frame) (addressShape b.admitted)
+                [recordShape b certificate]) fun _ => OracleProtocolSpec.done))),
+            let replay := fun (Z : MemorySources B) (trace : B.Data → BitTable b.admitted)
+                (src : Memory.Read.ReadSources config)
+                (fields : Fin (memoryExitShape geometry).fieldCount → F128) (datum : B.Data) =>
+              let target := slotTarget geometry fields
+              let rd := (Memory.Read.Epoch1.readProtocol config B trace (Epoch1.readPlan geometry)
+                (readHooks (geometry := geometry) b.bytecode Z)
+                (src.toInput, target)).eval datum trRead
+              let val := (Memory.Value.recordProtocol _
+                (valueView (geometry := geometry) b.bytecode (committedTable b) Z src)
+                (Memory.Read.ConfiguredOutput.native plan rd.2.1)).eval rd.2.2 trValue
+              let c : mc Z :=
+                ⟨src, target, slotTarget_present geometry fields, rd.2.1, val.2.1.2⟩
+              (rd.1, val.1, c, val.2.2)
+            let mem := replay A s.trace (y.reads b.bytecode) y.fields a.2.2
+            let mem' := replay A' t.trace (z.reads b.bytecode) z.fields a'.2.2
+            let x := (s.bytecodeProtocol y mem.2.2.1 before ()).eval mem.2.2.2 trJoint
+            let x' := (t.bytecodeProtocol z mem'.2.2.1 before' ()).eval mem'.2.2.2 trJoint
+            let checks := (((pre ++ a.1) ++ mem.1) ++ mem.2.1) ++ x.1
+            let checks' := (((pre' ++ a'.1) ++ mem'.1) ++ mem'.2.1) ++ x'.1
+            let out : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes) :=
+              x.2.1.hosted
+            let out' : HostOutput (addressShape b.admitted) (recordShape b certificate :: shapes) :=
+              x'.2.1.hosted
+            let ptr := integerTensors m y.after prepared (shapes := shapes) out
+            let ptr' := integerTensors n z.after prepared' (shapes := shapes) out'
+            let advice := front.front.endpoints.advice.map
+              (front.physical.adviceClaim (committedTable b))
+            let extra : IntegerClaims (committedTable b) :=
+              ⟨integerColumn m y.after prepared, ptr ++ advice⟩
+            let extra' : IntegerClaims (committedTable b) :=
+              ⟨integerColumn n z.after prepared', ptr' ++ advice⟩
+            let u₁ := x.2.1.ports
+            let u₂ := x'.2.1.ports
+            let packet := s.packet y mem.2.2.1 u₁.draws u₁.point u₁.fields
+            let packet' := t.packet z mem'.2.2.1 u₂.draws u₂.point u₂.fields
+            let L := s.finish y mem.2.2.1 x.2.1.address (fun _ => extra)
+              u₁.draws u₁.point u₁.fields access.opening
+            let R := t.finish z mem'.2.2.1 x'.2.1.address (fun _ => extra')
+              u₂.draws u₂.point u₂.fields access.opening
+            let wire := (finishMoves
+              (tableWindows b.bytecode (committedTable b) (portGeometry p.frame)) p.frame
+              (registeredWindows b (Integer.Bridge.readPlan b) front.front.endpoints)
+              access.opening.hasAuxiliary).spec
+            cast (congrArg mc hz) mem.2.2.1 = mem'.2.2.1 ∧ mem.2.2.2 = mem'.2.2.2 ∧
+            checks = checks' ∧ x.2.2 = x'.2.2 ∧
+            y.ports s.records (native := b.bytecode) mem.2.2.1 =
+              z.ports t.records (native := b.bytecode) mem'.2.2.1 ∧
+            ptr = ptr' ∧ extra = extra' ∧
+            s.nativeInput y mem.2.2.1 x.2.1.address = t.nativeInput z mem'.2.2.1 x'.2.1.address ∧
+            s.addedColumns y (fun _ => extra.bridge) = t.addedColumns z (fun _ => extra'.bridge) ∧
+            packet = packet' ∧
+            extra.tensors ++ packet.tensors p = extra'.tensors ++ packet'.tensors p ∧
+            L = R ∧
+            ∃ (fl : L.Follows wire) (fr : R.Follows wire), ∀ trFinish : OracleTranscript wire,
+              let last := (L.run wire fl).eval x.2.2 trFinish
+              let last' := (R.run wire fr).eval x'.2.2 trFinish
+              last = last' ∧ checks ++ last.1 = checks' ++ last'.1 ∧
+                (checks ++ last.1).all VerifierCheck.holds =
+                  (checks' ++ last'.1).all VerifierCheck.holds := by
+  intro e l r moved left right m n i j s t reads mc moves y z du dw pre pre' input input' A A'
+    report prep
+  have sources : y.reads b.bytecode = z.reads b.bytecode :=
+    (report_reads s y b.bytecode).symm.trans
+      ((congrArg (memoryReads b.bytecode) report).trans (report_reads t z b.bytecode))
+  obtain ⟨cycleFields, delta, hz, inputs⟩ := inputs_at front fit pointer cov xs ρ σ parts y z
+    report
+  refine ⟨report, delta, hz, fun certificate => ?_⟩
+  refine ⟨fun result => follows m i certificate front access result du,
+    fun result => follows n j certificate front access result du, fun contribution draws => ?_⟩
+  have evaluated := (prep certificate).2 contribution draws
+  have claims := evaluated.2.2.2.2.2.2.2.2.2.2.1
+  intro tr a a' prepared prepared' before before' geometry plan config shapes
+  refine ⟨evaluated.2.2.1, claims.2.2.2.1, fun trRead trValue trJoint => ?_⟩
+  intro replay
+  clear_value replay
+  with_reducible exact (finish_at_replay m n i j front access y z report delta certificate
+    prepared prepared' evaluated.2.1 (congrArg (fun result => result.2.2) evaluated.1) sources
+    cycleFields hz (congrArg (fun member => [member]) claims.1) claims.2.2.1 inputs
+    (claims.2.2.2.2 shapes) replay trJoint)
+
 /-- The concrete reserved-M finishes agree on corresponding checked paths.
 The slot datum supplies both uniform continuation schedules. Each joint
 evaluation supplies its own pointer vector, claim package and next datum.
@@ -399,51 +726,13 @@ theorem transported_pointer_finish (front : IntegerLayout p) (access : FrontAcce
                 last = last' ∧ checks ++ last.1 = checks' ++ last'.1 ∧
                   (checks ++ last.1).all VerifierCheck.holds =
                     (checks' ++ last'.1).all VerifierCheck.holds := by
-  intro e l r moved left right m n i j s t spec reads mc moves
   obtain ⟨es, prepSlots⟩ := (transported_prepared_reads front fit pointer cov xs ρ σ parts).2
-  obtain ⟨_, memSlots⟩ := transported_memory (o := cycleOracles b) p b.bytecode e xs ρ σ parts
-    fit.configuration
-  obtain ⟨_, portSlots⟩ := transported_ports (o := cycleOracles b) p b.bytecode e xs ρ σ parts
-    fit.configuration
-  refine ⟨es, ?_⟩
-  intro d ts q q'
+  refine ⟨es, fun d ts => ?_⟩
   obtain ⟨ec, prepCycles⟩ := prepSlots d ts
-  obtain ⟨_, memCycles⟩ := memSlots front.front.slots d ts
-  obtain ⟨_, portCycles⟩ := portSlots front.front.slots d ts
-  refine ⟨ec, ?_⟩
-  intro tc u w y z input input' A A'
-  have path := (prepCycles tc).2.2.2.2
-  have report : continuationReport s y = continuationReport t z := path.1
-  have memory := (memCycles tc).2.2.2.2.2
-  obtain ⟨delta, hz, ports⟩ := (portCycles tc).2.2.2.2.2
-  refine ⟨report, delta, hz, ?_⟩
-  intro certificate prepare prepare'
-  refine ⟨fun result => follows m i certificate front access result d,
-    fun result => follows n j certificate front access result d, ?_⟩
-  intro contribution draws tr a a' prepared prepared' before before' geometry plan config shapes
-  have evaluated := (path.2.2.2.2 certificate).2 contribution draws
-  have values := evaluated.2.2.2.2.2.2
-  have claims := values.2.2.2.2.1
-  refine ⟨evaluated.2.2.1, claims.2.2.2.1, ?_⟩
-  intro trRead trValue trJoint replay
-  -- Apply the hosted comparison before unfolding the read and value protocols.
-  clear_value replay
-  intro mem mem' x x' checks checks'
-  have records : before = before' := congrArg (fun member => [member]) claims.1
-  have column : integerColumn m y.after prepared = integerColumn n z.after prepared' :=
-    claims.2.2.1
-  have common : a.2.2 = a'.2.2 := congrArg (fun result => result.2.2) evaluated.1
-  have ordered : (q.1 ++ u.1) ++ a.1 = (q'.1 ++ w.1) ++ a'.1 := evaluated.2.1
-  have sources : y.reads b.bytecode = z.reads b.bytecode := memory.2.1
-  have fields : y.fields = z.fields := memory.1
-  have joint := (ports before).1
-  refine finish_at_outputs m n i j front access y z report delta certificate prepared prepared'
-    hz mem mem' x x' checks checks' (fun c => (joint c).1) ?_
-  refine after_preparation m n i j y z certificate prepared prepared' ordered common sources
-    fields hz records column (front.front.endpoints.advice.map (front.physical.adviceClaim
-      (committedTable b))) replay trJoint (claims.2.2.2.2 shapes) ?_
-  intro c data
-  exact (joint c).2.2.2 data trJoint
+  refine ⟨ec, fun tc => ?_⟩
+  have points := (prepCycles tc).2.2.2.2
+  with_reducible exact (finish_after_cycles front access fit pointer cov xs ρ σ parts _ _ _ _ _ _
+    points.1 points.2.2.2.2)
 
 end IntegerHost
 
