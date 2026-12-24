@@ -195,9 +195,8 @@ private theorem enclosing_follows (front : IntegerLayout p) (d : B.Data)
 
 -- The projections in paired_integer are the identity bindings used by withM.
 -- In particular the right statement is its own slot output on the cast wire.
--- TODO(budget): not attempted; times out in whnf at the declaration
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 2000000 in
+-- `paired_integer` names the scripts and the bundle in expanded form, so the
+-- let names of the goal are unfolded before the final step.
 private theorem paired_scripts (front : IntegerLayout p) (access : FrontAccess front)
     (fit : BridgeShape p) (pointer : ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)
     (ρ σ : Family → ℕ → ℕ)
@@ -240,6 +239,7 @@ private theorem paired_scripts (front : IntegerLayout p) (access : FrontAccess f
   intro ts tc q q' y z
   obtain ⟨_, cycles⟩ := paired d ts
   obtain ⟨fl, fr, equal⟩ := (cycles tc).2.2.2.2.2 certificate
+  dsimp only [q, q', y, z, slots, slots', s, t, i, j, m, n, left, right, e, l, r, moved]
   exact aligned_finish ⟨fl y.2.1, fr z.2.1, equal⟩
 
 /-- The five-member builder fits one schedule for every coverage response,

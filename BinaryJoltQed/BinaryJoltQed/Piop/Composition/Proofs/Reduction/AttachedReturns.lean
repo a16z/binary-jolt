@@ -93,9 +93,14 @@ variable (base : Native (Original.oracles f a ht) (Original.placement f a ht hr 
     (x : Point f .store) (msg : Message .store) (sent : ValueFields F128)
     (ok : decode .store msg = some sent)
 
--- TODO(budget): normalising the bundle, frame and program forms of the instances and the goal
--- with `dsimp`, and generalising the selected plan, leave the `ram_and_ports` step at 136k: the
--- instance and the goal still differ in the implicit cycle batch types.
+-- TODO(budget): normalising the bundle, frame and program forms with `dsimp`, and generalising
+-- the selected plan, did not help. Moving the body into a lemma over a variable plan and cycle
+-- result (the port fields as a hypothesis) costs 535k there, so the plan's form is not the cause:
+-- `RecordValueChecked.kept` costs 154k, the first `refine` 205k and `live_post_of_returns` 175k.
+-- Applying `ram_and_ports` alone costs 413k; a trace shows transcript types (`FreeM.Path`,
+-- `MemberData.Opening`, `Native.Statement`) over two forms of the cycle schedule.
+-- In `paired_scripts` the same unfolds came from `runSpec source.checkedBatch` against
+-- `runSpec (keyBatch host source.links).toBatch`, equal only by unfolding `checkedBatch`.
 set_option maxHeartbeats 1200000 in
 /-- Use the passing cycle evaluation of this very slot statement. The retained
 packet supplies its own address and port output. No later transcript is fixed
@@ -203,7 +208,8 @@ private theorem cycle_returns
 
 -- TODO(budget): normalising `stmt` and the bundle and frame forms with `dsimp`, and splitting
 -- the final conjunction, leave five of its six conjuncts between 67k and 405k: `full` and the
--- goal differ in the implicit cycle batch types.
+-- goal differ in the implicit cycle batch types. Up to `full.2` the proof costs 96k and `full.1`
+-- is cheap; matching `full.2` costs about 810k.
 set_option maxHeartbeats 1200000 in
 /-- Specialize to the selected store alone or after the earlier load. The
 virtual return is the one retained by the grouped draw. Its count determines
