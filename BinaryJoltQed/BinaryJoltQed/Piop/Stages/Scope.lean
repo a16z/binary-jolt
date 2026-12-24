@@ -1,0 +1,169 @@
+import BinaryJoltQed.Piop.Stages.Stage
+
+/-!
+# The scope of a block, and the one-draw stage
+
+A `protocol` block runs stages one after another, and each `run` line may read any claim named
+earlier in the block. While a stage runs, the claims in scope that it does not read form its
+*frame*: a fact about the committed data that the stage cannot change, since every stage keeps the
+data. This file gives the three steps that carry the frame along a block, one per `run` line, so
+that the proof of a block of `k` stages has `k` steps and never names a claim it does not use.
+
+* Soundness goes backward. To show that a block from false claims rarely ends with true claims,
+  each step asks that the claims before the stage follow from the stage's input claims and the
+  frame (`Stage.Cert.bindScope`): if the claims before the stage were false, then the stage's
+  input claims or the frame were false, and the stage or the rest of the block catches it.
+* Completeness goes forward. Each step asks that the stage's input claims hold, and gives the rest
+  of the block the stage's true output claims (`Stage.Cert.bindComplete`); the frame stays a
+  hypothesis in scope.
+* A fact that the stage does not touch at all passes it at no error (`Stage.Cert.passScope`).
+
+## Main definitions
+
+* `drawStage`: the verifier draws one challenge and outputs it beside the input claims.
+
+## Main statements
+
+* `Stage.Cert.bindScope`: soundness of a `run` line followed by the rest of the block.
+* `Stage.Cert.bindComplete`: completeness of a `run` line followed by the rest of the block.
+* `Stage.Cert.passScope`: a fact that no stage reads passes a certified stage.
+* `CompleteAt.challenge`: completeness of a challenge, from completeness at every value.
+* `drawStage_cert`: the one-draw stage is certified with the error of its draw.
+
+## Implementation notes
+
+The error of a step is `Stage.errThen`, so that the errors of a block are those of its stages,
+each charged once, and `Stage.Cert.sum_errThen_le` adds them up. A frame is a proposition, not a
+predicate on the data: every stage keeps the data (`Stage.Cert.keeps`), so the frame is the same
+before and after the stage.
+
+## References
+
+* `crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`), the transcript draw that the
+  one-draw stage models.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive Interaction OracleComp
+open Router.Slots (Checked)
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
+
+variable {O : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec}
+
+/-! ## The steps of a block -/
+
+/-- **The challenges of a stage followed by the rest of a block are uniform** when those of the
+rest are. Every challenge of a stage is uniform (`Stage.uniform`), so a block of stages has
+uniform challenges, one stage at a time. -/
+instance (priority := high) Stage.uniformThen (s : Stage O In Out) (q : OracleProtocolSpec)
+    [h : Choreo.HasUniformChallenges q] :
+    Choreo.HasUniformChallenges (s.spec.append fun _ => q) :=
+  ⟨s.uniform.uniform.append fun _ => h.uniform⟩
+
+/-- **Soundness of a `run` line followed by the rest of the block.** The stage `s` runs on the
+input claims `x`, and `frame` stands for the claims in scope that `s` does not read. Suppose that
+the claims before the line, `pre`, follow from the input claims of `s` together with the frame.
+Suppose that the rest `k` of the block is sound at every output `y` of `s` from the output claims
+of `s` together with the frame. Then the line followed by the rest is sound from `pre`, at the
+errors of `s` and then of the rest.
+
+The reason: from false `pre`, either the input claims of `s` are false, and `s` makes its output
+claims true only through a bad challenge, or the frame is false, and it stays false because `s`
+keeps the data. In both cases the rest starts from a false state, unless a challenge of `s` was
+bad. -/
+theorem Stage.Cert.bindScope [Choreo.HasUniformChallenges q] {s : Stage O In Out} (cs : s.Cert)
+    {x : In} {d : O.Data} {pre frame : Prop} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
+    {post : B → O.Data → Prop} {cost : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (hPre : s.Pre x d ∧ frame → pre)
+    (hk : ∀ y, SoundAt (k y) d (s.Post y d ∧ frame) post cost) :
+    SoundAt ((s.script x).bind k) d pre post (s.errThen cost) := by
+  refine (Checked.bind_of_accepts (cs.soundAt_beside (fun _ => frame) x d) fun tr _ => ?_).weaken
+    hPre fun _ _ h => h
+  rw [cs.keeps x d tr]
+  exact hk _
+
+/-- **Completeness of a `run` line followed by the rest of the block.** If the input claims of
+the stage `s` hold, and the rest `k` of the block is complete at every output `y` of `s` whose
+output claims hold, then the line followed by the rest is complete. The claims in scope that `s`
+does not read stay hypotheses of the proof of `hk`. -/
+theorem Stage.Cert.bindComplete {s : Stage O In Out} (cs : s.Cert) {x : In} {d : O.Data}
+    {k : Out → Choreo .oracle (.base O) O Unit Unit B q} {post : B → O.Data → Prop}
+    (pre : s.Pre x d) (hk : ∀ y, s.Post y d → CompleteAt (k y) d post) :
+    CompleteAt ((s.script x).bind k) d post :=
+  CompleteAt.bind (cs.completeAt pre) fun y _ h => by
+    obtain ⟨rfl, h⟩ := h
+    exact hk y h
+
+/-- **A fact that the stage does not read passes it at no error of its own.** If the rest `k` of
+the block is sound from `frame` at every output of the stage `s`, then `s` followed by the rest is
+sound from `frame`. A false frame stays false while `s` runs, since `s` keeps the data, so the
+soundness of the rest is all that is needed. -/
+theorem Stage.Cert.passScope [Choreo.HasUniformChallenges q] {s : Stage O In Out} (cs : s.Cert)
+    {x : In} {d : O.Data} {frame : Prop} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
+    {post : B → O.Data → Prop} {cost : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (hk : ∀ y, SoundAt (k y) d frame post cost) :
+    SoundAt ((s.script x).bind k) d frame post (s.errThen cost) := by
+  have first : SoundAt (s.script x) d frame (fun _ _ => frame) s.err := by
+    by_cases held : frame
+    · exact Checked.of_holds held
+    · exact Checked.impossible fun _ h => held h
+  refine Checked.bind_of_accepts first fun tr _ => ?_
+  rw [cs.keeps x d tr]
+  exact (hk _).weaken id fun _ _ h => h
+
+/-! ## The one-draw stage -/
+
+/-- **Completeness of a challenge.** If the rest `k` is complete at every value of the challenge,
+then the challenge followed by `k` is complete. -/
+theorem CompleteAt.challenge {M : OracleBundle} {A C : Type} [SampleableType C]
+    {k : C → Choreo .oracle (.base O) M Unit Unit A q} {d : O.Data} {post : A → M.Data → Prop}
+    (h : ∀ c, CompleteAt (k c) d post) : CompleteAt (Choreo.challenge C k) d post := by
+  intro obs hobs
+  rw [Choreo.jointRunAux_challenge] at hobs
+  erw [mem_support_bind_iff] at hobs
+  obtain ⟨c, -, hobs⟩ := hobs
+  erw [mem_support_bind_iff] at hobs
+  obtain ⟨r, hr, hobs⟩ := hobs
+  rw [Choreo.support_simulateQ_liftChalChallenge] at hr
+  erw [mem_support_pure_iff] at hobs
+  subst hobs
+  exact h c r hr
+
+/-- **The one-draw stage.** The verifier draws a challenge `c` from `C` and outputs it beside the
+input claims `x`; it checks nothing and keeps the committed data. The output claims `Post (x, c)`
+may say something about `c`, such as a Schwartz–Zippel event, and the draw charges `ε`.
+`crates/binary-jolt-verifier/src/stages/engine.rs:49-53` (`draw`) -/
+def drawStage (C : Type) [SampleableType C] (Pre : In → O.Data → Prop)
+    (Post : In × C → O.Data → Prop) (ε : ℝ≥0∞) : Stage O In (In × C) where
+  spec := OracleProtocolSpec.challenge C OracleProtocolSpec.done
+  script :=
+    protocol
+      input x, oracles o
+      verifier sends challenge c : C
+      output (x, c), oracles o
+  Pre := Pre
+  Post := Post
+  err _ := ε
+  errBound := ε
+
+/-- **The one-draw stage is certified** when true input claims give true output claims at every
+challenge, and from false input claims the challenge makes the output claims true with
+probability at most `ε`. -/
+theorem drawStage_cert {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
+    {Post : In × C → O.Data → Prop} {ε : ℝ≥0∞}
+    (complete : ∀ x d c, Pre x d → Post (x, c) d)
+    (sound : ∀ x d, ¬ Pre x d → Pr{let c ← $ᵗ C}[Post (x, c) d] ≤ ε) :
+    (drawStage C Pre Post ε).Cert := by
+  refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
+  · exact CompleteAt.challenge fun c => completeAt_output ⟨rfl, complete x d c pre⟩
+  · exact Checked.draw (fun c => Post (x, c) d) (sound x d) fun c => soundAt_output id
+  · refine le_of_eq (?_ : ∑ _c ∈ challengeNodesOn oracleRoles
+      (OracleProtocolSpec.challenge C OracleProtocolSpec.done) path, ε = ε)
+    obtain ⟨_, ⟨⟩⟩ := path
+    rw [sum_challengeNodesOn_receiver (h := rfl), challengeNodesOn_pure, Finset.sum_empty,
+      add_zero]
+
+end BinaryJoltQed.Piop.Stages
