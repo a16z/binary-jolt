@@ -104,7 +104,7 @@ Why this order: Rust's bytecode host lists the Keccak members, the integer membe
 members and the Xbigint members. The products come first here only to match the earlier
 records. The order of fields does not change any claim.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`BytecodeHosts`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the senders of `Shape`) -/
 structure AddonReduceDraws (s : Shape) : Type extends ReduceDraws s where
   /-- The Xgf128 product's endpoint, if the shape has Xgf128 records. -/
   gf : Option (ProductReduceEnd (productLogRecords s .gfMultiply))

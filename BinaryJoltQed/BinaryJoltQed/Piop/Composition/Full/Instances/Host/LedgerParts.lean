@@ -59,7 +59,7 @@ structure LedgerPartsParams where
   linkAddress : Shape → Bool ⊕ Call → List ℕ
   /-- The tensor claims and deferred claim values of the Keccak port families. They depend on
   how the port plan groups the endpoints, which no Lean layer computes.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:238-243`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:222-231`,
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join` -/
   keccakPortClaims : Shape → ℕ
   /-- The number of native Xbigint endpoints. It depends on the levels of the joint BitZ plan.
@@ -145,8 +145,8 @@ end Dimensions
 /-- **Each Keccak partition's early members**: five members of `m_K` rounds each, the link
 weights, link count, link table, one-hot and group flag relations, of degrees `2 + d_K`, `1 + d_K`,
 2, 3 and 3. Here `m_K` is the local exponent and `d_K` the cycle pointer's chunk count.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_degrees`,
-`crates/binary-jolt-verifier/src/hosting.rs::Hosting::place_keccak_members` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 def keccakEarlyDegrees (s : Shape) (sponge : Bool) : List (List ℕ) :=
   let d := (keccakCycleWidths s.logT).length
   [2 + d, 1 + d, 2, 3, 3].map (List.replicate (s.keccakLocalLog sponge))

@@ -109,7 +109,7 @@ variable {descriptor : PortedDescriptor O S}
 /-- **The contract of a descriptor's family with its links is lawful**, with no premise beyond
 the degree laws that build the family. The link members read no draw of the family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at`, `:113-116`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at`, `:123-126`
 (link coefficients from the router's link) -/
 theorem withLinks_contract_lawful (laws : descriptor.DegreeLaws) (links : List (LinkMember O S)) :
     ((PortedFamily.ofDescriptor descriptor laws).withLinks links).contract.Lawful :=

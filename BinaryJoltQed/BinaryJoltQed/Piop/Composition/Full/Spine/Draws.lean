@@ -111,8 +111,8 @@ each product's record input, then each Keccak partition's link. A record input i
 weights, the count and the high increment: five weights for the carry-less product, nine for
 Xgf128. A Keccak link is the partition's record link draw and the address the prover sends.
 The Keccak list follows the partitions, so it is empty when the shape has none.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:104` (`from_upstream`) and
-`:123` (`draw_records`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:101` (`from_upstream`) and
+`:120` (`draw_records`) -/
 structure BytecodeDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128

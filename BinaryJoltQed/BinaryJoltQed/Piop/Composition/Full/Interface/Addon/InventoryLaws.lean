@@ -22,12 +22,12 @@ The per-component facts (`AddonHostsInventory`, `ContractHasRow`) stay premises:
 Keccak early, Xbigint record, Keccak port or Xbigint port claims yet, and the crossing contracts
 are not tied to the ledger's degree table.
 
-Rust: `verifier/memory.rs::BytecodeHosts::members` (`BytecodeHosts::members`: Keccak,
-integer, binary, bigint, then the ports),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the host inputs in that order),
+Rust: `stages/memory/bytecode/verify.rs::Shape` (its senders: Keccak, integer, binary,
+bigint, then the ports),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196` (the senders in that order),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`
 (`rounds`: GF before CL, positive capacity only),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`,
 one slice per family).
 
 ## Main definitions
@@ -77,7 +77,7 @@ def addonInventory (full : FullShape) : Addon → List (List ℕ)
 
 /-- **The shape's members before the ports are each add-on's members, in Rust's order**: Keccak,
 M, GF, CL, Xbigint. The products' members are the GF product's, then the CL product's.
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` -/
 theorem addonMembers_eq_flatMap (full : FullShape) :
     addonMembers full = bytecodeAddons.flatMap (addonInventory full) := by
   have products : full.base.products.flatMap (·.2.bytecodeMembers) =

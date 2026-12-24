@@ -29,7 +29,7 @@ check sums each record's term with weight one, so two equal records add zero.
   (`members.rs::KeccakPortShape::members`, `:172-176`), each record's linked fields equal the
   trace's fields at the record's cycle.
 * Keccak `LinkCount`, `members.rs::KeccakPortShape::members`, `:164-170`. Unweighted. Its target
-  is `count_P(r_3)` (`stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`, `:61`).
+  is `count_P(r_3)` (`stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`, `:64`).
   So it fixes, at each cycle, the number of records only modulo two.
 * Keccak `OneHot` and `GroupFlags`, `members.rs::KeccakPortShape::members`, `:178-207`.
   Weighted, with target zero (`input_terms`). They make each record's cycle pointer and flags

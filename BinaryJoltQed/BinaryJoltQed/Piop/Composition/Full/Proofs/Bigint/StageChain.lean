@@ -51,15 +51,15 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 10. **Port reads** (host: `memory.read`). Every Xbigint class is its own RAM port family. The
     read batch draws the port families' protection challenges.
     `stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
-    `verifier/memory/stream.rs::verify`, `:47`.
+    `verifier/memory/stream.rs::verify`, `:44`.
 11. **Port parameters** (host: the port parameters). The verifier builds the Xbigint port prefix
     from the registration's gathers. It then draws the port families' parameters.
-    `verifier/memory/stream.rs::verify`, `:168` (`port_prefix`),
-    `stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`, `:219`
+    `verifier/memory/stream.rs::verify`, `:166` (`port_prefix`),
+    `stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`, `:205`
     (`draw_parameters`).
 12. **Bytecode members** (host: `memory.bytecode`). The batch hosts the Xbigint record members and
     the Xbigint port families. Each record member's endpoint gives its tensor claims.
-    `verifier/memory/stream.rs::verify`, `:201-206`, `:259` (`verifier_claims`).
+    `verifier/memory/stream.rs::verify`, `:195-196`, `:228` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
     `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,
@@ -295,8 +295,8 @@ def rust : BigintPart → String
       "RamPortPlan::of_configuration, :86"
   | portParameters =>
     "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
-      "prepare_ports_stream, :219"
-  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :201"
+      "prepare_ports_stream, :205"
+  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :195"
   | familyClaims => "crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream, :47"
 
 /-- **The hosts of the parts appear in the schedule's order.** Read along `BigintPart.all`, the

@@ -10,7 +10,7 @@ every stage after it reads the host's oracles joined with that payload. This fil
 stage, a `Handoff`: it reads `B`, and its rest reads a second bundle `B'`.
 
 The front runs before every other stage of the body (`verify_body`,
-`crates/binary-jolt-verifier/src/verifier.rs:78`). So the schedule needs one handoff, at its head,
+`crates/binary-jolt-verifier/src/verifier.rs:79`). So the schedule needs one handoff, at its head,
 followed by the existing body over `B'` (`fullRemainingWith`). With the empty handoff and
 `B' = B` this is today's full verifier (`fullRemainingWith_pass`).
 

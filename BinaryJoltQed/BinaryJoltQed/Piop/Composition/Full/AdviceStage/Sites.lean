@@ -11,8 +11,8 @@ error of the batch along one execution.
 The memory stream runs the batch right after `memory.image` and before the continuation requests
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). It runs only when
 the proof has advice and the run starts from genesis. Its input point is the RAM address point of
-`memory.read` and the first six router coordinates (`stream.rs::verify`, `:38`, `:63`). Its
-evaluation goes to `memory.value` as the advice part of the genesis term (`:91`).
+`memory.read` and the first six router coordinates (`stream.rs::verify`, `:35`, `:60`). Its
+evaluation goes to `memory.value` as the advice part of the genesis term (`:88`).
 
 ## The transcript positions of its draws
 

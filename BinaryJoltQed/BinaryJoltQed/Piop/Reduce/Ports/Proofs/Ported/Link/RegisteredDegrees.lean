@@ -77,8 +77,8 @@ the same shape and the same record bits register the same round degrees.
 Rust registers the degrees of the members built with zero draws, a zero lane and a zero cycle
 point. This theorem says those are the degrees of the members built with the real draws.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_degrees`,
-`crates/binary-jolt-verifier/src/hosting.rs::place_keccak_members` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 theorem registeredDegrees_keccakEarlyPartition (shape : KeccakEarlyShape)
     (draws draws' : KeccakEarlyDraws shape) {rows cols rows' cols' : ℕ}
     (link : KeccakEarlyLink O shape.wire rows cols)
@@ -149,7 +149,7 @@ theorem earlyDegree_oneHotTerms (shape : KeccakEarlyShape)
 /-- **The degree Rust registers for `OneHot`** is three, or one when nothing is certified and
 there are no padding pieces, on every record round.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_degrees` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks` -/
 theorem recordCallDegree_oneHot (shape : KeccakEarlyShape)
     (mirror : Fin shape.cycleChunks → F128) (constant : F128)
     (columns : List (EarlyColumn shape.wire)) :

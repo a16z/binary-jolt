@@ -129,7 +129,7 @@ Rust hosts one product member per binary product family whose declared record ca
 positive, the GF product (Xgf128) before the CL product (Zbc). The slot names the product whose
 member checks the binary segment's record reduction. With both add-ons on, the other product's
 member is among its add-on's claims.
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 structure RecordSlot (cfg : Bytecode.Configuration) (S : Type) where
   /-- The add-on whose claims hold the record member. -/
@@ -165,7 +165,7 @@ Why each field is there.
   positive record capacity. With no such family, for example in plain RV64IM or with only
   Xkeccak or Xbigint on, the batch hosts the add-on claims in order with no record member.
 
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
   /-- The shapes of each add-on's claims. -/

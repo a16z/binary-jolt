@@ -105,7 +105,7 @@ the statement `d.stmtOf i v`, then the column draw of a committed program. It me
 with `d.merge`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 theorem PortBatchStage.toStep_eq_binaryBytecode (d : PortBatchStage I B σ) :
     d.toStep = Step.ofScript
       (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))

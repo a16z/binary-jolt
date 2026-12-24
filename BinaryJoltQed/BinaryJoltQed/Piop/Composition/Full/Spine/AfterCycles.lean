@@ -104,8 +104,9 @@ record cube and its reported reads.
 
 Why a list of reads: the count depends on the record pointer's digits, which the shape does not
 fix in Lean yet.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:230` (`g.record.read_in`,
-which reads `read_count()` values) and `:268` (`product.finish`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:201` (the batch reads
+`ProductReduction::width`, that is `read_count()`, values for each product) and `:223`
+(`product.finish`) -/
 structure ProductReduceEnd (logRecords : ℕ) : Type where
   /-- The record member's point. -/
   point : Fin logRecords → F128
@@ -117,7 +118,8 @@ point of each link check.
 
 How to read it: one partition reads one vector of link outputs. Every link check of the
 partition shares it. Rust finishes the Keccak chain from these at `reduce.cycles`.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::read_records`,
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::senders`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Partition::terminal`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:101` (`KeccakChain::finish`) -/
 structure KeccakReduceEnd : Type where
   /-- The link outputs of each partition. -/

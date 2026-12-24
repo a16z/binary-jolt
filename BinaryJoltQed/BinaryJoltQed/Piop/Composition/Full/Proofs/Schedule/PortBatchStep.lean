@@ -53,7 +53,7 @@ a script that keeps the oracles into a stage.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def RunsPortBatch (committed : Bool) {I σ : Type} (hb : HostBatches I O σ)
     (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ) :

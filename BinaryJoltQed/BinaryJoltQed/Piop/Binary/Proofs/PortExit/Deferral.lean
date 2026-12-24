@@ -13,15 +13,17 @@ terminal check then skips that member and returns the residual $s - e$ as an out
 Without a deferring member it checks $s = e$ and returns no residual.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers`.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`: at
-  most one member defers, and lines 580 to 583 set the residual or check the claim.
+  most one member defers, and lines 626 to 630 set the residual or check the claim.
 
 Only the cycle reduction's family members override `defers`. Their growth closes the residual
 in `open.columns` (`family/hosted.rs::HostedFamily::defers`).
-The port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` and
-`stages/reduce/ports/check.rs::PortCheck` keep the default. So no port family defers in this sense.
-The Bytecode host that runs the port members has no deferring member either. Its other members are
+The port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` keep the default. So no port
+family defers in this sense. The Bytecode host that runs the port members has no deferring member
+either. It runs on the batch engine, whose terminal check adds every hosted member's term
+(`stages/engine.rs::verify`), and it carries each port family's checks through
+`carrier.rs::Held`, whose terminal is the check's expected final claim. Its other members are
 the early link, integer, product and Xbigint members (`verifier/memory/stream.rs::verify`). None of
-their types overrides `defers`.
+their types defers.
 
 ## A deferred port endpoint
 
@@ -31,9 +33,9 @@ residual. It holds the field's segment reads unevaluated, next to the sent value
 constants (`endpoint.rs::endpoint_values_for_verifier`).
 * When it is set. `stages/reduce/ports/batch/carrier.rs::with_port_members` takes a flag
   `keep_functionals`. When the flag is false, `FamilyEnd` builds every family's end as deferred
-  (`carrier.rs:131` and `carrier.rs:150`), and `carrier.rs:517` returns one deferred field.
+  (`carrier.rs:141` and `carrier.rs:160`), and `carrier.rs:497` returns one deferred field.
   Both `prepare_ports` (`stages/reduce/ports/batch/pipeline.rs::prepare_ports`, flag at line 172)
-  and the verifier's `prepare_ports_stream` (`pipeline.rs::prepare_ports_stream`, flag at line 250)
+  and the verifier's `prepare_ports_stream` (`pipeline.rs::prepare_ports_stream`, flag at line 229)
   pass `false`. So in the verifier every family's end is deferred, for every family and every shape.
 * What `pipeline.rs::PortBatchInputs::new` does with it. Nothing: it builds the fields,
   points and bounds before the members run.
@@ -47,7 +49,7 @@ constants (`endpoint.rs::endpoint_values_for_verifier`).
   `stages/reduce/cycles/family/terminal/evaluate.rs:64`). Here $w_i(r)$ is the weight of claim
   $i$ at the cycle point $r$, read from the deferred segment reads. The claims' values are the
   sent values plus constants, the same as the materialized claims' values. Rust's tests compare
-  the two forms (`stages/reduce/ports/batch/tests.rs:566` and `tests.rs:821`).
+  the two forms (`stages/reduce/ports/batch/tests.rs:568` and `tests.rs:823`).
 
 So a deferred end changes how the cycle reduction evaluates a tensor claim's weight, not which
 claims it proves. In the Lean model the tensor claims are the input `family` of

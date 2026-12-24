@@ -24,14 +24,14 @@ The scheduled port batch (`Schedule.portBatchSpec`) runs at the stage `memory.by
 draws the port parameters itself before the host batch. The ledger puts that draw at the stage
 `port.parameters`. Rust draws the parameters inside `prepare_ports_stream`, which
 `memory::stream::verify` calls for the batch, and right before the host batch
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219`, `draw_parameters`,
-then `reduce` at line 237). The two orders agree, since no row lies between the two stages. So
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`, `draw_parameters`,
+then `run` at line 230). The two orders agree, since no row lies between the two stages. So
 the port batch is priced by the rows of both stages together (`portBatch_exactlyPricedBy`), and
 not by the rows of `memory.bytecode` alone when the ports draw (`portBatch_not_exactlyPricedBy`).
 `PortSegments.lean` gives the segments of the two stages in that form.
 
 For a committed program the ledger's batch rows end with the static column point. Rust draws it
-after the host batch (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:315`,
+after the host batch (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941`,
 `static_columns`). The Lean host batch and the port batch stop at the terminal messages. So
 exact pricing holds exactly for public programs (`memoryBytecode_exactlyPricedBy_iff`). Rust
 agrees with the ledger here: the Lean batch lacks that draw. `BytecodeColumns.lean` appends the
@@ -240,7 +240,7 @@ theorem bytecodeChallenges_exactlyPricedBy :
 
 /-- **The port parameter phase is exactly priced by its rows**, when the port families draw as
 many parameters as the ledger's port groups (`draws`). Without a family both sides are empty.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`) -/
 theorem portParameters_exactlyPricedBy {O : OracleBundle} {S : Type}
     (contracts : PortId → PortFamilyContract O S) (ids : List PortId)
     (draws : drawCount contracts ids = coordinates full.portGroups) :
@@ -252,8 +252,8 @@ theorem portParameters_exactlyPricedBy {O : OracleBundle} {S : Type}
 native part is the one bytecode claim over the bytecode address (`claims`, `rounds`), and the
 members have the ledger's degree lists in host order (`members`). The batching draw, the rounds
 and the terminal messages then take the ledger's batching node and one node per round.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::reduce_stream`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem memoryBytecode_exactlyPricedBy (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) (claims : shape.claimCount = 1)
     (rounds : shape.rounds = full.base.logKBytecode)
@@ -268,7 +268,7 @@ theorem memoryBytecode_exactlyPricedBy (shape : Hosted.NativeShape)
 /-- **Exact pricing of the host batch holds exactly for public programs.** For a committed
 program the batch rows end with the static column point, one node that the host batch does not
 draw, so no path uses it. Rust draws that point after the host batch.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:315` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 theorem memoryBytecode_exactlyPricedBy_iff (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) (claims : shape.claimCount = 1)
     (rounds : shape.rounds = full.base.logKBytecode)
@@ -295,7 +295,7 @@ address (`claims`, `rounds`). The batch's members, the add-ons' claims and then 
 have the ledger's bytecode member degree lists in host order (`members`).
 
 These are not proved: no module builds the port batch from the full shape yet. Rust's draws and
-members: `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219`
+members: `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`
 (`draw_parameters`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosted
 inputs in order). -/
 structure PortBatchHasShape {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
@@ -339,8 +339,8 @@ theorem portBatchSpec_pricedByNodeCount (h : PortBatchHasShape full d) :
 /-- **The port batch is exactly priced by the rows of the port parameters and the batch**, for a
 public program. The batch draws the port parameters, then runs the host batch, as Rust does
 inside `prepare_ports_stream`; the ledger gives the parameter draw its own stage just before.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:237` (`reduce`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:230` (`run`) -/
 theorem portBatch_exactlyPricedBy (h : PortBatchHasShape full d)
     (program : full.base.committed = false) :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
@@ -354,7 +354,7 @@ theorem portBatch_exactlyPricedBy (h : PortBatchHasShape full d)
 /-- **The batch rows alone do not price the port batch when the ports draw.** The port batch
 draws the port parameters itself, while the ledger lists that draw at the stage before. So a
 path of the port batch takes one draw more than the rows of `memory.bytecode` have nodes.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`) -/
 theorem portBatch_not_exactlyPricedBy (h : PortBatchHasShape full d)
     (program : full.base.committed = false) (drawn : coordinates full.portGroups ≠ 0) :
     ¬ ExactlyPricedBy (FullShape.stageRows full .memoryBytecode)

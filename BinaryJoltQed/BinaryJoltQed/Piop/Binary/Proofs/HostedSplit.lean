@@ -108,7 +108,7 @@ variable {O : OracleBundle} (base : BinaryView O) (pointer : CommittedPointer O 
 `checked_placedZbcSegment` with the premise `hSplit` proved. The bytecode batch's output
 language is the hosted one (`output`). The other output claims are the hosted ones beside the
 record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 theorem checked_placedZbcSegment_of_hosted
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries false =
       some (pointer.family, pointer.rects))
@@ -168,7 +168,7 @@ theorem checked_placedZbcSegment_of_hosted
 `checked_placedGfSegment` with the premise `hSplit` proved. The bytecode batch's output
 language is the hosted one (`output`). The other output claims are the hosted ones beside the
 record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 theorem checked_placedGfSegment_of_hosted
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries true =
       some (pointer.family, pointer.rects))
@@ -236,7 +236,7 @@ variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool}
 bytecode batch.** It is `checked_tiledZbcSegment` with the premise `hSplit` proved. The
 bytecode batch's output language is the hosted one (`output`). The other output claims are the
 hosted ones beside the record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 theorem checked_tiledZbcSegment_of_hosted
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
@@ -296,7 +296,7 @@ theorem checked_tiledZbcSegment_of_hosted
 bytecode batch.** It is `checked_tiledGfSegment` with the premise `hSplit` proved. The
 bytecode batch's output language is the hosted one (`output`). The other output claims are the
 hosted ones beside the record member's reads.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 theorem checked_tiledGfSegment_of_hosted
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)

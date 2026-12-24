@@ -146,8 +146,8 @@ pointer. Another stage certifies the cycle pointer, and which one depends on the
   reduction certifies that pointer at $r_3$ with `PointerCertificate::bigint`, over the class's
   record rectangles and its live count
   (`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
-  `:138-164`). The record check's terminal reads that certificate
-  (`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:325-334`). In Lean this is
+  `:139-165`). The record check's terminal reads that certificate
+  (`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:332-341`). In Lean this is
   `Bigint.RecordReduction.certificateSound`.
 * A straddle family: the straddle members certify the cycle pointer.
 
@@ -161,8 +161,8 @@ honest specialization only.
 `:178-202` (the `OneHot` member),
 `crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
-`:138-164`,
-`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:325-334`,
+`:139-165`,
+`bigint_record.rs::BigintRecordCheck::expected_final_claim`, `:332-341`,
 `bigint_record/terminal.rs::PointerCertificate::bigint`,
 `stages/reduce/ports/straddle/members.rs::PortFamily::plan_straddle`, `:108` (the cycle
 certificate of a straddle family),

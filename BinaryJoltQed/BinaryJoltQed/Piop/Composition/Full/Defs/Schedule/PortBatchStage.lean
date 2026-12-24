@@ -30,10 +30,10 @@ public program it draws nothing there. The scheduled step ends with that draw (`
 and passes the point on with the batch output (`WithColumnPoint`). For a public program the
 step's wire and script are the port batch's own (`scheduledPortBatchSpec_false`,
 `scheduledPortBatchScript_false`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` (after the
-terminal values are absorbed: `static_columns(transcript, Face::Bytecode)` when the program has a
-key), which the port batch's `finish` calls
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:639`).
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (after the batch
+absorbs its output values: `static_columns(evidence.transcript(), Face::Bytecode)` when the
+program has a key, `:941`), which the port batch's `run` closure calls
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:201`).
 
 ## Main definitions
 
@@ -56,7 +56,7 @@ open Interactive Verifier.Transcript
 /-- **The column draw after the bytecode batch.** For a committed program (`true`) the verifier
 draws the column point of the static opening, eight coordinates as one challenge. For a public
 program it draws nothing.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 def bytecodeColumnSpec : Bool → OracleProtocolSpec
   | true => OracleProtocolSpec.challenge (Fin 8 → F128) OracleProtocolSpec.done
   | false => OracleProtocolSpec.done
@@ -104,7 +104,7 @@ def columnDraw {Y : Type} :
 /-- **A batch script followed by the column draw.** For a committed program the verifier draws
 the column point after the batch `s` and outputs it with the batch output. For a public program
 the script is `s`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def withColumnDraw {Y : Type} {p : OracleProtocolSpec} :
     (committed : Bool) → Choreo .oracle (.base O) O Unit Unit Y p →
       Choreo .oracle (.base O) O Unit Unit (WithColumnPoint Y committed)
@@ -147,8 +147,8 @@ abbrev scheduledPortBatchSpec : OracleProtocolSpec :=
 /-- **The scheduled port batch**: `portBatchScript` at the statement, then the column draw of a
 committed program. Its output is the batch output, with the column point for a committed program.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`
-(whose `finish` calls `finish_in`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
+(whose `run` closure calls `verify`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def scheduledPortBatchScript :
     Choreo.OracleScript (BytecodeStatement host) O
       (ScheduledPortBatchOutput A contracts ids committed (shape := shape)) O
@@ -227,7 +227,7 @@ the step runs `portBatchScript` at the statement `stmtOf i v`, then, for a commi
 column draw. It merges the output with `merge`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Reduced::finish_in` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def PortBatchStage.toStep (d : PortBatchStage I B σ) : Step I B σ :=
   Step.ofScript (scheduledPortBatchSpec d.addons d.contracts d.ids d.committed (shape := d.shape))
     (fun i v => scheduledPortBatchScript d.addons d.contracts d.ids d.committed d.native

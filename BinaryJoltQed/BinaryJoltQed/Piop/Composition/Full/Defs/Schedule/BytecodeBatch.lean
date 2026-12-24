@@ -60,7 +60,7 @@ open BinaryJoltQed.Piop.Reduce.Ports (HostedClaim claimShapes claimMembers)
 Xkeccak, M, Xgf128, Zbc, Xbigint. Zicclsm adds members only through the port families.
 
 Xgf128 comes before Zbc because Rust lists the GF product before the CL product.
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def bytecodeAddons : List Addon :=
   [.xkeccak, .m, .xgf128, .zbc, .xbigint]
@@ -86,7 +86,7 @@ variable {O : OracleBundle}
 /-- **The hosted claims of `memory.bytecode`, in Rust's order.** Each add-on of
 `bytecodeAddons` gives its claims `memberOf a`, one add-on after another. The port claims
 `ports` come last.
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the port members) -/
 def scheduledClaims (memberOf : Addon → List (HostedClaim O)) (ports : List (HostedClaim O)) :
     List (HostedClaim O) :=
@@ -164,9 +164,9 @@ Why each field is there.
 * `slot_lt`, `window_eq`: the record member's shape has the record cube as its window.
 * `record_claim`: claim `slot` of that add-on is the record member, with some target.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:240` (the members in
-field order) and `:252` (`finish_stream`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:187-196` (the members in
+field order) and `:201` (`memory_bytecode::verify::verify`),
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (the output values absorbed) -/
 structure ScheduledBytecodeOutput (cfg : Bytecode.Configuration)
     (batch : host.BytecodeBatch digits writes)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)

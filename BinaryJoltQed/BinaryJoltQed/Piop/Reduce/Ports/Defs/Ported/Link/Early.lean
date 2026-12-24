@@ -18,8 +18,9 @@ output column.
 *Outputs.* The early outputs of a partition are, in wire order, the two flags $Fl_0, Fl_1$, the
 cycle reads, the mirrored reads and the padding pieces
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_outputs`).
-The prover sends them once per partition
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::read_records`).
+The prover sends them once per partition, as the partition's span in the bytecode batch
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::senders`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Partition::terminal`).
 `GroupFlags` sends all of them as its output claims. The other four members send nothing
 (`members.rs::output_claims`).
 

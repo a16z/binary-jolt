@@ -58,8 +58,9 @@ def productReadCountOf (kind : BinaryKind) (digits : ℕ) : ℕ :=
 of the binary pointer. It is `none` when the placement has no binary pointer.
 
 Why one digit count for both products: Xgf128 and Zbc share the record pointer layout.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`g.record.read_count()`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:245` (`RecordCheck::read_count`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::ProductReduction::width`
+(`read_count()`),
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:250` (`RecordReduction::read_count`) -/
 def productReadCount (s : Shape) (kind : BinaryKind) : Option ℕ :=
   s.placement.pointerDigits.map (productReadCountOf kind)
 
@@ -100,7 +101,8 @@ rejects the cycle pointer.
 
 Why both partitions have the same count: the count reads only the cycle pointer, which depends
 on $\log T$ alone.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::read_records`,
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::push` (the
+partition's `link_outputs`, which the batch reads as its span),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::new` -/
 def keccakLinkOutputCount (logT : ℕ) : Option ℕ := do
   let widths ← _root_.BinaryJoltQed.Full.keccakCycleWidths logT
@@ -121,7 +123,7 @@ one combined certificate read.
 
 How to read the argument: `pointerWidths logT` is the call pointer's digit widths. Lean takes it
 from the geometry mirrors, since the shape does not record it.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:54` (`claim_count_for`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:55` (`claim_count_for`),
 `crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry` -/
 def bigintRecordOutputCount (pointerWidths : ℕ → List ℕ) (logT : ℕ) : ℕ :=
   (pointerWidths logT).length + 1

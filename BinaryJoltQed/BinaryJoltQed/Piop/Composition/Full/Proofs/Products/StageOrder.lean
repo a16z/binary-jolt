@@ -59,13 +59,13 @@ product's record exponent, the bit width of its capacity minus one.
    coefficients of the pointer certificate
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:140`,
    `RegisteredProduct::prepare`; called at
-   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:144`).
+   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:142`).
    No check. The record member's input is $\beta C + \sum_s \mu_s P_s$, plus $\omega I$ for GF
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150`).
 10. **`memory.bytecode`** (host stage). The batch runs one record member per product
-    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:196-200`). At its end
+    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:190-194`). At its end
     the member's output claims become tensor claims, with the packed claim of $h$
-    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:265-269`;
+    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:221-224`;
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`).
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
     family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:40`).

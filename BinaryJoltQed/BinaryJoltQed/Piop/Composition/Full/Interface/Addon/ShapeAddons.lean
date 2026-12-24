@@ -218,7 +218,7 @@ theorem addonParts_off {cfg : Bytecode.Configuration} {reserved : Option Ledger.
 
 /-- **The record slot of a shape's products**: the GF product's when it is listed, else the CL
 product's, and none without a product.
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` -/
 def productSlot {cfg : Bytecode.Configuration} :
     (gf cl : Option ProductShape) → (gf.isSome → Addon.xgf128.enabled cfg = true) →
       (cl.isSome → Addon.zbc.enabled cfg = true) → Option (RecordSlot (O := O) cfg S)

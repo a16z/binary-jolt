@@ -8,15 +8,15 @@ import BinaryJoltQed.Piop.Memory.Value.Defs.Pair
 
 Rust's `verify` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`) runs three
 batches after `memory.read`, in this order. The Lean stream covers them, `stream.rs::verify`,
-`:57-100`.
+`:54-97`.
 
 1. `memory.image`, when the key has a static geometry and the role has no input
-   (`stream.rs::verify`, `:57`).
-2. The advice batch, when the proof has advice and starts from genesis (`stream.rs::verify`, `:65`).
+   (`stream.rs::verify`, `:54`).
+2. The advice batch, when the proof has advice and starts from genesis (`stream.rs::verify`, `:62`).
 3. `memory.value`, which reads the image claim and the advice evaluation (`stream.rs::verify`,
-   `:83`).
+   `:80`).
 
-`memory.bytecode` follows in the same Rust function, from `stream.rs::verify`, `:102`. It is not
+`memory.bytecode` follows in the same Rust function, from `stream.rs::verify`, `:99`. It is not
 part of this stream.
 
 The two gates are facts of the shape. This module takes them as two Booleans, `hasImage` and
@@ -34,7 +34,7 @@ Two links to the binary product are open: no theorem states them. A host must se
 the presence of the Xgf128 family, and must take `StreamConfig.high` and the record's
 `pairValues.incHi` to be the binary product's high increment. Rust's product preparation reads
 the value stage's own `inc_hi`
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:144`, the `prepare` call),
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:142`, the `prepare` call),
 while the Lean product reads it from the bytecode draws (`Spine.gfHighIncrement`). A stream with
 `pair = false` at an Xgf128 shape, or with another `high` table, still meets
 `memoryStreamChecked`, but it certifies a message stream that differs from Rust's. The binary
@@ -44,11 +44,11 @@ genesis term, and no theorem relates it to this stream.
 All three batches read one oracle bundle, the value stage's. The image view and the advice table
 are views of it. The stream carries one record, `StreamRecord`: the read record, the image
 batch's output and the advice batch's output. The value stage reads its genesis term from that
-record (`streamSource`). So the wiring of Rust's `stream.rs::verify` from `:83` to `:91` is part of
+record (`streamSource`). So the wiring of Rust's `stream.rs::verify` from `:80` to `:88` is part of
 the definition here.
 
 Continuation requests run between the advice and value batches in Rust (`stream.rs::verify`,
-`:72-81`). The full configuration runs from genesis, so they are out of scope here.
+`:69-78`). The full configuration runs from genesis, so they are out of scope here.
 
 ## Main definitions
 
@@ -146,7 +146,7 @@ variable (s : StreamConfig) {R : Type}
 /-- **The record that the stream carries.** The read record of `memory.read`, the image batch's
 output when it runs, the advice batch's output when it runs, and the two extra values of the
 value batch when the registers have pair writes.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:65`;
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:54`, `:62`;
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 structure StreamRecord (R : Type) where
   /-- The read record of `memory.read`. -/
@@ -162,7 +162,7 @@ variable {s}
 
 /-- **The read point of a record**: the RAM address point $a$ and the bit point $p$ that the
 value stage reads. The image and advice batches start at this point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:38`, `:63` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:35`, `:60` -/
 def readPoint (view : UpstreamView s.value R) (record : R) : ImagePoint s.imageShape :=
   ⟨(projectInput view record).aRam, (projectInput view record).p⟩
 
@@ -250,7 +250,7 @@ def streamView (view : UpstreamView s.value R) : UpstreamView s.value (StreamRec
 claim when it ran, else the public image. The advice part is the advice batch's evaluation when
 it ran, else none. This is Rust's wiring: `image.as_ref()` and `advice_eval` go straight into
 `memory.value`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:88`, `:91` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:85`, `:88` -/
 def streamSource : GenesisSource s.value (StreamRecord s R) where
   inputWords := s.inputWords
   image record := match record.image with

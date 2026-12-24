@@ -50,7 +50,7 @@ the native output claims of the bytecode read-address check, then each hosted me
 the record member among them. The streaming verifier reads each member's values from the proof,
 and the verifier appends them to the transcript in member order. The second part is one
 endpoint per hosted member, from the terminal check. An endpoint holds only metadata: the
-member's point, its coefficient, its idle scale and an optional residual. The verifier then
+member's point and its weight, the coefficient times the idle scale. The verifier then
 pairs each binary product's endpoint point with that member's values (`ProductClaims::finish`).
 
 So the batch's output language should be the hosted one, `hostOutputLanguage`, for the
@@ -59,11 +59,11 @@ point and each member's outputs at its own point. The record member is not defer
 residual is asked of it. With that language, `hSplit` holds with `Rest` the native claims, the
 other members' claims and the terminal condition on the rest of the host. That condition is the
 terminal check: the batch's final value is the sum over members of coefficient, idle scale and
-expected final claim. When one member is deferred, its term is left out, and its endpoint
-carries the difference as its residual.
-`bytecode/verify.rs::verify_hosting_with_rounds`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::check_terminal`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+expected final claim. Rust's batch engine defers no member: every hosted member's term enters
+the sum, and no endpoint carries a residual.
+`bytecode/verify.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::Endpoint`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
 -/
 

@@ -279,8 +279,8 @@ on every record round.
 
 Rust computes them from the members built with zero draws. Only the shape fixes the factors.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_degrees`,
-`crates/binary-jolt-verifier/src/hosting.rs::place_keccak_members` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 def registeredDegrees (P : EarlyPartition O) (oneHotColumns : List (EarlyColumn P.wire)) :
     List (List ℕ) :=
   (memberBuilds P oneHotColumns).map fun build =>

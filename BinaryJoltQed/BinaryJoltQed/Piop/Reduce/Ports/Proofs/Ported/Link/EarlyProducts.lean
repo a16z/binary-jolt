@@ -184,7 +184,7 @@ list, are the call degree Rust computes for that member, on every record round.
 
 For a Keccak partition, take `keccakEarlyPartition` and its `oneHotColumns`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_degrees` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks` -/
 theorem claims_degrees (P : EarlyPartition O) (oneHotColumns : List (EarlyColumn P.wire))
     (start : ℕ) :
     (P.claims start).map (fun claim => List.ofFn claim.shape.degrees) =

@@ -203,7 +203,7 @@ add-on's claims in Rust's order, then the port claims. The record member is clai
 `beforeShapes.length` of `product`. Its gather draw and record draw are those of the statement
 that the output reports.
 
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the members in field order) -/
 def portBatchScheduled (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}

@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Memory.Value.Proofs.PairOutput
 
 Rust's `memory.value` opens `IncHi` at $(r_{\mathrm{bit}}, r_5)$. The memory stream passes that
 value unchanged into the Xgf128 record reduction as the write term's claim $I$
-(`memory/stream.rs::verify`, `:150`). This file proves the hand-over `BinaryHost.HighHandOver`
+(`memory/stream.rs::verify`, `:148`). This file proves the hand-over `BinaryHost.HighHandOver`
 from the value stage's output language, given that wiring.
 
 ## Main statements
