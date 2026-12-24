@@ -7,21 +7,20 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Configured.Join
 # Exact pricing of the cycle stages after the join
 
 After the cycle batch, `read_cycles` runs five more cycle stages before the memory stream, in
-Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:455-501`):
+Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:446-495`,
+`RouterSession::read_cycles`):
 
-1. the crossing weights: one coefficient per occupied crossing family
-   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:456`, `Straddles::bind`);
+1. the crossing weights: one coefficient per occupied crossing family (`:446-448`,
+   `Straddles::bind`);
 2. the Xbigint records: the record phase, then the increment's column coefficient when the cycle
-   stage sends the increment (`crates/binary-jolt-verifier/src/verifier/lanes.rs:465`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs:469`);
+   stage sends the increment (`:456`, `:460`);
 3. the product reads: for each occupied binary product, the prover's count, then the product's
-   column-read coefficients (`crates/binary-jolt-verifier/src/verifier/lanes.rs:474`);
-4. the coverage check, which draws nothing
-   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:489`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs:501`);
+   column-read coefficients (`:465-477`);
+4. the coverage check, which draws nothing (with M, `:480`, `read_coverage`; without M, `:492`,
+   `check_port_advice_coverage`);
 5. M's pointer certificate: the prover's coverage contribution, then one vector of certificate
-   and column-read coefficients (`crates/binary-jolt-verifier/src/verifier/lanes.rs:493`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs:497`).
+   and column-read coefficients (`:480`, `read_coverage`; `:484`, `prepare`; `:488`,
+   `column_claim`).
 
 Each stage runs the protocol of the configured join after its batch
 (`Integer.Bridge.JoinHost.afterBatchSpec`) or of M's record preparation
@@ -180,9 +179,8 @@ def pointerGapSpec {O : OracleBundle} (view : BridgeView O)
 /-- **M's rows price its record preparation.** The coverage contribution is a prover message, so
 it takes no row, and the absorb of the coverage has no node. The pointer certificate's draw is
 one vector of the certificate and column-read coefficients, as in the protocol.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:489` (`read_coverage`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:497` (`column_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`:480` (`read_coverage`), `:484` (`prepare`) and `:488` (`column_claim`) -/
 theorem pointerCertificateRows_exactlyPricedBy (full : FullShape) {O : OracleBundle}
     (view : BridgeView O) (certificate : PointerCertificateView view)
     (same : ∀ bridge ∈ full.base.reserved, PointerViewMatches view certificate bridge) :

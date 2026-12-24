@@ -5,12 +5,14 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
 
 A crossing family registers in two steps
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). The value
-step draws the value point, reads the values, checks that they sum to zero and appends them
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:154-159`, `ValuePoint::register`).
+step draws the value point
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`), reads the
+values, checks that they sum to zero and appends them
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:185-189`, `ValuePoint::register`).
 Only then does the gather step draw the coefficients $(\lambda, \ell, h)$
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-190`). So the errors of the
-family's three claims, and the residual of the providers registered before it, are fixed before
-its coefficients.
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:214-217`, `ValuePoint::register`).
+So the errors of the family's three claims, and the residual of the providers registered before
+it, are fixed before its coefficients.
 
 * The value step does not touch the residual before the family. It is certified for "that
   residual is zero" at no error beyond the family's own certificate (`keptStep_checkedAt`).

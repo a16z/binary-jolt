@@ -49,56 +49,62 @@ citations below the table give the Rust place of every filled entry.
 | `cycleClaims` | (u) | - | (u) | (u) | (u) | (u) |
 | `events` | (v) | (v) | (v) | (v) | (v) | (v) |
 
-* (a) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:159`
-  (`verify_native_stream`) and `:161` (`register_ram`).
-* (b) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:150`
-  (`RegisteredBigint::register`).
+* (a) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:185` (`verify_native_stream`) and `:187` (`register_ram`).
+* (b) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:176` (`RegisteredBigint::register`).
 * (c) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`
   (`SparsePrologue::verify`). The front of M, or of Xbigint when it is on, adds the sparse
   prologue members.
 * (d) `crates/binary-jolt-verifier/src/verifier/outer.rs::outer_groups` (`gf::rounds`).
 * (e) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`.
-* (f) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212` (`ValuePoint::draw`)
-  and `:216` (`register`).
-* (g) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191`
-  (`RegisteredProduct::register`).
-* (h) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218` and `:219`
-  (`prefix_claim`). Each straddle family registers a trace gather and a RAM gather. Its provider
-  reads the trace gathers (`crates/binary-jolt-verifier/src/verifier/lanes.rs:354`,
-  `CycleGather::new`). No provider reads the RAM gather.
-* (i) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:202`
-  (`OffsetGather::prefix_claim`). No provider reads these gathers.
-* (j) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199` (`prefix_claims`) and
+* (f) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:239` (`ValuePoint::draw`) and `:246` (`register`).
+* (g) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:218` (`RegisteredProduct::register`).
+* (h) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:248` and `:249` (`prefix_claim`). Each straddle family registers a trace gather and a RAM
+  gather. Its provider reads the trace gathers
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+  `:342`, `CycleGather::new`). No provider reads the RAM gather.
+* (i) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:229` (`OffsetGather::prefix_claim`). No provider reads these gathers.
+* (j) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:226` (`prefix_claims`) and
   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member`.
   One provider owns the gathers, and `cycle_member` reads the same list.
-* (k) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184` (coverage gathers)
-  and `crates/binary-jolt-verifier/src/verifier/lanes.rs:317` (`CycleGather::new`). M's
-  provider reads its coverage gathers.
-* (l) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:196`
-  (`RegisteredProduct::gathers`) and `crates/binary-jolt-verifier/src/verifier/lanes.rs:338`
+* (k) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:211` (coverage gathers) and
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:305`
+  (`CycleGather::new`). M's provider reads its coverage gathers.
+* (l) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:223` (`RegisteredProduct::gathers`) and
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:327`
   (`CycleGather::with_reflected`). Each binary product's provider reads its gathers.
 * (m) `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`.
 * (n) `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::port_families`.
 * (o) `crates/binary-jolt-verifier/src/statement/keccak.rs::FamilyDescriptor::keccak_ports`.
-* (p) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:224` (`bigint_placement`).
-* (q) `crates/binary-jolt-verifier/src/grinding.rs:463` (`PhaseTable::from_statement_schedule`).
+* (p) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:164` (`bigint_placement`).
+* (q) `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`, `:463`.
   M draws the pointer certificate, and Xbigint draws its record phase.
-* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`prepare`).
-* (s) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106` (`draw_records`).
-* (t) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (`verify`). The host
+* (r) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:140` (`prepare`).
+* (s) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:119`
+  (`draw_records`).
+* (t) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:182-203`. The host
   members come in the order Keccak, M, binary products, Xbigint, then the ports.
 * (u) `stages/reduce/cycles/family/claims.rs::FamilyTerminalPlan::compile`.
-* (v) `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`).
+* (v) `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`.
 * (w) `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry::binary_gathers` and
   `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`. The last
   registering add-on draws the lane pair and slot multipliers. The shape decides which it is.
 * (x) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
   (`column_claim`). Each product reads its count and reduces its columns.
-* (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:141` (`LateInputs`). The
-  Keccak addresses feed the shared port preparation.
-* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`) and `:497`
-  (`column_claim`). M's exchange after `router.cycles` draws the pointer certificate. It then
-  reduces its read plan to a column claim.
+* (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:154`
+  (`LateInputs`). The Keccak addresses feed the shared port preparation.
+* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484`
+  (`prepare`) and `:488` (`column_claim`). M's exchange after `router.cycles` draws the pointer
+  certificate. It then reduces its read plan to a column claim.
 
 ## One registration, two views
 
@@ -110,9 +116,10 @@ RAM gather. `router.slots` reads `SlotContents.slotGathers`, and `router.cycles`
 `SlotContents.cycleProviders`. Both keep Rust's order.
 
 Both stages read the add-ons in one order: M, the binary products, Xbigint, Xkeccak, then
-Zicclsm. `router.slots` reads their gathers in that order (`stream.rs:184` to `:219`).
-`router.cycles` reads the values of M, the products, Xbigint, then Zicclsm, and joins their
-providers in that order (`lanes.rs::RouterSession::cycle_batch` to `:369`, `JoinedCycle::new`).
+Zicclsm. `router.slots` reads their gathers in that order
+(`commitments/stream.rs::read_body`, `:211` to `:249`). `router.cycles` reads the values of M,
+the products, Xbigint, then Zicclsm, and joins their providers in that order
+(`lanes.rs::RouterSession::cycle_batch`, `:265` to `:358`, `JoinedCycle::new` at `:351`).
 Xkeccak has no provider. So the assembly lists the add-ons once, in this order, for both stages.
 
 The host reads M's column claim from M's `cycleExports`, after M's exchange after

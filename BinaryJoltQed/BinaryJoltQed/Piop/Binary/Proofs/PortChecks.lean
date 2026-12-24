@@ -9,14 +9,14 @@ claims $c_{\Delta,P}$ (`BinaryHost.CycleJoin.PortExit`). Rust checks both inside
 segment, not after it.
 * `memory.read` takes $c_{\mathrm{mem}}$ as one more RAM read target. It runs right after
   `router.cycles`, so in Lean it is the first stage of the step after the cycle join.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46`
   (`memory_read::verify::verify_stream`),
   `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`.
 * `reduce.ports` takes each $c_{\Delta,P}$ as the residual of its provider's family. The families
   are members of the `memory.bytecode` batch, next to the record member.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts join the
-  batch), `batch/pipeline.rs::PortBatchInputs::new`.
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:174`
+  (`prepare_ports_stream`) and `:203` (the port hosts join the batch),
+  `batch/pipeline.rs::PortBatchInputs::new`.
 
 So a later stage cannot catch a false port exit claim: once `memory.read` has drawn, every claim
 it hands on may be true. This file charges both checks to the segment, under two named premises,
@@ -78,11 +78,9 @@ starts at `data` because the join returns the data it starts from
 Why it is a premise: the host's step after the join is abstract here.
 `StreamAfter.readChecksMemory` proves it when that step is the pair read batch followed by the
 memory stream (`BinaryHost.CycleJoin.StreamAfter`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`
-(`memory_read::verify::verify_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69`
-(`memory_value::verify::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:46`
+(`memory_read::verify::verify_stream`) and `:80` (`memory_value::verify::verify_stream`),
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 def BinaryHost.CycleJoin.PortExit.ReadChecksMemory {link : host.CycleJoin stage}
     (ports : link.PortExit) (afterErr : Errors afterSpec)
     (handed : host.Joined → O.Data → Prop) : Prop :=
@@ -120,8 +118,8 @@ residual, and builds the batch's native members from the outputs of `memory.read
 `memory.value`. `Composition.Full.Schedule.portBytecodeBatch_hostsPorts` proves it for the
 full configuration's scheduled port batch, with no hosted claim, from the premise that the port
 families check the increment claims (`PortFamiliesCheckIncrements`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:174`
+(`prepare_ports_stream`) and `:203` (the port hosts),
 `batch/pipeline.rs::PortBatchInputs::new` -/
 def BinaryHost.BytecodeBatch.HostsPorts (batch : host.BytecodeBatch digits writes)
     {link : host.CycleJoin stage} (ports : link.PortExit) (hosted : host.Joined → O.Data → Prop) :
