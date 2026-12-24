@@ -27,7 +27,9 @@ shape is the epoch-1 total (`FullProtocolParts.total_of_plain`).
 * `phasePosition_eq_challengeIndex`: the epoch-1 position of a challenge is its priced-draw index.
 * `atNode_le_spanPrice`: the epoch-1 error is at most the error at the joint span map.
 * `plainParts_spanPricedBy`: at a plain shape the full ledger prices the parts' wire at their span.
-* `plainParts_pathErrorLeAt`, `plainParts_fullPathErrorLe`: the path bound.
+* `plainParts_wire_none`: where the statement map is `none`, the wire has no move.
+* `plainParts_pathErrorLeAt`, `plainParts_fullPathErrorLe`: the path bound, with no premise on
+  the statement map.
 -/
 
 noncomputable section
@@ -37,7 +39,7 @@ namespace BinaryJoltQed.Piop.Composition.Full
 open Interactive Interaction PFunctor PFunctor.FreeM Interaction.TwoParty.Lens
 open scoped ENNReal
 open Spec.Full.Epoch1 (Shape slotSpanLogBits)
-open Schedule (PlainShape)
+open Schedule (PlainShape DerivedFacts Extensions Step fullStep fullWire guardedStep stageStep)
 open BinaryJoltQed.Piop.Composition.Epoch1
 
 /-- **The epoch-1 position of a challenge is its priced-draw index**: both count the challenges
@@ -270,6 +272,43 @@ theorem ChallengeNode.elim_done {p : OracleProtocolSpec} (h : p = OracleProtocol
   subst h
   exact c.val.elim
 
+/-- **Where the statement map is `none`, the parts' body is the empty step.** Every host stage of
+`silentBatches` and every extension stage of the plain parts is the empty step, whatever the
+stage conditions. -/
+theorem fullStep_silent (facts : DerivedFacts)
+    (ext : Extensions (Unit × PublicStatement s) (committedBundle s) Unit)
+    (empty : ∀ st, ext st = Step.pass) : fullStep facts s (silentBatches s) ext = Step.pass := by
+  apply Step.chain_eq_pass
+  intro a mem
+  obtain ⟨st, -, rfl⟩ := List.mem_map.1 mem
+  have pass : stageStep (silentBatches s) ext st = Step.pass := by
+    unfold stageStep
+    split
+    · exact empty st
+    · cases st <;> rfl
+  rw [guardedStep, pass]
+  exact Step.when_pass _
+
+/-- **Where the statement map is `none`, the parts' wire has no move**, at every shape. -/
+theorem plainParts_wire_none (hs : toEpoch1 s = none) :
+    (plainParts toEpoch1).wire s = .done := by
+  have hb : (plainParts toEpoch1).batches s = silentBatches s := by
+    simp only [plainParts, hs]
+  change fullWire s.derivedFacts s ((plainParts toEpoch1).batches s)
+    ((plainParts toEpoch1).extensions s) = _
+  generalize (plainParts toEpoch1).batches s = B at hb ⊢
+  subst hb
+  exact congrArg (fun X : Step _ _ _ => X.wire OracleProtocolSpec.done)
+    (fullStep_silent s.derivedFacts _ fun _ => rfl)
+
+/-- **Where the statement map is `none`, the full ledger prices the parts' wire**: the wire has
+no challenge. -/
+theorem plainParts_spanPricedBy_none (hs : toEpoch1 s = none) :
+    SpanPricedBy ((plainParts toEpoch1).ledger s).schedule ((plainParts toEpoch1).wire s)
+      ((plainParts toEpoch1).wireSpan s) :=
+  ⟨validSpan_jointSpanFrom _ _ _ (by rw [length_ledgerNodes_reductionLeadEvents]; omega),
+    fun c _ => (ChallengeNode.elim_done (plainParts_wire_none toEpoch1 hs) c).elim⟩
+
 /-- **At a plain shape the full ledger prices the parts' wire at their span map**, where the
 statement map is `some f`. Every priced
 draw's run of rows lies inside the full ledger: its index lies inside the compressed ledger, which
@@ -302,20 +341,22 @@ theorem plainParts_pathErrorLeAt (plain : PlainShape s) (hs : toEpoch1 s = some 
     (plainParts toEpoch1).PathErrorLeAt s :=
   FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy toEpoch1 plain hs)
 
-/-- **The full path bound of the plain parts at the plain flags.** A supported shape at the plain
-flags that passes the plan checks is plain (`plainShape_of_planLayoutAdmitted`), so the bound at
-each plain shape gives `FullPathErrorLe` at `SupportFlags.plain`, when the statement map is
-defined at every such shape (`defined`).
+/-- **The full path bound of the plain parts at the plain flags**, for every statement map. A
+supported shape at the plain flags that passes the plan checks is plain
+(`plainShape_of_planLayoutAdmitted`). Where the map is `some f` the bound at a plain shape
+applies (`plainParts_pathErrorLeAt`); where it is `none` the wire has no challenge
+(`plainParts_wire_none`).
 
 At flags that support a shape that is not plain the statement would need the add-ons' stages and
 the ledger parts that Rust computes; the plain parts leave them empty there.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-theorem plainParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-    (defined : ∀ s : Shape, SupportedShape SupportFlags.plain s →
-      s.PlanLayoutAdmitted mirrors slotSpanLogBits → ∃ f, toEpoch1 s = some f) :
+theorem plainParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
     FullPathErrorLe (plainParts toEpoch1) mirrors SupportFlags.plain :=
   fun s supported checked =>
-    have ⟨_, hs⟩ := defined s supported checked
-    plainParts_pathErrorLeAt toEpoch1 (plainShape_of_planLayoutAdmitted supported checked) hs
+    match hs : toEpoch1 s with
+    | some _ =>
+      plainParts_pathErrorLeAt toEpoch1 (plainShape_of_planLayoutAdmitted supported checked) hs
+    | none =>
+      FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy_none toEpoch1 hs)
 
 end BinaryJoltQed.Piop.Composition.Full

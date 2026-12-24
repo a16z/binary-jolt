@@ -688,6 +688,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
 | [`Piop/Composition/Full/Instances/Plain.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain.lean) | Today's protocol as full protocol parts | hand-written |
+| [`Piop/Composition/Full/Instances/Plain/Complete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Complete.lean) | Completeness inputs of today's protocol at the projected statement | hand-written |
+| [`Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/CompleteUpTo.lean) | Completeness of today's protocol at the projected statement, up to an abort error | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Path.lean) | The path bound of today's protocol as full protocol parts | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Projected.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Projected.lean) | Today's protocol as full protocol parts at the projected statement | hand-written |
 | [`Piop/Composition/Full/Instances/Plain/Sound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Plain/Sound.lean) | Knowledge soundness of today's protocol as full protocol parts | hand-written |

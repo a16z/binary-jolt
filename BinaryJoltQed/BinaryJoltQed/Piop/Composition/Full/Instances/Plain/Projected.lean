@@ -34,7 +34,7 @@ the projection and every statement projects.
   project under `TodayPlacementLaw`.
 * `ShapeProjects.fullRelation`: a halting run of the projection is a witness of the full relation.
 * `projectedParts_fullRbrKnowledgeSound`: knowledge soundness of the plain parts at the projection.
-* `projectedParts_fullPathErrorLe`: the path bound at the projection.
+* `projectedParts_fullPathErrorLe`: the path bound at the projection, with no premise.
 -/
 
 noncomputable section
@@ -146,14 +146,12 @@ theorem projectedParts_fullRbrKnowledgeSound (mirrors : _root_.BinaryJoltQed.Ful
     have h := ShapeProjects.of_planLayoutAdmitted law supported checked
     ⟨_, projectedMap_eq h, fun x w run => h.fullRelation x.1 x.2 w run⟩
 
-/-- **The path bound of today's protocol at the projected statement.** Under the placement law
-the projection map is defined at every shape that the headline reads, so the plain parts at it
-satisfy `FullPathErrorLe` at `SupportFlags.plain` (`plainParts_fullPathErrorLe`).
+/-- **The path bound of today's protocol at the projected statement.** The plain parts satisfy
+`FullPathErrorLe` at `SupportFlags.plain` along every statement map (`plainParts_fullPathErrorLe`),
+so along the projection with no premise.
 `crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
-theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
-    (law : TodayPlacementLaw mirrors) :
+theorem projectedParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
     FullPathErrorLe (plainParts projectedMap) mirrors SupportFlags.plain :=
-  plainParts_fullPathErrorLe projectedMap mirrors fun _ supported checked =>
-    ⟨_, projectedMap_eq (ShapeProjects.of_planLayoutAdmitted law supported checked)⟩
+  plainParts_fullPathErrorLe projectedMap mirrors
 
 end BinaryJoltQed.Piop.Composition.Full
