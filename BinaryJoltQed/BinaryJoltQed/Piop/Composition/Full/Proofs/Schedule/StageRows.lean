@@ -36,6 +36,8 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 ## Main definitions
 
 * `FullShape.stageRows`: the ledger rows of each stage.
+* `FullShape.streamAtRead`: the rows of each stage, with the memory stream's rows at
+  `memory.read`.
 
 ## Main results
 
@@ -43,6 +45,10 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 * `FullShape.schedule_eq_segments`: segments whose rows are the stage rows, up to a suffix of
   stages left to the closing script, give the ledger in the form of the `ledger_eq` premise of
   `FullProtocolParts.fullPathErrorLe_of_segments`.
+* `FullShape.schedule_eq_segments_of`: the same for segments that list any regrouping of the
+  stage rows that keeps them in order.
+* `FullShape.schedule_eq_streamSegments`: the same for a host that runs the memory stream as one
+  step at `memory.read`, as Rust does (`Schedule.HostBatches.withJoinSteps`).
 -/
 
 noncomputable section
@@ -289,6 +295,27 @@ private theorem flatMap_take_drop {α β : Type*} (k : ℕ) (l : List α) (f : �
     l.flatMap f = (l.take k).flatMap f ++ (l.drop k).flatMap f := by
   rw [← List.flatMap_append, List.take_append_drop]
 
+/-- **Segments that list a regrouping of the stage rows give the ledger, with a suffix left to
+the close.**
+
+`rowsOf` gives each body stage some rows, and over the body they list the same rows as the stage
+rows (`same`). This is how a host that runs the work of several stages as one step writes its
+rows: that step's stage takes all their rows, and the others take none. The first `k` body stages
+have segments whose rows are `rowsOf` (`rows`); the remaining stages have segments with no rows
+(`rest`), since the closing script runs their work. Then the ledger is the segments' rows in stage
+order, followed by `rowsOf` of the remaining stages: the `ledger_eq` premise of
+`FullProtocolParts.fullPathErrorLe_of_segments`. -/
+theorem schedule_eq_segments_of {α : Type*} (rowsOf : Stage → List Ledger.Full.Event)
+    (same : Stage.body.flatMap rowsOf = Stage.body.flatMap (stageRows full))
+    (segs : Stage → List (List Ledger.Full.Event × α)) (k : ℕ)
+    (rows : ∀ st ∈ Stage.body.take k, (segs st).flatMap Prod.fst = rowsOf st)
+    (rest : ∀ st ∈ Stage.body.drop k, (segs st).flatMap Prod.fst = []) :
+    full.schedule =
+      (Stage.body.flatMap segs).flatMap Prod.fst ++ (Stage.body.drop k).flatMap rowsOf := by
+  rw [schedule_eq_stageRows, ← same, List.flatMap_assoc, flatMap_take_drop k Stage.body rowsOf,
+    flatMap_take_drop k Stage.body, flatMap_congr_mem rows, List.flatMap_eq_nil_iff.2 rest,
+    List.append_nil]
+
 /-- **Segments that list the stage rows give the ledger, with a suffix left to the close.**
 
 The first `k` body stages each have segments whose rows are the stage's rows (`rows`); the
@@ -296,16 +323,75 @@ remaining stages have segments with no rows (`rest`), since the closing script r
 Then the ledger is the segments' rows in stage order, followed by the rows of the remaining
 stages. With `tail` the rows of those stages, this is the `ledger_eq` premise of
 `FullProtocolParts.fullPathErrorLe_of_segments`. A host that runs every stage as its own step
-takes `k` the number of body stages, and the tail is empty. -/
+takes `k` the number of body stages, and the tail is empty. A host that runs the memory stream as
+one step at `memory.read` uses `schedule_eq_streamSegments` instead. -/
 theorem schedule_eq_segments {α : Type*} (segs : Stage → List (List Ledger.Full.Event × α))
     (k : ℕ) (rows : ∀ st ∈ Stage.body.take k, (segs st).flatMap Prod.fst = stageRows full st)
     (rest : ∀ st ∈ Stage.body.drop k, (segs st).flatMap Prod.fst = []) :
     full.schedule =
       (Stage.body.flatMap segs).flatMap Prod.fst ++
-        (Stage.body.drop k).flatMap (stageRows full) := by
-  rw [schedule_eq_stageRows, List.flatMap_assoc, flatMap_take_drop k Stage.body (stageRows full),
-    flatMap_take_drop k Stage.body, flatMap_congr_mem rows, List.flatMap_eq_nil_iff.2 rest,
-    List.append_nil]
+        (Stage.body.drop k).flatMap (stageRows full) :=
+  schedule_eq_segments_of full (stageRows full) rfl segs k rows rest
+
+/-! ### The memory stream as one step at `memory.read` -/
+
+/-- **The rows of each stage, with the memory stream's rows at `memory.read`.** Rust runs the
+read batch, the image of a committed program, the advice reduction and `memory.value` as one call
+under the stage mark `memory.read`. So `memory.read` takes the rows of all four, in that order,
+and `memory.image`, the advice reduction and `memory.value` take none. Every other stage keeps
+the rows of `rowsOf`.
+`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`memory::stream::verify`) -/
+def streamAtRead {α : Type*} (rowsOf : Stage → List α) (st : Stage) : List α :=
+  if st = .memoryRead then
+    rowsOf .memoryRead ++ rowsOf .memoryImage ++ rowsOf .adviceReduction ++ rowsOf .memoryValue
+  else if st = .memoryImage ∨ st = .adviceReduction ∨ st = .memoryValue then []
+  else rowsOf st
+
+/-- Moving the memory stream's rows to `memory.read` keeps the rows of the body in order, since
+the four stages are consecutive. -/
+theorem body_flatMap_streamAtRead {α : Type*} (rowsOf : Stage → List α) :
+    Stage.body.flatMap (streamAtRead rowsOf) = Stage.body.flatMap rowsOf := by
+  rw [body_flatMap, body_flatMap]
+  simp only [streamAtRead, reduceCtorEq, ↓reduceIte, or_self, or_false, or_true,
+    List.append_nil, List.append_assoc]
+
+/-- **At `memory.read` the moved stage rows are the memory stream's.** -/
+theorem streamAtRead_stageRows_memoryRead :
+    streamAtRead (stageRows full) .memoryRead = memoryStreamRows full := by
+  simp only [streamAtRead, stageRows, memoryStreamRows, ↓reduceIte, List.append_assoc]
+
+/-- **The image, the advice reduction and `memory.value` have no moved rows.** -/
+theorem streamAtRead_of_mem {α : Type*} (rowsOf : Stage → List α) {st : Stage}
+    (mem : st ∈ [Stage.memoryImage, .adviceReduction, .memoryValue]) :
+    streamAtRead rowsOf st = [] := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl <;>
+    simp only [streamAtRead, reduceCtorEq, ↓reduceIte, or_self, or_false, or_true]
+
+/-- **Every other stage keeps its rows.** -/
+theorem streamAtRead_of_ne {α : Type*} (rowsOf : Stage → List α) {st : Stage}
+    (read : st ≠ .memoryRead) (image : st ≠ .memoryImage) (advice : st ≠ .adviceReduction)
+    (value : st ≠ .memoryValue) : streamAtRead rowsOf st = rowsOf st := by
+  simp only [streamAtRead, read, image, advice, value, or_self, ↓reduceIte]
+
+/-- **Segments of a host that runs the memory stream at `memory.read` give the ledger.** This is
+`schedule_eq_segments` for such a host: the segments of `memory.read` list the rows of the whole
+stream (`FullShape.memoryStreamRows`, by `streamAtRead_stageRows_memoryRead`), those of the
+image, the advice reduction and `memory.value` list none (`streamAtRead_of_mem`), and every other
+stage's segments list its stage rows (`streamAtRead_of_ne`). It gives the `ledger_eq` premise of
+`FullProtocolParts.fullPathErrorLe_of_segments` for the host `Schedule.HostBatches.withJoinSteps`.
+`crates/binary-jolt-verifier/src/verifier.rs:94` (the stage mark `memory.read`),
+`crates/binary-jolt-verifier/src/verifier.rs:95` (the call of `memory::stream::verify`) -/
+theorem schedule_eq_streamSegments {α : Type*}
+    (segs : Stage → List (List Ledger.Full.Event × α)) (k : ℕ)
+    (rows : ∀ st ∈ Stage.body.take k,
+      (segs st).flatMap Prod.fst = streamAtRead (stageRows full) st)
+    (rest : ∀ st ∈ Stage.body.drop k, (segs st).flatMap Prod.fst = []) :
+    full.schedule =
+      (Stage.body.flatMap segs).flatMap Prod.fst ++
+        (Stage.body.drop k).flatMap (streamAtRead (stageRows full)) :=
+  schedule_eq_segments_of full _ (body_flatMap_streamAtRead _) segs k rows rest
 
 end FullShape
 

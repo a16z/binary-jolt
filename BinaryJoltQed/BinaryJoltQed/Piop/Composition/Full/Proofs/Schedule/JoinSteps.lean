@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.JoinRows
+import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.StageRows
 import BinaryJoltQed.Piop.Router.Cycles.Proofs.Keeps
 
 /-!
@@ -24,7 +25,20 @@ stage mark `memory.read` (`crates/binary-jolt-verifier/src/verifier.rs:94`,
 `memory.read`, priced by the rows of all four (`FullShape.memoryStreamRows`). The stages
 `memory.image`, the advice reduction and `memory.value` are the empty step, so no stage runs a
 batch of the stream a second time. The image and the advice reduction are extension stages, so
-the extensions change too (`Schedule.Extensions.withJoinSteps`).
+the extensions change too (`Schedule.Extensions.withJoinSteps`). The ledger split by stage for
+this host puts the stream's rows on `memory.read` and none on the other three
+(`FullShape.schedule_eq_streamSegments`).
+
+Why dropping the image and advice extension steps loses no check: the memory stream's script
+runs both. `MemoryStream.memoryStream` is the image step, then the advice step, then the value
+stage, each under its gate, and `BinaryHost.CycleJoin.StreamAfter.after_eq` says that the step
+after the join is the pair read batch followed by that script. This is Rust's order: inside
+`memory::stream::verify`, `memory_image::verify::verify_stream` runs when the program is
+committed and the role has no input, and `advice::reduction::verify_stream` runs when the chunk
+has an advice binding and a genesis
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`). The verifier calls the two
+checks nowhere else, so running the extension steps as well would run them twice.
 
 The five stages between the join and `memory.read` (the crossing weights, the Xbigint records,
 the product reads, the coverage check and M's pointer certificate) stay separate stages. They
@@ -53,6 +67,8 @@ The join's step uses that the configured join hands the committed data on unchan
   and `memory.value` run the empty step.
 * `Schedule.HostBatches.withJoinSteps_checkedAt`: the host's three stages, certified at the
   ledger's rows of `router.slots`, `router.cycles` and the memory stream.
+* `FullShape.streamAtRead_joinStages`: those rows are the rows of the three stages in the ledger
+  split by stage for this host.
 -/
 
 noncomputable section
@@ -144,8 +160,8 @@ def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B 
       if st = .memoryValue then Step.pass else hb.step st }
 
 /-- **The extensions with the memory stream left to the step after the join.** The step after
-the join runs the image and the advice reduction, so those two extension stages are the empty
-step. Every other extension is that of `ext`.
+the join runs the image and the advice reduction (`MemoryStream.memoryStream`), so those two
+extension stages are the empty step. Every other extension is that of `ext`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction) -/
 def Extensions.withJoinSteps (ext : Extensions I B σ) : Extensions I B σ := fun st =>
@@ -353,7 +369,9 @@ host runs the step before the join at `router.slots`, the join at `router.cycles
 after it at `memory.read`. The first two are certified at the rows of their stage, the third at
 the rows of the memory stream (`FullShape.memoryStreamRows`), in the ledger's order
 (`FullShape.schedule_eq_joinParts`). The image, the advice reduction and `memory.value` are the
-empty step (`HostBatches.stageStep_withJoinSteps_streamRest`).
+empty step (`HostBatches.stageStep_withJoinSteps_streamRest`). These are the rows of the three
+stages in the ledger split by stage for this host (`FullShape.streamAtRead_joinStages`,
+`FullShape.schedule_eq_streamSegments`).
 
 How to read the conditions: the slot batch goes from `JoinStart` to a true join input and true
 port exit claims. The join carries the port exit claims and gives true output claims. The five
@@ -425,5 +443,22 @@ theorem Schedule.HostBatches.withJoinSteps_checkedAt (full : FullShape)
       joined_merge i⟩
 
 end Host
+
+/-- **The rows of the three router stages in the ledger split by stage for a host that runs the
+memory stream at `memory.read`.** They are the rows at which
+`Schedule.HostBatches.withJoinSteps_checkedAt` certifies the three steps: the slot batch's at
+`router.slots`, the join's at `router.cycles` and the whole stream's at `memory.read`. So
+segments with these rows and the three steps' wires meet the `rows` premise of
+`FullShape.schedule_eq_streamSegments` at those stages. -/
+theorem FullShape.streamAtRead_joinStages (full : FullShape) :
+    FullShape.streamAtRead (FullShape.stageRows full) .routerSlots =
+        FullShape.routerSlotsRows full ∧
+      FullShape.streamAtRead (FullShape.stageRows full) .routerCycles =
+        lift (FullShape.routerCyclesRows full) ∧
+      FullShape.streamAtRead (FullShape.stageRows full) .memoryRead =
+        FullShape.memoryStreamRows full :=
+  ⟨FullShape.streamAtRead_of_ne _ (by decide) (by decide) (by decide) (by decide),
+    FullShape.streamAtRead_of_ne _ (by decide) (by decide) (by decide) (by decide),
+    FullShape.streamAtRead_stageRows_memoryRead full⟩
 
 end BinaryJoltQed.Piop.Composition.Full
