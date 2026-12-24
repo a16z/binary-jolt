@@ -682,10 +682,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/DrawCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/DrawCounts.lean) | More node counts: vectors, oracle messages and uneven repetitions | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/FrontPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontPricing.lean) | Exact pricing of the BitZ front under Xbigint | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/FrontRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontRows.lean) | The rows of the BitZ front under Xbigint, phase by phase | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/InventoryLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/InventoryLaws.lean) | The port batch's members and families, from the shape | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean) | Exact pricing of the Xkeccak RAM gathers and record phases | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakNative.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakNative.lean) | Exact pricing of the native Keccak GKR exchange | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/MFrontPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MFrontPricing.lean) | Exact pricing of the M front | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean) | The priced draws of the shared tick with a merged draw | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/NoRecordBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NoRecordBatch.lean) | The port batch of a configuration with no binary product records | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/OptionalForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/OptionalForest.lean) | The BitZ front with an optional exponent forest | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/PortBatchShape.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/PortBatchShape.lean) | The port batch of a full shape | hand-written |

@@ -651,10 +651,12 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.CycleRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.DrawCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontRows
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.InventoryLaws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MFrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NoRecordBatch
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortBatchShape
