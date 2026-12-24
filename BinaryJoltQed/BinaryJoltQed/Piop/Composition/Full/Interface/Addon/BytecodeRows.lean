@@ -28,12 +28,14 @@ draws the port parameters itself before the host batch. The ledger puts that dra
 then `reduce` at line 237). The two orders agree, since no row lies between the two stages. So
 the port batch is priced by the rows of both stages together (`portBatch_exactlyPricedBy`), and
 not by the rows of `memory.bytecode` alone when the ports draw (`portBatch_not_exactlyPricedBy`).
+`PortSegments.lean` gives the segments of the two stages in that form.
 
 For a committed program the ledger's batch rows end with the static column point. Rust draws it
 after the host batch (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:315`,
 `static_columns`). The Lean host batch and the port batch stop at the terminal messages. So
 exact pricing holds exactly for public programs (`memoryBytecode_exactlyPricedBy_iff`). Rust
-agrees with the ledger here: the Lean batch lacks that draw.
+agrees with the ledger here: the Lean batch lacks that draw. `BytecodeColumns.lean` appends the
+draw and prices the batch exactly for both kinds of program.
 
 ## Main definitions
 

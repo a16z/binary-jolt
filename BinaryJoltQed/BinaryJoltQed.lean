@@ -667,6 +667,7 @@ import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
 import BinaryJoltQed.Piop.Composition.Full.HonestSheets
 import BinaryJoltQed.Piop.Composition.Full.InScopeShape
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BytecodeColumns
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.BytecodeRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.CycleRows
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.DrawCounts
@@ -678,6 +679,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MFrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.MergedTickDraws
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.NodeCounts
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.OptionalForest
+import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.PortSegments
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ProductExchanges
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ScheduledTicks
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedForest
