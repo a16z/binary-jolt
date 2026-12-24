@@ -931,6 +931,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Contents
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.JointDecoders
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prices
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prologue
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Proof

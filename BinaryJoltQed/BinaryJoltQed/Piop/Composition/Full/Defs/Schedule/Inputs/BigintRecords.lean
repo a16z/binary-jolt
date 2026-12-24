@@ -66,15 +66,11 @@ def bigintCertificateGroups (logRecords mirrors : ℕ) : List GroupKind :=
 /-- **The dimensions of the Xbigint records that no Lean layer computes from the shape.** Each
 is to be replaced by a function of the shape.
 
-* `certificate`: not read. The ledger derives a class's certificate groups from the shape
-  (`Shape.bigintClass`); the field stays until the constructions of these parts drop it.
 * `recordMembers`, `port`: a class's record members and RAM port family. They come from the
   class's placement and the port plan.
 * `endpoints`: the number of native Xbigint endpoints.
 * `familyClaims`: the tensor and deferred claims of the Xbigint family group. -/
 structure BigintRecordParts where
-  /-- Not read: the ledger derives the certificate groups (`Shape.bigintClass`). -/
-  certificate : Call → List GroupKind
   /-- A class's record members at the bytecode stage. -/
   recordMembers : Call → List (List ℕ)
   /-- A class's RAM port family. -/

@@ -963,6 +963,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/Front.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Front.lean) | The Xbigint front on the host's bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Increment.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Increment.lean) | The Xbigint increment read of the committed columns | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prices.lean) | The ledger prices of the Xbigint slots where Xbigint is on | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prologue.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prologue.lean) | The sparse prologue under Xbigint | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Proof.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Proof.lean) | The proofs of Xbigint, as far as the stages certify them | hand-written |

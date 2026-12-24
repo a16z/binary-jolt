@@ -70,7 +70,7 @@ def plainLedgerParts : LedgerInputParts where
   keccakEarlyMembers _ := []
   keccakPort _ := ⟨0, 0, [], [], false, false⟩
   keccakPortClaims := 0
-  bigint := ⟨fun _ => [], fun _ => [], fun _ => ⟨0, 0, [], [], false, false⟩, 0, 0⟩
+  bigint := ⟨fun _ => [], fun _ => ⟨0, 0, [], [], false, false⟩, 0, 0⟩
 
 /-- **The prover's hidden route at a plain shape**: the M record pointers `π` and the crossing
 route `ρ` of the epoch-1 script `PublicVerifier.run π ρ`. Rust's verifier reads neither: the

@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.Examples
 import BinaryJoltQed.Piop.Composition.Full.Interface.PricedExchange
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Prices
 
 /-!
@@ -38,6 +39,8 @@ The other fields stay named premises of `proof`.
 * `BigintParts.sound_of_route`: the `sound` field at one shape from a certificate where Xbigint
   is on.
 * `BigintParts.prices_of_disabled`: where Xbigint is off, the ledger prices the slots.
+* `BigintParts.sound_of_outer`: the `sound` field at one shape from the certificate of the
+  exchange before `spartan.outer` (`outerExchange_checked`) and its lift (`OuterRoute`).
 -/
 
 noncomputable section
@@ -84,18 +87,37 @@ theorem prices_of_disabled {s : Shape} (off : ext.semantics.enabled s.configurat
   rw [empty.events p, empty.spec p]
   exact exactlyPricedBy_done
 
-/-- **The proofs of Xbigint's slots `BigintParts.slots`.** `sound` is `sound_of_route`, and
+/-- **The verifier certifies Xbigint's identities at one shape, from the exchange before
+`spartan.outer`.** Where Xbigint is on, the route's lift carries the exchange's certificate
+(`outerExchange_checked`) to the whole verifier, and its `identities` read the identities off
+what the exchange certifies. `tail` and `keeps` are the front's unproved facts. -/
+theorem sound_of_outer (C : BigintParts H.toHostObjects) (replay : C.Replay)
+    {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
+    (tail : C.TailChecked deferred) (keeps : C.FrontKeeps) {s : Shape}
+    (premise : H.Instance s → (H.Bundle s).Data → Prop)
+    (route : Addon.xbigint.enabled s.configuration = true → C.OuterRoute deferred s premise) :
+    ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
+      fun i d => premise i d → (C.slots replay).semantics.Identities s i d :=
+  sound_of_route (C.slots replay) rfl premise fun on =>
+    ExtensionProof.sound_of_checked fun i d =>
+      ((route on).lifts i d fun t v other =>
+        C.outerExchange_checked tail keeps (route on).front (route on).large i t v
+          (H.defaultRoute s) d other ((route on).valid i) (route on).gathers
+          fun ho => (route on).exponents ho i).weaken
+        (fun h p _ => (route on).identities i d h p) fun _ _ h => h
+
+/-- **The proofs of Xbigint's slots `BigintParts.slots`.** `sound` is `sound_of_outer`, and
 `prices` is `prices_of_disabled` where Xbigint is off and `pricesOn` where it is on. Each
 other input is an unproved fact named after its field; what each needs:
 
 * `premise`: what Xbigint assumes on committed data. The registration assumes the membership
   of each class (`Bigint.ClassRecords.MembershipHolds`), and the record phase assumes true
   pushes and counts (`Bigint.RecordInputsTrue`), which the cycle member's certificate gives.
-* `route`: a certificate of the whole verifier after the commitments where Xbigint is on. The
-  stages have certificates at their ledger rows (`registration_checkedAt_shape`,
-  `records_checkedAt_increment`) and the slot gathers and cycle member have the provider
-  contract (`BigintGathers.provider_sourcesAgree`). Missing: the lift of these certificates
-  through the host stages, as `Products.ProductSegment.checked_remaining` does for the products.
+* `deferred`, `tail`, `keeps`, `outer`: the front's unproved facts (`TailChecked`,
+  `FrontKeeps`) and, per shape where Xbigint is on, an `OuterRoute`: the exchange before
+  `spartan.outer` is certified (`outerExchange_checked`); missing is its lift through the host
+  stages to the whole verifier (`OuterRoute.lifts`), as `Products.ProductSegment.Lifts` is for
+  the products.
 * `honest`: the honest run's Xbigint values pass each stage. Missing: completeness of each
   stage.
 * `encodes`: the honest commitment holds Xbigint's records. Missing: the placement of the
@@ -109,10 +131,10 @@ other input is an unproved fact named after its field; what each needs:
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
 def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : SupportFlags)
     (premise : (s : Shape) → H.Instance s → (H.Bundle s).Data → Prop)
-    (route : Integer.PublishedPrimeCountBound → ∀ s, SupportedShape support s →
-      Addon.xbigint.enabled s.configuration = true →
-      ClaimCertificate (fun i => H.remaining s (H.defaultRoute s) i) (H.error s)
-        fun i d => premise s i d → (C.slots replay).semantics.Identities s i d)
+    {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
+    (tail : C.TailChecked deferred) (keeps : C.FrontKeeps)
+    (outer : ∀ s, SupportedShape support s → Addon.xbigint.enabled s.configuration = true →
+      C.OuterRoute deferred s (premise s))
     (honest : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
       HonestAddonPasses H (C.slots replay) s x w)
     (encodes : ∀ s, SupportedShape support s → ∀ x w, H.HonestInput s x w →
@@ -126,7 +148,7 @@ def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : Suppo
       (C.slots replay).contents.adviceCount s i d r = H.coverageTerm s i d .xbigint r) :
     ExtensionProof H (C.slots replay) support where
   premise := premise
-  sound bound s hs := sound_of_route (C.slots replay) rfl (premise s) (route bound s hs)
+  sound _ s hs := sound_of_outer C replay tail keeps (premise s) (outer s hs)
   honest := honest
   prices s hs := by
     by_cases on : Addon.xbigint.enabled s.configuration = true
