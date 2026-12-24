@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.Interface.PathBound
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.UniqueSource
 
 /-!
 # Parts with no challenge satisfy the three headlines
@@ -21,11 +22,11 @@ an algorithm, which the `Choreo` language allows. The wire after the message has
 * The path bound holds because the protocol has no challenge, so every path sum is zero.
 * Completeness holds on an honest input exactly when the input has a witness of the relation.
   For a public program `HonestRun` gives one. For a committed table `HonestRun` names one encoded
-  program that halts, while the relation asks every encoded program to halt. Lean does not prove
-  that a table encodes at most one program, so completeness takes `HonestRunInRelation` as a
-  premise. Any parts that satisfy completeness and knowledge soundness with path errors below one
-  need the same fact: an honest input outside the relation would be accepted with probability one
-  and extracted with probability at most the path error.
+  program that halts, while the relation asks every encoded program to halt. A table encodes at
+  most one program (`Program.EncodesSource.eq`), so the two agree (`honestRunInRelation`). Any
+  parts that satisfy completeness and knowledge soundness with path errors below one need the
+  same fact: an honest input outside the relation would be accepted with probability one and
+  extracted with probability at most the path error.
 
 The construction needs nothing about the sheets: the relation is decided from the statement and
 the input oracle, which the verifier reads in full.
@@ -41,7 +42,8 @@ the input oracle, which the verifier reads in full.
 
 * `degenerateParts_rbrKnowledgeSound`: knowledge soundness at every admitted shape.
 * `degenerateParts_pathErrorLe`: the path bound.
-* `degenerateParts_complete`: completeness, given `HonestRunInRelation`.
+* `Degenerate.honestRunInRelation`: every honest input has a witness of the relation.
+* `degenerateParts_complete`: completeness.
 -/
 
 noncomputable section
@@ -276,16 +278,23 @@ theorem rbrKnowledgeSoundness_of_accepts {protocol : OracleProtocolSpec} {StmtIn
 
 /-! ### Completeness -/
 
-/-- **An honest input has a witness of the relation.** This is not proved. For a public program
-`HonestRun` gives a halting run of the program (`runsTo_of_honestProgramRun_publicProgram`),
-which is a witness. For a committed table `HonestRun` names one program that the table encodes
-and its halting run, while `FullRelation` asks every program that the table encodes to halt. The
-two agree when a table encodes at most one program, which Lean does not prove. Rust identifies
-the committed program by its key: `crates/binary-jolt-verifier/src/key.rs::ProgramKey`,
+/-- **An honest input has a witness of the relation.** `honestRunInRelation` proves it. For a
+public program `HonestRun` gives a halting run of the program, which is a witness. For a
+committed table `HonestRun` names one program that the table encodes and its halting run, while
+`FullRelation` asks every program that the table encodes to halt. The two agree because a table
+encodes at most one program. Rust identifies the committed program by its key:
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey`,
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram`. -/
 def HonestRunInRelation : Prop :=
   ∀ s (x : FullInput s) w, HonestRun (Program.committedSupplement fullTyping)
     (semanticInstance x.1 x.2) w → ∃ w', FullRelation fullTyping s x w'
+
+/-- **Every honest input has a witness of the relation**: its own witness. A committed table
+encodes at most one program, since the image bytes at each listed PC decode to at most one
+instruction of `fullSet` (`BinaryJoltQed.Full.fullSet_lawful`). -/
+theorem honestRunInRelation : HonestRunInRelation := fun s _ w honest =>
+  ⟨w, programRuns_of_honestProgramRun (BinaryJoltQed.Full.fullSet_lawful s.configuration)
+    s.index _ honest⟩
 
 /-- The closing script accepts every input in the relation. -/
 theorem closeScript_perfectlyComplete (s : Shape) :
@@ -384,13 +393,12 @@ theorem degenerateParts_pathErrorLe (sheets : (s : Shape) → FullInput s →
   exact (sum_challengeNodesOn_of_eq_pass _
     (Degenerate.parts_fullStep_eq_pass sheets ledgerParts s) _ path).trans_le zero_le
 
-/-- **The degenerate parts are complete on every honest input that has a witness of the
-relation.** `HonestRunInRelation` says that every honest input has one. -/
+/-- **The degenerate parts are complete.** Every honest input has a witness of the relation
+(`honestRunInRelation`), and the closing script accepts every input that has one. -/
 theorem degenerateParts_complete (sheets : (s : Shape) → FullInput s →
     Spec.Full.Epoch1.Witness s → TraceSheets s)
     (ledgerParts : Shape → Spec.Full.Epoch1.LedgerInputParts)
-    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
-    (honest : HonestRunInRelation) :
+    (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) :
     FullComplete (degenerateParts sheets ledgerParts) mirrors support := by
   intro s _ _ oracle
   have run : Choreo.PerfectlyComplete ((degenerateParts sheets ledgerParts).remainingAt s ())
@@ -403,6 +411,6 @@ theorem degenerateParts_complete (sheets : (s : Shape) → FullInput s →
       (rel := fun z _ => ∃ w, FullRelation fullTyping s z w)
       (L := {o | ∃ w, FullRelation fullTyping s (o.1, o.2.1) w}) fun _ _ _ h => h)
     run).completeness oracle
-  exact fun x w hw => full x _ (honest s x w hw)
+  exact fun x w hw => full x _ (honestRunInRelation s x w hw)
 
 end BinaryJoltQed.Piop.Composition.Full

@@ -155,8 +155,8 @@ variable (L : HostLayout) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
   (support : SupportFlags)
 
 /-- **Completeness for hosted parts.** All parts that run the layout `L` satisfy
-`FullComplete`. This is not proved. The condition does not fix what the stages check. A
-committed table also needs `Degenerate.HonestRunInRelation`, which no module proves.
+`FullComplete`. This is not proved. The condition does not fix what the stages check. An
+honest input is in the relation, also for a committed table (`Degenerate.honestRunInRelation`).
 `crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
 def FullHostedComplete : Prop :=
   ∀ P : FullProtocolParts, P.Hosted L support → FullComplete P mirrors support

@@ -74,9 +74,8 @@ open Schedule (HostBatches Extensions fullWire fullRemaining)
 the parts that later modules supply. Each field says what it must be. The record is a scaffold
 for one value built from Rust's stages. On their own the top statements do not pin the verifier:
 parts with no challenge satisfy all three (`degenerateParts_rbrKnowledgeSound`,
-`degenerateParts_pathErrorLe`, and `degenerateParts_complete` under
-`Degenerate.HonestRunInRelation`). Read them at a named value, such as `plainParts`, or for parts
-that meet `FullProtocolParts.Hosted` (`Hosted.lean`).
+`degenerateParts_pathErrorLe` and `degenerateParts_complete`). Read them at a named value, such
+as `plainParts`, or for parts that meet `FullProtocolParts.Hosted` (`Hosted.lean`).
 
 Read the fields in four groups.
 * The prover's hidden choices: `Route`, `defaultRoute` and `honestRoute`.

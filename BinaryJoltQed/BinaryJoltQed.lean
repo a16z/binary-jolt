@@ -787,6 +787,7 @@ import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LoweredCodec
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.RowsEncoded
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.Run
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.UniqueSource
 import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.ValueForgery
 import BinaryJoltQed.Piop.Composition.Full.Program.Relation
 import BinaryJoltQed.Piop.Composition.Full.Program.RowSourceReplay
