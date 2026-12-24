@@ -4,6 +4,7 @@ use super::read_checking_support::{basis, point, word, Fixture};
 use crate::support;
 use binary_jolt_prover::plane::{BinaryJoltPlane, BinaryWitnessView};
 use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::stages::memory::read;
 use binary_jolt_prover::stages::StageProver;
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_prover::{plane::BinaryJoltWitness, stages::memory::read::MemoryReadBatchKernels};
@@ -322,7 +323,7 @@ fn memory_read_proves_the_replayed_state_and_cube_definitions() {
             .begin_batch(
                 &inputs,
                 &challenges,
-                &mut ClaimRecorder::derived_inputs(),
+                &mut ClaimRecorder::new(read::steps(&batch)),
                 &mut fixture.batch(&fixture.statement).2,
             )
             .unwrap();
@@ -531,7 +532,7 @@ fn memory_read_dense_cubic_members_have_the_specified_zero_extension_scales() {
             &inputs,
             &inputs_points,
             &challenges,
-            ClaimRecorder::derived_inputs(),
+            ClaimRecorder::new(read::steps(&batch)),
             &mut transcript,
         )
         .unwrap();
@@ -555,7 +556,7 @@ fn memory_read_dense_cubic_members_have_the_specified_zero_extension_scales() {
         .begin_batch(
             &inputs,
             &challenges,
-            &mut ClaimRecorder::derived_inputs(),
+            &mut ClaimRecorder::new(read::steps(&batch)),
             &mut fixture.batch(&fixture.statement).2,
         )
         .unwrap();

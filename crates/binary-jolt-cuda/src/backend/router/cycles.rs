@@ -6,6 +6,7 @@ mod terminals;
 mod tests;
 
 use crate::device::telemetry::Phase;
+use binary_jolt_transcript::event::{Action, Message};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -22,14 +23,14 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::routers::router_shapes;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_prover::recorder::{ClaimBinding, ClaimLayout, ClaimRecorder};
+use binary_jolt_prover::recorder::{ClaimRecorder, Step};
 use binary_jolt_prover::stages::hosted::device::{
     AttachedLinkSpec, CycleLinkSpec, CycleTermsSpec, DeviceMemberTerminal, HostedDeviceSpec,
     NativeCyclesSpec, ResidentJoinPosition,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::cycles::{
-    prepare_router_cycles_device, LinkWitness, PortLinkRecords,
+    native_actions, prepare_router_cycles_device, LinkWitness, PortLinkRecords,
 };
 use binary_jolt_prover::state::{Host, PublishHosted, RestoreHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{
@@ -613,17 +614,28 @@ fn plans(
     Ok((lift, round))
 }
 
+fn cells(steps: &[Step], message: Message) -> Vec<Action> {
+    let steps = steps.iter().filter(|(_, id)| id.message == message);
+    steps
+        .flat_map(|&(action, id)| std::iter::repeat_n(action, id.width))
+        .collect()
+}
+
 // Hosted schedules relocate inputs after the native terminals. Resolve claims
-// in transcript order, then coalesce omissions in physical slot order.
+// in transcript order, then coalesce omissions in physical slot order. Inputs
+// past the steps are skipped and terminals past `outputs` are sent.
 fn cycle_slots(
     schedule: &Schedule,
-    layout: &ClaimLayout,
+    steps: &[Step],
+    outputs: &[Action],
     values: &mut Values,
-) -> Result<Vec<ClaimBinding>, ScheduleError> {
-    let mut slots = vec![ClaimBinding::Absorb; schedule.slot_counts().0 as usize];
+) -> Result<Vec<Action>, ScheduleError> {
+    let mut slots = vec![Action::Absorb; schedule.slot_counts().0 as usize];
     let inputs = schedule.batch_claim().ok_or_else(shape_error)?.inputs;
+    let actions = cells(steps, Message::Input);
     for i in 0..inputs.len {
-        slots[(inputs.start + i) as usize] = layout.input(i as usize);
+        slots[(inputs.start + i) as usize] =
+            actions.get(i as usize).copied().unwrap_or(Action::Skip);
     }
     let mut terminal = 0;
     for op in schedule.ops() {
@@ -634,7 +646,7 @@ fn cycle_slots(
         } = op
         {
             for slot in range.start..range.start + range.len {
-                slots[slot as usize] = layout.output(terminal);
+                slots[slot as usize] = outputs.get(terminal).copied().unwrap_or(Action::Send);
                 terminal += 1;
             }
         }
@@ -642,7 +654,7 @@ fn cycle_slots(
     let mut start = 0;
     for group in slots.chunk_by(|a, b| a == b) {
         let len = group.len() as u32;
-        if group.first() == Some(&ClaimBinding::Skip) {
+        if group.first() == Some(&Action::Skip) {
             values
                 .mark_derived(ValueRange { start, len })
                 .map_err(|_| shape_error())?;

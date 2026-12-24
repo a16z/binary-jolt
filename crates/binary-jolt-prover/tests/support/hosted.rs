@@ -98,5 +98,5 @@ where
         &mut recorder,
         transcript,
     )?;
-    recorder.finish_hosted(&[], None, transcript)
+    recorder.finish_hosted(&[], transcript)
 }

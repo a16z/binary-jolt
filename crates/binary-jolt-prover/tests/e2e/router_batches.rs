@@ -1,8 +1,10 @@
 //! Independent machine and cube oracles for the two router batches.
 use super::routes::{bit, fetched, lane_claims, point, selector, source};
 use crate::support::{self, narrow};
-use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::recorder::{ClaimRecorder, Steps};
+use binary_jolt_prover::stages::router::cycles::cycle_layout;
 use binary_jolt_transcript::ScriptedLaneInspection;
+use binary_jolt_verifier::stages::router::cycles::ports::PortLinks;
 
 use binary_jolt_arith::Layout;
 use binary_jolt_prover::plane::BinaryJoltPlane;
@@ -195,7 +197,7 @@ fn prove_router_batches(witness: &BinaryJoltWitness) {
             &inputs,
             &input_points,
             &challenges,
-            ClaimRecorder::derived_inputs(),
+            ClaimRecorder::new(Steps::skip_inputs("router.slots", 1)),
             &mut prover,
         )
         .unwrap();
@@ -343,7 +345,10 @@ fn prove_router_batches(witness: &BinaryJoltWitness) {
             &inputs,
             &input_points,
             &challenges,
-            ClaimRecorder::derived_inputs(),
+            ClaimRecorder::new(Steps::new(
+                "router.cycles",
+                cycle_layout(&cycle, &PortLinks::default(), false, 0).unwrap(),
+            )),
             &mut prover,
         )
         .unwrap();

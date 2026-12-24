@@ -143,7 +143,8 @@ fn shared_tables_fold_once_per_challenge() {
 // keep: (d) Inline nonces and a shared prefix exit must leave all transcript calls unchanged.
 #[test]
 fn stream_interleaves_prefix_exit_and_rounds() {
-    use crate::recorder::ClaimRecorder;
+    use crate::recorder::{claims, ClaimRecorder, Steps, StreamRecorder};
+    use binary_jolt_transcript::event::{ClearSends, Message};
     use binary_jolt_transcript::{schedule::Output, sumcheck::BinaryDegreeSchedule};
     use binary_jolt_verifier::transcript::recorded_fixture;
     use jolt_sumcheck::{BatchMember, DegreeSchedule};
@@ -193,10 +194,18 @@ fn stream_interleaves_prefix_exit_and_rounds() {
     )
     .unwrap();
     let mut output = Output::default();
-    let mut stream = HostedRecorder::stream(
-        StreamRecorder::new(&mut output, "router.slots")
-            .send_inputs(1..2)
-            .derived_outputs(0..1),
+    let slots = "router.slots";
+    let mut steps = Steps::new(
+        slots,
+        [
+            (Action::Absorb, claims(slots, Message::Input, 0, 1)),
+            (Action::Send, claims(slots, Message::Input, 1, 1)),
+            (Action::Absorb, claims(slots, Message::Output, 0, 1)),
+        ],
+    )
+    .with_native(2);
+    let mut stream = HostedRecorder::new(
+        StreamRecorder::new(&mut output, &mut steps, ClearSends),
         vec![Box::new(Prefix), Box::new(Prefix)],
     );
     let mut original = HostedRecorder::new(
@@ -222,12 +231,8 @@ fn stream_interleaves_prefix_exit_and_rounds() {
         );
     }
     let outputs = [F128::from_raw(17), F128::from_raw(23)];
-    let _ = stream
-        .finish_hosted(&outputs, None, &mut transcript)
-        .unwrap();
-    let (recorded, outcomes) = original
-        .finish_hosted(&outputs, None, &mut expected)
-        .unwrap();
+    let _ = stream.finish_hosted(&outputs, &mut transcript).unwrap();
+    let (recorded, outcomes) = original.finish_hosted(&outputs, &mut expected).unwrap();
     assert_eq!(transcript.events(), expected.events());
 
     let mut wire = Output::default();

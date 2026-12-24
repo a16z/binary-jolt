@@ -1,5 +1,5 @@
 //! Prover driver for the shared seventeen short router rounds.
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
 use crate::state::Host;
 
@@ -61,7 +61,7 @@ pub fn prove<
     spartan_outer: &SpartanOuterBatchOutput,
 ) -> Result<(BatchProof<RouterFoldValues>, Output), BinaryJoltProverError> {
     let (rounds, output) = run(checked, kernels, transcript, spartan_outer, |members| {
-        HostedRecorder::new(ClaimRecorder::derived_inputs(), members)
+        HostedRecorder::new(ClaimRecorder::new(Steps::skip_inputs(STAGE, 1)), members)
     })?;
     let values = router_slots::verify::values(&output.claims);
     Ok((BatchProof { rounds, values }, output))
@@ -94,16 +94,21 @@ pub fn prove_stream_with<
     wire: &mut Wire,
     sends: E,
 ) -> Result<Output, BinaryJoltProverError> {
+    let mut steps = Steps::skip_inputs(STAGE, 1);
     let (_, output) = run(checked, kernels, transcript, spartan_outer, |members| {
-        HostedRecorder::stream(
-            StreamRecorder::with_sends(wire, "router.slots", sends).derived_inputs(),
-            members,
-        )
+        HostedRecorder::new(StreamRecorder::new(wire, &mut steps, sends), members)
     })?;
     Ok(output)
 }
 
-fn run<D: DigitWord, S: BitsCommitmentScheme, T: PreparedTranscript, R: SumcheckRecorder<F128>>(
+const STAGE: &str = "router.slots";
+
+fn run<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: PreparedTranscript,
+    R: SumcheckRecorder<F128> + StepRecorder,
+>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     transcript: &mut T,

@@ -8,10 +8,11 @@ use crate::optimized::mirror::ChunkMirrorPrepare;
 use crate::optimized::tail::{BitsReductionPrepare, BytecodeReadCyclePrepare, RamRaProductPrepare};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::prover::backend::ReduceCyclesInputs;
-use crate::recorder::{ClaimRecorder, StreamRecorder};
+use crate::recorder::{ClaimRecorder, StepRecorder, Steps, StreamRecorder};
 use crate::stages::StageProver;
 use crate::state::BinaryProofState;
 use crate::state::Host;
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
@@ -190,7 +191,7 @@ where
         inputs,
         families,
         host,
-        ClaimRecorder::derived_inputs(),
+        ClaimRecorder::new(Steps::skip_inputs(STAGE, 4)),
     )?;
     Ok((BatchProof { rounds, values }, output))
 }
@@ -225,16 +226,19 @@ where
         inputs.memory_bytecode,
     )?
     .with_bridge(inputs.bridge);
-    let recorder = StreamRecorder::new(wire, "reduce.cycles").derived_inputs();
+    let mut steps = Steps::skip_inputs(STAGE, 4);
+    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
     let (_, columns, output) = run(kernels, transcript, inputs, families, host, recorder)?;
     Ok((columns, output))
 }
+
+const STAGE: &str = "reduce.cycles";
 
 fn run<
     B: ?Sized,
     D: DigitWord,
     T: FieldTranscript<F128> + ProverTranscript,
-    R: SumcheckRecorder<F128>,
+    R: SumcheckRecorder<F128> + StepRecorder,
 >(
     kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     transcript: &mut T,

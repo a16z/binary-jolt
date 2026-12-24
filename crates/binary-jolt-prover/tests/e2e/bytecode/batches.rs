@@ -242,7 +242,7 @@ fn memory_bytecode_and_reduce_cycles_schedule_matches_reference_layout_literals(
             .begin_batch(
                 &inputs,
                 &challenges,
-                &mut ClaimRecorder::derived_inputs(),
+                &mut ClaimRecorder::new(Steps::skip_inputs("reduce.cycles", 4)),
                 &mut transcript,
             )
             .unwrap();

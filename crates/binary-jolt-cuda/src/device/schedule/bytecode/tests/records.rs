@@ -3,6 +3,7 @@ use crate::device::schedule::bytecode::hosted::{RecordSchedule, Source};
 use crate::device::schedule::ram::batch::Batch;
 use crate::device::MEMORY_BYTECODE;
 use binary_jolt_arith::Addon;
+use binary_jolt_prover::recorder::Steps;
 use binary_jolt_prover::stages::hosted::{HostedProver, HostedRecording};
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::commitment::Face;
@@ -226,7 +227,8 @@ struct CpuBatch {
 
 fn cpu_batch(fixture: &Fixture, log_k: usize, members: Vec<Box<dyn HostedProver>>) -> CpuBatch {
     let mut cpu = tape();
-    let mut recorder = HostedRecorder::new(ClaimRecorder::derived_inputs(), members);
+    let recorder = ClaimRecorder::new(Steps::skip_inputs("memory.bytecode", 1));
+    let mut recorder = HostedRecorder::new(recorder, members);
     recorder.absorb_input_claims(&[fixture.claim], &mut cpu);
     assert_eq!(
         EndState::capture(&cpu).unwrap(),
@@ -262,9 +264,7 @@ fn cpu_batch(fixture: &Fixture, log_k: usize, members: Vec<Box<dyn HostedProver>
         .sum();
     let columns = packed_columns(&fixture.words, &proved.challenges).unwrap();
     let native_outputs = std::iter::once(address).chain(columns).collect::<Vec<_>>();
-    let recording = recorder
-        .finish_hosted(&native_outputs, None, &mut cpu)
-        .unwrap();
+    let recording = recorder.finish_hosted(&native_outputs, &mut cpu).unwrap();
 
     CpuBatch {
         cpu,

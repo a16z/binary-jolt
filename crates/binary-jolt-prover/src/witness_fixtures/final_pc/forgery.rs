@@ -364,13 +364,9 @@ fn forge_bytecode_address_batch(
     let committed = checked.preprocessing().key().is_some();
     let challenges = inputs.batch.draw_challenges(transcript).unwrap();
     let members = host(transcript, wire);
-    let recorder = StreamRecorder::new(wire, "memory.bytecode").derived_inputs();
-    let recorder = if committed {
-        recorder
-    } else {
-        recorder.skip_outputs(1..1 + SHEET_COLUMNS)
-    };
-    let mut recorder = HostedRecorder::stream(recorder, members);
+    let mut steps = crate::stages::memory::bytecode::steps(committed);
+    let recorder = StreamRecorder::new(wire, &mut steps, ClearSends);
+    let mut recorder = HostedRecorder::new(recorder, members);
     let (prelude, _) = inputs
         .batch
         .begin_batch(&inputs.claims, &challenges, &mut recorder, transcript)
@@ -480,7 +476,7 @@ fn forge_bytecode_address_batch(
         .derive_opening_points(&point, &inputs.points)
         .unwrap();
     let (_, outcomes) = recorder
-        .finish_hosted(&inputs.batch.opening_values(&claims), None, transcript)
+        .finish_hosted(&inputs.batch.opening_values(&claims), transcript)
         .unwrap();
     let column_point = committed.then(|| {
         binary_jolt_verifier::transcript::static_columns(transcript, Face::Bytecode).unwrap()
@@ -641,8 +637,9 @@ pub(super) fn forge_hole_fetch_prefix(
         spartan_outer: Default::default(),
     };
     let input_points = batch.empty_input_points();
-    let recorder = StreamRecorder::new(&mut wire, "spartan.outer").derived_inputs();
-    let mut recorder = HostedRecorder::stream(recorder, members);
+    let mut steps = Steps::skip_inputs("spartan.outer", 1);
+    let recorder = StreamRecorder::new(&mut wire, &mut steps, ClearSends);
+    let mut recorder = HostedRecorder::new(recorder, members);
     let (prelude, coefficients) = batch
         .begin_batch(&inputs, &challenges, &mut recorder, &mut transcript)
         .unwrap();
@@ -715,7 +712,7 @@ pub(super) fn forge_hole_fetch_prefix(
         proved.final_claim
     );
     let _ = recorder
-        .finish_hosted(&batch.opening_values(&claims), None, &mut transcript)
+        .finish_hosted(&batch.opening_values(&claims), &mut transcript)
         .unwrap();
     proof[..wire.position()].copy_from_slice(&wire.into_bytes());
 }

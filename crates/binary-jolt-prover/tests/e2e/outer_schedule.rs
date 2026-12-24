@@ -14,7 +14,7 @@ use binary_jolt_prover::{
     optimized::source::SourcePreparation,
     plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord},
     prover::{prove_admitted_in, prove_with_transcript, CpuBackend, CpuKernels, ProvingBackend},
-    recorder::ClaimRecorder,
+    recorder::{ClaimRecorder, Steps},
     stages::hosted::HostedRecorder,
     state::BinaryProofState,
     test_programs::{program_fixture, Program},
@@ -104,7 +104,7 @@ fn spartan_outer_schedule_matches_production() {
     }
     assert_eq!(schedule, alternate, "placeholder change in count or metadata");
 
-    let mut live = HostedRecorder::new(ClaimRecorder::derived_inputs(), Vec::new());
+    let mut live = HostedRecorder::new(ClaimRecorder::new(Steps::skip_inputs("spartan.outer", 1)), Vec::new());
     let (head, _) = batch.begin_batch(
         &inputs, &challenges, &mut live, &mut cpu.inner_at(start),
     ).unwrap();

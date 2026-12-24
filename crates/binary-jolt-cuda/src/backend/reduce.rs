@@ -13,7 +13,7 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::ReduceCyclesInputs;
 use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_prover::recorder::StreamRecorder;
+use binary_jolt_prover::recorder::{Steps, StreamRecorder};
 use binary_jolt_prover::stages::hosted::device::{
     FamilyBankRecipe, FamilyReductionSpec, HostedDeviceSpec,
 };
@@ -21,6 +21,7 @@ use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::reduce::cycles::family::prove_column_values_stream;
 use binary_jolt_prover::stages::StageProver;
 use binary_jolt_prover::state::{Host, PublishHosted, RestoreHosted, TakeHosted};
+use binary_jolt_transcript::event::ClearSends;
 #[cfg(any(not(test), feature = "cuda"))]
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_transcript::schedule::Output as WireOutput;
@@ -650,13 +651,14 @@ fn prove_drawn<T: PreparedTranscript, D: DigitWord>(
         })
         .map_err(device_error)?;
     session.allow_host(BATCH)?;
+    let mut steps = Steps::skip_inputs(BATCH, 4);
     let proved = inputs.batch.prove(
         kernels,
         &mut SequentialRounds,
         &inputs.claims,
         &inputs.points,
         challenges,
-        StreamRecorder::new(out, BATCH).derived_inputs(),
+        StreamRecorder::new(out, &mut steps, ClearSends),
         transcript,
     )?;
     let point = proved
