@@ -88,8 +88,12 @@ identities on a statement and committed data, and the carry-less outputs of the 
 This is a fact about the core of the verifier and is not proved: the host leaves
 `CoreIdentities` abstract. What the core contributes is everything but the output word: the
 step reads its sources from the registers and keeps the other registers, the PC moves on, a step
-with `rd = x0` changes nothing, and the census of the carry-less records fits the header. Rust
-checks the registers in the register value evaluation
+with `rd = x0` changes nothing, and the census of the carry-less records fits the header. That
+census counts only the Zbc steps with a nonzero destination (`zbcTyping`), the steps that
+`DecodesRun` covers: Rust lowers a Zbc instruction with `rd = x0` to a `NOOP` row
+(`crates/binary-jolt-arith/src/bytecode/lower.rs:328`, `Bytecode::family_row`), and its trace
+pushes no record for it (`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:539`).
+Rust checks the registers in the register value evaluation
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:189` (`ValEvaluationValues::expand`)
 and the bytecode in `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47`
 (`BytecodeReadAddress::new`). -/
