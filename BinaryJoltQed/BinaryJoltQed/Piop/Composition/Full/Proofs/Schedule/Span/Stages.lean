@@ -278,7 +278,7 @@ theorem Schedule.JoinSlots.slotStep_spanCheckedAt (full : FullShape)
     exact Step.spanCheckedAt_ofScript_of_checkedAt d.preSpec _ r.setPre _ i data
       (routerSlotsRows_exactlyPricedBy full shape noClosing)
       (fun v => d.link.pre_keeps (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v) data) cert
-  | closing h closing sound errors =>
+  | closing h closing sound =>
     exact Step.spanCheckedAt_ofScript_of_checkedAt (slotRoundsSpec h.exit) _ r.setPre _ i data
       (routerSlotsRows_exactlyPricedBy_rounds full closing h.exit)
       (fun _ => h.rounds_keeps _ _ _ _ _ data) cert

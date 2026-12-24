@@ -732,6 +732,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/GatherPricing.lean) | Exact pricing of the slot section with a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Handoff.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Handoff.lean) | The slot step after a closing gather | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Slot/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Pricing.lean) | Exact pricing of the slot batch | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Slot/Registration.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Slot/Registration.lean) | The closing gather's certificate ends where the slot rounds start | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamBatches.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamBatches.lean) | Exact pricing of the memory stream's image, advice and value batches | hand-written |
 | [`Piop/Composition/Full/Interface/Host/StreamPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/StreamPricing.lean) | Exact pricing of the memory stream | hand-written |
 | [`Piop/Composition/Full/Interface/HostReads.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/HostReads.lean) | Where the add-ons read the host's draws, on the decomposition | hand-written |
