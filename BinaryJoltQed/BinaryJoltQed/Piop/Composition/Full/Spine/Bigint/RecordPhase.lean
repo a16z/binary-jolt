@@ -38,6 +38,8 @@ gathers, which are fixed before the phase. So a run that fails one rejects in bo
 * `one_le_recordPhaseLoss`: the ledger charges the record phase at least loss one.
 * `records_checkedAt_rows`: the same certificate at the errors of the ledger's rows
   `BigintRecords.recordEvents`.
+* `coordinates_shapeRecordGroups`: the shape's ledger record groups have the coordinates of the
+  classes' phase vector, given each class's record exponent and pointer widths.
 
 ## How the certificate reads the phase
 
@@ -359,10 +361,8 @@ Why each premise:
 * `hn`, `hPushed`: the ledger lists one entry per class and two pushed coefficients per class.
   For the shape's ledger `Shape.bigintRecords` both hold (`shape_pushed`).
 * `hClass`: each class's certificate groups in the ledger draw its point and its mirror
-  coefficients, `logRecords + mirrorCount`. The groups are a parameter of the ledger
-  (`BigintRecordParts.certificate`), so this does not follow from the shape: with no
-  certificate group and one class of a positive record exponent, the ledger draws three
-  coordinates and the classes' vector at least four.
+  coefficients, `logRecords + mirrorCount`. For the shape's ledger it follows from the classes'
+  record exponents and pointer widths (`coordinates_shapeRecordGroups`).
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`) -/
 theorem coordinates_recordGroups_eq (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (hn : records.classes.length = n)
@@ -381,5 +381,50 @@ theorem coordinates_recordGroups_eq (records : Ledger.Full.BigintRecords)
 theorem shape_pushed (s : Spec.Full.Epoch1.Shape) (parts : Spec.Full.Epoch1.BigintRecordParts) :
     (s.bigintRecords parts).pushed = 2 * (s.bigintRecords parts).classes.length := by
   simp [Spec.Full.Epoch1.Shape.bigintRecords, Spec.Full.Epoch1.membershipSourceCount]
+
+/-- **A record reduction's mirror coefficients are the affine draws of its pointer widths.** -/
+theorem mirrorCount_eq_affineMirrorDraws (R : RecordReduction O) :
+    R.mirrorCount = Spec.Full.Epoch1.affineMirrorDraws (List.ofFn R.pointer.width) := by
+  simp only [RecordReduction.mirrorCount, RecordReduction.digitCount, RecordReduction.mirrored,
+    Integer.Bridge.PointerLayout.mirrored, Spec.Full.Epoch1.affineMirrorDraws, List.length_finRange,
+    List.ofFn_eq_map, List.filter_map, List.length_map]
+  rfl
+
+/-- **Each class of the shape's ledger draws its record point and the shared pointer's mirror
+coefficients.**
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:240` (`append_record_geometry`) -/
+theorem shapeClass_certificate (s : Spec.Full.Epoch1.Shape)
+    (parts : Spec.Full.Epoch1.BigintRecordParts) {c : Ledger.Full.BigintClass}
+    (mem : c ∈ (s.bigintRecords parts).classes) :
+    (c.certificate.map (·.len)).sum =
+      c.logRecords + Spec.Full.Epoch1.affineMirrorDraws
+        (Spec.Full.Epoch1.bigintPointerWidths s.core.logT) := by
+  obtain ⟨call, -, rfl⟩ := List.mem_map.mp mem
+  simp [Spec.Full.Epoch1.Shape.bigintClass, Spec.Full.Epoch1.bigintCertificateGroups,
+    Ledger.GroupKind.len]
+
+/-- **The shape's ledger record groups have the coordinates of the classes' phase vector.** This
+is `coordinates_recordGroups_eq` at the shape's ledger, with `hClass` proved from facts about the
+classes alone.
+
+Why each premise:
+* `hn`: the classes are the ledger's, one per occupied class.
+* `hRecords`: each class has the record exponent of its ledger entry, the base-2 logarithm of its
+  declared capacity.
+* `hWidths`: each class's pointer has the digit widths of the shared Xbigint pointer at the
+  shape's trace exponent. Rust reads them from the class's pointer, which the placement builds
+  from that geometry (`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53`).
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:212` (`record_phase`) -/
+theorem coordinates_shapeRecordGroups (s : Spec.Full.Epoch1.Shape)
+    (parts : Spec.Full.Epoch1.BigintRecordParts) (classes : Fin n → RecordReduction O)
+    (hn : (s.bigintRecords parts).classes.length = n)
+    (hRecords : ∀ j : Fin n,
+      (classes j).logRecords = ((s.bigintRecords parts).classes[j.1]'(hn ▸ j.2)).logRecords)
+    (hWidths : ∀ j : Fin n,
+      List.ofFn (classes j).pointer.width = Spec.Full.Epoch1.bigintPointerWidths s.core.logT) :
+    coordinates (s.bigintRecords parts).recordGroups = recordCoordinates classes := by
+  refine coordinates_recordGroups_eq _ classes hn (by rw [shape_pushed, hn]) fun j => ?_
+  rw [shapeClass_certificate s parts (List.getElem_mem _), mirrorCount_eq_affineMirrorDraws,
+    hWidths j, hRecords j]
 
 end BinaryJoltQed.Piop.Composition.Full.Spine.BigintParts

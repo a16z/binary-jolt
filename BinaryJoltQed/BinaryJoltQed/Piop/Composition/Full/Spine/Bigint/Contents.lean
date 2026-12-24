@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.FrontPricing
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Front
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Increment
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Slots
+import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Tail
 import BinaryJoltQed.Piop.Composition.Full.Spine.Gated
 
 /-!
@@ -34,9 +35,10 @@ registration and the record phase are gated by `occupied`, and the front by `fro
   bundle (`BigintParts.front`, `bitzFrontExchange`). What stays a parameter is what Rust's
   front reads beyond it (`crates/binary-jolt-verifier/src/bitz/front.rs:372`): the integer
   system and the prime source (tied to the ledger's front by `agrees`), the bits on the bundle,
-  the transcript after the head, and the tail. The tail is the auxiliary commitment, whose
-  oracle the host's bundle does not hold, and the exponent forest, which shares ticks with the
-  Keccak GKR (`front.rs:389` to `:404`). Its result `Fronted` holds the normalized endpoints
+  the transcript after the head, and the tail's exchange. The tail is the auxiliary commitment,
+  whose oracle the host's bundle does not hold, and the exponent forest, which shares ticks with
+  the Keccak GKR (`front.rs:389` to `:404`). Its spec and rows are definitions of the forest and
+  the Keccak side of the ticks (`FrontTail`). Its result `Fronted` holds the normalized endpoints
   that the registration reads
   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
@@ -58,7 +60,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Full.Spine
 
 open Interactive Interaction
-open Spec.Full.Epoch1 (Shape BigintRecordParts)
+open Spec.Full.Epoch1 (Shape BigintRecordParts LedgerInputParts)
 open Schedule (Addon familyOccupied)
 open Verifier.Transcript (F128)
 open Integer.Bridge (wordBits)
@@ -88,24 +90,32 @@ abbrev gatherCount (s : Shape) (parts : BigintRecordParts) : ℕ :=
 abbrev classCount (s : Shape) (parts : BigintRecordParts) : ℕ :=
   (s.bigintRecords parts).classes.length
 
+/-- **The shape has an Xbigint front**: Xbigint's arithmetic plan exists. The front runs only
+then; a shape with Xbigint records and no front is rejected at the registration.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:127` (`bigint_arithmetic`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
+def frontRuns (s : Shape) : Bool :=
+  s.derivedFacts.xbigintArithmetic
+
 /-- The coordinates of the record phase's vector in the ledger. -/
 abbrev recordCount (s : Shape) (parts : BigintRecordParts) : ℕ :=
   coordinates (s.bigintRecords parts).recordGroups
 
 end BigintParts
 
-open BigintParts (pointCount gatherCount classCount recordCount)
+open BigintParts (pointCount gatherCount classCount recordCount frontRuns)
 
 /-- **What the Xbigint slots read from the host, and the parts no module defines.** Every size
-is the ledger's, from the shape's record parts `recordParts`, so each spec depends on the shape
+is the ledger's, from the shape's ledger parts `ledgerParts`, so each spec depends on the shape
 alone.
 
 How to read the fields:
 * `system`, `source`, `bits`, `afterHead`: the front's head (the prime phase and the integer
-  argument, `bitzFrontExchange`) on the host's bundle; `arithmetic` and `agrees` tie its
-  dimensions to the ledger's front.
-* `tailSpec`, `tail`, `tailEvents`, `Fronted`, `unfronted`: the front's tail (the auxiliary
-  commitment and the exponent forest) as an exchange, its rows and its result.
+  argument, `bitzFrontExchange`) on the host's bundle; `agrees` ties its dimensions to the
+  ledger's front `xbigintArithmeticFront`.
+* `tailParts`, `forest`, `tailUniform`, `tail`, `Fronted`, `unfronted`: the front's tail (the
+  auxiliary commitment and the exponent forest): what it reads, its spec's facts, the exchange
+  and its result.
 * `adviceClaims`: the result of `advice_claims_with_plan`, `none` when it fails.
 * `classesOk`, `shapeOk`: Rust's shape checks of the registration and of the record phase.
 * `afterRegistration`, `afterRecords`: the host's transcript after each phase.
@@ -119,8 +129,9 @@ How to read the fields:
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
 structure BigintParts (H : HostObjects) where
-  /-- The ledger's record parts of the shape. -/
-  recordParts : Shape → BigintRecordParts
+  /-- The ledger's input parts of the shape: the Keccak and Xbigint dimensions that no Lean
+  layer computes from the shape. -/
+  ledgerParts : Shape → LedgerInputParts
   /-- The integer system of the front: its record slots, bits and equation slots. -/
   system : Shape → IntegerSystem
   /-- The prime source of the front: a fixed prime, or a sampled one. -/
@@ -129,14 +140,17 @@ structure BigintParts (H : HostObjects) where
   bits : (s : Shape) → (H.Bundle s).Data → (system s).Bits
   /-- The host's transcript after the front's head, at its bit query. -/
   afterHead : (s : Shape) → H.Transcript s → BitQuery (system s) → H.Transcript s
-  /-- The ledger's Xbigint arithmetic front at the shape. -/
-  arithmetic : Shape → ArithmeticFront
   /-- The head's prime source and integer system give the ledger's dimensions. -/
-  agrees : ∀ s, ModularAgrees (arithmetic s) (source s) (system s)
-  /-- The spec of the front's tail: the auxiliary commitment and the exponent forest. -/
-  tailSpec : Shape → OracleProtocolSpec
+  agrees : ∀ s, ModularAgrees (xbigintArithmeticFront s) (source s) (system s)
+  /-- What the front's tail reads beyond the ledger's front: the forest, its leaf sources and
+  the Keccak side of the shared ticks. -/
+  tailParts : (s : Shape) → FrontTail (H.Bundle s)
+    (s.ledgerShape (s.ledgerInputs (ledgerParts s))) (xbigintArithmeticFront s).front
+  /-- Where the shape has an Xbigint front, the plan's forest is the tail's schedule. -/
+  forest : ∀ s, frontRuns s = true →
+    (xbigintArithmeticFront s).front.plan.toExponentSchedule = some (tailParts s).schedule
   /-- The tail's challenges are uniform draws. -/
-  tailUniform : ∀ s, Choreo.HasUniformChallenges (tailSpec s)
+  tailUniform : ∀ s, Choreo.HasUniformChallenges (tailParts s).spec
   /-- The result of the front. -/
   Fronted : Shape → Type
   /-- The front's result where the shape has no Xbigint front, which no accepting run with
@@ -145,9 +159,7 @@ structure BigintParts (H : HostObjects) where
   /-- The front's tail as an exchange, at the head's bit query. -/
   tail : (s : Shape) → H.Instance s → BitQuery (system s) → H.Transcript s →
     H.Draws s .beforeOuter → StageExchange (H.Bundle s) (H.Route s) (Fronted s × H.Transcript s)
-      (tailSpec s)
-  /-- The ledger rows of the tail. -/
-  tailEvents : Shape → List Ledger.Full.Event
+      (tailParts s).spec
   /-- The derived advice claims. -/
   AdviceClaims : Shape → Type
   /-- The derivation of the advice claims, `none` when it fails. -/
@@ -158,19 +170,20 @@ structure BigintParts (H : HostObjects) where
   classesOk : (s : Shape) → H.Instance s → Fronted s → Bool
   /-- The host's transcript after the registration. -/
   afterRegistration : (s : Shape) → H.Transcript s →
-    (Fin (pointCount s (recordParts s)) → F128) → (Fin (gatherCount s (recordParts s)) → F128) →
-      H.Transcript s
+    (Fin (pointCount s (ledgerParts s).bigint) → F128) →
+      (Fin (gatherCount s (ledgerParts s).bigint) → F128) → H.Transcript s
   /-- The occupied classes, with public record pointers. -/
-  classes : (s : Shape) → H.Instance s → Fin (classCount s (recordParts s)) →
+  classes : (s : Shape) → H.Instance s → Fin (classCount s (ledgerParts s).bigint) →
     ClassRecords (H.Bundle s)
   /-- The classes' points have the ledger's coordinates. -/
-  classes_points : ∀ s i, pointCoordinates (classes s i) = pointCount s (recordParts s)
+  classes_points : ∀ s i, pointCoordinates (classes s i) = pointCount s (ledgerParts s).bigint
   /-- The RAM words that the port weights read. -/
   sources : (s : Shape) → RamSources (H.Bundle s)
   /-- The native endpoints of the front. -/
   endpoints : (s : Shape) → H.Instance s → Fronted s → List Keccak.Link.Endpoint
   /-- The ledger counts the native endpoints. -/
-  endpoints_length : ∀ s i f, (endpoints s i f).length = (s.bigintRecords (recordParts s)).endpoints
+  endpoints_length : ∀ s i f,
+    (endpoints s i f).length = (s.bigintRecords (ledgerParts s).bigint).endpoints
   /-- The `Advice` table. -/
   advice : (s : Shape) → (H.Bundle s).Data → Weight F128
   /-- The `Imm` table. -/
@@ -179,23 +192,23 @@ structure BigintParts (H : HostObjects) where
   straddle : Shape → Bool × Bool
   /-- The true trailing values of the cycle member: the increment and the coverage counts. -/
   reads : (s : Shape) → (H.Bundle s).Data → (Fin wordBits → F128) → (Fin s.core.logT → F128) →
-    Fin (ProviderKind.bigint (classCount s (recordParts s))).readCount → F128
+    Fin (ProviderKind.bigint (classCount s (ledgerParts s).bigint)).readCount → F128
   /-- The record phase's shape checks. -/
   shapeOk : (s : Shape) → H.Instance s → H.Draws s .afterCycles → Bool
   /-- The host's transcript after the record phase. -/
-  afterRecords : (s : Shape) → H.Transcript s → (Fin (recordCount s (recordParts s)) → F128) →
-    (Fin 1 → F128) → H.Transcript s
+  afterRecords : (s : Shape) → H.Transcript s →
+    (Fin (recordCount s (ledgerParts s).bigint) → F128) → (Fin 1 → F128) → H.Transcript s
   /-- The values the host reads after the record phase. -/
-  recordExports : (s : Shape) → (Fin (recordCount s (recordParts s)) → F128) → (Fin 1 → F128) →
-    List (H.CycleExport s)
+  recordExports : (s : Shape) → (Fin (recordCount s (ledgerParts s).bigint) → F128) →
+    (Fin 1 → F128) → List (H.CycleExport s)
   /-- The record members of `memory.bytecode`. -/
   bytecodeMembers : (s : Shape) → H.Instance s → Fronted s →
-    (Fin (gatherCount s (recordParts s)) → F128) → (Fin (recordCount s (recordParts s)) → F128) →
-      H.Draws s .bytecode → List (HostedClaim (H.Bundle s))
+    (Fin (gatherCount s (ledgerParts s).bigint) → F128) →
+      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .bytecode → List (HostedClaim (H.Bundle s))
   /-- The tensor claims of `reduce.cycles`. -/
   cycleClaims : (s : Shape) → (i : H.Instance s) → Fronted s →
-    (Fin (gatherCount s (recordParts s)) → F128) → (Fin (recordCount s (recordParts s)) → F128) →
-      H.Draws s .reduce → List (Reduce.Cycles.TensorClaim (H.table s))
+    (Fin (gatherCount s (ledgerParts s).bigint) → F128) →
+      (Fin (recordCount s (ledgerParts s).bigint) → F128) → H.Draws s .reduce → List (Reduce.Cycles.TensorClaim (H.table s))
   /-- The port families of the classes. -/
   portIds : Shape → List Ports.PortId
   /-- What the Xbigint checks establish on the committed data. -/
@@ -204,6 +217,22 @@ structure BigintParts (H : HostObjects) where
 namespace BigintParts
 
 variable {H : HostObjects} (C : BigintParts H)
+
+/-- The ledger's Xbigint record parts of the shape. -/
+abbrev recordParts (s : Shape) : BigintRecordParts :=
+  (C.ledgerParts s).bigint
+
+/-- **The ledger shape of the shape**, at the slots' ledger parts. -/
+abbrev ledger (s : Shape) : Ledger.Full.FullShape :=
+  s.ledgerShape (s.ledgerInputs (C.ledgerParts s))
+
+/-- The spec of the front's tail: the auxiliary commitment and the exponent forest. -/
+abbrev tailSpec (s : Shape) : OracleProtocolSpec :=
+  (C.tailParts s).spec
+
+/-- The ledger rows of the front's tail. -/
+abbrev tailEvents (s : Shape) : List Ledger.Full.Event :=
+  FrontTail.events (C.ledger s) (xbigintArithmeticFront s).front
 
 /-- **The Xbigint family has records at the shape**: the condition of the registration and of
 the record phase.
@@ -233,13 +262,6 @@ def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Tra
       ((C.adviceClaims s i f).getD (C.adviceFallback s)) (C.afterRegistration s t)).protocol r)
   public_eq _ _ := rfl
 
-/-- **The shape has an Xbigint front**: Xbigint's arithmetic plan exists. The front runs only
-then; a shape with Xbigint records and no front is rejected at the registration.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:127` (`bigint_arithmetic`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
-def frontRuns (s : Shape) : Bool :=
-  s.derivedFacts.xbigintArithmetic
-
 /-- The spec of the front: the head, then the tail. -/
 abbrev frontSpec (s : Shape) : OracleProtocolSpec :=
   PFunctor.FreeM.append (bitzFrontProtocolSpec (C.source s) (C.system s)) fun _ => C.tailSpec s
@@ -255,7 +277,8 @@ the integer argument of the ledger's front, then the tail's rows.
 `crates/binary-jolt-verifier/src/bitz/front.rs:386` (the integer argument) -/
 def frontEvents (s : Shape) : List Ledger.Full.Event :=
   if frontRuns s = true then
-    lift (C.arithmetic s).primeEvents ++ lift (C.arithmetic s).arithmeticEvents ++ C.tailEvents s
+    lift (xbigintArithmeticFront s).primeEvents ++
+      lift (xbigintArithmeticFront s).arithmeticEvents ++ C.tailEvents s
   else []
 
 /-- **The Xbigint front on the host's bundle**: the head `Integer.bitzFrontOn` on the committed
