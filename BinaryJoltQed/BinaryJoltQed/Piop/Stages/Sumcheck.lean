@@ -18,12 +18,15 @@ round is `v` and the target of round `i + 1` is `gᵢ(rᵢ)`. The output claim i
 
 * `SumClaim`, `EvalClaim`: the claims `∑_{x ∈ {0,1}ⁿ} f(x) = v` and `f(r) = v`.
 * `decodeRounds`: the round polynomials and challenges of a Sum-check transcript.
+* `sumChecks`: the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` of the decoded rounds.
 * `sumcheck`: the Sum-check as a stage.
 
 ## Main statements
 
 * `eval_scheduledSumcheck`: the verifier of the Sum-check with compressed round messages is the
   verifier of the plain Sum-check on the decoded round polynomials.
+* `eval_recordedLoop`: the checks, the final target and the recorded point of the Sum-check loop
+  over any polynomial of the committed data.
 * `eval_sumcheck`: the verifier's checks, one `"sum"` check per round with its target, and its
   output claim.
 * `sumcheck_cert`: the stage is perfectly complete and round-by-round sound, with total error at
@@ -192,40 +195,58 @@ def sumcheck : Stage O SumClaim (EvalClaim n) where
   err := Hosted.scheduledRbrError b (schedule n b) n
   errBound := n * (((b : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞)
 
+/-- **The round checks of a Sum-check** on the decoded rounds `rounds` from the claimed sum `t`:
+in round `i`, `gᵢ(0) + gᵢ(1)` is the target of round `i`, which is `t` for the first round and
+`gᵢ₋₁(rᵢ₋₁)` after it. -/
+def sumChecks (bound k : ℕ) (t : F128)
+    (rounds : OracleTranscript (Sumcheck.sumcheckProtocolSpec F128 bound k)) :
+    List Choreo.VerifierCheck :=
+  List.ofFn fun i =>
+    ⟨"sum", decide (evaluate F128 bound (sumcheckMessages F128 bound k rounds i) 0 +
+      evaluate F128 bound (sumcheckMessages F128 bound k rounds i) 1 =
+        sumcheckRoundTargets F128 bound k t rounds i)⟩
+
+/-- **The Sum-check loop over a polynomial of the committed data**, on the transcript `tr` from
+the claimed sum `t`, makes the round checks of the decoded rounds, ends with the final target
+`gₖ(rₖ)`, records the challenges `r` and keeps the committed data. -/
+theorem eval_recordedLoop (degree : ℕ → ℕ) (k : ℕ) (t : F128)
+    (p : O.Data → Sumcheck.Input F128 b k) (d : O.Data)
+    (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b degree k)) :
+    let run := (Hosted.scheduledSumcheck (summand O b) degree k Unit (t, (p, []))).eval d tr
+    let rounds := decodeRounds b degree k t tr
+    run.1 = sumChecks b k t rounds ∧ run.2.1.1 = sumcheckTarget F128 b k t rounds ∧
+      Hosted.pointOfChallenges k run.2.1.2.2 = sumcheckChallenges F128 b k rounds ∧
+      run.2.2 = d := by
+  have keeps := scheduled_keeps b degree k (t, (p, [])) d tr
+  have loop := eval_scheduledSumcheck (summand O b) degree k Unit (t, (p, [])) d tr
+  dsimp only
+  rw [loop] at keeps ⊢
+  have point := (Hosted.symbolicSummand O b).eval_sumcheck_recordChallenges_point ![0, 1] k Unit
+    t p [] d (decodeRounds b degree k t tr)
+  rw [List.nil_append] at point
+  refine ⟨(summand O b).eval_sumcheck_checks_boolean k Unit _ d _,
+    (summand O b).eval_sumcheck_target ![0, 1] k Unit (t, (p, [])) d _, ?_, keeps⟩
+  exact (congrArg (Hosted.pointOfChallenges k) point).trans (pointOfChallenges_ofFn _)
+
 /-- **The verifier's checks.** Let `gᵢ` and `rᵢ` be the round polynomials and the challenges of
-the transcript `tr`, decoded from the claimed sum `v` (`decodeRounds`). The verifier checks in
-round `i` that `gᵢ(0) + gᵢ(1)` is the target of round `i`: `v` for the first round, and
-`gᵢ₋₁(rᵢ₋₁)` after it. It outputs the evaluation claim at `r = (r₁, …, rₙ)` with the value
-`gₙ(rₙ)`, and keeps the committed data. -/
+the transcript `tr`, decoded from the claimed sum `v` (`decodeRounds`). The verifier makes the
+round checks `gᵢ(0) + gᵢ(1) = targetᵢ` (`sumChecks`). It outputs the evaluation claim at
+`r = (r₁, …, rₙ)` with the value `gₙ(rₙ)`, and keeps the committed data. -/
 theorem eval_sumcheck (c : SumClaim) (d : O.Data)
     (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b (schedule n b) n)) :
     ((sumcheck f b).script c).eval d tr =
       let rounds := decodeRounds b (schedule n b) n c.value tr
-      let g := sumcheckMessages F128 b n rounds
-      (List.ofFn fun i => ⟨"sum", decide (evaluate F128 b (g i) 0 + evaluate F128 b (g i) 1 =
-          sumcheckRoundTargets F128 b n c.value rounds i)⟩,
+      (sumChecks b n c.value rounds,
         ⟨sumcheckChallenges F128 b n rounds, sumcheckTarget F128 b n c.value rounds⟩, d) := by
-  have keeps := scheduled_keeps b (schedule n b) n
-    (c.value, (fun d => Hosted.boundedInput b (f d), [])) d tr
-  have loop := eval_scheduledSumcheck (summand O b) (schedule n b) n Unit
-    (c.value, (fun d => Hosted.boundedInput b (f d), [])) d tr
+  obtain ⟨checks, value, point, keeps⟩ :=
+    eval_recordedLoop b (schedule n b) n c.value (fun d => Hosted.boundedInput b (f d)) d tr
   have lifted : ((sumcheck f b).script c).eval d tr =
       let run := (Hosted.scheduledSumcheck (summand O b) (schedule n b) n Unit
         (c.value, (fun d => Hosted.boundedInput b (f d), []))).eval d tr
       (run.1, ⟨Hosted.pointOfChallenges n run.2.1.2.2, run.2.1.1⟩, run.2.2) :=
     Choreo.eval_liftContext (sumcheckLoop f b) (nameEvalClaim O b) c d tr
   rw [lifted]
-  dsimp only
-  rw [loop] at keeps ⊢
-  have point := (Hosted.symbolicSummand O b).eval_sumcheck_recordChallenges_point ![0, 1] n Unit
-    c.value (fun d => Hosted.boundedInput b (f d)) [] d (decodeRounds b (schedule n b) n c.value tr)
-  have value := (summand O b).eval_sumcheck_target ![0, 1] n Unit
-    (c.value, (fun d => Hosted.boundedInput b (f d), [])) d
-    (decodeRounds b (schedule n b) n c.value tr)
-  rw [List.nil_append] at point
-  refine Prod.ext ((summand O b).eval_sumcheck_checks_boolean n Unit _ d _) (Prod.ext ?_ keeps)
-  exact congrArg₂ EvalClaim.mk ((congrArg (Hosted.pointOfChallenges n) point).trans
-    (pointOfChallenges_ofFn _)) value
+  exact Prod.ext checks (Prod.ext (congrArg₂ EvalClaim.mk point value) keeps)
 
 /-- **A soundness tree survives a lift.** A tree for the script `s` at the projected statement
 `L.proj x` is a tree for the lifted script at `x`, for any output test `post'` whose truth at a

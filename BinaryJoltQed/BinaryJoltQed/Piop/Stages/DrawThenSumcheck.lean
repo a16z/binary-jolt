@@ -45,8 +45,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp PFunctor FreeM
-open Sumcheck (sumcheckMessages sumcheckChallenges sumcheckRoundTargets sumcheckTarget)
-open Sumcheck.Impl.Representation (evaluate)
+open Sumcheck (sumcheckChallenges sumcheckTarget)
 open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
@@ -122,17 +121,15 @@ theorem drawThenSumcheck_eq_bind :
 
 /-- **The verifier's checks.** On the challenge `ρ` followed by the Sum-check's transcript `tr`,
 let `gᵢ` and `rᵢ` be the round polynomials and the challenges of `tr`, decoded from the claimed
-sum `v`. The verifier checks in round `i` that `gᵢ(0) + gᵢ(1)` is the target of round `i`: `v`
-for the first round, and `gᵢ₋₁(rᵢ₋₁)` after it. It outputs `ρ` with the evaluation claim at
-`r = (r₁, …, rₙ)` with the value `gₙ(rₙ)`, and keeps the committed data. -/
+sum `v`. The verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` (`sumChecks`). It
+outputs `ρ` with the evaluation claim at `r = (r₁, …, rₙ)` with the value `gₙ(rₙ)`, and keeps the
+committed data. -/
 theorem eval_drawThenSumcheck (c : SumClaim) (d : O.Data) (ρ : F128)
     (tr : OracleTranscript (sumcheck f b).spec) :
     (drawThenSumcheck f b c).eval d (Generic.Transcript.append _ (fun _ => _) ⟨ρ, ⟨⟩⟩
         (Generic.Transcript.append _ (fun _ => _) tr ⟨⟩)) =
       let rounds := decodeRounds b (schedule n b) n c.value tr
-      let g := sumcheckMessages F128 b n rounds
-      (List.ofFn fun i => ⟨"sum", decide (evaluate F128 b (g i) 0 + evaluate F128 b (g i) 1 =
-          sumcheckRoundTargets F128 b n c.value rounds i)⟩,
+      (sumChecks b n c.value rounds,
         ⟨ρ, sumcheckChallenges F128 b n rounds, sumcheckTarget F128 b n c.value rounds⟩, d) := by
   rw [drawThenSumcheck_eq_bind]
   erw [Choreo.eval_bind]

@@ -59,10 +59,9 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Reduce.Cycles
+open Reduce.Cycles Hosted
 open Router.Slots (Checked)
-open Sumcheck (sumcheckMessages sumcheckChallenges sumcheckRoundTargets sumcheckTarget)
-open Sumcheck.Impl.Representation (evaluate)
+open Sumcheck (sumcheckChallenges sumcheckTarget)
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
 
@@ -117,34 +116,52 @@ theorem sumcheckThenCycles_eq_bind :
             (pure ⟨e, y⟩) :=
   rfl
 
-/-- **The verifier's checks.** On the Sum-check's transcript `tr₁` followed by the cycle
-reduction's transcript `tr₂`, let `gᵢ` and `rᵢ` be the round polynomials and the challenges of
-`tr₁`, decoded from the claimed sum `v`. The verifier checks in round `i` that `gᵢ(0) + gᵢ(1)` is
-the target of round `i` (`eval_sumcheck`), then makes the cycle reduction's checks on its input
-claims. It outputs the evaluation claim at `r = (r₁, …, rₙ)` with the value `gₙ(rₙ)` and the
-cycle reduction's output claims, and keeps the committed data. -/
+/-- **The verifier's checks**, in transcript order. On the Sum-check's transcript `tr₁`, then the
+cycle reduction's member coefficients `κ`, batching coefficients `β`, rounds `tr₂`, column values
+`C` and family outputs `M`, the verifier makes:
+
+1. the round checks of the Sum-check from the claimed sum `v` (`eval_sumcheck`), to the point
+   `r` and the value `gₙ(rₙ)`;
+2. the round checks of the host's Sum-check from `t = β ⬝ᵥ hostClaims`, to the point `r'` and the
+   final value `s`, then that at most one member defers and, when none does, the terminal
+   `s = e` (`eval_cycleReduction`).
+
+It outputs the evaluation claim at `r` with the cycle reduction's output at `r₆`, the last `t`
+coordinates of `r'`, and keeps the committed data. -/
 theorem eval_sumcheckThenCycles (c : SumAndCycleClaims view shape) (d : O.Data)
-    (tr₁ : OracleTranscript (sumcheck f b).spec)
-    (tr₂ : OracleTranscript (cycleReduction view shape).spec) :
+    (tr₁ : OracleTranscript (sumcheck f b).spec) (κ : MemberCoefficients shape)
+    (β : Fin ((nativeShape view shape).claimCount + (familyShapes view shape).length) → F128)
+    (tr₂ : OracleTranscript (hostRoundsProtocolSpec (nativeShape view shape)
+      (familyShapes view shape)))
+    (C : Fin (nativeShape view shape).valueCount → F128)
+    (M : (member : Fin (familyShapes view shape).length) →
+      Fin ((familyShapes view shape).get member).outputCount → F128) :
     (sumcheckThenCycles f b view shape c).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁
-          (Generic.Transcript.append _ (fun _ => _) tr₂ ⟨⟩)) =
+        (Generic.Transcript.append _ (fun _ => _) tr₁ (Generic.Transcript.append _ (fun _ => _)
+          (cycleTranscript view shape κ β tr₂ C M) ⟨⟩)) =
       let rounds := decodeRounds b (schedule n b) n c.sum.value tr₁
-      let g := sumcheckMessages F128 b n rounds
-      let cycles := ((cycleReduction view shape).script c.cycles).eval d tr₂
-      ((List.ofFn fun i => ⟨"sum", decide (evaluate F128 b (g i) 0 + evaluate F128 b (g i) 1 =
-          sumcheckRoundTargets F128 b n c.sum.value rounds i)⟩) ++ cycles.1,
+      let t := β ⬝ᵥ hostClaims view shape c.cycles κ
+      let host := decodeRounds (hostDegreeBound (nativeShape view shape)
+        (familyShapes view shape)) (degreeLeftOf (degreeSchedule (nativeShape view shape)
+          (familyShapes view shape))) (hostRounds (nativeShape view shape)
+            (familyShapes view shape)) t tr₂
+      let r' := sumcheckChallenges F128 _ _ host
+      let s := sumcheckTarget F128 _ _ t host
+      let e := expectedFinalValue (nativePart view shape c.cycles κ) (familyMembers view shape)
+        β r' C M
+      (sumChecks b n c.sum.value rounds ++ (sumChecks _ _ t host ++
+          [⟨"at most one deferral", decide (deferralCount (familyShapes view shape) ≤ 1)⟩,
+            ⟨"hosted terminal",
+              decide ((deferredMember (familyShapes view shape)).isSome ∨ s = e)⟩]),
         ⟨⟨sumcheckChallenges F128 b n rounds, sumcheckTarget F128 b n c.sum.value rounds⟩,
-          cycles.2.1⟩, d) := by
+          ⟨tailPoint admitted.logT r', C, familyEndpointOf (c.cycles.family, κ.2.2.2.2) β r'
+            ((deferredMember (familyShapes view shape)).map fun _ => s - e)⟩⟩, d) := by
   rw [sumcheckThenCycles_eq_bind]
   erw [Choreo.eval_bind, eval_sumcheck]
   dsimp only
-  erw [Choreo.eval_bind]
-  have keeps := (cycleReduction_cert view shape).keeps c.cycles d tr₂
-  generalize ((cycleReduction view shape).script c.cycles).eval d tr₂ = out at keeps ⊢
-  obtain ⟨checks, y, e⟩ := out
-  subst keeps
-  exact Prod.ext (congrArg (_ ++ ·) (List.append_nil checks)) rfl
+  erw [Choreo.eval_bind, eval_cycleReduction]
+  dsimp only
+  exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
 
 /-- **The protocol as a stage**: the block, from the sum claim and the cycle reduction's input
 to the evaluation claim and the column claims. Each challenge is charged by the stage that
