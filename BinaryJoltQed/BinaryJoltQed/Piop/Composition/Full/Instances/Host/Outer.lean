@@ -131,7 +131,9 @@ theorem outerWire_eq_prologue (full : FullShape) (outer : OuterInputs) :
 /-- **The scripts of `spartan.outer` at every shape.** The step runs the sparse prologue when
 the ledger has a front (`outerPrologue`), draws the point vector of $\tau$ and the product points
 as one vector, then runs the host batch `Hosted.hostProtocol` with the outer members, and folds
-its output into the carried value with `merge`. The inputs are what the shape does not fix:
+its output into the carried value with `merge`. It runs on the committed oracles `B` the stage
+reads: `committedBundle s` before the front's payload, `PostFront (committedBundle s) s` after
+it, where the auxiliary member reads the payload. The inputs are what the shape does not fix:
 
 * `native`: the native part of the host at the instance and the carried value;
 * `members`: the hosted members, in Rust's order: the sparse members, the auxiliary member,
@@ -143,15 +145,15 @@ its output into the carried value with `merge`. The inputs are what the shape do
 `crates/binary-jolt-verifier/src/verifier/outer.rs:72-87` (`Outer::draw`: the outer and product
 points in one phase, then the batch challenges) -/
 def hostedOuterScripts (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
-    (view : Reduce.Cycles.TableView admitted O) {s : Shape} (w : StageWires s)
-    (native : I → σ → NativePart (committedBundle s) (outerShape full.base.logT))
-    (members : HostedMembers (committedBundle s) w.outer.members)
+    (view : Reduce.Cycles.TableView admitted O) {s : Shape} (w : StageWires s) {B : OracleBundle}
+    (native : I → σ → NativePart B (outerShape full.base.logT))
+    (members : HostedMembers B w.outer.members)
     (claims : I → σ → PrologueOutput full.front.isSome w.outer.sparseDraws →
       (Fin (coordinates full.base.f2Groups) → F128) →
       Fin ((outerShape full.base.logT).claimCount + w.outer.members.length) → F128)
     (merge : σ → HostOutput (outerShape full.base.logT) w.outer.members → σ) :
-    SegmentScripts I (committedBundle s) σ (stageSegments full view w .spartanOuter) :=
-  let script : SegmentScript I (committedBundle s) σ
+    SegmentScripts I B σ (stageSegments full view w .spartanOuter) :=
+  let script : SegmentScript I B σ
       ((prologueSpec full.front.isSome w.outer.sparseDraws).append fun _ =>
         OracleProtocolSpec.challenge (Fin (coordinates full.base.f2Groups) → F128)
           (hostProtocolSpec (outerShape full.base.logT) w.outer.members)) :=
@@ -159,10 +161,10 @@ def hostedOuterScripts (full : FullShape) {admitted : Verifier.Admitted} {O : Or
       uniform := @Choreo.HasUniformChallenges.append _ _ (prologueUniform _ _) fun _ =>
         inferInstance
       script := fun i x =>
-        (outerPrologue (committedBundle s) full.front.isSome w.outer.sparseDraws).bind fun pro =>
+        (outerPrologue B full.front.isSome w.outer.sparseDraws).bind fun pro =>
           .challenge _ fun point => hostProtocol (native i x) members (claims i x pro point)
       merge := merge }
-  ((congrArg (SegmentScript I (committedBundle s) σ) (outerWire_eq_prologue full w.outer)).mpr
+  ((congrArg (SegmentScript I B σ) (outerWire_eq_prologue full w.outer)).mpr
     script, PUnit.unit)
 
 end BinaryJoltQed.Piop.Composition.Full

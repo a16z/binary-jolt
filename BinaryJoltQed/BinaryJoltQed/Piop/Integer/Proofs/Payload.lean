@@ -152,7 +152,7 @@ private theorem weight_split {R : Type} [CommRing R] {n lo hi : ℕ}
     rfl
 
 /-- Low-first interpolation over partial evaluations is the full multilinear extension. -/
-private theorem interpolate_partials {R : Type} [CommRing R] {n lo hi : ℕ}
+theorem interpolate_partials {R : Type} [CommRing R] {n lo hi : ℕ}
     (size : n = lo + hi) (point : Fin n → R) (table : ℕ → R) :
     multilinearAt (subPoint point 0 lo) (fun low =>
       multilinearAt (subPoint point lo hi) fun high => table (low.val + 2 ^ lo * high.val)) =

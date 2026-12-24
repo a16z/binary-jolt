@@ -91,7 +91,9 @@ def Shape.frontLayers (s : Shape) : ℕ :=
 commits to an auxiliary oracle. Under Xbigint the front's plan is the joint plan. Otherwise it is
 the M plan, whose auxiliary variables exist exactly with more than one level.
 
-`crates/binary-jolt-verifier/src/verifier/outer.rs:86` (`AuxDraw::new`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:347-351` (`outer_stream` calls
+`AuxDraw::new` exactly when the front committed an auxiliary oracle),
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:165` (`AuxDraw::new`) -/
 def Shape.frontAuxiliary (s : Shape) : Bool :=
   if s.configuration.xbigint then (s.plan.map (·.multilevel)).getD false
   else (s.mPlan.map fun plan => (Piop.Ledger.auxiliaryVariables plan).isSome).getD false

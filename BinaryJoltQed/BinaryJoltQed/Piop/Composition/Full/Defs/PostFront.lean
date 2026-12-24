@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Inputs.Arithmetic
+import BinaryJoltQed.Piop.Openings.Defs.Auxiliary
 
 /-!
 # The committed oracles after the BitZ front, as a function of the shape
@@ -24,6 +25,8 @@ is the schedule's payload, with the same interface (`Proofs/PostFront.lean`).
 * `PostFront`: the host's oracles joined with the shape's payload oracles.
 * `PostFront.strip`, `PostFront.noPayload`: the map back to the host's oracles, and the map
   from them when the shape has no payload.
+* `slotPoint`, `slotTable`: a query of the auxiliary opening's slot as a point of the whole
+  payload, and the payload as the slot's table of partials.
 -/
 
 noncomputable section
@@ -32,6 +35,8 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 open Interactive
 open Piop.Integer (ExponentSchedule multilinearAt bitValue)
+open Piop.Integer.Records (auxiliaryPartialBits)
+open Verifier.Transcript (F128)
 
 /-- **The BitZ plan of the shape's front, in the M form.** Under Xbigint the front is the joint
 front, whose plan is read in the M form (`Full.JointPlan.toBitzPlan`). Otherwise it is the M
@@ -82,6 +87,33 @@ auxiliary payload. Every stage after the front reads them.
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment) -/
 abbrev PostFront (B : OracleBundle) (s : Shape) : OracleBundle :=
   B.sum s.auxBundle
+
+/-- **The point of the whole payload that a slot query reads.** The auxiliary opening's slot
+query `(b, u)` asks for the partial at low index `b` and high point `u`. It is the payload's
+multilinear extension at the point whose low seven coordinates are the bits of `b` and whose
+other coordinates are `u`.
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+def slotPoint {n : ℕ} (query : Fin (2 ^ auxiliaryPartialBits) × (Fin (n - 7) → F128)) :
+    Fin n → F128 := fun k =>
+  if low : k.val < 7 then (if query.1.val.testBit k.val then 1 else 0)
+  else query.2 ⟨k.val - 7, by have := k.isLt; omega⟩
+
+/-- The low index and the high index of a payload bit fit the payload of $2^n$ bits. -/
+theorem slotIndex_lt {n : ℕ} (le : 7 ≤ n) (low : Fin (2 ^ auxiliaryPartialBits))
+    (high : Fin (2 ^ (n - 7))) : low.val + 128 * high.val < 2 ^ n := by
+  have split : 2 ^ n = 128 * 2 ^ (n - 7) := by
+    rw [show (128 : ℕ) = 2 ^ 7 from rfl, ← pow_add, Nat.add_sub_cancel' le]
+  have lowLt : low.val < 128 := low.isLt
+  have highLt := high.isLt
+  rw [split]
+  omega
+
+/-- **The payload as the slot's table of partials.** The bit at low index `b` and high index
+`z` is payload bit `b + 128 z`: the low seven bits of a payload index pick the partial.
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:190` (`AuxDraw::terminal_in`) -/
+def slotTable {n : ℕ} (le : 7 ≤ n) (payload : Fin (2 ^ n) → Bool) :
+    (Piop.Openings.auxiliarySlot (n - 7)).X := fun low high =>
+  payload ⟨low.val + 128 * high.val, slotIndex_lt le low high⟩
 
 namespace PostFront
 

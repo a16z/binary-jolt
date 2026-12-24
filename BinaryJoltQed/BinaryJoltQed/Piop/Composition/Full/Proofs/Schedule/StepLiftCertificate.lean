@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.StepLift
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.AuxRoute
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.SpanCertificate
 
 /-!
@@ -14,15 +14,18 @@ same rows and between the same conditions on the value passed on. No stage is pr
 ## Main definitions
 
 * `HostBatches.liftAux`, `Extensions.liftAux`: the host's stages and the extensions, each run
-  beside the added oracle; the closing script reads the left part.
+  beside the added oracle by a given lift; the closing script reads the left part.
 
 ## Main statements
 
 * `Step.CheckedAt.liftAux`, `Step.SpanCheckedAt.liftAux`: a step certificate at `d` is one of
   any lift at `(d, e)`.
 * `fullStep_auxLift`: the body of the lifted host and extensions is a lift of the body.
-* `fullRemaining_liftAux_checked`: a certificate of the full verifier at `d` is one of the
-  lifted verifier at `(d, e)`, at the same rows.
+* `fullRemaining_liftAux_checked`, `fullRemaining_liftAux_spanChecked`: a certificate of the
+  full verifier at `d`, at unit or span errors, is one of the lifted verifier at `(d, e)`, at the
+  same rows.
+* `HostBatches.RouteFree.liftAuxFree`, `fullRemaining_liftAuxFree_routeFree`: with route-free
+  forms, the lifted host and the lifted verifier ignore the route.
 -/
 
 noncomputable section
@@ -91,59 +94,130 @@ theorem Step.AuxLift.checked_run {t : Step I B σ} {t' : Step I (B.sum E) σ} (h
   obtain ⟨run', rfl, law⟩ := RawStep.AuxLift.normal h
   exact checked_of_eval (law e i x q k' k hk d) cert
 
-variable (E)
-
-/-- **The host's stages run beside the added oracle.** Each stage is its lift, the start value is
-the same, and the closing script reads the left part of the data. The stage `memory.bytecode`
-becomes the lift of its step: the lift keeps its certificate, not the port batch's form. -/
-def HostBatches.liftAux (host : HostBatches I B σ) : HostBatches I (B.sum E) σ where
+/-- **The host's stages run beside the added oracle.** Each stage is its image under `lift`, the
+start value is the same, and the closing script reads the left part of the data. The stage
+`memory.bytecode` becomes the image of its step: the lift keeps its certificate, not the port
+batch's form. `lift` is `Step.liftAux` or, for a route-free host, `Step.liftAuxFree`. -/
+def HostBatches.liftAux (lift : Step I B σ → Step I (B.sum E) σ) (host : HostBatches I B σ) :
+    HostBatches I (B.sum E) σ where
   start := host.start
-  bytecode := .plain (host.bytecode.toStep.liftAux E)
-  step st := (host.step st).liftAux E
+  bytecode := .plain (lift host.bytecode.toStep)
+  step st := lift (host.step st)
   closeWire := host.closeWire
   closeUniform := host.closeUniform
   close i x := (host.close i x).mapBundle (c' := .base (B.sum E)) (OracleMap.fst B E)
 
-/-- **The extensions run beside the added oracle**, each stage its lift. -/
-def Extensions.liftAux (ext : Extensions I B σ) : Extensions I (B.sum E) σ :=
-  fun st => (ext st).liftAux E
+/-- **The extensions run beside the added oracle**, each stage its image under `lift`. -/
+def Extensions.liftAux (lift : Step I B σ → Step I (B.sum E) σ) (ext : Extensions I B σ) :
+    Extensions I (B.sum E) σ :=
+  fun st => lift (ext st)
 
-variable {E}
+variable (lift : Step I B σ → Step I (B.sum E) σ)
 
-/-- Each host stage of the lifted host is a lift of the host stage. -/
-theorem HostBatches.hostStep_auxLift (host : HostBatches I B σ) (st : Stage) :
-    (host.hostStep st).AuxLift ((host.liftAux E).hostStep st) := by
-  cases st <;> exact Step.auxLift_liftAux _
+/-- Each host stage of the lifted host is the image of the host stage. -/
+theorem HostBatches.hostStep_liftAux (host : HostBatches I B σ) (st : Stage) :
+    (host.liftAux lift).hostStep st = lift (host.hostStep st) := by
+  cases st <;> rfl
+
+section Transport
 
 variable (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ) (ext : Extensions I B σ)
+  {lift} (hl : ∀ t : Step I B σ, t.AuxLift (lift t))
+include hl
 
-/-- **The body of the lifted verifier is a lift of the body.** Each stage keeps its condition,
-and an extension stage stays an extension stage. -/
+/-- **The body of the lifted verifier is a lift of the body** when `lift` gives a lift of every
+stage. Each stage keeps its condition, and an extension stage stays an extension stage. -/
 theorem fullStep_auxLift :
-    (fullStep facts s host ext).AuxLift (fullStep facts s (host.liftAux E) (ext.liftAux E)) := by
+    (fullStep facts s host ext).AuxLift
+      (fullStep facts s (host.liftAux lift) (ext.liftAux lift)) := by
   refine Step.AuxLift.chain _ _ ?_
   rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
   refine List.forall₂_same.2 fun st _ => Step.AuxLift.when _ ?_
   unfold stageStep
   cases st.isExtension
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact host.hostStep_auxLift st
+  · simp only [Bool.false_eq_true, ↓reduceIte, HostBatches.hostStep_liftAux]
+    exact hl _
   · simp only [↓reduceIte]
-    exact Step.auxLift_liftAux _
+    exact hl _
 
 /-- **A certificate of the full verifier transports beside the added oracle.** If the full
 verifier on the host's bundle is sound at the data `d` from `state`, at the errors of the rows
 `rows` on its wire, then the full verifier of the lifted host and extensions is sound at
 `(d, e)` from `state`, at the errors of the same rows on its own wire. With
 `fullRemaining_checked` at `B`, the stages' certificates at `B` give the lifted verifier's.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
 theorem fullRemaining_liftAux_checked {i : I} {d : B.Data} {state : Prop}
     {fin : Unit → OracleBundle.empty.Data → Prop} {rows : List Ledger.Full.Event}
     (cert : Checked (fullRemaining facts s host ext i) d state fin
       (ledgerError rows (fullWire facts s host ext))) (e : E.Data) :
-    Checked (fullRemaining facts s (host.liftAux E) (ext.liftAux E) i) (d, e) state fin
-      (ledgerError rows (fullWire facts s (host.liftAux E) (ext.liftAux E))) :=
-  Step.AuxLift.checked_run (fullStep_auxLift facts s host ext) e i (host.start i)
+    Checked (fullRemaining facts s (host.liftAux lift) (ext.liftAux lift) i) (d, e) state fin
+      (ledgerError rows (fullWire facts s (host.liftAux lift) (ext.liftAux lift))) :=
+  Step.AuxLift.checked_run (fullStep_auxLift facts s host ext hl) e i (host.start i)
     host.closeUniform (fun y => restAgree_mapBundle E e (host.close i y)) cert
+
+/-- **The lifted verifier is sound at a span map of its wire.** This is
+`fullRemaining_spanChecked` beside the added oracle: the body's span certificate at `d` and the
+closing script's certificate at `d` give the lifted verifier's at `(d, e)`, at the same rows and
+span maps.
+
+Premises:
+* `body`: the body at `B` is certified at `rows` and the segments `segs`, from `pre` to `post`.
+* `close`: the closing script at `B` is sound at `closeRows` at the span map `closeSpan`, from
+  `post`.
+* `span_eq`: the span map `w` of the lifted wire is the segments' span maps, then `closeSpan`.
+
+`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
+theorem fullRemaining_liftAux_spanChecked {rows closeRows : List Ledger.Full.Event}
+    {segs : List (Σ p : OracleProtocolSpec, SpanMap p)} {i : I} {d : B.Data}
+    {pre post : σ → Prop} {fin : Unit → OracleBundle.empty.Data → Prop}
+    (body : (fullStep facts s host ext).SpanCheckedAt rows segs i d pre post)
+    (closeSpan : SpanMap host.closeWire)
+    (close : ∀ y, haveI := host.closeUniform
+      Checked (host.close i y) d (post y) fin (spanLedgerError closeRows host.closeWire closeSpan))
+    (e : E.Data) {w : SpanMap (fullWire facts s (host.liftAux lift) (ext.liftAux lift))}
+    (span_eq : HEq w (appendAllSpan segs closeSpan)) :
+    Checked (fullRemaining facts s (host.liftAux lift) (ext.liftAux lift) i) (d, e)
+      (pre (host.start i)) fin
+      (spanLedgerError (rows ++ closeRows)
+        (fullWire facts s (host.liftAux lift) (ext.liftAux lift)) w) :=
+  (body.liftAux (fullStep_auxLift facts s host ext hl) e).sound host.closeWire host.closeUniform
+    closeRows closeSpan _ fin (host.start i)
+    (fun y => checked_of_eval (fun tr => restAgree_mapBundle E e (host.close i y) d tr) (close y))
+    w span_eq
+
+end Transport
+
+variable {R J : Type} (E)
+
+/-- **The host's stages run beside the added oracle ignore the route** when the host's start
+value and closing script do and every host stage has route-free forms. Each stage is the lift
+along its route-free forms, and the closing script reads the left part, so it keeps its public
+part moved to `B.sum E`. -/
+theorem HostBatches.RouteFree.liftAuxFree {host : HostBatches (R × J) B σ} (hh : host.RouteFree)
+    (forms : ∀ st, (host.hostStep st).FreeForms) :
+    (host.liftAux (Step.liftAuxFree E)).RouteFree where
+  start := hh.start
+  step st := by
+    rw [HostBatches.hostStep_liftAux]
+    exact Step.routeFree_liftAuxFree E (forms st)
+  close r r' j x := by
+    change ((host.close (r, j) x).mapBundle (c' := .base (B.sum E)) (OracleMap.fst B E)).toPublic
+      = ((host.close (r', j) x).mapBundle (c' := .base (B.sum E)) (OracleMap.fst B E)).toPublic
+    rw [Choreo.toPublic_mapBundle, Choreo.toPublic_mapBundle, hh.close r r' j x]
+
+/-- **The full verifier run beside the added oracle ignores the route** when the host's start
+value and closing script do and every host stage and extension stage has route-free forms. At
+two routes and one statement it has the same public part.
+`crates/binary-jolt-verifier/src/verifier.rs:79` (`verify_body`) -/
+theorem fullRemaining_liftAuxFree_routeFree (facts : DerivedFacts) (s : Shape)
+    {host : HostBatches (R × J) B σ} {ext : Extensions (R × J) B σ} (hh : host.RouteFree)
+    (forms : ∀ st, (host.hostStep st).FreeForms) (extForms : ∀ st, (ext st).FreeForms)
+    (r r' : R) (j : J) :
+    (fullRemaining facts s (host.liftAux (Step.liftAuxFree E))
+        (ext.liftAux (Step.liftAuxFree E)) (r, j)).toPublic =
+      (fullRemaining facts s (host.liftAux (Step.liftAuxFree E))
+        (ext.liftAux (Step.liftAuxFree E)) (r', j)).toPublic :=
+  fullRemaining_routeFree facts s (hh.liftAuxFree E forms)
+    (fun st => Step.routeFree_liftAuxFree E (extForms st)) r r' j
 
 end BinaryJoltQed.Piop.Composition.Full.Schedule

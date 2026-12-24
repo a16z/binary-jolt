@@ -615,6 +615,7 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.PostFront
 import BinaryJoltQed.Piop.Composition.Full.Defs.PublicStatement
 import BinaryJoltQed.Piop.Composition.Full.Defs.ReadHistory
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.Addons
+import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.AuxRoute
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BinaryPortBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodeBatch
 import BinaryJoltQed.Piop.Composition.Full.Defs.Schedule.BytecodePorts
@@ -678,6 +679,8 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.Inputs
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.ProofFacts
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt.RouteLaws
 import BinaryJoltQed.Piop.Composition.Full.Instances.BinaryJolt
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.AuxiliaryCertificate
+import BinaryJoltQed.Piop.Composition.Full.Instances.Host.AuxiliaryStages
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.Batches
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
 import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlySegments

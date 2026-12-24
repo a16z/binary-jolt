@@ -647,6 +647,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/ReadHistory.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/ReadHistory.lean) | The RAM history of a run, read from the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Addons.lean) | The add-ons' exchanges as schedule steps | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/AuxRoute.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/AuxRoute.lean) | Stages run beside an added oracle ignore the route | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean) | The scheduled port batch is the binary host's bytecode batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean) | The members of the scheduled `memory.bytecode` batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean) | The scheduled `memory.bytecode` batch as a port reduction | hand-written |
@@ -710,6 +711,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean) | The hypotheses of the add-ons' proofs at a host | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean) | The host scripts ignore the route | hand-written |
+| [`Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean) | The certificate of `auxiliary.opening` | hand-written |
+| [`Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean) | The two stages after the BitZ front that read the auxiliary payload | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |

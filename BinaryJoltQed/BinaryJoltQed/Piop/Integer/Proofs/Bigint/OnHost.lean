@@ -26,6 +26,7 @@ the projected data.
 * `onHostJoin proj glue s`: `s` on the host's bundle, through `proj`, handing on `glue` of the
   host's bundle and the output oracles of `s`, such as the auxiliary payload.
 * `payloadJoin`: the glue that keeps the host's bundle on the left and the payload on the right.
+* `joinOnPublic`: `joinOn` on a public script.
 
 ## Main statements
 
@@ -37,6 +38,8 @@ the projected data.
 * `eval_onHostJoin`: the checks and output statement are those of `s` on `proj` of the data,
   and the output data is `glue` of the host's data and the output data of `s`.
 * `onHostJoin_keepsBase`: the host's part of the output data is the input data.
+* `toPublic_joinOn`, `toPublic_onHostJoin`: the public part of the joined script is the joined
+  public part of `s`, moved along `proj`.
 * `onHostJoin_checked`: a certificate of `s` on the projected data, whose end claim reads the
   host's data and the output oracles of `s`, is one of the joined script, at the same errors.
 -/
@@ -163,6 +166,46 @@ theorem eval_joinOn {B Post : OracleBundle} : {m : Choreo.Mode} → {c : Choreo.
   | _, _, _, _, _, _, _, back, glue, .verifierRun _ k, d, tr => by
       simp only [joinOn, Choreo.eval, eval_joinOn back glue (k _) d tr]
 
+/-- **`joinOn` on a public script.** It replaces each final output map `out` by `glue` of
+`back` paired with `out`, as `joinOn` does, and keeps every challenge, oracle handle and verifier
+computation. -/
+def joinOnPublic {B Post : OracleBundle} : {m : Choreo.Mode} → {c : Choreo.OracleScope} →
+    {Out : OracleBundle} → {S : Type} → {p : m.Tree} → OracleMap c.bundle B →
+    OracleMap (B.sum Out) Post → Choreo.Public m c Out S p → Choreo.Public m c Post S p
+  | _, _, _, _, _, back, glue, .finish out decision =>
+      .finish (glue.comp (back.pair out)) decision
+  | _, _, _, _, _, back, glue, .send X k => .send X fun x => joinOnPublic back glue (k x)
+  | _, c, _, _, _, back, glue, .sendOracle X I k =>
+      .sendOracle X I fun h =>
+        joinOnPublic (c := .extend c (OracleBundle.of X I))
+          (back.comp (OracleMap.fst c.bundle (OracleBundle.of X I))) glue (k h)
+  | _, _, _, _, _, back, glue, .challenge C k =>
+      .challenge C fun ch => joinOnPublic back glue (k ch)
+  | _, _, _, _, _, back, glue, .verifierRun prog k =>
+      .verifierRun prog fun a => joinOnPublic back glue (k a)
+
+/-- **The public part of `joinOn back glue s` is `joinOnPublic` of the public part of `s`.** The
+replaced output maps read only the oracles in scope, never a prover message, so the verifier of
+the joined script is determined by the verifier of `s`. -/
+theorem toPublic_joinOn {B Post : OracleBundle} : {m : Choreo.Mode} → {c : Choreo.OracleScope} →
+    {Out : OracleBundle} → {P Q S : Type} → {p : m.Tree} → (back : OracleMap c.bundle B) →
+    (glue : OracleMap (B.sum Out) Post) → (s : Choreo m c Out P Q S p) →
+    (joinOn back glue s).toPublic = joinOnPublic back glue s.toPublic
+  | _, _, _, _, _, _, _, _, _, .finish _ _ => rfl
+  | .plain, _, _, _, _, _, _, back, glue, .send X _ k =>
+      congrArg (Choreo.Public.send X) (funext fun x => toPublic_joinOn back glue (k x))
+  | .oracle, _, _, _, _, _, _, back, glue, .send X _ k =>
+      congrArg (Choreo.Public.send X) (funext fun x => toPublic_joinOn back glue (k x))
+  | .oracle, c, _, _, _, _, _, back, glue, .sendOracle X I _ k =>
+      congrArg (Choreo.Public.sendOracle X I) (funext fun h =>
+        toPublic_joinOn (c := .extend c (OracleBundle.of X I))
+          (back.comp (OracleMap.fst c.bundle (OracleBundle.of X I))) glue (k h))
+  | _, _, _, _, _, _, _, back, glue, .challenge C k =>
+      congrArg (Choreo.Public.challenge C) (funext fun ch => toPublic_joinOn back glue (k ch))
+  | _, _, _, _, _, _, _, back, glue, .proverUpdate _ k => toPublic_joinOn back glue k
+  | _, _, _, _, _, _, _, back, glue, .verifierRun _ k =>
+      congrArg (Choreo.Public.verifierRun _) (funext fun a => toPublic_joinOn back glue (k a))
+
 /-- **Run a script on a projection of the host's bundle and hand on what it adds.** The script
 `s` reads its input oracles through `proj` from the host's committed oracles. Its run ends with
 `glue` of the host's oracles, unchanged, and the oracles `s` hands on. For the Xbigint front's
@@ -191,6 +234,16 @@ theorem eval_onHostJoin {P Q : Type} (proj : OracleMap H In) (glue : OracleMap (
         glue.f (d, (s.eval (proj.f d) tr).2.2)) := by
   rw [onHostJoin, eval_joinOn, Choreo.eval_mapBundle]
   rfl
+
+/-- **The public part of the joined script is the script's public part, moved to the host's
+bundle along `proj` and joined.** So two scripts with the same public part, run on the host
+through the same `proj` and `glue`, have the same verifier. -/
+theorem toPublic_onHostJoin {P Q : Type} (proj : OracleMap H In)
+    (glue : OracleMap (H.sum Out) Post) (s : Choreo .oracle (.base In) Out P Q S p) :
+    (onHostJoin proj glue s).toPublic =
+      joinOnPublic (c := .base H) (OracleMap.id H) glue
+        (s.toPublic.mapBundle (c' := .base H) proj) := by
+  rw [onHostJoin, toPublic_joinOn, Choreo.toPublic_mapBundle]
 
 /-- **The joined script keeps the host's data.** Let `strip` read the host's part back from the
 glued bundle. Then on every data and transcript, the host's part of the output data is the
